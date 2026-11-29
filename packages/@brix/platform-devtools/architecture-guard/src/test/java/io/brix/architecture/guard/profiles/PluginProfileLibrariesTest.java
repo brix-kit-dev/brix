@@ -25,6 +25,7 @@ import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.lang.ArchRule;
 import io.brix.architecture.guard.testsupport.CompiledModule;
 import io.brix.samples.fixturealpha.core.AlphaPrice;
+import io.brix.samples.fixturepersistence.server.ReachesDataItself;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.Socket;
@@ -36,9 +37,11 @@ import java.nio.channels.DatagramChannel;
 import java.nio.channels.SocketChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -113,6 +116,17 @@ class PluginProfileLibrariesTest {
             "org.springframework.cloud.stream.messaging.Source", "org.springframework.jms.annotation.JmsListener",
             "org.springframework.jms.listener.DefaultMessageListenerContainer", "jakarta.jms.Session",
             "javax.jms.Session"));
+        LIBRARIES.put(PluginProfile.noJdbcApi, List.of("org.springframework.jdbc.core.JdbcTemplate",
+            "org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate",
+            "org.springframework.jdbc.core.simple.JdbcClient", "org.springframework.jdbc.datasource.DataSourceUtils"));
+        LIBRARIES.put(PluginProfile.noOtherDataAccessApi, List.of(
+            "org.springframework.orm.ObjectOptimisticLockingFailureException",
+            "org.springframework.orm.jpa.JpaTransactionManager", "org.springframework.dao.DataIntegrityViolationException",
+            "org.flywaydb.core.Flyway", "liquibase.Liquibase", "org.jooq.DSLContext", "org.apache.ibatis.session.SqlSession",
+            "org.mybatis.spring.SqlSessionTemplate", "com.baomidou.mybatisplus.core.mapper.BaseMapper",
+            "com.querydsl.jpa.impl.JPAQueryFactory", "org.eclipse.persistence.jpa.JpaEntityManager",
+            "org.apache.openjpa.persistence.OpenJPAEntityManager", "io.r2dbc.spi.ConnectionFactory",
+            "io.runtime.sdk.capability.DatabaseCapability"));
     }
 
     @Test
@@ -128,6 +142,16 @@ class PluginProfileLibrariesTest {
                 assertTrue(error.getMessage().contains(library), error.getMessage());
             }
         }
+    }
+
+    @Test
+    @DisplayName("The JDK's JDBC is refused by its real packages, java.sql and javax.sql")
+    void jdkJdbcIsRefused() {
+        JavaClasses module = new ClassFileImporter().importClasses(ReachesDataItself.class);
+
+        AssertionError error = assertThrows(AssertionError.class, () -> PluginProfile.noJdbcApi.check(module));
+        assertTrue(error.getMessage().contains("<" + Connection.class.getName() + ">"), error.getMessage());
+        assertTrue(error.getMessage().contains("<" + DataSource.class.getName()), error.getMessage());
     }
 
     @Test
@@ -159,7 +183,7 @@ class PluginProfileLibrariesTest {
     void jdkOnlyPasses() {
         JavaClasses module = new ClassFileImporter().importClasses(AlphaPrice.class);
 
-        assertEquals(24, LIBRARIES.size());
+        assertEquals(26, LIBRARIES.size());
         LIBRARIES.keySet().forEach(rule -> assertDoesNotThrow(() -> rule.check(module), rule.getDescription()));
     }
 

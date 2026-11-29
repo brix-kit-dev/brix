@@ -37,6 +37,7 @@ import io.brix.architecture.guard.rules.OnlyRuntimeSdkApiRule;
 import io.brix.architecture.guard.rules.DataOwnershipRule;
 import io.brix.architecture.guard.rules.NoCyclicDependencyRule;
 import io.brix.architecture.guard.rules.OutboxConsistencyRule;
+import io.brix.architecture.guard.rules.PersistenceBoundaryRule;
 import io.brix.architecture.guard.rules.SecurityBoundaryRule;
 
 /**
@@ -61,6 +62,7 @@ import io.brix.architecture.guard.rules.SecurityBoundaryRule;
  *   <li>Red Line 11: No circular dependencies</li>
  *   <li>Red Line 12: Security boundary cannot be bypassed</li>
  *   <li>Red Line 13: Cross-service event consistency (Transactional Outbox)</li>
+ *   <li>Root A-13: Data access only through PersistenceCapability</li>
  * </ul>
  *
  * <h2>Usage</h2>
@@ -296,4 +298,17 @@ public class PluginProfile {
     /** Plugins must not depend on broker SDK packages */
     @ArchTest
     static final ArchRule noBrokerSdkDependencies = OutboxConsistencyRule.noBrokerSdkDependencies();
+
+    // ==================== Rule 15: Data only through PersistenceCapability (root A-13) ====================
+
+    /** No JDBC: no {@code java.sql}, {@code javax.sql} or Spring JDBC (root A-13, DATA-025) */
+    @ArchTest
+    static final ArchRule noJdbcApi = PersistenceBoundaryRule.noJdbcApi();
+
+    /**
+     * No other way to data: no Spring ORM or DAO support and their exception types, no migration engine, no other SQL
+     * or ORM library, no R2DBC, no {@code DatabaseCapability} (root A-13, DATA-025, DATA-041, DATA-042)
+     */
+    @ArchTest
+    static final ArchRule noOtherDataAccessApi = PersistenceBoundaryRule.noOtherDataAccessApi();
 }
