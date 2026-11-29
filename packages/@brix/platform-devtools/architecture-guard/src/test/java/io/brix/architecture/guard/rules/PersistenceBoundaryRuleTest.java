@@ -24,6 +24,8 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.lang.ArchRule;
 import io.brix.platform.fixture.CompliantPlatformService;
+import io.brix.platform.fixturepersistence.service.ManagesTransactions;
+import io.brix.platform.fixturepersistence.tx.ListedTransactionalService;
 import io.brix.samples.fixturealpha.core.AlphaPrice;
 import io.brix.samples.fixturepersistence.core.DottedTableName;
 import io.brix.samples.fixturepersistence.core.InBillingSchema;
@@ -152,6 +154,37 @@ class PersistenceBoundaryRuleTest {
     }
 
     @Test
+    @DisplayName("A plugin class that uses Spring's @Transactional, a TransactionTemplate or JTA's @Transactional fails")
+    void transactionApiFails() {
+        String message = failureOf(PersistenceBoundaryRule.noSpringTransactionApi(), ManagesTransactions.class);
+
+        for (String type : List.of("<org.springframework.transaction.annotation.Transactional>",
+                "<org.springframework.transaction.support.TransactionTemplate>", "<jakarta.transaction.Transactional>")) {
+            assertTrue(message.contains(type), type + " in " + message);
+        }
+    }
+
+    @Test
+    @DisplayName("A class on the transaction list and its nested class pass the transaction rule, and only that rule")
+    void listedTransactionUserPassesItsRuleOnly() {
+        JavaClasses listed = importing(ListedTransactionalService.class, ListedTransactionalService.Inner.class);
+
+        assertDoesNotThrow(() -> PersistenceBoundaryRule.noSpringTransactionApi().check(listed));
+        AssertionError error = assertThrows(AssertionError.class, () -> PersistenceBoundaryRule.noJdbcApi().check(listed));
+        assertTrue(error.getMessage().contains(ListedTransactionalService.class.getName() + ".jdbc()"), error.getMessage());
+    }
+
+    @Test
+    @DisplayName("An unlisted class still fails the transaction rule in a module that lists another class")
+    void unlistedTransactionUserNextToAListedOneFails() {
+        AssertionError error = assertThrows(AssertionError.class, () -> PersistenceBoundaryRule.noSpringTransactionApi()
+            .check(importing(ListedTransactionalService.class, ManagesTransactions.class)));
+
+        assertTrue(error.getMessage().contains(ManagesTransactions.class.getName() + ".save()"), error.getMessage());
+        assertFalse(error.getMessage().contains(ListedTransactionalService.class.getName()), error.getMessage());
+    }
+
+    @Test
     @DisplayName("A plugin class that takes its repository from PersistenceCapability inside the unit of work passes")
     void persistenceCapabilityPasses() {
         JavaClasses classes = importing(UsesPersistenceCapability.class, CompliantPlatformService.class, AlphaPrice.class);
@@ -173,7 +206,8 @@ class PersistenceBoundaryRuleTest {
 
     private static List<ArchRule> rules() {
         return List.of(PersistenceBoundaryRule.noJdbcApi(), PersistenceBoundaryRule.noOtherDataAccessApi(),
-            PersistenceBoundaryRule.noNativeSql(), PersistenceBoundaryRule.noHardcodedSchema());
+            PersistenceBoundaryRule.noNativeSql(), PersistenceBoundaryRule.noHardcodedSchema(),
+            PersistenceBoundaryRule.noSpringTransactionApi());
     }
 
     private static String failureOf(ArchRule rule, Class<?> violating) {

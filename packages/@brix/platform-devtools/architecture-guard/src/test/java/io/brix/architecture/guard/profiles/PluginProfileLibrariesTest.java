@@ -127,6 +127,11 @@ class PluginProfileLibrariesTest {
             "com.querydsl.jpa.impl.JPAQueryFactory", "org.eclipse.persistence.jpa.JpaEntityManager",
             "org.apache.openjpa.persistence.OpenJPAEntityManager", "io.r2dbc.spi.ConnectionFactory",
             "io.runtime.sdk.capability.DatabaseCapability"));
+        LIBRARIES.put(PluginProfile.noSpringTransactionApi, List.of(
+            "org.springframework.transaction.support.TransactionTemplate",
+            "org.springframework.transaction.PlatformTransactionManager",
+            "org.springframework.transaction.support.TransactionSynchronizationManager",
+            "jakarta.transaction.UserTransaction", "javax.transaction.UserTransaction"));
     }
 
     @Test
@@ -141,6 +146,21 @@ class PluginProfileLibrariesTest {
                     library + " passes: " + rule.getKey().getDescription());
                 assertTrue(error.getMessage().contains(library), error.getMessage());
             }
+        }
+    }
+
+    @Test
+    @DisplayName("Spring's and JTA's @Transactional and Spring's transactional event listener are refused by real names")
+    void transactionAnnotationsAreRefused(@TempDir Path directory) throws IOException {
+        for (String annotation : List.of("org.springframework.transaction.annotation.Transactional",
+                "jakarta.transaction.Transactional", "javax.transaction.Transactional",
+                "org.springframework.transaction.event.TransactionalEventListener")) {
+            JavaClasses module = CompiledModule.annotatedWith(Files.createTempDirectory(directory, "module"), MODULE_CLASS,
+                annotation);
+
+            AssertionError error = assertThrows(AssertionError.class,
+                () -> PluginProfile.noSpringTransactionApi.check(module), annotation);
+            assertTrue(error.getMessage().contains("<" + annotation + ">"), error.getMessage());
         }
     }
 
@@ -183,7 +203,7 @@ class PluginProfileLibrariesTest {
     void jdkOnlyPasses() {
         JavaClasses module = new ClassFileImporter().importClasses(AlphaPrice.class);
 
-        assertEquals(26, LIBRARIES.size());
+        assertEquals(27, LIBRARIES.size());
         LIBRARIES.keySet().forEach(rule -> assertDoesNotThrow(() -> rule.check(module), rule.getDescription()));
     }
 

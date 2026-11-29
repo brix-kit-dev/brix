@@ -322,4 +322,11 @@ public class PluginProfile {
     /** No schema or catalog in a mapping (root DATA-025, DATA-037) */
     @ArchTest
     static final ArchRule noHardcodedSchema = PersistenceBoundaryRule.noHardcodedSchema();
+
+    /**
+     * No Spring transaction API and no JTA: the runtime opens the owner's unit of work (root A-13, DATA-025, DATA-028);
+     * a module lists the classes that already used it
+     */
+    @ArchTest
+    static final ArchRule noSpringTransactionApi = PersistenceBoundaryRule.noSpringTransactionApi();
 }

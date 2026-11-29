@@ -15,11 +15,13 @@
  */
 package io.brix.architecture.guard.rules;
 
+import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaAnnotation;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaField;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
+import com.tngtech.archunit.core.domain.PackageMatchers;
 import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
@@ -65,6 +67,14 @@ public final class PersistenceBoundaryRule {
 
     /** The deprecated capability that hands a plugin the database's dialect and names (root BRX-RS-DATA-041). */
     public static final String DATABASE_CAPABILITY = "io.runtime.sdk.capability.DatabaseCapability";
+
+    /** Spring's transaction API and JTA: annotations, templates, managers, synchronizations, transactional events. */
+    private static final String[] TRANSACTION_API = {
+        "org.springframework.transaction..", "jakarta.transaction..", "javax.transaction.."
+    };
+
+    /** Where a module lists its classes that used Spring's transaction API or JTA when the rule reached them. */
+    public static final String KNOWN_TRANSACTION_USERS = "META-INF/brix/guard/spring-transaction-users.txt";
 
     /** Spring Data's query annotation: JPQL unless {@code nativeQuery = true}. */
     private static final String QUERY = "org.springframework.data.jpa.repository.Query";
@@ -134,6 +144,26 @@ public final class PersistenceBoundaryRule {
     }
 
     /**
+     * Refuses Spring's transaction API and JTA: {@code @Transactional}, {@code TransactionTemplate}, a transaction
+     * manager, transaction synchronizations and transactional event listeners. A class listed in
+     * {@value #KNOWN_TRANSACTION_USERS} of its module is let through, by this rule only, its nested classes too.
+     *
+     * <p>A module may hold nothing but listed classes, so the rule selects every class and its condition lets the listed
+     * ones through (see {@link KnownViolations}).</p>
+     *
+     * @return ArchUnit rule instance
+     */
+    public static ArchRule noSpringTransactionApi() {
+        return classes()
+                .should(new NotDependOnUnlisted("not use Spring's transaction API or JTA", TRANSACTION_API,
+                        KnownViolations.read(KNOWN_TRANSACTION_USERS, KnownViolations.classLoader())))
+                .because("root A-13, DATA-025, DATA-028, DATA-029: the runtime opens the owner's unit of work around "
+                        + "every entry; narrow a part of it with PersistenceCapability.unitOfWork(), never with "
+                        + "@Transactional, a TransactionTemplate or a transaction manager. A class that already did is "
+                        + "listed in " + KNOWN_TRANSACTION_USERS + " of its module, and the lists only shrink");
+    }
+
+    /**
      * Refuses native SQL in any form: {@code @Query(nativeQuery = true)}, {@code @NativeQuery}, {@code @Procedure}, named
      * native queries, stored procedures and their result mappings, calls to {@code createNativeQuery} and the other
      * methods that run native SQL or a stored procedure, and JPQL that calls a database function through
@@ -192,6 +222,31 @@ public final class PersistenceBoundaryRule {
                 })
                 .because("root DATA-025, DATA-037: a mapping names no schema; the persistence adapter binds the owner's "
                         + "persistence unit to the schema derived from the manifest's storageId");
+    }
+
+    /** A class depends on nothing in the given packages, unless its module lists it. */
+    private static final class NotDependOnUnlisted extends ArchCondition<JavaClass> {
+
+        private final PackageMatchers packages;
+        private final Set<String> known;
+
+        NotDependOnUnlisted(String description, String[] packages, Set<String> known) {
+            super(description);
+            this.packages = PackageMatchers.of(packages);
+            this.known = known;
+        }
+
+        @Override
+        public void check(JavaClass type, ConditionEvents events) {
+            if (KnownViolations.listed(type.getName(), known)) {
+                return;
+            }
+            for (Dependency dependency : type.getDirectDependenciesFromSelf()) {
+                if (packages.test(dependency.getTargetClass().getBaseComponentType().getPackageName())) {
+                    events.add(SimpleConditionEvent.violated(type, dependency.getDescription()));
+                }
+            }
+        }
     }
 
     private static void checkQueries(JavaMethod method, ConditionEvents events) {

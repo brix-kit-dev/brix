@@ -1,0 +1,4 @@
+# Classes of platform-auth that already used Spring's transaction API when PersistenceBoundaryRule.noSpringTransactionApi
+# reached them (standard-link plan queue item 23, 23f, D188; exemption EX-2026-012). The list only shrinks.
+io.brix.platform.auth.refresh.RefreshTokenCapabilityImpl
+io.brix.platform.auth.ticket.ContextSelectionTicketService

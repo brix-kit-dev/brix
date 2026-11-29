@@ -1,0 +1,2 @@
+# The guard's test fixture listed for PersistenceBoundaryRule.noSpringTransactionApi (standard-link plan queue item 23, 23f).
+io.brix.platform.fixturepersistence.tx.ListedTransactionalService

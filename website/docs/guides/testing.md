@@ -418,7 +418,7 @@ the module's own packages.
 | Middleware clients | Kafka (`org.apache.kafka`, Spring Kafka), Redis (Spring Data Redis, Jedis, Lettuce, Redisson), Spring AMQP | All classes |
 | HTTP clients | `RestTemplate`, `WebClient`, OpenFeign, OkHttp, `java.net.http`; Apache HttpClient, Feign, Retrofit, Netty, AsyncHttpClient, Jetty's client, Hutool HTTP, Spring's request factories and HTTP interfaces; the JDK's URL connections, opened URLs, sockets and channels | All classes |
 | Infrastructure SDKs | Object stores and cloud vendors' SDKs (MinIO, AWS, Azure, Google Cloud, Alibaba Cloud, Tencent Cloud, Huawei Cloud, Qiniu); JDBC drivers and connection pools (root P-3) | All classes |
-| Persistence | JDBC: `java.sql`, `javax.sql`, Spring JDBC. Other ways to data: Spring ORM and Spring DAO, their exception types included; the migration engines Flyway and Liquibase; jOOQ, MyBatis, MyBatis-Plus, Querydsl, EclipseLink, OpenJPA; R2DBC; the deprecated `DatabaseCapability`. Native SQL: `@Query(nativeQuery = true)`, `@NativeQuery`, `@Procedure`, named native queries, stored procedures and their result mappings, calling `createNativeQuery` and the like, a database function in JPQL (`FUNCTION(...)`, `sql(...)`). A schema or catalog in a mapping (`schema`, `catalog`, a table name with a dot). A plugin takes its repositories from `PersistenceCapability`, queries in JPQL and works in its unit of work (root A-13, BRX-RS-DATA-025, DATA-037) | All classes |
+| Persistence | JDBC: `java.sql`, `javax.sql`, Spring JDBC. Other ways to data: Spring ORM and Spring DAO, their exception types included; the migration engines Flyway and Liquibase; jOOQ, MyBatis, MyBatis-Plus, Querydsl, EclipseLink, OpenJPA; R2DBC; the deprecated `DatabaseCapability`. Native SQL: `@Query(nativeQuery = true)`, `@NativeQuery`, `@Procedure`, named native queries, stored procedures and their result mappings, calling `createNativeQuery` and the like, a database function in JPQL (`FUNCTION(...)`, `sql(...)`). A schema or catalog in a mapping (`schema`, `catalog`, a table name with a dot). Spring's transaction API (`@Transactional`, `TransactionTemplate`, transaction managers and synchronizations, transactional event listeners) and JTA. A plugin takes its repositories from `PersistenceCapability`, queries in JPQL and works in the unit of work the runtime opens, narrowed with `unitOfWork()` (root A-13, BRX-RS-DATA-025, DATA-028, DATA-037) | All classes; for the transaction API, except those a module lists (see below) |
 | Spring container | `ApplicationContext`, `BeanFactory`, `@Value`, `ApplicationEventPublisher`, `@EventListener`, subclasses of `ApplicationEvent` | All classes |
 | Configuration and output | `System.out`, `System.err`, `printStackTrace()`, `System.getenv()`, `System.getProperty()` | All classes |
 | Exceptions | Throwing a generic `Throwable`, `Exception` or `RuntimeException` | All classes |
@@ -445,6 +445,11 @@ A module whose classes already used a JWT library or Spring Security crypto when
 classes, one per line, in `META-INF/brix/guard/jwt-library-users.txt` or `META-INF/brix/guard/spring-crypto-users.txt`
 of its test resources, under an approved exemption. A listed class and its nested classes pass that rule only: a class
 on the JWT list may not use Spring Security crypto. Any other class of the module fails. The lists only shrink.
+
+A module whose classes already used Spring's transaction API or JTA when the persistence rules reached them lists
+those classes in `META-INF/brix/guard/spring-transaction-users.txt` of its test resources, under an approved
+exemption: the listed classes and their nested classes pass `noSpringTransactionApi` and nothing else, any other
+class of the module fails, and the list only shrinks as the classes move to `PersistenceCapability`.
 
 A module that already had Spring MVC controllers when the rule reached it lists those classes, one per line, in
 `META-INF/brix/guard/spring-mvc-controllers.txt` of its test resources, under an approved exemption, and removes each

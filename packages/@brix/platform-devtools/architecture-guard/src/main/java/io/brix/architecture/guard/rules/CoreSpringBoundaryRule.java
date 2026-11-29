@@ -15,8 +15,6 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
  */
 public final class CoreSpringBoundaryRule {
 
-    private static final String SPRING_TRANSACTIONAL = "org.springframework.transaction.annotation.Transactional";
-    private static final String JAKARTA_TRANSACTIONAL = "jakarta.transaction.Transactional";
     private static final String SPRING_REST_CONTROLLER = "org.springframework.web.bind.annotation.RestController";
     private static final String SPRING_CONTROLLER = "org.springframework.stereotype.Controller";
     private static final String SPRING_REQUEST_MAPPING = "org.springframework.web.bind.annotation.RequestMapping";
@@ -75,46 +73,6 @@ public final class CoreSpringBoundaryRule {
                 .allowEmptyShould(true);
     }
 
-    /**
-     * Transaction boundaries in core must live at application boundaries.
-     */
-    public static ArchRule transactionalOnlyInApplicationBoundary() {
-        return classes()
-                .should(new ArchCondition<JavaClass>(
-                        "place @Transactional only on application boundary classes or methods") {
-                    @Override
-                    public void check(JavaClass javaClass, ConditionEvents events) {
-                        if (hasTransactionalAnnotation(javaClass) && !isApplicationBoundary(javaClass)) {
-                            events.add(SimpleConditionEvent.violated(
-                                    javaClass,
-                                    javaClass.getName()
-                                            + " is annotated with @Transactional outside a service/application boundary"));
-                        }
-
-                        for (JavaMethod method : javaClass.getMethods()) {
-                            if (hasTransactionalAnnotation(method) && !isApplicationBoundary(javaClass)) {
-                                events.add(SimpleConditionEvent.violated(
-                                        method,
-                                        javaClass.getName() + "." + method.getName()
-                                                + " is annotated with @Transactional outside a service/application boundary"));
-                            }
-                        }
-                    }
-                })
-                .because("R1.1: plugin-core may define transaction boundaries only at application/service boundaries")
-                .allowEmptyShould(true);
-    }
-
-    private static boolean hasTransactionalAnnotation(JavaClass javaClass) {
-        return javaClass.isAnnotatedWith(SPRING_TRANSACTIONAL)
-                || javaClass.isAnnotatedWith(JAKARTA_TRANSACTIONAL);
-    }
-
-    private static boolean hasTransactionalAnnotation(JavaMethod method) {
-        return method.isAnnotatedWith(SPRING_TRANSACTIONAL)
-                || method.isAnnotatedWith(JAKARTA_TRANSACTIONAL);
-    }
-
     private static boolean isHttpEndpointClass(JavaClass javaClass) {
         return javaClass.isAnnotatedWith(SPRING_REST_CONTROLLER)
                 || javaClass.isAnnotatedWith(SPRING_CONTROLLER)
@@ -128,21 +86,5 @@ public final class CoreSpringBoundaryRule {
                 || method.isAnnotatedWith(SPRING_PUT_MAPPING)
                 || method.isAnnotatedWith(SPRING_PATCH_MAPPING)
                 || method.isAnnotatedWith(SPRING_DELETE_MAPPING);
-    }
-
-    private static boolean isApplicationBoundary(JavaClass javaClass) {
-        String packageName = javaClass.getPackageName();
-        String simpleName = javaClass.getSimpleName();
-        return packageName.endsWith(".service")
-                || packageName.contains(".service.")
-                || packageName.endsWith(".impl")
-                || packageName.contains(".impl.")
-                || packageName.endsWith(".application")
-                || packageName.contains(".application.")
-                || packageName.endsWith(".event")
-                || packageName.contains(".event.")
-                || simpleName.endsWith("Service")
-                || simpleName.endsWith("ServiceImpl")
-                || simpleName.endsWith("EventHandler");
     }
 }

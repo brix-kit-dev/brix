@@ -180,10 +180,15 @@ All notable changes to Brix Framework are documented here.
   and the deprecated `DatabaseCapability`. It also refuses native SQL in any form: `@Query(nativeQuery = true)`,
   `@NativeQuery`, `@Procedure`, named native queries, stored procedures and their result mappings, calls to
   `createNativeQuery` and the other methods that run native SQL, and JPQL that calls a database function through
-  `FUNCTION(...)` or `sql(...)`; and a mapping that names a schema or a catalog (DATA-037). A plugin maps its
+  `FUNCTION(...)` or `sql(...)`; a mapping that names a schema or a catalog (DATA-037); and Spring's transaction
+  API and JTA (DATA-028): `@Transactional`, `TransactionTemplate`, transaction managers and synchronizations,
+  transactional event listeners. A module lists the classes that already used them in
+  `META-INF/brix/guard/spring-transaction-users.txt` of its test resources, under an exemption, and the lists only
+  shrink. `coreProfileV2()` no longer lets `@Transactional` through at service boundaries. A plugin maps its
   entities, declares Spring Data repository interfaces queried in JPQL, takes them from `PersistenceCapability` and
   works in its unit of work; the runtime binds the owner's schema, runs the migrations and turns failures into
-  `PersistenceCapabilityException` codes. No plugin module of either repository used any of these.
+  `PersistenceCapabilityException` codes. No plugin module of either repository used any of the others; platform-auth
+  lists 2 classes and the enterprise plugins 13 for the transaction rule.
 - **Platform role and permission IDs in `platform-auth-api`** (super-admin 4.0.1 §4). The new artifact holds
   `io.brix.platform.auth.api.RoleCode` (`PLATFORM_SUPER_ADMIN`) and `PermissionCode` (the catalog's ten `platform:*`
   IDs), with no implementation and no dependency. platform-admin names them from there: an operational module may
