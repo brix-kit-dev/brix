@@ -154,8 +154,7 @@ public interface TenantProvisioningService {
      * throw an exception.
      *
      * @param tenantId the ID of the tenant to suspend
-     * @throws IllegalArgumentException if tenantId is null
-     * @throws jakarta.persistence.EntityNotFoundException if tenant not found
+     * @throws IllegalArgumentException if tenantId is null or no tenant has it
      * @throws IllegalStateException if tenant is not in ACTIVE status
      */
     void suspendTenant(Long tenantId);
@@ -181,8 +180,7 @@ public interface TenantProvisioningService {
      * Attempting to activate a TERMINATED tenant will throw an exception.
      *
      * @param tenantId the ID of the tenant to activate
-     * @throws IllegalArgumentException if tenantId is null
-     * @throws jakarta.persistence.EntityNotFoundException if tenant not found
+     * @throws IllegalArgumentException if tenantId is null or no tenant has it
      * @throws IllegalStateException if tenant cannot be activated (e.g., TERMINATED)
      */
     void activateTenant(Long tenantId);
@@ -195,8 +193,7 @@ public interface TenantProvisioningService {
      * transaction.</p>
      *
      * @param tenantId the ID of the tenant to terminate
-     * @throws IllegalArgumentException if tenantId is null
-     * @throws jakarta.persistence.EntityNotFoundException if tenant not found
+     * @throws IllegalArgumentException if tenantId is null or no tenant has it
      */
     void terminateTenant(Long tenantId);
 }

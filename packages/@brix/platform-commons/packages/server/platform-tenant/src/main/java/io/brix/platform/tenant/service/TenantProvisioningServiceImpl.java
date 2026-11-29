@@ -31,7 +31,6 @@ import io.brix.platform.tenant.repository.InstallationQuotaRepository;
 import io.brix.platform.tenant.repository.OrganizationRepository;
 import io.brix.platform.tenant.repository.TenantMemberRepository;
 import io.brix.platform.tenant.repository.TenantRepository;
-import jakarta.persistence.EntityNotFoundException;
 
 /**
  * Implementation of {@link TenantProvisioningService} for tenant lifecycle management.
@@ -251,7 +250,7 @@ public class TenantProvisioningServiceImpl implements TenantProvisioningService 
         log.info("Suspending tenant: id={}", tenantId);
 
         Tenant tenant = tenantRepository.findById(tenantId)
-            .orElseThrow(() -> new EntityNotFoundException("Tenant not found: " + tenantId));
+            .orElseThrow(() -> new IllegalArgumentException("Tenant not found: " + tenantId));
 
         TenantStatus previousStatus = tenant.getStatus();
 
@@ -294,7 +293,7 @@ public class TenantProvisioningServiceImpl implements TenantProvisioningService 
         log.info("Activating tenant: id={}", tenantId);
 
         Tenant tenant = tenantRepository.findById(tenantId)
-            .orElseThrow(() -> new EntityNotFoundException("Tenant not found: " + tenantId));
+            .orElseThrow(() -> new IllegalArgumentException("Tenant not found: " + tenantId));
 
         TenantStatus previousStatus = tenant.getStatus();
 
@@ -322,7 +321,7 @@ public class TenantProvisioningServiceImpl implements TenantProvisioningService 
         log.info("Terminating tenant: id={}", tenantId);
 
         Tenant tenant = tenantRepository.findById(tenantId)
-            .orElseThrow(() -> new EntityNotFoundException("Tenant not found: " + tenantId));
+            .orElseThrow(() -> new IllegalArgumentException("Tenant not found: " + tenantId));
 
         TenantStatus previousStatus = tenant.getStatus();
         tenant.terminate();

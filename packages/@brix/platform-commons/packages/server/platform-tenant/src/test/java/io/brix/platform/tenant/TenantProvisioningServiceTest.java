@@ -49,7 +49,6 @@ import io.brix.platform.tenant.repository.TenantMemberRepository;
 import io.brix.platform.tenant.repository.TenantRepository;
 import io.brix.platform.tenant.service.TenantProvisioningService;
 import io.brix.platform.tenant.service.TenantProvisioningServiceImpl;
-import jakarta.persistence.EntityNotFoundException;
 
 /**
  * Unit tests for {@link TenantProvisioningService}.
@@ -343,10 +342,11 @@ class TenantProvisioningServiceTest {
             when(tenantRepository.findById(nonExistentId)).thenReturn(Optional.empty());
 
             // When & Then
-            assertThrows(
-                EntityNotFoundException.class,
+            IllegalArgumentException error = assertThrows(
+                IllegalArgumentException.class,
                 () -> service.suspendTenant(nonExistentId)
             );
+            assertEquals("Tenant not found: 999", error.getMessage());
         }
 
         @Test
@@ -462,10 +462,35 @@ class TenantProvisioningServiceTest {
             when(tenantRepository.findById(nonExistentId)).thenReturn(Optional.empty());
 
             // When & Then
-            assertThrows(
-                EntityNotFoundException.class,
+            IllegalArgumentException error = assertThrows(
+                IllegalArgumentException.class,
                 () -> service.activateTenant(nonExistentId)
             );
+            assertEquals("Tenant not found: 999", error.getMessage());
+        }
+    }
+
+    // =========================================================================
+    // Terminate Tenant Tests
+    // =========================================================================
+
+    @Nested
+    @DisplayName("terminateTenant")
+    class TerminateTenantTests {
+
+        @Test
+        @DisplayName("should throw IllegalArgumentException, not a persistence exception, when tenant not found")
+        void shouldThrowWhenTenantNotFoundOnTerminate() {
+            // Given
+            Long nonExistentId = 999L;
+            when(tenantRepository.findById(nonExistentId)).thenReturn(Optional.empty());
+
+            // When & Then
+            IllegalArgumentException error = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.terminateTenant(nonExistentId)
+            );
+            assertEquals("Tenant not found: 999", error.getMessage());
         }
     }
 
