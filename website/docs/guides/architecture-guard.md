@@ -131,21 +131,48 @@ static final ArchRule controllersDependOnServicesOnly = classes()
 
 ---
 
-### Rule 5: No Direct Database Access in Domain
+### Rule 5: Data Only Through PersistenceCapability
 
-Domain services use DataAccessCapability, not JPA directly.
+A plugin maps its entities with the Jakarta Persistence annotations the root blueprint whitelists (BRX-RS-DATA-024),
+declares Spring Data repository interfaces queried in JPQL, and takes each repository from `PersistenceCapability`. The
+runtime creates the repository for the owner's persistence unit and checks it at startup, registers the owner's
+entities from the manifest, opens the unit of work around every entry and turns failures into
+`PersistenceCapabilityException` codes. Keys come from `IdGeneratorCapability`, not from `@GeneratedValue`. From the
+sample-orders plugin:
 
 ```java
-@ArchTest
-static final ArchRule noDirectJpaInDomain = noClasses()
-    .that().resideInAPackage("..core.service..")
-    .should().dependOnClassesThat()
-    .resideInAnyPackage(
-        "jakarta.persistence..",
-        "org.springframework.data.jpa..",
-        "org.hibernate.."
-    );
+@Entity
+@Table(name = "sample_orders_order")
+public class SampleOrder implements Persistable<Long> {
+
+    @Id
+    @Column(name = "id", nullable = false, updatable = false)
+    private Long id;                         // from IdGeneratorCapability
+
+    @Column(name = "sku", nullable = false, length = 64)
+    private String sku;
+    // ...
+}
+
+public interface SampleOrderRepository extends JpaRepository<SampleOrder, Long> {
+}
+
+// In the plugin's core: the repository comes from PersistenceCapability, inside the owner's unit of work.
+return persistence.unitOfWork().required(() -> {
+    SampleOrder placed = SampleOrder.place(Long.parseLong(ids.generate()), tenantId, sku, quantity, now);
+    persistence.repository(SampleOrderRepository.class).save(placed);
+    return placed;
+});
 ```
+
+The plugin profile refuses everything else, in every class of a module: JDBC; other data access libraries and the
+migration engines; native SQL and database functions; a schema in a mapping; Spring's transaction API and JTA;
+repositories, entities or components the container builds, registers or scans (`@EnableJpaRepositories`,
+`@EntityScan`, `@Repository`, `@ComponentScan`); and the persistence API outside the whitelist, such as
+`EntityManager`, Hibernate's sessions, `@GeneratedValue`, `@Lob` and the ORM's exception types. An annotation counts
+with the values a class sets on it, not with its members' defaults. The Persistence row of
+[Standard Architecture Rules](./testing.md#standard-architecture-rules) has the full list, and the lists a module
+keeps for the classes that already did more while they move to `PersistenceCapability`.
 
 ---
 

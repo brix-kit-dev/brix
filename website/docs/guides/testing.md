@@ -15,7 +15,7 @@ Brix's capability-based architecture enables **fast, isolated unit tests** witho
 
 | Traditional | Brix |
 |-------------|------|
-| Integration tests with real DB | Unit tests with mocked DataAccessCapability |
+| Integration tests with real DB | Unit tests with a mocked PersistenceCapability and its repositories |
 | TestContainers for Kafka | Mocked EventBusCapability |
 | Embedded Redis | Mocked CacheCapability |
 | Slow, flaky tests | Fast, reliable tests |
