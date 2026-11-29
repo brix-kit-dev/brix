@@ -177,9 +177,13 @@ All notable changes to Brix Framework are documented here.
   refuses, in every class of a module: JDBC (`java.sql`, `javax.sql`, Spring JDBC's templates and data source
   support); Spring ORM and Spring DAO, their exception types included, even when a class only catches one; the
   migration engines Flyway and Liquibase; jOOQ, MyBatis, MyBatis-Plus, Querydsl, EclipseLink and OpenJPA; R2DBC;
-  and the deprecated `DatabaseCapability`. A plugin maps its entities, declares Spring Data repository interfaces,
-  takes them from `PersistenceCapability` and works in its unit of work; the runtime runs the migrations and turns
-  failures into `PersistenceCapabilityException` codes. No plugin module of either repository used any of these.
+  and the deprecated `DatabaseCapability`. It also refuses native SQL in any form: `@Query(nativeQuery = true)`,
+  `@NativeQuery`, `@Procedure`, named native queries, stored procedures and their result mappings, calls to
+  `createNativeQuery` and the other methods that run native SQL, and JPQL that calls a database function through
+  `FUNCTION(...)` or `sql(...)`; and a mapping that names a schema or a catalog (DATA-037). A plugin maps its
+  entities, declares Spring Data repository interfaces queried in JPQL, takes them from `PersistenceCapability` and
+  works in its unit of work; the runtime binds the owner's schema, runs the migrations and turns failures into
+  `PersistenceCapabilityException` codes. No plugin module of either repository used any of these.
 - **Platform role and permission IDs in `platform-auth-api`** (super-admin 4.0.1 §4). The new artifact holds
   `io.brix.platform.auth.api.RoleCode` (`PLATFORM_SUPER_ADMIN`) and `PermissionCode` (the catalog's ten `platform:*`
   IDs), with no implementation and no dependency. platform-admin names them from there: an operational module may

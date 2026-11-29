@@ -15,8 +15,20 @@
  */
 package io.brix.architecture.guard.rules;
 
+import com.tngtech.archunit.core.domain.JavaAnnotation;
+import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaField;
+import com.tngtech.archunit.core.domain.JavaMethod;
+import com.tngtech.archunit.core.domain.JavaMethodCall;
+import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.lang.ConditionEvents;
+import com.tngtech.archunit.lang.SimpleConditionEvent;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
 
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 /**
@@ -54,6 +66,38 @@ public final class PersistenceBoundaryRule {
     /** The deprecated capability that hands a plugin the database's dialect and names (root BRX-RS-DATA-041). */
     public static final String DATABASE_CAPABILITY = "io.runtime.sdk.capability.DatabaseCapability";
 
+    /** Spring Data's query annotation: JPQL unless {@code nativeQuery = true}. */
+    private static final String QUERY = "org.springframework.data.jpa.repository.Query";
+
+    /** Spring Data's native query and stored procedure annotations. */
+    private static final Set<String> NATIVE_METHOD_ANNOTATIONS = Set.of(
+        "org.springframework.data.jpa.repository.NativeQuery",
+        "org.springframework.data.jpa.repository.query.Procedure");
+
+    /** Jakarta Persistence's named native queries, stored procedures and their result mappings. */
+    private static final Set<String> NATIVE_TYPE_ANNOTATIONS = Set.of(
+        "jakarta.persistence.NamedNativeQuery", "jakarta.persistence.NamedNativeQueries",
+        "jakarta.persistence.NamedStoredProcedureQuery", "jakarta.persistence.NamedStoredProcedureQueries",
+        "jakarta.persistence.SqlResultSetMapping", "jakarta.persistence.SqlResultSetMappings",
+        "javax.persistence.NamedNativeQuery", "javax.persistence.NamedNativeQueries",
+        "javax.persistence.NamedStoredProcedureQuery", "javax.persistence.NamedStoredProcedureQueries",
+        "javax.persistence.SqlResultSetMapping", "javax.persistence.SqlResultSetMappings");
+
+    /** The methods that run native SQL or a stored procedure, on Jakarta Persistence's and Hibernate's types. */
+    private static final Set<String> NATIVE_CALLS = Set.of(
+        "createNativeQuery", "createNativeMutationQuery", "createStoredProcedureQuery",
+        "createNamedStoredProcedureQuery", "createStoredProcedureCall", "createSQLQuery");
+
+    /** JPQL's escapes to the database: {@code FUNCTION('name', ...)}, and Hibernate's {@code sql('...')}. */
+    private static final Pattern JPQL_TO_DATABASE = Pattern.compile("\\b(function|sql)\\s*\\(", Pattern.CASE_INSENSITIVE);
+
+    /** The mapping annotations that may name a table, and with it a schema or a catalog. */
+    private static final Set<String> TABLE_ANNOTATIONS = Set.of(
+        "jakarta.persistence.Table", "jakarta.persistence.JoinTable", "jakarta.persistence.CollectionTable",
+        "jakarta.persistence.SecondaryTable", "jakarta.persistence.SequenceGenerator", "jakarta.persistence.TableGenerator",
+        "javax.persistence.Table", "javax.persistence.JoinTable", "javax.persistence.CollectionTable",
+        "javax.persistence.SecondaryTable", "javax.persistence.SequenceGenerator", "javax.persistence.TableGenerator");
+
     private PersistenceBoundaryRule() {
         throw new UnsupportedOperationException("Utility class");
     }
@@ -87,5 +131,117 @@ public final class PersistenceBoundaryRule {
                         + "migration engine, no Spring ORM or DAO support and no DatabaseCapability, and judges no ORM "
                         + "or database exception type. Data goes through PersistenceCapability, the runtime runs the "
                         + "migrations, and failures arrive as PersistenceCapabilityException codes");
+    }
+
+    /**
+     * Refuses native SQL in any form: {@code @Query(nativeQuery = true)}, {@code @NativeQuery}, {@code @Procedure}, named
+     * native queries, stored procedures and their result mappings, calls to {@code createNativeQuery} and the other
+     * methods that run native SQL or a stored procedure, and JPQL that calls a database function through
+     * {@code FUNCTION(...)} or {@code sql(...)}.
+     *
+     * @return ArchUnit rule instance
+     */
+    public static ArchRule noNativeSql() {
+        return classes()
+                .should(new ArchCondition<JavaClass>("not use native SQL, stored procedures or database functions") {
+                    @Override
+                    public void check(JavaClass type, ConditionEvents events) {
+                        for (JavaAnnotation<?> annotation : type.getAnnotations()) {
+                            if (NATIVE_TYPE_ANNOTATIONS.contains(annotation.getRawType().getName())) {
+                                events.add(SimpleConditionEvent.violated(type, type.getName() + " declares native SQL: @"
+                                        + annotation.getRawType().getSimpleName()));
+                            }
+                        }
+                        for (JavaMethod method : type.getMethods()) {
+                            checkQueries(method, events);
+                        }
+                        for (JavaMethodCall call : type.getMethodCallsFromSelf()) {
+                            String owner = call.getTargetOwner().getName();
+                            if (NATIVE_CALLS.contains(call.getName()) && (owner.startsWith("jakarta.persistence.")
+                                    || owner.startsWith("javax.persistence.") || owner.startsWith("org.hibernate."))) {
+                                events.add(SimpleConditionEvent.violated(type, call.getOrigin().getFullName()
+                                        + " runs native SQL: calls " + owner + "." + call.getName()));
+                            }
+                        }
+                    }
+                })
+                .because("root A-13, DATA-025, DATA-030: a plugin queries in JPQL, which the runtime resolves against the "
+                        + "owner's entities on every supported database; native SQL, stored procedures and database "
+                        + "functions tie it to one database. Lock rows with @Lock, keep versions with @Version");
+    }
+
+    /**
+     * Refuses a mapping that names a schema or a catalog: {@code schema} or {@code catalog} on {@code @Table},
+     * {@code @JoinTable}, {@code @CollectionTable}, {@code @SecondaryTable} and the generators, or a table name with a dot.
+     *
+     * @return ArchUnit rule instance
+     */
+    public static ArchRule noHardcodedSchema() {
+        return classes()
+                .should(new ArchCondition<JavaClass>("not name a schema or a catalog in a mapping") {
+                    @Override
+                    public void check(JavaClass type, ConditionEvents events) {
+                        checkTables(type, type.getName(), type.getAnnotations(), events);
+                        for (JavaField field : type.getFields()) {
+                            checkTables(type, field.getFullName(), field.getAnnotations(), events);
+                        }
+                        for (JavaMethod method : type.getMethods()) {
+                            checkTables(type, method.getFullName(), method.getAnnotations(), events);
+                        }
+                    }
+                })
+                .because("root DATA-025, DATA-037: a mapping names no schema; the persistence adapter binds the owner's "
+                        + "persistence unit to the schema derived from the manifest's storageId");
+    }
+
+    private static void checkQueries(JavaMethod method, ConditionEvents events) {
+        JavaClass owner = method.getOwner();
+        for (JavaAnnotation<?> annotation : method.getAnnotations()) {
+            String name = annotation.getRawType().getName();
+            if (NATIVE_METHOD_ANNOTATIONS.contains(name)) {
+                events.add(SimpleConditionEvent.violated(owner, method.getFullName() + " declares native SQL: @"
+                        + annotation.getRawType().getSimpleName()));
+            }
+            if (!QUERY.equals(name)) {
+                continue;
+            }
+            if (Boolean.TRUE.equals(annotation.get("nativeQuery").orElse(false))) {
+                events.add(SimpleConditionEvent.violated(owner, method.getFullName()
+                        + " declares native SQL: @Query(nativeQuery = true)"));
+            }
+            for (String part : List.of("value", "countQuery")) {
+                annotation.get(part).map(String::valueOf).filter(query -> JPQL_TO_DATABASE.matcher(query).find())
+                        .ifPresent(query -> events.add(SimpleConditionEvent.violated(owner, method.getFullName()
+                                + " calls a database function in its JPQL (" + part + "): " + query)));
+            }
+        }
+    }
+
+    private static void checkTables(JavaClass type, String where, Iterable<? extends JavaAnnotation<?>> annotations,
+            ConditionEvents events) {
+        for (JavaAnnotation<?> annotation : annotations) {
+            checkTable(type, where, annotation, events);
+        }
+    }
+
+    private static void checkTable(JavaClass type, String where, JavaAnnotation<?> annotation, ConditionEvents events) {
+        String simpleName = annotation.getRawType().getSimpleName();
+        if (TABLE_ANNOTATIONS.contains(annotation.getRawType().getName())) {
+            for (String part : List.of("schema", "catalog")) {
+                annotation.get(part).map(String::valueOf).filter(value -> !value.isBlank())
+                        .ifPresent(value -> events.add(SimpleConditionEvent.violated(type, where + " names " + part
+                                + " '" + value + "' in @" + simpleName)));
+            }
+            annotation.get("name").map(String::valueOf).filter(value -> value.contains("."))
+                    .ifPresent(value -> events.add(SimpleConditionEvent.violated(type, where + " names table '" + value
+                            + "' with a schema in @" + simpleName)));
+        }
+        for (Object value : annotation.getProperties().values()) {
+            for (Object element : value instanceof Object[] array ? List.of(array) : List.of(value)) {
+                if (element instanceof JavaAnnotation<?> nested) {
+                    checkTable(type, where, nested, events);
+                }
+            }
+        }
     }
 }

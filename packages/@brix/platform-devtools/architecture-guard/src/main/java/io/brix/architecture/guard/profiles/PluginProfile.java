@@ -311,4 +311,15 @@ public class PluginProfile {
      */
     @ArchTest
     static final ArchRule noOtherDataAccessApi = PersistenceBoundaryRule.noOtherDataAccessApi();
+
+    /**
+     * No native SQL: no native query, stored procedure or named native query, no call that runs native SQL, no database
+     * function in JPQL (root A-13, DATA-025, DATA-030)
+     */
+    @ArchTest
+    static final ArchRule noNativeSql = PersistenceBoundaryRule.noNativeSql();
+
+    /** No schema or catalog in a mapping (root DATA-025, DATA-037) */
+    @ArchTest
+    static final ArchRule noHardcodedSchema = PersistenceBoundaryRule.noHardcodedSchema();
 }

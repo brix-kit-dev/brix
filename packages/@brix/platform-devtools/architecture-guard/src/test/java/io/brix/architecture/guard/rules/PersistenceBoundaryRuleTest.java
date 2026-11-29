@@ -25,10 +25,21 @@ import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.lang.ArchRule;
 import io.brix.platform.fixture.CompliantPlatformService;
 import io.brix.samples.fixturealpha.core.AlphaPrice;
+import io.brix.samples.fixturepersistence.core.DottedTableName;
+import io.brix.samples.fixturepersistence.core.InBillingSchema;
+import io.brix.samples.fixturepersistence.core.InErpCatalog;
+import io.brix.samples.fixturepersistence.core.JoinTableInSchema;
+import io.brix.samples.fixturepersistence.core.JpqlOrders;
+import io.brix.samples.fixturepersistence.core.NamedNativeOrder;
+import io.brix.samples.fixturepersistence.core.NativeOrders;
+import io.brix.samples.fixturepersistence.core.PlainInvoice;
+import io.brix.samples.fixturepersistence.core.RunsNativeSql;
+import io.brix.samples.fixturepersistence.core.SecondaryTableInSchema;
 import io.brix.samples.fixturepersistence.core.UsesPersistenceCapability;
 import io.brix.samples.fixturepersistence.server.CatchesDaoException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -88,6 +99,59 @@ class PersistenceBoundaryRuleTest {
     }
 
     @Test
+    @DisplayName("A repository with a native query, @NativeQuery, @Procedure or a database function in its JPQL fails")
+    void nativeQueriesFail() {
+        String message = failureOf(PersistenceBoundaryRule.noNativeSql(), NativeOrders.class);
+
+        for (String method : List.of(".all()", ".nativeAll()", ".archive()", ".locked()", ".page()")) {
+            assertTrue(message.contains(NativeOrders.class.getName() + method), method + " in " + message);
+        }
+        for (String says : List.of("@Query(nativeQuery = true)", "native SQL: @NativeQuery", "native SQL: @Procedure",
+                "database function in its JPQL (value): select o from Order o where function('pg_advisory_xact_lock'",
+                "database function in its JPQL (countQuery)")) {
+            assertTrue(message.contains(says), says + " in " + message);
+        }
+    }
+
+    @Test
+    @DisplayName("A named native query fails, and so does a call that runs native SQL")
+    void namedNativeQueryAndNativeCallFail() {
+        assertTrue(failureOf(PersistenceBoundaryRule.noNativeSql(), NamedNativeOrder.class)
+            .contains("declares native SQL: @NamedNativeQuery"));
+        assertTrue(failureOf(PersistenceBoundaryRule.noNativeSql(), RunsNativeSql.class)
+            .contains(RunsNativeSql.class.getName() + ".count(jakarta.persistence.EntityManager) runs native SQL: calls "
+                + "jakarta.persistence.EntityManager.createNativeQuery"));
+    }
+
+    @Test
+    @DisplayName("A repository queried in JPQL passes, words that only contain function or sql included")
+    void jpqlPasses() {
+        assertDoesNotThrow(() -> PersistenceBoundaryRule.noNativeSql().check(importing(JpqlOrders.class)));
+    }
+
+    @Test
+    @DisplayName("A mapping that names a schema or a catalog fails: on the table, in its name, on a join table, nested")
+    void hardcodedSchemaFails() {
+        Map<Class<?>, String> cases = Map.of(
+            InBillingSchema.class, "names schema 'billing' in @Table",
+            InErpCatalog.class, "names catalog 'erp' in @Table",
+            DottedTableName.class, "names table 'billing.invoice' with a schema in @Table",
+            JoinTableInSchema.class, JoinTableInSchema.class.getName() + ".lines names schema 'billing' in @JoinTable",
+            SecondaryTableInSchema.class, "names schema 'billing' in @SecondaryTable");
+
+        cases.forEach((fixture, says) -> {
+            String message = failureOf(PersistenceBoundaryRule.noHardcodedSchema(), fixture);
+            assertTrue(message.contains(says), says + " in " + message);
+        });
+    }
+
+    @Test
+    @DisplayName("A table named without a schema passes")
+    void plainTablePasses() {
+        assertDoesNotThrow(() -> PersistenceBoundaryRule.noHardcodedSchema().check(importing(PlainInvoice.class)));
+    }
+
+    @Test
     @DisplayName("A plugin class that takes its repository from PersistenceCapability inside the unit of work passes")
     void persistenceCapabilityPasses() {
         JavaClasses classes = importing(UsesPersistenceCapability.class, CompliantPlatformService.class, AlphaPrice.class);
@@ -108,7 +172,8 @@ class PersistenceBoundaryRuleTest {
     }
 
     private static List<ArchRule> rules() {
-        return List.of(PersistenceBoundaryRule.noJdbcApi(), PersistenceBoundaryRule.noOtherDataAccessApi());
+        return List.of(PersistenceBoundaryRule.noJdbcApi(), PersistenceBoundaryRule.noOtherDataAccessApi(),
+            PersistenceBoundaryRule.noNativeSql(), PersistenceBoundaryRule.noHardcodedSchema());
     }
 
     private static String failureOf(ArchRule rule, Class<?> violating) {

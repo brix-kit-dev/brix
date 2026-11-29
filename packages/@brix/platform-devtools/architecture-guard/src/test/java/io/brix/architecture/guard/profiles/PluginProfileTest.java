@@ -41,6 +41,9 @@ import io.brix.samples.fixturecommands.api.HandWrittenCommands;
 import io.brix.samples.fixturecommands.core.ReadsContractTypes;
 import io.brix.samples.fixturecommands.core.SubmitsStringCommand;
 import io.brix.samples.fixturecommands.core.SubmitsTypedCommand;
+import io.brix.samples.fixturepersistence.core.InBillingSchema;
+import io.brix.samples.fixturepersistence.core.NativeOrders;
+import io.brix.samples.fixturepersistence.server.ReachesDataItself;
 import io.jsonwebtoken.Jwts;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -174,6 +177,22 @@ class PluginProfileTest {
         expected.add("noPlatformTenantRelationshipAccess");
 
         assertEquals(expected, rulesThatCheckNothingIn(CompliantPlatformService.class));
+    }
+
+    @Test
+    @DisplayName("Each persistence field of the profile runs its own rule: it refuses its own case, as only that rule says")
+    void persistenceFieldsRunTheirOwnRules() {
+        Map<ArchRule, Map.Entry<Class<?>, String>> fields = Map.of(
+            PluginProfile.noJdbcApi, Map.entry(ReachesDataItself.class, "<javax.sql.DataSource"),
+            PluginProfile.noOtherDataAccessApi, Map.entry(ReachesDataItself.class, "<org.flywaydb.core.Flyway>"),
+            PluginProfile.noNativeSql, Map.entry(NativeOrders.class, "declares native SQL: @Query(nativeQuery = true)"),
+            PluginProfile.noHardcodedSchema, Map.entry(InBillingSchema.class, "names schema 'billing' in @Table"));
+
+        fields.forEach((rule, refused) -> {
+            JavaClasses module = new ClassFileImporter().importClasses(refused.getKey());
+            AssertionError error = assertThrows(AssertionError.class, () -> rule.check(module), rule.getDescription());
+            assertTrue(error.getMessage().contains(refused.getValue()), refused.getValue() + " in " + error.getMessage());
+        });
     }
 
     @Test
