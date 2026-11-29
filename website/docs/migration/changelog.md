@@ -426,6 +426,10 @@ All notable changes to Brix Framework are documented here.
 
 ### 🐛 Fixed
 
+- **platform-tenant answers an unknown tenant with `IllegalArgumentException`** (root BRX-RS-DATA-025, DATA-042).
+  `suspendTenant`, `activateTenant` and `terminateTenant` threw Jakarta Persistence's `EntityNotFoundException`, an
+  ORM exception type that plugin code does not use; they now throw `IllegalArgumentException("Tenant not found:
+  <id>")`, as `TenantProvisioningCapability` documents for an unknown tenant. No code calls them yet.
 - **The frontend architecture lint reports what its rules mean** (standard-link plan queue item 19).
   - Red Line 8 refuses Node's `events` and `node:events` by their module names only. It used a pattern as well, which
     also refused a module's own `./events` file, where the plugin shared packages, platform-shared and
