@@ -1,0 +1,5 @@
+# Classes of platform-auth that already let the container build repositories or register entities when
+# PersistenceBoundaryRule.noContainerManagedPersistence reached them (standard-link plan queue item 23, 23g, D188;
+# exemption EX-2026-012). The list only shrinks.
+io.brix.platform.auth.refresh.RefreshTokenAutoConfiguration
+io.brix.platform.auth.ticket.ContextSelectionTicketAutoConfiguration

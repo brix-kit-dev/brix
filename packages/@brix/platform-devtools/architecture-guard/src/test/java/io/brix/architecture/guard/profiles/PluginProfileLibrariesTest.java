@@ -132,6 +132,17 @@ class PluginProfileLibrariesTest {
             "org.springframework.transaction.PlatformTransactionManager",
             "org.springframework.transaction.support.TransactionSynchronizationManager",
             "jakarta.transaction.UserTransaction", "javax.transaction.UserTransaction"));
+        LIBRARIES.put(PluginProfile.noContainerManagedPersistence, List.of(
+            "org.springframework.data.jpa.repository.config.JpaRepositoryConfigExtension",
+            "org.springframework.data.repository.config.BootstrapMode",
+            "org.springframework.data.jpa.repository.support.JpaRepositoryFactory",
+            "org.springframework.data.jpa.repository.support.JpaRepositoryFactoryBean",
+            "org.springframework.data.jpa.repository.support.SimpleJpaRepository",
+            "org.springframework.data.repository.core.support.RepositoryFactorySupport",
+            "org.springframework.data.repository.support.Repositories",
+            "org.springframework.boot.persistence.autoconfigure.EntityScanPackages",
+            "org.springframework.boot.persistence.autoconfigure.EntityScanner",
+            "org.springframework.boot.autoconfigure.domain.EntityScanPackages"));
     }
 
     @Test
@@ -160,6 +171,24 @@ class PluginProfileLibrariesTest {
 
             AssertionError error = assertThrows(AssertionError.class,
                 () -> PluginProfile.noSpringTransactionApi.check(module), annotation);
+            assertTrue(error.getMessage().contains("<" + annotation + ">"), error.getMessage());
+        }
+    }
+
+    @Test
+    @DisplayName("The container's repository, entity scan and component scan annotations are refused by real names")
+    void containerAnnotationsAreRefused(@TempDir Path directory) throws IOException {
+        for (String annotation : List.of("org.springframework.data.jpa.repository.config.EnableJpaRepositories",
+                "org.springframework.data.jpa.repository.config.EnableJpaAuditing",
+                "org.springframework.boot.persistence.autoconfigure.EntityScan",
+                "org.springframework.boot.autoconfigure.domain.EntityScan", "org.springframework.stereotype.Repository",
+                "org.springframework.context.annotation.ComponentScan",
+                "org.springframework.context.annotation.ComponentScans")) {
+            JavaClasses module = CompiledModule.annotatedWith(Files.createTempDirectory(directory, "module"), MODULE_CLASS,
+                annotation);
+
+            AssertionError error = assertThrows(AssertionError.class,
+                () -> PluginProfile.noContainerManagedPersistence.check(module), annotation);
             assertTrue(error.getMessage().contains("<" + annotation + ">"), error.getMessage());
         }
     }
@@ -203,7 +232,7 @@ class PluginProfileLibrariesTest {
     void jdkOnlyPasses() {
         JavaClasses module = new ClassFileImporter().importClasses(AlphaPrice.class);
 
-        assertEquals(27, LIBRARIES.size());
+        assertEquals(28, LIBRARIES.size());
         LIBRARIES.keySet().forEach(rule -> assertDoesNotThrow(() -> rule.check(module), rule.getDescription()));
     }
 

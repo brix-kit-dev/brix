@@ -24,9 +24,12 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.lang.ArchRule;
 import io.brix.platform.fixture.CompliantPlatformService;
+import io.brix.platform.fixturepersistence.config.WiresPersistence;
+import io.brix.platform.fixturepersistence.containerlisted.ListedPersistenceConfiguration;
 import io.brix.platform.fixturepersistence.service.ManagesTransactions;
 import io.brix.platform.fixturepersistence.tx.ListedTransactionalService;
 import io.brix.samples.fixturealpha.core.AlphaPrice;
+import io.brix.samples.fixturepersistence.core.DeclaredOrders;
 import io.brix.samples.fixturepersistence.core.DottedTableName;
 import io.brix.samples.fixturepersistence.core.InBillingSchema;
 import io.brix.samples.fixturepersistence.core.InErpCatalog;
@@ -37,6 +40,7 @@ import io.brix.samples.fixturepersistence.core.NativeOrders;
 import io.brix.samples.fixturepersistence.core.PlainInvoice;
 import io.brix.samples.fixturepersistence.core.RunsNativeSql;
 import io.brix.samples.fixturepersistence.core.SecondaryTableInSchema;
+import io.brix.samples.fixturepersistence.core.StereotypedOrders;
 import io.brix.samples.fixturepersistence.core.UsesPersistenceCapability;
 import io.brix.samples.fixturepersistence.server.CatchesDaoException;
 import java.nio.file.Path;
@@ -49,8 +53,8 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * Proves that the persistence rules (root A-13, BRX-RS-DATA-025) check every class of a module, whatever its package: a
  * platform plugin's service class and a business plugin's server class that reach the database themselves fail, each
- * rule naming its own part only; a class that reaches its data through {@code PersistenceCapability} passes; a module
- * without classes fails.
+ * rule naming its own part only; a class that reaches its data through {@code PersistenceCapability} passes, and so does
+ * a repository interface the plugin only declares; a module without classes fails.
  */
 class PersistenceBoundaryRuleTest {
 
@@ -185,6 +189,57 @@ class PersistenceBoundaryRuleTest {
     }
 
     @Test
+    @DisplayName("A plugin configuration that lets the container build repositories, scan entities or components fails")
+    void containerManagedPersistenceFails() {
+        String message = failureOf(PersistenceBoundaryRule.noContainerManagedPersistence(), WiresPersistence.class);
+
+        for (String type : List.of("<org.springframework.data.jpa.repository.config.EnableJpaRepositories>",
+                "<org.springframework.boot.persistence.autoconfigure.EntityScan>",
+                "<org.springframework.context.annotation.ComponentScan>",
+                "<org.springframework.context.annotation.ComponentScan$Filter>",
+                "<org.springframework.data.jpa.repository.support.JpaRepositoryFactory>")) {
+            assertTrue(message.contains(type), type + " in " + message);
+        }
+    }
+
+    @Test
+    @DisplayName("A repository interface with the container's @Repository stereotype fails")
+    void stereotypedRepositoryFails() {
+        String message = failureOf(PersistenceBoundaryRule.noContainerManagedPersistence(), StereotypedOrders.class);
+
+        assertTrue(message.contains("<org.springframework.stereotype.Repository>"), message);
+        assertFalse(message.contains("<org.springframework.data.repository.Repository>"), message);
+    }
+
+    @Test
+    @DisplayName("A declared repository passes: Spring Data's marker interface, @Query and @Param are not the container's")
+    void declaredRepositoryPasses() {
+        assertDoesNotThrow(() -> PersistenceBoundaryRule.noContainerManagedPersistence()
+            .check(importing(DeclaredOrders.class)));
+    }
+
+    @Test
+    @DisplayName("A class on the container list and its nested class pass the container rule, and only that rule")
+    void listedContainerUserPassesItsRuleOnly() {
+        JavaClasses listed = importing(ListedPersistenceConfiguration.class, ListedPersistenceConfiguration.Inner.class);
+
+        assertDoesNotThrow(() -> PersistenceBoundaryRule.noContainerManagedPersistence().check(listed));
+        AssertionError error = assertThrows(AssertionError.class, () -> PersistenceBoundaryRule.noJdbcApi().check(listed));
+        assertTrue(error.getMessage().contains(ListedPersistenceConfiguration.class.getName() + ".jdbc()"),
+            error.getMessage());
+    }
+
+    @Test
+    @DisplayName("An unlisted class still fails the container rule in a module that lists another class")
+    void unlistedContainerUserNextToAListedOneFails() {
+        AssertionError error = assertThrows(AssertionError.class, () -> PersistenceBoundaryRule
+            .noContainerManagedPersistence().check(importing(ListedPersistenceConfiguration.class, WiresPersistence.class)));
+
+        assertTrue(error.getMessage().contains(WiresPersistence.class.getName()), error.getMessage());
+        assertFalse(error.getMessage().contains(ListedPersistenceConfiguration.class.getName()), error.getMessage());
+    }
+
+    @Test
     @DisplayName("A plugin class that takes its repository from PersistenceCapability inside the unit of work passes")
     void persistenceCapabilityPasses() {
         JavaClasses classes = importing(UsesPersistenceCapability.class, CompliantPlatformService.class, AlphaPrice.class);
@@ -207,7 +262,7 @@ class PersistenceBoundaryRuleTest {
     private static List<ArchRule> rules() {
         return List.of(PersistenceBoundaryRule.noJdbcApi(), PersistenceBoundaryRule.noOtherDataAccessApi(),
             PersistenceBoundaryRule.noNativeSql(), PersistenceBoundaryRule.noHardcodedSchema(),
-            PersistenceBoundaryRule.noSpringTransactionApi());
+            PersistenceBoundaryRule.noSpringTransactionApi(), PersistenceBoundaryRule.noContainerManagedPersistence());
     }
 
     private static String failureOf(ArchRule rule, Class<?> violating) {

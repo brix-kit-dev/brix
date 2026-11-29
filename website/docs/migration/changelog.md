@@ -182,13 +182,17 @@ All notable changes to Brix Framework are documented here.
   `createNativeQuery` and the other methods that run native SQL, and JPQL that calls a database function through
   `FUNCTION(...)` or `sql(...)`; a mapping that names a schema or a catalog (DATA-037); and Spring's transaction
   API and JTA (DATA-028): `@Transactional`, `TransactionTemplate`, transaction managers and synchronizations,
-  transactional event listeners. A module lists the classes that already used them in
-  `META-INF/brix/guard/spring-transaction-users.txt` of its test resources, under an exemption, and the lists only
-  shrink. `coreProfileV2()` no longer lets `@Transactional` through at service boundaries. A plugin maps its
-  entities, declares Spring Data repository interfaces queried in JPQL, takes them from `PersistenceCapability` and
-  works in its unit of work; the runtime binds the owner's schema, runs the migrations and turns failures into
+  transactional event listeners; and the container's ways to repositories and entities (DATA-026, DATA-027):
+  `@EnableJpaRepositories` and the rest of Spring Data's repository configuration, Spring Data's repository
+  factories and their infrastructure, `@EntityScan` with its scanner and scanned packages, `@Repository` and
+  `@ComponentScan`. A module lists the classes that already used them in
+  `META-INF/brix/guard/spring-transaction-users.txt` or `META-INF/brix/guard/container-persistence-users.txt` of its
+  test resources, under an exemption, and the lists only shrink. `coreProfileV2()` no longer lets `@Transactional`
+  through at service boundaries. A plugin maps its entities, declares Spring Data repository interfaces queried in
+  JPQL, takes them from `PersistenceCapability` and works in its unit of work; the runtime registers the owner's
+  entities from the manifest, binds the owner's schema, runs the migrations and turns failures into
   `PersistenceCapabilityException` codes. No plugin module of either repository used any of the others; platform-auth
-  lists 2 classes and the enterprise plugins 13 for the transaction rule.
+  lists 2 classes for the transaction rule and 2 for the container rule, the enterprise plugins 13 and 33.
 - **Platform role and permission IDs in `platform-auth-api`** (super-admin 4.0.1 §4). The new artifact holds
   `io.brix.platform.auth.api.RoleCode` (`PLATFORM_SUPER_ADMIN`) and `PermissionCode` (the catalog's ten `platform:*`
   IDs), with no implementation and no dependency. platform-admin names them from there: an operational module may

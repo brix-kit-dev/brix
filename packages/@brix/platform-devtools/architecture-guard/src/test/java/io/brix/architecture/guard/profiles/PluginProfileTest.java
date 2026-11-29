@@ -30,6 +30,7 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 import io.brix.architecture.guard.testsupport.CompiledModule;
 import io.brix.platform.fixture.CompliantPlatformService;
+import io.brix.platform.fixturepersistence.config.WiresPersistence;
 import io.brix.platform.fixturepersistence.service.ManagesTransactions;
 import io.brix.platform.fixturesecurity.service.AuthenticatesItself;
 import io.brix.samples.fixtureauth.core.AuthorizesOnPermission;
@@ -189,7 +190,9 @@ class PluginProfileTest {
             PluginProfile.noNativeSql, Map.entry(NativeOrders.class, "declares native SQL: @Query(nativeQuery = true)"),
             PluginProfile.noHardcodedSchema, Map.entry(InBillingSchema.class, "names schema 'billing' in @Table"),
             PluginProfile.noSpringTransactionApi,
-            Map.entry(ManagesTransactions.class, "<org.springframework.transaction.support.TransactionTemplate>"));
+            Map.entry(ManagesTransactions.class, "<org.springframework.transaction.support.TransactionTemplate>"),
+            PluginProfile.noContainerManagedPersistence,
+            Map.entry(WiresPersistence.class, "<org.springframework.data.jpa.repository.config.EnableJpaRepositories>"));
 
         fields.forEach((rule, refused) -> {
             JavaClasses module = new ClassFileImporter().importClasses(refused.getKey());

@@ -76,6 +76,31 @@ public final class PersistenceBoundaryRule {
     /** Where a module lists its classes that used Spring's transaction API or JTA when the rule reached them. */
     public static final String KNOWN_TRANSACTION_USERS = "META-INF/brix/guard/spring-transaction-users.txt";
 
+    /**
+     * The container's ways to repositories and entities: Spring Data's repository configuration
+     * ({@code @EnableJpaRepositories}, {@code @EnableJpaAuditing}, the bootstrap modes and extensions), Spring Data's
+     * repository factories and the infrastructure behind them, and Spring Boot's entity scan ({@code @EntityScan}, its
+     * scanner and scanned packages; Spring Boot 4's package and Spring Boot 3's). The whitelisted repository interfaces,
+     * {@code @Query}, {@code @Modifying}, {@code @Lock} and {@code @Param} live in other packages (DATA-024).
+     */
+    private static final String[] CONTAINER_PERSISTENCE = {
+        "org.springframework.data.jpa.repository.config..", "org.springframework.data.repository.config..",
+        "org.springframework.data.jpa.repository.support..", "org.springframework.data.repository.core..",
+        "org.springframework.data.repository.support..",
+        "org.springframework.boot.persistence..", "org.springframework.boot.autoconfigure.domain.."
+    };
+
+    /** The container's repository stereotype and its component scan, with their nested types. */
+    private static final Set<String> CONTAINER_PERSISTENCE_TYPES = Set.of(
+        "org.springframework.stereotype.Repository",
+        "org.springframework.context.annotation.ComponentScan", "org.springframework.context.annotation.ComponentScans");
+
+    /**
+     * Where a module lists its classes that let the container build repositories, register entities or scan components
+     * when the rule reached them.
+     */
+    public static final String KNOWN_CONTAINER_PERSISTENCE_USERS = "META-INF/brix/guard/container-persistence-users.txt";
+
     /** Spring Data's query annotation: JPQL unless {@code nativeQuery = true}. */
     private static final String QUERY = "org.springframework.data.jpa.repository.Query";
 
@@ -155,12 +180,37 @@ public final class PersistenceBoundaryRule {
      */
     public static ArchRule noSpringTransactionApi() {
         return classes()
-                .should(new NotDependOnUnlisted("not use Spring's transaction API or JTA", TRANSACTION_API,
+                .should(new NotDependOnUnlisted("not use Spring's transaction API or JTA", TRANSACTION_API, Set.of(),
                         KnownViolations.read(KNOWN_TRANSACTION_USERS, KnownViolations.classLoader())))
                 .because("root A-13, DATA-025, DATA-028, DATA-029: the runtime opens the owner's unit of work around "
                         + "every entry; narrow a part of it with PersistenceCapability.unitOfWork(), never with "
                         + "@Transactional, a TransactionTemplate or a transaction manager. A class that already did is "
                         + "listed in " + KNOWN_TRANSACTION_USERS + " of its module, and the lists only shrink");
+    }
+
+    /**
+     * Refuses the container's ways to repositories and entities: {@code @EnableJpaRepositories} and the rest of Spring
+     * Data's repository configuration, Spring Data's repository factories and the infrastructure behind them, Spring
+     * Boot's {@code @EntityScan} with its scanner and scanned packages, the {@code @Repository} stereotype and
+     * {@code @ComponentScan}. A class listed in {@value #KNOWN_CONTAINER_PERSISTENCE_USERS} of its module is let
+     * through, by this rule only, its nested classes too.
+     *
+     * <p>A module may hold nothing but listed classes, so the rule selects every class and its condition lets the listed
+     * ones through (see {@link KnownViolations}).</p>
+     *
+     * @return ArchUnit rule instance
+     */
+    public static ArchRule noContainerManagedPersistence() {
+        return classes()
+                .should(new NotDependOnUnlisted("not let the container build repositories, register entities or scan "
+                        + "components", CONTAINER_PERSISTENCE, CONTAINER_PERSISTENCE_TYPES,
+                        KnownViolations.read(KNOWN_CONTAINER_PERSISTENCE_USERS, KnownViolations.classLoader())))
+                .because("root A-13, DATA-025, DATA-026, DATA-027: a plugin declares its repository interfaces and "
+                        + "takes each from PersistenceCapability.repository(Class) in its handler factory; the runtime "
+                        + "creates it for the owner's persistence unit and checks it at startup, and registers the "
+                        + "owner's entities from the manifest. The container neither builds, scans nor injects them. "
+                        + "A class that already let it is listed in " + KNOWN_CONTAINER_PERSISTENCE_USERS
+                        + " of its module, and the lists only shrink");
     }
 
     /**
@@ -224,15 +274,20 @@ public final class PersistenceBoundaryRule {
                         + "persistence unit to the schema derived from the manifest's storageId");
     }
 
-    /** A class depends on nothing in the given packages, unless its module lists it. */
+    /**
+     * A class depends on nothing in the given packages and on none of the given types or their nested types, unless its
+     * module lists it.
+     */
     private static final class NotDependOnUnlisted extends ArchCondition<JavaClass> {
 
         private final PackageMatchers packages;
+        private final Set<String> types;
         private final Set<String> known;
 
-        NotDependOnUnlisted(String description, String[] packages, Set<String> known) {
+        NotDependOnUnlisted(String description, String[] packages, Set<String> types, Set<String> known) {
             super(description);
             this.packages = PackageMatchers.of(packages);
+            this.types = types;
             this.known = known;
         }
 
@@ -242,7 +297,8 @@ public final class PersistenceBoundaryRule {
                 return;
             }
             for (Dependency dependency : type.getDirectDependenciesFromSelf()) {
-                if (packages.test(dependency.getTargetClass().getBaseComponentType().getPackageName())) {
+                JavaClass target = dependency.getTargetClass().getBaseComponentType();
+                if (packages.test(target.getPackageName()) || KnownViolations.listed(target.getName(), types)) {
                     events.add(SimpleConditionEvent.violated(type, dependency.getDescription()));
                 }
             }

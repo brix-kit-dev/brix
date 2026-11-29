@@ -1,0 +1,2 @@
+# The guard's test fixture listed for PersistenceBoundaryRule.noContainerManagedPersistence (standard-link plan queue item 23, 23g).
+io.brix.platform.fixturepersistence.containerlisted.ListedPersistenceConfiguration

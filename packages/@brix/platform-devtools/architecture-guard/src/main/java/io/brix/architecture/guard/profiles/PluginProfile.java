@@ -329,4 +329,12 @@ public class PluginProfile {
      */
     @ArchTest
     static final ArchRule noSpringTransactionApi = PersistenceBoundaryRule.noSpringTransactionApi();
+
+    /**
+     * No repository, entity or component the container builds, registers or scans: no {@code @EnableJpaRepositories}
+     * or other Spring Data repository configuration or factory, no {@code @EntityScan}, {@code @Repository} or
+     * {@code @ComponentScan} (root A-13, DATA-025, DATA-026, DATA-027); a module lists the classes that already did
+     */
+    @ArchTest
+    static final ArchRule noContainerManagedPersistence = PersistenceBoundaryRule.noContainerManagedPersistence();
 }
