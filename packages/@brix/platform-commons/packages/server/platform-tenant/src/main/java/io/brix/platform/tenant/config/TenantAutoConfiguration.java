@@ -25,7 +25,6 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.persistence.autoconfigure.EntityScan;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 
@@ -87,7 +86,8 @@ import io.runtime.sdk.capability.TenantAccessCapability;
  * IdGenerator that derives worker ID from pod ordinal.
  *
  * <h3>Persistence</h3>
- * <p>Entities in {@code io.brix.platform.tenant.entity} join the shared persistence unit.
+ * <p>Entities in {@code io.brix.platform.tenant.entity} join the shared persistence unit: the runtime registers
+ * them from the owner's manifest, which declares {@link PersistenceCapability} (root BRX-RS-DATA-027).
  * Repositories come only from the owner-scoped {@link PersistenceCapability}
  * (BRX-RS-DATA-026), and transactions are platform-tenant units of work: the Runtime
  * opens them around HTTP entry points, internal contract calls, event deliveries and the
@@ -101,7 +101,6 @@ import io.runtime.sdk.capability.TenantAccessCapability;
  * @see IdGenerator
  */
 @AutoConfiguration
-@EntityScan(basePackages = "io.brix.platform.tenant.entity")
 @EnableConfigurationProperties({
     FirstOwnerInvitationProperties.class
 })

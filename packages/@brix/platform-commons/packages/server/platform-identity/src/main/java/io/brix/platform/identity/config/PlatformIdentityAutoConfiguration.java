@@ -12,7 +12,6 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.persistence.autoconfigure.EntityScan;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 
@@ -54,9 +53,11 @@ import io.runtime.sdk.capability.TotpCapability;
  * <p>Platform audit facts go to the identity owner's outbox in the same unit of work, through the
  * persistence adapter's owner outbox bus, which is injected only by its qualifier (P4 design §4.2,
  * §10.2). The platform audit owner writes the records.</p>
+ *
+ * <p>The runtime registers the owner's entities from its manifest, which declares {@link PersistenceCapability}:
+ * this configuration scans no entities itself (root BRX-RS-DATA-027; standard-link plan queue item 23, 23d).</p>
  */
 @AutoConfiguration
-@EntityScan(basePackages = "io.brix.platform.identity.entity")
 @EnableConfigurationProperties(SuperAdminBootstrapProperties.class)
 public class PlatformIdentityAutoConfiguration {
 

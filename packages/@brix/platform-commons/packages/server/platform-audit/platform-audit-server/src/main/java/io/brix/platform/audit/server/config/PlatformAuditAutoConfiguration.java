@@ -17,7 +17,6 @@ package io.brix.platform.audit.server.config;
 
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.persistence.autoconfigure.EntityScan;
 import org.springframework.context.annotation.Bean;
 
 import io.brix.platform.audit.core.repository.PlatformAuditLogRepository;
@@ -29,12 +28,12 @@ import io.runtime.sdk.capability.PersistenceCapability;
 /**
  * Assembles the platform audit Data Owner. Its repository comes only from the owner-scoped
  * {@link PersistenceCapability}; the entity lives in the owner's core artifact, which the
- * descriptor lists under {@code modules}. Ids come from the Host's {@link IdGeneratorCapability}.
+ * descriptor lists under {@code modules}; the runtime registers it from there, because the descriptor declares
+ * {@link PersistenceCapability} (root BRX-RS-DATA-027). Ids come from the Host's {@link IdGeneratorCapability}.
  *
  * @since 3.2.0
  */
 @AutoConfiguration
-@EntityScan(basePackages = "io.brix.platform.audit.core.entity")
 public class PlatformAuditAutoConfiguration {
 
     @Bean
