@@ -214,6 +214,11 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **The platform's identity, tenant and audit owners register no entities themselves** (root BRX-RS-DATA-025,
+  DATA-027). `PlatformIdentityAutoConfiguration`, `TenantAutoConfiguration` and `PlatformAuditAutoConfiguration` no
+  longer declare `@EntityScan`: each manifest declares `PersistenceCapability`, and the persistence adapter registers
+  the owner's entities from the manifest's artifact and the artifacts it lists under `modules`, as it does for every
+  plugin. The host registers the same three entity packages as before.
 - **A command client checks its request type's schema** (root A-22). `CommandCapability.client(type)` refuses with
   `command.invalid` a request type that does not carry the contract's `@ContractSchema`: exactly the request schema the
   owner declares when the owner runs on the host, otherwise a schema of the type's version, as query clients already
