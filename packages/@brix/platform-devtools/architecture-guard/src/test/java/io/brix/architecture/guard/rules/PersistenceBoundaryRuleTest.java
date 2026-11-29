@@ -24,11 +24,15 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.lang.ArchRule;
 import io.brix.platform.fixture.CompliantPlatformService;
+import io.brix.platform.fixture.redis.UnlistedRedisClient;
 import io.brix.platform.fixturepersistence.config.WiresPersistence;
 import io.brix.platform.fixturepersistence.containerlisted.ListedPersistenceConfiguration;
 import io.brix.platform.fixturepersistence.service.ManagesTransactions;
 import io.brix.platform.fixturepersistence.tx.ListedTransactionalService;
+import io.brix.platform.fixturepersistence.whitelistlisted.ListedLegacyEntity;
 import io.brix.samples.fixturealpha.core.AlphaPrice;
+import io.brix.samples.fixturepersistence.core.CheckedInvoice;
+import io.brix.samples.fixturepersistence.core.ClearingOrders;
 import io.brix.samples.fixturepersistence.core.DeclaredOrders;
 import io.brix.samples.fixturepersistence.core.DottedTableName;
 import io.brix.samples.fixturepersistence.core.InBillingSchema;
@@ -37,11 +41,16 @@ import io.brix.samples.fixturepersistence.core.JoinTableInSchema;
 import io.brix.samples.fixturepersistence.core.JpqlOrders;
 import io.brix.samples.fixturepersistence.core.NamedNativeOrder;
 import io.brix.samples.fixturepersistence.core.NativeOrders;
+import io.brix.samples.fixturepersistence.core.OutsideWhitelist;
 import io.brix.samples.fixturepersistence.core.PlainInvoice;
+import io.brix.samples.fixturepersistence.core.RewritesQueries;
 import io.brix.samples.fixturepersistence.core.RunsNativeSql;
 import io.brix.samples.fixturepersistence.core.SecondaryTableInSchema;
 import io.brix.samples.fixturepersistence.core.StereotypedOrders;
 import io.brix.samples.fixturepersistence.core.UsesPersistenceCapability;
+import io.brix.samples.fixturepersistence.core.VarcharDocument;
+import io.brix.samples.fixturepersistence.core.WhitelistedOrder;
+import io.brix.samples.fixturepersistence.core.WhitelistedOrders;
 import io.brix.samples.fixturepersistence.server.CatchesDaoException;
 import java.nio.file.Path;
 import java.util.List;
@@ -240,6 +249,77 @@ class PersistenceBoundaryRuleTest {
     }
 
     @Test
+    @DisplayName("A plugin entity that uses the persistence API outside the whitelist fails, judged by what it writes")
+    void persistenceApiOutsideWhitelistFails() {
+        String message = failureOf(PersistenceBoundaryRule.noPersistenceApiOutsideWhitelist(), OutsideWhitelist.class);
+
+        for (String type : List.of("<jakarta.persistence.GeneratedValue>", "<jakarta.persistence.GenerationType>",
+                "<jakarta.persistence.Lob>", "<org.hibernate.annotations.CreationTimestamp>",
+                "<jakarta.persistence.EntityManager>", "<jakarta.persistence.EntityNotFoundException.<init>()>")) {
+            assertTrue(message.contains(type), type + " in " + message);
+        }
+        // Whitelisted, and the default of @CreationTimestamp's member: neither is the class's own use.
+        for (String type : List.of("<jakarta.persistence.Entity>", "<jakarta.persistence.Id>",
+                "<org.hibernate.annotations.SourceType>")) {
+            assertFalse(message.contains(type), type + " in " + message);
+        }
+    }
+
+    @Test
+    @DisplayName("An entity and repositories written only with the whitelist pass, their annotations' defaults included")
+    void whitelistedMappingAndRepositoriesPass() {
+        assertDoesNotThrow(() -> PersistenceBoundaryRule.noPersistenceApiOutsideWhitelist().check(importing(
+            WhitelistedOrder.class, WhitelistedOrder.Status.class, WhitelistedOrders.class, DeclaredOrders.class,
+            JpqlOrders.class)));
+    }
+
+    @Test
+    @DisplayName("@JdbcTypeCode with a type code other than JSON fails, and so does @Modifying that clears unflushed")
+    void typeCodeAndClearingAreChecked() {
+        assertTrue(failureOf(PersistenceBoundaryRule.noPersistenceApiOutsideWhitelist(), VarcharDocument.class)
+            .contains(VarcharDocument.class.getName() + ".body> maps with @JdbcTypeCode(12), not SqlTypes.JSON (3001)"));
+        assertTrue(failureOf(PersistenceBoundaryRule.noPersistenceApiOutsideWhitelist(), ClearingOrders.class)
+            .contains(ClearingOrders.class.getName() + ".closeAll()> clears the persistence context without flushing it"));
+    }
+
+    @Test
+    @DisplayName("A plugin's own query rewriter fails, and so does a check constraint set on a whitelisted @Table")
+    void rewriterAndNestedValueFail() {
+        assertTrue(failureOf(PersistenceBoundaryRule.noPersistenceApiOutsideWhitelist(), RewritesQueries.class)
+            .contains("<org.springframework.data.jpa.repository.QueryRewriter>"));
+        String message = failureOf(PersistenceBoundaryRule.noPersistenceApiOutsideWhitelist(), CheckedInvoice.class);
+        assertTrue(message.contains("names <jakarta.persistence.CheckConstraint> in @Table(check)"), message);
+        assertFalse(message.contains("<jakarta.persistence.Table>"), message);
+    }
+
+    @Test
+    @DisplayName("The whitelist rule leaves the container's Spring Data, native SQL and Redis to their own rules")
+    void whitelistLeavesOtherRulesTheirParts() {
+        assertDoesNotThrow(() -> PersistenceBoundaryRule.noPersistenceApiOutsideWhitelist().check(importing(
+            WiresPersistence.class, NativeOrders.class, NamedNativeOrder.class, UnlistedRedisClient.class)));
+    }
+
+    @Test
+    @DisplayName("A class on the whitelist list and its nested class pass the whitelist rule, and only that rule")
+    void listedOutsideWhitelistUserPassesItsRuleOnly() {
+        JavaClasses listed = importing(ListedLegacyEntity.class, ListedLegacyEntity.Inner.class);
+
+        assertDoesNotThrow(() -> PersistenceBoundaryRule.noPersistenceApiOutsideWhitelist().check(listed));
+        AssertionError error = assertThrows(AssertionError.class, () -> PersistenceBoundaryRule.noJdbcApi().check(listed));
+        assertTrue(error.getMessage().contains(ListedLegacyEntity.class.getName() + ".jdbc()"), error.getMessage());
+    }
+
+    @Test
+    @DisplayName("An unlisted class still fails the whitelist rule in a module that lists another class")
+    void unlistedOutsideWhitelistUserNextToAListedOneFails() {
+        AssertionError error = assertThrows(AssertionError.class, () -> PersistenceBoundaryRule
+            .noPersistenceApiOutsideWhitelist().check(importing(ListedLegacyEntity.class, OutsideWhitelist.class)));
+
+        assertTrue(error.getMessage().contains(OutsideWhitelist.class.getName()), error.getMessage());
+        assertFalse(error.getMessage().contains(ListedLegacyEntity.class.getName()), error.getMessage());
+    }
+
+    @Test
     @DisplayName("A plugin class that takes its repository from PersistenceCapability inside the unit of work passes")
     void persistenceCapabilityPasses() {
         JavaClasses classes = importing(UsesPersistenceCapability.class, CompliantPlatformService.class, AlphaPrice.class);
@@ -262,7 +342,8 @@ class PersistenceBoundaryRuleTest {
     private static List<ArchRule> rules() {
         return List.of(PersistenceBoundaryRule.noJdbcApi(), PersistenceBoundaryRule.noOtherDataAccessApi(),
             PersistenceBoundaryRule.noNativeSql(), PersistenceBoundaryRule.noHardcodedSchema(),
-            PersistenceBoundaryRule.noSpringTransactionApi(), PersistenceBoundaryRule.noContainerManagedPersistence());
+            PersistenceBoundaryRule.noSpringTransactionApi(), PersistenceBoundaryRule.noContainerManagedPersistence(),
+            PersistenceBoundaryRule.noPersistenceApiOutsideWhitelist());
     }
 
     private static String failureOf(ArchRule rule, Class<?> violating) {

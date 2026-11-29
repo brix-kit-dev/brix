@@ -337,4 +337,13 @@ public class PluginProfile {
      */
     @ArchTest
     static final ArchRule noContainerManagedPersistence = PersistenceBoundaryRule.noContainerManagedPersistence();
+
+    /**
+     * Only the persistence API DATA-024 whitelists: no other Jakarta Persistence type, no {@code javax.persistence}, no
+     * Hibernate beyond {@code @JdbcTypeCode(SqlTypes.JSON)}, no Spring Data beyond the declarative repositories, no
+     * {@code @Modifying} that clears without flushing (root A-13, DATA-024, DATA-025); a module lists the classes that
+     * already used more
+     */
+    @ArchTest
+    static final ArchRule noPersistenceApiOutsideWhitelist = PersistenceBoundaryRule.noPersistenceApiOutsideWhitelist();
 }

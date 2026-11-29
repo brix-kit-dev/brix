@@ -45,6 +45,7 @@ import io.brix.samples.fixturecommands.core.SubmitsStringCommand;
 import io.brix.samples.fixturecommands.core.SubmitsTypedCommand;
 import io.brix.samples.fixturepersistence.core.InBillingSchema;
 import io.brix.samples.fixturepersistence.core.NativeOrders;
+import io.brix.samples.fixturepersistence.core.OutsideWhitelist;
 import io.brix.samples.fixturepersistence.server.ReachesDataItself;
 import io.jsonwebtoken.Jwts;
 import org.junit.jupiter.api.DisplayName;
@@ -192,7 +193,9 @@ class PluginProfileTest {
             PluginProfile.noSpringTransactionApi,
             Map.entry(ManagesTransactions.class, "<org.springframework.transaction.support.TransactionTemplate>"),
             PluginProfile.noContainerManagedPersistence,
-            Map.entry(WiresPersistence.class, "<org.springframework.data.jpa.repository.config.EnableJpaRepositories>"));
+            Map.entry(WiresPersistence.class, "<org.springframework.data.jpa.repository.config.EnableJpaRepositories>"),
+            PluginProfile.noPersistenceApiOutsideWhitelist,
+            Map.entry(OutsideWhitelist.class, "<jakarta.persistence.GeneratedValue>"));
 
         fields.forEach((rule, refused) -> {
             JavaClasses module = new ClassFileImporter().importClasses(refused.getKey());

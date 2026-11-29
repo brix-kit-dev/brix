@@ -143,6 +143,13 @@ class PluginProfileLibrariesTest {
             "org.springframework.boot.persistence.autoconfigure.EntityScanPackages",
             "org.springframework.boot.persistence.autoconfigure.EntityScanner",
             "org.springframework.boot.autoconfigure.domain.EntityScanPackages"));
+        LIBRARIES.put(PluginProfile.noPersistenceApiOutsideWhitelist, List.of("jakarta.persistence.EntityManager",
+            "jakarta.persistence.EntityManagerFactory", "jakarta.persistence.Persistence",
+            "jakarta.persistence.OptimisticLockException", "javax.persistence.EntityManager", "org.hibernate.Session",
+            "org.hibernate.StatelessSession", "org.hibernate.exception.ConstraintViolationException",
+            "org.springframework.data.domain.PageImpl", "org.springframework.data.domain.Example",
+            "org.springframework.data.jpa.repository.QueryRewriter",
+            "org.springframework.data.repository.query.QueryLookupStrategy"));
     }
 
     @Test
@@ -194,6 +201,64 @@ class PluginProfileLibrariesTest {
     }
 
     @Test
+    @DisplayName("Persistence annotations outside the whitelist are refused by real names")
+    void persistenceAnnotationsOutsideWhitelistAreRefused(@TempDir Path directory) throws IOException {
+        for (String annotation : List.of("jakarta.persistence.GeneratedValue", "jakarta.persistence.Lob",
+                "jakarta.persistence.ElementCollection", "jakarta.persistence.CollectionTable",
+                "jakarta.persistence.SequenceGenerator", "jakarta.persistence.EntityListeners",
+                "jakarta.persistence.NamedQuery", "jakarta.persistence.PrimaryKeyJoinColumn", "javax.persistence.Entity",
+                "org.hibernate.annotations.CreationTimestamp", "org.hibernate.annotations.Filter",
+                "org.springframework.data.jpa.repository.EntityGraph", "org.springframework.data.jpa.repository.QueryHints",
+                "org.springframework.data.annotation.CreatedDate", "org.springframework.data.web.PageableDefault",
+                "org.springframework.data.repository.NoRepositoryBean")) {
+            JavaClasses module = CompiledModule.annotatedWith(Files.createTempDirectory(directory, "module"), MODULE_CLASS,
+                annotation);
+
+            AssertionError error = assertThrows(AssertionError.class,
+                () -> PluginProfile.noPersistenceApiOutsideWhitelist.check(module), annotation);
+            assertTrue(error.getMessage().contains("<" + annotation + ">"), error.getMessage());
+        }
+    }
+
+    @Test
+    @DisplayName("Everything DATA-024 whitelists passes by its real name, annotations and types")
+    void whitelistedPersistenceApiPasses(@TempDir Path directory) throws IOException {
+        for (String annotation : List.of("Entity", "Table", "Index", "UniqueConstraint", "MappedSuperclass", "Id",
+                "EmbeddedId", "Column", "Embeddable", "Embedded", "Enumerated", "Version", "Convert", "Converts", "Converter",
+                "Transient", "PrePersist", "PreUpdate", "PreRemove", "PostPersist", "PostUpdate", "PostRemove", "PostLoad",
+                "ManyToOne", "OneToMany", "OneToOne", "JoinColumn", "ManyToMany", "JoinColumns", "JoinTable", "MapsId",
+                "OrderBy", "OrderColumn", "ForeignKey", "metamodel.StaticMetamodel")) {
+            String name = "jakarta.persistence." + annotation;
+            JavaClasses module = CompiledModule.annotatedWith(Files.createTempDirectory(directory, "module"), MODULE_CLASS,
+                name);
+            assertDoesNotThrow(() -> PluginProfile.noPersistenceApiOutsideWhitelist.check(module), name);
+        }
+        for (String annotation : List.of("org.springframework.data.jpa.repository.Query",
+                "org.springframework.data.jpa.repository.Modifying", "org.springframework.data.jpa.repository.Lock",
+                "org.springframework.data.repository.query.Param")) {
+            JavaClasses module = CompiledModule.annotatedWith(Files.createTempDirectory(directory, "module"), MODULE_CLASS,
+                annotation);
+            assertDoesNotThrow(() -> PluginProfile.noPersistenceApiOutsideWhitelist.check(module), annotation);
+        }
+        for (String type : List.of("jakarta.persistence.EnumType", "jakarta.persistence.AttributeConverter",
+                "jakarta.persistence.LockModeType", "jakarta.persistence.FetchType", "jakarta.persistence.CascadeType",
+                "jakarta.persistence.ConstraintMode", "jakarta.persistence.criteria.CriteriaBuilder",
+                "jakarta.persistence.criteria.Predicate", "jakarta.persistence.metamodel.SingularAttribute",
+                "org.hibernate.type.SqlTypes", "org.springframework.data.repository.Repository",
+                "org.springframework.data.repository.CrudRepository", "org.springframework.data.repository.ListCrudRepository",
+                "org.springframework.data.repository.PagingAndSortingRepository",
+                "org.springframework.data.repository.ListPagingAndSortingRepository",
+                "org.springframework.data.jpa.repository.JpaRepository",
+                "org.springframework.data.jpa.repository.JpaSpecificationExecutor", "org.springframework.data.domain.Pageable",
+                "org.springframework.data.domain.PageRequest", "org.springframework.data.domain.Sort",
+                "org.springframework.data.domain.Page", "org.springframework.data.domain.Slice",
+                "org.springframework.data.domain.Persistable", "org.springframework.data.jpa.domain.Specification")) {
+            JavaClasses module = CompiledModule.using(Files.createTempDirectory(directory, "module"), MODULE_CLASS, type);
+            assertDoesNotThrow(() -> PluginProfile.noPersistenceApiOutsideWhitelist.check(module), type);
+        }
+    }
+
+    @Test
     @DisplayName("The JDK's JDBC is refused by its real packages, java.sql and javax.sql")
     void jdkJdbcIsRefused() {
         JavaClasses module = new ClassFileImporter().importClasses(ReachesDataItself.class);
@@ -232,7 +297,7 @@ class PluginProfileLibrariesTest {
     void jdkOnlyPasses() {
         JavaClasses module = new ClassFileImporter().importClasses(AlphaPrice.class);
 
-        assertEquals(28, LIBRARIES.size());
+        assertEquals(29, LIBRARIES.size());
         LIBRARIES.keySet().forEach(rule -> assertDoesNotThrow(() -> rule.check(module), rule.getDescription()));
     }
 

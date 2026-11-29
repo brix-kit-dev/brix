@@ -1,0 +1,2 @@
+# The guard's test fixture listed for PersistenceBoundaryRule.noPersistenceApiOutsideWhitelist (standard-link plan queue item 23, 23h).
+io.brix.platform.fixturepersistence.whitelistlisted.ListedLegacyEntity

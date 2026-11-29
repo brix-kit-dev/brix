@@ -1,0 +1,5 @@
+# Classes of platform-auth that already used the persistence API outside DATA-024's whitelist when
+# PersistenceBoundaryRule.noPersistenceApiOutsideWhitelist reached them (standard-link plan queue item 23, 23h, D188;
+# exemption EX-2026-012): both name EntityManager in @ConditionalOnClass. The list only shrinks.
+io.brix.platform.auth.refresh.RefreshTokenAutoConfiguration
+io.brix.platform.auth.ticket.ContextSelectionTicketAutoConfiguration

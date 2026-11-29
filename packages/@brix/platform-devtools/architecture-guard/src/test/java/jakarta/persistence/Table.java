@@ -15,4 +15,6 @@ public @interface Table {
     String schema() default "";
 
     String catalog() default "";
+
+    CheckConstraint[] check() default {};
 }

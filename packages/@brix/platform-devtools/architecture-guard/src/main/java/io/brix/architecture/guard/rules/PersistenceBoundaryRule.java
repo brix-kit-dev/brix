@@ -18,14 +18,18 @@ package io.brix.architecture.guard.rules;
 import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaAnnotation;
 import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaCodeUnit;
+import com.tngtech.archunit.core.domain.JavaEnumConstant;
 import com.tngtech.archunit.core.domain.JavaField;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
+import com.tngtech.archunit.core.domain.JavaParameter;
 import com.tngtech.archunit.core.domain.PackageMatchers;
 import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -100,6 +104,67 @@ public final class PersistenceBoundaryRule {
      * when the rule reached them.
      */
     public static final String KNOWN_CONTAINER_PERSISTENCE_USERS = "META-INF/brix/guard/container-persistence-users.txt";
+
+    /** The persistence API DATA-024's whitelist governs. */
+    private static final String[] PERSISTENCE_API = {
+        "jakarta.persistence..", "javax.persistence..", "org.hibernate..", "org.springframework.data.."
+    };
+
+    /**
+     * DATA-024's whitelist, with D186's reading of "等" for the associations: the Jakarta Persistence mappings and
+     * callbacks, the association annotations with their attribute types and the repeatable containers,
+     * {@code @JdbcTypeCode} (JSON only, checked on its value) with {@code SqlTypes}, Spring Data's declarative repository
+     * types, and {@code Specification}. A whitelisted type's nested types go with it, as {@code Sort.Direction} with
+     * {@code Sort}.
+     */
+    private static final Set<String> WHITELIST = Set.of(
+        // DATA-024 item 1: mappings and callbacks
+        "jakarta.persistence.Entity", "jakarta.persistence.Table", "jakarta.persistence.Index",
+        "jakarta.persistence.UniqueConstraint", "jakarta.persistence.MappedSuperclass", "jakarta.persistence.Id",
+        "jakarta.persistence.EmbeddedId", "jakarta.persistence.Column", "jakarta.persistence.Embeddable",
+        "jakarta.persistence.Embedded", "jakarta.persistence.Enumerated", "jakarta.persistence.EnumType",
+        "jakarta.persistence.Version", "jakarta.persistence.Convert", "jakarta.persistence.Converts",
+        "jakarta.persistence.Converter", "jakarta.persistence.AttributeConverter", "jakarta.persistence.Transient",
+        "jakarta.persistence.PrePersist", "jakarta.persistence.PreUpdate", "jakarta.persistence.PreRemove",
+        "jakarta.persistence.PostPersist", "jakarta.persistence.PostUpdate", "jakarta.persistence.PostRemove",
+        "jakarta.persistence.PostLoad", "jakarta.persistence.LockModeType",
+        // DATA-024 item 1: associations between the owner's entities, "等" as D186 reads it
+        "jakarta.persistence.ManyToOne", "jakarta.persistence.OneToMany", "jakarta.persistence.OneToOne",
+        "jakarta.persistence.JoinColumn", "jakarta.persistence.ManyToMany", "jakarta.persistence.JoinColumns",
+        "jakarta.persistence.JoinTable", "jakarta.persistence.MapsId", "jakarta.persistence.OrderBy",
+        "jakarta.persistence.OrderColumn", "jakarta.persistence.ForeignKey", "jakarta.persistence.FetchType",
+        "jakarta.persistence.CascadeType", "jakarta.persistence.ConstraintMode",
+        // DATA-024 item 2
+        "org.hibernate.annotations.JdbcTypeCode", "org.hibernate.type.SqlTypes",
+        // DATA-024 item 3
+        "org.springframework.data.repository.Repository", "org.springframework.data.repository.CrudRepository",
+        "org.springframework.data.repository.ListCrudRepository",
+        "org.springframework.data.repository.PagingAndSortingRepository",
+        "org.springframework.data.repository.ListPagingAndSortingRepository",
+        "org.springframework.data.jpa.repository.JpaRepository",
+        "org.springframework.data.jpa.repository.JpaSpecificationExecutor",
+        "org.springframework.data.jpa.repository.Query", "org.springframework.data.jpa.repository.Modifying",
+        "org.springframework.data.jpa.repository.Lock", "org.springframework.data.repository.query.Param",
+        "org.springframework.data.domain.Pageable", "org.springframework.data.domain.PageRequest",
+        "org.springframework.data.domain.Sort", "org.springframework.data.domain.Page",
+        "org.springframework.data.domain.Slice", "org.springframework.data.domain.Persistable",
+        // DATA-024 item 4
+        "org.springframework.data.jpa.domain.Specification");
+
+    /** D186: the Criteria API, which only a Specification reaches once EntityManager is refused, and the static metamodel. */
+    private static final String[] WHITELISTED_PACKAGES = {"jakarta.persistence.criteria..", "jakarta.persistence.metamodel.."};
+
+    /** Hibernate's JSON type code ({@code SqlTypes.JSON}), the only one {@code @JdbcTypeCode} may name. */
+    private static final int SQL_TYPES_JSON = 3001;
+
+    private static final String JDBC_TYPE_CODE = "org.hibernate.annotations.JdbcTypeCode";
+    private static final String MODIFYING = "org.springframework.data.jpa.repository.Modifying";
+
+    /**
+     * Where a module lists its classes that already used the persistence API outside DATA-024's whitelist when the rule
+     * reached them.
+     */
+    public static final String KNOWN_OUTSIDE_WHITELIST_USERS = "META-INF/brix/guard/persistence-outside-whitelist-users.txt";
 
     /** Spring Data's query annotation: JPQL unless {@code nativeQuery = true}. */
     private static final String QUERY = "org.springframework.data.jpa.repository.Query";
@@ -214,6 +279,31 @@ public final class PersistenceBoundaryRule {
     }
 
     /**
+     * Refuses the persistence API outside DATA-024's whitelist, read with D186: any other Jakarta Persistence type (such
+     * as {@code @GeneratedValue}, {@code @Lob}, {@code @ElementCollection}, {@code EntityManager} or an exception type),
+     * all of {@code javax.persistence}, Hibernate beyond {@code @JdbcTypeCode} and {@code SqlTypes}, and Spring Data
+     * beyond its declarative repository types. Also refuses {@code @JdbcTypeCode} with a type code other than JSON, and
+     * {@code @Modifying(clearAutomatically = true)} without {@code flushAutomatically = true}. A class is judged by what it
+     * writes: an annotation counts with the annotation type and the values set on it, not with the defaults of its
+     * members ({@code @Query}'s default query rewriter belongs to {@code @Query}). What other rules refuse is left to
+     * them: Spring Data Redis, the container's repository configuration and factories
+     * ({@link #noContainerManagedPersistence()}) and the native SQL annotations ({@link #noNativeSql()}). A class listed
+     * in {@value #KNOWN_OUTSIDE_WHITELIST_USERS} of its module is let through, by this rule only, its nested classes too.
+     *
+     * @return ArchUnit rule instance
+     */
+    public static ArchRule noPersistenceApiOutsideWhitelist() {
+        return classes()
+                .should(new UseOnlyWhitelistedPersistenceApi(
+                        KnownViolations.read(KNOWN_OUTSIDE_WHITELIST_USERS, KnownViolations.classLoader())))
+                .because("root A-13, DATA-024, DATA-025: a plugin maps its entities with the whitelisted Jakarta "
+                        + "Persistence annotations, takes its keys from IdGeneratorCapability, declares Spring Data "
+                        + "repository interfaces queried in JPQL and receives failures as PersistenceCapabilityException "
+                        + "codes; anything else waits for a root RFC. A class that already used more is listed in "
+                        + KNOWN_OUTSIDE_WHITELIST_USERS + " of its module, and the lists only shrink");
+    }
+
+    /**
      * Refuses native SQL in any form: {@code @Query(nativeQuery = true)}, {@code @NativeQuery}, {@code @Procedure}, named
      * native queries, stored procedures and their result mappings, calls to {@code createNativeQuery} and the other
      * methods that run native SQL or a stored procedure, and JPQL that calls a database function through
@@ -303,6 +393,121 @@ public final class PersistenceBoundaryRule {
                 }
             }
         }
+    }
+
+    /**
+     * A class uses the persistence API only as DATA-024 whitelists it, unless its module lists it. Annotation
+     * dependencies are judged by what the class writes: ArchUnit also counts the defaults of an annotation's members,
+     * which belong to the annotation, so they are set aside and the annotations are walked here instead.
+     */
+    private static final class UseOnlyWhitelistedPersistenceApi extends ArchCondition<JavaClass> {
+
+        private static final String ANNOTATED_WITH = " is annotated with <";
+        private static final String ANNOTATION_MEMBER = " has annotation member of type <";
+
+        private final PackageMatchers persistence = PackageMatchers.of(PERSISTENCE_API);
+        private final PackageMatchers whitelistedPackages = PackageMatchers.of(WHITELISTED_PACKAGES);
+        private final PackageMatchers judgedElsewhere =
+                PackageMatchers.of(with(CONTAINER_PERSISTENCE, "org.springframework.data.redis.."));
+        private final Set<String> known;
+
+        UseOnlyWhitelistedPersistenceApi(Set<String> known) {
+            super("only use the persistence API that DATA-024 whitelists");
+            this.known = known;
+        }
+
+        @Override
+        public void check(JavaClass type, ConditionEvents events) {
+            if (KnownViolations.listed(type.getName(), known)) {
+                return;
+            }
+            for (Dependency dependency : type.getDirectDependenciesFromSelf()) {
+                String description = dependency.getDescription();
+                if (!description.contains(ANNOTATED_WITH) && !description.contains(ANNOTATION_MEMBER)
+                        && refused(dependency.getTargetClass())) {
+                    events.add(SimpleConditionEvent.violated(type, description));
+                }
+            }
+            checkAnnotations(type, type.getDescription(), type.getAnnotations(), events);
+            for (JavaField field : type.getFields()) {
+                checkAnnotations(type, field.getDescription(), field.getAnnotations(), events);
+            }
+            for (JavaCodeUnit codeUnit : type.getCodeUnits()) {
+                checkAnnotations(type, codeUnit.getDescription(), codeUnit.getAnnotations(), events);
+                for (JavaParameter parameter : codeUnit.getParameters()) {
+                    checkAnnotations(type, parameter.getDescription(), parameter.getAnnotations(), events);
+                }
+            }
+        }
+
+        private void checkAnnotations(JavaClass type, String where, Iterable<? extends JavaAnnotation<?>> annotations,
+                ConditionEvents events) {
+            for (JavaAnnotation<?> annotation : annotations) {
+                checkAnnotation(type, where, annotation, events);
+            }
+        }
+
+        private void checkAnnotation(JavaClass type, String where, JavaAnnotation<?> annotation, ConditionEvents events) {
+            if (refused(annotation.getRawType())) {
+                events.add(SimpleConditionEvent.violated(type, where + ANNOTATED_WITH + annotation.getRawType().getName()
+                        + ">"));
+            }
+            checkMembers(type, where, annotation, events);
+        }
+
+        /** The values a class sets on an annotation, and the two whitelisted annotations whose values matter. */
+        private void checkMembers(JavaClass type, String where, JavaAnnotation<?> annotation, ConditionEvents events) {
+            String name = annotation.getRawType().getName();
+            if (JDBC_TYPE_CODE.equals(name)) {
+                Object code = annotation.get("value").orElse(null);
+                if (!Integer.valueOf(SQL_TYPES_JSON).equals(code)) {
+                    events.add(SimpleConditionEvent.violated(type, where + " maps with @JdbcTypeCode(" + code
+                            + "), not SqlTypes.JSON (" + SQL_TYPES_JSON + ")"));
+                }
+            }
+            if (MODIFYING.equals(name) && Boolean.TRUE.equals(annotation.get("clearAutomatically").orElse(false))
+                    && !Boolean.TRUE.equals(annotation.get("flushAutomatically").orElse(false))) {
+                events.add(SimpleConditionEvent.violated(type, where + " clears the persistence context without "
+                        + "flushing it: @Modifying(clearAutomatically = true) without flushAutomatically = true"));
+            }
+            for (String property : annotation.getProperties().keySet()) {
+                if (annotation.hasExplicitlyDeclaredProperty(property)) {
+                    checkValue(type, where, annotation, property, annotation.getExplicitlyDeclaredProperty(property),
+                            events);
+                }
+            }
+        }
+
+        private void checkValue(JavaClass type, String where, JavaAnnotation<?> annotation, String property, Object value,
+                ConditionEvents events) {
+            for (Object element : value instanceof Object[] array ? List.of(array) : List.of(value)) {
+                JavaClass named = element instanceof JavaClass javaClass ? javaClass
+                        : element instanceof JavaEnumConstant constant ? constant.getDeclaringClass()
+                        : element instanceof JavaAnnotation<?> nested ? nested.getRawType() : null;
+                if (named != null && refused(named)) {
+                    events.add(SimpleConditionEvent.violated(type, where + " names <" + named.getName() + "> in @"
+                            + annotation.getRawType().getSimpleName() + "(" + property + ")"));
+                }
+                if (element instanceof JavaAnnotation<?> nested) {
+                    checkMembers(type, where, nested, events);
+                }
+            }
+        }
+
+        private boolean refused(JavaClass target) {
+            JavaClass base = target.getBaseComponentType();
+            String packageName = base.getPackageName();
+            String name = base.getName();
+            return persistence.test(packageName) && !whitelistedPackages.test(packageName)
+                    && !judgedElsewhere.test(packageName) && !KnownViolations.listed(name, WHITELIST)
+                    && !NATIVE_TYPE_ANNOTATIONS.contains(name) && !NATIVE_METHOD_ANNOTATIONS.contains(name);
+        }
+    }
+
+    private static String[] with(String[] packages, String... more) {
+        String[] all = Arrays.copyOf(packages, packages.length + more.length);
+        System.arraycopy(more, 0, all, packages.length, more.length);
+        return all;
     }
 
     private static void checkQueries(JavaMethod method, ConditionEvents events) {
