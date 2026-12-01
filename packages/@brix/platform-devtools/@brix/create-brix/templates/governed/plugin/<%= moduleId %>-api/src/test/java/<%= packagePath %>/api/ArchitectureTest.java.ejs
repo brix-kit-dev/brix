@@ -8,13 +8,14 @@ import io.brix.architecture.guard.BrixArchitectureRules;
 import io.brix.architecture.guard.ModuleClasses;
 
 /**
- * The Architecture Guard's rules for plugin code, on this module's own classes: {@code mvn verify} fails on a class that
- * breaks one, with the rule's reason. Until the module has classes, its rules are reported as skipped. See the Testing
- * guide in the Brix documentation.
+ * The Architecture Guard's rules for a plugin's api module, on this module's own classes: every rule for plugin code,
+ * and those of a published contract, which uses only the JDK, the runtime's contract types and its own classes.
+ * {@code mvn verify} fails on a class that breaks one, with the rule's reason. Until the module has classes, its rules
+ * are reported as skipped. See the Testing guide in the Brix documentation.
  */
 @AnalyzeClasses(locations = ModuleClasses.class)
 class ArchitectureTest {
 
     @ArchTest
-    static final ArchTests pluginRules = BrixArchitectureRules.pluginProfile();
+    static final ArchTests apiRules = BrixArchitectureRules.pluginApiProfile();
 }

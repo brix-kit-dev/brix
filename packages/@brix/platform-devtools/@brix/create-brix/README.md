@@ -94,7 +94,9 @@ app-<name>/
 ```
 
 Each module's `ArchitectureTest` applies the Architecture Guard's plugin rules, `BrixArchitectureRules.pluginProfile()`,
-to the module's own classes (`ModuleClasses`): `mvn verify` fails on a class that breaks one, with the rule's reason.
+to the module's own classes (`ModuleClasses`); the api module applies `BrixArchitectureRules.pluginApiProfile()`, the
+plugin rules and those of a published contract, which uses only the JDK, the runtime's contract types and its own
+classes: `mvn verify` fails on a class that breaks one, with the rule's reason.
 Until a module has classes, as the api and core modules right after generation, its rules are reported as skipped. The
 guard (`io.brix:architecture-guard`) comes at test scope in the version of the runtime the plugin compiles against.
 

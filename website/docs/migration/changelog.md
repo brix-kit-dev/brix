@@ -212,6 +212,8 @@ All notable changes to Brix Framework are documented here.
   provider, no capability, capability handle or `CapabilityRegistry` (`TenantTarget` stays allowed), no
   `RuntimeContext`, `AbstractModule`, `@Module` or `@EventHandler`, nothing of `io.runtime.sdk.host` or
   `io.runtime.sdk.tracing`.
+  The platform's api modules, the samples' and the api module of a plugin `create-brix phase7 plugin` generates run
+  `pluginApiProfile()` instead of `pluginProfile()`; none of them uses anything the two rules refuse.
 - **Platform role and permission IDs in `platform-auth-api`** (super-admin 4.0.1 §4). The new artifact holds
   `io.brix.platform.auth.api.RoleCode` (`PLATFORM_SUPER_ADMIN`) and `PermissionCode` (the catalog's ten `platform:*`
   IDs), with no implementation and no dependency. platform-admin names them from there: an operational module may

@@ -14,13 +14,13 @@ import io.brix.architecture.guard.BrixArchitectureRules;
 import io.brix.architecture.guard.ModuleClasses;
 
 /**
- * sample-shipping-api is the {@code moduleKind=plugin-api} artifact of sample-shipping. It runs the guard's plugin
- * profile on its own classes, by its moduleKind (root BRX-RS-MANIFEST-009; standard-link plan queue item 22, 22f,
- * D180).
+ * sample-shipping-api is the {@code moduleKind=plugin-api} artifact of sample-shipping. It runs the guard's plugin api
+ * profile, the plugin profile and the rules of a published contract, on its own classes, by its moduleKind (root
+ * BRX-RS-MANIFEST-006, MANIFEST-009; standard-link plan queue item 22, 22f, D180; queue item 24, 24d, D192).
  */
 @AnalyzeClasses(locations = ModuleClasses.class)
 class ArchitectureTest {
 
     @ArchTest
-    static final ArchTests pluginRules = BrixArchitectureRules.pluginProfile();
+    static final ArchTests apiRules = BrixArchitectureRules.pluginApiProfile();
 }

@@ -841,8 +841,11 @@ class ArchitectureTest {
 }
 ```
 
-`ModuleClasses` reads the module's `target/classes`, so each module checks its own classes only: `backend/api` and
-`backend/server` have the same test. Until a module has classes, its rules are reported as skipped. Each module's pom
+`ModuleClasses` reads the module's `target/classes`, so each module checks its own classes only: `backend/server` has
+the same test, and `backend/api` applies `BrixArchitectureRules.pluginApiProfile()`, the plugin rules and those of a
+published contract, which uses only the JDK, the runtime's contract types and its own classes
+([Plugin API Modules](../guides/testing.md#plugin-api-modules)). Until a module has classes, its rules are reported as
+skipped. Each module's pom
 has the guard at test scope, in the runtime's version; it brings ArchUnit and the JUnit engine that runs the rules. If
 you set up a module yourself, add the dependency and the test class:
 

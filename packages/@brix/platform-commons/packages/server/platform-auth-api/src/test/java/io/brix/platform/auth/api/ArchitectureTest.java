@@ -13,8 +13,9 @@ import com.tngtech.archunit.junit.ArchTests;
 import io.brix.architecture.guard.BrixArchitectureRules;
 
 /**
- * platform-auth-api is the {@code moduleKind=plugin-api} artifact of platform-auth. It runs the plugin profile, by its
- * moduleKind (root BRX-RS-MANIFEST-009), and the commons profile (standard-link queue item 15, D137).
+ * platform-auth-api is the {@code moduleKind=plugin-api} artifact of platform-auth. It runs the plugin api profile, the
+ * plugin profile and the rules of a published contract, by its moduleKind (root BRX-RS-MANIFEST-006, MANIFEST-009;
+ * standard-link queue item 24, 24d, D192), and the commons profile (queue item 15, D137).
  */
 @AnalyzeClasses(
     packages = "io.brix.platform.auth.api",
@@ -23,7 +24,7 @@ import io.brix.architecture.guard.BrixArchitectureRules;
 class ArchitectureTest {
 
     @ArchTest
-    static final ArchTests pluginRules = BrixArchitectureRules.pluginProfile();
+    static final ArchTests apiRules = BrixArchitectureRules.pluginApiProfile();
 
     @ArchTest
     static final ArchTests platformRules = BrixArchitectureRules.commonsProfile();

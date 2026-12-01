@@ -787,7 +787,9 @@ in each pom; it brings ArchUnit and the JUnit engine that runs the rules. For a 
 </dependency>
 ```
 
-`BrixArchitectureRules.pluginProfile()` is the guard's rule set for plugin code; rules of your own sit next to it.
+`BrixArchitectureRules.pluginProfile()` is the guard's rule set for plugin code; rules of your own sit next to it. The
+api module applies `BrixArchitectureRules.pluginApiProfile()` instead, the plugin rules and those of a published
+contract ([Plugin API Modules](./testing.md#plugin-api-modules)).
 `ModuleClasses` gives the test its own module's classes, so each of the three modules checks its own. Until a module
 has classes, its rules are reported as skipped.
 

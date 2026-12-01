@@ -101,7 +101,10 @@ try {
     assert(source.includes(`package io.brix.app.phase7.plugin.${kind};`), `the ${kind} ArchitectureTest is in the module's package`);
     assert(source.includes('@AnalyzeClasses(locations = ModuleClasses.class)'),
       `the ${kind} ArchitectureTest reads the module's own classes`);
-    assert(source.includes('BrixArchitectureRules.pluginProfile()'), `the ${kind} ArchitectureTest runs the plugin profile`);
+    // The api module runs the plugin api profile, the plugin profile and the rules of a published contract (standard-link
+    // queue item 24, 24d, D192).
+    const profile = kind === 'api' ? 'BrixArchitectureRules.pluginApiProfile()' : 'BrixArchitectureRules.pluginProfile()';
+    assert(source.includes(profile), `the ${kind} ArchitectureTest runs ${profile}`);
     const modulePom = await readFile(files.find((file) => file.endsWith(`phase7-plugin-${kind}/pom.xml`)), 'utf-8');
     assert(/<artifactId>architecture-guard<\/artifactId>\s*<version>3\.2\.0<\/version>\s*<scope>test<\/scope>/.test(modulePom),
       `the ${kind} module has the guard of the runtime it compiles against, at test scope`);
