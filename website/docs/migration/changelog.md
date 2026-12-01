@@ -438,6 +438,14 @@ All notable changes to Brix Framework are documented here.
   `BOOTSTRAP_CREATE_FIRST_ADMIN`. Their IDs are retired and never reused. `PlatformPermissions` keeps
   `BOOTSTRAP_ROLE` and `defaultPermissionsFor`, which gives a bootstrap role nothing: a bootstrap session gets its
   permissions from the identity owner when it is opened.
+- The Architecture Guard's `JavaStaticBoundaryExecutor`, with `BrixArchitectureRules.javaStaticBoundaryExecutor()`,
+  `JavaStaticBoundaryRequirement`, `JavaStaticBoundaryRuleResult` and `JavaStaticBoundaryViolationException`: a second
+  table of rules by `moduleKind` that no module ran. Its three plugin-api rules (no infrastructure adapter, no runtime
+  implementation, no Spring container) are in the plugin profile, which a module runs from its `ArchitectureTest`.
+  The guard no longer depends on architecture-governance.
+- `DataOwnershipRule.noRawPersistenceApiInCoreOrDomain()`, which nothing ran either: it refused in core and domain
+  packages the Jakarta Persistence mappings and Spring Data repositories root DATA-024 lets a plugin core use. The
+  plugin profile's persistence rules judge them.
 
 ### 🐛 Fixed
 

@@ -73,14 +73,4 @@ class DataOwnershipRuleTest {
         assertThrows(AssertionError.class, () -> DataOwnershipRule.noCrossPluginRepositoryAccess()
             .check(new ClassFileImporter().importPath(Files.createTempDirectory(directory, "empty"))));
     }
-
-    @Test
-    @DisplayName("Raw persistence APIs in core/domain fail the Phase 4 Data Owner rule")
-    void rawPersistenceApiInDomainFails() {
-        var classes = new ClassFileImporter()
-            .importPackages("io.brix.samples.fixturebooking.domain");
-
-        assertThrows(AssertionError.class,
-            () -> DataOwnershipRule.noRawPersistenceApiInCoreOrDomain().check(classes));
-    }
 }

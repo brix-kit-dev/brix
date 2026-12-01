@@ -78,25 +78,6 @@ public final class DataOwnershipRule {
     }
 
     /**
-     * Plugin core and domain code must not depend on raw persistence APIs.
-     *
-     * @return ArchUnit rule instance
-     */
-    public static ArchRule noRawPersistenceApiInCoreOrDomain() {
-        return noClasses()
-                .that().resideInAnyPackage("..core..", "..domain..")
-                .should().dependOnClassesThat()
-                .resideInAnyPackage(
-                    "jakarta.persistence..",
-                    "javax.persistence..",
-                    "org.springframework.data.jpa..",
-                    "org.jooq..",
-                    "java.sql..")
-                .because("A-8/Phase 4: plugin core/domain must stay persistence-agnostic")
-                .allowEmptyShould(true);
-    }
-    
-    /**
      * Specific rule: Plugin A cannot access Plugin B's repositories.
      *
      * <p>Example usage:</p>
