@@ -33,7 +33,7 @@ import org.junit.jupiter.api.Test;
 class PluginApiProfileTest {
 
     /** The api's own rules, next to the plugin profile. */
-    private static final Set<String> API_RULES = Set.of("onlyContractTypes");
+    private static final Set<String> API_RULES = Set.of("onlyContractTypes", "noRuntimeSide");
 
     @Test
     @DisplayName("The entry point is the api profile, and the api profile runs the whole plugin profile")
@@ -66,5 +66,17 @@ class PluginApiProfileTest {
         AssertionError error = assertThrows(AssertionError.class, () -> PluginApiProfile.onlyContractTypes.check(validated));
         assertTrue(error.getMessage().contains("<jakarta.validation.constraints.NotBlank>"), error.getMessage());
         assertDoesNotThrow(() -> PluginApiProfile.onlyContractTypes.check(contract));
+    }
+
+    @Test
+    @DisplayName("The runtime field runs the runtime rule: a handler factory in an api class fails, a contract passes")
+    void runtimeFieldRunsTheRuntimeRule() {
+        JavaClasses factory = new ClassFileImporter().importClasses(
+            io.brix.samples.fixtureapi.runtime.MakesHandlers.class);
+        JavaClasses contract = new ClassFileImporter().importPackages("io.brix.samples.fixtureapi.internal");
+
+        AssertionError error = assertThrows(AssertionError.class, () -> PluginApiProfile.noRuntimeSide.check(factory));
+        assertTrue(error.getMessage().contains("<io.runtime.sdk.plugin.HandlerFactory>"), error.getMessage());
+        assertDoesNotThrow(() -> PluginApiProfile.noRuntimeSide.check(contract));
     }
 }

@@ -53,4 +53,12 @@ public final class PluginApiProfile {
      */
     @ArchTest
     static final ArchRule onlyContractTypes = ApiContractRule.onlyContractTypes();
+
+    /**
+     * No implementation: nothing of the runtime side of the L2A contract, the plugin SPI and its contexts, internal
+     * contract providers, capabilities, their handles and registry, the old runtime entry, the host and the tracing types
+     * (root BRX-RS-MANIFEST-006, MANIFEST-011, LAYER-005)
+     */
+    @ArchTest
+    static final ArchRule noRuntimeSide = ApiContractRule.noRuntimeSide();
 }

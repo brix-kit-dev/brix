@@ -207,7 +207,11 @@ All notable changes to Brix Framework are documented here.
   packages. An annotation counts with the values a class sets on it, not with its members' defaults. A module lists
   the classes that already used more in `META-INF/brix/guard/api-non-contract-users.txt` of its test resources, under
   an exemption, and the list only shrinks. ArchUnit does not see an annotation written only on a type argument, such
-  as `List<@NotBlank String>`.
+  as `List<@NotBlank String>`. The profile's `ApiContractRule.noRuntimeSide` keeps an api class from implementing or
+  reaching the runtime (root BRX-RS-MANIFEST-011, LAYER-005): no plugin SPI or `PluginContext`, no internal contract
+  provider, no capability, capability handle or `CapabilityRegistry` (`TenantTarget` stays allowed), no
+  `RuntimeContext`, `AbstractModule`, `@Module` or `@EventHandler`, nothing of `io.runtime.sdk.host` or
+  `io.runtime.sdk.tracing`.
 - **Platform role and permission IDs in `platform-auth-api`** (super-admin 4.0.1 §4). The new artifact holds
   `io.brix.platform.auth.api.RoleCode` (`PLATFORM_SUPER_ADMIN`) and `PermissionCode` (the catalog's ten `platform:*`
   IDs), with no implementation and no dependency. platform-admin names them from there: an operational module may

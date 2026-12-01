@@ -14,22 +14,36 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import io.brix.platform.fixtureapi.listed.ListedLegacyRequest;
 import io.brix.platform.fixtureapi.listed.UnlistedRequest;
+import io.brix.samples.fixtureapi.runtime.ExtendsModule;
+import io.brix.samples.fixtureapi.runtime.HandlesEvents;
+import io.brix.samples.fixtureapi.runtime.HoldsCapability;
+import io.brix.samples.fixtureapi.runtime.HoldsPluginContext;
+import io.brix.samples.fixtureapi.runtime.KnowsHost;
+import io.brix.samples.fixtureapi.runtime.LooksUpRegistry;
+import io.brix.samples.fixtureapi.runtime.MakesHandlers;
+import io.brix.samples.fixtureapi.runtime.MarkedModule;
+import io.brix.samples.fixtureapi.runtime.ProvidesContract;
+import io.brix.samples.fixtureapi.runtime.ReadsRuntimeContext;
+import io.brix.samples.fixtureapi.runtime.RecordsInvocation;
+import io.brix.samples.fixtureapi.runtime.TakesUnitOfWork;
 import io.brix.samples.fixtureapi.split.Header;
 import io.brix.samples.fixtureapi.split.Letter;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Proves the contract rule of an api artifact (root BRX-RS-MANIFEST-006): a contract written with the JDK, the L2A
- * contract types and its own classes passes; a framework or library type, annotation-only or class-retained, another
- * plugin's type and a JDK type outside the {@code java} packages each fail, named; an annotation counts with what the
- * class sets on it, not with its members' defaults; a class the module lists passes this rule only; a module without
- * classes fails.
+ * Proves the rules of an api artifact (root BRX-RS-MANIFEST-006). The contract rule: a contract written with the JDK,
+ * the L2A contract types and its own classes passes; a framework or library type, annotation-only or class-retained,
+ * another plugin's type and a JDK type outside the {@code java} packages each fail, named; an annotation counts with
+ * what the class sets on it, not with its members' defaults; a class the module lists passes this rule only. The
+ * runtime rule: each kind of the L2A runtime side fails, an internal contract in L2A value types passes. A module
+ * without classes fails both.
  */
 class ApiContractRuleTest {
 
@@ -133,5 +147,40 @@ class ApiContractRuleTest {
         JavaClasses none = new ClassFileImporter().importPath(Files.createDirectories(directory.resolve("empty")));
 
         assertThrows(AssertionError.class, () -> ApiContractRule.onlyContractTypes().check(none));
+        assertThrows(AssertionError.class, () -> ApiContractRule.noRuntimeSide().check(none));
+    }
+
+    @Test
+    @DisplayName("Each kind of the L2A runtime side fails in an api class, on its own and named")
+    void runtimeSideFails() {
+        Map<Class<?>, String> refused = new LinkedHashMap<>();
+        refused.put(MakesHandlers.class, "io.runtime.sdk.plugin.HandlerFactory");
+        refused.put(HoldsPluginContext.class, "io.runtime.sdk.plugin.PluginContext");
+        refused.put(ProvidesContract.class, "io.runtime.sdk.internalcontract.InternalContractProvider");
+        refused.put(HoldsCapability.class, "io.runtime.sdk.capability.PersistenceCapability");
+        refused.put(TakesUnitOfWork.class, "io.runtime.sdk.capability.UnitOfWork");
+        refused.put(LooksUpRegistry.class, "io.runtime.sdk.capability.registry.CapabilityRegistry");
+        refused.put(ExtendsModule.class, "io.runtime.sdk.support.AbstractModule");
+        refused.put(ReadsRuntimeContext.class, "io.runtime.sdk.context.RuntimeContext");
+        refused.put(MarkedModule.class, "io.runtime.sdk.annotation.Module");
+        refused.put(HandlesEvents.class, "io.runtime.sdk.annotation.EventHandler");
+        refused.put(KnowsHost.class, "io.runtime.sdk.host.HostType");
+        refused.put(RecordsInvocation.class, "io.runtime.sdk.tracing.CapabilityInvocation");
+        refused.forEach((type, target) -> {
+            JavaClasses module = new ClassFileImporter().importClasses(type);
+            AssertionError error = assertThrows(AssertionError.class, () -> ApiContractRule.noRuntimeSide().check(module),
+                type.getSimpleName());
+            assertTrue(error.getMessage().contains("<" + target + ">"), target + " in " + error.getMessage());
+            assertTrue(error.getMessage().contains(type.getName()), type.getName() + " in " + error.getMessage());
+        });
+    }
+
+    @Test
+    @DisplayName("An internal contract in L2A value types passes both rules: its command names its target tenant")
+    void internalContractInL2aValueTypesPasses() {
+        JavaClasses contract = new ClassFileImporter().importPackages(FIXTURES + "internal", FIXTURES + "api");
+
+        assertDoesNotThrow(() -> ApiContractRule.noRuntimeSide().check(contract));
+        assertDoesNotThrow(() -> ApiContractRule.onlyContractTypes().check(contract));
     }
 }
