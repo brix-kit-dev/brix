@@ -199,6 +199,15 @@ All notable changes to Brix Framework are documented here.
   the manifest, binds the owner's schema, runs the migrations and turns failures into `PersistenceCapabilityException`
   codes. No plugin module of either repository used any of the others; platform-auth lists 2 classes for each of the
   three rules, the enterprise plugins 13, 33 and 25.
+- **A plugin's api module has a profile of its own** (root BRX-RS-MANIFEST-006). `BrixArchitectureRules.pluginApiProfile()`
+  runs every rule of the plugin profile and `ApiContractRule.onlyContractTypes`: an api class uses only the JDK's
+  `java` packages, the L2A contract (`io.runtime.sdk`) and the classes of its own module, the ones its test imports.
+  Spring and Spring Data, Jakarta APIs such as Bean Validation, Jackson, Swagger, Hibernate, Lombok's `@Generated` and
+  any other library fail, annotation-only or class-retained, and so do another plugin's classes and the JDK's `javax`
+  packages. An annotation counts with the values a class sets on it, not with its members' defaults. A module lists
+  the classes that already used more in `META-INF/brix/guard/api-non-contract-users.txt` of its test resources, under
+  an exemption, and the list only shrinks. ArchUnit does not see an annotation written only on a type argument, such
+  as `List<@NotBlank String>`.
 - **Platform role and permission IDs in `platform-auth-api`** (super-admin 4.0.1 §4). The new artifact holds
   `io.brix.platform.auth.api.RoleCode` (`PLATFORM_SUPER_ADMIN`) and `PermissionCode` (the catalog's ten `platform:*`
   IDs), with no implementation and no dependency. platform-admin names them from there: an operational module may

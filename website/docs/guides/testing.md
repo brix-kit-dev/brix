@@ -434,7 +434,8 @@ the module's own packages.
 | Data ownership | The platform tenant module's entities, repositories, mappers and validation | Plugin packages |
 
 Capabilities live in `io.runtime.sdk.*`, the packages of `runtime-sdk-api`: use them instead. The guard has other
-profiles for other modules: `adapterProfile()`, `sdkProfile()`, `commonsProfile()` and `operationalProfile()`.
+profiles for other modules: `pluginApiProfile()` for a plugin's api module ([below](#plugin-api-modules)),
+`adapterProfile()`, `sdkProfile()`, `commonsProfile()` and `operationalProfile()`.
 
 A module that already read configuration with `@Value` when it started running the profile lists those members, one
 per line as `<class name>#<member name>` (a constructor is `<init>`), in `META-INF/brix/guard/spring-value-readers.txt`
@@ -472,6 +473,35 @@ puts a plugin, `io.brix.enterprise.app.<plugin>` and `io.brix.samples.<plugin>`.
 `api` package, its published contract, and nothing else of it. A plugin in a package of its own, such as
 `com.example.todo`, gets every other rule in the table, but the guard cannot tell it from other plugins: the
 "Other plugins" and "Data ownership" rows do not apply to it.
+
+### Plugin API Modules
+
+A plugin's `moduleKind=plugin-api` module publishes its contract: the query, command and event schemas, the records
+and constants the contract generator writes from them, and the event payloads. Other plugins compile against it, so
+whatever it uses becomes theirs. It runs `BrixArchitectureRules.pluginApiProfile()`: every rule of the plugin profile,
+and on top (root BRX-RS-MANIFEST-006):
+
+| Rule | Refused | In |
+|---|---|---|
+| `onlyContractTypes` | Any type outside the JDK's `java` packages, the L2A contract (`io.runtime.sdk`) and the module's own classes: Spring and Spring Data (`Page`, `Pageable`), Jakarta APIs such as Bean Validation, Jackson, Swagger, Hibernate, Lombok's `@Generated` and any other library, annotation-only or class-retained; another plugin's classes; the JDK's `javax` packages. An annotation counts with the values a class sets on it, not with its members' defaults. The schema is the contract's only source: the dispatcher validates requests against it, and its generated records check their values when they are made | All classes, except those a module lists (see below) |
+
+The module's own classes are the ones its test imports, so the test reads them with `ModuleClasses`: a type of the
+same package in another artifact belongs to another module.
+
+```java
+@AnalyzeClasses(locations = ModuleClasses.class)
+class ArchitectureTest {
+
+    @ArchTest
+    static final ArchTests apiRules = BrixArchitectureRules.pluginApiProfile();
+}
+```
+
+A module whose api classes already used more when the rule reached them lists those classes, one per line, in
+`META-INF/brix/guard/api-non-contract-users.txt` of its test resources, under an approved exemption: the listed classes
+and their nested classes pass `onlyContractTypes` and nothing else, any other class of the module fails, and the list
+only shrinks. ArchUnit does not see an annotation written only on a type argument, such as `List<@NotBlank String>`:
+keep such libraries out of an api module's dependencies.
 
 ### Platform Operational Modules
 

@@ -1,0 +1,2 @@
+# The guard's test fixture listed for ApiContractRule.onlyContractTypes (standard-link plan queue item 24, 24b).
+io.brix.platform.fixtureapi.listed.ListedLegacyRequest

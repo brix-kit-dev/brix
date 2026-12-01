@@ -382,6 +382,8 @@ class ArchitectureTest {
 - `BrixArchitectureRules`, in `io.brix.architecture.guard`, is the entry point. The rule classes behind it, such as
   `AdapterIsolationRule`, are final and offer static rules only: use them, do not extend them.
 - [Standard Architecture Rules](./testing.md#standard-architecture-rules) lists what the plugin profile refuses.
+- A plugin's api module (`moduleKind=plugin-api`) runs `pluginApiProfile()`, the plugin profile and the rules of a
+  published contract ([what it adds](./testing.md#plugin-api-modules)).
 - Other modules use other profiles: `adapterProfile()` for infrastructure adapters, `sdkProfile()` for the SDK,
   `commonsProfile()` for platform commons and `operationalProfile()` for platform operational modules
   ([what it refuses](./testing.md#platform-operational-modules)). A platform plugin, such as platform-audit, runs
