@@ -79,6 +79,16 @@
             <version>6.0.3</version>
             <scope>test</scope>
         </dependency>
+        <!--
+            Reads the plugin manifests and operational descriptors of this repository in RepositoryGuardProfilesTest;
+            the version Spring Boot 4.1.1 uses (standard-link plan queue item 25, 25c, D200).
+        -->
+        <dependency>
+            <groupId>org.yaml</groupId>
+            <artifactId>snakeyaml</artifactId>
+            <version>2.6</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>

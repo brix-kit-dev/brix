@@ -214,6 +214,18 @@ All notable changes to Brix Framework are documented here.
   `io.runtime.sdk.tracing`.
   The platform's api modules, the samples' and the api module of a plugin `create-brix phase7 plugin` generates run
   `pluginApiProfile()` instead of `pluginProfile()`; none of them uses anything the two rules refuse.
+- **Every plugin and operational module of brix runs the guard profile of its kind, or the build fails.** The guard
+  module's `RepositoryGuardProfilesTest` walks the repository and takes each module's `moduleKind` from metadata only
+  (root BRX-RS-MANIFEST-009): the `modules[]` of a plugin's `plugin-manifest.yaml` and an operational module's
+  `platform-operational.yaml`. Each such module has a test under `src/test/java` that reads its classes with
+  `@AnalyzeClasses(locations = ModuleClasses.class)`, has no `@Disabled` or `@ArchIgnore`, and calls the profile of
+  its kind: `pluginApiProfile()` for `plugin-api`, `pluginProfile()` (or the deprecated `coreProfileV2()`) for
+  `plugin-core`, `pluginProfile()` for `plugin-server` and `operationalProfile()` for `platform-operational`. A test
+  that calls the profile of another kind fails; `commonsProfile()` may come on top. A module with main classes under a
+  plugin root is listed by a manifest as one of the three plugin kinds, a manifest entry names a module of the
+  repository, and a module has one kind. The sixteen plugin and operational modules of brix pass. Architecture
+  Check's guard job and Code Coverage run it. See
+  [Every Module Runs Its Profile](../guides/testing.md#every-module-runs-its-profile).
 - **Platform role and permission IDs in `platform-auth-api`** (super-admin 4.0.1 §4). The new artifact holds
   `io.brix.platform.auth.api.RoleCode` (`PLATFORM_SUPER_ADMIN`) and `PermissionCode` (the catalog's ten `platform:*`
   IDs), with no implementation and no dependency. platform-admin names them from there: an operational module may

@@ -389,6 +389,9 @@ class ArchitectureTest {
   `commonsProfile()` for platform commons and `operationalProfile()` for platform operational modules
   ([what it refuses](./testing.md#platform-operational-modules)). A platform plugin, such as platform-audit, runs
   both `pluginProfile()` and `commonsProfile()`. `hostProfile()` and `coreProfileV2()` are deprecated since 3.2.0.
+- In the brix repository, a test fails the build when a plugin or operational module has no such test or calls the
+  profile of another kind, judged by the module's `moduleKind` in its plugin's manifest or its operational descriptor
+  ([Every Module Runs Its Profile](./testing.md#every-module-runs-its-profile)).
 
 ### 3. Run Tests
 
@@ -438,6 +441,11 @@ static final ArchRule noKafkaInDomain = // ...
 :::warning
 Suppressing rules should be rare and well-documented. Architecture Guard exists to prevent architectural decay.
 :::
+
+In the brix repository, a test class with `@ArchIgnore` or `@Disabled` anywhere does not count as the module's guard
+test, so keep a rule of your own that you ignore in another class than the profile
+([Every Module Runs Its Profile](./testing.md#every-module-runs-its-profile)). The guard's rules are not ignored this
+way: a module lists, in its test resources, the classes an approved exemption covers.
 
 ## Next Steps
 
