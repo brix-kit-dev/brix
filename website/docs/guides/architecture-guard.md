@@ -349,15 +349,16 @@ package com.example.myplugin;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.junit.ArchTests;
 import com.tngtech.archunit.lang.ArchRule;
 
 import io.brix.architecture.guard.BrixArchitectureRules;
+import io.brix.architecture.guard.ModuleClasses;
 
-@AnalyzeClasses(packages = "com.example.myplugin", importOptions = ImportOption.DoNotIncludeTests.class)
+/** Reads the classes of this module, whatever their packages, and no other module's. */
+@AnalyzeClasses(locations = ModuleClasses.class)
 class ArchitectureTest {
 
     /** The guard's rule set for plugin code. */

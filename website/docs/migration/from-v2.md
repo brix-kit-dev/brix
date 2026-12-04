@@ -348,14 +348,14 @@ Then add one test class. It applies the guard's rule set for plugin code:
 // src/test/java/com/example/ArchitectureTest.java
 package com.example;
 
-import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.junit.ArchTests;
 
 import io.brix.architecture.guard.BrixArchitectureRules;
+import io.brix.architecture.guard.ModuleClasses;
 
-@AnalyzeClasses(packages = "com.example", importOptions = ImportOption.DoNotIncludeTests.class)
+@AnalyzeClasses(locations = ModuleClasses.class)
 class ArchitectureTest {
 
     @ArchTest

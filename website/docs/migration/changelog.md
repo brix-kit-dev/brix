@@ -244,6 +244,14 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **brix's plugin and operational modules check exactly their own classes.** The `ArchitectureTest` of the
+  platform's plugin modules (platform-audit-api, platform-audit-core, platform-audit-server, platform-auth,
+  platform-auth-api, platform-identity, platform-tenant, platform-tenant-api), of its operational modules
+  (platform-admin, platform-auth-operational) and of the samples' core and server modules reads the module's classes
+  with `ModuleClasses` instead of naming packages, as the samples' api modules and a generated plugin already did.
+  platform-auth's test no longer also checks the classes of platform-auth-api, platform-auth-operational,
+  platform-auth-reactive and platform-auth-servlet, nor platform-tenant's those of platform-tenant-api, which share
+  their package names: each of those runs its own test. The guides' examples read classes the same way.
 - **The platform's identity, tenant and audit owners register no entities themselves** (root BRX-RS-DATA-025,
   DATA-027). `PlatformIdentityAutoConfiguration`, `TenantAutoConfiguration` and `PlatformAuditAutoConfiguration` no
   longer declare `@EntityScan`: each manifest declares `PersistenceCapability`, and the persistence adapter registers

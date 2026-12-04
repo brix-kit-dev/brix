@@ -6,11 +6,11 @@
  */
 package io.brix.platform.identity;
 
-import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.junit.ArchTests;
 import io.brix.architecture.guard.BrixArchitectureRules;
+import io.brix.architecture.guard.ModuleClasses;
 
 /**
  * platform-identity is the {@code moduleKind=plugin-server} artifact of the identity Data Owner. It runs the plugin
@@ -18,11 +18,11 @@ import io.brix.architecture.guard.BrixArchitectureRules;
  * business plugins, Host source and the Runtime implementation (standard-link queue item 15, D134). The members of its
  * Spring auto-configuration that read configuration with {@code @Value} are listed in
  * {@code META-INF/brix/guard/spring-value-readers.txt} under exemption EX-2026-009 (D135); the list only shrinks.
+ *
+ * <p>The test reads the module's own classes with {@link ModuleClasses}, whatever their packages, and no other
+ * module's (standard-link queue item 25, 25b, D197).</p>
  */
-@AnalyzeClasses(
-    packages = "io.brix.platform.identity",
-    importOptions = ImportOption.DoNotIncludeTests.class
-)
+@AnalyzeClasses(locations = ModuleClasses.class)
 class ArchitectureTest {
 
     @ArchTest

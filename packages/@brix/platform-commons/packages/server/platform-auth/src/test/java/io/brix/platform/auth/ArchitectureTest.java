@@ -3,21 +3,21 @@
  */
 package io.brix.platform.auth;
 
-import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.junit.ArchTests;
 import io.brix.architecture.guard.BrixArchitectureRules;
+import io.brix.architecture.guard.ModuleClasses;
 
 /**
  * Architecture Constraint Test.
  *
  * <p>Uses CommonsProfile to validate platform commons layer architecture rules.</p>
+ *
+ * <p>The test reads the module's own classes with {@link ModuleClasses}, whatever their packages, and no other
+ * module's (standard-link queue item 25, 25b, D197).</p>
  */
-@AnalyzeClasses(
-    packages = "io.brix.platform.auth",
-    importOptions = ImportOption.DoNotIncludeTests.class
-)
+@AnalyzeClasses(locations = ModuleClasses.class)
 class ArchitectureTest {
 
     @ArchTest

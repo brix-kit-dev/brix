@@ -21,9 +21,10 @@ import io.brix.architecture.guard.rules.OperationalBoundaryRule;
  * Rules for {@code moduleKind=platform-operational} modules (root A-26, BRX-RS-LAYER-015, LAYER-016).
  *
  * <p>Every rule checks every class the module's test imports, whatever its package, and fails when the test imports
- * none. The test therefore imports the module's own classes and nothing else:</p>
+ * none. The test therefore imports the module's own classes and nothing else, with
+ * {@link io.brix.architecture.guard.ModuleClasses}:</p>
  * <pre>{@code
- * @AnalyzeClasses(packages = "io.brix.platform.admin", importOptions = ImportOption.DoNotIncludeTests.class)
+ * @AnalyzeClasses(locations = ModuleClasses.class)
  * class ArchitectureTest {
  *     @ArchTest
  *     static final ArchTests operationalRules = BrixArchitectureRules.operationalProfile();

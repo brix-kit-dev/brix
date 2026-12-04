@@ -6,18 +6,21 @@
  */
 package io.brix.samples.shipping.server;
 
-import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.junit.ArchTests;
 
 import io.brix.architecture.guard.BrixArchitectureRules;
+import io.brix.architecture.guard.ModuleClasses;
 
 /**
  * The guard's plugin rules on sample-shipping-server, which uses sample-orders only through its api contract
  * (standard-link plan §11 point 1).
+ *
+ * <p>The test reads the module's own classes with {@link ModuleClasses}, whatever their packages, and no other
+ * module's (standard-link queue item 25, 25b, D197).</p>
  */
-@AnalyzeClasses(packages = "io.brix.samples.shipping.server", importOptions = ImportOption.DoNotIncludeTests.class)
+@AnalyzeClasses(locations = ModuleClasses.class)
 class ArchitectureTest {
 
     @ArchTest

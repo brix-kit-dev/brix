@@ -34,7 +34,7 @@ import io.brix.architecture.guard.profiles.SdkProfile;
  *
  * <h2>Usage</h2>
  * <pre>{@code
- * @AnalyzeClasses(packages = "io.brix.samples.orders")
+ * @AnalyzeClasses(locations = ModuleClasses.class)
  * class ArchitectureTest {
  *     @ArchTest
  *     static final ArchTests rules = BrixArchitectureRules.pluginProfile();
