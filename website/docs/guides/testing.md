@@ -508,7 +508,9 @@ A module whose api classes already used more when the rule reached them lists th
 `META-INF/brix/guard/api-non-contract-users.txt` of its test resources, under an approved exemption: the listed classes
 and their nested classes pass `onlyContractTypes` and nothing else, any other class of the module fails, and the list
 only shrinks. ArchUnit does not see an annotation written only on a type argument, such as `List<@NotBlank String>`:
-keep such libraries out of an api module's dependencies.
+keep such libraries out of an api module's dependencies. In the brix repository a test fails when an api module
+declares any dependency but `io.brix:runtime-sdk-api` outside test scope
+([Every Module Runs Its Profile](#every-module-runs-its-profile)).
 
 ### Platform Operational Modules
 
@@ -562,6 +564,16 @@ ModuleClasses.class)`, has no `@Disabled` or `@ArchIgnore` anywhere, and calls a
 No test of the module calls the profile of another kind; `commonsProfile()` may come on top, as the platform's plugin
 modules do. The check reads the sources without their comments and strings, and skips test resources, build output,
 `node_modules`, hidden directories and templates, which have no `pom.xml`. The tests it finds run as usual.
+
+The same test checks what the rules, which read bytecode, cannot see:
+
+- An api module's pom and its parent poms declare no dependency but `io.brix:runtime-sdk-api` outside test scope,
+  their profiles included (root BRX-RS-MANIFEST-006): whatever an api declares reaches every plugin that compiles
+  against it. An api module whose parent pom is not in the repository fails, since the test cannot see what it
+  inherits.
+- An api or core module ships no ServiceLoader registration (`META-INF/services`) and no Spring auto-configuration or
+  factories (`META-INF/spring.factories`, `META-INF/spring/`) in `src/main/resources`: a plugin's server module
+  publishes its one provider (MANIFEST-011).
 
 ## Integration Tests
 

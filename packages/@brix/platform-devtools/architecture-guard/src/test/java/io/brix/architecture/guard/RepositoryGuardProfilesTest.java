@@ -29,6 +29,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -66,6 +67,12 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
  * profile of another kind, while {@link BrixArchitectureRules#commonsProfile()} may come on top. The check reads the
  * sources without comments, like the contract locks' scan (D115); the tests themselves run as usual. Test resources,
  * build output, hidden directories and templates hold no module.</p>
+ *
+ * <p>What the bytecode rules do not see is checked here too (25d, D202). An api module's pom and its parent poms
+ * declare no dependency but the L2A contract {@code io.brix:runtime-sdk-api} outside test scope (MANIFEST-006): what an
+ * api declares reaches every plugin that compiles against it, an annotation on a type argument included. An api or
+ * core module ships no ServiceLoader registration and no Spring auto-configuration or factories in its main resources:
+ * a plugin's server publishes its one provider (MANIFEST-011), and its api and core wire nothing into a container.</p>
  */
 class RepositoryGuardProfilesTest {
 
@@ -104,6 +111,13 @@ class RepositoryGuardProfilesTest {
 
     private static final String TEST = "src/test/java/fixture/ArchitectureTest.java";
 
+    /** The only dependency an api module declares outside test scope (D202). */
+    private static final String CONTRACT = "io.brix:runtime-sdk-api";
+
+    /** Where a module registers with ServiceLoader or Spring, under {@code src/main/resources} (D202). */
+    private static final List<String> REGISTRATIONS =
+        List.of("META-INF/services", "META-INF/spring.factories", "META-INF/spring");
+
     @Test
     @DisplayName("Every plugin and operational module of this repository runs the guard profile of its moduleKind")
     void everyPluginAndOperationalModuleRunsTheProfileOfItsKind() {
@@ -123,6 +137,28 @@ class RepositoryGuardProfilesTest {
             + "with pluginApiProfile() for plugin-api, pluginProfile() for plugin-core and plugin-server, and "
             + "operationalProfile() for platform-operational (see the Testing guide):\n  "
             + String.join("\n  ", scan.problems()));
+    }
+
+    @Test
+    @DisplayName("Every api module of this repository depends on nothing but the L2A contract outside test scope")
+    void everyApiModuleDependsOnlyOnTheContract() {
+        Scan scan = scan(repositoryRoot());
+        assertTrue(scan.dependencies().isEmpty(), () -> "An api module (moduleKind plugin-api) declares no dependency "
+            + "but " + CONTRACT + " outside test scope, in its pom or a parent pom (root BRX-RS-MANIFEST-006, "
+            + "standard-link plan queue item 25, D202): whatever it declares reaches every plugin that compiles "
+            + "against it. Move the dependency to the core or server module, or to test scope:\n  "
+            + String.join("\n  ", scan.dependencies()));
+    }
+
+    @Test
+    @DisplayName("No api or core module of this repository registers with ServiceLoader or Spring")
+    void noApiOrCoreModuleRegistersWithServiceLoaderOrSpring() {
+        Scan scan = scan(repositoryRoot());
+        assertTrue(scan.registrations().isEmpty(), () -> "An api or core module ships no ServiceLoader registration "
+            + "(META-INF/services) and no Spring auto-configuration or factories (META-INF/spring.factories, "
+            + "META-INF/spring) in src/main/resources (root BRX-RS-MANIFEST-006, MANIFEST-007, MANIFEST-011, "
+            + "standard-link plan queue item 25, D202): the plugin's server module publishes its one provider. Move "
+            + "the file to the server module:\n  " + String.join("\n  ", scan.registrations()));
     }
 
     @Test
@@ -268,11 +304,71 @@ class RepositoryGuardProfilesTest {
         assertEquals(Map.of(), scan.kinds());
     }
 
-    /** The kind of each module the metadata names, by path, and what is wrong, sorted. */
-    private record Scan(Map<String, String> kinds, List<String> problems) {
+    @Test
+    @DisplayName("An api module and its parent poms declare nothing but the L2A contract outside test scope")
+    void anApiModuleDependsOnlyOnTheContract(@TempDir Path repository) throws IOException {
+        pom(repository, "plugins/rooms", null,
+            dependencies("org.projectlombok:lombok:provided", "org.junit.jupiter:junit-jupiter:test"));
+        pom(repository, "plugins/rooms/rooms-api", "io.brix.app:rooms",
+            dependencies(CONTRACT, "jakarta.validation:jakarta.validation-api",
+                "io.brix:runtime-contract-generator:test")
+                + "<profiles><profile><id>docs</id>" + dependencies("io.swagger.core.v3:swagger-annotations:runtime")
+                + "</profile></profiles>");
+        pom(repository, "plugins/rooms/rooms-core", "io.brix.app:rooms",
+            dependencies("io.brix.app:rooms-api", CONTRACT, "jakarta.persistence:jakarta.persistence-api"));
+        manifest(pom(repository, "plugins/rooms/rooms-server", "io.brix.app:rooms", ""),
+            "rooms-api as plugin-api", "rooms-core as plugin-core", "rooms-server as plugin-server");
+        Path beds = pom(repository, "plugins/beds-api", "org.example:outside-parent",
+            dependencies(CONTRACT + ":provided"));
+        manifest(beds, "beds-api as plugin-api");
+
+        assertEquals(List.of(
+                "plugins/beds-api (plugin-api): inherits from org.example:outside-parent, which is no module of this "
+                    + "repository, so what it inherits cannot be checked",
+                "plugins/rooms/rooms-api (plugin-api): depends on io.swagger.core.v3:swagger-annotations (runtime), "
+                    + "declared by its pom",
+                "plugins/rooms/rooms-api (plugin-api): depends on jakarta.validation:jakarta.validation-api (compile), "
+                    + "declared by its pom",
+                "plugins/rooms/rooms-api (plugin-api): depends on org.projectlombok:lombok (provided), declared by the "
+                    + "parent pom plugins/rooms"),
+            scan(repository).dependencies());
     }
 
-    private record Module(Path directory, String coordinates) {
+    @Test
+    @DisplayName("An api or core module registers nothing with ServiceLoader or Spring; a server module may")
+    void anApiOrCoreModuleRegistersNothing(@TempDir Path repository) throws IOException {
+        Path api = module(repository, "plugins/rooms/rooms-api");
+        Path core = module(repository, "plugins/rooms/rooms-core");
+        Path server = module(repository, "plugins/rooms/rooms-server");
+        manifest(server, "rooms-api as plugin-api", "rooms-core as plugin-core", "rooms-server as plugin-server");
+        String plugin = "META-INF/services/io.runtime.sdk.plugin.BrixPlugin";
+        String autoConfiguration = "META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports";
+        write(api.resolve("src/main/resources/" + plugin), "fixture.RoomsPlugin\n");
+        write(api.resolve("src/test/resources/" + plugin), "fixture.TestPlugin\n");
+        write(core.resolve("src/main/resources/" + autoConfiguration), "fixture.RoomsConfiguration\n");
+        write(core.resolve("src/main/resources/META-INF/spring.factories"),
+            "org.springframework.context.ApplicationContextInitializer=fixture.RoomsInitializer\n");
+        write(core.resolve("src/main/resources/META-INF/spring-configuration-metadata.json"), "{}\n");
+        write(server.resolve("src/main/resources/" + plugin), "fixture.RoomsPlugin\n");
+        write(server.resolve("src/main/resources/" + autoConfiguration), "fixture.RoomsServerConfiguration\n");
+
+        assertEquals(List.of(
+                "plugins/rooms/rooms-api (plugin-api): ships src/main/resources/" + plugin,
+                "plugins/rooms/rooms-core (plugin-core): ships src/main/resources/META-INF/spring.factories",
+                "plugins/rooms/rooms-core (plugin-core): ships src/main/resources/" + autoConfiguration),
+            scan(repository).registrations());
+    }
+
+    /**
+     * The kind of each module the metadata names, by path, and what is wrong, sorted: with the guard profiles, with an
+     * api module's dependencies and with an api or core module's registrations.
+     */
+    private record Scan(Map<String, String> kinds, List<String> problems, List<String> dependencies,
+            List<String> registrations) {
+    }
+
+    /** A Maven module: its directory, {@code groupId:artifactId}, its parent's (or null), its non-test dependencies. */
+    private record Module(Path directory, String coordinates, String parent, List<String> dependencies) {
     }
 
     private static Scan scan(Path repository) {
@@ -334,8 +430,61 @@ class RepositoryGuardProfilesTest {
             }
         });
         kinds.forEach((path, kind) -> problems.addAll(profileProblems(path, modules.get(path).directory(), kind)));
+        List<String> dependencies = new ArrayList<>();
+        List<String> registrations = new ArrayList<>();
+        kinds.forEach((path, kind) -> {
+            if (kind.equals("plugin-api")) {
+                dependencies.addAll(dependencyProblems(path, modules, byCoordinates));
+            }
+            if (kind.equals("plugin-api") || kind.equals("plugin-core")) {
+                registrations.addAll(registrationProblems(path, modules.get(path).directory(), kind));
+            }
+        });
         Collections.sort(problems);
-        return new Scan(kinds, problems);
+        Collections.sort(dependencies);
+        Collections.sort(registrations);
+        return new Scan(kinds, problems, dependencies, registrations);
+    }
+
+    /** What an api module's pom and its parent poms declare outside test scope beyond the L2A contract (D202). */
+    private static List<String> dependencyProblems(String path, Map<String, Module> modules,
+            Map<String, List<String>> byCoordinates) {
+        List<String> problems = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        String declarer = path;
+        while (declarer != null && seen.add(declarer)) {
+            Module pom = modules.get(declarer);
+            String by = declarer.equals(path) ? "its pom" : "the parent pom " + declarer;
+            for (String dependency : pom.dependencies()) {
+                if (!dependency.startsWith(CONTRACT + " ")) {
+                    problems.add(path + " (plugin-api): depends on " + dependency + ", declared by " + by);
+                }
+            }
+            declarer = null;
+            if (pom.parent() != null) {
+                List<String> parents = byCoordinates.getOrDefault(pom.parent(), List.of());
+                if (parents.isEmpty()) {
+                    problems.add(path + " (plugin-api): inherits from " + pom.parent() + ", which is no module of this "
+                        + "repository, so what it inherits cannot be checked");
+                } else {
+                    declarer = parents.get(0);
+                }
+            }
+        }
+        return problems;
+    }
+
+    /** The ServiceLoader registrations and Spring auto-configuration or factories an api or core module ships. */
+    private static List<String> registrationProblems(String path, Path module, String kind) {
+        Path resources = module.resolve("src/main/resources");
+        List<String> problems = new ArrayList<>();
+        for (String registration : REGISTRATIONS) {
+            Path place = resources.resolve(registration);
+            for (Path file : Files.isRegularFile(place) ? List.of(place) : files(place, "")) {
+                problems.add(path + " (" + kind + "): ships " + path(module, file));
+            }
+        }
+        return problems;
     }
 
     /** What is wrong with the tests of a module of the given kind. */
@@ -345,7 +494,7 @@ class RepositoryGuardProfilesTest {
             .collect(Collectors.toCollection(TreeSet::new));
         List<String> problems = new ArrayList<>();
         boolean runs = false;
-        for (Path test : files(module.resolve("src/test/java"))) {
+        for (Path test : files(module.resolve("src/test/java"), ".java")) {
             String code = withoutComments(read(test));
             runs |= importsModuleClasses(code) && !DISABLED.matcher(code).find()
                 && own.stream().anyMatch(profile -> calls(code, profile));
@@ -398,7 +547,7 @@ class RepositoryGuardProfilesTest {
     /** The packages of the module's main sources, sorted. */
     private static Set<String> packages(Path module) {
         Set<String> packages = new TreeSet<>();
-        for (Path source : files(module.resolve("src/main/java"))) {
+        for (Path source : files(module.resolve("src/main/java"), ".java")) {
             Matcher declaration = PACKAGE.matcher(withoutComments(read(source)));
             if (declaration.find()) {
                 packages.add(declaration.group(1));
@@ -456,7 +605,7 @@ class RepositoryGuardProfilesTest {
                     }
                     Path pom = directory.resolve("pom.xml");
                     if (Files.isRegularFile(pom)) {
-                        modules.put(path(repository, directory), new Module(directory, coordinates(pom)));
+                        modules.put(path(repository, directory), parse(directory));
                     }
                     return FileVisitResult.CONTINUE;
                 }
@@ -467,30 +616,58 @@ class RepositoryGuardProfilesTest {
         return modules;
     }
 
-    /** {@code groupId:artifactId} of a pom, the group inherited from the parent when the pom names none. */
-    private static String coordinates(Path pom) {
+    /**
+     * The module in {@code directory}: {@code groupId:artifactId}, the group inherited from the parent when the pom
+     * names none, its parent's coordinates and the dependencies it declares outside test scope, its profiles' included.
+     */
+    private static Module parse(Path directory) {
+        Path pom = directory.resolve("pom.xml");
         try {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
             factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
             Element project = factory.newDocumentBuilder().parse(pom.toFile()).getDocumentElement();
-            String groupId = text(project, "groupId");
             Element parent = child(project, "parent");
+            String groupId = text(project, "groupId");
             if (groupId == null && parent != null) {
                 groupId = text(parent, "groupId");
             }
-            return groupId + ":" + text(project, "artifactId");
+            List<String> dependencies = new ArrayList<>(nonTestDependencies(child(project, "dependencies")));
+            for (Element profile : children(child(project, "profiles"), "profile")) {
+                dependencies.addAll(nonTestDependencies(child(profile, "dependencies")));
+            }
+            return new Module(directory, groupId + ":" + text(project, "artifactId"),
+                parent == null ? null : text(parent, "groupId") + ":" + text(parent, "artifactId"), dependencies);
         } catch (ParserConfigurationException | SAXException | IOException unreadable) {
             throw new IllegalStateException("Cannot read " + pom, unreadable);
         }
     }
 
-    private static Element child(Element parent, String name) {
-        for (Node node = parent.getFirstChild(); node != null; node = node.getNextSibling()) {
-            if (node instanceof Element element && name.equals(element.getTagName())) {
-                return element;
+    /** The dependencies outside test scope, each as {@code groupId:artifactId (scope)}. */
+    private static List<String> nonTestDependencies(Element dependencies) {
+        List<String> found = new ArrayList<>();
+        for (Element dependency : children(dependencies, "dependency")) {
+            String scope = text(dependency, "scope");
+            if (!"test".equals(scope)) {
+                found.add(text(dependency, "groupId") + ":" + text(dependency, "artifactId") + " ("
+                    + (scope == null ? "compile" : scope) + ")");
             }
         }
-        return null;
+        return found;
+    }
+
+    private static List<Element> children(Element parent, String name) {
+        List<Element> children = new ArrayList<>();
+        for (Node node = parent == null ? null : parent.getFirstChild(); node != null; node = node.getNextSibling()) {
+            if (node instanceof Element element && name.equals(element.getTagName())) {
+                children.add(element);
+            }
+        }
+        return children;
+    }
+
+    private static Element child(Element parent, String name) {
+        List<Element> children = children(parent, name);
+        return children.isEmpty() ? null : children.get(0);
     }
 
     private static String text(Element parent, String name) {
@@ -503,12 +680,13 @@ class RepositoryGuardProfilesTest {
         return document instanceof Map<?, ?> map ? map : Map.of();
     }
 
-    private static List<Path> files(Path root) {
+    /** The files under {@code root} whose names end with {@code suffix}, sorted. */
+    private static List<Path> files(Path root, String suffix) {
         if (!Files.isDirectory(root)) {
             return List.of();
         }
         try (Stream<Path> walk = Files.walk(root)) {
-            return walk.filter(file -> Files.isRegularFile(file) && file.toString().endsWith(".java")).sorted()
+            return walk.filter(file -> Files.isRegularFile(file) && file.toString().endsWith(suffix)).sorted()
                 .toList();
         } catch (IOException unreadable) {
             throw new UncheckedIOException(unreadable);
@@ -549,6 +727,32 @@ class RepositoryGuardProfilesTest {
             + "</modelVersion><parent><groupId>io.brix.app</groupId><artifactId>plugins</artifactId><version>1.0.0"
             + "</version></parent><artifactId>" + module.getFileName() + "</artifactId></project>\n");
         return module;
+    }
+
+    /**
+     * A module of group {@code io.brix.app} named after the last part of its path, with the given parent
+     * ({@code groupId:artifactId}, or null) and the given XML after its artifactId.
+     */
+    private static Path pom(Path repository, String path, String parent, String body) throws IOException {
+        Path module = repository.resolve(path);
+        String[] coordinates = parent == null ? null : parent.split(":");
+        write(module.resolve("pom.xml"), "<project xmlns=\"http://maven.apache.org/POM/4.0.0\"><modelVersion>4.0.0"
+            + "</modelVersion>" + (parent == null ? "" : "<parent><groupId>" + coordinates[0] + "</groupId><artifactId>"
+            + coordinates[1] + "</artifactId><version>1.0.0</version></parent>") + "<groupId>io.brix.app</groupId>"
+            + "<artifactId>" + module.getFileName() + "</artifactId>" + body + "</project>\n");
+        return module;
+    }
+
+    /** A {@code <dependencies>} element, each dependency {@code groupId:artifactId[:scope]}. */
+    private static String dependencies(String... dependencies) {
+        StringBuilder xml = new StringBuilder("<dependencies>");
+        for (String dependency : dependencies) {
+            String[] parts = dependency.split(":");
+            xml.append("<dependency><groupId>").append(parts[0]).append("</groupId><artifactId>").append(parts[1])
+                .append("</artifactId><version>1.0.0</version>")
+                .append(parts.length > 2 ? "<scope>" + parts[2] + "</scope>" : "").append("</dependency>");
+        }
+        return xml.append("</dependencies>").toString();
     }
 
     /** The plugin manifest of a module, each entry {@code "<artifactId> as <moduleKind>"} in group io.brix.app. */

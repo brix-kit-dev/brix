@@ -226,6 +226,12 @@ All notable changes to Brix Framework are documented here.
   repository, and a module has one kind. The sixteen plugin and operational modules of brix pass. Architecture
   Check's guard job and Code Coverage run it. See
   [Every Module Runs Its Profile](../guides/testing.md#every-module-runs-its-profile).
+- **An api module declares nothing but the L2A contract, and an api or core module registers nothing.** The same test
+  fails when an api module's pom, or a parent pom of it, declares a dependency other than `io.brix:runtime-sdk-api`
+  outside test scope, its profiles included (root BRX-RS-MANIFEST-006), and when an api or core module ships a
+  ServiceLoader registration (`META-INF/services`) or Spring auto-configuration or factories
+  (`META-INF/spring.factories`, `META-INF/spring/`) in its main resources (MANIFEST-011: the server module publishes
+  the plugin's provider). The five api modules and three core modules of brix pass.
 - **Platform role and permission IDs in `platform-auth-api`** (super-admin 4.0.1 §4). The new artifact holds
   `io.brix.platform.auth.api.RoleCode` (`PLATFORM_SUPER_ADMIN`) and `PermissionCode` (the catalog's ten `platform:*`
   IDs), with no implementation and no dependency. platform-admin names them from there: an operational module may
