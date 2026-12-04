@@ -48,8 +48,8 @@ class Phase6EvidenceAggregationTest {
             "runtime-shell@3.0.10",
             "0123456789abcdef",
             completeBundle(List.of()).evidence(),
-            List.of(new ConsumerCoverage("io.brix:booking-core", List.of("java-static-boundary", "supply-chain-gate"),
-                List.of("java-static-boundary"))),
+            List.of(new ConsumerCoverage("io.brix:booking-core", List.of("artifact-graph", "supply-chain-gate"),
+                List.of("artifact-graph"))),
             completeBundle(List.of()).supplyChain(),
             List.of());
 
@@ -187,8 +187,8 @@ class Phase6EvidenceAggregationTest {
                     List.of("frontend-layer-boundary", "supply-chain-gate"),
                     List.of("frontend-layer-boundary", "supply-chain-gate")),
                 new ConsumerCoverage("io.brix:booking-core",
-                    List.of("java-static-boundary", "supply-chain-gate"),
-                    List.of("java-static-boundary", "supply-chain-gate"))),
+                    List.of("artifact-graph", "supply-chain-gate"),
+                    List.of("artifact-graph", "supply-chain-gate"))),
             List.of(validSupplyChain("io.brix:booking-ui-web"), validSupplyChain("io.brix:booking-core")),
             waivers);
     }

@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -51,18 +52,28 @@ class ArtifactInventoryPhase1Test {
         assertDoesNotThrow(() -> new ArtifactGraphVerifier().verify(inventory));
         List<ExecutionPlan> plans = new ExecutionPlanCompiler().compile(inventory);
         assertEquals(4, plans.size());
-        assertTrue(plans.stream().anyMatch(plan ->
-            plan.coordinate().artifactId().equals("invoice-server")
-                && plan.executors().contains("java-static-boundary")
-                && plan.executors().contains("plugin-descriptor")));
-        assertTrue(plans.stream().anyMatch(plan ->
-            plan.coordinate().artifactId().equals("platform-admin")
-                && plan.executors().contains("java-static-boundary")
-                && plan.executors().contains("operational-descriptor")));
+        assertEquals(List.of("artifact-graph", "plugin-descriptor"), executorsOf(plans, "invoice-server"));
+        assertEquals(List.of("artifact-graph", "operational-descriptor"), executorsOf(plans, "platform-admin"));
     }
 
+    /**
+     * Every module kind gets the artifact graph and the executors of its descriptors, nothing else. No executor runs
+     * the Architecture Guard: a module's own ArchitectureTest runs the guard profile of its moduleKind (standard-link
+     * plan queue item 25, D201).
+     */
     @Test
-    void javaStaticBoundaryExecutorCoversEveryApplicableMavenModuleKind() {
+    void everyModuleKindGetsTheArtifactGraphAndTheExecutorsOfItsDescriptors() {
+        Map<ModuleKind, List<String>> expected = new EnumMap<>(ModuleKind.class);
+        for (ModuleKind moduleKind : ModuleKind.values()) {
+            expected.put(moduleKind, List.of("artifact-graph"));
+        }
+        expected.put(ModuleKind.PLUGIN_API, List.of("artifact-graph", "plugin-descriptor"));
+        expected.put(ModuleKind.PLUGIN_CORE, List.of("artifact-graph", "plugin-descriptor"));
+        expected.put(ModuleKind.PLUGIN_SERVER, List.of("artifact-graph", "plugin-descriptor"));
+        expected.put(ModuleKind.PLATFORM_OPERATIONAL, List.of("artifact-graph", "operational-descriptor"));
+        expected.put(ModuleKind.UI_WEB, List.of("artifact-graph", "ui-manifest"));
+        expected.put(ModuleKind.UI_MOBILE, List.of("artifact-graph", "ui-manifest"));
+        expected.put(ModuleKind.HOST, List.of("artifact-graph", "host-composition"));
         for (ModuleKind moduleKind : ModuleKind.values()) {
             ArtifactNode artifact = new ArtifactNode(
                 new ArtifactCoordinate("io.brix.test", moduleKind.wireName(), "1.0.0"),
@@ -73,9 +84,7 @@ class ArtifactInventoryPhase1Test {
                 Set.of());
             List<ExecutionPlan> plans = new ExecutionPlanCompiler().compile(new ArtifactInventory(List.of(artifact)));
 
-            assertEquals(moduleKind.isJavaStaticBoundaryTarget(),
-                plans.get(0).executors().contains("java-static-boundary"),
-                moduleKind.wireName());
+            assertEquals(expected.get(moduleKind), plans.get(0).executors(), moduleKind.wireName());
         }
     }
 
@@ -134,6 +143,14 @@ class ArtifactInventoryPhase1Test {
         ArchitectureGovernanceException error = assertThrows(ArchitectureGovernanceException.class,
             () -> new ArtifactGraphVerifier().verify(inventory));
         assertTrue(error.getMessage().contains("cycle"));
+    }
+
+    private static List<String> executorsOf(List<ExecutionPlan> plans, String artifactId) {
+        return plans.stream()
+            .filter(plan -> plan.coordinate().artifactId().equals(artifactId))
+            .findFirst()
+            .orElseThrow()
+            .executors();
     }
 
     private Path mavenArtifact(

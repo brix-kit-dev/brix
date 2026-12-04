@@ -51,17 +51,6 @@ public enum ModuleKind {
         return this == UI_WEB || this == UI_MOBILE;
     }
 
-    public boolean isJavaStaticBoundaryTarget() {
-        return this == PLUGIN_API
-            || this == PLUGIN_CORE
-            || this == PLUGIN_SERVER
-            || this == PLATFORM_OPERATIONAL
-            || this == PLATFORM_CAPABILITY
-            || this == RUNTIME_CAPABILITY
-            || this == ADAPTER
-            || this == HOST;
-    }
-
     public static ModuleKind fromWireName(String value) {
         return Arrays.stream(values())
             .filter(kind -> kind.wireName.equals(value))

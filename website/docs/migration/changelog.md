@@ -458,6 +458,10 @@ All notable changes to Brix Framework are documented here.
   table of rules by `moduleKind` that no module ran. Its three plugin-api rules (no infrastructure adapter, no runtime
   implementation, no Spring container) are in the plugin profile, which a module runs from its `ArchitectureTest`.
   The guard no longer depends on architecture-governance.
+- architecture-governance's `ModuleKind.isJavaStaticBoundaryTarget()` and the `java-static-boundary` executor that its
+  execution plans listed: no executor by that name exists since the guard's `JavaStaticBoundaryExecutor` went. A plan
+  holds the artifact graph and the executors of the module's descriptors; the guard profile a module runs is chosen
+  by its own `ArchitectureTest`.
 - `DataOwnershipRule.noRawPersistenceApiInCoreOrDomain()`, which nothing ran either: it refused in core and domain
   packages the Jakarta Persistence mappings and Spring Data repositories root DATA-024 lets a plugin core use. The
   plugin profile's persistence rules judge them.

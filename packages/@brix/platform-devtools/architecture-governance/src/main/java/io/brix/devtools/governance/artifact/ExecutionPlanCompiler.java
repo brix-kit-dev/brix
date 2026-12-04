@@ -11,6 +11,9 @@ import java.util.List;
 /**
  * Compiles artifact execution plans from moduleKind instead of caller-selected
  * relaxed profiles.
+ *
+ * <p>No executor runs the Architecture Guard: a module's own {@code ArchitectureTest} runs the guard
+ * profile of its moduleKind (standard-link plan queue item 25, D197, D201).</p>
  */
 public final class ExecutionPlanCompiler {
 
@@ -28,9 +31,6 @@ public final class ExecutionPlanCompiler {
     private static List<String> executorsFor(ModuleKind moduleKind) {
         List<String> executors = new ArrayList<>();
         executors.add("artifact-graph");
-        if (moduleKind.isJavaStaticBoundaryTarget()) {
-            executors.add("java-static-boundary");
-        }
         if (moduleKind.isPlugin()) {
             executors.add("plugin-descriptor");
         }
