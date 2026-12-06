@@ -262,6 +262,14 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **The tenant and identity owners' entities write no column types of their own.** Their JSON documents
+  (`Tenant`'s five, `BizUserProfile`'s `preferences` and `extended`, `TenantAuditLog.context`) drop
+  `columnDefinition = "JSONB"` and keep `@JdbcTypeCode(SqlTypes.JSON)`, which the dialect maps to each database's
+  JSON type (root BRX-RS-DATA-024 item 2). Their long texts (`Organization.description`,
+  `TenantAuditLog.description`, `PlatformAdmin.notes`) replace `columnDefinition = "TEXT"` with
+  `length = Integer.MAX_VALUE`. On PostgreSQL Hibernate still derives `jsonb` and `text`, the types the migrations
+  create, and binds the values as before, so no migration is added; another database gets its own types (H2: `json`
+  and `clob`) instead of PostgreSQL's spelled out.
 - **brix's plugin and operational modules check exactly their own classes.** The `ArchitectureTest` of the
   platform's plugin modules (platform-audit-api, platform-audit-core, platform-audit-server, platform-auth,
   platform-auth-api, platform-identity, platform-tenant, platform-tenant-api), of its operational modules

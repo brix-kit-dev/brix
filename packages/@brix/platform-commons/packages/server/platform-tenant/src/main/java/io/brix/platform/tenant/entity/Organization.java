@@ -112,7 +112,7 @@ public class Organization {
     /**
      * Organization description.
      */
-    @Column(name = "description", columnDefinition = "TEXT")
+    @Column(name = "description", length = Integer.MAX_VALUE)
     private String description;
 
     /**

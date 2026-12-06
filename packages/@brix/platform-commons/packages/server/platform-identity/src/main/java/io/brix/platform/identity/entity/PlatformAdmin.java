@@ -126,7 +126,7 @@ public class PlatformAdmin {
      *
      * <p>Document reason for access, approval workflow, etc.
      */
-    @Column(name = "notes", columnDefinition = "TEXT")
+    @Column(name = "notes", length = Integer.MAX_VALUE)
     private String notes;
 
     /**

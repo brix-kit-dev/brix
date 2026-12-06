@@ -160,23 +160,23 @@ public class Tenant {
     @Column(name = "mfa_policy", length = 20)
     private MfaPolicy mfaPolicy = MfaPolicy.OPTIONAL;
 
-    @Column(name = "allowed_login_methods", nullable = false, columnDefinition = "JSONB")
+    @Column(name = "allowed_login_methods", nullable = false)
     @JdbcTypeCode(SqlTypes.JSON)
     private String allowedLoginMethods = DEFAULT_ALLOWED_LOGIN_METHODS_JSON;
 
-    @Column(name = "password_policy", nullable = false, columnDefinition = "JSONB")
+    @Column(name = "password_policy", nullable = false)
     @JdbcTypeCode(SqlTypes.JSON)
     private String passwordPolicy = DEFAULT_PASSWORD_POLICY_JSON;
 
-    @Column(name = "notification_channels", nullable = false, columnDefinition = "JSONB")
+    @Column(name = "notification_channels", nullable = false)
     @JdbcTypeCode(SqlTypes.JSON)
     private String notificationChannels = DEFAULT_NOTIFICATION_CHANNELS_JSON;
 
-    @Column(name = "business_hours", nullable = false, columnDefinition = "JSONB")
+    @Column(name = "business_hours", nullable = false)
     @JdbcTypeCode(SqlTypes.JSON)
     private String businessHours = DEFAULT_EMPTY_JSON_OBJECT;
 
-    @Column(name = "settings", nullable = false, columnDefinition = "JSONB")
+    @Column(name = "settings", nullable = false)
     @JdbcTypeCode(SqlTypes.JSON)
     private String settings = DEFAULT_EMPTY_JSON_OBJECT;
 

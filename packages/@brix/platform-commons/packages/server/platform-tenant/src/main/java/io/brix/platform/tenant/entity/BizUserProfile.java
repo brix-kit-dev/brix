@@ -88,11 +88,11 @@ public class BizUserProfile implements Persistable<Long> {
     @Column(name = "display_name", length = 100)
     private String displayName;
 
-    @Column(name = "preferences", columnDefinition = "JSONB")
+    @Column(name = "preferences")
     @JdbcTypeCode(SqlTypes.JSON)
     private String preferences = "{}";
 
-    @Column(name = "extended", columnDefinition = "JSONB")
+    @Column(name = "extended")
     @JdbcTypeCode(SqlTypes.JSON)
     private String extended = "{}";
 
