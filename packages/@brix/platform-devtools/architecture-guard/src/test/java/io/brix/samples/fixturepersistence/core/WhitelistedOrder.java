@@ -25,8 +25,9 @@ import org.hibernate.type.SqlTypes;
 
 /**
  * A plugin entity mapped only with what DATA-024 whitelists, read with D186: allowed. Its key comes from the application,
- * its JSON column from {@code @JdbcTypeCode(SqlTypes.JSON)}; the defaults of the annotations it uses (a join column's
- * foreign key, a fetch type) belong to those annotations.
+ * its JSON column from {@code @JdbcTypeCode(SqlTypes.JSON)}, its long text from {@code length = Integer.MAX_VALUE}; the
+ * defaults of the annotations it uses (a join column's foreign key, a fetch type, the column members that would write
+ * DDL) belong to those annotations.
  */
 @Entity
 @Table(name = "orders")
@@ -52,6 +53,9 @@ public class WhitelistedOrder {
 
     @JdbcTypeCode(SqlTypes.JSON)
     private String attributes;
+
+    @Column(name = "notes", length = Integer.MAX_VALUE)
+    private String notes;
 
     @PrePersist
     void beforeInsert() {

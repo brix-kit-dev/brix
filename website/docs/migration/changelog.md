@@ -188,9 +188,13 @@ All notable changes to Brix Framework are documented here.
   `@ComponentScan`; and the persistence API outside DATA-024's whitelist: any Jakarta Persistence type it does not
   list (such as `@GeneratedValue`, `@Lob`, `@ElementCollection`, `EntityManager` and the exception types), all of
   `javax.persistence`, Hibernate beyond `@JdbcTypeCode(SqlTypes.JSON)`, Spring Data beyond the declarative repository
-  types, `@JdbcTypeCode` with another type code, and `@Modifying(clearAutomatically = true)` without
-  `flushAutomatically = true`. An annotation counts with the values a class sets on it, not with its members'
-  defaults (`@Query`'s default query rewriter belongs to `@Query`). A module lists the classes that already used them
+  types, `@JdbcTypeCode` with another type code, `@Modifying(clearAutomatically = true)` without
+  `flushAutomatically = true`, and DDL written into a mapping (root 3.5.0 DATA-024 item 5): `columnDefinition`,
+  `options`, `comment` or `foreignKeyDefinition` on a whitelisted Jakarta Persistence annotation, nested ones included
+  (`@Index` in `@Table`, `@ForeignKey` in `@JoinColumn`), an empty value too; the migrations hold column types,
+  comments, check constraints and foreign key definitions, and a long text is `length = Integer.MAX_VALUE`. An
+  annotation counts with the values a class sets on it, not with its members' defaults (`@Query`'s default query
+  rewriter belongs to `@Query`). A module lists the classes that already used them
   in `META-INF/brix/guard/spring-transaction-users.txt`, `META-INF/brix/guard/container-persistence-users.txt` or
   `META-INF/brix/guard/persistence-outside-whitelist-users.txt` of its test resources, under an exemption, and the
   lists only shrink. `coreProfileV2()` no longer lets `@Transactional` through at service boundaries. A plugin maps its

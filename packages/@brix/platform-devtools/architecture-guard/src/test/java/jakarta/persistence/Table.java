@@ -16,5 +16,11 @@ public @interface Table {
 
     String catalog() default "";
 
+    Index[] indexes() default {};
+
     CheckConstraint[] check() default {};
+
+    String comment() default "";
+
+    String options() default "";
 }

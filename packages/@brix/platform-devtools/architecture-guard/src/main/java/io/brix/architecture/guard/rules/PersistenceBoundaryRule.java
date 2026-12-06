@@ -161,6 +161,17 @@ public final class PersistenceBoundaryRule {
     private static final String MODIFYING = "org.springframework.data.jpa.repository.Modifying";
 
     /**
+     * DATA-024 item 5 (root 3.5.0, D207): the members of the whitelisted Jakarta Persistence annotations that write DDL
+     * into a mapping, a column's type, a fragment of a statement, a comment or a foreign key's definition. The migrations
+     * hold them, and the dialect derives a column's type from the Java type, {@code length}, {@code precision} and
+     * {@code scale}. A class that writes one fails, with an empty value too. {@code check} fails with its annotation,
+     * {@code CheckConstraint}, which the whitelist does not list.
+     */
+    private static final List<String> DDL_MEMBERS = List.of("columnDefinition", "options", "comment", "foreignKeyDefinition");
+
+    private static final String JAKARTA_PERSISTENCE = "jakarta.persistence.";
+
+    /**
      * Where a module lists its classes that already used the persistence API outside DATA-024's whitelist when the rule
      * reached them.
      */
@@ -282,8 +293,10 @@ public final class PersistenceBoundaryRule {
      * Refuses the persistence API outside DATA-024's whitelist, read with D186: any other Jakarta Persistence type (such
      * as {@code @GeneratedValue}, {@code @Lob}, {@code @ElementCollection}, {@code EntityManager} or an exception type),
      * all of {@code javax.persistence}, Hibernate beyond {@code @JdbcTypeCode} and {@code SqlTypes}, and Spring Data
-     * beyond its declarative repository types. Also refuses {@code @JdbcTypeCode} with a type code other than JSON, and
-     * {@code @Modifying(clearAutomatically = true)} without {@code flushAutomatically = true}. A class is judged by what it
+     * beyond its declarative repository types. Also refuses {@code @JdbcTypeCode} with a type code other than JSON,
+     * {@code @Modifying(clearAutomatically = true)} without {@code flushAutomatically = true}, and DDL written into a
+     * mapping: {@code columnDefinition}, {@code options}, {@code comment} or {@code foreignKeyDefinition} on a whitelisted
+     * Jakarta Persistence annotation, nested ones included (DATA-024 item 5, D207). A class is judged by what it
      * writes: an annotation counts with the annotation type and the values set on it, not with the defaults of its
      * members ({@code @Query}'s default query rewriter belongs to {@code @Query}). What other rules refuse is left to
      * them: Spring Data Redis, the container's repository configuration and factories
@@ -297,7 +310,8 @@ public final class PersistenceBoundaryRule {
                 .should(new UseOnlyWhitelistedPersistenceApi(
                         KnownViolations.read(KNOWN_OUTSIDE_WHITELIST_USERS, KnownViolations.classLoader())))
                 .because("root A-13, DATA-024, DATA-025: a plugin maps its entities with the whitelisted Jakarta "
-                        + "Persistence annotations, takes its keys from IdGeneratorCapability, declares Spring Data "
+                        + "Persistence annotations and portable metadata, leaving column types, comments and foreign key "
+                        + "definitions to the migrations, takes its keys from IdGeneratorCapability, declares Spring Data "
                         + "repository interfaces queried in JPQL and receives failures as PersistenceCapabilityException "
                         + "codes; anything else waits for a root RFC. A class that already used more is listed in "
                         + KNOWN_OUTSIDE_WHITELIST_USERS + " of its module, and the lists only shrink");
@@ -455,7 +469,10 @@ public final class PersistenceBoundaryRule {
             checkMembers(type, where, annotation, events);
         }
 
-        /** The values a class sets on an annotation, and the two whitelisted annotations whose values matter. */
+        /**
+         * The values a class sets on an annotation: the two whitelisted annotations whose values matter, and the DDL
+         * members of the whitelisted Jakarta Persistence annotations.
+         */
         private void checkMembers(JavaClass type, String where, JavaAnnotation<?> annotation, ConditionEvents events) {
             String name = annotation.getRawType().getName();
             if (JDBC_TYPE_CODE.equals(name)) {
@@ -469,6 +486,15 @@ public final class PersistenceBoundaryRule {
                     && !Boolean.TRUE.equals(annotation.get("flushAutomatically").orElse(false))) {
                 events.add(SimpleConditionEvent.violated(type, where + " clears the persistence context without "
                         + "flushing it: @Modifying(clearAutomatically = true) without flushAutomatically = true"));
+            }
+            if (name.startsWith(JAKARTA_PERSISTENCE) && WHITELIST.contains(name)) {
+                for (String member : DDL_MEMBERS) {
+                    if (annotation.hasExplicitlyDeclaredProperty(member)) {
+                        events.add(SimpleConditionEvent.violated(type, where + " writes DDL into the mapping: @"
+                                + annotation.getRawType().getSimpleName() + "(" + member + " = \""
+                                + annotation.getExplicitlyDeclaredProperty(member) + "\")"));
+                    }
+                }
             }
             for (String property : annotation.getProperties().keySet()) {
                 if (annotation.hasExplicitlyDeclaredProperty(property)) {

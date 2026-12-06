@@ -33,8 +33,10 @@ import io.brix.platform.fixturepersistence.whitelistlisted.ListedLegacyEntity;
 import io.brix.samples.fixturealpha.core.AlphaPrice;
 import io.brix.samples.fixturepersistence.core.CheckedInvoice;
 import io.brix.samples.fixturepersistence.core.ClearingOrders;
+import io.brix.samples.fixturepersistence.core.DdlInMapping;
 import io.brix.samples.fixturepersistence.core.DeclaredOrders;
 import io.brix.samples.fixturepersistence.core.DottedTableName;
+import io.brix.samples.fixturepersistence.core.EmptyColumnDefinition;
 import io.brix.samples.fixturepersistence.core.InBillingSchema;
 import io.brix.samples.fixturepersistence.core.InErpCatalog;
 import io.brix.samples.fixturepersistence.core.JoinTableInSchema;
@@ -293,6 +295,36 @@ class PersistenceBoundaryRuleTest {
     }
 
     @Test
+    @DisplayName("DDL written into a whitelisted mapping fails: a column type, a fragment, a comment, a foreign key, nested too")
+    void ddlInMappingFails() {
+        String message = failureOf(PersistenceBoundaryRule.noPersistenceApiOutsideWhitelist(), DdlInMapping.class);
+        String entity = "Class <" + DdlInMapping.class.getName() + "> writes DDL into the mapping: ";
+        String field = DdlInMapping.class.getName() + ".";
+
+        assertTrue(message.contains("was violated (8 times)"), message);
+        for (String says : List.of(entity + "@Table(comment = \"documents\")",
+                entity + "@Table(options = \"with (fillfactor = 70)\")",
+                entity + "@Index(options = \"where kind is not null\")",
+                field + "body> writes DDL into the mapping: @Column(columnDefinition = \"jsonb\")",
+                field + "kind> writes DDL into the mapping: @Column(options = \"default 'draft'\")",
+                field + "kind> writes DDL into the mapping: @Column(comment = \"the document's kind\")",
+                field + "parent> writes DDL into the mapping: @JoinColumn(columnDefinition = \"varchar(64)\")",
+                field + "parent> writes DDL into the mapping: @ForeignKey(foreignKeyDefinition = "
+                    + "\"foreign key (parent_id) references document\")")) {
+            assertTrue(message.contains(says), says + " in " + message);
+        }
+    }
+
+    @Test
+    @DisplayName("A DDL member written with an empty value fails too: a class is judged by what it writes")
+    void emptyDdlMemberFails() {
+        String message = failureOf(PersistenceBoundaryRule.noPersistenceApiOutsideWhitelist(), EmptyColumnDefinition.class);
+
+        assertTrue(message.contains(EmptyColumnDefinition.class.getName()
+            + ".text> writes DDL into the mapping: @Column(columnDefinition = \"\")"), message);
+    }
+
+    @Test
     @DisplayName("The whitelist rule leaves the container's Spring Data, native SQL and Redis to their own rules")
     void whitelistLeavesOtherRulesTheirParts() {
         assertDoesNotThrow(() -> PersistenceBoundaryRule.noPersistenceApiOutsideWhitelist().check(importing(
@@ -300,7 +332,8 @@ class PersistenceBoundaryRuleTest {
     }
 
     @Test
-    @DisplayName("A class on the whitelist list and its nested class pass the whitelist rule, and only that rule")
+    @DisplayName("A class on the whitelist list and its nested class pass the whitelist rule, DDL in the mapping included, "
+        + "and only that rule")
     void listedOutsideWhitelistUserPassesItsRuleOnly() {
         JavaClasses listed = importing(ListedLegacyEntity.class, ListedLegacyEntity.Inner.class);
 

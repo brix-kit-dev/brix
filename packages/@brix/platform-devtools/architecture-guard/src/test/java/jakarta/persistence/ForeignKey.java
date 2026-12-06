@@ -13,4 +13,8 @@ public @interface ForeignKey {
     String name() default "";
 
     ConstraintMode value() default ConstraintMode.CONSTRAINT;
+
+    String foreignKeyDefinition() default "";
+
+    String options() default "";
 }
