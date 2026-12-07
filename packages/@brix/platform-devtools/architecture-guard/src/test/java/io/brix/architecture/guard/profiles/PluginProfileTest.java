@@ -47,6 +47,7 @@ import io.brix.samples.fixturepersistence.core.InBillingSchema;
 import io.brix.samples.fixturepersistence.core.NativeOrders;
 import io.brix.samples.fixturepersistence.core.OutsideWhitelist;
 import io.brix.samples.fixturepersistence.server.ReachesDataItself;
+import io.brix.samples.fixturereflection.server.LoadsDriverByName;
 import io.jsonwebtoken.Jwts;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -205,6 +206,20 @@ class PluginProfileTest {
     }
 
     @Test
+    @DisplayName("The profile refuses reflection in every class, whatever its package, and lets a class through that "
+        + "uses Class only as a type token (root A-2)")
+    void refusesReflection() {
+        JavaClasses reflecting = new ClassFileImporter().importClasses(LoadsDriverByName.class);
+
+        AssertionError error = assertThrows(AssertionError.class, () -> PluginProfile.noReflection.check(reflecting));
+        assertTrue(error.getMessage().contains(LoadsDriverByName.class.getName()), error.getMessage());
+        assertTrue(error.getMessage().contains("calls method <java.lang.Class.forName(java.lang.String)>"),
+            error.getMessage());
+        assertDoesNotThrow(() -> PluginProfile.noReflection.check(
+            new ClassFileImporter().importPackages("io.brix.samples.fixturereflection.core")));
+    }
+
+    @Test
     @DisplayName("The profile runs every one of its rules: each is a static @ArchTest field")
     void everyRuleIsAnArchTest() {
         List<Field> rules = Arrays.stream(PluginProfile.class.getDeclaredFields())
@@ -212,7 +227,7 @@ class PluginProfileTest {
             .toList();
 
         assertFalse(rules.isEmpty());
-        for (String name : List.of("noStringCommandGateway", "noHandMadeQueryOrCommandTypes")) {
+        for (String name : List.of("noStringCommandGateway", "noHandMadeQueryOrCommandTypes", "noReflection")) {
             assertTrue(rules.stream().anyMatch(field -> field.getName().equals(name)), name + " in " + rules);
         }
         for (Field field : rules) {

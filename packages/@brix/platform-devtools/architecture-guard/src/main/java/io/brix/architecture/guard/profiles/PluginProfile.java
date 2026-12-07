@@ -30,6 +30,7 @@ import io.brix.architecture.guard.rules.NoInfrastructureSdkRule;
 import io.brix.architecture.guard.rules.NoLegacyEventBusRule;
 import io.brix.architecture.guard.rules.NoMiddlewareClientsRule;
 import io.brix.architecture.guard.rules.NoPlatformTenantRelationshipAccessRule;
+import io.brix.architecture.guard.rules.NoReflectionRule;
 import io.brix.architecture.guard.rules.NoRoleNameAuthorizationRule;
 import io.brix.architecture.guard.rules.NoSpringContainerApiRule;
 import io.brix.architecture.guard.rules.NoSpringMvcControllerRule;
@@ -63,6 +64,7 @@ import io.brix.architecture.guard.rules.SecurityBoundaryRule;
  *   <li>Red Line 12: Security boundary cannot be bypassed</li>
  *   <li>Red Line 13: Cross-service event consistency (Transactional Outbox)</li>
  *   <li>Root A-13: Data access only through PersistenceCapability</li>
+ *   <li>Root A-2: Capabilities only through PluginContext, no reflection</li>
  * </ul>
  *
  * <h2>Usage</h2>
@@ -347,4 +349,15 @@ public class PluginProfile {
      */
     @ArchTest
     static final ArchRule noPersistenceApiOutsideWhitelist = PersistenceBoundaryRule.noPersistenceApiOutsideWhitelist();
+
+    // ==================== Rule 16: No reflection (root A-2) ====================
+
+    /**
+     * No reflection: no {@code java.lang.reflect}, {@code java.lang.invoke}, {@code java.beans} or {@code Package}, no
+     * member of {@code Class} beyond a type token's, no class loader, {@code ServiceLoader}, module, instrumentation or
+     * native library, none of the JDK's internals and no library's reflection helpers; capabilities come from
+     * {@code PluginContext} (root A-2, BRX-RS-ERROR-005, MANIFEST-016, MANIFEST-019)
+     */
+    @ArchTest
+    static final ArchRule noReflection = NoReflectionRule.rule();
 }

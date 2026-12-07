@@ -17,6 +17,7 @@ They run with the build and:
 - Enforce layer boundaries
 - Validate capability-only dependencies
 - Block cross-plugin direct dependencies
+- Keep reflection, code loading and the JDK's internals out of plugins (root A-2)
 
 ## The 13 Red-Line Rules
 

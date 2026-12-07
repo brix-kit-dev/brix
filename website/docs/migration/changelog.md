@@ -236,6 +236,26 @@ All notable changes to Brix Framework are documented here.
   ServiceLoader registration (`META-INF/services`) or Spring auto-configuration or factories
   (`META-INF/spring.factories`, `META-INF/spring/`) in its main resources (MANIFEST-011: the server module publishes
   the plugin's provider). The five api modules and three core modules of brix pass.
+- **Plugins use no reflection** (root A-2, BRX-RS-ERROR-005, MANIFEST-016, MANIFEST-019). The plugin profile's new
+  rule `noReflection` (`NoReflectionRule`) fails a class, whatever its package, that uses the JDK's reflection API
+  (`java.lang.reflect`, `java.lang.invoke`, `java.beans`, `Package`); a member of `Class` beyond a type token's, which
+  are its names, `isInstance`, `cast`, `isAssignableFrom`, the kind checks, arrays and enum constants, `getResource`
+  and `getResourceAsStream` (a member a later JDK adds is refused until the guard lists it); a way to load code (class
+  loaders, a thread's context class loader, `ServiceLoader`, modules and module layers, `java.lang.instrument`, `load`
+  and `loadLibrary` of `System` and `Runtime`, `java.lang.foreign`); the JDK's internals (`sun.misc`, `sun.reflect`,
+  `jdk.internal`); or the reflection, bytecode and class loading helpers of the libraries a plugin can reach, by their
+  real names: Spring's (`ReflectionUtils`, `ClassUtils`, `BeanUtils`, bean wrappers, CGLIB, Objenesis, ASM, AOP and
+  the rest), Byte Buddy, ASM, CGLIB, Objenesis, Javassist, Commons Lang and Commons BeanUtils, Guava's
+  `com.google.common.reflect`, Reflections, ClassGraph, Jackson's introspection, `ClassUtil` and `TypeFactory` finding
+  a class by its name, Kotlin reflection, AspectJ, the JAXB runtime, Swagger's and Resilience4j's helpers and
+  MapStruct's `Mappers`. The list is closed: a helper it does not name passes. A serializable lambda passes (javac's
+  `SerializedLambda` only describes it), and so do lambdas, records, string concatenation and pattern switches. A
+  plugin takes its capabilities from `PluginContext.require()` or `find()`, calls other plugins through their
+  generated clients, wires itself in explicit code and reads its own resources with `Class.getResourceAsStream`. The
+  rule judges what a class names and is no sandbox: code called by a name held in data passes it, and code the
+  platform does not trust runs in a process of its own (root AUTH-001, AUTH-002, S-11). The fourteen api, core and
+  server modules of brix's plugins pass, `PasswordPolicy` since it reads its list through its own class (see
+  Changed). See [Standard Architecture Rules](../guides/testing.md#standard-architecture-rules).
 - **Platform role and permission IDs in `platform-auth-api`** (super-admin 4.0.1 §4). The new artifact holds
   `io.brix.platform.auth.api.RoleCode` (`PLATFORM_SUPER_ADMIN`) and `PermissionCode` (the catalog's ten `platform:*`
   IDs), with no implementation and no dependency. platform-admin names them from there: an operational module may

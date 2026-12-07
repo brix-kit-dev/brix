@@ -59,6 +59,29 @@ class PluginProfileLibrariesTest {
     private static final Map<ArchRule, List<String>> LIBRARIES = new LinkedHashMap<>();
 
     static {
+        LIBRARIES.put(PluginProfile.noReflection, List.of("org.springframework.cglib.proxy.Enhancer",
+            "org.springframework.objenesis.ObjenesisStd", "org.springframework.asm.ClassReader",
+            "org.springframework.aop.framework.ProxyFactory",
+            "org.springframework.instrument.classloading.ShadowingClassLoader",
+            "org.springframework.core.type.classreading.SimpleMetadataReaderFactory", "net.bytebuddy.ByteBuddy",
+            "org.objectweb.asm.ClassReader", "org.objenesis.ObjenesisStd", "net.sf.cglib.proxy.Enhancer",
+            "javassist.ClassPool", "org.apache.commons.lang3.reflect.FieldUtils",
+            "org.apache.commons.beanutils.PropertyUtils", "org.apache.commons.beanutils2.PropertyUtils",
+            "com.google.common.reflect.TypeToken", "org.reflections.Reflections", "io.github.classgraph.ClassGraph",
+            "tools.jackson.databind.introspect.AnnotatedClass",
+            "com.fasterxml.jackson.databind.introspect.AnnotatedClass",
+            "kotlin.reflect.KClass", "org.aspectj.weaver.loadtime.Aj",
+            "org.glassfish.jaxb.runtime.v2.runtime.reflect.Accessor", "org.springframework.util.ReflectionUtils",
+            "org.springframework.util.ReflectionUtils$FieldCallback", "org.springframework.util.ClassUtils",
+            "org.springframework.util.MethodInvoker", "org.springframework.beans.BeanUtils",
+            "org.springframework.beans.BeanWrapper", "org.springframework.beans.BeanWrapperImpl",
+            "org.springframework.beans.DirectFieldAccessor", "org.springframework.beans.PropertyAccessorFactory",
+            "org.springframework.beans.support.ArgumentConvertingMethodInvoker",
+            "org.springframework.core.MethodIntrospector", "org.springframework.core.io.support.SpringFactoriesLoader",
+            "org.apache.commons.lang3.ClassUtils", "org.apache.commons.lang3.builder.ReflectionToStringBuilder",
+            "org.apache.commons.lang3.builder.ReflectionDiffBuilder", "tools.jackson.databind.util.ClassUtil",
+            "com.fasterxml.jackson.databind.util.ClassUtil", "io.swagger.v3.core.util.ReflectionUtils",
+            "io.github.resilience4j.core.ClassUtils", "org.mapstruct.factory.Mappers"));
         LIBRARIES.put(PluginProfile.noSpringKafka, List.of("org.springframework.kafka.core.KafkaTemplate",
             "org.springframework.kafka.annotation.KafkaListener"));
         LIBRARIES.put(PluginProfile.noApacheKafka, List.of("org.apache.kafka.clients.producer.KafkaProducer",
@@ -259,6 +282,31 @@ class PluginProfileLibrariesTest {
     }
 
     @Test
+    @DisplayName("Jackson's TypeFactory is refused by its real names when it finds a class by its name, called or "
+        + "referenced, and building a type passes")
+    void typeFactoryFindingAClassIsRefused(@TempDir Path directory) throws IOException {
+        for (String owner : List.of("tools.jackson.databind.type.TypeFactory",
+                "com.fasterxml.jackson.databind.type.TypeFactory")) {
+            for (String method : List.of("findClass", "classForName")) {
+                String member = owner + "." + method + "(java.lang.String)>";
+                JavaClasses called = CompiledModule.calling(Files.createTempDirectory(directory, "module"),
+                    MODULE_CLASS, owner, method);
+                AssertionError error = assertThrows(AssertionError.class,
+                    () -> PluginProfile.noReflection.check(called), member);
+                assertTrue(error.getMessage().contains("calls method <" + member), error.getMessage());
+
+                JavaClasses referenced = CompiledModule.referencing(Files.createTempDirectory(directory, "module"),
+                    MODULE_CLASS, owner, method);
+                error = assertThrows(AssertionError.class, () -> PluginProfile.noReflection.check(referenced), member);
+                assertTrue(error.getMessage().contains("references method <" + member), error.getMessage());
+            }
+            JavaClasses builds = CompiledModule.calling(Files.createTempDirectory(directory, "module"), MODULE_CLASS,
+                owner, "constructType");
+            assertDoesNotThrow(() -> PluginProfile.noReflection.check(builds), owner + ".constructType");
+        }
+    }
+
+    @Test
     @DisplayName("The JDK's JDBC is refused by its real packages, java.sql and javax.sql")
     void jdkJdbcIsRefused() {
         JavaClasses module = new ClassFileImporter().importClasses(ReachesDataItself.class);
@@ -297,7 +345,7 @@ class PluginProfileLibrariesTest {
     void jdkOnlyPasses() {
         JavaClasses module = new ClassFileImporter().importClasses(AlphaPrice.class);
 
-        assertEquals(29, LIBRARIES.size());
+        assertEquals(30, LIBRARIES.size());
         LIBRARIES.keySet().forEach(rule -> assertDoesNotThrow(() -> rule.check(module), rule.getDescription()));
     }
 
