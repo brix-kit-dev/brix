@@ -137,9 +137,13 @@ public final class PasswordPolicy {
         return at > 0 ? email.substring(0, at) : email;
     }
 
+    /**
+     * Reads the list through this class, whose module ships it, not through a class loader: plugin code holds no
+     * class loader (root A-2; standard-link queue item 27, D214). For a class in an unnamed module, as here, this
+     * finds the same resource as its class loader would.
+     */
     private static Set<String> readList() {
-        ClassLoader loader = PasswordPolicy.class.getClassLoader();
-        try (InputStream in = loader.getResourceAsStream(BREACHED_PASSWORDS)) {
+        try (InputStream in = PasswordPolicy.class.getResourceAsStream("/" + BREACHED_PASSWORDS)) {
             if (in == null) {
                 throw new IllegalStateException("The breached password list " + BREACHED_PASSWORDS + " is missing");
             }

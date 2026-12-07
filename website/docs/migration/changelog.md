@@ -266,6 +266,11 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **The password policy reads its breached-password list through its own class.** platform-identity's
+  `PasswordPolicy` opens `META-INF/brix/identity/breached-passwords.txt` with `PasswordPolicy.class.getResourceAsStream`
+  instead of through its class loader, because plugin code holds no class loader (root BRX-RS A-2). For a class on the
+  class path this finds the same resource, so the policy accepts and refuses the same passwords. New tests check every
+  password on the list and that the list is found whatever the thread's context class loader is.
 - **The tenant and identity owners' entities write no column types of their own.** Their JSON documents
   (`Tenant`'s five, `BizUserProfile`'s `preferences` and `extended`, `TenantAuditLog.context`) drop
   `columnDefinition = "JSONB"` and keep `@JdbcTypeCode(SqlTypes.JSON)`, which the dialect maps to each database's

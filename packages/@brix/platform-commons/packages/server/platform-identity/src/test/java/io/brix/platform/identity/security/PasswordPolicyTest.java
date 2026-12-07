@@ -6,9 +6,17 @@
 package io.brix.platform.identity.security;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
@@ -41,6 +49,33 @@ class PasswordPolicyTest {
     void rejectsBreachedPasswordsWhateverTheirCase() {
         for (String breached : new String[] {"password1", "PassWord1", "qwertyuiop", "1q2w3e4r5t", "iloveyou"}) {
             assertEquals(Optional.of(PasswordRejection.BREACHED), policy.check(breached, EMAIL, EMAIL), breached);
+        }
+    }
+
+    @Test
+    void rejectsEveryPasswordOnTheList() throws IOException {
+        InputStream in = PasswordPolicy.class.getResourceAsStream("/" + PasswordPolicy.BREACHED_PASSWORDS);
+        assertNotNull(in, PasswordPolicy.BREACHED_PASSWORDS);
+        int listed = 0;
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+            for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+                assertEquals(Optional.of(PasswordRejection.BREACHED), policy.check(line, EMAIL, EMAIL), line);
+                listed++;
+            }
+        }
+        assertTrue(listed > 40_000, "the whole list is checked, " + listed + " passwords");
+    }
+
+    @Test
+    void findsTheListThroughItsOwnClassWhateverTheThreadsContextClassLoader() throws IOException {
+        Thread thread = Thread.currentThread();
+        ClassLoader previous = thread.getContextClassLoader();
+        try (URLClassLoader empty = new URLClassLoader(new URL[0], null)) {
+            thread.setContextClassLoader(empty);
+            assertEquals(Optional.of(PasswordRejection.BREACHED),
+                    new PasswordPolicy().check("password1", EMAIL, EMAIL));
+        } finally {
+            thread.setContextClassLoader(previous);
         }
     }
 
