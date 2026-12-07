@@ -15,7 +15,8 @@ The runtime's scheduler runs it at each trigger:
 - with a deadline, retries if you ask for them, and metrics.
 
 A task comes only from your manifest. Do not create schedulers, timers or threads, and do not use Spring
-`@Scheduled`, Quartz or `SchedulingCapability`, which is deprecated.
+`@Scheduled`, Quartz or `SchedulingCapability`, which is deprecated. The architecture guard's plugin profile refuses
+them ([Standard Architecture Rules](./testing.md#standard-architecture-rules)).
 
 `sample-orders` has a task, `sample-orders.heartbeat`, and `sample-e2e` runs it end to end on two hosts.
 

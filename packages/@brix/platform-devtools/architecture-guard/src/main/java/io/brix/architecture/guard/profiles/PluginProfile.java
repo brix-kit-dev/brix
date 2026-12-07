@@ -34,6 +34,7 @@ import io.brix.architecture.guard.rules.NoReflectionRule;
 import io.brix.architecture.guard.rules.NoRoleNameAuthorizationRule;
 import io.brix.architecture.guard.rules.NoSpringContainerApiRule;
 import io.brix.architecture.guard.rules.NoSpringMvcControllerRule;
+import io.brix.architecture.guard.rules.NoUnmanagedThreadsRule;
 import io.brix.architecture.guard.rules.OnlyRuntimeSdkApiRule;
 import io.brix.architecture.guard.rules.DataOwnershipRule;
 import io.brix.architecture.guard.rules.NoCyclicDependencyRule;
@@ -65,6 +66,7 @@ import io.brix.architecture.guard.rules.SecurityBoundaryRule;
  *   <li>Red Line 13: Cross-service event consistency (Transactional Outbox)</li>
  *   <li>Root A-13: Data access only through PersistenceCapability</li>
  *   <li>Root A-2: Capabilities only through PluginContext, no reflection</li>
+ *   <li>Root A-24: Only the runtime's threads; tasks only from the manifest</li>
  * </ul>
  *
  * <h2>Usage</h2>
@@ -360,4 +362,17 @@ public class PluginProfile {
      */
     @ArchTest
     static final ArchRule noReflection = NoReflectionRule.rule();
+
+    // ==================== Rule 17: No unmanaged threads (root A-24) ====================
+
+    /**
+     * No thread, pool, timer, scheduler, process or shutdown hook of the plugin's own: no {@code Thread} it creates or
+     * changes, no {@code Executor}, {@code Executors}, {@code ForkJoinTask}, {@code Timer} or {@code ProcessBuilder},
+     * nothing run on the JDK's common pool ({@code *Async}, parallel streams), no Spring scheduling or tasks, no
+     * scheduler or library with threads of its own and no {@code SchedulingCapability}; a task comes from the
+     * manifest's {@code tasks.provides} as a {@code ManagedTask} (root A-24, MANIFEST-014, MANIFEST-026, MANIFEST-029,
+     * MANIFEST-030)
+     */
+    @ArchTest
+    static final ArchRule noUnmanagedThreads = NoUnmanagedThreadsRule.rule();
 }

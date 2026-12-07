@@ -18,6 +18,8 @@ They run with the build and:
 - Validate capability-only dependencies
 - Block cross-plugin direct dependencies
 - Keep reflection, code loading and the JDK's internals out of plugins (root A-2)
+- Keep threads, pools, timers, schedulers and processes out of plugins: the runtime runs their tasks and work
+  (root A-24)
 
 ## The 13 Red-Line Rules
 

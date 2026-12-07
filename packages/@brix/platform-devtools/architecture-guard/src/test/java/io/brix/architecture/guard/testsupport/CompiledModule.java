@@ -50,6 +50,22 @@ public final class CompiledModule {
 
     private static final int SUPER = 0x0020;
 
+    private static final int METHODREF = 10;
+
+    private static final int NAME_AND_TYPE = 12;
+
+    private static final int ACONST_NULL = 0x01;
+
+    private static final int POP = 0x57;
+
+    private static final int POP2 = 0x58;
+
+    private static final int INVOKEVIRTUAL = 0xb6;
+
+    private static final int INVOKESTATIC = 0xb8;
+
+    private static final int RETURN = 0xb1;
+
     private CompiledModule() {
     }
 
@@ -78,12 +94,23 @@ public final class CompiledModule {
      * @return the module's classes
      */
     public static JavaClasses annotatedWith(Path directory, String moduleClass, String annotation) {
-        return compile(directory, moduleClass,
-            new Source(annotation, ("package %s;%nimport java.lang.annotation.Retention;%n"
-                + "import java.lang.annotation.RetentionPolicy;%n@Retention(RetentionPolicy.RUNTIME)%n"
-                + "public @interface %s {%n}%n").formatted(packageOf(annotation), simpleNameOf(annotation))),
+        return compile(directory, moduleClass, annotation(annotation),
             new Source(moduleClass, "package %s;%n@%s%npublic class %s {%n}%n"
                 .formatted(packageOf(moduleClass), annotation, simpleNameOf(moduleClass))));
+    }
+
+    /**
+     * A module of one class with a method that carries an annotation of a library.
+     *
+     * @param directory an empty directory for the sources and classes
+     * @param moduleClass the module class's full name
+     * @param annotation the annotation's full, real name
+     * @return the module's classes
+     */
+    public static JavaClasses withMethodAnnotatedWith(Path directory, String moduleClass, String annotation) {
+        return compile(directory, moduleClass, annotation(annotation),
+            new Source(moduleClass, "package %s;%npublic class %s {%n    @%s%n    public void run() {%n    }%n}%n"
+                .formatted(packageOf(moduleClass), simpleNameOf(moduleClass), annotation)));
     }
 
     /**
@@ -161,13 +188,135 @@ public final class CompiledModule {
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
+        return importClassFile(file, bytes.toByteArray());
+    }
+
+    /**
+     * A module of one class whose method {@code run} calls a method of a class, written as a class file instead of
+     * compiled: for a member of a later JDK. The method pushes {@code null} for the receiver and for each argument and
+     * drops what the call returns; nothing runs it. The class file has the constant pool, the class and that method,
+     * nothing else.
+     *
+     * @param directory an empty directory for the class
+     * @param moduleClass the module class's full name
+     * @param ownerClass the full, real name of the class that declares the method, not an interface
+     * @param method the method's real name
+     * @param descriptor the method's descriptor, such as {@code ()Ljava/lang/Thread$Builder$OfVirtual;}; its
+     *     parameters are objects or arrays
+     * @param isStatic whether the method is static
+     * @return the module's classes
+     */
+    public static JavaClasses callingInClassFile(Path directory, String moduleClass, String ownerClass, String method,
+            String descriptor, boolean isStatic) {
+        int arguments = referenceParameters(descriptor) + (isStatic ? 0 : 1);
+        char returned = descriptor.charAt(descriptor.indexOf(')') + 1);
+        ByteArrayOutputStream code = new ByteArrayOutputStream();
+        for (int argument = 0; argument < arguments; argument++) {
+            code.write(ACONST_NULL);
+        }
+        code.write(isStatic ? INVOKESTATIC : INVOKEVIRTUAL);
+        code.write(0);
+        code.write(10);
+        if (returned == 'J' || returned == 'D') {
+            code.write(POP2);
+        } else if (returned != 'V') {
+            code.write(POP);
+        }
+        code.write(RETURN);
+        Path file = directory.resolve("classes").resolve(moduleClass.replace('.', '/') + ".class");
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(bytes)) {
+            out.writeInt(0xCAFEBABE);
+            out.writeShort(0);
+            out.writeShort(JAVA_17);
+            out.writeShort(14);
+            out.writeByte(UTF8);
+            out.writeUTF(moduleClass.replace('.', '/'));
+            out.writeByte(CLASS);
+            out.writeShort(1);
+            out.writeByte(UTF8);
+            out.writeUTF("java/lang/Object");
+            out.writeByte(CLASS);
+            out.writeShort(3);
+            out.writeByte(UTF8);
+            out.writeUTF(ownerClass.replace('.', '/'));
+            out.writeByte(CLASS);
+            out.writeShort(5);
+            out.writeByte(UTF8);
+            out.writeUTF(method);
+            out.writeByte(UTF8);
+            out.writeUTF(descriptor);
+            out.writeByte(NAME_AND_TYPE);
+            out.writeShort(7);
+            out.writeShort(8);
+            out.writeByte(METHODREF);
+            out.writeShort(6);
+            out.writeShort(9);
+            out.writeByte(UTF8);
+            out.writeUTF("run");
+            out.writeByte(UTF8);
+            out.writeUTF("()V");
+            out.writeByte(UTF8);
+            out.writeUTF("Code");
+            out.writeShort(PUBLIC | SUPER);
+            out.writeShort(2);
+            out.writeShort(4);
+            out.writeShort(0);
+            out.writeShort(0);
+            out.writeShort(1);
+            out.writeShort(PUBLIC);
+            out.writeShort(11);
+            out.writeShort(12);
+            out.writeShort(1);
+            out.writeShort(13);
+            out.writeInt(12 + code.size());
+            out.writeShort(Math.max(arguments, 2));
+            out.writeShort(1);
+            out.writeInt(code.size());
+            code.writeTo(out);
+            out.writeShort(0);
+            out.writeShort(0);
+            out.writeShort(0);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+        return importClassFile(file, bytes.toByteArray());
+    }
+
+    private static int referenceParameters(String descriptor) {
+        String parameters = descriptor.substring(1, descriptor.indexOf(')'));
+        int count = 0;
+        int index = 0;
+        while (index < parameters.length()) {
+            while (parameters.charAt(index) == '[') {
+                index++;
+            }
+            if (parameters.charAt(index) != 'L') {
+                assertTrue(index > 0 && parameters.charAt(index - 1) == '[', "a parameter of a primitive type in "
+                    + descriptor);
+                index++;
+            } else {
+                index = parameters.indexOf(';', index) + 1;
+            }
+            count++;
+        }
+        return count;
+    }
+
+    private static JavaClasses importClassFile(Path file, byte[] bytes) {
         try {
             Files.createDirectories(file.getParent());
-            Files.write(file, bytes.toByteArray());
+            Files.write(file, bytes);
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
         return new ClassFileImporter().importPath(file);
+    }
+
+    private static Source annotation(String annotation) {
+        return new Source(annotation, ("package %s;%nimport java.lang.annotation.Retention;%n"
+            + "import java.lang.annotation.RetentionPolicy;%n@Retention(RetentionPolicy.RUNTIME)%n"
+            + "public @interface %s {%n}%n").formatted(packageOf(annotation), simpleNameOf(annotation)));
     }
 
     private static Source owner(String ownerClass, String method) {

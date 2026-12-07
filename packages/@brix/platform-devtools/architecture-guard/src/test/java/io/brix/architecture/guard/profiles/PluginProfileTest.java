@@ -48,6 +48,7 @@ import io.brix.samples.fixturepersistence.core.NativeOrders;
 import io.brix.samples.fixturepersistence.core.OutsideWhitelist;
 import io.brix.samples.fixturepersistence.server.ReachesDataItself;
 import io.brix.samples.fixturereflection.server.LoadsDriverByName;
+import io.brix.samples.fixturethreads.server.StartsItsOwnPool;
 import io.jsonwebtoken.Jwts;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -220,6 +221,21 @@ class PluginProfileTest {
     }
 
     @Test
+    @DisplayName("The profile refuses a pool of the plugin's own in every class, whatever its package, and lets a "
+        + "managed task and the current thread through (root A-24)")
+    void refusesUnmanagedThreads() {
+        JavaClasses pooling = new ClassFileImporter().importClasses(StartsItsOwnPool.class);
+
+        AssertionError error = assertThrows(AssertionError.class,
+            () -> PluginProfile.noUnmanagedThreads.check(pooling));
+        assertTrue(error.getMessage().contains(StartsItsOwnPool.class.getName()), error.getMessage());
+        assertTrue(error.getMessage().contains(
+            "calls method <java.util.concurrent.Executors.newSingleThreadScheduledExecutor()>"), error.getMessage());
+        assertDoesNotThrow(() -> PluginProfile.noUnmanagedThreads.check(
+            new ClassFileImporter().importPackages("io.brix.samples.fixturethreads.core")));
+    }
+
+    @Test
     @DisplayName("The profile runs every one of its rules: each is a static @ArchTest field")
     void everyRuleIsAnArchTest() {
         List<Field> rules = Arrays.stream(PluginProfile.class.getDeclaredFields())
@@ -227,7 +243,8 @@ class PluginProfileTest {
             .toList();
 
         assertFalse(rules.isEmpty());
-        for (String name : List.of("noStringCommandGateway", "noHandMadeQueryOrCommandTypes", "noReflection")) {
+        for (String name : List.of("noStringCommandGateway", "noHandMadeQueryOrCommandTypes", "noReflection",
+                "noUnmanagedThreads")) {
             assertTrue(rules.stream().anyMatch(field -> field.getName().equals(name)), name + " in " + rules);
         }
         for (Field field : rules) {

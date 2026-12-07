@@ -82,6 +82,41 @@ class PluginProfileLibrariesTest {
             "org.apache.commons.lang3.builder.ReflectionDiffBuilder", "tools.jackson.databind.util.ClassUtil",
             "com.fasterxml.jackson.databind.util.ClassUtil", "io.swagger.v3.core.util.ReflectionUtils",
             "io.github.resilience4j.core.ClassUtils", "org.mapstruct.factory.Mappers"));
+        LIBRARIES.put(PluginProfile.noUnmanagedThreads, List.of("org.springframework.scheduling.TaskScheduler",
+            "org.springframework.scheduling.annotation.SchedulingConfigurer",
+            "org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor",
+            "org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler",
+            "org.springframework.scheduling.support.CronTrigger",
+            "org.springframework.scheduling.quartz.SchedulerFactoryBean", "org.springframework.core.task.TaskExecutor",
+            "org.springframework.core.task.SimpleAsyncTaskExecutor",
+            "org.springframework.core.task.VirtualThreadTaskExecutor",
+            "org.springframework.boot.task.ThreadPoolTaskExecutorBuilder",
+            "org.springframework.boot.task.ThreadPoolTaskSchedulerBuilder",
+            "org.springframework.boot.autoconfigure.task.TaskExecutionProperties",
+            "org.springframework.util.concurrent.FutureUtils", "org.quartz.Scheduler",
+            "org.quartz.impl.StdSchedulerFactory", "net.javacrumbs.shedlock.core.LockProvider",
+            "org.jobrunr.scheduling.JobScheduler",
+            "com.github.kagkarlsson.scheduler.Scheduler", "com.xxl.job.core.executor.impl.XxlJobSpringExecutor",
+            "org.apache.shardingsphere.elasticjob.simple.job.SimpleJob",
+            "tech.powerjob.worker.core.processor.sdk.BasicProcessor", "reactor.core.scheduler.Schedulers",
+            "reactor.core.publisher.Mono", "io.reactivex.rxjava3.schedulers.Schedulers",
+            "io.reactivex.schedulers.Schedulers", "rx.schedulers.Schedulers", "kotlinx.coroutines.Dispatchers",
+            "io.vertx.core.Vertx", "akka.actor.ActorSystem", "org.apache.pekko.actor.ActorSystem",
+            "com.google.common.util.concurrent.MoreExecutors", "com.google.common.util.concurrent.ThreadFactoryBuilder",
+            "org.apache.tomcat.util.threads.ThreadPoolExecutor", "cn.hutool.core.thread.ThreadUtil",
+            "cn.hutool.cron.CronUtil", "org.apache.commons.lang3.concurrent.BasicThreadFactory",
+            "org.apache.commons.lang3.concurrent.BasicThreadFactory$Builder",
+            "org.apache.commons.lang3.concurrent.TimedSemaphore",
+            "org.apache.commons.lang3.concurrent.BackgroundInitializer",
+            "org.apache.commons.lang3.concurrent.CallableBackgroundInitializer",
+            "org.apache.commons.lang3.concurrent.MultiBackgroundInitializer",
+            "io.github.resilience4j.core.ContextAwareScheduledThreadPoolExecutor",
+            "io.github.resilience4j.core.NamingThreadFactory",
+            "io.github.resilience4j.circuitbreaker.internal.SchedulerFactory",
+            "io.github.resilience4j.bulkhead.ThreadPoolBulkhead",
+            "io.github.resilience4j.bulkhead.internal.FixedThreadPoolBulkhead",
+            "io.micrometer.core.instrument.util.NamedThreadFactory", "io.runtime.sdk.capability.SchedulingCapability",
+            "io.runtime.sdk.capability.ScheduledTaskHandle"));
         LIBRARIES.put(PluginProfile.noSpringKafka, List.of("org.springframework.kafka.core.KafkaTemplate",
             "org.springframework.kafka.annotation.KafkaListener"));
         LIBRARIES.put(PluginProfile.noApacheKafka, List.of("org.apache.kafka.clients.producer.KafkaProducer",
@@ -187,6 +222,35 @@ class PluginProfileLibrariesTest {
                     library + " passes: " + rule.getKey().getDescription());
                 assertTrue(error.getMessage().contains(library), error.getMessage());
             }
+        }
+    }
+
+    @Test
+    @DisplayName("Spring's and the schedulers' annotations that schedule or run work on another thread are refused by "
+        + "real names, on a class and on a method")
+    void schedulingAnnotationsAreRefused(@TempDir Path directory) throws IOException {
+        for (String annotation : List.of("org.springframework.scheduling.annotation.EnableScheduling",
+                "org.springframework.scheduling.annotation.EnableAsync",
+                "net.javacrumbs.shedlock.spring.annotation.EnableSchedulerLock")) {
+            JavaClasses module = CompiledModule.annotatedWith(Files.createTempDirectory(directory, "module"), MODULE_CLASS,
+                annotation);
+
+            AssertionError error = assertThrows(AssertionError.class,
+                () -> PluginProfile.noUnmanagedThreads.check(module), annotation);
+            assertTrue(error.getMessage().contains("<" + annotation + ">"), error.getMessage());
+        }
+        for (String annotation : List.of("org.springframework.scheduling.annotation.Scheduled",
+                "org.springframework.scheduling.annotation.Schedules",
+                "org.springframework.scheduling.annotation.Async",
+                "net.javacrumbs.shedlock.spring.annotation.SchedulerLock", "com.xxl.job.core.handler.annotation.XxlJob",
+                "org.jobrunr.jobs.annotations.Job", "org.jobrunr.jobs.annotations.Recurring")) {
+            JavaClasses module = CompiledModule.withMethodAnnotatedWith(Files.createTempDirectory(directory, "module"),
+                MODULE_CLASS, annotation);
+
+            AssertionError error = assertThrows(AssertionError.class,
+                () -> PluginProfile.noUnmanagedThreads.check(module), annotation);
+            assertTrue(error.getMessage().contains(MODULE_CLASS + ".run()> is annotated with <" + annotation + ">"),
+                error.getMessage());
         }
     }
 
@@ -345,7 +409,7 @@ class PluginProfileLibrariesTest {
     void jdkOnlyPasses() {
         JavaClasses module = new ClassFileImporter().importClasses(AlphaPrice.class);
 
-        assertEquals(30, LIBRARIES.size());
+        assertEquals(31, LIBRARIES.size());
         LIBRARIES.keySet().forEach(rule -> assertDoesNotThrow(() -> rule.check(module), rule.getDescription()));
     }
 

@@ -256,6 +256,29 @@ All notable changes to Brix Framework are documented here.
   platform does not trust runs in a process of its own (root AUTH-001, AUTH-002, S-11). The fourteen api, core and
   server modules of brix's plugins pass, `PasswordPolicy` since it reads its list through its own class (see
   Changed). See [Standard Architecture Rules](../guides/testing.md#standard-architecture-rules).
+- **Plugins create no unmanaged threads** (root A-24, MANIFEST-014, MANIFEST-026, MANIFEST-029, MANIFEST-030). The
+  plugin profile's new rule `noUnmanagedThreads` (`NoUnmanagedThreadsRule`) fails a class, whatever its package, that
+  creates a thread or changes one (any member of `Thread` beyond reading, interrupting or waiting on a thread; a member
+  a later JDK adds is refused until the guard lists it, and `Thread.Builder` with it); uses a pool or hands work over
+  (`Executor` and every class assignable to it, `Executors`, `ThreadFactory`, `ForkJoinTask`, `ForkJoinWorkerThread`,
+  `CompletionService`, `RejectedExecutionHandler`, `SubmissionPublisher`, `StructuredTaskScope`); runs work on the
+  JDK's common pool or its timer thread (a `CompletionStage`'s `*Async` members, `delayedExecutor`, `defaultExecutor`,
+  `orTimeout`, `completeOnTimeout`, parallel streams, the parallel members of `Arrays` and `ConcurrentHashMap`); uses
+  the JDK's other types with threads of their own (`java.util.Timer`, `TimerTask`, Swing's and JMX's timers, `Cleaner`,
+  `WatchService`, the asynchronous file channel and channel group); starts or reaches a process or adds a shutdown
+  hook; or uses, by their real names, Spring's scheduling and tasks (`@Scheduled`, `@Async`, `@EnableScheduling`,
+  `@EnableAsync`, `TaskScheduler`, `TaskExecutor`, Spring Boot's task builders, `FutureUtils`), a scheduler (Quartz,
+  ShedLock, JobRunr, db-scheduler, XXL-JOB, ElasticJob, PowerJob), a library with threads of its own (Reactor, RxJava,
+  Kotlin's coroutines, Vert.x, Akka, Pekko, Guava's `util.concurrent`, Tomcat's thread pools, Hutool's threads and
+  cron, the thread factories, pools and schedulers of Commons Lang, Resilience4j and Micrometer) or the L2A's
+  deprecated `SchedulingCapability`, its `ScheduledTaskHandle` and `getScheduling()`. The list of libraries is closed:
+  one it does not name passes, unless a type of it is assignable to one of the JDK's types. Waiting passes, and so do
+  locks, atomics, concurrent collections, `ThreadLocal` and composing a `CompletionStage` without `Async`. A plugin
+  declares a task under `tasks.provides` in its manifest and implements `ManagedTask`, a handler returns a
+  `CompletionStage`, and work for later goes out through the Outbox as an event or a command. The rule judges what a
+  class names: a stream made parallel by an argument (`StreamSupport.stream(spliterator, true)`) passes it. The
+  fourteen api, core and server modules of brix's plugins pass. See
+  [Standard Architecture Rules](../guides/testing.md#standard-architecture-rules).
 - **Platform role and permission IDs in `platform-auth-api`** (super-admin 4.0.1 §4). The new artifact holds
   `io.brix.platform.auth.api.RoleCode` (`PLATFORM_SUPER_ADMIN`) and `PermissionCode` (the catalog's ten `platform:*`
   IDs), with no implementation and no dependency. platform-admin names them from there: an operational module may
