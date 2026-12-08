@@ -140,6 +140,8 @@ class CommandDeliveryTest {
     private final List<String> traceIdsAtCommit = new ArrayList<>();
     private final List<String> unitsOfWork = new ArrayList<>();
     private RuntimeException reserveFailure;
+    /** What the next unit of work fails with at its commit, after its work returned, as a constraint the flush breaks. */
+    private RuntimeException commitFailure;
     private boolean started = true;
     private String providerVersion = "1.2.0";
     private String accessPolicy = "declared-consumers";
@@ -161,6 +163,11 @@ class CommandDeliveryTest {
             int outcomesBefore = outcomes.size();
             try {
                 Object result = ((Supplier<?>) call.getArgument(0)).get();
+                if (commitFailure != null) {
+                    RuntimeException atTheCommit = commitFailure;
+                    commitFailure = null;
+                    throw atTheCommit;
+                }
                 unitsOfWork.add("committed");
                 return result;
             } catch (RuntimeException failure) {
@@ -532,6 +539,60 @@ class CommandDeliveryTest {
         assertEquals(List.of("began", "rolled back"), unitsOfWork);
         assertTrue(outcomes.isEmpty());
         assertTrue(inbox.isEmpty());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PersistenceCapabilityException.Code.class,
+        names = {"UNIQUE_CONSTRAINT_VIOLATION", "ENTITY_NOT_FOUND"})
+    void aDuplicateOrAMissingEntityTheHandlerRunsIntoRejectsTheCommand(PersistenceCapabilityException.Code code) {
+        // Standard-link plan queue item 35, D220, D223: the two persistence codes of a business category (CONFLICT,
+        // NOT_FOUND), raised while the handler runs, for instance by saveAndFlush, reject the command with their code.
+        handler.failure = new PersistenceCapabilityException(code, Map.of("owner", "app-stock"));
+
+        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0", 42L, null));
+
+        assertEquals(List.of("began", "rolled back", "began", "committed"), unitsOfWork);
+        assertEquals(List.of(new CommandRecord("c-1", CommandStatus.State.REJECTED, "app-orders|42|order", "order-7",
+            42L, code.wireCode(), null, OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC))), outcomes);
+        assertTrue(keys.isEmpty(), "a rejected command holds no key");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PersistenceCapabilityException.Code.class,
+        names = {"UNIQUE_CONSTRAINT_VIOLATION", "ENTITY_NOT_FOUND", "UNAVAILABLE"}, mode = EnumSource.Mode.EXCLUDE)
+    void anyOtherPersistenceFailureTheHandlerRunsIntoIsRetried(PersistenceCapabilityException.Code code) {
+        // A concurrent change (ABORTED), a timeout, a constraint the platform cannot lay on the sender and the defects
+        // are tried again and parked in the end (queue item 35, D221, D222); a database out of reach is waited for.
+        handler.failure = new PersistenceCapabilityException(code, Map.of("owner", "app-stock"));
+
+        EventDeliveryException failed = assertThrows(EventDeliveryException.class,
+            () -> delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
+
+        assertEquals(CommandDelivery.HANDLER_FAILED, failed.errorCode());
+        assertFalse(failed.permanent());
+        assertEquals(List.of("began", "rolled back"), unitsOfWork);
+        assertTrue(outcomes.isEmpty());
+        assertTrue(inbox.isEmpty());
+    }
+
+    @Test
+    void aDuplicateTheCommitRunsIntoIsRetried() {
+        // Queue item 35, D223: the handler returned and the database refused its write at the commit. Only what the
+        // handler raised itself rejects its command (D65), so this is tried again, and parked in the end; a handler
+        // that flushes or checks first rejects it.
+        commitFailure = new PersistenceCapabilityException(PersistenceCapabilityException.Code.UNIQUE_CONSTRAINT_VIOLATION,
+            Map.of("owner", "app-stock"));
+
+        EventDeliveryException failed = assertThrows(EventDeliveryException.class,
+            () -> delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
+
+        assertEquals(CommandDelivery.HANDLER_FAILED, failed.errorCode());
+        assertFalse(failed.permanent());
+        assertEquals(1, handler.calls);
+        assertEquals(List.of("began", "rolled back"), unitsOfWork);
+        assertTrue(outcomes.isEmpty());
+        assertTrue(inbox.isEmpty());
+        assertTrue(keys.isEmpty(), "the key rolled back with the work");
     }
 
     @Test

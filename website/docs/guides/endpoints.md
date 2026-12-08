@@ -316,6 +316,21 @@ the category of every code a caller can cause.
 with a duplicate. `ABORTED` says a concurrent change got in the way, such as another write to the same row first, so
 the same request may succeed when tried again. The code tells a caller which it is.
 
+A persistence failure answers at the status of its code's category:
+
+| Code | Status | When |
+|---|---|---|
+| `persistence.unique_constraint_violation` | 409 | A unique constraint refused the write: a duplicate |
+| `persistence.optimistic_lock_conflict`, `persistence.lock_timeout` | 409 | Another write to the same row came first, or held its lock too long: try again |
+| `persistence.entity_not_found` | 404 | An entity the call names does not exist |
+| `persistence.unavailable` | 503 | The database cannot be reached |
+| `persistence.timeout` | 504 | A statement or the unit of work ran past its deadline |
+| `persistence.data_integrity_violation` | 500 | Another constraint refused the write: a foreign key, a not-null or a check. The platform cannot tell a caller's mistake from a handler that did not check its input: check first and throw a code of your own |
+| `persistence.unit_of_work_missing`, `persistence.read_only_violation`, `persistence.tenant_scope_required`, `persistence.tenant_scope_violation`, `persistence.repository_rejected`, `persistence.failure` | 500 | A defect of the plugin or the platform |
+
+A call's writes reach the database when its unit of work commits, after the handler returned, so a constraint that
+refuses one answers then.
+
 The runtime's own answers:
 
 | Code | Status | When |

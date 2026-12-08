@@ -104,7 +104,8 @@ All notable changes to Brix Framework are documented here.
   concurrent change got in the way, such as another write to the same row first or a lock that was not free in time:
   the same request may succeed when tried again. An endpoint answers it 409, as `CONFLICT`, and its meters count it
   as a conflict. A command handler that fails with it is retried, never rejected: only `INVALID`, `DENIED`,
-  `NOT_FOUND` and `CONFLICT` reject (root BRX-RS-MESSAGE-030). No code of the platform uses it yet.
+  `NOT_FOUND` and `CONFLICT` reject (root BRX-RS-MESSAGE-030). `persistence.optimistic_lock_conflict` and
+  `persistence.lock_timeout` use it.
 - **Repeating a call.** An endpoint that declares `idempotency.mode: required` replays its results (root
   BRX-RS-MANIFEST-018). The caller names a key in the `Idempotency-Key` header. The first call keeps its status and
   body with its writes, in the new `<storageId>_endpoint_idempotency`; a later call with the same content gets them
@@ -314,6 +315,17 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **Persistence failures answer at the status of their category.** Every code of `PersistenceCapabilityException`
+  declares its category: `persistence.unique_constraint_violation` is `CONFLICT` (409),
+  `persistence.optimistic_lock_conflict` and `persistence.lock_timeout` are `ABORTED` (409),
+  `persistence.entity_not_found` is `NOT_FOUND` (404), `persistence.unavailable` is `UNAVAILABLE` (503) and
+  `persistence.timeout` is `DEADLINE_EXCEEDED` (504); `persistence.data_integrity_violation` and the six codes of a
+  defect say `INTERNAL` (500). They all answered 500 before, with the same codes. An endpoint's meters count them as
+  `conflict`, `not_found`, `unavailable` or `deadline_exceeded` instead of `failed`, and a 409 or 404 no longer marks
+  the call's span as an error. A command handler that raises `persistence.unique_constraint_violation` or
+  `persistence.entity_not_found` itself, for instance from `saveAndFlush`, now rejects its command with that code;
+  found at the commit, after the handler returned, either is retried and then parked as before. The other codes are
+  retried as before, and `persistence.unavailable` is still waited for. A test freezes each code's category.
 - **The password policy reads its breached-password list through its own class.** platform-identity's
   `PasswordPolicy` opens `META-INF/brix/identity/breached-passwords.txt` with `PasswordPolicy.class.getResourceAsStream`
   instead of through its class loader, because plugin code holds no class loader (root BRX-RS A-2). For a class on the

@@ -23,6 +23,7 @@ import io.infra.adapter.persistence.jpa.fixture.OwnedNoteRepository;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
 import io.runtime.sdk.capability.PersistenceCapabilityException.Code;
 import io.runtime.sdk.capability.UnitOfWork;
+import io.runtime.sdk.error.ErrorCategory;
 
 class OwnerRepositoryTest {
 
@@ -65,6 +66,7 @@ class OwnerRepositoryTest {
             () -> unitOfWork.required(() -> notes.saveAndFlush(new OwnedNote(2L, "n-1", "duplicate"))));
 
         assertEquals(Code.UNIQUE_CONSTRAINT_VIOLATION, failure.code());
+        assertEquals(ErrorCategory.CONFLICT, failure.errorCode().category(), "answered 409 (queue item 35, D220)");
         assertEquals("owner-a", failure.safeParameters().get("owner"));
     }
 
@@ -76,6 +78,7 @@ class OwnerRepositoryTest {
             () -> unitOfWork.required(() -> notes.save(new OwnedNote(2L, "n-1", "duplicate"))));
 
         assertEquals(Code.UNIQUE_CONSTRAINT_VIOLATION, failure.code());
+        assertEquals(ErrorCategory.CONFLICT, failure.errorCode().category());
     }
 
     @Test
@@ -92,6 +95,7 @@ class OwnerRepositoryTest {
             () -> unitOfWork.required(() -> notes.save(stale)));
 
         assertEquals(Code.OPTIMISTIC_LOCK_CONFLICT, failure.code());
+        assertEquals(ErrorCategory.ABORTED, failure.errorCode().category(), "answered 409, tried again (D221)");
     }
 
     @Test

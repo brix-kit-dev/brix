@@ -17,6 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.lang.reflect.Method;
 import java.lang.reflect.Type;
 import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -25,7 +27,9 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 
+import io.runtime.sdk.capability.PersistenceCapabilityException.Code;
 import io.runtime.sdk.error.BrixException;
+import io.runtime.sdk.error.ErrorCategory;
 
 /**
  * Freezes the L2A persistence ABI of root blueprint BRX-RS-DATA-043.
@@ -73,6 +77,29 @@ class PersistenceCapabilityContractTest {
                 .distinct()
                 .count();
         assertEquals(PersistenceCapabilityException.Code.values().length, distinct);
+    }
+
+    @Test
+    void everyPersistenceCodeDeclaresItsCategory() throws NoSuchMethodException {
+        // Standard-link plan queue item 35, D220-D222: the category sets the status a caller is answered and whether a
+        // command is rejected, so a code a caller can cause never falls back on INTERNAL unseen, and changing one is a
+        // change for every caller.
+        assertEquals(Code.class, Code.class.getMethod("category").getDeclaringClass(), "Code declares category()");
+        Map<Code, ErrorCategory> expected = new EnumMap<>(Code.class);
+        expected.put(Code.OPTIMISTIC_LOCK_CONFLICT, ErrorCategory.ABORTED);
+        expected.put(Code.LOCK_TIMEOUT, ErrorCategory.ABORTED);
+        expected.put(Code.UNIQUE_CONSTRAINT_VIOLATION, ErrorCategory.CONFLICT);
+        expected.put(Code.ENTITY_NOT_FOUND, ErrorCategory.NOT_FOUND);
+        expected.put(Code.TIMEOUT, ErrorCategory.DEADLINE_EXCEEDED);
+        expected.put(Code.UNAVAILABLE, ErrorCategory.UNAVAILABLE);
+        for (Code defect : EnumSet.of(Code.DATA_INTEGRITY_VIOLATION, Code.UNIT_OF_WORK_MISSING, Code.READ_ONLY_VIOLATION,
+                Code.TENANT_SCOPE_REQUIRED, Code.TENANT_SCOPE_VIOLATION, Code.REPOSITORY_REJECTED, Code.FAILURE)) {
+            expected.put(defect, ErrorCategory.INTERNAL);
+        }
+        assertEquals(EnumSet.allOf(Code.class), EnumSet.copyOf(expected.keySet()), "every code is in the table");
+        for (Code code : Code.values()) {
+            assertEquals(expected.get(code), code.category(), code.name());
+        }
     }
 
     @Test

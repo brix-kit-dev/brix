@@ -581,10 +581,18 @@ Within a handler, and in the domain services it calls, `persistence.unitOfWork()
 There is no nested independent transaction. A write from a `GET` handler fails with a read-only violation.
 
 Persistence failures reach your code as `PersistenceCapabilityException`, never as ORM or JDBC exceptions. Its
-`code()` is stable, for example:
-- `persistence.optimistic_lock_conflict`;
-- `persistence.unique_constraint_violation`;
-- `persistence.read_only_violation`.
+`code()` is stable, and its category decides what a caller is answered
+([Failures](./endpoints.md#failures)) and whether a command is rejected:
+- `persistence.unique_constraint_violation` (`CONFLICT`, 409): a duplicate;
+- `persistence.optimistic_lock_conflict` and `persistence.lock_timeout` (`ABORTED`, 409): another write got there
+  first, and trying again may succeed;
+- `persistence.entity_not_found` (`NOT_FOUND`, 404);
+- `persistence.unavailable` (`UNAVAILABLE`, 503) and `persistence.timeout` (`DEADLINE_EXCEEDED`, 504);
+- `persistence.data_integrity_violation` and the codes of a defect, such as `persistence.read_only_violation`
+  (`INTERNAL`, 500).
+
+A write reaches the database when the unit of work flushes, at its commit unless you flush first. To answer a caller
+with a code of your own, check first, for instance that a referenced entity exists, rather than wait for a constraint.
 
 ### Notifications
 

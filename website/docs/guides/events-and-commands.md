@@ -526,6 +526,12 @@ final class CancelOrderHandler implements CommandHandler<CancelOrder> {
   `INTERNAL`). `ABORTED` means a concurrent change got in the way, such as another write to the same row first: the
   next try may succeed. A handler that does not finish by the deadline rolls back too, as for events. A stage that
   completes exceptionally counts as a throw.
+- A persistence failure counts by its code's category as well: `persistence.unique_constraint_violation` (`CONFLICT`)
+  and `persistence.entity_not_found` (`NOT_FOUND`) reject the command, the others are retried. Your writes reach the
+  database when your unit of work flushes, at its commit unless you flush first. A duplicate found at the commit,
+  after your handler returned, is not your handler's rejection: the command is retried and in the end parked. To
+  reject a duplicate or a missing entity, flush in the handler (`saveAndFlush`) or check first, and let the failure
+  out of the handler, or throw a code of your own.
 - `invocation.command()` carries the command id, type, schema version, sender (`producerPluginId`), tenant, business
   key and trace, and the user the sender acted for when the access policy needs one.
 - The handler runs in the command's trace, with `traceparent` and `traceId` in the logging context until its unit of

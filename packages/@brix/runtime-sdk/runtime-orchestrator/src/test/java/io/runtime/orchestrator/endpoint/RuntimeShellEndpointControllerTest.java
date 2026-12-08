@@ -16,6 +16,7 @@ import java.security.Principal;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +30,8 @@ import org.springframework.http.ResponseEntity;
 import io.runtime.sdk.capability.AuthenticatedPrincipal;
 import io.runtime.sdk.capability.AuthCapability;
 import io.runtime.sdk.capability.DataScope;
+import io.runtime.sdk.capability.PersistenceCapabilityException;
+import io.runtime.sdk.capability.PersistenceCapabilityException.Code;
 import io.runtime.sdk.error.BrixException;
 import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.error.ErrorCode;
@@ -283,6 +286,32 @@ class RuntimeShellEndpointControllerTest {
 
             assertEquals(status, failed.getStatusCode().value(), category.name());
             assertEquals(Map.of("errorCode", "sample.failure", "message", "sample.failure"), failed.getBody());
+        });
+    }
+
+    @Test
+    void aPersistenceFailureAnswersAtTheStatusOfItsCode() throws Exception {
+        // Standard-link plan queue item 35, D220-D222: a caller tells a duplicate (409), a concurrent change it may try
+        // again (409), a missing entity (404), a database out of reach (503) and a timeout (504) from a defect (500).
+        Map<Code, Integer> expected = new EnumMap<>(Code.class);
+        expected.put(Code.UNIQUE_CONSTRAINT_VIOLATION, 409);
+        expected.put(Code.OPTIMISTIC_LOCK_CONFLICT, 409);
+        expected.put(Code.LOCK_TIMEOUT, 409);
+        expected.put(Code.ENTITY_NOT_FOUND, 404);
+        expected.put(Code.UNAVAILABLE, 503);
+        expected.put(Code.TIMEOUT, 504);
+        for (Code defect : EnumSet.of(Code.DATA_INTEGRITY_VIOLATION, Code.UNIT_OF_WORK_MISSING, Code.READ_ONLY_VIOLATION,
+                Code.TENANT_SCOPE_REQUIRED, Code.TENANT_SCOPE_VIOLATION, Code.REPOSITORY_REJECTED, Code.FAILURE)) {
+            expected.put(defect, 500);
+        }
+        assertEquals(EnumSet.allOf(Code.class), EnumSet.copyOf(expected.keySet()));
+        expected.forEach((code, status) -> {
+            ResponseEntity<Object> failed = dispatchThrowing(
+                new PersistenceCapabilityException(code, Map.of("owner", "app-orders", "constraint", "uk_order_sku")));
+
+            assertEquals(status, failed.getStatusCode().value(), code.name());
+            assertEquals(Map.of("errorCode", code.wireCode(), "message", code.wireCode()), failed.getBody(),
+                "the code, never the safe parameters");
         });
     }
 
