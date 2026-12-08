@@ -32,16 +32,11 @@ import jakarta.persistence.metamodel.EntityType;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataAccessResourceFailureException;
-import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.orm.jpa.JpaTransactionManager;
-import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.TransactionTimedOutException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.runtime.manifest.model.PluginManifest;
@@ -117,7 +112,7 @@ final class JdbcPolicyAuditWriter implements PolicyAuditWriter {
             long id = numericId(registration().ids());
             transactions.executeWithoutResult(status -> jdbc.update(insert(), parameters(id, record)));
         } catch (RuntimeException failure) {
-            throw failed(record, reasonOf(failure), failure);
+            throw failed(record, WriteFailureReasons.of(failure), failure);
         }
     }
 
@@ -260,21 +255,6 @@ final class JdbcPolicyAuditWriter implements PolicyAuditWriter {
             }
         }
         return quoted.append('"').toString();
-    }
-
-    private static String reasonOf(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof DataIntegrityViolationException) {
-                return "integrity";
-            }
-            if (cause instanceof QueryTimeoutException || cause instanceof TransactionTimedOutException) {
-                return "timeout";
-            }
-            if (cause instanceof DataAccessResourceFailureException || cause instanceof CannotCreateTransactionException) {
-                return "unavailable";
-            }
-        }
-        return "failure";
     }
 
     private PolicyAuditException failed(PolicyUseRecord record, String reason, Throwable cause) {

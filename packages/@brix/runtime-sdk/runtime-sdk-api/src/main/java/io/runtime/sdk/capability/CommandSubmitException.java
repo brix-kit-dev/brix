@@ -20,7 +20,9 @@ import io.runtime.sdk.error.ErrorCode;
  * 38, D225-D228). A code that refuses the sending plugin's own request is that plugin's defect, which the end caller
  * cannot fix: it is {@link ErrorCategory#INTERNAL} (D226). A user the sender acts for who lacks the owner's
  * permission is {@link ErrorCategory#DENIED}, so a command handler that runs into it rejects its command (D228). An
- * owner that is not on this host is {@link ErrorCategory#UNAVAILABLE}: it may be there later (D227).</p>
+ * owner that is not on this host is {@link ErrorCategory#UNAVAILABLE}: it may be there later (D227). A failed
+ * outbox append keeps its category and says why in its {@code reason}; an endpoint answers a database out of reach
+ * 503 and a timeout 504 (D229).</p>
  *
  * @author Runtime SDK Team
  * @since 3.0.10
@@ -49,7 +51,8 @@ public class CommandSubmitException extends BrixException {
         TRANSACTION_ROLLED_BACK("command.transaction_rolled_back", ErrorCategory.INTERNAL),
 
         /**
-         * The canonical outbox append failed ({@link ErrorCategory#INTERNAL}).
+         * The canonical outbox append failed ({@link ErrorCategory#INTERNAL}). When the insert failed, the reason is
+         * {@code unavailable} (an endpoint answers 503), {@code timeout} (504), {@code integrity} or {@code failure}.
          */
         OUTBOX_APPEND_FAILED("command.outbox_append_failed", ErrorCategory.INTERNAL),
 

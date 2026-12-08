@@ -710,7 +710,7 @@ declares its category, which gives the status an endpoint answers when you let t
 | `command.access_denied` | The owner takes the command only on behalf of a user with a permission, and the current caller is not one | 403 |
 | `command.tenant_unreached` | You sent a tenant's command outside a unit of work of your plugin that reaches that tenant | 500 |
 | `command.no_active_transaction` | The current transaction is another plugin's, or read-only | 500 |
-| `command.outbox_append_failed` | Your manifest declares no `data.outbox`, or the insert failed | 500 |
+| `command.outbox_append_failed` | Your manifest declares no `data.outbox`, or the insert failed; the error's `reason` says why the insert failed: `unavailable`, `timeout`, `integrity` or `failure` | 503 when the database was out of reach, 504 when the insert ran out of time, 500 otherwise. A command handler that runs into it is retried either way |
 
 The owner parks a command it can never take, with a code operators see: `COMMAND_CONSUMER_UNDECLARED` (the sender
 does not declare it), `COMMAND_SCHEMA_UNSUPPORTED` (another major version), `COMMAND_PAYLOAD_INVALID` and

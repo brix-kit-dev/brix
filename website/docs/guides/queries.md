@@ -376,7 +376,7 @@ starting.
 | `query.rejected` | Not admitted: outside a handled call, too deeply nested, over the concurrency limit, or the host is shutting down | 503 |
 | `query.circuit_open` | The caller's breaker for this query is open | 503 |
 | `query.serialization_failed` | The provider returned something other than the contract type, or the caller's and the provider's types differ | 500 |
-| `query.provider_failed` | The provider threw, or its database failed | 500, as `platform.unknown` |
+| `query.provider_failed` | The provider threw, or its database failed | 503 when the provider's database was out of reach or a lock was not free in time (a transient failure, which the caller may try again); 500, as `platform.unknown`, otherwise |
 
 Each code declares its category, which gives the status; a command handler that runs into `query.access_denied`
 (`DENIED`) rejects its command, and the other codes are retried.

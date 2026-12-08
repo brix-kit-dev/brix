@@ -27,7 +27,9 @@ import io.runtime.sdk.error.ErrorCode;
  * <p>Each code declares its category, which sets the status an endpoint answers and whether a command handler that
  * fails with it rejects its own command (root BRX-RS-MANIFEST-022, BRX-RS-MESSAGE-030; standard-link plan queue item
  * 38, D225-D228). An endpoint answers {@link Code#PROVIDER_FAILED} at its category's status with
- * {@code platform.unknown}, never the code: the provider's failure is its own (ERROR-010). A request the provider
+ * {@code platform.unknown}, never the code: the provider's failure is its own (ERROR-010). Only when the reason is
+ * {@code transient}, the provider's database out of reach or a lock not free in time, does it answer 503 with the
+ * code, so the caller knows it may try again (D229). A request the provider
  * cannot answer is the calling plugin's defect, which the end caller cannot fix ({@link ErrorCategory#INTERNAL},
  * D226); a command handler that is refused access rejects its command (D228).</p>
  *
@@ -69,7 +71,10 @@ public final class BrixQueryException extends BrixException {
          * ({@link ErrorCategory#INTERNAL}).
          */
         SERIALIZATION_FAILED("query.serialization_failed", ErrorCategory.INTERNAL),
-        /** The provider failed, or could not reach its data for now ({@link ErrorCategory#INTERNAL}). */
+        /**
+         * The provider failed, or could not reach its data for now ({@link ErrorCategory#INTERNAL}); the reason is
+         * {@code transient} for the latter, which an endpoint answers 503, and {@code provider} otherwise.
+         */
         PROVIDER_FAILED("query.provider_failed", ErrorCategory.INTERNAL);
 
         private final String wireCode;

@@ -338,6 +338,13 @@ All notable changes to Brix Framework are documented here.
   `query.provider_failed` is still `platform.unknown`. A command handler that runs into `command.access_denied` or
   `query.access_denied`, the user it acts for lacking a permission, now rejects its command with that code instead of
   being retried and parked; the other codes are retried as before.
+- **Three codes that mix causes answer by the cause.** `query.provider_failed` whose provider's database was out of
+  reach, or whose lock was not free in time (reason `transient`), answers 503 with its own code instead of 500
+  `platform.unknown`; any other provider failure is still `platform.unknown`. `audit.policy_use_write_failed` and
+  `command.outbox_append_failed` answer 503 when the database was out of reach (reason `unavailable`) and 504 when the
+  write ran out of time (reason `timeout`), 500 otherwise. The outbox append now records that reason, as the policy
+  audit already did. The codes and their categories stay as they are, the envelope still carries the code only, and a
+  command handler that runs into any of them is retried as before.
 - **The password policy reads its breached-password list through its own class.** platform-identity's
   `PasswordPolicy` opens `META-INF/brix/identity/breached-passwords.txt` with `PasswordPolicy.class.getResourceAsStream`
   instead of through its class loader, because plugin code holds no class loader (root BRX-RS A-2). For a class on the

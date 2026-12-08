@@ -188,8 +188,10 @@ final class OwnerCommandBus implements CommandCapability, CommandSender, SentCom
                 Timestamp.from(now),
                 Timestamp.from(now));
         } catch (RuntimeException failure) {
+            // Why the row was not written, so an endpoint can tell a database out of reach (503) or out of time (504)
+            // from a defect (500); a command's handler is retried either way (standard-link plan item 38, D229).
             throw new CommandSubmitException(CommandSubmitException.Code.OUTBOX_APPEND_FAILED,
-                Map.of("commandType", request.commandType()), failure);
+                Map.of("commandType", request.commandType(), "reason", WriteFailureReasons.of(failure)), failure);
         }
         CommandReceipt receipt = new CommandReceipt(commandId, request.commandType(), now, CommandReceipt.Status.QUEUED);
         CompletableFuture<CommandReceipt> durable = new CompletableFuture<>();

@@ -9,8 +9,11 @@ package io.runtime.orchestrator.endpoint;
 import java.util.List;
 import java.util.Map;
 
+import io.runtime.sdk.capability.CommandSubmitException;
 import io.runtime.sdk.error.BrixException;
 import io.runtime.sdk.error.ErrorCategory;
+import io.runtime.sdk.error.ErrorCode;
+import io.runtime.sdk.error.PolicyAuditException;
 import io.runtime.sdk.plugin.EndpointHandlingException;
 import io.runtime.sdk.query.BrixQueryException;
 
@@ -26,6 +29,18 @@ final class EndpointFailures {
     /** The code of every failure the caller is not told about. */
     static final String UNKNOWN = "platform.unknown";
 
+    /** The safe parameter that says why a failure happened, a token from a fixed set (root BRX-RS-ERROR-013). */
+    private static final String REASON = "reason";
+
+    /** The query gateway's reason for a provider whose database was out of reach or whose lock was not free. */
+    private static final String TRANSIENT = "transient";
+
+    /** The policy audit writer's and the command outbox's reason for a database out of reach. */
+    private static final String UNAVAILABLE = "unavailable";
+
+    /** The policy audit writer's and the command outbox's reason for a statement or transaction out of time. */
+    private static final String TIMEOUT = "timeout";
+
     private EndpointFailures() {
     }
 
@@ -40,6 +55,11 @@ final class EndpointFailures {
             return new Failure(handling.status(), handling.errorCode(), handling.getMessage(), List.of(), false);
         }
         if (failure instanceof BrixQueryException query && query.is(BrixQueryException.Code.PROVIDER_FAILED)) {
+            if (TRANSIENT.equals(query.safeParameters().get(REASON))) {
+                // The provider's database was out of reach, or a lock was not free in time, and the call may be tried
+                // again: the gateway's code at 503, still never the cause (standard-link plan item 38, D229).
+                return known(503, query.errorCode().wireCode());
+            }
             // The provider's failure is its own (root BRX-RS-ERROR-010): the status of its category, never its code.
             // Every other query code answers like any expected failure, below (standard-link plan item 38, D225).
             return known(status(query.errorCode().category()), UNKNOWN);
@@ -67,10 +87,34 @@ final class EndpointFailures {
         }
         if (failure instanceof BrixException brix && brix.errorCode() != null) {
             // Root BRX-RS-MANIFEST-022: an expected failure answers with its code, at the status of its category.
-            return known(status(brix.errorCode().category()), brix.errorCode().wireCode());
+            return known(status(brix), brix.errorCode().wireCode());
         }
         // Root BRX-RS-MANIFEST-022, ERROR-012: anything else is platform.unknown, with the cause in the log only.
         return new Failure(500, UNKNOWN, UNKNOWN, List.of(), true);
+    }
+
+    /**
+     * Returns the HTTP status of an expected failure: that of its category, unless it is a write of the platform's own
+     * that recorded why it failed (standard-link plan queue item 38, D229). A policy audit record or a command's outbox
+     * row the database was out of reach for answers 503, one that ran out of time 504, as the persistence codes do
+     * (D220); any other reason keeps the 500 of the category. The code and its category stay as they are.
+     *
+     * @param failure the failure
+     * @return the status
+     */
+    static int status(BrixException failure) {
+        ErrorCode code = failure.errorCode();
+        if (code == PolicyAuditException.Code.POLICY_USE_WRITE_FAILED
+                || code == CommandSubmitException.Code.OUTBOX_APPEND_FAILED) {
+            String reason = failure.safeParameters().get(REASON);
+            if (UNAVAILABLE.equals(reason)) {
+                return 503;
+            }
+            if (TIMEOUT.equals(reason)) {
+                return 504;
+            }
+        }
+        return status(code.category());
     }
 
     /**

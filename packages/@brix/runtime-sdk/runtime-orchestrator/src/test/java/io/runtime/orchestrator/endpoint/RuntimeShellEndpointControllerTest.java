@@ -352,7 +352,7 @@ class RuntimeShellEndpointControllerTest {
             status));
         notifications.forEach((code, status) -> expected.put(
             new NotificationException(code, Map.of("templateKey", "tenant.owner.setup.initial")), status));
-        expected.put(new PolicyAuditException(Map.of("policy", "tenant-reference", "reason", "unavailable")), 500);
+        expected.put(new PolicyAuditException(Map.of("policy", "tenant-reference", "reason", "integrity")), 500);
         expected.forEach((failure, status) -> {
             String code = failure.errorCode().wireCode();
             ResponseEntity<Object> failed = dispatchThrowing(failure);
@@ -360,6 +360,51 @@ class RuntimeShellEndpointControllerTest {
             assertEquals(status, failed.getStatusCode().value(), code);
             assertEquals(Map.of("errorCode", code, "message", code), failed.getBody(),
                 "the code, never the safe parameters");
+        });
+    }
+
+    @Test
+    void aWriteOfThePlatformOrAProviderThatSaysWhyItFailedAnswersAtTheStatusOfItsReason() throws Exception {
+        // Standard-link plan queue item 38, D229: a policy audit record or a command's outbox row the database was out
+        // of reach for answers 503, one out of time 504; a provider whose database was out of reach, or whose lock was
+        // not free in time, answers 503 with the gateway's code. Any other reason, and the same reason on another
+        // code, keeps the status of the category; the code never changes, and the reason never goes out.
+        Map<BrixException, List<Object>> expected = new LinkedHashMap<>();
+        for (String reason : List.of("unavailable", "timeout", "integrity", "failure", "not_registered")) {
+            expected.put(new PolicyAuditException(Map.of("policy", "tenant-reference", "reason", reason)),
+                List.of(reason.equals("unavailable") ? 503 : reason.equals("timeout") ? 504 : 500,
+                    "audit.policy_use_write_failed"));
+        }
+        for (String reason : List.of("unavailable", "timeout", "integrity", "failure")) {
+            expected.put(new CommandSubmitException(CommandSubmitException.Code.OUTBOX_APPEND_FAILED,
+                Map.of("commandType", "sample-stock.reserve-stock", "reason", reason), null),
+                List.of(reason.equals("unavailable") ? 503 : reason.equals("timeout") ? 504 : 500,
+                    "command.outbox_append_failed"));
+        }
+        // A manifest without data.outbox names no reason.
+        expected.put(new CommandSubmitException(CommandSubmitException.Code.OUTBOX_APPEND_FAILED,
+            Map.of("owner", "sample-orders", "commandType", "sample-stock.reserve-stock"), null),
+            List.of(500, "command.outbox_append_failed"));
+        expected.put(new BrixQueryException(BrixQueryException.Code.PROVIDER_FAILED,
+            Map.of("queryType", "platform-tenant.tenant-reference", "reason", "transient"), null),
+            List.of(503, "query.provider_failed"));
+        expected.put(new BrixQueryException(BrixQueryException.Code.PROVIDER_FAILED,
+            Map.of("queryType", "platform-tenant.tenant-reference", "reason", "provider"), null),
+            List.of(500, "platform.unknown"));
+        expected.put(new CommandSubmitException(CommandSubmitException.Code.INVALID_COMMAND,
+            Map.of("commandType", "sample-stock.reserve-stock", "reason", "unavailable"), null),
+            List.of(500, "command.invalid"));
+        expected.put(new BrixQueryException(BrixQueryException.Code.SERIALIZATION_FAILED,
+            Map.of("queryType", "platform-tenant.tenant-reference", "reason", "transient"), null),
+            List.of(500, "query.serialization_failed"));
+        expected.put(new PersistenceCapabilityException(Code.FAILURE, Map.of("owner", "app-orders", "reason", "timeout")),
+            List.of(500, "persistence.failure"));
+        expected.forEach((failure, response) -> {
+            String label = failure.errorCode().wireCode() + " " + failure.safeParameters().get("reason");
+            ResponseEntity<Object> failed = dispatchThrowing(failure);
+
+            assertEquals(response.get(0), failed.getStatusCode().value(), label);
+            assertEquals(Map.of("errorCode", response.get(1), "message", response.get(1)), failed.getBody(), label);
         });
     }
 

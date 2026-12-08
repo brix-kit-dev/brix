@@ -10,6 +10,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.SQLTimeoutException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -19,11 +24,15 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
 
+import javax.sql.DataSource;
+
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.AbstractDataSource;
+import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -50,6 +59,8 @@ class OwnerCommandBusTest {
     record Reserve(String sku) {
     }
 
+    private JdbcDataSource h2;
+    private Map<String, PluginManifest.ContractRef> consumed;
     private JdbcTemplate jdbc;
     private TransactionTemplate transactions;
     private OwnerCommandBus bus;
@@ -57,7 +68,7 @@ class OwnerCommandBusTest {
 
     @BeforeEach
     void setUp() {
-        JdbcDataSource h2 = new JdbcDataSource();
+        h2 = new JdbcDataSource();
         h2.setURL("jdbc:h2:mem:commands-" + UUID.randomUUID() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1");
         jdbc = new JdbcTemplate(h2);
         jdbc.execute("CREATE TABLE " + outbox + " ("
@@ -71,10 +82,10 @@ class OwnerCommandBusTest {
             + " claim_until TIMESTAMP WITH TIME ZONE, published_at TIMESTAMP WITH TIME ZONE, last_error_code VARCHAR(128),"
             + " created_at TIMESTAMP WITH TIME ZONE NOT NULL)");
         transactions = new TransactionTemplate(new DataSourceTransactionManager(h2));
-        Map<String, PluginManifest.ContractRef> consumed = new java.util.LinkedHashMap<>();
+        consumed = new java.util.LinkedHashMap<>();
         new PluginManifestLoader().loadActiveFromClasspath(OwnerCommandBusTest.class).getCommands().getConsumes()
             .forEach(ref -> consumed.put(ref.getCommandType(), ref));
-        bus = new OwnerCommandBus(OWNER, outbox, consumed, h2, new ObjectMapper(), Clock.fixed(NOW, ZoneOffset.UTC));
+        bus = busOn(h2, outbox);
     }
 
     @AfterEach
@@ -173,6 +184,57 @@ class OwnerCommandBusTest {
                 new TenantScopeState(TenantScope.none(), OwnerTenantTables.none("another-owner")), () -> { });
             bus.submit(CommandRequest.of("ReserveStock", new Reserve("sku-1"), "order", "order-7"));
         }));
+    }
+
+    @Test
+    void aRowTheDatabaseCouldNotTakeIsRefusedWithWhy() {
+        // Standard-link plan queue item 38, D229: an endpoint answers a database out of reach 503 and a statement out of
+        // time 504; any other failure, such as a missing table, is a defect, 500. The command is not written.
+        DataSource unreachable = new AbstractDataSource() {
+            @Override
+            public Connection getConnection() throws SQLException {
+                throw new SQLException("Connection to db-7.internal:5432 refused", "08001");
+            }
+
+            @Override
+            public Connection getConnection(String username, String password) throws SQLException {
+                return getConnection();
+            }
+        };
+        DataSource outOfTime = new DelegatingDataSource(h2) {
+            @Override
+            public Connection getConnection() throws SQLException {
+                Connection real = super.getConnection();
+                return (Connection) Proxy.newProxyInstance(OwnerCommandBusTest.class.getClassLoader(),
+                    new Class<?>[] {Connection.class}, (proxy, method, arguments) -> {
+                        if (method.getName().equals("prepareStatement")) {
+                            throw new SQLTimeoutException("canceling statement due to statement timeout", "57014");
+                        }
+                        try {
+                            return method.invoke(real, arguments);
+                        } catch (InvocationTargetException failure) {
+                            throw failure.getCause();
+                        }
+                    });
+            }
+        };
+
+        assertEquals("unavailable", refusedReason(busOn(unreachable, outbox)));
+        assertEquals("timeout", refusedReason(busOn(outOfTime, outbox)));
+        assertEquals("failure", refusedReason(busOn(h2, "missing_outbox")));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM " + outbox, Integer.class));
+    }
+
+    private static String refusedReason(OwnerCommandBus refusing) {
+        CommandSubmitException refused = assertThrows(CommandSubmitException.class,
+            () -> refusing.submit(CommandRequest.of("ReserveStock", new Reserve("sku-1"), "order", "order-7")));
+        assertEquals(CommandSubmitException.Code.OUTBOX_APPEND_FAILED, refused.errorCode());
+        assertEquals("ReserveStock", refused.safeParameters().get("commandType"));
+        return refused.safeParameters().get("reason");
+    }
+
+    private OwnerCommandBus busOn(DataSource dataSource, String table) {
+        return new OwnerCommandBus(OWNER, table, consumed, dataSource, new ObjectMapper(), Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private void inUnitOfWork(TenantScope scope, java.util.function.Consumer<TransactionStatus> work) {

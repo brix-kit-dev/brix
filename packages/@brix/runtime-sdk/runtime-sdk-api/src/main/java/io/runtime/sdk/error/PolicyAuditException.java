@@ -24,7 +24,9 @@ import java.util.Map;
  * {@code platform.} do.
  *
  * <p>The code declares its category, {@link ErrorCategory#INTERNAL}: the platform's own audit failed, which the
- * caller cannot fix (root BRX-RS-MANIFEST-022, BRX-RS-MESSAGE-030; standard-link plan queue item 38, D225).</p>
+ * caller cannot fix (root BRX-RS-MANIFEST-022, BRX-RS-MESSAGE-030; standard-link plan queue item 38, D225). The
+ * reason says why: {@code not_registered}, {@code integrity}, {@code timeout}, {@code unavailable} or
+ * {@code failure}; an endpoint answers {@code unavailable} 503 and {@code timeout} 504, the rest 500 (D229).</p>
  *
  * @since 3.3.0
  */
