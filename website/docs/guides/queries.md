@@ -378,6 +378,9 @@ starting.
 | `query.serialization_failed` | The provider returned something other than the contract type, or the caller's and the provider's types differ | 500 |
 | `query.provider_failed` | The provider threw, or its database failed | 500, as `platform.unknown` |
 
+Each code declares its category, which gives the status; a command handler that runs into `query.access_denied`
+(`DENIED`) rejects its command, and the other codes are retried.
+
 The response body is `{"errorCode": ..., "message": ...}` with the code only. The cause, the query and the
 provider are in the log line `event=query.failed` and in the trace.
 

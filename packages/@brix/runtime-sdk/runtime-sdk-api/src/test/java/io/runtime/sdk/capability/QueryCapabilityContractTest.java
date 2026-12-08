@@ -16,6 +16,8 @@ import java.lang.reflect.Method;
 import java.lang.reflect.RecordComponent;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -23,6 +25,7 @@ import java.util.concurrent.CompletionStage;
 
 import org.junit.jupiter.api.Test;
 
+import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.plugin.AccessDecision;
 import io.runtime.sdk.plugin.CallerIdentity;
 import io.runtime.sdk.plugin.CancellationSignal;
@@ -126,5 +129,28 @@ class QueryCapabilityContractTest {
         assertFalse(CallerIdentity.service("sample-orders").hasPrincipal());
         assertThrows(IllegalArgumentException.class,
             () -> new CallerIdentity("sample-orders", Optional.empty(), Optional.of("actor")));
+    }
+
+    @Test
+    void everyQueryCodeDeclaresItsCategory() throws NoSuchMethodException {
+        // Standard-link plan queue item 38, D225-D228: an endpoint answered these statuses from a table of its own (the
+        // query design §5.4); now they come from the categories, and a command handler refused access rejects its
+        // command. A request the provider cannot answer is the calling plugin's defect (D226).
+        assertEquals(BrixQueryException.Code.class,
+            BrixQueryException.Code.class.getMethod("category").getDeclaringClass(), "Code declares category()");
+        Map<BrixQueryException.Code, ErrorCategory> expected = new EnumMap<>(BrixQueryException.Code.class);
+        expected.put(BrixQueryException.Code.ACCESS_DENIED, ErrorCategory.DENIED);
+        expected.put(BrixQueryException.Code.PROVIDER_MISSING, ErrorCategory.UNAVAILABLE);
+        expected.put(BrixQueryException.Code.REJECTED, ErrorCategory.UNAVAILABLE);
+        expected.put(BrixQueryException.Code.CIRCUIT_OPEN, ErrorCategory.UNAVAILABLE);
+        expected.put(BrixQueryException.Code.DEADLINE_EXCEEDED, ErrorCategory.DEADLINE_EXCEEDED);
+        expected.put(BrixQueryException.Code.INVALID_REQUEST, ErrorCategory.INTERNAL);
+        expected.put(BrixQueryException.Code.SERIALIZATION_FAILED, ErrorCategory.INTERNAL);
+        expected.put(BrixQueryException.Code.PROVIDER_FAILED, ErrorCategory.INTERNAL);
+        assertEquals(EnumSet.allOf(BrixQueryException.Code.class), EnumSet.copyOf(expected.keySet()),
+            "every code is in the table");
+        for (BrixQueryException.Code code : BrixQueryException.Code.values()) {
+            assertEquals(expected.get(code), code.category(), code.name());
+        }
     }
 }

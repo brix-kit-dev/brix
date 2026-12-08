@@ -598,13 +598,14 @@ with a code of your own, check first, for instance that a referenced entity exis
 
 `NotificationCapability.send(...)` sends an email from one of the platform's templates (root BRX-RS-ERROR-017):
 
-- A request or a template that is not right fails at once, in `send`.
+- A request or a template that is not right fails at once, in `send`, with `notification.request.invalid`,
+  `notification.template.not_found` or `notification.template.invalid`: a defect of your plugin, answered 500.
 - In a unit of work, the email goes out at the last moment before the unit of work commits, after all of its writes,
   the endpoint's answer and the inbox and outbox records the runtime writes for you included. Returning from `send`
   does not mean that it went out.
 - Emails go out in the order you sent them. If the mail server refuses one, fails or does not answer in time, the
-  rest are not sent and the unit of work rolls back with `notification.delivery.failed`. If the unit of work rolls
-  back for any other reason, none goes out.
+  rest are not sent and the unit of work rolls back with `notification.delivery.failed` (`UNAVAILABLE`: an endpoint
+  answers 503, as for a failed external call). If the unit of work rolls back for any other reason, none goes out.
 - Outside a unit of work, the email goes out at once, and `send` throws the same error.
 - Sending ends at the deadline of the call you are handling, an event's or a command's as well as an endpoint's.
 - A failure is logged with the trace ID of that call, the masked recipient, the template and the outcome.

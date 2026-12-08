@@ -23,26 +23,36 @@ import java.util.Map;
  * capability, so it has a namespace of its own (BRX-RS-ERROR-012), as {@code query.} and
  * {@code platform.} do.
  *
+ * <p>The code declares its category, {@link ErrorCategory#INTERNAL}: the platform's own audit failed, which the
+ * caller cannot fix (root BRX-RS-MANIFEST-022, BRX-RS-MESSAGE-030; standard-link plan queue item 38, D225).</p>
+ *
  * @since 3.3.0
  */
 public final class PolicyAuditException extends BrixException {
 
     private static final long serialVersionUID = 1L;
 
-    /** Stable codes of the runtime policy audit. */
+    /** Stable codes of the runtime policy audit, each with its category. */
     public enum Code implements ErrorCode {
-        /** The record of a policy use was not stored. */
-        POLICY_USE_WRITE_FAILED("audit.policy_use_write_failed");
+        /** The record of a policy use was not stored ({@link ErrorCategory#INTERNAL}). */
+        POLICY_USE_WRITE_FAILED("audit.policy_use_write_failed", ErrorCategory.INTERNAL);
 
         private final String wireCode;
+        private final ErrorCategory category;
 
-        Code(String wireCode) {
+        Code(String wireCode, ErrorCategory category) {
             this.wireCode = wireCode;
+            this.category = category;
         }
 
         @Override
         public String wireCode() {
             return wireCode;
+        }
+
+        @Override
+        public ErrorCategory category() {
+            return category;
         }
     }
 

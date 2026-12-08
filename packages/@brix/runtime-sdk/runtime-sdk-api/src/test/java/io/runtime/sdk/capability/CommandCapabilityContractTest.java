@@ -10,11 +10,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Instant;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
 import io.runtime.sdk.command.CommandEnvelope;
 import io.runtime.sdk.command.CommandRequest;
+import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.event.EventScope;
 
 class CommandCapabilityContractTest {
@@ -86,6 +90,31 @@ class CommandCapabilityContractTest {
         assertEquals("910001", request.tenantId());
         assertEquals(null, request.partitionKey());
         assertThrows(IllegalArgumentException.class, () -> CommandRequest.of("ReserveStock", "sku-1", "order", " "));
+    }
+
+    @Test
+    void everyCommandCodeDeclaresItsCategory() throws NoSuchMethodException {
+        // Standard-link plan queue item 38, D225-D228: the category sets the status a caller is answered and whether a
+        // command whose handler runs into the code is rejected. A refusal of the sender's own request is its defect
+        // (D226), a user the sender acts for without the owner's permission is denied (D228), and an owner that is not
+        // on this host may be there later (D227).
+        assertEquals(CommandSubmitException.Code.class,
+            CommandSubmitException.Code.class.getMethod("category").getDeclaringClass(), "Code declares category()");
+        Map<CommandSubmitException.Code, ErrorCategory> expected = new EnumMap<>(CommandSubmitException.Code.class);
+        expected.put(CommandSubmitException.Code.ACCESS_DENIED, ErrorCategory.DENIED);
+        expected.put(CommandSubmitException.Code.PROVIDER_MISSING, ErrorCategory.UNAVAILABLE);
+        expected.put(CommandSubmitException.Code.HANDLER_OFFLINE, ErrorCategory.UNAVAILABLE);
+        for (CommandSubmitException.Code defect : EnumSet.of(CommandSubmitException.Code.INVALID_COMMAND,
+                CommandSubmitException.Code.NO_ACTIVE_TRANSACTION, CommandSubmitException.Code.TRANSACTION_ROLLED_BACK,
+                CommandSubmitException.Code.OUTBOX_APPEND_FAILED, CommandSubmitException.Code.UNDECLARED_COMMAND,
+                CommandSubmitException.Code.TENANT_UNREACHED)) {
+            expected.put(defect, ErrorCategory.INTERNAL);
+        }
+        assertEquals(EnumSet.allOf(CommandSubmitException.Code.class), EnumSet.copyOf(expected.keySet()),
+            "every code is in the table");
+        for (CommandSubmitException.Code code : CommandSubmitException.Code.values()) {
+            assertEquals(expected.get(code), code.category(), code.name());
+        }
     }
 
 }

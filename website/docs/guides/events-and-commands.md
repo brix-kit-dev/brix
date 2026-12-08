@@ -532,6 +532,9 @@ final class CancelOrderHandler implements CommandHandler<CancelOrder> {
   after your handler returned, is not your handler's rejection: the command is retried and in the end parked. To
   reject a duplicate or a missing entity, flush in the handler (`saveAndFlush`) or check first, and let the failure
   out of the handler, or throw a code of your own.
+- So does a failure of a command your handler sends, a query it calls or an email it sends: `command.access_denied`
+  and `query.access_denied` (`DENIED`: the user the command acts for lacks the permission) reject the command, the
+  others are retried ([Failures](./endpoints.md#failures) lists them with their statuses).
 - `invocation.command()` carries the command id, type, schema version, sender (`producerPluginId`), tenant, business
   key and trace, and the user the sender acted for when the access policy needs one.
 - The handler runs in the command's trace, with `traceparent` and `traceId` in the logging context until its unit of
@@ -696,17 +699,18 @@ to your manifest.
 
 ### Command errors
 
-`client(...)` and `submit(...)` throw `CommandSubmitException` with a stable code. Nothing is written:
+`client(...)` and `submit(...)` throw `CommandSubmitException` with a stable code. Nothing is written. Each code
+declares its category, which gives the status an endpoint answers when you let the failure out:
 
-| Code | When |
-|---|---|
-| `command.undeclared` | The command is not under your `commands.consumes` (from `client`) |
-| `command.invalid` | From `client`: the generated type's version is outside your declared range, or its request type does not carry the contract's schema (exactly the one the owner declares when the owner runs on your host, otherwise one of the type's version). From `submit`: the payload does not encode |
-| `command.provider_missing` | No plugin on this host provides the command |
-| `command.access_denied` | The owner takes the command only on behalf of a user with a permission, and the current caller is not one |
-| `command.tenant_unreached` | You sent a tenant's command outside a unit of work of your plugin that reaches that tenant |
-| `command.no_active_transaction` | The current transaction is another plugin's, or read-only |
-| `command.outbox_append_failed` | Your manifest declares no `data.outbox`, or the insert failed |
+| Code | When | Status |
+|---|---|---|
+| `command.undeclared` | The command is not under your `commands.consumes` (from `client`) | 500 |
+| `command.invalid` | From `client`: the generated type's version is outside your declared range, or its request type does not carry the contract's schema (exactly the one the owner declares when the owner runs on your host, otherwise one of the type's version). From `submit`: the payload does not encode | 500: your plugin's defect, never the caller's |
+| `command.provider_missing` | No plugin on this host provides the command | 503 |
+| `command.access_denied` | The owner takes the command only on behalf of a user with a permission, and the current caller is not one | 403 |
+| `command.tenant_unreached` | You sent a tenant's command outside a unit of work of your plugin that reaches that tenant | 500 |
+| `command.no_active_transaction` | The current transaction is another plugin's, or read-only | 500 |
+| `command.outbox_append_failed` | Your manifest declares no `data.outbox`, or the insert failed | 500 |
 
 The owner parks a command it can never take, with a code operators see: `COMMAND_CONSUMER_UNDECLARED` (the sender
 does not declare it), `COMMAND_SCHEMA_UNSUPPORTED` (another major version), `COMMAND_PAYLOAD_INVALID` and

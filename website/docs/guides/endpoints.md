@@ -331,6 +331,19 @@ A persistence failure answers at the status of its code's category:
 A call's writes reach the database when its unit of work commits, after the handler returned, so a constraint that
 refuses one answers then.
 
+A failure of a command, a query, a notification or the policy audit that the handler lets out answers at the status of
+its code's category too:
+
+| Code | Status | When |
+|---|---|---|
+| `command.access_denied`, `query.access_denied` | 403 | The user the plugin acts for lacks the permission the owner or the provider asks for |
+| `command.provider_missing`, `query.provider_missing` | 503 | No plugin on this host provides the command or the query, or its provider stopped |
+| `query.rejected`, `query.circuit_open` | 503 | The query was not admitted, or its breaker is open |
+| `notification.delivery.failed` | 503 | The mail server refused the message, failed or did not answer in time; nothing of the call is kept |
+| `query.deadline_exceeded` | 504 | The query did not answer before the deadline |
+| `query.provider_failed` | 500, as `platform.unknown` | The provider failed; the cause is only in the log |
+| `command.invalid`, `command.undeclared`, `command.no_active_transaction`, `command.tenant_unreached`, `command.outbox_append_failed`, `query.invalid_request`, `query.serialization_failed`, `notification.request.invalid`, `notification.template.not_found`, `notification.template.invalid`, `audit.policy_use_write_failed` | 500 | A defect of the plugin or the platform, such as a request the plugin built wrong. The caller cannot fix it: check the input first and throw a code of your own |
+
 The runtime's own answers:
 
 | Code | Status | When |

@@ -18,6 +18,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -29,12 +30,15 @@ import org.springframework.http.ResponseEntity;
 
 import io.runtime.sdk.capability.AuthenticatedPrincipal;
 import io.runtime.sdk.capability.AuthCapability;
+import io.runtime.sdk.capability.CommandSubmitException;
 import io.runtime.sdk.capability.DataScope;
+import io.runtime.sdk.capability.NotificationException;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
 import io.runtime.sdk.capability.PersistenceCapabilityException.Code;
 import io.runtime.sdk.error.BrixException;
 import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.error.ErrorCode;
+import io.runtime.sdk.error.PolicyAuditException;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.query.BrixQueryException;
@@ -239,14 +243,18 @@ class RuntimeShellEndpointControllerTest {
 
     @Test
     void aQueryFailureTheHandlerDidNotHandleBecomesItsStableCodeAndAStatus() throws Exception {
-        // Query design §5.4: unavailable 503, late 504, denied 403, failing provider platform.unknown; never the cause.
+        // Query design §5.4, from the categories since standard-link plan queue item 38 (D225): unavailable 503, late
+        // 504, denied 403, the calling plugin's defect 500, failing provider platform.unknown; never the cause.
         Map<BrixQueryException.Code, List<Object>> expected = Map.of(
             BrixQueryException.Code.PROVIDER_MISSING, List.of(503, "query.provider_missing"),
             BrixQueryException.Code.CIRCUIT_OPEN, List.of(503, "query.circuit_open"),
             BrixQueryException.Code.REJECTED, List.of(503, "query.rejected"),
             BrixQueryException.Code.DEADLINE_EXCEEDED, List.of(504, "query.deadline_exceeded"),
             BrixQueryException.Code.ACCESS_DENIED, List.of(403, "query.access_denied"),
+            BrixQueryException.Code.INVALID_REQUEST, List.of(500, "query.invalid_request"),
+            BrixQueryException.Code.SERIALIZATION_FAILED, List.of(500, "query.serialization_failed"),
             BrixQueryException.Code.PROVIDER_FAILED, List.of(500, "platform.unknown"));
+        assertEquals(EnumSet.allOf(BrixQueryException.Code.class), EnumSet.copyOf(expected.keySet()));
         expected.forEach((code, response) -> {
             DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
             dispatcher.replaceSnapshot(List.of(new EndpointRoute(
@@ -311,6 +319,46 @@ class RuntimeShellEndpointControllerTest {
 
             assertEquals(status, failed.getStatusCode().value(), code.name());
             assertEquals(Map.of("errorCode", code.wireCode(), "message", code.wireCode()), failed.getBody(),
+                "the code, never the safe parameters");
+        });
+    }
+
+    @Test
+    void aCommandNotificationOrPolicyAuditFailureAnswersAtTheStatusOfItsCode() throws Exception {
+        // Standard-link plan queue item 38, D225-D228: a user without the owner's permission is denied (403), an owner
+        // that is not on this host and a message the channel did not take are unavailable (503), and a refusal of the
+        // plugin's own request and a failure of the platform's own audit are defects (500).
+        Map<CommandSubmitException.Code, Integer> commands = new EnumMap<>(CommandSubmitException.Code.class);
+        commands.put(CommandSubmitException.Code.ACCESS_DENIED, 403);
+        commands.put(CommandSubmitException.Code.PROVIDER_MISSING, 503);
+        commands.put(CommandSubmitException.Code.HANDLER_OFFLINE, 503);
+        for (CommandSubmitException.Code defect : EnumSet.of(CommandSubmitException.Code.INVALID_COMMAND,
+                CommandSubmitException.Code.NO_ACTIVE_TRANSACTION, CommandSubmitException.Code.TRANSACTION_ROLLED_BACK,
+                CommandSubmitException.Code.OUTBOX_APPEND_FAILED, CommandSubmitException.Code.UNDECLARED_COMMAND,
+                CommandSubmitException.Code.TENANT_UNREACHED)) {
+            commands.put(defect, 500);
+        }
+        assertEquals(EnumSet.allOf(CommandSubmitException.Code.class), EnumSet.copyOf(commands.keySet()));
+        Map<NotificationException.Code, Integer> notifications = new EnumMap<>(NotificationException.Code.class);
+        notifications.put(NotificationException.Code.DELIVERY_FAILED, 503);
+        notifications.put(NotificationException.Code.DELIVERY_UNAVAILABLE, 503);
+        notifications.put(NotificationException.Code.REQUEST_INVALID, 500);
+        notifications.put(NotificationException.Code.TEMPLATE_NOT_FOUND, 500);
+        notifications.put(NotificationException.Code.TEMPLATE_INVALID, 500);
+        assertEquals(EnumSet.allOf(NotificationException.Code.class), EnumSet.copyOf(notifications.keySet()));
+        Map<BrixException, Integer> expected = new LinkedHashMap<>();
+        commands.forEach((code, status) -> expected.put(new CommandSubmitException(code, Map.of(
+            "commandType", "sample-stock.reserve-stock", "sender", "sample-orders", "reason", "permission"), null),
+            status));
+        notifications.forEach((code, status) -> expected.put(
+            new NotificationException(code, Map.of("templateKey", "tenant.owner.setup.initial")), status));
+        expected.put(new PolicyAuditException(Map.of("policy", "tenant-reference", "reason", "unavailable")), 500);
+        expected.forEach((failure, status) -> {
+            String code = failure.errorCode().wireCode();
+            ResponseEntity<Object> failed = dispatchThrowing(failure);
+
+            assertEquals(status, failed.getStatusCode().value(), code);
+            assertEquals(Map.of("errorCode", code, "message", code), failed.getBody(),
                 "the code, never the safe parameters");
         });
     }

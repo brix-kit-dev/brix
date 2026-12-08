@@ -24,6 +24,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -33,12 +34,14 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.slf4j.MDC;
 
 import tools.jackson.databind.ObjectMapper;
@@ -54,6 +57,8 @@ import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
 import io.runtime.orchestrator.tracing.DeliveryTraces;
 import io.runtime.orchestrator.tracing.MessageTracing;
+import io.runtime.sdk.capability.CommandSubmitException;
+import io.runtime.sdk.capability.NotificationException;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
 import io.runtime.sdk.capability.UnitOfWork;
@@ -61,9 +66,11 @@ import io.runtime.sdk.command.CommandStatus;
 import io.runtime.sdk.error.BrixException;
 import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.error.ErrorCode;
+import io.runtime.sdk.error.PolicyAuditException;
 import io.runtime.sdk.plugin.CommandHandler;
 import io.runtime.sdk.plugin.CommandInvocation;
 import io.runtime.sdk.plugin.IdempotencyContext;
+import io.runtime.sdk.query.BrixQueryException;
 
 /**
  * Kafka design §14 K22 (root BRX-RS-MESSAGE-010 to MESSAGE-016): a command reaches its one provider, once per command
@@ -569,6 +576,61 @@ class CommandDeliveryTest {
             () -> delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
 
         assertEquals(CommandDelivery.HANDLER_FAILED, failed.errorCode());
+        assertFalse(failed.permanent());
+        assertEquals(List.of("began", "rolled back"), unitsOfWork);
+        assertTrue(outcomes.isEmpty());
+        assertTrue(inbox.isEmpty());
+    }
+
+    static Stream<BrixException> deniedAccess() {
+        return Stream.of(
+            new CommandSubmitException(CommandSubmitException.Code.ACCESS_DENIED,
+                Map.of("commandType", "app-billing.open-invoice", "sender", "app-stock", "reason", "permission"), null),
+            new BrixQueryException(BrixQueryException.Code.ACCESS_DENIED,
+                Map.of("query", "app-billing.invoice-summary", "reason", "permission"), null));
+    }
+
+    @ParameterizedTest
+    @MethodSource("deniedAccess")
+    void anAccessDeniedTheHandlerRunsIntoRejectsTheCommand(BrixException denial) {
+        // Standard-link plan queue item 38, D228: the user the command acts for may not send the command or run the
+        // query its handler needs (DENIED). Raised while the handler runs, it rejects the command with its code, as a
+        // duplicate does (D223); before, it was tried again and parked in the end.
+        handler.failure = denial;
+
+        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0", 42L, null));
+
+        assertEquals(List.of("began", "rolled back", "began", "committed"), unitsOfWork);
+        assertEquals(List.of(new CommandRecord("c-1", CommandStatus.State.REJECTED, "app-orders|42|order", "order-7",
+            42L, denial.errorCode().wireCode(), null, OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC))), outcomes);
+        assertTrue(keys.isEmpty(), "a rejected command holds no key");
+    }
+
+    static Stream<BrixException> otherCommandQueryNotificationAndAuditFailures() {
+        Stream<BrixException> commands = EnumSet.complementOf(EnumSet.of(CommandSubmitException.Code.ACCESS_DENIED))
+            .stream().<BrixException>map(code -> new CommandSubmitException(code,
+                Map.of("commandType", "app-billing.open-invoice"), null));
+        Stream<BrixException> queries = EnumSet.complementOf(EnumSet.of(BrixQueryException.Code.ACCESS_DENIED))
+            .stream().<BrixException>map(code -> new BrixQueryException(code,
+                Map.of("query", "app-billing.invoice-summary"), null));
+        Stream<BrixException> notifications = Arrays.stream(NotificationException.Code.values())
+            .<BrixException>map(code -> new NotificationException(code, Map.of("templateKey", "stock.reserved")));
+        Stream<BrixException> audit = Stream.of(
+            new PolicyAuditException(Map.of("policy", "tenant-reference", "reason", "failure")));
+        return Stream.of(commands, queries, notifications, audit).flatMap(failures -> failures);
+    }
+
+    @ParameterizedTest
+    @MethodSource("otherCommandQueryNotificationAndAuditFailures")
+    void anyOtherCommandQueryNotificationOrAuditFailureTheHandlerRunsIntoIsRetried(BrixException failure) {
+        // Queue item 38, D225-D227: an owner or a provider that is not there now, a message the channel did not take,
+        // a passed deadline and the defects are tried again and parked in the end; of these codes only DENIED rejects.
+        handler.failure = failure;
+
+        EventDeliveryException failed = assertThrows(EventDeliveryException.class,
+            () -> delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
+
+        assertEquals(CommandDelivery.HANDLER_FAILED, failed.errorCode(), failure.errorCode().wireCode());
         assertFalse(failed.permanent());
         assertEquals(List.of("began", "rolled back"), unitsOfWork);
         assertTrue(outcomes.isEmpty());

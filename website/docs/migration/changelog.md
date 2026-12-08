@@ -326,6 +326,18 @@ All notable changes to Brix Framework are documented here.
   `persistence.entity_not_found` itself, for instance from `saveAndFlush`, now rejects its command with that code;
   found at the commit, after the handler returned, either is retried and then parked as before. The other codes are
   retried as before, and `persistence.unavailable` is still waited for. A test freezes each code's category.
+- **Command, query, notification and policy audit failures answer at the status of their category.** Every code of
+  `CommandSubmitException`, `BrixQueryException`, `NotificationException` and `PolicyAuditException` declares its
+  category, so every code of the API now does, and a test fails a code that does not. `command.access_denied` is
+  `DENIED` (403, was 500); `command.provider_missing` and `command.handler_offline` are `UNAVAILABLE` (503, was 500);
+  `notification.delivery.failed`, a message the mail server refused, failed or timed out, and
+  `notification.delivery.unavailable` are `UNAVAILABLE` (503, was 500), like `external_http.failed`. A refusal of the
+  plugin's own request (`command.invalid`, `command.undeclared`, `query.invalid_request`,
+  `notification.request.invalid` and the like) and `audit.policy_use_write_failed` say `INTERNAL` (500, as before): the
+  caller cannot fix them. The query codes answer the statuses they answered before, now from their categories;
+  `query.provider_failed` is still `platform.unknown`. A command handler that runs into `command.access_denied` or
+  `query.access_denied`, the user it acts for lacking a permission, now rejects its command with that code instead of
+  being retried and parked; the other codes are retried as before.
 - **The password policy reads its breached-password list through its own class.** platform-identity's
   `PasswordPolicy` opens `META-INF/brix/identity/breached-passwords.txt` with `PasswordPolicy.class.getResourceAsStream`
   instead of through its class loader, because plugin code holds no class loader (root BRX-RS A-2). For a class on the

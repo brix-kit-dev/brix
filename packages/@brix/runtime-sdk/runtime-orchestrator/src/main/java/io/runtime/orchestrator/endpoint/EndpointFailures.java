@@ -39,13 +39,10 @@ final class EndpointFailures {
         if (failure instanceof EndpointHandlingException handling) {
             return new Failure(handling.status(), handling.errorCode(), handling.getMessage(), List.of(), false);
         }
-        if (failure instanceof BrixQueryException query) {
-            return known(switch (query.code()) {
-                case PROVIDER_MISSING, REJECTED, CIRCUIT_OPEN -> 503;
-                case DEADLINE_EXCEEDED -> 504;
-                case ACCESS_DENIED -> 403;
-                case INVALID_REQUEST, SERIALIZATION_FAILED, PROVIDER_FAILED -> 500;
-            }, query.is(BrixQueryException.Code.PROVIDER_FAILED) ? UNKNOWN : query.code().wireCode());
+        if (failure instanceof BrixQueryException query && query.is(BrixQueryException.Code.PROVIDER_FAILED)) {
+            // The provider's failure is its own (root BRX-RS-ERROR-010): the status of its category, never its code.
+            // Every other query code answers like any expected failure, below (standard-link plan item 38, D225).
+            return known(status(query.errorCode().category()), UNKNOWN);
         }
         if (failure instanceof EndpointRequestInvalidException invalid) {
             // Standard-link plan L7.2: the paths and rules the request breaks, never its values.
