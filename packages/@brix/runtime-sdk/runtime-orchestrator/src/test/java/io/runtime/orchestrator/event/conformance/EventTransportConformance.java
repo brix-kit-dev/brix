@@ -289,9 +289,11 @@ public abstract class EventTransportConformance {
 
     @ParameterizedTest
     @NullSource
-    @EnumSource(value = ErrorCategory.class, names = {"UNAVAILABLE", "DEADLINE_EXCEEDED", "INTERNAL"})
+    @EnumSource(value = ErrorCategory.class, names = {"INVALID", "DENIED", "NOT_FOUND", "CONFLICT"},
+        mode = EnumSource.Mode.EXCLUDE)
     void aCommandHandlerFailureOfAnyOtherKindIsRetried(ErrorCategory category) {
         // Standard-link plan point 9: any other failure, with a code of another category or with none, is temporary.
+        // Every category but the four that reject, ABORTED among them (queue item 35, D221).
         world.failNextCommands(category, 1);
         world.submit("command-1", "order-7", ConformanceWorld.TENANT, null);
 

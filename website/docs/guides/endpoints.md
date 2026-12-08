@@ -303,6 +303,7 @@ enum Code implements ErrorCode {
 | `DENIED` | 403 |
 | `NOT_FOUND` | 404 |
 | `CONFLICT` | 409 |
+| `ABORTED` | 409 |
 | `UNAVAILABLE` | 503 |
 | `DEADLINE_EXCEEDED` | 504 |
 | `INTERNAL` (a code that names no category) | 500 |
@@ -310,6 +311,10 @@ enum Code implements ErrorCode {
 The body is `{"errorCode": ..., "message": ..., "traceId": ...}`: the wire code twice, and the id of the call's
 trace, which support can look up (root BRX-RS-ERROR-013). Never a stack trace, SQL or another tenant's data. Declare
 the category of every code a caller can cause.
+
+`CONFLICT` and `ABORTED` both answer 409. `CONFLICT` says the same request fails again until the state changes, as
+with a duplicate. `ABORTED` says a concurrent change got in the way, such as another write to the same row first, so
+the same request may succeed when tried again. The code tells a caller which it is.
 
 The runtime's own answers:
 

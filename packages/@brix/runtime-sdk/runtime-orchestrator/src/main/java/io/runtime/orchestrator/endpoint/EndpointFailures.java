@@ -87,7 +87,7 @@ final class EndpointFailures {
             case INVALID -> 400;
             case DENIED -> 403;
             case NOT_FOUND -> 404;
-            case CONFLICT -> 409;
+            case CONFLICT, ABORTED -> 409;
             case UNAVAILABLE -> 503;
             case DEADLINE_EXCEEDED -> 504;
             case INTERNAL -> 500;

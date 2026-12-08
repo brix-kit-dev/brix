@@ -517,8 +517,11 @@ class CommandDeliveryTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = ErrorCategory.class, names = {"UNAVAILABLE", "DEADLINE_EXCEEDED", "INTERNAL"})
+    @EnumSource(value = ErrorCategory.class, names = {"INVALID", "DENIED", "NOT_FOUND", "CONFLICT"},
+        mode = EnumSource.Mode.EXCLUDE)
     void aStableFailureOfAnotherCategoryIsRetried(ErrorCategory category) {
+        // Every category but the four that reject, ABORTED among them: a category added later is retried here unless
+        // it is made a rejection on purpose (standard-link plan queue item 35, D221).
         handler.failure = new StockException(category);
 
         EventDeliveryException failed = assertThrows(EventDeliveryException.class,

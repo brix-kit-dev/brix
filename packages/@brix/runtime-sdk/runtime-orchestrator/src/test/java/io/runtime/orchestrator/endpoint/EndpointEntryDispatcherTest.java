@@ -254,14 +254,20 @@ class EndpointEntryDispatcherTest {
             }),
             route("broken", "GET", "/api/x/broken", "", invocation -> {
                 throw new IllegalStateException("db-7.internal refused");
+            }),
+            route("busy", "GET", "/api/x/busy", "", invocation -> {
+                throw new SampleFailure(ErrorCategory.ABORTED);
             })));
 
         assertThrows(SampleFailure.class, () -> get(dispatcher, "/api/x/missing"));
         assertThrows(IllegalStateException.class, () -> get(dispatcher, "/api/x/broken"));
+        assertThrows(SampleFailure.class, () -> get(dispatcher, "/api/x/busy"));
 
         assertEquals(List.of("404:sample.failure"), tracing.spans.get(0).finished);
         assertEquals(List.of("500:platform.unknown"), tracing.spans.get(1).finished);
-        assertEquals(List.of("missing:not_found", "broken:failed"), metrics.outcomes);
+        // ABORTED answers 409 and counts as a conflict: the meters get no outcome of their own for it (D221).
+        assertEquals(List.of("409:sample.failure"), tracing.spans.get(2).finished);
+        assertEquals(List.of("missing:not_found", "broken:failed", "busy:conflict"), metrics.outcomes);
     }
 
     private static DefaultPluginEndpointDispatcher dispatcher(EndpointPolicies.Limits limits, EndpointTracing tracing,

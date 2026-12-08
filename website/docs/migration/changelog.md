@@ -100,6 +100,11 @@ All notable changes to Brix Framework are documented here.
   code in a short transaction of its own. The sender reads `REJECTED` with the code. The command is not retried or
   parked, and it takes no key, so a later command with the key runs. Any other failure is retried and then parked, as
   before. `sample-orders` rejects the cancellation of an order it does not have with `sample-orders.order_not_found`.
+- **A category for a failure a concurrent change caused.** `ErrorCategory.ABORTED` names work abandoned because a
+  concurrent change got in the way, such as another write to the same row first or a lock that was not free in time:
+  the same request may succeed when tried again. An endpoint answers it 409, as `CONFLICT`, and its meters count it
+  as a conflict. A command handler that fails with it is retried, never rejected: only `INVALID`, `DENIED`,
+  `NOT_FOUND` and `CONFLICT` reject (root BRX-RS-MESSAGE-030). No code of the platform uses it yet.
 - **Repeating a call.** An endpoint that declares `idempotency.mode: required` replays its results (root
   BRX-RS-MANIFEST-018). The caller names a key in the `Idempotency-Key` header. The first call keeps its status and
   body with its writes, in the new `<storageId>_endpoint_idempotency`; a later call with the same content gets them

@@ -16,6 +16,7 @@ import java.security.Principal;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -273,8 +274,10 @@ class RuntimeShellEndpointControllerTest {
     void anExpectedFailureAnswersWithItsCodeAtTheStatusOfItsCategory() throws Exception {
         // Root BRX-RS-MANIFEST-022; standard-link plan L7.3: the handler names the code, the runtime the status.
         Map<ErrorCategory, Integer> expected = Map.of(ErrorCategory.INVALID, 400, ErrorCategory.DENIED, 403,
-            ErrorCategory.NOT_FOUND, 404, ErrorCategory.CONFLICT, 409, ErrorCategory.UNAVAILABLE, 503,
-            ErrorCategory.DEADLINE_EXCEEDED, 504, ErrorCategory.INTERNAL, 500);
+            ErrorCategory.NOT_FOUND, 404, ErrorCategory.CONFLICT, 409, ErrorCategory.ABORTED, 409,
+            ErrorCategory.UNAVAILABLE, 503, ErrorCategory.DEADLINE_EXCEEDED, 504, ErrorCategory.INTERNAL, 500);
+        // Every category is here, so a new one cannot go without its status (standard-link plan queue item 35).
+        assertEquals(EnumSet.allOf(ErrorCategory.class), EnumSet.copyOf(expected.keySet()));
         expected.forEach((category, status) -> {
             ResponseEntity<Object> failed = dispatchThrowing(new SampleFailure(category));
 

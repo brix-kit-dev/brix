@@ -522,9 +522,10 @@ final class CancelOrderHandler implements CommandHandler<CancelOrder> {
   - It takes no business key, so a later command with the same key runs.
   - Reject only when trying again cannot help: a rejection is final for that command.
 - Any other failure rolls back too, and the command is retried and then parked like an event. That covers an
-  exception without a code and a code of another category (`UNAVAILABLE`, `DEADLINE_EXCEEDED`, `INTERNAL`). A
-  handler that does not finish by the deadline rolls back too, as for events. A stage that completes exceptionally
-  counts as a throw.
+  exception without a code and a code of another category (`ABORTED`, `UNAVAILABLE`, `DEADLINE_EXCEEDED`,
+  `INTERNAL`). `ABORTED` means a concurrent change got in the way, such as another write to the same row first: the
+  next try may succeed. A handler that does not finish by the deadline rolls back too, as for events. A stage that
+  completes exceptionally counts as a throw.
 - `invocation.command()` carries the command id, type, schema version, sender (`producerPluginId`), tenant, business
   key and trace, and the user the sender acted for when the access policy needs one.
 - The handler runs in the command's trace, with `traceparent` and `traceId` in the logging context until its unit of

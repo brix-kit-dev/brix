@@ -108,7 +108,10 @@ public final class CommandDelivery {
     private static final String IDEMPOTENCY_CONFLICT = "idempotency_conflict";
     /** The outcome of a command its handler rejected (standard-link plan point 9). */
     private static final String REJECTED = "rejected";
-    /** The categories of a handler's failure that reject its command; any other is tried again (design D65). */
+    /**
+     * The categories of a handler's failure that reject its command (root BRX-RS-MESSAGE-030 item 2; design D65). Any
+     * other is tried again, ABORTED among them (standard-link plan queue item 35, D221).
+     */
     private static final Set<ErrorCategory> REJECTIONS = EnumSet.of(ErrorCategory.INVALID, ErrorCategory.DENIED,
         ErrorCategory.NOT_FOUND, ErrorCategory.CONFLICT);
 
