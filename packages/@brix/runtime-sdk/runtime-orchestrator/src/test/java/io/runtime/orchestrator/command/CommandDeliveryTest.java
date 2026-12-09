@@ -44,7 +44,6 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.slf4j.MDC;
 
-import tools.jackson.databind.ObjectMapper;
 
 import io.runtime.orchestrator.event.ConsumedSubscription;
 import io.runtime.orchestrator.event.EventDeliveryException;
@@ -80,7 +79,6 @@ import io.runtime.sdk.query.BrixQueryException;
 class CommandDeliveryTest {
 
     private static final Instant NOW = Instant.parse("2026-10-30T00:00:00Z");
-    private static final ObjectMapper JSON = new ObjectMapper();
     private static final String TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
     private static final String OUTER_TRACEPARENT = "00-11111111111111111111111111111111-2222222222222222-01";
 
@@ -255,7 +253,7 @@ class CommandDeliveryTest {
                     outcomes.add(outcome);
                 }
             },
-            JSON, clock, Duration.ofSeconds(15), MessageTracing.NOOP,
+            clock, Duration.ofSeconds(15), MessageTracing.NOOP,
             (owner, handlerId) -> conflicts.add(owner + "/" + handlerId));
     }
 
@@ -802,7 +800,7 @@ class CommandDeliveryTest {
             Long tenantId, String actorId, Reserve payload) {
         return new CanonicalOutboxMessage(commandId, commandId, "COMMAND", "ReserveStock", version, "STANDARD", producer,
             tenantId == null ? "PLATFORM" : "TENANT", tenantId, key, OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC),
-            commandId, null, null, null, CommandMessages.encode(JSON, payload, "order", key, actorId), 1);
+            commandId, null, null, null, CommandMessages.encode(payload, "order", key, actorId), 1);
     }
 
     /** A clock the test moves forward, as time passes while a synchronous handler runs. */

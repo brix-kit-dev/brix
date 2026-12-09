@@ -31,10 +31,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
 
 import io.runtime.manifest.model.PluginManifest;
 import io.runtime.orchestrator.event.BestEffortEventSender;
+import io.runtime.orchestrator.event.MessagePayloads;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.EventPublishException;
@@ -68,7 +68,6 @@ final class OwnerOutboxEventBus implements EventBusCapability {
     private final Supplier<BestEffortEventSender> bestEffort;
     private final Map<String, PluginManifest.EventPublish> publications;
     private final JdbcTemplate jdbc;
-    private final ObjectMapper json;
     private final Clock clock;
     private volatile String payloadPlaceholder;
 
@@ -77,9 +76,8 @@ final class OwnerOutboxEventBus implements EventBusCapability {
             String outbox,
             List<PluginManifest.EventPublish> publications,
             DataSource dataSource,
-            ObjectMapper json,
             Clock clock) {
-        this(ownerId, outbox, publications, dataSource, json, clock, () -> null);
+        this(ownerId, outbox, publications, dataSource, clock, () -> null);
     }
 
     /**
@@ -93,7 +91,6 @@ final class OwnerOutboxEventBus implements EventBusCapability {
             String outbox,
             List<PluginManifest.EventPublish> publications,
             DataSource dataSource,
-            ObjectMapper json,
             Clock clock,
             Supplier<BestEffortEventSender> bestEffort) {
         this.ownerId = Objects.requireNonNull(ownerId, "ownerId must not be null");
@@ -105,7 +102,6 @@ final class OwnerOutboxEventBus implements EventBusCapability {
         this.publications = publications.stream()
             .collect(Collectors.toUnmodifiableMap(PluginManifest.EventPublish::getEventType, Function.identity()));
         this.jdbc = new JdbcTemplate(Objects.requireNonNull(dataSource, "dataSource must not be null"));
-        this.json = Objects.requireNonNull(json, "json must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -258,7 +254,7 @@ final class OwnerOutboxEventBus implements EventBusCapability {
 
     private String payload(IntegrationEvent event) {
         try {
-            return json.writeValueAsString(event.payload());
+            return MessagePayloads.write(event.payload());
         } catch (JacksonException | UnsupportedOperationException invalid) {
             throw new EventPublishException(event.getEventId(), event.eventTypeId() + " has no payload to record", invalid);
         }

@@ -33,7 +33,7 @@
             <artifactId>runtime-orchestrator</artifactId>
             <version>${runtime-sdk.version}</version>
         </dependency>
-        <!-- The owner outbox records event payloads as JSON -->
+        <!-- The buses refuse a payload the platform's payload codec cannot write (JacksonException) -->
         <dependency>
             <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
@@ -100,6 +100,20 @@
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- The payload vectors, and a host's Jackson configuration, which the buses' payloads must not follow
+             (standard-link plan D231-D234) -->
+        <dependency>
+            <groupId>io.brix</groupId>
+            <artifactId>runtime-orchestrator</artifactId>
+            <version>${runtime-sdk.version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-jackson</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- The notification capability sends at the commit of a real owner unit of work (standard-link plan queue

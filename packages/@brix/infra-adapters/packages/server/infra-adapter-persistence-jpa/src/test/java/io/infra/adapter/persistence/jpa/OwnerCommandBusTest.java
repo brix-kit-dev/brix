@@ -36,7 +36,6 @@ import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
-import tools.jackson.databind.ObjectMapper;
 
 import io.runtime.manifest.loader.PluginManifestLoader;
 import io.runtime.manifest.model.PluginManifest;
@@ -234,7 +233,7 @@ class OwnerCommandBusTest {
     }
 
     private OwnerCommandBus busOn(DataSource dataSource, String table) {
-        return new OwnerCommandBus(OWNER, table, consumed, dataSource, new ObjectMapper(), Clock.fixed(NOW, ZoneOffset.UTC));
+        return new OwnerCommandBus(OWNER, table, consumed, dataSource, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private void inUnitOfWork(TenantScope scope, java.util.function.Consumer<TransactionStatus> work) {

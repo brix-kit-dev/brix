@@ -22,7 +22,6 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
 
 import io.runtime.orchestrator.command.CommandDelivery;
 import io.runtime.orchestrator.internalcontract.BrixRange;
@@ -57,6 +56,8 @@ import io.runtime.sdk.plugin.TraceContext;
  * plugin that declares the event type, when the subscriber does not accept its schema version or, keeping no
  * inbox, its reliability, or when its payload cannot be decoded. A subscriber that is declared but not started, a handler that fails, and every
  * event while the plugins have not started make the event wait for a retry.</p>
+ * <p>The payload is read by the platform's payload codec, whatever the host configures for Jackson
+ * ({@link MessagePayloads}; standard-link plan D231–D233).</p>
  */
 public final class EventDelivery {
 
@@ -77,7 +78,6 @@ public final class EventDelivery {
     private final EventSubscribers subscribers;
     private final OwnerPersistenceProvider owners;
     private final EventInboxStore inbox;
-    private final ObjectMapper json;
     private final Clock clock;
     private final Duration deadline;
     private final EventDeliveryScopes scopes;
@@ -91,7 +91,6 @@ public final class EventDelivery {
      * @param subscribers who publishes and subscribes to each event type
      * @param owners each subscriber's owner persistence
      * @param inbox the owners' persistent inboxes
-     * @param json decodes payloads
      * @param clock delivery clock
      * @param deadline how long a handler may take; shorter than the relay's lease
      * @param scopes the scope of each delivery
@@ -100,11 +99,10 @@ public final class EventDelivery {
             EventSubscribers subscribers,
             OwnerPersistenceProvider owners,
             EventInboxStore inbox,
-            ObjectMapper json,
             Clock clock,
             Duration deadline,
             EventDeliveryScopes scopes) {
-        this(subscribers, owners, inbox, json, clock, deadline, scopes, MessageTracing.NOOP);
+        this(subscribers, owners, inbox, clock, deadline, scopes, MessageTracing.NOOP);
     }
 
     /**
@@ -113,7 +111,6 @@ public final class EventDelivery {
      * @param subscribers who publishes and subscribes to each event type
      * @param owners each subscriber's owner persistence
      * @param inbox the owners' persistent inboxes
-     * @param json decodes payloads
      * @param clock delivery clock
      * @param deadline how long a handler may take; shorter than the relay's lease
      * @param scopes the scope of each delivery
@@ -123,7 +120,6 @@ public final class EventDelivery {
             EventSubscribers subscribers,
             OwnerPersistenceProvider owners,
             EventInboxStore inbox,
-            ObjectMapper json,
             Clock clock,
             Duration deadline,
             EventDeliveryScopes scopes,
@@ -131,7 +127,6 @@ public final class EventDelivery {
         this.subscribers = Objects.requireNonNull(subscribers, "subscribers must not be null");
         this.owners = Objects.requireNonNull(owners, "owners must not be null");
         this.inbox = Objects.requireNonNull(inbox, "inbox must not be null");
-        this.json = Objects.requireNonNull(json, "json must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
         this.deadline = Objects.requireNonNull(deadline, "deadline must not be null");
         this.scopes = Objects.requireNonNull(scopes, "scopes must not be null");
@@ -384,7 +379,7 @@ public final class EventDelivery {
             MessageTracing.MessageSpan span, java.util.concurrent.atomic.AtomicBoolean cancelled) {
         Object payload;
         try {
-            payload = MessagePayloads.read(json, message.payload(), bound.payloadType());
+            payload = MessagePayloads.read(message.payload(), bound.payloadType());
         } catch (JacksonException | IllegalArgumentException invalid) {
             throw permanent(PAYLOAD_INVALID, message.messageType() + " payload does not decode to "
                 + bound.payloadType().getSimpleName(), invalid);

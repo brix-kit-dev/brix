@@ -21,7 +21,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-import tools.jackson.databind.ObjectMapper;
 
 import io.infra.adapter.persistence.jpa.tenancy.P0Note;
 import io.infra.adapter.persistence.jpa.tenancy.P0Repositories.NoteRepository;
@@ -94,7 +93,7 @@ class InternalContractEventTest {
         List<PluginManifest.EventPublish> publications = new PluginManifestLoader()
             .loadActiveFromClasspath(InternalContractEventTest.class).getEvents().getPublishes();
         EventBusCapability ownerBus = new OwnerOutboxEventBus(OWNER, outbox, publications, environment.dataSource,
-            new ObjectMapper(), Clock.systemUTC());
+            Clock.systemUTC());
         OwnerPersistenceProvider host = new OwnerPersistenceProvider() {
             @Override
             public Optional<PersistenceCapability> forOwner(String ownerModuleId) {

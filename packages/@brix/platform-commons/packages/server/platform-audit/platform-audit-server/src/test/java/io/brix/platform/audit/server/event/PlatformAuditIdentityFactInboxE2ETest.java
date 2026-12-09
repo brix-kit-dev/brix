@@ -35,7 +35,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import tools.jackson.databind.ObjectMapper;
 
 import io.brix.platform.audit.api.PlatformAuditActions;
 import io.brix.platform.audit.api.PlatformAuditWriters;
@@ -46,6 +45,7 @@ import io.brix.platform.audit.internal.PlatformAuditEntryView;
 import io.brix.platform.audit.server.PlatformAuditPlugin;
 import io.runtime.orchestrator.event.EventSubscribers;
 import io.runtime.orchestrator.event.InProcessEventTransport;
+import io.runtime.orchestrator.event.MessagePayloads;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxTransportException;
 import io.runtime.orchestrator.plugin.ClasspathPluginRuntimeDescriptorResolver;
@@ -92,7 +92,6 @@ class PlatformAuditIdentityFactInboxE2ETest {
     @Autowired
     private DataSource dataSource;
 
-    private final ObjectMapper json = new ObjectMapper();
     private final AtomicLong ids = new AtomicLong(374829105938497600L);
     private JdbcTemplate jdbc;
 
@@ -181,7 +180,7 @@ class PlatformAuditIdentityFactInboxE2ETest {
 
     /** An outbox row as platform-identity's owner outbox bus writes it after the identity transaction. */
     private CanonicalOutboxMessage identityFact(String action) {
-        String payload = json.writeValueAsString(Map.of(
+        String payload = MessagePayloads.write(Map.of(
             "action", action,
             "actorIdentityId", 7L,
             "executionIdentity", "platform-identity",
@@ -270,7 +269,7 @@ class PlatformAuditIdentityFactInboxE2ETest {
         };
         return new InProcessEventTransport(subscribers,
             owner -> OWNER.equals(owner) ? Optional.of(persistence) : Optional.empty(),
-            this::insertProcessed, json, Clock.systemUTC(), Duration.ofSeconds(30));
+            this::insertProcessed, Clock.systemUTC(), Duration.ofSeconds(30));
     }
 
     /** The inbox receipt as the persistence adapter writes {@code data.inbox}, inside the delivery's transaction. */

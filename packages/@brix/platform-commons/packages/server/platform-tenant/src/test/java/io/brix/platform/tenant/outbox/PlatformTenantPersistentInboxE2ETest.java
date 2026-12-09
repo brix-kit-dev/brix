@@ -75,6 +75,7 @@ import io.brix.platform.tenant.service.JpaFirstOwnerProjectionWriter;
 import io.brix.platform.tenant.support.TransactionTemplateUnitOfWork;
 import io.runtime.orchestrator.event.EventSubscribers;
 import io.runtime.orchestrator.event.InProcessEventTransport;
+import io.runtime.orchestrator.event.MessagePayloads;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxTransportException;
 import io.runtime.orchestrator.plugin.ClasspathPluginRuntimeDescriptorResolver;
@@ -198,7 +199,7 @@ class PlatformTenantPersistentInboxE2ETest {
         transport(projectionWriter()).publish(message);
 
         TenantFirstOwnerAcceptedPayload payload =
-            objectMapper.readValue(message.payload(), TenantFirstOwnerAcceptedPayload.class);
+            MessagePayloads.read(message.payload(), TenantFirstOwnerAcceptedPayload.class);
         assertEquals(List.of(Map.of(
                 "handler_id", PlatformTenantPlugin.HANDLER_FIRST_OWNER_PROJECTION,
                 "message_id", message.eventId(),
@@ -346,7 +347,7 @@ class PlatformTenantPersistentInboxE2ETest {
         };
         return new InProcessEventTransport(subscribers,
             owner -> OWNER.equals(owner) ? Optional.of(persistence) : Optional.empty(),
-            this::insertProcessed, objectMapper, Clock.systemUTC(), Duration.ofSeconds(30));
+            this::insertProcessed, Clock.systemUTC(), Duration.ofSeconds(30));
     }
 
     /** The inbox receipt as the persistence adapter writes {@code data.inbox}, inside the delivery's transaction. */
@@ -424,7 +425,7 @@ class PlatformTenantPersistentInboxE2ETest {
                 VALUES (?, ?, 'EVENT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, 0, ?)""",
                 event.getEventId(), event.getEventId(), event.eventTypeId(), event.eventTypeId(), publication.version(),
                 Long.valueOf(event.getTenantId()), event.getRoutingKey(),
-                objectMapper.writeValueAsString(event.payload()), publication.reliability().name(), OWNER,
+                MessagePayloads.write(event.payload()), publication.reliability().name(), OWNER,
                 event.scope().name(), event.getEventId(), OffsetDateTime.ofInstant(event.getTimestamp(), ZoneOffset.UTC),
                 now, now);
         }

@@ -162,7 +162,7 @@ class OwnerOutboxEventBusTest {
         transactions = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         List<PluginManifest.EventPublish> publications = new PluginManifestLoader()
             .loadActiveFromClasspath(OwnerOutboxEventBusTest.class).getEvents().getPublishes();
-        bus = new OwnerOutboxEventBus(OWNER, outbox, publications, dataSource, json, Clock.fixed(NOW, ZoneOffset.UTC));
+        bus = new OwnerOutboxEventBus(OWNER, outbox, publications, dataSource, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @AfterEach
@@ -296,7 +296,7 @@ class OwnerOutboxEventBusTest {
     void anOwnerWithoutAnOutboxPublishesOnlyBestEffortEvents() {
         List<PluginManifest.EventPublish> publications = new PluginManifestLoader()
             .loadActiveFromClasspath(OwnerOutboxEventBusTest.class).getEvents().getPublishes();
-        OwnerOutboxEventBus withoutOutbox = new OwnerOutboxEventBus(OWNER, null, publications, dataSource, json,
+        OwnerOutboxEventBus withoutOutbox = new OwnerOutboxEventBus(OWNER, null, publications, dataSource,
             Clock.fixed(NOW, ZoneOffset.UTC), () -> message -> { });
 
         assertThrows(EventPublishException.class, () -> inUnitOfWork(OWNER, false, TenantScope.tenant(910001L),
@@ -307,7 +307,7 @@ class OwnerOutboxEventBusTest {
     private OwnerOutboxEventBus busSendingTo(BestEffortEventSender sender) {
         List<PluginManifest.EventPublish> publications = new PluginManifestLoader()
             .loadActiveFromClasspath(OwnerOutboxEventBusTest.class).getEvents().getPublishes();
-        return new OwnerOutboxEventBus(OWNER, outbox, publications, dataSource, json, Clock.fixed(NOW, ZoneOffset.UTC),
+        return new OwnerOutboxEventBus(OWNER, outbox, publications, dataSource, Clock.fixed(NOW, ZoneOffset.UTC),
             () -> sender);
     }
 

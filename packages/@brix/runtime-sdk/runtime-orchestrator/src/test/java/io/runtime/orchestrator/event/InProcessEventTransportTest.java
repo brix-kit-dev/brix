@@ -35,7 +35,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
-import tools.jackson.databind.ObjectMapper;
 
 import io.runtime.orchestrator.event.conformance.RecordingMessageTracing;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
@@ -456,7 +455,7 @@ class InProcessEventTransportTest {
                 return result;
             }
         };
-        return new InProcessEventTransport(new EventDelivery(subscribers, owners, store, new ObjectMapper(), clock,
+        return new InProcessEventTransport(new EventDelivery(subscribers, owners, store, clock,
             Duration.ofSeconds(15), EventDeliveryScopes.ENVELOPE, tracing));
     }
 

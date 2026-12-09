@@ -25,7 +25,6 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import tools.jackson.databind.ObjectMapper;
 
 import io.runtime.orchestrator.event.ConsumedSubscription;
 import io.runtime.orchestrator.event.DeliveryDeadline;
@@ -119,7 +118,6 @@ public final class CommandDelivery {
     private final OwnerPersistenceProvider owners;
     private final EventInboxStore inbox;
     private final OwnerCommandIdempotency idempotency;
-    private final ObjectMapper json;
     private final Clock clock;
     private final Duration deadline;
     private final MessageTracing tracing;
@@ -133,7 +131,6 @@ public final class CommandDelivery {
      * @param owners each provider's owner persistence
      * @param inbox the owners' persistent inboxes
      * @param idempotency the owners' business idempotency records
-     * @param json decodes payloads
      * @param clock delivery clock
      * @param deadline how long a handler may take
      * @param tracing the spans of the deliveries
@@ -143,11 +140,10 @@ public final class CommandDelivery {
             OwnerPersistenceProvider owners,
             EventInboxStore inbox,
             OwnerCommandIdempotency idempotency,
-            ObjectMapper json,
             Clock clock,
             Duration deadline,
             MessageTracing tracing) {
-        this(providers, owners, inbox, idempotency, json, clock, deadline, tracing, CommandMetrics.NOOP);
+        this(providers, owners, inbox, idempotency, clock, deadline, tracing, CommandMetrics.NOOP);
     }
 
     /**
@@ -157,7 +153,6 @@ public final class CommandDelivery {
      * @param owners each provider's owner persistence
      * @param inbox the owners' persistent inboxes
      * @param idempotency the owners' business idempotency records
-     * @param json decodes payloads
      * @param clock delivery clock
      * @param deadline how long a handler may take
      * @param tracing the spans of the deliveries
@@ -168,7 +163,6 @@ public final class CommandDelivery {
             OwnerPersistenceProvider owners,
             EventInboxStore inbox,
             OwnerCommandIdempotency idempotency,
-            ObjectMapper json,
             Clock clock,
             Duration deadline,
             MessageTracing tracing,
@@ -177,7 +171,6 @@ public final class CommandDelivery {
         this.owners = Objects.requireNonNull(owners, "owners must not be null");
         this.inbox = Objects.requireNonNull(inbox, "inbox must not be null");
         this.idempotency = Objects.requireNonNull(idempotency, "idempotency must not be null");
-        this.json = Objects.requireNonNull(json, "json must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
         this.deadline = Objects.requireNonNull(deadline, "deadline must not be null");
         this.tracing = Objects.requireNonNull(tracing, "tracing must not be null");
@@ -281,7 +274,7 @@ public final class CommandDelivery {
         String ownerId = provider.pluginId();
         CommandMessages.Decoded decoded;
         try {
-            decoded = CommandMessages.decode(json, message.payload(), provider.payloadType());
+            decoded = CommandMessages.decode(message.payload(), provider.payloadType());
         } catch (IllegalArgumentException invalid) {
             throw permanent(PAYLOAD_INVALID, message.messageType() + " payload does not decode to "
                 + provider.payloadType().getSimpleName(), invalid);
@@ -431,7 +424,7 @@ public final class CommandDelivery {
      * @throws RuntimeException when the provider cannot record it now
      */
     public void discarded(String pluginId, String handlerId, CanonicalOutboxMessage message, String errorCode) {
-        Optional<IdempotencyContext> key = CommandMessages.idempotency(json, message.payload());
+        Optional<IdempotencyContext> key = CommandMessages.idempotency(message.payload());
         if (key.isEmpty()) {
             log.warn("event=command.discard_unrecorded type={} command_id={} handler={} owner={}",
                 message.messageType(), message.messageId(), handlerId, pluginId);

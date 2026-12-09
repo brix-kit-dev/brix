@@ -31,7 +31,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
 
 import io.runtime.manifest.model.PluginManifest;
 import io.runtime.orchestrator.command.CommandMessages;
@@ -71,7 +70,6 @@ final class OwnerCommandBus implements CommandCapability, CommandSender, SentCom
     private final String outbox;
     private final Map<String, PluginManifest.ContractRef> consumed;
     private final JdbcTemplate jdbc;
-    private final ObjectMapper json;
     private final Clock clock;
     private volatile String payloadPlaceholder;
 
@@ -80,13 +78,11 @@ final class OwnerCommandBus implements CommandCapability, CommandSender, SentCom
             String outbox,
             Map<String, PluginManifest.ContractRef> consumed,
             DataSource dataSource,
-            ObjectMapper json,
             Clock clock) {
         this.ownerId = Objects.requireNonNull(ownerId, "ownerId must not be null");
         this.outbox = outbox == null ? null : OwnerTenantTables.normalize(outbox);
         this.consumed = Map.copyOf(Objects.requireNonNull(consumed, "consumed must not be null"));
         this.jdbc = new JdbcTemplate(Objects.requireNonNull(dataSource, "dataSource must not be null"));
-        this.json = Objects.requireNonNull(json, "json must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -156,7 +152,7 @@ final class OwnerCommandBus implements CommandCapability, CommandSender, SentCom
         String commandId = UUID.randomUUID().toString();
         String payload;
         try {
-            payload = CommandMessages.encode(json, request.payload(), request.idempotencyScope(), request.idempotencyKey(),
+            payload = CommandMessages.encode(request.payload(), request.idempotencyScope(), request.idempotencyKey(),
                 actorId);
         } catch (JacksonException invalid) {
             throw new CommandSubmitException(CommandSubmitException.Code.INVALID_COMMAND,

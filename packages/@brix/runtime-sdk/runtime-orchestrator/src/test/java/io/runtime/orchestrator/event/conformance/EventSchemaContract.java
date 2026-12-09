@@ -29,18 +29,19 @@ import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SpecificationVersion;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 import io.runtime.manifest.loader.PluginManifestLoader;
 import io.runtime.manifest.model.PluginManifest;
+import io.runtime.orchestrator.event.MessagePayloads;
 
 /**
  * Checks a publisher's event schemas against its manifest and its payload records (Kafka design D24).
  * <p>Every {@code schemaRef} the manifest declares under {@code events.publishes} resolves to a schema file in
  * the publisher's artifact, at {@code META-INF/brix/schemas/<owner>/<name>/<version>.json}. The schema names
  * exactly the payload record's fields with matching JSON types and allows no other field, and a sample payload,
- * written the way the outbox writes it, validates against it. These files are the Contract Schema Registry:
+ * written by the platform's payload codec as the outbox writes it, validates against it (standard-link plan D233).
+ * These files are the Contract Schema Registry:
  * versioned build assets, not a network service.</p>
  * <p>Each published event also has its contract file, {@code META-INF/brix/events/<eventType>/<version>.json}, naming
  * the same schema, so that the contract tools check the schema against its earlier minor versions and pin it in the
@@ -49,10 +50,8 @@ import io.runtime.manifest.model.PluginManifest;
 public final class EventSchemaContract {
 
     private static final String SCHEMA_PREFIX = "brix://schemas/";
-    private static final ObjectMapper JSON = JsonMapper.builder()
-        .configureForJackson2()
-        .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
-        .build();
+    /** Reads the schema and contract files; payloads go through {@link MessagePayloads}. */
+    private static final ObjectMapper FILES = JsonMapper.builder().build();
 
     private EventSchemaContract() {
     }
@@ -110,16 +109,27 @@ public final class EventSchemaContract {
         assertEquals(publish.getVersion(), declared.path("version").asString(), contract + " names its version");
         assertEquals(schemaRef, declared.path("payload").asString(), contract + " names the payload schema " + schemaRef);
 
-        List<com.networknt.schema.Error> errors = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
-            .getSchema(schema)
-            .validate(JSON.valueToTree(sample));
+        List<com.networknt.schema.Error> errors = errors(schema, sample);
         assertTrue(errors.isEmpty(), "the sample " + eventType + " payload validates against " + resource + ": " + errors);
+    }
+
+    /**
+     * Validates a payload against a schema, the payload written as the outbox writes it.
+     *
+     * @param schema the payload's JSON Schema
+     * @param payload the payload
+     * @return what does not validate; empty when it validates
+     */
+    public static List<com.networknt.schema.Error> errors(JsonNode schema, Object payload) {
+        return SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+            .getSchema(schema)
+            .validate(MessagePayloads.tree(MessagePayloads.write(payload)));
     }
 
     private static JsonNode read(ClassLoader classes, String resource) {
         try (InputStream in = classes.getResourceAsStream(resource)) {
             assertNotNull(in, "the publisher's artifact holds " + resource);
-            return JSON.readTree(in);
+            return FILES.readTree(in);
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }

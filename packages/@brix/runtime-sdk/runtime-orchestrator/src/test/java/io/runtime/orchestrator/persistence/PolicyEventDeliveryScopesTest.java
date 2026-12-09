@@ -26,7 +26,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.ObjectMapper;
 
 import io.runtime.orchestrator.event.EventSubscribers;
 import io.runtime.orchestrator.event.InProcessEventTransport;
@@ -164,7 +163,7 @@ class PolicyEventDeliveryScopesTest {
 
         OutboxTransportException retry = assertThrows(OutboxTransportException.class,
             () -> new InProcessEventTransport(subscribers(), owner -> Optional.of(persistence), this::receipt,
-                new ObjectMapper(), Clock.systemUTC(), Duration.ofSeconds(30),
+                Clock.systemUTC(), Duration.ofSeconds(30),
                 new PolicyEventDeliveryScopes(() -> null, () -> writer)).publish(setupCompleted("event-1")));
 
         assertFalse(retry.permanent());
@@ -190,7 +189,7 @@ class PolicyEventDeliveryScopesTest {
 
     private InProcessEventTransport transport() {
         return new InProcessEventTransport(subscribers(), owner -> OWNER.equals(owner) ? Optional.of(persistence) : Optional.empty(),
-            this::receipt, new ObjectMapper(), Clock.systemUTC(), Duration.ofSeconds(30),
+            this::receipt, Clock.systemUTC(), Duration.ofSeconds(30),
             new PolicyEventDeliveryScopes(() -> identities, () -> writer));
     }
 

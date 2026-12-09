@@ -42,7 +42,6 @@ import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.util.ClassUtils;
-import tools.jackson.databind.ObjectMapper;
 
 import io.infra.adapter.persistence.jpa.ConnectionAcquisition;
 import io.infra.adapter.persistence.jpa.ConnectionPoolBudget;
@@ -82,7 +81,6 @@ public class JpaPersistenceAutoConfiguration {
      * @param transactionManager JPA transaction manager of the shared persistence unit
      * @param dataSource data source of the shared persistence unit
      * @param properties adapter settings
-     * @param json the Host's JSON mapper, which writes the payloads of outbox events
      * @return the owner persistence registry
      */
     @Bean(destroyMethod = "close")
@@ -92,7 +90,6 @@ public class JpaPersistenceAutoConfiguration {
             PlatformTransactionManager transactionManager,
             DataSource dataSource,
             PersistenceProperties properties,
-            ObjectProvider<ObjectMapper> json,
             ObjectProvider<BestEffortEventSender> bestEffort) {
         if (!(transactionManager instanceof JpaTransactionManager jpaTransactionManager)) {
             throw new IllegalStateException("Owner persistence requires a JpaTransactionManager, found "
@@ -104,8 +101,7 @@ public class JpaPersistenceAutoConfiguration {
             dataSource,
             properties.getTransactionTimeout(),
             properties.isSchemaValidation(),
-            ClassUtils.getDefaultClassLoader(),
-            json.getIfAvailable(ObjectMapper::new))
+            ClassUtils.getDefaultClassLoader())
             .sendingBestEffortEventsWith(bestEffort::getIfAvailable);
     }
 

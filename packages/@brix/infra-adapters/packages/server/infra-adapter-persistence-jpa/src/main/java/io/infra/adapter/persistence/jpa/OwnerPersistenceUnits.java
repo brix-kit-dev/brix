@@ -42,7 +42,6 @@ import org.springframework.orm.jpa.EntityManagerFactoryInfo;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
 import org.springframework.orm.jpa.vendor.HibernateJpaDialect;
-import tools.jackson.databind.ObjectMapper;
 
 import io.infra.adapter.persistence.jpa.OwnerDirectory.OwnerDeclaration;
 import io.runtime.manifest.loader.PluginManifestLoader;
@@ -87,7 +86,6 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
     private final EntityManager sharedEntityManager;
     private final PersistenceFailureTranslator failureTranslator;
     private final Set<String> globalTables;
-    private final ObjectMapper json;
     private final ConcurrentMap<String, JpaOwnerPersistence> units = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, Optional<EventBusCapability>> eventBuses = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, Optional<CommandCapability>> commandBuses = new ConcurrentHashMap<>();
@@ -112,30 +110,7 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
             boolean validateSchema,
             ClassLoader classLoader) {
         this(entityManagerFactory, transactionManager, dataSource, transactionTimeout, validateSchema, classLoader,
-            new ObjectMapper());
-    }
-
-    /**
-     * Creates the owner persistence registry whose owner outboxes record payloads with the Host's mapper.
-     *
-     * @param entityManagerFactory shared persistence unit
-     * @param transactionManager JPA transaction manager of {@code entityManagerFactory}
-     * @param dataSource data source of {@code entityManagerFactory}
-     * @param transactionTimeout deadline of every owner transaction
-     * @param validateSchema whether owner tables are checked against the database at startup
-     * @param classLoader class loader that sees every plugin manifest
-     * @param json writes the payloads of outbox events
-     */
-    public OwnerPersistenceUnits(
-            EntityManagerFactory entityManagerFactory,
-            JpaTransactionManager transactionManager,
-            DataSource dataSource,
-            Duration transactionTimeout,
-            boolean validateSchema,
-            ClassLoader classLoader,
-            ObjectMapper json) {
-        this(entityManagerFactory, transactionManager, dataSource, transactionTimeout, validateSchema, classLoader,
-            TenantIsolationRegister.GLOBAL_TABLES, json);
+            TenantIsolationRegister.GLOBAL_TABLES);
     }
 
     /**
@@ -150,20 +125,6 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
             boolean validateSchema,
             ClassLoader classLoader,
             Set<String> globalTables) {
-        this(entityManagerFactory, transactionManager, dataSource, transactionTimeout, validateSchema, classLoader,
-            globalTables, new ObjectMapper());
-    }
-
-    OwnerPersistenceUnits(
-            EntityManagerFactory entityManagerFactory,
-            JpaTransactionManager transactionManager,
-            DataSource dataSource,
-            Duration transactionTimeout,
-            boolean validateSchema,
-            ClassLoader classLoader,
-            Set<String> globalTables,
-            ObjectMapper json) {
-        this.json = Objects.requireNonNull(json, "json must not be null");
         this.globalTables = Set.copyOf(Objects.requireNonNull(globalTables, "globalTables must not be null"));
         this.entityManagerFactory = Objects.requireNonNull(entityManagerFactory, "entityManagerFactory must not be null");
         this.transactionManager = Objects.requireNonNull(transactionManager, "transactionManager must not be null");
@@ -286,7 +247,7 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
         // STANDARD events to its data.outbox, and sends BEST_EFFORT ones with the identity the runtime binds.
         return eventBuses.computeIfAbsent(ownerModuleId, ownerId -> owners.declaresEventBus(ownerId)
             ? Optional.of((EventBusCapability) new OwnerOutboxEventBus(ownerId, owners.outboxOf(ownerId).orElse(null),
-                owners.publicationsOf(ownerId), dataSource, json, Clock.systemUTC(), () -> bestEffort.get()))
+                owners.publicationsOf(ownerId), dataSource, Clock.systemUTC(), () -> bestEffort.get()))
             : Optional.empty());
     }
 
@@ -429,7 +390,7 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
         Objects.requireNonNull(ownerModuleId, "ownerModuleId must not be null");
         return commandBuses.computeIfAbsent(ownerModuleId, ownerId -> owners.declaresCommandBus(ownerId)
             ? Optional.of((CommandCapability) new OwnerCommandBus(ownerId, owners.outboxOf(ownerId).orElse(null),
-                owners.consumedCommandsOf(ownerId), dataSource, json, Clock.systemUTC()))
+                owners.consumedCommandsOf(ownerId), dataSource, Clock.systemUTC()))
             : Optional.empty());
     }
 

@@ -28,7 +28,6 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.MapPropertySource;
-import tools.jackson.databind.ObjectMapper;
 
 import io.runtime.orchestrator.event.ConsumedSubscription;
 import io.runtime.orchestrator.event.EventDelivery;
@@ -250,7 +249,7 @@ class OutboxRelayAutoConfigurationTest {
             }
         };
         return new EventDelivery(subscribers, owner -> Optional.empty(), (owner, handlerId, message) -> true,
-            new ObjectMapper(), Clock.systemUTC(), Duration.ofSeconds(15), EventDeliveryScopes.ENVELOPE);
+            Clock.systemUTC(), Duration.ofSeconds(15), EventDeliveryScopes.ENVELOPE);
     }
 
     /** A broker that cannot be reached, so the subscription group keeps waiting. */

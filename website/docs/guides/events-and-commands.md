@@ -185,6 +185,40 @@ schema and contract files; a published file never changes (see
 [Changing a contract](./queries.md#1-write-the-contract)). A breaking change is a new major version, and subscribers
 opt in by widening their `schemaRange`. A subscriber whose record does not know an enum value reads it as null.
 
+#### The payload on the wire
+
+The runtime writes and reads every event and command payload itself, by fixed rules. The host's Jackson
+configuration does not change them: no `spring.jackson.*` property, customizer, module or other `ObjectMapper` of
+the host or of a plugin reaches the payloads.
+
+| Java type | JSON |
+|---|---|
+| record component | a member of the same name |
+| `null`, or an empty `Optional` | the member is left out |
+| `String` | a string, UTF-8, with no escape for characters outside ASCII |
+| `int`, `long`, `Integer`, `Long` | an integer, every digit (ids above 2^53 included) |
+| `BigDecimal` | a number with its scale and every digit, in plain notation: `10.50`, `1000` (never `1E+3`) |
+| `boolean` | `true` or `false`, written even when `false` |
+| `Instant` | RFC 3339 in UTC with every digit of its fraction: `"2026-12-08T11:30:16.123456Z"` |
+| `LocalDate` | `"2026-12-31"` |
+| enum | the constant's name, never its `toString()` or its index |
+| `List` | an array, even with one element |
+
+```json title="what a payload of every type looks like on the wire (its note is null, so it is left out)"
+{"tenantId":1034986858917924864,"orderId":"订单-1001 café","attempts":3,"amount":10.50,"paidAt":"2026-12-08T11:30:16.123456Z","dueDate":"2026-12-31","status":"PARTLY_PAID","refunded":false,"items":[7],"line":{"sku":"sku-1","count":2}}
+```
+
+- Only the JSON value counts. Don't depend on the order of members, on white space or on escapes: the outbox stores
+  the payload as PostgreSQL JSONB, which reorders and spaces it.
+- An optional property is left out, not sent as `null`. Give it its plain type in the schema, as the contract subset
+  does.
+- The runtime reads the payload into the handler's type. It ignores a member the type does not know, reads an enum
+  value the type does not know as null, and reads a missing member as null, or a primitive's default. A number is
+  read exactly. A payload that does not decode to the type is parked as `EVENT_PAYLOAD_INVALID`.
+- One exception remains for now: the Kafka transport still reads a decimal as a double on the way, so `10.50`
+  arrives as `10.5` and digits beyond a double's are lost. The in-process transport carries it as written.
+- `EventSchemaContract` validates your sample payload written by these rules, as the outbox writes it.
+
 ### 3. Write the event class
 
 The event class lives in your core artifact, next to the domain service that publishes it. The event type names

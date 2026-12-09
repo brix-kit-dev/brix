@@ -345,6 +345,16 @@ All notable changes to Brix Framework are documented here.
   write ran out of time (reason `timeout`), 500 otherwise. The outbox append now records that reason, as the policy
   audit already did. The codes and their categories stay as they are, the envelope still carries the code only, and a
   command handler that runs into any of them is retried as before.
+- **Payloads keep one format, whatever the host configures for Jackson.** The runtime writes and reads every event
+  and command payload with its own payload codec, `MessagePayloads`, instead of the host's `ObjectMapper`: no
+  `spring.jackson.*` property, customizer or other mapper changes what the outbox records or what a handler reads.
+  The format is the one hosts wrote before, with two changes: a member whose value is null is left out instead of
+  written as `null`, and a `BigDecimal` is written in plain notation (`1000`, not `1E+3`). A command's provider now
+  reads a `BigDecimal` with its scale and every digit; it read `10.50` as `10.5` before. Command fingerprints do not
+  change. `EventSchemaContract` validates a sample payload as the outbox writes it. `EventDelivery`,
+  `CommandDelivery`, `InProcessEventTransport`, `CommandMessages`, `MessagePayloads.read` and
+  `OwnerPersistenceUnits` no longer take an `ObjectMapper`. See
+  [The payload on the wire](../guides/events-and-commands.md#the-payload-on-the-wire).
 - **The password policy reads its breached-password list through its own class.** platform-identity's
   `PasswordPolicy` opens `META-INF/brix/identity/breached-passwords.txt` with `PasswordPolicy.class.getResourceAsStream`
   instead of through its class loader, because plugin code holds no class loader (root BRX-RS A-2). For a class on the

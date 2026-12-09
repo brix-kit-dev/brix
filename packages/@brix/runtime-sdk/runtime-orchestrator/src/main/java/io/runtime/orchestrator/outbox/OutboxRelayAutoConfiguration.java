@@ -15,7 +15,6 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.actuate.endpoint.web.annotation.WebEndpoint;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.context.annotation.Configuration;
-import tools.jackson.databind.ObjectMapper;
 
 import io.runtime.orchestrator.event.EventDelivery;
 import io.runtime.orchestrator.event.EventDeliveryProvider;
@@ -85,20 +84,18 @@ public class OutboxRelayAutoConfiguration {
             ObjectProvider<PluginRuntimeManager> plugins,
             ObjectProvider<OwnerPersistenceProvider> owners,
             ObjectProvider<EventInboxStore> inbox,
-            ObjectProvider<ObjectMapper> json,
             ObjectProvider<EventDeliveryScopes> scopes,
             ObjectProvider<MessageTracing> tracing,
             ObjectProvider<OwnerCommandIdempotency> commandIdempotency,
             ObjectProvider<CommandMetrics> commandMetrics) {
         return new EventDeliveryProvider(() -> {
-            EventDelivery delivery = delivery(properties, plugins, owners, inbox, json, scopes, tracing);
+            EventDelivery delivery = delivery(properties, plugins, owners, inbox, scopes, tracing);
             OwnerCommandIdempotency idempotency = commandIdempotency.getIfAvailable();
             if (delivery != null && idempotency != null) {
                 // Kafka design §14 K22: the same core delivers commands to their providers.
                 delivery.deliveringCommandsWith(new CommandDelivery(CommandProviders.of(plugins.getObject()),
-                    owners.getObject(), inbox.getObject(), idempotency, json.getIfAvailable(ObjectMapper::new),
-                    Clock.systemUTC(), properties.getLeaseDuration().dividedBy(2),
-                    tracing.getIfAvailable(() -> MessageTracing.NOOP),
+                    owners.getObject(), inbox.getObject(), idempotency, Clock.systemUTC(),
+                    properties.getLeaseDuration().dividedBy(2), tracing.getIfAvailable(() -> MessageTracing.NOOP),
                     commandMetrics.getIfAvailable(() -> CommandMetrics.NOOP)));
             }
             return delivery;
@@ -167,7 +164,6 @@ public class OutboxRelayAutoConfiguration {
             ObjectProvider<PluginRuntimeManager> plugins,
             ObjectProvider<OwnerPersistenceProvider> owners,
             ObjectProvider<EventInboxStore> inbox,
-            ObjectProvider<ObjectMapper> json,
             ObjectProvider<EventDeliveryScopes> scopes,
             ObjectProvider<MessageTracing> tracing) {
         PluginRuntimeManager runtime = plugins.getIfAvailable();
@@ -177,7 +173,7 @@ public class OutboxRelayAutoConfiguration {
             return null;
         }
         return new EventDelivery(new PluginEventSubscribers(runtime), persistence, inboxes,
-            json.getIfAvailable(ObjectMapper::new), Clock.systemUTC(), properties.getLeaseDuration().dividedBy(2),
+            Clock.systemUTC(), properties.getLeaseDuration().dividedBy(2),
             scopes.getIfAvailable(() -> EventDeliveryScopes.ENVELOPE), tracing.getIfAvailable(() -> MessageTracing.NOOP));
     }
 

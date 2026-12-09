@@ -23,7 +23,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
-import tools.jackson.databind.ObjectMapper;
 
 import io.runtime.sdk.plugin.CommandInvocation;
 import io.runtime.sdk.plugin.CommandHandler;
@@ -316,11 +315,11 @@ public final class ConformanceWorld {
     public EventDelivery newDelivery(Duration deadline) {
         return new EventDelivery(subscribers(),
             owner -> SUBSCRIBER.equals(owner) && subscription.persistentInbox() ? Optional.of(persistence) : Optional.empty(),
-            inboxStore, new ObjectMapper(), Clock.systemUTC(), deadline,
+            inboxStore, Clock.systemUTC(), deadline,
             new PolicyEventDeliveryScopes(() -> identities, () -> policyAudit), tracing)
             .deliveringCommandsWith(new CommandDelivery(commandProviders(),
                 owner -> SUBSCRIBER.equals(owner) ? Optional.of(persistence) : Optional.empty(), inboxStore,
-                commandRecords, new ObjectMapper(), Clock.systemUTC(), deadline, tracing));
+                commandRecords, Clock.systemUTC(), deadline, tracing));
     }
 
     /**
@@ -363,7 +362,7 @@ public final class ConformanceWorld {
         CanonicalOutboxMessage message = new CanonicalOutboxMessage(commandId, commandId, "COMMAND", COMMAND, "1.0.0",
             "STANDARD", PUBLISHER, tenantId == null ? "PLATFORM" : "TENANT", tenantId, idempotencyKey,
             OffsetDateTime.now(ZoneOffset.UTC), "correlation-" + commandId, null, TRACEPARENT, "conformance=1",
-            CommandMessages.encode(new ObjectMapper(), new Reserve(sku), COMMAND, idempotencyKey, actorId), 0);
+            CommandMessages.encode(new Reserve(sku), COMMAND, idempotencyKey, actorId), 0);
         outbox.append(message);
         return message;
     }

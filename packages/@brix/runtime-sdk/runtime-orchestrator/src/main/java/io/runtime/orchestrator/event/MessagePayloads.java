@@ -6,55 +6,131 @@
  */
 package io.runtime.orchestrator.event;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import tools.jackson.core.StreamWriteFeature;
+import tools.jackson.core.json.JsonWriteFeature;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.ObjectReader;
+import tools.jackson.databind.MapperFeature;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.cfg.EnumFeature;
+import tools.jackson.databind.cfg.JsonNodeFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Reads a message payload into the type its handler declares (root BRX-RS-CAP-021; standard-link plan L5.3).
+ * The platform's payload codec: it writes and reads the payload of every event and command, whatever the host
+ * configures for Jackson (standard-link plan D231–D233).
  *
- * <p>A published enum is open: a newer minor version of the publisher's schema may add values. An enum value the
- * handler's type does not know reads as null, so an optional property is empty; a type that requires the property
- * refuses the null, and the payload is invalid. Events and commands read their payloads this way.</p>
+ * <p>The payload's format is its JSON value, by these rules (D231):</p>
+ * <ul>
+ *   <li>a member is named after the record component, and a member whose value is null or an empty
+ *       {@code Optional} is left out (D232);</li>
+ *   <li>a string is UTF-8, with no escape for a character outside ASCII; an integer is a JSON integer; a
+ *       {@code BigDecimal} is a JSON number with its scale, in plain notation ({@code 10.50}, {@code 1000}, never
+ *       {@code 1E+3}); a boolean is {@code true} or {@code false};</li>
+ *   <li>an {@code Instant} is RFC 3339 in UTC ({@code 2026-12-08T11:30:16.120Z}); a {@code LocalDate} is
+ *       {@code 2026-12-31};</li>
+ *   <li>an enum is its constant's name, never its {@code toString()} or its index; a list is always an array, even
+ *       with one element.</li>
+ * </ul>
+ * <p>A payload is read into the handler's type: a member the type does not know is ignored (root
+ * BRX-RS-CAP-020); an enum value the type does not know reads as null, so an optional property is empty and a
+ * type that requires the property refuses the payload (CAP-021); a missing member reads as null, or as a
+ * primitive's default; a number reads exactly, into a {@code BigDecimal} with its scale. The order of members,
+ * white space and escapes are not part of the format: PostgreSQL stores the outbox's payload as JSONB, which
+ * reorders and spaces it.</p>
+ * <p>The mapper is built here and is not a bean: no {@code spring.jackson.*} property, customizer, module or other
+ * mapper of the host or a plugin reaches it. It starts from Jackson 2's defaults, as the platform's hosts have
+ * written payloads since 3.3.0, and names every setting the rules depend on, even where it is the default, so
+ * that a new Jackson default cannot change them either.</p>
  *
  * @author Runtime SDK Team
  * @since 3.3.0
  */
 public final class MessagePayloads {
 
+    private static final JsonMapper JSON = JsonMapper.builder()
+        .configureForJackson2()
+        // What the platform's starter sets for its hosts' mapper, which wrote every payload before this codec.
+        .enable(MapperFeature.DETECT_PARAMETER_NAMES)
+        .disable(MapperFeature.DEFAULT_VIEW_INCLUSION)
+        .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+        .disable(DateTimeFeature.WRITE_DURATIONS_AS_TIMESTAMPS)
+        .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+        // D231: an Instant keeps every digit of its fraction, written and read.
+        .disable(DateTimeFeature.TRUNCATE_TO_MSECS_ON_WRITE)
+        .disable(DateTimeFeature.TRUNCATE_TO_MSECS_ON_READ)
+        // D231: an enum is its constant's name, read back by its name; a value the type does not know is null.
+        .disable(EnumFeature.WRITE_ENUMS_USING_TO_STRING)
+        .disable(EnumFeature.WRITE_ENUMS_USING_INDEX)
+        .disable(EnumFeature.WRITE_ENUMS_TO_LOWERCASE)
+        .disable(EnumFeature.READ_ENUMS_USING_TO_STRING)
+        .enable(EnumFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL)
+        // D231: a list is always an array; numbers are numbers, a BigDecimal in plain notation with its scale.
+        .disable(SerializationFeature.WRITE_SINGLE_ELEM_ARRAYS_UNWRAPPED)
+        .disable(JsonWriteFeature.WRITE_NUMBERS_AS_STRINGS)
+        .enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
+        .disable(JsonWriteFeature.ESCAPE_NON_ASCII)
+        // D231: numbers read exactly, and a tree keeps a decimal's scale.
+        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+        .disable(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES)
+        // D231: a missing member reads as null, or as a primitive's default.
+        .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+        // D232: a member whose value is null is left out, of a record, a map or a tree.
+        .changeDefaultPropertyInclusion(inclusion ->
+            JsonInclude.Value.construct(JsonInclude.Include.NON_ABSENT, JsonInclude.Include.NON_ABSENT))
+        .disable(JsonNodeFeature.WRITE_NULL_PROPERTIES)
+        .build();
+
     private MessagePayloads() {
+    }
+
+    /**
+     * Writes a payload as the JSON the outbox records and the transports carry.
+     *
+     * @param payload the typed payload
+     * @return its JSON
+     * @throws tools.jackson.core.JacksonException when it cannot be written as JSON
+     */
+    public static String write(Object payload) {
+        return JSON.writeValueAsString(payload);
     }
 
     /**
      * Reads a payload.
      *
-     * @param json the runtime's mapper
      * @param payload the payload's JSON
      * @param type the handler's payload type
      * @param <T> payload type
      * @return the payload
      * @throws tools.jackson.core.JacksonException when it does not decode to {@code type}
      */
-    public static <T> T read(ObjectMapper json, String payload, Class<T> type) {
-        return reader(json, type).readValue(payload);
+    public static <T> T read(String payload, Class<T> type) {
+        return JSON.readerFor(type).readValue(payload);
     }
 
     /**
      * Reads a payload.
      *
-     * @param json the runtime's mapper
-     * @param payload the payload's JSON tree
+     * @param payload the payload's JSON tree, as {@link #tree(String)} reads it
      * @param type the handler's payload type
      * @param <T> payload type
      * @return the payload
      * @throws tools.jackson.core.JacksonException when it does not decode to {@code type}
      */
-    public static <T> T read(ObjectMapper json, JsonNode payload, Class<T> type) {
-        return reader(json, type).readValue(payload);
+    public static <T> T read(JsonNode payload, Class<T> type) {
+        return JSON.readerFor(type).readValue(payload);
     }
 
-    private static ObjectReader reader(ObjectMapper json, Class<?> type) {
-        return json.readerFor(type).with(EnumFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL);
+    /**
+     * Reads JSON as a tree whose numbers are exact: a decimal keeps every digit and its scale.
+     *
+     * @param json the JSON
+     * @return its tree
+     * @throws tools.jackson.core.JacksonException when it is not JSON
+     */
+    public static JsonNode tree(String json) {
+        return JSON.readTree(json);
     }
 }

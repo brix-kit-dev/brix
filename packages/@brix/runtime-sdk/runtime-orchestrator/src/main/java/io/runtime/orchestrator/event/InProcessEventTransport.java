@@ -9,7 +9,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Objects;
 
-import tools.jackson.databind.ObjectMapper;
 
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxTransport;
@@ -52,7 +51,6 @@ public final class InProcessEventTransport implements OutboxTransport {
      * @param subscribers who publishes and subscribes to each event type
      * @param owners each subscriber's owner persistence
      * @param inbox the owners' persistent inboxes
-     * @param json decodes payloads
      * @param clock delivery clock
      * @param deadline how long a handler may take; shorter than the relay's lease
      */
@@ -60,10 +58,9 @@ public final class InProcessEventTransport implements OutboxTransport {
             EventSubscribers subscribers,
             OwnerPersistenceProvider owners,
             EventInboxStore inbox,
-            ObjectMapper json,
             Clock clock,
             Duration deadline) {
-        this(subscribers, owners, inbox, json, clock, deadline, EventDeliveryScopes.ENVELOPE);
+        this(subscribers, owners, inbox, clock, deadline, EventDeliveryScopes.ENVELOPE);
     }
 
     /**
@@ -72,7 +69,6 @@ public final class InProcessEventTransport implements OutboxTransport {
      * @param subscribers who publishes and subscribes to each event type
      * @param owners each subscriber's owner persistence
      * @param inbox the owners' persistent inboxes
-     * @param json decodes payloads
      * @param clock delivery clock
      * @param deadline how long a handler may take; shorter than the relay's lease
      * @param scopes the scope of each delivery
@@ -81,11 +77,10 @@ public final class InProcessEventTransport implements OutboxTransport {
             EventSubscribers subscribers,
             OwnerPersistenceProvider owners,
             EventInboxStore inbox,
-            ObjectMapper json,
             Clock clock,
             Duration deadline,
             EventDeliveryScopes scopes) {
-        this(new EventDelivery(subscribers, owners, inbox, json, clock, deadline, scopes));
+        this(new EventDelivery(subscribers, owners, inbox, clock, deadline, scopes));
     }
 
     /** Ready once the plugins have started; before that no publisher or subscriber is known. */
