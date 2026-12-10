@@ -6,6 +6,7 @@
  */
 package io.runtime.orchestrator.event.conformance;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -39,6 +40,7 @@ import io.runtime.sdk.command.CommandStatus;
 import io.runtime.orchestrator.event.EventDelivery;
 import io.runtime.orchestrator.event.EventInboxStore;
 import io.runtime.orchestrator.event.EventSubscribers;
+import io.runtime.orchestrator.event.MessagePayloads;
 import io.runtime.orchestrator.outbox.CanonicalMessagingTables;
 import io.runtime.orchestrator.outbox.OutboxEndpoint;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
@@ -99,8 +101,13 @@ public final class ConformanceWorld {
     /** The tenants the fan-out reaches, as the persistence adapter would report them. */
     public static final List<Long> FANOUT_TENANTS = List.of(910001L, 910002L);
 
-    /** The payload of {@link #COMMAND}. */
-    public record Reserve(String sku) {
+    /**
+     * The payload of {@link #COMMAND}.
+     *
+     * @param sku the stock unit
+     * @param price a price, only in the scenarios on decimals
+     */
+    public record Reserve(String sku, BigDecimal price) {
     }
 
     /**
@@ -108,8 +115,9 @@ public final class ConformanceWorld {
      *
      * @param tenantId tenant of the member
      * @param memberId the member
+     * @param amount an amount, only in the scenarios on decimals
      */
-    public record MemberAccepted(Long tenantId, Long memberId) {
+    public record MemberAccepted(Long tenantId, Long memberId, BigDecimal amount) {
     }
 
     /**
@@ -120,8 +128,10 @@ public final class ConformanceWorld {
      * @param scope the tenant scope the unit of work bound
      * @param traceparent the trace context the handler received
      * @param attempt the delivery attempt
+     * @param amount the payload's amount, as the handler read it
      */
-    public record Handled(String eventId, Long memberId, TenantScope scope, String traceparent, int attempt) {
+    public record Handled(String eventId, Long memberId, TenantScope scope, String traceparent, int attempt,
+            BigDecimal amount) {
     }
 
     private final InMemoryOutboxStore outbox = new InMemoryOutboxStore();
@@ -168,6 +178,7 @@ public final class ConformanceWorld {
     private final Set<String> commandKeys = ConcurrentHashMap.newKeySet();
     private final Map<String, CommandRecord> keyHolders = new ConcurrentHashMap<>();
     private final Map<String, String> keyFingerprints = new ConcurrentHashMap<>();
+    private final Map<String, BigDecimal> commandPrices = new ConcurrentHashMap<>();
     private final Map<String, CommandRecord> commandOutcomes = new ConcurrentHashMap<>();
     private final OwnerCommandIdempotency commandRecords = new CommandRecords();
     private final ThreadLocal<Transaction> transaction = new ThreadLocal<>();
@@ -359,12 +370,55 @@ public final class ConformanceWorld {
      */
     public CanonicalOutboxMessage submit(String commandId, String idempotencyKey, Long tenantId, String actorId,
             String sku) {
+        return submit(commandId, idempotencyKey, tenantId, actorId, new Reserve(sku, null));
+    }
+
+    /**
+     * Commits a platform command whose payload carries a price, written as the publisher's command bus writes it
+     * (standard-link plan D231, D236).
+     *
+     * @param commandId command id
+     * @param idempotencyKey business key, also its partition key
+     * @param price the price
+     * @return the outbox message
+     */
+    public CanonicalOutboxMessage submitPriced(String commandId, String idempotencyKey, BigDecimal price) {
+        return submit(commandId, idempotencyKey, null, null, new Reserve("sku-" + idempotencyKey, price));
+    }
+
+    private CanonicalOutboxMessage submit(String commandId, String idempotencyKey, Long tenantId, String actorId,
+            Reserve content) {
         CanonicalOutboxMessage message = new CanonicalOutboxMessage(commandId, commandId, "COMMAND", COMMAND, "1.0.0",
             "STANDARD", PUBLISHER, tenantId == null ? "PLATFORM" : "TENANT", tenantId, idempotencyKey,
             OffsetDateTime.now(ZoneOffset.UTC), "correlation-" + commandId, null, TRACEPARENT, "conformance=1",
-            CommandMessages.encode(new Reserve(sku), COMMAND, idempotencyKey, actorId), 0);
+            CommandMessages.encode(content, COMMAND, idempotencyKey, actorId), 0);
         outbox.append(message);
         return message;
+    }
+
+    /**
+     * Returns the price the provider's handler read from a command it committed.
+     *
+     * @param commandId the command id
+     * @return the price, or {@code null}
+     */
+    public BigDecimal priceOf(String commandId) {
+        return commandPrices.get(commandId);
+    }
+
+    /**
+     * Returns the fingerprint the provider took a key with, as its idempotency record keeps it (root
+     * BRX-RS-MESSAGE-014).
+     *
+     * @param idempotencyKey the key
+     * @return the fingerprint, or {@code null} while no command holds the key
+     */
+    public String fingerprintOf(String idempotencyKey) {
+        return keyFingerprints.entrySet().stream()
+            .filter(held -> held.getKey().endsWith("|" + COMMAND + "|" + idempotencyKey))
+            .map(Map.Entry::getValue)
+            .findFirst()
+            .orElse(null);
     }
 
     /**
@@ -461,6 +515,23 @@ public final class ConformanceWorld {
             reliability, PUBLISHER, tenantId == null ? "PLATFORM" : "TENANT", tenantId, partitionKey,
             OffsetDateTime.now(ZoneOffset.UTC), "correlation-" + eventId, null, TRACEPARENT, "conformance=1",
             "{\"tenantId\":" + tenantId + ",\"memberId\":" + memberId + "}", 0);
+    }
+
+    /**
+     * Commits a TENANT event whose payload carries an amount, written by the platform's payload codec as the
+     * publisher's outbox bus writes it (standard-link plan D231, D236). Each has its own partition key.
+     *
+     * @param eventId event id
+     * @param amount the amount
+     * @return the outbox message
+     */
+    public CanonicalOutboxMessage publishAmount(String eventId, BigDecimal amount) {
+        CanonicalOutboxMessage message = new CanonicalOutboxMessage("message-" + UUID.randomUUID(), eventId, "EVENT",
+            EVENT, "1.0.0", reliability, PUBLISHER, "TENANT", TENANT, "amount-" + eventId,
+            OffsetDateTime.now(ZoneOffset.UTC), "correlation-" + eventId, null, TRACEPARENT, "conformance=1",
+            MessagePayloads.write(new MemberAccepted(TENANT, 1L, amount)), 0);
+        outbox.append(message);
+        return message;
     }
 
     /**
@@ -662,6 +733,10 @@ public final class ConformanceWorld {
                 throw new IllegalStateException("a command runs in its provider's unit of work");
             }
             current.commands.add(invocation.command().commandId());
+            BigDecimal price = invocation.command().payload().price();
+            if (price != null) {
+                current.prices.put(invocation.command().commandId(), price);
+            }
             overrunIfAsked();
             if (commandFailuresLeft.getAndUpdate(left -> Math.max(0, left - 1)) > 0) {
                 ErrorCategory category = commandFailure;
@@ -726,6 +801,7 @@ public final class ConformanceWorld {
         keyFingerprints.putAll(current.fingerprints);
         current.outcomes.forEach(commandOutcomes::putIfAbsent);
         handledCommands.addAll(current.commands);
+        commandPrices.putAll(current.prices);
     }
 
     /**
@@ -808,7 +884,8 @@ public final class ConformanceWorld {
                 throw new IllegalStateException("the projection is failing");
             }
             Handled event = new Handled(invocation.event().eventId(), invocation.event().payload().memberId(),
-                TenantScopes.requested(), invocation.trace().traceparent(), invocation.deliveryAttempt());
+                TenantScopes.requested(), invocation.trace().traceparent(), invocation.deliveryAttempt(),
+                invocation.event().payload().amount());
             Transaction current = transaction.get();
             if (current == null) {
                 // Without a unit of work there is nothing to commit with.
@@ -840,7 +917,7 @@ public final class ConformanceWorld {
             // The persistence adapter reports each tenant a policy scope reaches; in this world the handler does.
             FANOUT_TENANTS.forEach(TenantScopes::reportBound);
             Handled event = new Handled(invocation.event().eventId(), invocation.event().payload().identityId(),
-                TenantScopes.requested(), invocation.trace().traceparent(), invocation.deliveryAttempt());
+                TenantScopes.requested(), invocation.trace().traceparent(), invocation.deliveryAttempt(), null);
             Transaction current = transaction.get();
             if (current == null) {
                 handled.add(event);
@@ -859,5 +936,6 @@ public final class ConformanceWorld {
         private final Map<String, String> fingerprints = new java.util.LinkedHashMap<>();
         private final Map<String, CommandRecord> outcomes = new java.util.LinkedHashMap<>();
         private final List<String> commands = new ArrayList<>();
+        private final Map<String, BigDecimal> prices = new java.util.LinkedHashMap<>();
     }
 }

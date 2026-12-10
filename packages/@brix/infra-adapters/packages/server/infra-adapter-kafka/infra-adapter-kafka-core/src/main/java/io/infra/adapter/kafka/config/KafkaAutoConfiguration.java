@@ -201,11 +201,13 @@ public class KafkaAutoConfiguration {
     }
 
     /**
-     * Create event serialization dedicated ObjectMapper (internal use, not registered as Spring Bean).
-     * 
+     * Creates the mapper of the canonical envelope's own fields (internal use, not registered as Spring Bean).
+     *
      * <p>Avoids conflicts with Spring Boot auto-configured global ObjectMapper.
-     * Each adapter module uses an independent ObjectMapper instance.</p>
-     * 
+     * Each adapter module uses an independent ObjectMapper instance. The payload inside the envelope is the
+     * platform's payload codec's ({@code MessagePayloads}), written and read with every digit of its decimals
+     * (standard-link plan D236).</p>
+     *
      * @return ObjectMapper instance
      */
     private static ObjectMapper createEventObjectMapper() {

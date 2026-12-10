@@ -70,6 +70,42 @@ class CanonicalEnvelopeCodecTest {
     }
 
     @Test
+    void aPayloadCrossesTheEnvelopeWithEveryDigitAndTheScaleOfItsDecimals() throws Exception {
+        // Standard-link plan D236 (hardening item 1): the adapter's mapper read the payload into doubles, so 10.50
+        // arrived as 10.5, the thirty digits as 1.2345678901234567E19 and 0.00000001 as 1.0E-8.
+        String payload = "{\"amount\":10.50,\"total\":12345678901234567890.1234567890,\"rate\":0.00000001,"
+            + "\"count\":1000,\"orderId\":\"订单-1001\"}";
+
+        String value = envelopes.write(message(payload));
+
+        assertThat(value).as("the record carries the payload as the payload codec writes it")
+            .contains("\"payload\":" + payload);
+        assertThat(envelopes.read(value).payload()).isEqualTo(payload);
+    }
+
+    @Test
+    void aPayloadRecordedBeforeTheCodecIsCarriedAsTheCodecWritesItsValue() throws Exception {
+        // D231, D232: a payload recorded before the codec may spell a decimal with an exponent or name a member without
+        // a value; the subscriber reads the same value either way, and the record keeps the codec's rules.
+        String value = envelopes.write(message("{\"amount\":1E+3,\"note\":null,\"rate\":10.50}"));
+
+        assertThat(value).contains("\"payload\":{\"amount\":1000,\"rate\":10.50}");
+        assertThat(envelopes.read(value).payload()).isEqualTo("{\"amount\":1000,\"rate\":10.50}");
+    }
+
+    @Test
+    void aRecordAnotherWriterPutOnTheTopicReadsWithItsDecimalsExact() {
+        String value = "{\"messageId\":\"msg-3\",\"eventId\":\"evt-3\",\"messageKind\":\"EVENT\",\"eventType\":\"T\","
+            + "\"schemaVersion\":\"1.0.0\",\"reliability\":\"CRITICAL\",\"producerPluginId\":\"p\",\"scope\":\"PLATFORM\","
+            + "\"tenantId\":null,\"partitionKey\":\"k\",\"occurredAt\":\"2026-10-29T09:00:00Z\",\"correlationId\":\"c\","
+            + "\"causationId\":null,\"traceparent\":null,\"tracestate\":null,"
+            + "\"payload\":{\"amount\":10.50, \"total\":12345678901234567890.1234567890, \"note\":null}}";
+
+        assertThat(envelopes.read(value).payload())
+            .isEqualTo("{\"amount\":10.50,\"total\":12345678901234567890.1234567890}");
+    }
+
+    @Test
     void aRecordThatIsNoEnvelopeIsRefused() {
         assertThatThrownBy(() -> envelopes.read(null)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> envelopes.read("not json")).isInstanceOf(IllegalArgumentException.class);
@@ -80,5 +116,11 @@ class CanonicalEnvelopeCodecTest {
             + "\"partitionKey\":\"k\",\"occurredAt\":\"2026-10-29T09:00:00Z\",\"correlationId\":\"c\",\"payload\":{}}"))
             .as("a TENANT envelope needs its tenant")
             .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private static CanonicalOutboxMessage message(String payload) {
+        return new CanonicalOutboxMessage("msg-4", "evt-4", "EVENT", "InvoicePaid", "1.0.0", "CRITICAL", "app-billing",
+            "TENANT", 910001L, "invoice:9", OffsetDateTime.parse("2026-12-10T08:00:00Z"), "corr-4", null, null, null,
+            payload, 0);
     }
 }

@@ -14,6 +14,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -32,9 +33,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 
+import tools.jackson.core.json.JsonWriteFeature;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.cfg.EnumFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 import io.runtime.orchestrator.event.conformance.RecordingMessageTracing;
@@ -105,6 +108,44 @@ class KafkaEventBusCapabilityTest {
         }
     }
 
+    /** A status whose {@code toString()} is not its name. */
+    public enum PaymentStatus {
+        PARTLY_PAID;
+
+        @Override
+        public String toString() {
+            return "partly paid";
+        }
+    }
+
+    /**
+     * A typed payload with a decimal, an enum and a member without a value.
+     *
+     * @param amount the amount paid
+     * @param status the invoice's status
+     * @param note a note, absent here
+     */
+    public record InvoicePaid(BigDecimal amount, PaymentStatus status, String note) {
+    }
+
+    /** An event with that payload. */
+    public static final class InvoicePaidEvent extends IntegrationEvent {
+
+        InvoicePaidEvent() {
+            super("app-billing");
+        }
+
+        @Override
+        public String getRoutingKey() {
+            return "invoice:9";
+        }
+
+        @Override
+        public Object payload() {
+            return new InvoicePaid(new BigDecimal("10.50"), PaymentStatus.PARTLY_PAID, null);
+        }
+    }
+
     @BeforeEach
     void setUp() {
         bus = new KafkaEventBusCapability(kafkaTemplate, new KafkaEventTopics("prod-"), broker, json, "enterprise-shell",
@@ -139,6 +180,28 @@ class KafkaEventBusCapabilityTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> payload = (Map<String, Object>) envelope.get("payload");
         assertThat(payload).as("a legacy event is sent as it serializes").containsEntry("messageId", "m-1");
+    }
+
+    @Test
+    void thePayloadIsWrittenByThePayloadCodecWhateverMapperWritesTheEnvelope() {
+        // Standard-link plan D231, D236: the direct bus writes its payloads as every outbox does. Here a mapper that
+        // writes numbers as strings and enums by toString writes the envelope's own fields, never the payload.
+        sendSucceeds();
+        ObjectMapper envelopeOnly = JsonMapper.builder().configureForJackson2()
+            .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+            .enable(JsonWriteFeature.WRITE_NUMBERS_AS_STRINGS)
+            .enable(EnumFeature.WRITE_ENUMS_USING_TO_STRING)
+            .build();
+        KafkaEventBusCapability other = new KafkaEventBusCapability(kafkaTemplate, new KafkaEventTopics("prod-"),
+            broker, envelopeOnly, "enterprise-shell", () -> Optional.of("910001"), eventType -> Optional.empty(), null,
+            MessageTracing.NOOP);
+
+        other.publishIntegration(new InvoicePaidEvent());
+
+        verify(kafkaTemplate).send(recordCaptor.capture());
+        assertThat(recordCaptor.getValue().value())
+            .as("the amount keeps its scale, the enum is its name and the member without a value is left out")
+            .contains("\"payload\":{\"amount\":10.50,\"status\":\"PARTLY_PAID\"}");
     }
 
     @Test

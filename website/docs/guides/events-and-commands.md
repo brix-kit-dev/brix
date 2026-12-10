@@ -215,8 +215,10 @@ the host or of a plugin reaches the payloads.
 - The runtime reads the payload into the handler's type. It ignores a member the type does not know, reads an enum
   value the type does not know as null, and reads a missing member as null, or a primitive's default. A number is
   read exactly. A payload that does not decode to the type is parked as `EVENT_PAYLOAD_INVALID`.
-- One exception remains for now: the Kafka transport still reads a decimal as a double on the way, so `10.50`
-  arrives as `10.5` and digits beyond a double's are lost. The in-process transport carries it as written.
+- Both transports hand the payload over as it was committed. The Kafka transport carries it in its envelope as
+  these rules write it, also when an operator replays a parked event, so `10.50` arrives as `10.50` with every digit,
+  and a command's provider takes its key with the same fingerprint as in process. A record that was on a topic before
+  the platform did so carries the value it was sent with.
 - `EventSchemaContract` validates your sample payload written by these rules, as the outbox writes it.
 
 ### 3. Write the event class

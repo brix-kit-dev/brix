@@ -355,6 +355,15 @@ All notable changes to Brix Framework are documented here.
   `CommandDelivery`, `InProcessEventTransport`, `CommandMessages`, `MessagePayloads.read` and
   `OwnerPersistenceUnits` no longer take an `ObjectMapper`. See
   [The payload on the wire](../guides/events-and-commands.md#the-payload-on-the-wire).
+- **The Kafka transport carries a payload as it was committed.** Its envelope carries the payload as
+  `MessagePayloads` writes it, and its subscribers and the replay of a parked event read it back the same way. A
+  decimal arrives with its scale and every digit: `10.50` stays `10.50` and `12345678901234567890.1234567890` keeps
+  its thirty digits, where both were read as a `double` on the way before (`10.5`, `1.2345678901234567E19`). A
+  command's provider therefore takes its key with the same fingerprint over Kafka as in process. The direct bus of
+  BEST_EFFORT events, `KafkaEventBusCapability`, writes its payloads with `MessagePayloads` too: a member without a
+  value is left out there as well (a legacy event's empty `correlationId`, `causationId` and `traceId` included), a
+  `BigDecimal` is written in plain notation and a `Duration` as `"PT1M30S"` instead of `90.000000000`. The envelope's
+  own fields do not change. A record that was on a topic or parked before carries the value it was sent with.
 - **The password policy reads its breached-password list through its own class.** platform-identity's
   `PasswordPolicy` opens `META-INF/brix/identity/breached-passwords.txt` with `PasswordPolicy.class.getResourceAsStream`
   instead of through its class loader, because plugin code holds no class loader (root BRX-RS A-2). For a class on the

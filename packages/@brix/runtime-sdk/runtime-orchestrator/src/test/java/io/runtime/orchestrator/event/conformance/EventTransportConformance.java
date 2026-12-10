@@ -6,12 +6,14 @@
  */
 package io.runtime.orchestrator.event.conformance;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import java.math.BigDecimal;
 import java.net.ConnectException;
 import java.time.Duration;
 import java.util.List;
@@ -29,6 +31,7 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.springframework.boot.actuate.endpoint.SecurityContext;
 
 import io.runtime.orchestrator.command.CommandDelivery;
+import io.runtime.orchestrator.command.CommandMessages;
 import io.runtime.orchestrator.event.EventDelivery;
 import io.runtime.orchestrator.event.EventSubscriptionTransport;
 import io.runtime.orchestrator.event.SubscriptionDelivery;
@@ -456,6 +459,60 @@ public abstract class EventTransportConformance {
             world.audit().recorded().stream()
                 .map(operation -> operation.action() + " " + operation.messageId() + " " + operation.operator())
                 .toList());
+    }
+
+    @Test
+    void aDecimalReachesItsSubscriberWithEveryDigitAndItsScale() {
+        // Standard-link plan D231, D236 (hardening item 1): the payload crosses the transport as its publisher's codec
+        // wrote it. A decimal keeps its scale (10.50) and every digit (thirty here), and one the publisher's code spelled
+        // with an exponent is the number it names, in plain notation (1E+3 is 1000).
+        world.publishAmount("event-1", new BigDecimal("10.50"));
+        world.publishAmount("event-2", new BigDecimal("12345678901234567890.1234567890"));
+        world.publishAmount("event-3", new BigDecimal("1E+3"));
+
+        harness.start();
+
+        await("the three are handled", () -> world.handledIds().size() == 3);
+        settle();
+        Map<String, BigDecimal> amounts = world.handled().stream()
+            .collect(Collectors.toMap(ConformanceWorld.Handled::eventId, ConformanceWorld.Handled::amount));
+        assertEquals(new BigDecimal("10.50"), amounts.get("event-1"), "the scale stays");
+        assertEquals(new BigDecimal("12345678901234567890.1234567890"), amounts.get("event-2"), "every digit stays");
+        assertEquals(new BigDecimal("1000"), amounts.get("event-3"), "the same number, in plain notation");
+        assertTrue(harness.parked().isEmpty());
+    }
+
+    @Test
+    void aParkedDecimalIsReplayedWithItsScale() {
+        // D236: a replay hands over the payload of the record that was parked, as its publisher committed it.
+        world.failing(true);
+        world.publishAmount("event-1", new BigDecimal("10.50"));
+        harness.start();
+        await("event-1 is parked", () -> !harness.parked().isEmpty());
+        world.failing(false);
+
+        assertTrue(harness.replay("event-1"));
+
+        await("event-1 is handled", () -> world.handledIds().contains("event-1"));
+        assertEquals(new BigDecimal("10.50"), world.handled().get(0).amount());
+    }
+
+    @Test
+    void aCommandsProviderReadsItsDecimalAndTakesItsKeyWithTheFingerprintOfWhatWasCommitted() {
+        // D236 (root BRX-RS-MESSAGE-014): the provider takes the key with the fingerprint of the payload its publisher
+        // committed, the one the in-process transport hands over. A fingerprint keeps every digit, so a decimal that
+        // lost some on the way would make a command that comes again after a host changed transport a conflict.
+        BigDecimal price = new BigDecimal("12345678901234567890.1234567890");
+        CanonicalOutboxMessage committed = world.submitPriced("command-1", "order-7", price);
+
+        harness.start();
+
+        await("command-1 is handled", () -> world.handledCommands().contains("command-1"));
+        settle();
+        String fingerprint = CommandMessages.decode(committed.payload(), ConformanceWorld.Reserve.class).fingerprint();
+        assertAll(
+            () -> assertEquals(price, world.priceOf("command-1"), "every digit and the scale"),
+            () -> assertEquals(fingerprint, world.fingerprintOf("order-7"), "the fingerprint of the committed payload"));
     }
 
     @Test

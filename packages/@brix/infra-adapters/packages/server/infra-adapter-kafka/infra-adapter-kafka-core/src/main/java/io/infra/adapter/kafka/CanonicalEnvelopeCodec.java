@@ -15,13 +15,20 @@ import java.util.Objects;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.util.RawValue;
 
+import io.runtime.orchestrator.event.MessagePayloads;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 
 /**
  * The canonical envelope as a Kafka record value: every envelope field (root BRX-RS-MESSAGE-021) with the
  * payload as JSON. The relay's transport writes it and the subscriptions' consumers read it back, so the two
  * keep one format.
+ * <p>The payload crosses the broker unchanged (standard-link plan D231, D236): the platform's payload codec
+ * {@link MessagePayloads} writes it into the envelope, every digit and the scale of each decimal in plain notation,
+ * and reads it back out, so a subscriber reads over Kafka what it reads in process: {@code 10.50} stays
+ * {@code 10.50}. The adapter's mapper writes only the envelope's own fields; it would read a decimal as a
+ * double.</p>
  */
 final class CanonicalEnvelopeCodec {
 
@@ -35,7 +42,7 @@ final class CanonicalEnvelopeCodec {
      * Writes a message as a record value.
      *
      * @param message the message
-     * @return the envelope JSON
+     * @return the envelope JSON, whose payload is as the payload codec writes it
      * @throws JacksonException when the payload is not JSON
      */
     String write(CanonicalOutboxMessage message) throws JacksonException {
@@ -55,7 +62,9 @@ final class CanonicalEnvelopeCodec {
         envelope.put("traceparent", message.traceparent());
         envelope.put("tracestate", message.tracestate());
         envelope.put("partitionKey", message.partitionKey());
-        envelope.put("payload", json.readTree(message.payload()));
+        // The codec reads the outbox's payload exactly and writes it by its rules (D231); the envelope carries those
+        // bytes as they are, which the adapter's mapper would write again in its own notation.
+        envelope.put("payload", new RawValue(MessagePayloads.write(MessagePayloads.tree(message.payload()))));
         return json.writeValueAsString(envelope);
     }
 
@@ -63,7 +72,7 @@ final class CanonicalEnvelopeCodec {
      * Reads a record value back into the message it was written from, as a first attempt.
      *
      * @param value the record value
-     * @return the message
+     * @return the message, whose payload is as the payload codec writes it
      * @throws IllegalArgumentException when the value is not a canonical envelope
      */
     CanonicalOutboxMessage read(String value) {
@@ -71,7 +80,8 @@ final class CanonicalEnvelopeCodec {
             throw new IllegalArgumentException("the record has no value");
         }
         try {
-            JsonNode envelope = json.readTree(value);
+            // The codec's tree keeps each decimal's digits and scale, also of a record another writer put there.
+            JsonNode envelope = MessagePayloads.tree(value);
             if (envelope == null || !envelope.isObject()) {
                 throw new IllegalArgumentException("the record is not a JSON object");
             }
@@ -96,7 +106,7 @@ final class CanonicalEnvelopeCodec {
                 text(envelope, "causationId"),
                 text(envelope, "traceparent"),
                 text(envelope, "tracestate"),
-                json.writeValueAsString(payload),
+                MessagePayloads.write(payload),
                 1);
         } catch (JacksonException | DateTimeParseException | NullPointerException invalid) {
             throw new IllegalArgumentException("the record is not a canonical envelope", invalid);

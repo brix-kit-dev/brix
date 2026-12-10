@@ -36,6 +36,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import io.runtime.orchestrator.event.MessagePayloads;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxTransportException;
 import io.runtime.orchestrator.tracing.MessageTracing;
@@ -60,8 +61,9 @@ import io.runtime.sdk.event.IntegrationEvent;
  * <p>Each event is sent in a PRODUCER span, a child of the caller's current span when one is recorded (§13 K8);
  * without a tracing adapter the envelope carries the event's own trace id.</p>
  * <p>The payload is the event's typed {@link IntegrationEvent#payload()}; an event written before typed payloads
- * existed is sent as it serializes. The tenant comes from the event or the caller's tenant context, as before, and
- * must be a numeric tenant id: the envelope is always tenant-scoped.</p>
+ * existed is sent as it serializes. Either is written by the platform's payload codec {@link MessagePayloads}, as
+ * every outbox writes its payloads (standard-link plan D231, D236). The tenant comes from the event or the caller's
+ * tenant context, as before, and must be a numeric tenant id: the envelope is always tenant-scoped.</p>
  *
  * @author Brix Platform Authors
  * @since 3.0.0
@@ -87,7 +89,6 @@ public class KafkaEventBusCapability implements EventBusCapability {
     private static final String INVALID_TRACE_ID = "0".repeat(32);
 
     private final CanonicalKafkaOutboxTransport sender;
-    private final ObjectMapper objectMapper;
     private final String currentModuleId;
     private final Supplier<Optional<String>> tenantIdProvider;
     private final Function<String, Optional<EventReliability>> declaredReliability;
@@ -100,7 +101,7 @@ public class KafkaEventBusCapability implements EventBusCapability {
      * @param kafkaTemplate Kafka template
      * @param topics topic names
      * @param broker the broker's reachability and topics
-     * @param objectMapper writes payloads and envelopes
+     * @param objectMapper writes the envelope's own fields; the payload codec writes the payload
      * @param currentModuleId producer id used when an event names no source module
      * @param tenantIdProvider the caller's tenant, for events that carry none; may be {@code null}
      * @param declaredReliability the reliability a plugin manifest declares for an event type
@@ -117,8 +118,8 @@ public class KafkaEventBusCapability implements EventBusCapability {
             Function<String, Optional<EventReliability>> declaredReliability,
             MeterRegistry meterRegistry,
             MessageTracing tracing) {
-        this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper cannot be null");
-        this.sender = new CanonicalKafkaOutboxTransport(kafkaTemplate, topics, broker, objectMapper, PUBLISH_TIMEOUT);
+        this.sender = new CanonicalKafkaOutboxTransport(kafkaTemplate, topics, broker,
+            Objects.requireNonNull(objectMapper, "objectMapper cannot be null"), PUBLISH_TIMEOUT);
         this.currentModuleId = Objects.requireNonNull(currentModuleId, "currentModuleId cannot be null");
         this.tenantIdProvider = tenantIdProvider != null ? tenantIdProvider : Optional::empty;
         this.declaredReliability = Objects.requireNonNull(declaredReliability, "declaredReliability cannot be null");
@@ -219,8 +220,11 @@ public class KafkaEventBusCapability implements EventBusCapability {
         }
     }
 
-    /** The typed payload when the event defines one, else the event as legacy publishers serialized it. */
-    private String payload(IntegrationEvent event) {
+    /**
+     * The typed payload when the event defines one, else the event as legacy publishers serialized it, written by the
+     * payload codec whatever mapper writes the envelope (D236).
+     */
+    private static String payload(IntegrationEvent event) {
         Object payload;
         try {
             payload = event.payload();
@@ -228,7 +232,7 @@ public class KafkaEventBusCapability implements EventBusCapability {
             payload = event;
         }
         try {
-            return objectMapper.writeValueAsString(payload);
+            return MessagePayloads.write(payload);
         } catch (JacksonException e) {
             throw new EventSerializationException("Event serialization failed: " + event.getClass().getName(), e);
         }
