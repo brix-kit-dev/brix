@@ -57,6 +57,16 @@ import io.runtime.sdk.annotation.Since;
  * });
  * }</pre>
  *
+ * <h3>Refusals</h3>
+ * <p>The runtime refuses an event in the publish call, before it writes or sends anything, with an
+ * {@link EventPublishException} and a stable code of {@link EventPublishException.Code}: an undeclared type
+ * ({@code event.undeclared}), a CRITICAL or STANDARD event outside a writable unit of work of the plugin
+ * ({@code event.no_active_transaction}), a tenant the unit of work does not reach ({@code event.tenant_unreached}), an
+ * event that cannot be published this way ({@code event.invalid}) or a payload that is missing or does not write
+ * ({@code event.payload_invalid}). Each is the plugin's own defect: an endpoint answers it 500 with its code, and a
+ * command or event handler that runs into it is retried and then parked. The runtime logs why in one WARN line,
+ * {@code event=event.publish_refused} (standard-link plan queue item 37, D241).</p>
+ *
  * <p>Subscriptions are not made through this interface: a subscriber declares them under
  * {@code events.subscribes} and binds a {@link io.runtime.sdk.plugin.EventHandler} factory.</p>
  *
@@ -83,7 +93,8 @@ public interface EventBusCapability {
      *
      * @param event The domain event to publish, must not be null
      * @throws IllegalArgumentException if event is null
-     * @throws EventPublishException if publishing fails
+     * @throws EventPublishException with the code {@code event.invalid} from a bus that keeps domain events inside
+     *     their plugin, as the runtime's buses do
      */
     void publish(DomainEvent event);
 
@@ -107,7 +118,8 @@ public interface EventBusCapability {
      *
      * @param event The integration event to publish, must not be null
      * @throws IllegalArgumentException if event is null
-     * @throws EventPublishException if publishing fails
+     * @throws EventPublishException with a stable code of {@link EventPublishException.Code} when the runtime
+     *     refuses the event (see Refusals above)
      */
     void publishIntegration(IntegrationEvent event);
 }

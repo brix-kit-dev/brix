@@ -53,6 +53,12 @@ import io.runtime.sdk.event.IntegrationEvent;
  * of work, including inside another owner's (root BRX-RS-DATA-008) or a read-only one, the publish fails
  * at once. A TENANT event may only name a tenant the transaction already reaches: subscribers run in that
  * tenant's scope, so the producer must not choose it freely. The relay delivers the committed rows.</p>
+ *
+ * <p>A refused event raises an {@link EventPublishException} with a stable code, before anything is written or sent,
+ * and the bus says why in one WARN line, {@code event=event.publish_refused}, with the code, the owner, the event
+ * type, the event id and a reason token: the exception carries only its code, the event type and the cause (root
+ * BRX-RS-ERROR-007, ERROR-013), and an endpoint does not log a failure with a known code (standard-link plan queue
+ * item 37, D241).</p>
  */
 final class OwnerOutboxEventBus implements EventBusCapability {
 
@@ -108,7 +114,11 @@ final class OwnerOutboxEventBus implements EventBusCapability {
     @Override
     public void publish(DomainEvent event) {
         Objects.requireNonNull(event, "event must not be null");
-        throw new EventPublishException("The outbox of " + ownerId + " records integration events only");
+        // Domain events stay inside their plugin (root §6.1). A domain event has no declared type, so the exception
+        // names none; the log names its class.
+        logRefusal(EventPublishException.Code.INVALID_EVENT, event.getEventType(), event.getEventId(), "domain_event",
+            null);
+        throw new EventPublishException(EventPublishException.Code.INVALID_EVENT, Map.of(), null);
     }
 
     @Override
@@ -117,7 +127,7 @@ final class OwnerOutboxEventBus implements EventBusCapability {
         String eventType = event.eventTypeId();
         PluginManifest.EventPublish publication = publications.get(eventType);
         if (publication == null) {
-            throw rejected(event, eventType + " is not declared under events.publishes of " + ownerId);
+            throw refused(EventPublishException.Code.UNDECLARED_EVENT, event, "not_declared", null);
         }
         EventReliability reliability = reliability(event, publication);
         if (reliability == EventReliability.BEST_EFFORT) {
@@ -125,14 +135,16 @@ final class OwnerOutboxEventBus implements EventBusCapability {
             return;
         }
         if (outbox == null) {
-            throw rejected(event, ownerId + " declares no data.outbox, which " + reliability + " events need");
+            // CRITICAL and STANDARD events need the owner's data.outbox.
+            throw refused(EventPublishException.Code.UNDECLARED_EVENT, event, "no_outbox", null);
         }
         OwnerTransactionScope transaction = OwnerTransactionScope.joinable(ownerId);
         if (transaction == null) {
-            throw rejected(event, eventType + " is published only inside a unit of work of " + ownerId);
+            // No transaction, or one this owner did not open (root BRX-RS-DATA-008).
+            throw refused(EventPublishException.Code.NO_ACTIVE_TRANSACTION, event, "no_unit_of_work", null);
         }
         if (transaction.readOnly()) {
-            throw rejected(event, eventType + " cannot be published from a read-only unit of work");
+            throw refused(EventPublishException.Code.NO_ACTIVE_TRANSACTION, event, "read_only", null);
         }
         EventScope scope = event.scope();
         Long tenantId = tenantOf(event, scope, transaction);
@@ -175,11 +187,12 @@ final class OwnerOutboxEventBus implements EventBusCapability {
         if (scope == EventScope.TENANT) {
             OwnerTransactionScope transaction = OwnerTransactionScope.joinable(ownerId);
             if (transaction == null) {
-                throw rejected(event, "a TENANT event is published inside a unit of work of " + ownerId);
+                // A TENANT event names a tenant only a unit of work of this owner can vouch for.
+                throw refused(EventPublishException.Code.NO_ACTIVE_TRANSACTION, event, "no_unit_of_work", null);
             }
             tenantId = tenantOf(event, scope, transaction);
         } else if (scope != EventScope.PLATFORM) {
-            throw rejected(event, "an event is TENANT or PLATFORM, not " + scope);
+            throw refused(EventPublishException.Code.INVALID_EVENT, event, "scope_invalid", null);
         }
         Instant now = clock.instant();
         CanonicalOutboxMessage message = new CanonicalOutboxMessage(
@@ -225,21 +238,22 @@ final class OwnerOutboxEventBus implements EventBusCapability {
         String declared = event.getTenantId();
         if (scope == EventScope.PLATFORM) {
             if (declared != null && !declared.isBlank()) {
-                throw rejected(event, "a PLATFORM event must not carry a tenant");
+                throw refused(EventPublishException.Code.INVALID_EVENT, event, "platform_with_tenant", null);
             }
             return null;
         }
         if (scope != EventScope.TENANT) {
-            throw rejected(event, "an outbox event is TENANT or PLATFORM, not " + scope);
+            throw refused(EventPublishException.Code.INVALID_EVENT, event, "scope_invalid", null);
         }
         long tenantId;
         try {
             tenantId = Long.parseLong(declared);
         } catch (NumberFormatException invalid) {
-            throw rejected(event, "a TENANT event needs a numeric tenant");
+            // Not kept as the cause: its message would put the value in the log.
+            throw refused(EventPublishException.Code.INVALID_EVENT, event, "tenant_not_numeric", null);
         }
         if (!transaction.tenancy().tenants().contains(tenantId)) {
-            throw rejected(event, "a TENANT event may only name a tenant this unit of work reaches");
+            throw refused(EventPublishException.Code.TENANT_UNREACHED, event, "tenant_unreached", null);
         }
         return tenantId;
     }
@@ -248,15 +262,22 @@ final class OwnerOutboxEventBus implements EventBusCapability {
         try {
             return EventReliability.valueOf(publication.getReliability().toUpperCase(Locale.ROOT));
         } catch (RuntimeException invalid) {
-            throw rejected(event, ownerId + " declares " + publication.getEventType() + " without a valid reliability");
+            throw refused(EventPublishException.Code.UNDECLARED_EVENT, event, "reliability_invalid", null);
         }
     }
 
     private String payload(IntegrationEvent event) {
+        Object payload;
         try {
-            return MessagePayloads.write(event.payload());
-        } catch (JacksonException | UnsupportedOperationException invalid) {
-            throw new EventPublishException(event.getEventId(), event.eventTypeId() + " has no payload to record", invalid);
+            payload = event.payload();
+        } catch (UnsupportedOperationException none) {
+            // The default payload(): the event defines none for the outbox to record.
+            throw refused(EventPublishException.Code.PAYLOAD_INVALID, event, "payload_missing", none);
+        }
+        try {
+            return MessagePayloads.write(payload);
+        } catch (JacksonException unwritable) {
+            throw refused(EventPublishException.Code.PAYLOAD_INVALID, event, "payload_unwritable", unwritable);
         }
     }
 
@@ -274,8 +295,23 @@ final class OwnerOutboxEventBus implements EventBusCapability {
         return placeholder;
     }
 
-    private EventPublishException rejected(IntegrationEvent event, String reason) {
-        return new EventPublishException(event.getEventId(), reason, null);
+    /**
+     * Refuses the event with its code, the event type as its safe parameter and the cause, and logs why (D241).
+     *
+     * @param reason a fixed token that says which check refused it, never a value of the event
+     */
+    private EventPublishException refused(EventPublishException.Code code, IntegrationEvent event, String reason,
+            Throwable cause) {
+        String eventType = event.eventTypeId();
+        logRefusal(code, eventType, event.getEventId(), reason, cause);
+        return new EventPublishException(code, Map.of("eventType", String.valueOf(eventType)), cause);
+    }
+
+    /** The WARN line of a refusal, with the cause's stack when there is one. */
+    private void logRefusal(EventPublishException.Code code, String eventType, String eventId, String reason,
+            Throwable cause) {
+        log.warn("event=event.publish_refused code={} owner={} type={} event_id={} reason={}", code.wireCode(),
+            ownerId, eventType, eventId, reason, cause);
     }
 
     private static String traceparent(String traceId) {

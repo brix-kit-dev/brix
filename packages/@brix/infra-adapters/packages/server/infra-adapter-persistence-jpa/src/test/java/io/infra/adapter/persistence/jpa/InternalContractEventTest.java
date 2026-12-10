@@ -7,6 +7,7 @@
 package io.infra.adapter.persistence.jpa;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Clock;
@@ -158,7 +159,9 @@ class InternalContractEventTest {
     @Test
     void theEventNamesOnlyTheTenantTheCommandNames() {
         // The call's unit of work reaches the tenant the command names, and no other (multi-tenant §10).
-        assertThrows(EventPublishException.class, () -> desk.write(new WriteNote(TENANT, 3L, TENANT + 1, false)));
+        EventPublishException refused = assertThrows(EventPublishException.class,
+            () -> desk.write(new WriteNote(TENANT, 3L, TENANT + 1, false)));
+        assertSame(EventPublishException.Code.TENANT_UNREACHED, refused.errorCode(), "standard-link plan item 37, D241");
 
         assertEquals(0, rows());
         assertEquals(0L, notes());

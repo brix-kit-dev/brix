@@ -299,12 +299,27 @@ return persistence.unitOfWork().required(() -> {
 `SampleOrderPlaced` is STANDARD: it goes into the outbox in this transaction, and exists if and only if the order
 does. `SampleOrderActivity` is BEST_EFFORT: it is sent once the transaction has committed.
 
-The runtime refuses a publish, with an exception, in these cases:
-- the event type is not declared under `events.publishes`;
-- a CRITICAL or STANDARD event is published outside your unit of work, or in a read-only one (a GET endpoint runs
-  read-only);
-- a TENANT event names a tenant your unit of work does not reach;
-- the event has no `payload()`.
+The runtime refuses a publish in the call, before it writes or sends anything, with an `EventPublishException` and a
+stable code. Each code declares its category, which gives the status an endpoint answers when you let the failure out.
+All five are your plugin's defect, which the caller cannot fix: they answer 500 with the code, and a command or event
+handler that runs into one is retried and then parked:
+
+| Code | When (the `reason` the runtime logs) | Status |
+|---|---|---|
+| `event.undeclared` | The event type is not under your `events.publishes` (`not_declared`), its `reliability` is not one the runtime knows (`reliability_invalid`), or a CRITICAL or STANDARD event has no `data.outbox` to go to (`no_outbox`) | 500 |
+| `event.no_active_transaction` | A CRITICAL or STANDARD event outside your unit of work (`no_unit_of_work`) or in a read-only one (`read_only`; a GET endpoint runs read-only), or a TENANT BEST_EFFORT event outside your unit of work (`no_unit_of_work`) | 500 |
+| `event.tenant_unreached` | A TENANT event names a tenant your unit of work does not reach (`tenant_unreached`) | 500 |
+| `event.invalid` | A domain event (`domain_event`): domain events stay inside your plugin. A PLATFORM event that names a tenant (`platform_with_tenant`), a TENANT event whose tenant is not a number (`tenant_not_numeric`), or an event whose `scope()` is neither (`scope_invalid`) | 500 |
+| `event.payload_invalid` | The event has no `payload()` (`payload_missing`), or its payload does not write, such as a getter that throws (`payload_unwritable`) | 500 |
+
+The exception carries the code, the event type as `eventType` and the cause, nothing else. The endpoint does not log a
+failure with a known code, so the runtime says why in one WARN line, `event=event.publish_refused`, with the code, your
+plugin (`owner`), the event type, the event id and the `reason`, never a value of the event. The host's direct bus,
+which only the modules that are not yet plugins use, refuses with the same codes: `event.invalid` also for an event
+without a tenant (`tenant_missing`), one that makes no valid envelope (`envelope_invalid`) or a record Kafka can never
+take; `event.undeclared` for a type a plugin declares (`declared_by_plugin`); and `event.send_failed` (503) when the
+broker does not take the event now. For the last two kinds the `reason` is the transport's code, such as
+`kafka_record_rejected` or `kafka_send_failed`.
 
 ### 5. Publish from an internal contract
 

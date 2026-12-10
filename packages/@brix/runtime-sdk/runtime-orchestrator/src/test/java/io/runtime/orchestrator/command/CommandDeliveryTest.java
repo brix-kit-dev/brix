@@ -57,6 +57,7 @@ import io.runtime.orchestrator.plugin.PluginRuntimeManager;
 import io.runtime.orchestrator.tracing.DeliveryTraces;
 import io.runtime.orchestrator.tracing.MessageTracing;
 import io.runtime.sdk.capability.CommandSubmitException;
+import io.runtime.sdk.capability.EventPublishException;
 import io.runtime.sdk.capability.NotificationException;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
@@ -604,25 +605,29 @@ class CommandDeliveryTest {
         assertTrue(keys.isEmpty(), "a rejected command holds no key");
     }
 
-    static Stream<BrixException> otherCommandQueryNotificationAndAuditFailures() {
+    static Stream<BrixException> otherCommandQueryEventNotificationAndAuditFailures() {
         Stream<BrixException> commands = EnumSet.complementOf(EnumSet.of(CommandSubmitException.Code.ACCESS_DENIED))
             .stream().<BrixException>map(code -> new CommandSubmitException(code,
                 Map.of("commandType", "app-billing.open-invoice"), null));
         Stream<BrixException> queries = EnumSet.complementOf(EnumSet.of(BrixQueryException.Code.ACCESS_DENIED))
             .stream().<BrixException>map(code -> new BrixQueryException(code,
                 Map.of("query", "app-billing.invoice-summary"), null));
+        Stream<BrixException> events = Arrays.stream(EventPublishException.Code.values())
+            .<BrixException>map(code -> new EventPublishException(code, Map.of("eventType", "StockReserved"), null));
         Stream<BrixException> notifications = Arrays.stream(NotificationException.Code.values())
             .<BrixException>map(code -> new NotificationException(code, Map.of("templateKey", "stock.reserved")));
         Stream<BrixException> audit = Stream.of(
             new PolicyAuditException(Map.of("policy", "tenant-reference", "reason", "failure")));
-        return Stream.of(commands, queries, notifications, audit).flatMap(failures -> failures);
+        return Stream.of(commands, queries, events, notifications, audit).flatMap(failures -> failures);
     }
 
     @ParameterizedTest
-    @MethodSource("otherCommandQueryNotificationAndAuditFailures")
-    void anyOtherCommandQueryNotificationOrAuditFailureTheHandlerRunsIntoIsRetried(BrixException failure) {
+    @MethodSource("otherCommandQueryEventNotificationAndAuditFailures")
+    void anyOtherCommandQueryEventNotificationOrAuditFailureTheHandlerRunsIntoIsRetried(BrixException failure) {
         // Queue item 38, D225-D227: an owner or a provider that is not there now, a message the channel did not take,
         // a passed deadline and the defects are tried again and parked in the end; of these codes only DENIED rejects.
+        // Queue item 37, D241: so is an event the bus refuses, the handler's own defect or a broker that did not take
+        // it now.
         handler.failure = failure;
 
         EventDeliveryException failed = assertThrows(EventDeliveryException.class,

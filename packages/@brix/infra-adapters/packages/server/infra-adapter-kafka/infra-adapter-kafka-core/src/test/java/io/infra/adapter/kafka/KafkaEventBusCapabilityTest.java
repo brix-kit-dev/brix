@@ -7,7 +7,7 @@
 package io.infra.adapter.kafka;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -15,6 +15,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -23,6 +24,11 @@ import java.util.concurrent.CompletableFuture;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.RecordTooLargeException;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -30,6 +36,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 
@@ -42,7 +49,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 import io.runtime.orchestrator.event.conformance.RecordingMessageTracing;
 import io.runtime.orchestrator.tracing.MessageTracing;
+import io.runtime.orchestrator.outbox.OutboxTransportException;
 import io.runtime.sdk.capability.EventPublishException;
+import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.EventReliability;
 import io.runtime.sdk.event.IntegrationEvent;
@@ -146,6 +155,18 @@ class KafkaEventBusCapabilityTest {
         }
     }
 
+    /**
+     * A payload whose member cannot be read, as a getter that fails.
+     *
+     * @param objectKey the key it would carry
+     */
+    public record Unwritable(String objectKey) {
+        @Override
+        public String objectKey() {
+            throw new IllegalStateException("the member cannot be read");
+        }
+    }
+
     @BeforeEach
     void setUp() {
         bus = new KafkaEventBusCapability(kafkaTemplate, new KafkaEventTopics("prod-"), broker, json, "enterprise-shell",
@@ -245,19 +266,22 @@ class KafkaEventBusCapabilityTest {
         bus = new KafkaEventBusCapability(kafkaTemplate, new KafkaEventTopics(""), broker, json, "enterprise-shell",
             Optional::empty, eventType -> Optional.empty(), null, MessageTracing.NOOP);
 
-        assertThatThrownBy(() -> bus.publishIntegration(new AvatarUploadedEvent()))
-            .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("tenantId");
+        AvatarUploadedEvent event = new AvatarUploadedEvent();
+
+        // Standard-link plan queue item 37, D241: the event's own defect, with a code, where it was an
+        // IllegalArgumentException that answered platform.unknown.
+        assertRefused(refusal(() -> bus.publishIntegration(event)), EventPublishException.Code.INVALID_EVENT,
+            "app-storage", event, "tenant_missing");
         verify(kafkaTemplate, never()).send(any(ProducerRecord.class));
     }
 
     @Test
     void anEventTypeAManifestDeclaresCriticalGoesThroughItsOwnersBus() {
         declared = Map.of("MessageSent", EventReliability.CRITICAL);
+        MessageSentEvent event = new MessageSentEvent("910001", "m-1");
 
-        assertThatThrownBy(() -> bus.publishIntegration(new MessageSentEvent("910001", "m-1")))
-            .isInstanceOf(EventPublishException.class)
-            .hasMessageContaining("PluginContext");
+        assertRefused(refusal(() -> bus.publishIntegration(event)), EventPublishException.Code.UNDECLARED_EVENT,
+            "app-messenger", event, "declared_by_plugin");
         verify(kafkaTemplate, never()).send(any(ProducerRecord.class));
     }
 
@@ -266,28 +290,35 @@ class KafkaEventBusCapabilityTest {
         // Kafka design §14 K21: this bus takes the producer and tenant the event names, so it cannot carry a type a
         // plugin declares; that plugin's own bus binds them.
         declared = Map.of("MessageSent", EventReliability.BEST_EFFORT);
+        MessageSentEvent event = new MessageSentEvent("910001", "m-1");
 
-        assertThatThrownBy(() -> bus.publishIntegration(new MessageSentEvent("910001", "m-1")))
-            .isInstanceOf(EventPublishException.class)
-            .hasMessageContaining("PluginContext");
+        assertRefused(refusal(() -> bus.publishIntegration(event)), EventPublishException.Code.UNDECLARED_EVENT,
+            "app-messenger", event, "declared_by_plugin");
         verify(kafkaTemplate, never()).send(any(ProducerRecord.class));
     }
 
     @Test
     void aTenantThatIsNoTenantIdIsRefused() {
-        assertThatThrownBy(() -> bus.publishIntegration(new MessageSentEvent("default", "m-1")))
-            .isInstanceOf(EventPublishException.class)
-            .hasMessageContaining("default");
+        MessageSentEvent event = new MessageSentEvent("default", "m-1");
+
+        // The line says which check refused the event, never the value it refused.
+        assertRefused(refusal(() -> bus.publishIntegration(event)), EventPublishException.Code.INVALID_EVENT,
+            "app-messenger", event, "tenant_not_numeric");
         verify(kafkaTemplate, never()).send(any(ProducerRecord.class));
     }
 
     @Test
     void aTopicThatCannotBePreparedFailsThePublish() {
         doThrow(new IllegalStateException("broker unavailable")).when(broker).ensureEventTopics(any());
+        MessageSentEvent event = new MessageSentEvent("910001", "m-1");
 
-        assertThatThrownBy(() -> bus.publishIntegration(new MessageSentEvent("910001", "m-1")))
-            .isInstanceOf(EventPublishException.class)
-            .hasMessageContaining("KAFKA_TOPIC_UNAVAILABLE");
+        Refusal refusal = refusal(() -> bus.publishIntegration(event));
+
+        // The broker may take it later: UNAVAILABLE, which an endpoint answers 503 (D241).
+        assertRefused(refusal, EventPublishException.Code.SEND_FAILED, "app-messenger", event,
+            "kafka_topic_unavailable");
+        assertThat(refusal.exception().errorCode().category()).isEqualTo(ErrorCategory.UNAVAILABLE);
+        assertThat(refusal.exception().getCause()).isInstanceOf(OutboxTransportException.class);
         verify(kafkaTemplate, never()).send(any(ProducerRecord.class));
     }
 
@@ -297,10 +328,79 @@ class KafkaEventBusCapabilityTest {
         CompletableFuture<SendResult<String, String>> refused = new CompletableFuture<>();
         refused.completeExceptionally(new IllegalStateException("broker refused"));
         when(kafkaTemplate.send(any(ProducerRecord.class))).thenReturn(refused);
+        MessageSentEvent event = new MessageSentEvent("910001", "m-1");
 
-        assertThatThrownBy(() -> bus.publishIntegration(new MessageSentEvent("910001", "m-1")))
-            .isInstanceOf(EventPublishException.class)
-            .hasMessageContaining("KAFKA_SEND_FAILED");
+        assertRefused(refusal(() -> bus.publishIntegration(event)), EventPublishException.Code.SEND_FAILED,
+            "app-messenger", event, "kafka_send_failed");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aRecordKafkaCanNeverTakeIsTheEventsOwnDefect() {
+        // A permanent refusal: no later send can succeed, so the event is invalid rather than the broker unavailable
+        // (standard-link plan queue item 37, D241).
+        CompletableFuture<SendResult<String, String>> tooLarge = new CompletableFuture<>();
+        tooLarge.completeExceptionally(new RecordTooLargeException("the record is too large"));
+        when(kafkaTemplate.send(any(ProducerRecord.class))).thenReturn(tooLarge);
+        MessageSentEvent event = new MessageSentEvent("910001", "m-1");
+
+        Refusal refusal = refusal(() -> bus.publishIntegration(event));
+
+        assertRefused(refusal, EventPublishException.Code.INVALID_EVENT, "app-messenger", event,
+            "kafka_record_rejected");
+        assertThat(((OutboxTransportException) refusal.exception().getCause()).permanent()).isTrue();
+    }
+
+    @Test
+    void anEventThatMakesNoValidEnvelopeIsRefused() {
+        IntegrationEvent nameless = new IntegrationEvent("app-storage") {
+            @Override
+            public String eventTypeId() {
+                return " ";
+            }
+
+            @Override
+            public String getRoutingKey() {
+                return "user:7";
+            }
+
+            @Override
+            public Object payload() {
+                return Map.of("userId", 7);
+            }
+        };
+
+        Refusal refusal = refusal(() -> bus.publishIntegration(nameless));
+
+        assertRefused(refusal, EventPublishException.Code.INVALID_EVENT, "app-storage", nameless, "envelope_invalid");
+        assertThat(refusal.exception().getCause()).isInstanceOf(IllegalArgumentException.class);
+        verify(kafkaTemplate, never()).send(any(ProducerRecord.class));
+    }
+
+    @Test
+    void aPayloadThatDoesNotWriteIsRefused() {
+        IntegrationEvent unwritable = new IntegrationEvent("app-storage") {
+            @Override
+            public String eventTypeId() {
+                return "AvatarUploaded";
+            }
+
+            @Override
+            public String getRoutingKey() {
+                return "user:7";
+            }
+
+            @Override
+            public Object payload() {
+                return new Unwritable("avatars/7.png");
+            }
+        };
+
+        Refusal refusal = refusal(() -> bus.publishIntegration(unwritable));
+
+        assertRefused(refusal, EventPublishException.Code.PAYLOAD_INVALID, "app-storage", unwritable,
+            "payload_unwritable");
+        verify(kafkaTemplate, never()).send(any(ProducerRecord.class));
     }
 
     @Test
@@ -317,8 +417,47 @@ class KafkaEventBusCapabilityTest {
             }
         };
 
-        assertThatThrownBy(() -> bus.publish(event)).isInstanceOf(EventPublishException.class);
+        Refusal refusal = refusal(() -> bus.publish(event));
+
+        assertThat(refusal.exception().errorCode()).isSameAs(EventPublishException.Code.INVALID_EVENT);
+        assertThat(refusal.exception().safeParameters()).as("a domain event declares no type").isEmpty();
+        assertThat(refusal.warnings()).containsExactly("event=event.publish_refused code=event.invalid"
+            + " owner=enterprise-shell type=" + event.getEventType() + " event_id=" + event.getEventId()
+            + " reason=domain_event");
         verify(kafkaTemplate, never()).send(any(ProducerRecord.class));
+    }
+
+    /** What the bus threw and the WARN lines it logged. */
+    private record Refusal(EventPublishException exception, List<String> warnings) {
+    }
+
+    /** Runs the work, which the bus must refuse, and keeps the WARN lines the bus logs meanwhile. */
+    private static Refusal refusal(Runnable work) {
+        Logger logger = (Logger) LoggerFactory.getLogger(KafkaEventBusCapability.class);
+        ListAppender<ILoggingEvent> logged = new ListAppender<>();
+        logged.start();
+        logger.addAppender(logged);
+        try {
+            Throwable thrown = catchThrowable(work::run);
+            assertThat(thrown).isInstanceOf(EventPublishException.class);
+            return new Refusal((EventPublishException) thrown, logged.list.stream()
+                .filter(line -> line.getLevel() == Level.WARN).map(ILoggingEvent::getFormattedMessage).toList());
+        } finally {
+            logger.detachAppender(logged);
+        }
+    }
+
+    /**
+     * The bus refused the event with the code, the event's type as the one safe parameter, and one WARN line with the
+     * producer and the reason (standard-link plan queue item 37, D241).
+     */
+    private static void assertRefused(Refusal refusal, EventPublishException.Code code, String producer,
+            IntegrationEvent event, String reason) {
+        assertThat(refusal.exception().errorCode()).isSameAs(code);
+        assertThat(refusal.exception().safeParameters()).isEqualTo(Map.of("eventType", event.eventTypeId()));
+        assertThat(refusal.warnings()).containsExactly("event=event.publish_refused code=" + code.wireCode()
+            + " owner=" + producer + " type=" + event.eventTypeId() + " event_id=" + event.getEventId()
+            + " reason=" + reason);
     }
 
     @SuppressWarnings("unchecked")

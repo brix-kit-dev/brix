@@ -25,7 +25,9 @@ import org.slf4j.MDC;
 import io.runtime.sdk.event.IntegrationEvent;
 
 /**
- * Fills the tenant and trace id of an integration event the direct bus sends (Kafka design §13 K2).
+ * Fills the tenant and trace id of an integration event the direct bus sends (Kafka design §13 K2). An event that names
+ * no tenant gets the caller's, when the caller's context has one; the bus refuses an event that is still without one
+ * (standard-link plan queue item 37, D241).
  */
 final class IntegrationEventMetadataSupport {
 
@@ -50,14 +52,7 @@ final class IntegrationEventMetadataSupport {
         Optional<String> contextTenantId = tenantIdProvider.get();
         if (contextTenantId.isPresent() && !contextTenantId.get().isBlank()) {
             event.setTenantId(contextTenantId.get());
-            return;
         }
-
-        throw new IllegalArgumentException(
-                "IntegrationEvent.tenantId is required but could not be resolved. "
-                + "Either set tenantId explicitly on the event or ensure TenantContext "
-                + "is available in the current thread. eventId=" + event.getEventId()
-                + ", eventType=" + event.getEventType());
     }
 
     private static void ensureTraceId(IntegrationEvent event) {

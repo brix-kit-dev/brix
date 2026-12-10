@@ -364,6 +364,18 @@ All notable changes to Brix Framework are documented here.
   value is left out there as well (a legacy event's empty `correlationId`, `causationId` and `traceId` included), a
   `BigDecimal` is written in plain notation and a `Duration` as `"PT1M30S"` instead of `90.000000000`. The envelope's
   own fields do not change. A record that was on a topic or parked before carries the value it was sent with.
+- **A refused event answers with its own code.** `EventPublishException` is now a `BrixException` with a stable code
+  of `EventPublishException.Code`, each with its category: `event.invalid`, `event.undeclared`,
+  `event.no_active_transaction`, `event.tenant_unreached` and `event.payload_invalid` are the publishing plugin's
+  defect (`INTERNAL`) and answer 500 with the code, where every refused publish answered 500 `platform.unknown`
+  before; `event.send_failed`, the host's direct bus whose broker did not take an event now, is `UNAVAILABLE` (503,
+  was 500). The exception carries the code, the event type as `eventType` and the cause; its message is the code.
+  The bus logs why in one WARN line, `event=event.publish_refused`, with the code, the owner, the event type, the event
+  id and a reason token, never a value of the event. On the direct bus `KafkaEventBusCapability`, an event without a
+  tenant raises `event.invalid` instead of an `IllegalArgumentException`, a payload that does not write
+  `event.payload_invalid` instead of `EventSerializationException`, and a record Kafka can never take `event.invalid`.
+  A command or event handler that runs into one is retried and then parked as before; a task's attempt, a platform
+  operation's audit record and a policy event's delivery record now carry the code instead of a generic failure.
 - **The password policy reads its breached-password list through its own class.** platform-identity's
   `PasswordPolicy` opens `META-INF/brix/identity/breached-passwords.txt` with `PasswordPolicy.class.getResourceAsStream`
   instead of through its class loader, because plugin code holds no class loader (root BRX-RS A-2). For a class on the
@@ -555,6 +567,11 @@ All notable changes to Brix Framework are documented here.
 - In TypeScript, for removal in 4.0.0: `AuthCapability.hasRole`, `hasAnyRole` and `hasAllRoles` (web; `hasRole` on
   mobile), `useAuth()`'s `hasRole` and `hasAnyRole`, `PermissionGate`'s `role` and `anyRoles` props, and `useRole`.
   Use `hasPermission`, `hasAnyPermission`, `hasAllPermissions`, the gate's permission props and `usePermission`.
+- `EventPublishException`'s three constructors that take a text, and `getEventId()`, for removal in 4.0.0. The
+  constructors make the code `event.publish_failed` and do not keep the text: an exception carries only its code,
+  safe parameters and cause (root BRX-RS-ERROR-013). `getEventId()` returns `null` for a refusal with a code: read the
+  id from the event you published; the runtime logs it with the refusal.
+- `EventSerializationException` (infra-adapter-kafka-core), for removal in 4.0.0: nothing throws it any more.
 
 ### 🗑️ Removed
 

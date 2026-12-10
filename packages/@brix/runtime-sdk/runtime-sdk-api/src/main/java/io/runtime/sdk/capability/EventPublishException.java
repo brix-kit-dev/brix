@@ -15,42 +15,158 @@
  */
 package io.runtime.sdk.capability;
 
+import java.util.Map;
+
+import io.runtime.sdk.error.BrixException;
+import io.runtime.sdk.error.ErrorCategory;
+import io.runtime.sdk.error.ErrorCode;
+
 /**
- * Event Publish Exception
- * 
- * <p>Thrown when event publishing fails. The caller can use this exception to perform retry or compensation handling.</p>
- * 
+ * Stable unchecked exception for an event the bus refuses.
+ *
+ * <p>The bus refuses an event in the publish call, before it writes or sends anything, with a stable code (root
+ * BRX-RS-ERROR-007; standard-link plan queue item 37, D241). Each code declares its category, which sets the status an
+ * endpoint answers when the handler lets the failure out and what a command or event handler that runs into it does
+ * (root BRX-RS-MANIFEST-022, MESSAGE-030). Every code but {@code event.send_failed} is a defect of the publishing
+ * plugin, which the end caller cannot fix: {@link ErrorCategory#INTERNAL}, answered 500, and a handler that runs into
+ * it is retried and then parked. {@code event.send_failed} comes only from the host's direct bus, whose broker did not
+ * take a BEST_EFFORT event: {@link ErrorCategory#UNAVAILABLE}, answered 503.</p>
+ *
+ * <p>The exception carries its code, the event type as its one safe parameter ({@code eventType}) and the cause (root
+ * BRX-RS-ERROR-013). The bus says why it refused the event in one WARN line, {@code event=event.publish_refused}, with
+ * the code, the publishing owner, the event type, the event id and a reason.</p>
+ *
  * @author Brix Platform Authors
  * @since 3.0.0
  * @see EventBusCapability
  */
-public class EventPublishException extends RuntimeException {
+public class EventPublishException extends BrixException {
 
     /**
-     * The ID of the failed event (if available)
+     * Stable event publish codes, each with its category.
      */
+    public enum Code implements ErrorCode {
+        /**
+         * The event cannot be published this way: a domain event, a scope that is neither TENANT nor PLATFORM, a
+         * PLATFORM event that names a tenant, or a TENANT event whose tenant is not a number; on the host's direct bus,
+         * an event without a tenant or one that makes no valid envelope ({@link ErrorCategory#INTERNAL}).
+         */
+        INVALID_EVENT("event.invalid", ErrorCategory.INTERNAL),
+
+        /**
+         * The publisher's manifest does not declare the event type under {@code events.publishes}, declares it
+         * without a valid reliability, or declares a CRITICAL or STANDARD event without a {@code data.outbox}; on the
+         * host's direct bus, a type that a plugin manifest declares ({@link ErrorCategory#INTERNAL}).
+         */
+        UNDECLARED_EVENT("event.undeclared", ErrorCategory.INTERNAL),
+
+        /**
+         * A CRITICAL or STANDARD event published outside a writable unit of work of its publisher, or a TENANT
+         * BEST_EFFORT event published outside a unit of work of its publisher ({@link ErrorCategory#INTERNAL}).
+         */
+        NO_ACTIVE_TRANSACTION("event.no_active_transaction", ErrorCategory.INTERNAL),
+
+        /**
+         * A TENANT event names a tenant the publisher's unit of work does not reach ({@link ErrorCategory#INTERNAL}).
+         */
+        TENANT_UNREACHED("event.tenant_unreached", ErrorCategory.INTERNAL),
+
+        /**
+         * The event has no payload, or its payload does not write ({@link ErrorCategory#INTERNAL}).
+         */
+        PAYLOAD_INVALID("event.payload_invalid", ErrorCategory.INTERNAL),
+
+        /**
+         * On the host's direct bus only: the broker did not take a BEST_EFFORT event, or its topic could not be
+         * prepared ({@link ErrorCategory#UNAVAILABLE}). The same event may go out later.
+         */
+        SEND_FAILED("event.send_failed", ErrorCategory.UNAVAILABLE),
+
+        /**
+         * The code of the deprecated constructors that take a text ({@link ErrorCategory#INTERNAL}). No bus of the
+         * platform uses it.
+         */
+        PUBLISH_FAILED("event.publish_failed", ErrorCategory.INTERNAL);
+
+        private final String wireCode;
+        private final ErrorCategory category;
+
+        Code(String wireCode, ErrorCategory category) {
+            this.wireCode = wireCode;
+            this.category = category;
+        }
+
+        @Override
+        public String wireCode() {
+            return wireCode;
+        }
+
+        @Override
+        public ErrorCategory category() {
+            return category;
+        }
+    }
+
+    /** The event id the deprecated three-argument constructor was given; {@code null} for a coded refusal. */
     private final String eventId;
 
+    /**
+     * Creates an event publish exception.
+     *
+     * @param errorCode stable error code
+     * @param safeParameters non-sensitive safe parameters: the event type, as {@code eventType}
+     * @param cause internal cause, kept for logs only
+     */
+    public EventPublishException(Code errorCode, Map<String, String> safeParameters, Throwable cause) {
+        super(errorCode, safeParameters, cause);
+        this.eventId = null;
+    }
+
+    /**
+     * Creates an exception with the code {@code event.publish_failed}.
+     *
+     * @param message not kept: the exception carries only its code, safe parameters and cause (root BRX-RS-ERROR-013)
+     * @deprecated for removal in 4.0.0; the buses of the platform refuse an event with a code of {@link Code}.
+     */
+    @Deprecated(since = "3.3.0", forRemoval = true)
     public EventPublishException(String message) {
-        super(message);
-        this.eventId = null;
+        this(null, message, null);
     }
 
+    /**
+     * Creates an exception with the code {@code event.publish_failed}.
+     *
+     * @param message not kept: the exception carries only its code, safe parameters and cause (root BRX-RS-ERROR-013)
+     * @param cause internal cause
+     * @deprecated for removal in 4.0.0; the buses of the platform refuse an event with a code of {@link Code}.
+     */
+    @Deprecated(since = "3.3.0", forRemoval = true)
     public EventPublishException(String message, Throwable cause) {
-        super(message, cause);
-        this.eventId = null;
+        this(null, message, cause);
     }
 
+    /**
+     * Creates an exception with the code {@code event.publish_failed}.
+     *
+     * @param eventId the ID of the failed event, returned by {@link #getEventId()}
+     * @param message not kept: the exception carries only its code, safe parameters and cause (root BRX-RS-ERROR-013)
+     * @param cause internal cause
+     * @deprecated for removal in 4.0.0; the buses of the platform refuse an event with a code of {@link Code}.
+     */
+    @Deprecated(since = "3.3.0", forRemoval = true)
     public EventPublishException(String eventId, String message, Throwable cause) {
-        super(message, cause);
+        super(Code.PUBLISH_FAILED, Map.of(), cause);
         this.eventId = eventId;
     }
 
     /**
-     * Gets the ID of the failed event
-     * 
-     * @return the event ID, may be null
+     * Gets the ID of the failed event.
+     *
+     * @return the ID given to the deprecated three-argument constructor; {@code null} for a refusal with a code,
+     *     which carries only its code, safe parameters and cause (root BRX-RS-ERROR-013): the caller holds the event
+     * @deprecated for removal in 4.0.0; read the ID from the event you published. The bus logs it with its refusal.
      */
+    @Deprecated(since = "3.3.0", forRemoval = true)
     public String getEventId() {
         return eventId;
     }

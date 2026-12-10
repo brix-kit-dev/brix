@@ -7,7 +7,9 @@
 package io.infra.adapter.persistence.jpa;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -21,15 +23,22 @@ import java.util.UUID;
 
 import javax.sql.DataSource;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.postgresql.ds.PGSimpleDataSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 import io.runtime.manifest.loader.PluginManifestLoader;
@@ -38,6 +47,7 @@ import io.runtime.orchestrator.event.BestEffortEventSender;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.persistence.TenantScope;
 import io.runtime.sdk.capability.EventPublishException;
+import io.runtime.sdk.capability.EventPublishException.Code;
 import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.EventScope;
 import io.runtime.sdk.event.IntegrationEvent;
@@ -132,6 +142,93 @@ class OwnerOutboxEventBusTest {
         }
     }
 
+    /** The declared MemberAccepted with the scope it says it has, whatever its tenant. */
+    static final class ScopedMemberAcceptedEvent extends IntegrationEvent {
+        private final EventScope scope;
+
+        ScopedMemberAcceptedEvent(String tenantId, EventScope scope) {
+            super(OWNER, tenantId);
+            this.scope = scope;
+        }
+
+        @Override
+        public String eventTypeId() {
+            return "MemberAccepted";
+        }
+
+        @Override
+        public EventScope scope() {
+            return scope;
+        }
+
+        @Override
+        public String getRoutingKey() {
+            return "member-9";
+        }
+
+        @Override
+        public Object payload() {
+            return Map.of("memberId", 9);
+        }
+    }
+
+    /** The declared BEST_EFFORT Heartbeat, of one tenant. */
+    static final class TenantHeartbeatEvent extends IntegrationEvent {
+        TenantHeartbeatEvent() {
+            super(OWNER, "910001");
+        }
+
+        @Override
+        public String eventTypeId() {
+            return "Heartbeat";
+        }
+
+        @Override
+        public String getRoutingKey() {
+            return "heartbeat";
+        }
+
+        @Override
+        public Object payload() {
+            return Map.of();
+        }
+    }
+
+    /** The declared BEST_EFFORT Heartbeat, saying it is of no scope. */
+    static final class ScopelessHeartbeatEvent extends IntegrationEvent {
+        ScopelessHeartbeatEvent() {
+            super(OWNER);
+        }
+
+        @Override
+        public String eventTypeId() {
+            return "Heartbeat";
+        }
+
+        @Override
+        public EventScope scope() {
+            return null;
+        }
+
+        @Override
+        public String getRoutingKey() {
+            return "heartbeat";
+        }
+
+        @Override
+        public Object payload() {
+            return Map.of();
+        }
+    }
+
+    /** A payload whose member cannot be read, as a getter that fails. */
+    record Unwritable(String value) {
+        @Override
+        public String value() {
+            throw new IllegalStateException("the member cannot be read");
+        }
+    }
+
     @BeforeEach
     void setUp() {
         String url = System.getenv("BRIX_P0_POSTGRES_URL");
@@ -221,33 +318,85 @@ class OwnerOutboxEventBusTest {
     void outsideTheOwnersUnitOfWorkNothingIsWritten() {
         MemberAcceptedEvent event = new MemberAcceptedEvent("910001");
 
-        assertThrows(EventPublishException.class, () -> bus.publishIntegration(event), "no transaction");
-        assertThrows(EventPublishException.class, () -> transactions.executeWithoutResult(
+        assertRefused(Code.NO_ACTIVE_TRANSACTION, event, "no_unit_of_work", () -> bus.publishIntegration(event),
+            "no transaction");
+        assertRefused(Code.NO_ACTIVE_TRANSACTION, event, "no_unit_of_work", () -> transactions.executeWithoutResult(
             status -> bus.publishIntegration(event)), "a transaction no owner opened");
-        assertThrows(EventPublishException.class, () -> inUnitOfWork("other-owner", false, TenantScope.tenant(910001L),
-            status -> bus.publishIntegration(event)), "another owner's unit of work");
-        assertThrows(EventPublishException.class, () -> inUnitOfWork(OWNER, true, TenantScope.tenant(910001L),
-            status -> bus.publishIntegration(event)), "a read-only unit of work");
+        assertRefused(Code.NO_ACTIVE_TRANSACTION, event, "no_unit_of_work", () -> inUnitOfWork("other-owner", false,
+            TenantScope.tenant(910001L), status -> bus.publishIntegration(event)), "another owner's unit of work");
+        assertRefused(Code.NO_ACTIVE_TRANSACTION, event, "read_only", () -> inUnitOfWork(OWNER, true,
+            TenantScope.tenant(910001L), status -> bus.publishIntegration(event)), "a read-only unit of work");
         assertEquals(0, rows());
     }
 
     @Test
     void onlyDeclaredEventsArePublished() {
-        assertThrows(EventPublishException.class, () -> inUnitOfWork(OWNER, false, TenantScope.none(),
-            status -> bus.publishIntegration(new UndeclaredEvent())), "not under events.publishes");
-        assertThrows(EventPublishException.class, () -> inUnitOfWork(OWNER, false, TenantScope.none(),
-            status -> bus.publish(new DomainEvent() {
-                @Override
-                public String getAggregateId() {
-                    return "member-7";
-                }
+        UndeclaredEvent undeclared = new UndeclaredEvent();
+        assertRefused(Code.UNDECLARED_EVENT, undeclared, "not_declared", () -> inUnitOfWork(OWNER, false,
+            TenantScope.none(), status -> bus.publishIntegration(undeclared)), "not under events.publishes");
 
-                @Override
-                public String getAggregateType() {
-                    return "member";
-                }
-            })), "a domain event");
+        DomainEvent domain = new DomainEvent() {
+            @Override
+            public String getAggregateId() {
+                return "member-7";
+            }
+
+            @Override
+            public String getAggregateType() {
+                return "member";
+            }
+        };
+        Refusal refusal = refusal(() -> inUnitOfWork(OWNER, false, TenantScope.none(), status -> bus.publish(domain)),
+            "a domain event");
+        assertSame(Code.INVALID_EVENT, refusal.exception().errorCode());
+        assertEquals(Map.of(), refusal.exception().safeParameters(), "a domain event declares no type");
+        assertEquals(List.of(warning(Code.INVALID_EVENT, domain.getEventType(), domain.getEventId(), "domain_event")),
+            refusal.warnings(), "the log names its class");
         assertEquals(0, rows());
+    }
+
+    @Test
+    void aReliabilityTheBusDoesNotKnowIsRefused() {
+        PluginManifest.EventPublish sometimes = new PluginManifest.EventPublish();
+        sometimes.setEventType("MemberAccepted");
+        sometimes.setVersion("1.2.0");
+        sometimes.setReliability("SOMETIMES");
+        OwnerOutboxEventBus unknown = new OwnerOutboxEventBus(OWNER, outbox, List.of(sometimes), dataSource,
+            Clock.fixed(NOW, ZoneOffset.UTC));
+        MemberAcceptedEvent event = new MemberAcceptedEvent("910001");
+
+        assertRefused(Code.UNDECLARED_EVENT, event, "reliability_invalid", () -> inUnitOfWork(OWNER, false,
+            TenantScope.tenant(910001L), status -> unknown.publishIntegration(event)), "a reliability it does not know");
+        assertEquals(0, rows());
+    }
+
+    @Test
+    void anEventIsTenantWithANumericTenantOrPlatformWithoutOne() {
+        ScopedMemberAcceptedEvent platformWithTenant = new ScopedMemberAcceptedEvent("910001", EventScope.PLATFORM);
+        assertRefused(Code.INVALID_EVENT, platformWithTenant, "platform_with_tenant", () -> inUnitOfWork(OWNER, false,
+            TenantScope.tenant(910001L), status -> bus.publishIntegration(platformWithTenant)), "a PLATFORM event");
+        ScopedMemberAcceptedEvent noScope = new ScopedMemberAcceptedEvent("910001", null);
+        assertRefused(Code.INVALID_EVENT, noScope, "scope_invalid", () -> inUnitOfWork(OWNER, false,
+            TenantScope.tenant(910001L), status -> bus.publishIntegration(noScope)), "neither TENANT nor PLATFORM");
+        MemberAcceptedEvent notATenant = new MemberAcceptedEvent("default");
+        // The line says which check refused the event, never the value it refused.
+        assertRefused(Code.INVALID_EVENT, notATenant, "tenant_not_numeric", () -> inUnitOfWork(OWNER, false,
+            TenantScope.tenant(910001L), status -> bus.publishIntegration(notATenant)), "a tenant that is no number");
+        assertEquals(0, rows());
+    }
+
+    @Test
+    void aBestEffortEventIsTenantOrPlatformAndATenantOneNeedsAUnitOfWork() {
+        List<CanonicalOutboxMessage> sent = new ArrayList<>();
+        OwnerOutboxEventBus bestEffortBus = busSendingTo(sent::add);
+
+        TenantHeartbeatEvent tenantHeartbeat = new TenantHeartbeatEvent();
+        assertRefused(Code.NO_ACTIVE_TRANSACTION, tenantHeartbeat, "no_unit_of_work",
+            () -> bestEffortBus.publishIntegration(tenantHeartbeat), "a TENANT event outside a unit of work");
+        ScopelessHeartbeatEvent noScope = new ScopelessHeartbeatEvent();
+        assertRefused(Code.INVALID_EVENT, noScope, "scope_invalid", () -> bestEffortBus.publishIntegration(noScope),
+            "neither TENANT nor PLATFORM");
+        assertEquals(List.of(), sent);
     }
 
     @Test
@@ -299,8 +448,9 @@ class OwnerOutboxEventBusTest {
         OwnerOutboxEventBus withoutOutbox = new OwnerOutboxEventBus(OWNER, null, publications, dataSource,
             Clock.fixed(NOW, ZoneOffset.UTC), () -> message -> { });
 
-        assertThrows(EventPublishException.class, () -> inUnitOfWork(OWNER, false, TenantScope.tenant(910001L),
-            status -> withoutOutbox.publishIntegration(new MemberAcceptedEvent("910001"))));
+        MemberAcceptedEvent critical = new MemberAcceptedEvent("910001");
+        assertRefused(Code.UNDECLARED_EVENT, critical, "no_outbox", () -> inUnitOfWork(OWNER, false,
+            TenantScope.tenant(910001L), status -> withoutOutbox.publishIntegration(critical)), "a CRITICAL event");
         assertEquals(0, rows());
     }
 
@@ -313,10 +463,12 @@ class OwnerOutboxEventBusTest {
 
     @Test
     void aTenantEventNamesOnlyATenantTheTransactionReaches() {
-        assertThrows(EventPublishException.class, () -> inUnitOfWork(OWNER, false, TenantScope.tenant(910001L),
-            status -> bus.publishIntegration(new MemberAcceptedEvent("910002"))), "another tenant");
-        assertThrows(EventPublishException.class, () -> inUnitOfWork(OWNER, false, TenantScope.none(),
-            status -> bus.publishIntegration(new MemberAcceptedEvent("910001"))), "a transaction that reaches no tenant");
+        MemberAcceptedEvent another = new MemberAcceptedEvent("910002");
+        assertRefused(Code.TENANT_UNREACHED, another, "tenant_unreached", () -> inUnitOfWork(OWNER, false,
+            TenantScope.tenant(910001L), status -> bus.publishIntegration(another)), "another tenant");
+        MemberAcceptedEvent none = new MemberAcceptedEvent("910001");
+        assertRefused(Code.TENANT_UNREACHED, none, "tenant_unreached", () -> inUnitOfWork(OWNER, false,
+            TenantScope.none(), status -> bus.publishIntegration(none)), "a transaction that reaches no tenant");
         assertEquals(0, rows());
     }
 
@@ -334,9 +486,73 @@ class OwnerOutboxEventBusTest {
             }
         };
 
-        assertThrows(EventPublishException.class, () -> inUnitOfWork(OWNER, false, TenantScope.none(),
-            status -> bus.publishIntegration(bare)));
+        EventPublishException refused = assertRefused(Code.PAYLOAD_INVALID, bare, "payload_missing",
+            () -> inUnitOfWork(OWNER, false, TenantScope.none(), status -> bus.publishIntegration(bare)), "no payload");
+        assertInstanceOf(UnsupportedOperationException.class, refused.getCause());
         assertEquals(0, rows());
+    }
+
+    @Test
+    void aPayloadThatDoesNotWriteIsRefused() {
+        IntegrationEvent unwritable = new IntegrationEvent(OWNER) {
+            @Override
+            public String eventTypeId() {
+                return "MemberAccepted";
+            }
+
+            @Override
+            public String getRoutingKey() {
+                return "unwritable";
+            }
+
+            @Override
+            public Object payload() {
+                return new Unwritable("x");
+            }
+        };
+
+        EventPublishException refused = assertRefused(Code.PAYLOAD_INVALID, unwritable, "payload_unwritable",
+            () -> inUnitOfWork(OWNER, false, TenantScope.none(), status -> bus.publishIntegration(unwritable)),
+            "a member that cannot be read");
+        assertInstanceOf(JacksonException.class, refused.getCause(), "kept for the log only");
+        assertEquals(0, rows());
+    }
+
+    /** What the bus threw and the WARN lines it logged. */
+    private record Refusal(EventPublishException exception, List<String> warnings) {
+    }
+
+    /** Runs the work, which the bus must refuse, and keeps the WARN lines the bus logs meanwhile. */
+    private static Refusal refusal(Executable work, String what) {
+        Logger logger = (Logger) LoggerFactory.getLogger(OwnerOutboxEventBus.class);
+        ListAppender<ILoggingEvent> logged = new ListAppender<>();
+        logged.start();
+        logger.addAppender(logged);
+        try {
+            EventPublishException refused = assertThrows(EventPublishException.class, work, what);
+            return new Refusal(refused, logged.list.stream().filter(line -> line.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage).toList());
+        } finally {
+            logger.detachAppender(logged);
+        }
+    }
+
+    /**
+     * The bus refuses the event with the code, the event's type as the one safe parameter, and one WARN line with the
+     * reason (standard-link plan queue item 37, D241).
+     */
+    private static EventPublishException assertRefused(Code code, IntegrationEvent event, String reason, Executable work,
+            String what) {
+        Refusal refusal = refusal(work, what);
+        assertSame(code, refusal.exception().errorCode(), what);
+        assertEquals(Map.of("eventType", event.eventTypeId()), refusal.exception().safeParameters(), what);
+        assertEquals(List.of(warning(code, event.eventTypeId(), event.getEventId(), reason)), refusal.warnings(), what);
+        return refusal.exception();
+    }
+
+    private static String warning(Code code, String type, String eventId, String reason) {
+        return "event=event.publish_refused code=" + code.wireCode() + " owner=" + OWNER + " type=" + type
+            + " event_id=" + eventId + " reason=" + reason;
     }
 
     /** Runs the work in a transaction bound to {@code owner}, as an owner unit of work binds it. */

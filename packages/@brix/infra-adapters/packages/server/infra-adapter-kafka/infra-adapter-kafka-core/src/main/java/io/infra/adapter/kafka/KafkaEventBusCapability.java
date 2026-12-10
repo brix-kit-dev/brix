@@ -20,6 +20,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
@@ -64,6 +65,12 @@ import io.runtime.sdk.event.IntegrationEvent;
  * existed is sent as it serializes. Either is written by the platform's payload codec {@link MessagePayloads}, as
  * every outbox writes its payloads (standard-link plan D231, D236). The tenant comes from the event or the caller's
  * tenant context, as before, and must be a numeric tenant id: the envelope is always tenant-scoped.</p>
+ * <p>A refused event raises an {@link EventPublishException} with a stable code, and the bus says why in one WARN
+ * line, {@code event=event.publish_refused}, with the code, the producer, the event type, the event id and a reason
+ * token (standard-link plan queue item 37, D241): {@code event.invalid} for a domain event, an event without a tenant
+ * or with one that is not a number, an event that makes no valid envelope or a record Kafka can never take;
+ * {@code event.undeclared} for a type a plugin manifest declares; {@code event.payload_invalid} for a payload that
+ * does not write; {@code event.send_failed} ({@code UNAVAILABLE}) when the broker does not take the event now.</p>
  *
  * @author Brix Platform Authors
  * @since 3.0.0
@@ -131,35 +138,41 @@ public class KafkaEventBusCapability implements EventBusCapability {
      * Refuses a domain event: domain events stay inside their plugin (root §6.1).
      *
      * @param event the domain event
-     * @throws EventPublishException always
+     * @throws EventPublishException always, with the code {@code event.invalid}
      */
     @Override
     public void publish(DomainEvent event) {
         Objects.requireNonNull(event, "Domain event cannot be null");
-        throw new EventPublishException(event.getEventId(),
-            "Domain events stay inside their plugin; Kafka carries integration events only (root §6.1)", null);
+        // A domain event has no declared type, so the exception names none; the log names its class.
+        logRefusal(EventPublishException.Code.INVALID_EVENT, currentModuleId, event.getEventType(), event.getEventId(),
+            "domain_event", null);
+        throw new EventPublishException(EventPublishException.Code.INVALID_EVENT, Map.of(), null);
     }
 
     /**
      * Publishes a BEST_EFFORT integration event to its event type's topic.
      *
      * @param event the integration event
-     * @throws IllegalArgumentException when neither the event nor the caller's context names a tenant
-     * @throws EventPublishException when a manifest declares the type CRITICAL or STANDARD, when the event's tenant is
-     *     not a numeric tenant id, or when the broker does not take the event
+     * @throws EventPublishException with the code {@code event.invalid} when neither the event nor the caller's
+     *     context names a tenant, when the tenant is not a numeric tenant id, when the event makes no valid envelope
+     *     or Kafka can never take its record; {@code event.undeclared} when a plugin manifest declares the type;
+     *     {@code event.payload_invalid} when its payload does not write; {@code event.send_failed} when the broker does
+     *     not take the event now
      */
     @Override
     public void publishIntegration(IntegrationEvent event) {
         Objects.requireNonNull(event, "Integration event cannot be null");
         IntegrationEventMetadataSupport.enrich(event, tenantIdProvider);
         String eventType = event.eventTypeId();
+        if (event.getTenantId() == null || event.getTenantId().isBlank()) {
+            // Neither the event nor the caller's tenant context names one, and the envelope is always tenant-scoped.
+            throw refused(EventPublishException.Code.INVALID_EVENT, event, "tenant_missing", null);
+        }
         Optional<EventReliability> declared = declaredReliability.apply(eventType);
         if (declared.isPresent()) {
             // The direct bus takes the producer and tenant the event names; a type a plugin declares goes through
             // that plugin's own bus, which binds them (multi-tenant §10; Kafka design §14 K21).
-            throw new EventPublishException(event.getEventId(), eventType + " is declared " + declared.get()
-                + " by a plugin manifest: publish it through the event bus that plugin's PluginContext gives it,"
-                + " not the host's direct bus", null);
+            throw refused(EventPublishException.Code.UNDECLARED_EVENT, event, "declared_by_plugin", null);
         }
         CanonicalOutboxMessage message = envelope(event, eventType);
         Timer.Sample sample = meterRegistry != null ? Timer.start(meterRegistry) : null;
@@ -173,8 +186,11 @@ public class KafkaEventBusCapability implements EventBusCapability {
             } catch (OutboxTransportException failure) {
                 span.failed(failure);
                 recordPublishError(eventType, failure);
-                throw new EventPublishException(event.getEventId(), "Integration event publishing failed: eventId="
-                    + event.getEventId() + ", type=" + eventType + ", code=" + failure.errorCode(), failure);
+                // A record Kafka can never take, such as a topic name the type cannot make, is this event's defect;
+                // anything else may go later (standard-link plan queue item 37, D241).
+                throw refused(failure.permanent() ? EventPublishException.Code.INVALID_EVENT
+                    : EventPublishException.Code.SEND_FAILED, event, failure.errorCode().toLowerCase(Locale.ROOT),
+                    failure);
             }
         }
         recordPublishSuccess(eventType, message.producerPluginId(), sample);
@@ -205,18 +221,18 @@ public class KafkaEventBusCapability implements EventBusCapability {
                 payload(event),
                 0);
         } catch (IllegalArgumentException invalid) {
-            throw new EventPublishException(eventId, "Integration event is not a valid envelope: " + invalid.getMessage(),
-                invalid);
+            // The envelope names the field it refuses, never its value.
+            throw refused(EventPublishException.Code.INVALID_EVENT, event, "envelope_invalid", invalid);
         }
     }
 
-    private static Long tenant(IntegrationEvent event) {
+    private Long tenant(IntegrationEvent event) {
         String tenantId = event.getTenantId();
         try {
             return Long.valueOf(tenantId.trim());
         } catch (NumberFormatException notATenant) {
-            throw new EventPublishException(event.getEventId(),
-                "Integration event tenant '" + tenantId + "' is not a numeric tenant id", notATenant);
+            // Not kept as the cause: its message would put the value in the log.
+            throw refused(EventPublishException.Code.INVALID_EVENT, event, "tenant_not_numeric", null);
         }
     }
 
@@ -224,7 +240,7 @@ public class KafkaEventBusCapability implements EventBusCapability {
      * The typed payload when the event defines one, else the event as legacy publishers serialized it, written by the
      * payload codec whatever mapper writes the envelope (D236).
      */
-    private static String payload(IntegrationEvent event) {
+    private String payload(IntegrationEvent event) {
         Object payload;
         try {
             payload = event.payload();
@@ -233,9 +249,28 @@ public class KafkaEventBusCapability implements EventBusCapability {
         }
         try {
             return MessagePayloads.write(payload);
-        } catch (JacksonException e) {
-            throw new EventSerializationException("Event serialization failed: " + event.getClass().getName(), e);
+        } catch (JacksonException unwritable) {
+            throw refused(EventPublishException.Code.PAYLOAD_INVALID, event, "payload_unwritable", unwritable);
         }
+    }
+
+    /**
+     * Refuses the event with its code, the event type as its safe parameter and the cause, and logs why (D241).
+     *
+     * @param reason a fixed token that says which check refused it, never a value of the event
+     */
+    private EventPublishException refused(EventPublishException.Code code, IntegrationEvent event, String reason,
+            Throwable cause) {
+        String eventType = event.eventTypeId();
+        logRefusal(code, textOr(event.getSourceModule(), currentModuleId), eventType, event.getEventId(), reason, cause);
+        return new EventPublishException(code, Map.of("eventType", String.valueOf(eventType)), cause);
+    }
+
+    /** The WARN line of a refusal, with the cause's stack when there is one. */
+    private static void logRefusal(EventPublishException.Code code, String producer, String eventType, String eventId,
+            String reason, Throwable cause) {
+        log.warn("event=event.publish_refused code={} owner={} type={} event_id={} reason={}", code.wireCode(),
+            producer, eventType, eventId, reason, cause);
     }
 
     /**

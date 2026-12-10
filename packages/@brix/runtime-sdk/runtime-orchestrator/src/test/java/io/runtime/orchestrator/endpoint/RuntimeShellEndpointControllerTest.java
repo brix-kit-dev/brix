@@ -32,6 +32,7 @@ import io.runtime.sdk.capability.AuthenticatedPrincipal;
 import io.runtime.sdk.capability.AuthCapability;
 import io.runtime.sdk.capability.CommandSubmitException;
 import io.runtime.sdk.capability.DataScope;
+import io.runtime.sdk.capability.EventPublishException;
 import io.runtime.sdk.capability.NotificationException;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
 import io.runtime.sdk.capability.PersistenceCapabilityException.Code;
@@ -360,6 +361,30 @@ class RuntimeShellEndpointControllerTest {
             assertEquals(status, failed.getStatusCode().value(), code);
             assertEquals(Map.of("errorCode", code, "message", code), failed.getBody(),
                 "the code, never the safe parameters");
+        });
+    }
+
+    @Test
+    void aRefusedEventAnswersWithItsCodeAtTheStatusOfItsCategory() throws Exception {
+        // Standard-link plan queue item 37, D241: a refused publish is the plugin's own defect and answers 500 with the
+        // event's code, where it answered 500 platform.unknown before; the direct bus's broker that did not take an
+        // event now is unavailable (503).
+        Map<EventPublishException.Code, Integer> events = new EnumMap<>(EventPublishException.Code.class);
+        events.put(EventPublishException.Code.SEND_FAILED, 503);
+        for (EventPublishException.Code defect : EnumSet.of(EventPublishException.Code.INVALID_EVENT,
+                EventPublishException.Code.UNDECLARED_EVENT, EventPublishException.Code.NO_ACTIVE_TRANSACTION,
+                EventPublishException.Code.TENANT_UNREACHED, EventPublishException.Code.PAYLOAD_INVALID,
+                EventPublishException.Code.PUBLISH_FAILED)) {
+            events.put(defect, 500);
+        }
+        assertEquals(EnumSet.allOf(EventPublishException.Code.class), EnumSet.copyOf(events.keySet()));
+        events.forEach((code, status) -> {
+            ResponseEntity<Object> failed = dispatchThrowing(new EventPublishException(code,
+                Map.of("eventType", "SampleOrderPlaced"), new IllegalStateException("internal detail")));
+
+            assertEquals(status, failed.getStatusCode().value(), code.name());
+            assertEquals(Map.of("errorCode", code.wireCode(), "message", code.wireCode()), failed.getBody(),
+                "the code, never the safe parameters or the cause");
         });
     }
 

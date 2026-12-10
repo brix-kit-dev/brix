@@ -331,9 +331,9 @@ A persistence failure answers at the status of its code's category:
 A call's writes reach the database when its unit of work commits, after the handler returned, so a constraint that
 refuses one answers then.
 
-A failure of a command, a query, a notification or the policy audit that the handler lets out answers at the status of
-its code's category too. Three codes that mix causes answer by the cause the runtime recorded, while the code stays
-the same:
+A failure of a command, a query, an event publish, a notification or the policy audit that the handler lets out answers
+at the status of its code's category too. Three codes that mix causes answer by the cause the runtime recorded, while
+the code stays the same:
 
 | Code | Status | When |
 |---|---|---|
@@ -341,11 +341,12 @@ the same:
 | `command.provider_missing`, `query.provider_missing` | 503 | No plugin on this host provides the command or the query, or its provider stopped |
 | `query.rejected`, `query.circuit_open` | 503 | The query was not admitted, or its breaker is open |
 | `notification.delivery.failed` | 503 | The mail server refused the message, failed or did not answer in time; nothing of the call is kept |
+| `event.send_failed` | 503 | The host's direct bus, which only modules that are not yet plugins use: the broker did not take a BEST_EFFORT event now |
 | `query.deadline_exceeded` | 504 | The query did not answer before the deadline |
 | `query.provider_failed` | 503 | The provider's database was out of reach, or a lock it needed was not free in time; the call may be tried again |
 | `query.provider_failed` | 500, as `platform.unknown` | The provider failed otherwise; the cause is only in the log |
 | `command.outbox_append_failed`, `audit.policy_use_write_failed` | 503 or 504 | The database was out of reach for the command's outbox row or the policy audit record (503), or the write ran out of time (504); any other cause answers 500 |
-| `command.invalid`, `command.undeclared`, `command.no_active_transaction`, `command.tenant_unreached`, `command.outbox_append_failed`, `query.invalid_request`, `query.serialization_failed`, `notification.request.invalid`, `notification.template.not_found`, `notification.template.invalid`, `audit.policy_use_write_failed` | 500 | A defect of the plugin or the platform, such as a request the plugin built wrong. The caller cannot fix it: check the input first and throw a code of your own |
+| `command.invalid`, `command.undeclared`, `command.no_active_transaction`, `command.tenant_unreached`, `command.outbox_append_failed`, `query.invalid_request`, `query.serialization_failed`, `event.invalid`, `event.undeclared`, `event.no_active_transaction`, `event.tenant_unreached`, `event.payload_invalid`, `event.publish_failed`, `notification.request.invalid`, `notification.template.not_found`, `notification.template.invalid`, `audit.policy_use_write_failed` | 500 | A defect of the plugin or the platform, such as a request the plugin built wrong. The caller cannot fix it: check the input first and throw a code of your own |
 
 The runtime's own answers:
 
