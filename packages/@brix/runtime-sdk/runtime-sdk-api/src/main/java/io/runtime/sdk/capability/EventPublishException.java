@@ -24,13 +24,14 @@ import io.runtime.sdk.error.ErrorCode;
 /**
  * Stable unchecked exception for an event the bus refuses.
  *
- * <p>The bus refuses an event in the publish call, before it writes or sends anything, with a stable code (root
- * BRX-RS-ERROR-007; standard-link plan queue item 37, D241). Each code declares its category, which sets the status an
- * endpoint answers when the handler lets the failure out and what a command or event handler that runs into it does
- * (root BRX-RS-MANIFEST-022, MESSAGE-030). Every code but {@code event.send_failed} is a defect of the publishing
- * plugin, which the end caller cannot fix: {@link ErrorCategory#INTERNAL}, answered 500, and a handler that runs into
- * it is retried and then parked. {@code event.send_failed} comes only from the host's direct bus, whose broker did not
- * take a BEST_EFFORT event: {@link ErrorCategory#UNAVAILABLE}, answered 503.</p>
+ * <p>The bus refuses an event in the publish call with a stable code (root BRX-RS-ERROR-007; standard-link plan queue
+ * item 37, D241): a plugin's bus before it writes or sends anything, the host's direct bus also when the broker does
+ * not take the event. Each code declares its category, which sets the status an endpoint answers when the handler lets
+ * the failure out and what a command or event handler that runs into it does (root BRX-RS-MANIFEST-022, MESSAGE-030).
+ * Every code but {@code event.send_failed} is a defect of the publishing plugin, which the end caller cannot fix:
+ * {@link ErrorCategory#INTERNAL}, answered 500, and a handler that runs into it is retried and then parked.
+ * {@code event.send_failed} comes only from the host's direct bus, whose broker did not take a BEST_EFFORT event:
+ * {@link ErrorCategory#UNAVAILABLE}, answered 503.</p>
  *
  * <p>The exception carries its code, the event type as its one safe parameter ({@code eventType}) and the cause (root
  * BRX-RS-ERROR-013). The bus says why it refused the event in one WARN line, {@code event=event.publish_refused}, with
@@ -49,7 +50,8 @@ public class EventPublishException extends BrixException {
         /**
          * The event cannot be published this way: a domain event, a scope that is neither TENANT nor PLATFORM, a
          * PLATFORM event that names a tenant, or a TENANT event whose tenant is not a number; on the host's direct bus,
-         * an event without a tenant or one that makes no valid envelope ({@link ErrorCategory#INTERNAL}).
+         * an event without a tenant, one that makes no valid envelope, or one whose record the broker can never take,
+         * which no later send changes ({@link ErrorCategory#INTERNAL}).
          */
         INVALID_EVENT("event.invalid", ErrorCategory.INTERNAL),
 
