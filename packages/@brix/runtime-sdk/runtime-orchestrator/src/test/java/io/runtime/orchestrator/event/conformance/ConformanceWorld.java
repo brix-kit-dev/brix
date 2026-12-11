@@ -7,6 +7,7 @@
 package io.runtime.orchestrator.event.conformance;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -41,6 +42,7 @@ import io.runtime.orchestrator.event.EventDelivery;
 import io.runtime.orchestrator.event.EventInboxStore;
 import io.runtime.orchestrator.event.EventSubscribers;
 import io.runtime.orchestrator.event.MessagePayloads;
+import io.runtime.orchestrator.event.PayloadLimit;
 import io.runtime.orchestrator.outbox.CanonicalMessagingTables;
 import io.runtime.orchestrator.outbox.OutboxEndpoint;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
@@ -104,7 +106,7 @@ public final class ConformanceWorld {
     /**
      * The payload of {@link #COMMAND}.
      *
-     * @param sku the stock unit
+     * @param sku the stock unit, as long as the size limit in its scenarios
      * @param price a price, only in the scenarios on decimals
      */
     public record Reserve(String sku, BigDecimal price) {
@@ -116,8 +118,9 @@ public final class ConformanceWorld {
      * @param tenantId tenant of the member
      * @param memberId the member
      * @param amount an amount, only in the scenarios on decimals
+     * @param note a note, only in the scenarios on the size limit
      */
-    public record MemberAccepted(Long tenantId, Long memberId, BigDecimal amount) {
+    public record MemberAccepted(Long tenantId, Long memberId, BigDecimal amount, String note) {
     }
 
     /**
@@ -129,9 +132,10 @@ public final class ConformanceWorld {
      * @param traceparent the trace context the handler received
      * @param attempt the delivery attempt
      * @param amount the payload's amount, as the handler read it
+     * @param note the payload's note, as the handler read it
      */
     public record Handled(String eventId, Long memberId, TenantScope scope, String traceparent, int attempt,
-            BigDecimal amount) {
+            BigDecimal amount, String note) {
     }
 
     private final InMemoryOutboxStore outbox = new InMemoryOutboxStore();
@@ -179,6 +183,7 @@ public final class ConformanceWorld {
     private final Map<String, CommandRecord> keyHolders = new ConcurrentHashMap<>();
     private final Map<String, String> keyFingerprints = new ConcurrentHashMap<>();
     private final Map<String, BigDecimal> commandPrices = new ConcurrentHashMap<>();
+    private final Map<String, String> commandSkus = new ConcurrentHashMap<>();
     private final Map<String, CommandRecord> commandOutcomes = new ConcurrentHashMap<>();
     private final OwnerCommandIdempotency commandRecords = new CommandRecords();
     private final ThreadLocal<Transaction> transaction = new ThreadLocal<>();
@@ -407,6 +412,52 @@ public final class ConformanceWorld {
     }
 
     /**
+     * Commits a command the publisher submits in {@link #TENANT} whose payload takes exactly the size limit, 262,144
+     * UTF-8 bytes as the publisher's command bus writes it and as the transports carry it (standard-link plan D242).
+     *
+     * @param commandId command id
+     * @param idempotencyKey business key, also its partition key
+     * @return the outbox message
+     */
+    public CanonicalOutboxMessage submitAtLimit(String commandId, String idempotencyKey) {
+        int around = utf8Bytes(MessagePayloads.write(new Reserve("", null)));
+        return submit(commandId, idempotencyKey, TENANT, null,
+            new Reserve(textOfBytes(PayloadLimit.MAX_BYTES - around), null));
+    }
+
+    /**
+     * Returns the stock unit the provider's handler read from a command it committed.
+     *
+     * @param commandId the command id
+     * @return the stock unit, or {@code null}
+     */
+    public String skuOf(String commandId) {
+        return commandSkus.get(commandId);
+    }
+
+    /**
+     * Returns a text of exactly the given UTF-8 bytes, of characters that take one, two, three and four bytes, none of
+     * which JSON escapes.
+     *
+     * @param bytes the bytes
+     * @return the text
+     */
+    public static String textOfBytes(int bytes) {
+        String unit = "a\u00e9\u6c49\ud83d\ude00";
+        return unit.repeat(bytes / 10) + "a".repeat(bytes % 10);
+    }
+
+    /**
+     * Counts the UTF-8 bytes of a text.
+     *
+     * @param text the text
+     * @return its bytes
+     */
+    public static int utf8Bytes(String text) {
+        return text.getBytes(StandardCharsets.UTF_8).length;
+    }
+
+    /**
      * Returns the fingerprint the provider took a key with, as its idempotency record keeps it (root
      * BRX-RS-MESSAGE-014).
      *
@@ -529,7 +580,25 @@ public final class ConformanceWorld {
         CanonicalOutboxMessage message = new CanonicalOutboxMessage("message-" + UUID.randomUUID(), eventId, "EVENT",
             EVENT, "1.0.0", reliability, PUBLISHER, "TENANT", TENANT, "amount-" + eventId,
             OffsetDateTime.now(ZoneOffset.UTC), "correlation-" + eventId, null, TRACEPARENT, "conformance=1",
-            MessagePayloads.write(new MemberAccepted(TENANT, 1L, amount)), 0);
+            MessagePayloads.write(new MemberAccepted(TENANT, 1L, amount, null)), 0);
+        outbox.append(message);
+        return message;
+    }
+
+    /**
+     * Commits a TENANT event whose payload takes exactly the size limit, 262,144 UTF-8 bytes as the publisher's outbox
+     * bus writes it and as the transports carry it (standard-link plan D242).
+     *
+     * @param eventId event id
+     * @return the outbox message
+     */
+    public CanonicalOutboxMessage publishAtLimit(String eventId) {
+        int around = utf8Bytes(MessagePayloads.write(new MemberAccepted(TENANT, 1L, null, "")));
+        CanonicalOutboxMessage message = new CanonicalOutboxMessage("message-" + UUID.randomUUID(), eventId, "EVENT",
+            EVENT, "1.0.0", reliability, PUBLISHER, "TENANT", TENANT, "limit-" + eventId,
+            OffsetDateTime.now(ZoneOffset.UTC), "correlation-" + eventId, null, TRACEPARENT, "conformance=1",
+            MessagePayloads.write(new MemberAccepted(TENANT, 1L, null, textOfBytes(PayloadLimit.MAX_BYTES - around))),
+            0);
         outbox.append(message);
         return message;
     }
@@ -737,6 +806,7 @@ public final class ConformanceWorld {
             if (price != null) {
                 current.prices.put(invocation.command().commandId(), price);
             }
+            current.skus.put(invocation.command().commandId(), invocation.command().payload().sku());
             overrunIfAsked();
             if (commandFailuresLeft.getAndUpdate(left -> Math.max(0, left - 1)) > 0) {
                 ErrorCategory category = commandFailure;
@@ -802,6 +872,7 @@ public final class ConformanceWorld {
         current.outcomes.forEach(commandOutcomes::putIfAbsent);
         handledCommands.addAll(current.commands);
         commandPrices.putAll(current.prices);
+        commandSkus.putAll(current.skus);
     }
 
     /**
@@ -885,7 +956,7 @@ public final class ConformanceWorld {
             }
             Handled event = new Handled(invocation.event().eventId(), invocation.event().payload().memberId(),
                 TenantScopes.requested(), invocation.trace().traceparent(), invocation.deliveryAttempt(),
-                invocation.event().payload().amount());
+                invocation.event().payload().amount(), invocation.event().payload().note());
             Transaction current = transaction.get();
             if (current == null) {
                 // Without a unit of work there is nothing to commit with.
@@ -917,7 +988,7 @@ public final class ConformanceWorld {
             // The persistence adapter reports each tenant a policy scope reaches; in this world the handler does.
             FANOUT_TENANTS.forEach(TenantScopes::reportBound);
             Handled event = new Handled(invocation.event().eventId(), invocation.event().payload().identityId(),
-                TenantScopes.requested(), invocation.trace().traceparent(), invocation.deliveryAttempt(), null);
+                TenantScopes.requested(), invocation.trace().traceparent(), invocation.deliveryAttempt(), null, null);
             Transaction current = transaction.get();
             if (current == null) {
                 handled.add(event);
@@ -937,5 +1008,6 @@ public final class ConformanceWorld {
         private final Map<String, CommandRecord> outcomes = new java.util.LinkedHashMap<>();
         private final List<String> commands = new ArrayList<>();
         private final Map<String, BigDecimal> prices = new java.util.LinkedHashMap<>();
+        private final Map<String, String> skus = new java.util.LinkedHashMap<>();
     }
 }

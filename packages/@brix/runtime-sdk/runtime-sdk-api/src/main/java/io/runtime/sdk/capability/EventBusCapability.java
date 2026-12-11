@@ -62,14 +62,16 @@ import io.runtime.sdk.annotation.Since;
  * {@link EventPublishException} and a stable code of {@link EventPublishException.Code}: an undeclared type
  * ({@code event.undeclared}), a CRITICAL or STANDARD event outside a writable unit of work of the plugin
  * ({@code event.no_active_transaction}), a tenant the unit of work does not reach ({@code event.tenant_unreached}), an
- * event that cannot be published this way ({@code event.invalid}) or a payload that is missing, does not write or
- * breaks the JSON Schema the manifest declares for the event type ({@code event.payload_invalid}): the runtime checks
- * every payload, as it writes it, against that schema (standard-link plan D239, D240). Each is the plugin's own
- * defect: nothing of the event is written or sent, an endpoint answers it 500 with its code, the exception rolls the
- * plugin's unit of work back unless the plugin catches it, and a command or event handler that runs into it is
- * retried and then parked. The runtime logs why in one WARN line,
- * {@code event=event.publish_refused}, which names a schema's violations by path and rule, never by value
- * (standard-link plan queue item 37, D241).</p>
+ * event that cannot be published this way ({@code event.invalid}), a payload that is missing, does not write or read
+ * back, or breaks the JSON Schema the manifest declares for the event type ({@code event.payload_invalid}), or a
+ * payload over 262,144 UTF-8 bytes ({@code event.payload_too_large}): the runtime measures every payload, as it
+ * writes it and as the transports carry it, and then checks it against that schema (standard-link plan D239, D240,
+ * D242). A large content goes to {@link FileStorageCapability}, and the payload carries its reference. Each is the
+ * plugin's own defect: nothing of the event is written or sent, an endpoint answers it 500 with its code, the
+ * exception rolls the plugin's unit of work back unless the plugin catches it, and a command or event handler that
+ * runs into it is retried and then parked. The runtime logs why in one WARN line, {@code event=event.publish_refused},
+ * which gives a payload's size and the limit, and names a schema's violations by path and rule, never by value
+ * (standard-link plan queue item 37, D241, D242).</p>
  *
  * <p>Subscriptions are not made through this interface: a subscriber declares them under
  * {@code events.subscribes} and binds a {@link io.runtime.sdk.plugin.EventHandler} factory.</p>

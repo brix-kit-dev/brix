@@ -209,7 +209,8 @@ the host or of a plugin reaches the payloads.
 A type outside this table is written as these settings write it, such as a `LocalDateTime` as
 `"2026-12-10T12:00:00"`, a `double` as `0.1` (NaN and the infinities as the strings `"NaN"`, `"Infinity"`) and a
 `Duration` as `"PT1M30S"`. Whether that is valid is your schema's to say: the runtime checks the JSON, not the Java
-type.
+type. A `double` that Java writes with an exponent, such as `1.0E300`, is carried in plain notation with all its
+digits, and counts so against the [size limit](#how-large-a-payload-may-be).
 
 ```json title="what a payload of every type looks like on the wire (its note is null, so it is left out)"
 {"tenantId":1034986858917924864,"orderId":"订单-1001 café","attempts":3,"amount":10.50,"paidAt":"2026-12-08T11:30:16.123456Z","dueDate":"2026-12-31","status":"PARTLY_PAID","refunded":false,"items":[7],"line":{"sku":"sku-1","count":2}}
@@ -229,6 +230,27 @@ type.
 - `EventSchemaContract` validates your sample payload written by these rules, as the outbox writes it, under the
   rules below, so it fails your build where a host would refuse the event. It takes a `Duration` or a `Period` as the
   string it is written as.
+
+#### How large a payload may be
+
+A payload takes at most 262,144 bytes (256 KiB) of UTF-8, as the runtime writes it by the rules above and as the
+transports carry it. The limit is the same for events and commands, for every reliability, and on every host and
+transport; no setting changes it. The runtime measures a payload first, before it checks it against its schema, and
+refuses one over the limit in the publish or submit call with `event.payload_too_large` or
+`command.payload_too_large` (see the tables below). As with a schema violation, nothing is written or sent, and the
+exception rolls your unit of work back. The exception and the WARN line give the payload's `size` and the `limit` in
+bytes, never a value.
+
+- It counts bytes, not characters: a character outside ASCII takes two to four (`é` two, `汉` three, an emoji four).
+- It counts a payload as the transports carry it, with every number in plain notation. A `double` that Java writes
+  with an exponent counts with all its digits: `1.0E300` takes 7 bytes as written and 301 as carried, so a payload of
+  many such numbers can be over the limit although its written form is small.
+- A payload the runtime writes but cannot read back can be neither measured nor carried, such as a number of more
+  than 1,000 digits (a `BigDecimal` of `1E+1000` is written with all 1,001). An event is refused with
+  `event.payload_invalid` (`payload_unreadable`), a command with `command.invalid`.
+- Keep a large content, such as a file, an image or the text of a report, out of the payload: store it with
+  `FileStorageCapability` and carry its path (a claim check). Each subscriber reads the content when it needs it,
+  and each delivery, retry and replay carries a few bytes instead of the content.
 
 #### How the runtime checks a payload
 
@@ -338,7 +360,7 @@ does. `SampleOrderActivity` is BEST_EFFORT: it is sent once the transaction has 
 
 The runtime refuses a publish in the call, before it writes or sends anything, with an `EventPublishException` and a
 stable code. Each code declares its category, which gives the status an endpoint answers when you let the failure out.
-All five are your plugin's defect, which the caller cannot fix: they answer 500 with the code, and a command or event
+All six are your plugin's defect, which the caller cannot fix: they answer 500 with the code, and a command or event
 handler that runs into one is retried and then parked:
 
 | Code | When (the `reason` the runtime logs) | Status |
@@ -347,12 +369,14 @@ handler that runs into one is retried and then parked:
 | `event.no_active_transaction` | A CRITICAL or STANDARD event outside your unit of work (`no_unit_of_work`) or in a read-only one (`read_only`; a GET endpoint runs read-only), or a TENANT BEST_EFFORT event outside your unit of work (`no_unit_of_work`) | 500 |
 | `event.tenant_unreached` | A TENANT event names a tenant your unit of work does not reach (`tenant_unreached`) | 500 |
 | `event.invalid` | A domain event (`domain_event`): domain events stay inside your plugin. A PLATFORM event that names a tenant (`platform_with_tenant`), a TENANT event whose tenant is not a number (`tenant_not_numeric`), or an event whose `scope()` is neither (`scope_invalid`) | 500 |
-| `event.payload_invalid` | The event has no `payload()` (`payload_missing`), its payload does not write, such as a getter that throws (`payload_unwritable`), or it breaks its schema (`schema_violation`, see [How the runtime checks a payload](#how-the-runtime-checks-a-payload)) | 500 |
+| `event.payload_invalid` | The event has no `payload()` (`payload_missing`), its payload does not write, such as a getter that throws (`payload_unwritable`), it does not read back, such as a number of more than 1,000 digits (`payload_unreadable`), or it breaks its schema (`schema_violation`, see [How the runtime checks a payload](#how-the-runtime-checks-a-payload)) | 500 |
+| `event.payload_too_large` | The payload takes more than 262,144 UTF-8 bytes, as written or as carried (`payload_too_large`, see [How large a payload may be](#how-large-a-payload-may-be)) | 500 |
 
-The exception carries the code, the event type as `eventType` and the cause, nothing else. The endpoint does not log a
-failure with a known code, so the runtime says why in one WARN line, `event=event.publish_refused`, with the code, your
-plugin (`owner`), the event type, the event id and the `reason`, and for `schema_violation` the `violations`, never a
-value of the event. The host's direct bus,
+The exception carries the code, the event type as `eventType` and the cause, and for `event.payload_too_large` the
+payload's `size` and the `limit`, nothing else. The endpoint does not log a failure with a known code, so the runtime
+says why in one WARN line, `event=event.publish_refused`, with the code, your plugin (`owner`), the event type, the
+event id and the `reason`, for `schema_violation` the `violations` and for `payload_too_large` the `size` and the
+`limit`, never a value of the event. The host's direct bus,
 which only the modules that are not yet plugins use, refuses with the same codes: `event.invalid` also for an event
 without a tenant (`tenant_missing`), one that makes no valid envelope (`envelope_invalid`) or a record Kafka can never
 take; `event.undeclared` for a type a plugin declares (`declared_by_plugin`); and `event.send_failed` (503) when the
@@ -794,7 +818,8 @@ declares its category, which gives the status an endpoint answers when you let t
 | Code | When | Status |
 |---|---|---|
 | `command.undeclared` | The command is not under your `commands.consumes` (from `client`) | 500 |
-| `command.invalid` | From `client`: the generated type's version is outside your declared range, or its request type does not carry the contract's schema (exactly the one the owner declares when the owner runs on your host, otherwise one of the type's version). From `submit`: the payload does not encode | 500: your plugin's defect, never the caller's |
+| `command.invalid` | From `client`: the generated type's version is outside your declared range, or its request type does not carry the contract's schema (exactly the one the owner declares when the owner runs on your host, otherwise one of the type's version). From `submit`: the payload does not encode, or does not read back, such as a number of more than 1,000 digits | 500: your plugin's defect, never the caller's |
+| `command.payload_too_large` | From `submit`: the payload takes more than 262,144 UTF-8 bytes, as written or as carried (see [How large a payload may be](#how-large-a-payload-may-be)); the error gives its `size` and the `limit` | 500: your plugin's defect, never the caller's |
 | `command.provider_missing` | No plugin on this host provides the command | 503 |
 | `command.access_denied` | The owner takes the command only on behalf of a user with a permission, and the current caller is not one | 403 |
 | `command.tenant_unreached` | You sent a tenant's command outside a unit of work of your plugin that reaches that tenant | 500 |

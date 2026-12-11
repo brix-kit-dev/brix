@@ -14,10 +14,12 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -45,6 +47,10 @@ import tools.jackson.databind.ObjectMapper;
 import io.runtime.manifest.loader.PluginManifestLoader;
 import io.runtime.manifest.model.PluginManifest;
 import io.runtime.orchestrator.event.BestEffortEventSender;
+import io.runtime.orchestrator.event.MessagePayloads;
+import io.runtime.orchestrator.event.PayloadLimit;
+import io.runtime.orchestrator.event.conformance.ConformanceWorld;
+import io.runtime.orchestrator.event.conformance.PayloadVectors;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.persistence.TenantScope;
 import io.runtime.sdk.capability.EventPublishException;
@@ -224,6 +230,15 @@ class OwnerOutboxEventBusTest {
         }
     }
 
+    /**
+     * A member and numbers: {@code {"memberId":7,"scores":[...]}} takes 26 bytes around them.
+     *
+     * @param memberId the member
+     * @param scores the numbers
+     */
+    record Scores(int memberId, List<Double> scores) {
+    }
+
     /** A payload whose member cannot be read, as a getter that fails. */
     record Unwritable(String value) {
         @Override
@@ -251,7 +266,8 @@ class OwnerOutboxEventBusTest {
         jdbc.execute("CREATE TABLE " + outbox + " ("
             + "message_id VARCHAR(64) PRIMARY KEY, event_id VARCHAR(64) NOT NULL, message_kind VARCHAR(20) NOT NULL,"
             + " message_type VARCHAR(128) NOT NULL, event_type VARCHAR(128) NOT NULL, schema_version VARCHAR(16) NOT NULL,"
-            + " tenant_id BIGINT, partition_key VARCHAR(128) NOT NULL, payload " + (postgres ? "JSONB" : "VARCHAR(4000)")
+            + " tenant_id BIGINT, partition_key VARCHAR(128) NOT NULL, payload "
+            + (postgres ? "JSONB" : "VARCHAR(1048576)")
             + " NOT NULL, reliability VARCHAR(20) NOT NULL, producer_plugin_id VARCHAR(128) NOT NULL,"
             + " scope VARCHAR(20) NOT NULL, correlation_id VARCHAR(128) NOT NULL, causation_id VARCHAR(128),"
             + " traceparent VARCHAR(128), tracestate VARCHAR(512), status VARCHAR(20) NOT NULL,"
@@ -599,6 +615,101 @@ class OwnerOutboxEventBusTest {
     }
 
     @Test
+    void aPayloadOverTheLimitIsRefusedBeforeTheOutboxWithItsSizeAndTheLimit() {
+        // Standard-link plan D241, D242; RFC-019 draft MESSAGE-034 items 1 and 2: 262,144 UTF-8 bytes at most.
+        IntegrationEvent oneByteMore = charge("ChargeRecorded", chargeOf(PayloadLimit.MAX_BYTES + 1));
+        Refusal refusal = refusal(() -> inUnitOfWork(OWNER, false, TenantScope.none(),
+            status -> bus.publishIntegration(oneByteMore)), "one byte over the limit");
+
+        assertSame(Code.PAYLOAD_TOO_LARGE, refusal.exception().errorCode());
+        assertEquals(Map.of("eventType", "ChargeRecorded", "size", "262145", "limit", "262144"),
+            refusal.exception().safeParameters());
+        assertNull(refusal.exception().getCause());
+        assertEquals(List.of(warning(Code.PAYLOAD_TOO_LARGE, "ChargeRecorded", oneByteMore.getEventId(),
+            "payload_too_large") + " size=262145 limit=262144"), refusal.warnings());
+        assertEquals(0, rows());
+
+        // Before the outbox, not after: a plugin that catches the refusal and commits leaves no row behind.
+        inUnitOfWork(OWNER, false, TenantScope.none(), status -> refusal(
+            () -> bus.publishIntegration(oneByteMore), "caught by the plugin, whose unit of work then commits"));
+        assertEquals(0, rows(), "nothing was written before the check");
+
+        inUnitOfWork(OWNER, false, TenantScope.none(),
+            status -> bus.publishIntegration(charge("ChargeRecorded", chargeOf(PayloadLimit.MAX_BYTES))));
+        assertEquals(1, rows(), "a payload of exactly the limit is written");
+    }
+
+    @Test
+    void aPayloadIsMeasuredAsTheTransportsCarryItBeforeItsSchemaIsChecked() {
+        // D242: Java writes 1.0E300 in 7 bytes, the transports carry its 301 digits, so these 900 take 7,225 bytes as
+        // written and 271,825 as carried. The payload also breaks its schema, which is checked only after the size.
+        IntegrationEvent scores = memberAccepted(new Scores(7, Collections.nCopies(900, 1.0E300)));
+        assertEquals(26 + 900 * 7 + 899, ConformanceWorld.utf8Bytes(MessagePayloads.write(scores.payload())));
+
+        Refusal refusal = refusal(() -> inUnitOfWork(OWNER, false, TenantScope.tenant(910001L),
+            status -> bus.publishIntegration(scores)), "over the limit as carried");
+
+        assertSame(Code.PAYLOAD_TOO_LARGE, refusal.exception().errorCode(), "the size first, then the schema");
+        assertEquals(String.valueOf(26 + 900 * 301 + 899), refusal.exception().safeParameters().get("size"));
+        assertEquals(0, rows());
+    }
+
+    @Test
+    void aBestEffortPayloadOverTheLimitIsNeitherRegisteredNorSent() {
+        List<CanonicalOutboxMessage> sent = new ArrayList<>();
+        OwnerOutboxEventBus bestEffortBus = busSendingTo(sent::add);
+        IntegrationEvent oneByteMore = charge("ChargeNoticed", chargeOf(PayloadLimit.MAX_BYTES + 1));
+
+        // The caller catches the refusal and its transaction commits: a registered send would leave now.
+        List<Refusal> inTransaction = new ArrayList<>();
+        inUnitOfWork(OWNER, false, TenantScope.none(), status -> inTransaction.add(
+            refusal(() -> bestEffortBus.publishIntegration(oneByteMore), "a BEST_EFFORT event in a transaction")));
+        assertSame(Code.PAYLOAD_TOO_LARGE, inTransaction.get(0).exception().errorCode());
+        assertEquals(List.of(warning(Code.PAYLOAD_TOO_LARGE, "ChargeNoticed", oneByteMore.getEventId(),
+            "payload_too_large") + " size=262145 limit=262144"), inTransaction.get(0).warnings());
+        assertEquals(List.of(), sent, "nothing was registered to leave after the commit");
+        Refusal outside = refusal(() -> bestEffortBus.publishIntegration(oneByteMore), "outside a transaction");
+        assertSame(Code.PAYLOAD_TOO_LARGE, outside.exception().errorCode());
+        assertEquals(List.of(), sent, "nor sent at once");
+
+        bestEffortBus.publishIntegration(charge("ChargeNoticed", chargeOf(PayloadLimit.MAX_BYTES)));
+        assertEquals(1, sent.size(), "a payload of exactly the limit leaves");
+        assertEquals(PayloadLimit.MAX_BYTES, ConformanceWorld.utf8Bytes(sent.get(0).payload()));
+    }
+
+    @Test
+    void aPayloadOverTheLimitRollsTheBusinessChangeBackWithIt() {
+        // MESSAGE-034 item 2: refused as MESSAGE-033 item 3 refuses, so nothing of the unit of work commits.
+        String members = "owner_members_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        jdbc.execute("CREATE TABLE " + members + " (member_id BIGINT PRIMARY KEY)");
+        try {
+            IntegrationEvent tooLarge = charge("ChargeRecorded", chargeOf(PayloadLimit.MAX_BYTES + 1));
+            refusal(() -> inUnitOfWork(OWNER, false, TenantScope.none(), status -> {
+                jdbc.update("INSERT INTO " + members + " (member_id) VALUES (7)");
+                bus.publishIntegration(tooLarge);
+            }), "an event over the limit");
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM " + members, Integer.class),
+                "the business change rolled back");
+            assertEquals(0, rows());
+        } finally {
+            jdbc.execute("DROP TABLE " + members);
+        }
+    }
+
+    @Test
+    void aPayloadThatDoesNotReadBackIsRefused() {
+        // D242: the codec writes a number of any length, its reader takes 1,000 digits at most, so such a payload can
+        // be neither measured as carried nor carried.
+        IntegrationEvent unreadable = memberAccepted(Map.of("memberId", new BigDecimal("1E+1000")));
+
+        EventPublishException refused = assertRefused(Code.PAYLOAD_INVALID, unreadable, "payload_unreadable",
+            () -> inUnitOfWork(OWNER, false, TenantScope.tenant(910001L), status -> bus.publishIntegration(unreadable)),
+            "a number of 1,001 digits");
+        assertNull(refused.getCause(), "the cause may quote the payload");
+        assertEquals(0, rows());
+    }
+
+    @Test
     void aPublicationWithoutASchemaOrWithOneThatIsMissingMakesNoBus() {
         // D239: the schemas compile when the bus is made, never at an event.
         PluginManifest.EventPublish unchecked = new PluginManifest.EventPublish();
@@ -634,6 +745,38 @@ class OwnerOutboxEventBusTest {
                 return payload;
             }
         };
+    }
+
+    /** A PLATFORM event of the type with the given payload. */
+    private static IntegrationEvent charge(String eventType, Object payload) {
+        return new IntegrationEvent(OWNER) {
+            @Override
+            public String eventTypeId() {
+                return eventType;
+            }
+
+            @Override
+            public String getRoutingKey() {
+                return "order-1001";
+            }
+
+            @Override
+            public Object payload() {
+                return payload;
+            }
+        };
+    }
+
+    /** The payload vector with a note, which its schema allows of any length, that makes it take exactly the bytes. */
+    private static PayloadVectors.Charge chargeOf(int bytes) {
+        int around = ConformanceWorld.utf8Bytes(MessagePayloads.write(noted("")));
+        return noted(ConformanceWorld.textOfBytes(bytes - around));
+    }
+
+    private static PayloadVectors.Charge noted(String note) {
+        PayloadVectors.Charge charge = PayloadVectors.CHARGE;
+        return new PayloadVectors.Charge(charge.tenantId(), charge.orderId(), charge.attempts(), charge.amount(),
+            charge.paidAt(), charge.dueDate(), charge.status(), charge.refunded(), charge.items(), charge.line(), note);
     }
 
     /** A PLATFORM Heartbeat event with the given payload. */

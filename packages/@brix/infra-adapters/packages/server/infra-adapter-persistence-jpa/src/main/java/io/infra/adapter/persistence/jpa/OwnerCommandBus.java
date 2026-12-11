@@ -37,6 +37,8 @@ import io.runtime.orchestrator.command.CommandMessages;
 import io.runtime.orchestrator.command.CommandSender;
 import io.runtime.orchestrator.command.SentCommand;
 import io.runtime.orchestrator.command.SentCommands;
+import io.runtime.orchestrator.event.MessagePayloads;
+import io.runtime.orchestrator.event.PayloadLimit;
 import io.runtime.sdk.capability.CommandCapability;
 import io.runtime.sdk.capability.CommandReceipt;
 import io.runtime.sdk.capability.CommandSubmission;
@@ -54,6 +56,9 @@ import io.runtime.sdk.command.CommandRequest;
  * a read-only one, it is refused: one transaction writes one Owner's data (DATA-008). The runtime builds the
  * envelope: a new command id, this Owner as the producer, the tenant only when the unit of work reaches it, and the
  * schema version the Owner's manifest sends (the lower bound of its {@code versionRange}).</p>
+ *
+ * <p>A command whose payload takes more than 262,144 UTF-8 bytes, as the platform's codec writes it or as the
+ * transports carry it, is refused before anything is written (standard-link plan D242; RFC-019 draft MESSAGE-034).</p>
  *
  * <p>The Owner's typed clients read their commands' status from here too, until the provider has a record of them
  * (standard-link plan point 7).</p>
@@ -150,14 +155,7 @@ final class OwnerCommandBus implements CommandCapability, CommandSender, SentCom
         }
         Long tenantId = tenantOf(request, transaction);
         String commandId = UUID.randomUUID().toString();
-        String payload;
-        try {
-            payload = CommandMessages.encode(request.payload(), request.idempotencyScope(), request.idempotencyKey(),
-                actorId);
-        } catch (JacksonException invalid) {
-            throw new CommandSubmitException(CommandSubmitException.Code.INVALID_COMMAND,
-                Map.of("commandType", request.commandType()), invalid);
-        }
+        String payload = column(request, actorId);
         Instant now = clock.instant();
         try {
             jdbc.update("INSERT INTO " + outbox + " (message_id, event_id, message_kind, message_type, event_type,"
@@ -207,6 +205,44 @@ final class OwnerCommandBus implements CommandCapability, CommandSender, SentCom
             durable.complete(receipt);
         }
         return new CommandSubmission(commandId, durable);
+    }
+
+    /**
+     * The command's payload column, once its payload is measured as the platform's codec writes it and as the
+     * transports carry it (D242). One over the limit is refused with the command type, its size and the limit only.
+     */
+    private static String column(CommandRequest<?> request, String actorId) {
+        String payload;
+        try {
+            payload = MessagePayloads.write(request.payload());
+        } catch (JacksonException unwritable) {
+            throw invalid(request, unwritable);
+        }
+        PayloadLimit.Measured measured;
+        try {
+            measured = PayloadLimit.measure(payload);
+        } catch (JacksonException unreadable) {
+            // Written but not read back, such as a number of more than 1,000 digits: it can be neither measured as
+            // carried nor read by its provider. The cause is not kept, as it may quote the payload.
+            throw invalid(request, null);
+        }
+        if (measured.exceeds()) {
+            throw new CommandSubmitException(CommandSubmitException.Code.PAYLOAD_TOO_LARGE, Map.of(
+                "commandType", request.commandType(),
+                "size", String.valueOf(measured.bytes()),
+                "limit", String.valueOf(PayloadLimit.MAX_BYTES)), null);
+        }
+        try {
+            return CommandMessages.encode(request.payload(), request.idempotencyScope(), request.idempotencyKey(),
+                actorId);
+        } catch (JacksonException unwritable) {
+            throw invalid(request, unwritable);
+        }
+    }
+
+    private static CommandSubmitException invalid(CommandRequest<?> request, Throwable cause) {
+        return new CommandSubmitException(CommandSubmitException.Code.INVALID_COMMAND,
+            Map.of("commandType", request.commandType()), cause);
     }
 
     private Long tenantOf(CommandRequest<?> request, OwnerTransactionScope transaction) {

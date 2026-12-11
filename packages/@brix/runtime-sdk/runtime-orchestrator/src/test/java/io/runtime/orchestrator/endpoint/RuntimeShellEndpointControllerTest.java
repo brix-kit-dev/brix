@@ -328,15 +328,16 @@ class RuntimeShellEndpointControllerTest {
     void aCommandNotificationOrPolicyAuditFailureAnswersAtTheStatusOfItsCode() throws Exception {
         // Standard-link plan queue item 38, D225-D228: a user without the owner's permission is denied (403), an owner
         // that is not on this host and a message the channel did not take are unavailable (503), and a refusal of the
-        // plugin's own request and a failure of the platform's own audit are defects (500).
+        // plugin's own request and a failure of the platform's own audit are defects (500), a payload over the limit
+        // among them (queue item 37, D242).
         Map<CommandSubmitException.Code, Integer> commands = new EnumMap<>(CommandSubmitException.Code.class);
         commands.put(CommandSubmitException.Code.ACCESS_DENIED, 403);
         commands.put(CommandSubmitException.Code.PROVIDER_MISSING, 503);
         commands.put(CommandSubmitException.Code.HANDLER_OFFLINE, 503);
         for (CommandSubmitException.Code defect : EnumSet.of(CommandSubmitException.Code.INVALID_COMMAND,
-                CommandSubmitException.Code.NO_ACTIVE_TRANSACTION, CommandSubmitException.Code.TRANSACTION_ROLLED_BACK,
-                CommandSubmitException.Code.OUTBOX_APPEND_FAILED, CommandSubmitException.Code.UNDECLARED_COMMAND,
-                CommandSubmitException.Code.TENANT_UNREACHED)) {
+                CommandSubmitException.Code.PAYLOAD_TOO_LARGE, CommandSubmitException.Code.NO_ACTIVE_TRANSACTION,
+                CommandSubmitException.Code.TRANSACTION_ROLLED_BACK, CommandSubmitException.Code.OUTBOX_APPEND_FAILED,
+                CommandSubmitException.Code.UNDECLARED_COMMAND, CommandSubmitException.Code.TENANT_UNREACHED)) {
             commands.put(defect, 500);
         }
         assertEquals(EnumSet.allOf(CommandSubmitException.Code.class), EnumSet.copyOf(commands.keySet()));
@@ -367,14 +368,14 @@ class RuntimeShellEndpointControllerTest {
     @Test
     void aRefusedEventAnswersWithItsCodeAtTheStatusOfItsCategory() throws Exception {
         // Standard-link plan queue item 37, D241: a refused publish is the plugin's own defect and answers 500 with the
-        // event's code, where it answered 500 platform.unknown before; the direct bus's broker that did not take an
-        // event now is unavailable (503).
+        // event's code, where it answered 500 platform.unknown before, a payload over the limit too (D242); the direct
+        // bus's broker that did not take an event now is unavailable (503).
         Map<EventPublishException.Code, Integer> events = new EnumMap<>(EventPublishException.Code.class);
         events.put(EventPublishException.Code.SEND_FAILED, 503);
         for (EventPublishException.Code defect : EnumSet.of(EventPublishException.Code.INVALID_EVENT,
                 EventPublishException.Code.UNDECLARED_EVENT, EventPublishException.Code.NO_ACTIVE_TRANSACTION,
                 EventPublishException.Code.TENANT_UNREACHED, EventPublishException.Code.PAYLOAD_INVALID,
-                EventPublishException.Code.PUBLISH_FAILED)) {
+                EventPublishException.Code.PAYLOAD_TOO_LARGE, EventPublishException.Code.PUBLISH_FAILED)) {
             events.put(defect, 500);
         }
         assertEquals(EnumSet.allOf(EventPublishException.Code.class), EnumSet.copyOf(events.keySet()));

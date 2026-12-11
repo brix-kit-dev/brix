@@ -7,10 +7,12 @@
 package io.infra.adapter.persistence.jpa;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.InvocationTargetException;
+import java.math.BigDecimal;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -19,6 +21,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -40,6 +44,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.runtime.manifest.loader.PluginManifestLoader;
 import io.runtime.manifest.model.PluginManifest;
 import io.runtime.orchestrator.command.SentCommand;
+import io.runtime.orchestrator.event.PayloadLimit;
+import io.runtime.orchestrator.event.conformance.ConformanceWorld;
 import io.runtime.orchestrator.persistence.TenantScope;
 import io.runtime.sdk.capability.CommandReceipt;
 import io.runtime.sdk.capability.CommandSubmission;
@@ -55,7 +61,16 @@ class OwnerCommandBusTest {
     private static final String OWNER = "test-owner";
     private static final Instant NOW = Instant.parse("2026-10-30T00:00:00Z");
 
+    /** A stock unit: {@code {"sku":"..."}} takes 10 bytes around it. */
     record Reserve(String sku) {
+    }
+
+    /** Numbers: {@code {"values":[...]}} takes 13 bytes around them. */
+    record Readings(List<Double> values) {
+    }
+
+    /** One decimal. */
+    record Amount(BigDecimal value) {
     }
 
     private JdbcDataSource h2;
@@ -73,7 +88,7 @@ class OwnerCommandBusTest {
         jdbc.execute("CREATE TABLE " + outbox + " ("
             + "message_id VARCHAR(64) PRIMARY KEY, event_id VARCHAR(64) NOT NULL, message_kind VARCHAR(20) NOT NULL,"
             + " message_type VARCHAR(128) NOT NULL, event_type VARCHAR(128) NOT NULL, schema_version VARCHAR(16) NOT NULL,"
-            + " tenant_id BIGINT, partition_key VARCHAR(128) NOT NULL, payload VARCHAR(4000) NOT NULL,"
+            + " tenant_id BIGINT, partition_key VARCHAR(128) NOT NULL, payload VARCHAR(1048576) NOT NULL,"
             + " reliability VARCHAR(20) NOT NULL, producer_plugin_id VARCHAR(128) NOT NULL, scope VARCHAR(20) NOT NULL,"
             + " correlation_id VARCHAR(128) NOT NULL, causation_id VARCHAR(128), traceparent VARCHAR(128),"
             + " tracestate VARCHAR(512), status VARCHAR(20) NOT NULL, occurred_at TIMESTAMP WITH TIME ZONE NOT NULL,"
@@ -221,6 +236,51 @@ class OwnerCommandBusTest {
         assertEquals("unavailable", refusedReason(busOn(unreachable, outbox)));
         assertEquals("timeout", refusedReason(busOn(outOfTime, outbox)));
         assertEquals("failure", refusedReason(busOn(h2, "missing_outbox")));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM " + outbox, Integer.class));
+    }
+
+    @Test
+    void aCommandOverTheLimitIsRefusedWithItsSizeAndTheLimitAndNothingIsWritten() {
+        // Standard-link plan D241, D242; RFC-019 draft MESSAGE-034 items 1 and 2: 262,144 UTF-8 bytes at most.
+        Reserve oneByteMore = new Reserve(ConformanceWorld.textOfBytes(PayloadLimit.MAX_BYTES + 1 - 10));
+        CommandSubmitException refused = assertThrows(CommandSubmitException.class, () -> inUnitOfWork(
+            TenantScope.none(),
+            status -> bus.submit(CommandRequest.of("ReserveStock", oneByteMore, "order", "order-7"))));
+
+        assertEquals(CommandSubmitException.Code.PAYLOAD_TOO_LARGE, refused.errorCode());
+        assertEquals(Map.of("commandType", "ReserveStock", "size", "262145", "limit", "262144"),
+            refused.safeParameters());
+        assertNull(refused.getCause());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM " + outbox, Integer.class));
+
+        Reserve exactly = new Reserve(ConformanceWorld.textOfBytes(PayloadLimit.MAX_BYTES - 10));
+        inUnitOfWork(TenantScope.none(),
+            status -> bus.submit(CommandRequest.of("ReserveStock", exactly, "order", "order-8")));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM " + outbox, Integer.class),
+            "a payload of exactly the limit is written, with its key and scope around it");
+    }
+
+    @Test
+    void aCommandIsMeasuredAsTheTransportsCarryIt() {
+        // D242: Java writes 1.0E300 in 7 bytes, the transports carry its 301 digits, so these 900 take 7,212 bytes as
+        // written and 271,812 as carried.
+        CommandSubmitException refused = assertThrows(CommandSubmitException.class, () -> bus.submit(
+            CommandRequest.of("ReserveStock", new Readings(Collections.nCopies(900, 1.0E300)), "order", "order-7")));
+
+        assertEquals(CommandSubmitException.Code.PAYLOAD_TOO_LARGE, refused.errorCode());
+        assertEquals(String.valueOf(13 + 900 * 301 + 899), refused.safeParameters().get("size"));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM " + outbox, Integer.class));
+    }
+
+    @Test
+    void aCommandWhosePayloadDoesNotReadBackIsInvalid() {
+        // D242: the codec writes a number of any length, its reader, and so the provider, takes 1,000 digits at most.
+        CommandSubmitException refused = assertThrows(CommandSubmitException.class, () -> bus.submit(
+            CommandRequest.of("ReserveStock", new Amount(new BigDecimal("1E+1000")), "order", "order-7")));
+
+        assertEquals(CommandSubmitException.Code.INVALID_COMMAND, refused.errorCode());
+        assertEquals(Map.of("commandType", "ReserveStock"), refused.safeParameters());
+        assertNull(refused.getCause(), "the cause may quote the payload");
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM " + outbox, Integer.class));
     }
 

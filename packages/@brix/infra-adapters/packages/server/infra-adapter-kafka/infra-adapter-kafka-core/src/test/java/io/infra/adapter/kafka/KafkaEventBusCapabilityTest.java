@@ -15,6 +15,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -47,6 +48,8 @@ import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.cfg.EnumFeature;
 import tools.jackson.databind.json.JsonMapper;
 
+import io.runtime.orchestrator.event.PayloadLimit;
+import io.runtime.orchestrator.event.conformance.ConformanceWorld;
 import io.runtime.orchestrator.event.conformance.RecordingMessageTracing;
 import io.runtime.orchestrator.tracing.MessageTracing;
 import io.runtime.orchestrator.outbox.OutboxTransportException;
@@ -404,6 +407,56 @@ class KafkaEventBusCapabilityTest {
     }
 
     @Test
+    void aPayloadOverTheLimitAsWrittenOrAsCarriedIsRefusedWithItsSizeAndTheLimit() {
+        // Standard-link plan D241, D242: 262,144 UTF-8 bytes at most. {"note":"..."} takes 11 bytes around its text.
+        IntegrationEvent oneByteMore = avatar(Map.of("note",
+            ConformanceWorld.textOfBytes(PayloadLimit.MAX_BYTES + 1 - 11)));
+
+        Refusal refusal = refusal(() -> bus.publishIntegration(oneByteMore));
+
+        assertThat(refusal.exception().errorCode()).isSameAs(EventPublishException.Code.PAYLOAD_TOO_LARGE);
+        assertThat(refusal.exception().safeParameters())
+            .isEqualTo(Map.of("eventType", "AvatarUploaded", "size", "262145", "limit", "262144"));
+        assertThat(refusal.exception().getCause()).isNull();
+        assertThat(refusal.warnings()).containsExactly("event=event.publish_refused code=event.payload_too_large"
+            + " owner=app-storage type=AvatarUploaded event_id=" + oneByteMore.getEventId()
+            + " reason=payload_too_large size=262145 limit=262144");
+
+        // Java writes 1.0E300 in 7 bytes and the envelope carries its 301 digits: {"values":[...]} around 900 of them.
+        Refusal asCarried = refusal(() -> bus.publishIntegration(
+            avatar(Map.of("values", Collections.nCopies(900, 1.0E300)))));
+
+        assertThat(asCarried.exception().errorCode()).isSameAs(EventPublishException.Code.PAYLOAD_TOO_LARGE);
+        assertThat(asCarried.exception().safeParameters()).containsEntry("size", String.valueOf(13 + 900 * 301 + 899));
+        verify(kafkaTemplate, never()).send(any(ProducerRecord.class));
+    }
+
+    @Test
+    void aPayloadOfExactlyTheLimitIsSentWhole() {
+        sendSucceeds();
+        String note = ConformanceWorld.textOfBytes(PayloadLimit.MAX_BYTES - 11);
+
+        bus.publishIntegration(avatar(Map.of("note", note)));
+
+        verify(kafkaTemplate).send(recordCaptor.capture());
+        assertThat(recordCaptor.getValue().value()).contains("\"payload\":{\"note\":\"" + note + "\"}");
+    }
+
+    @Test
+    void aPayloadThatDoesNotReadBackIsRefused() {
+        // D242: the codec writes a number of any length, its reader takes 1,000 digits at most, so such a payload can
+        // be neither measured as carried nor carried.
+        IntegrationEvent unreadable = avatar(Map.of("value", new BigDecimal("1E+1000")));
+
+        Refusal refusal = refusal(() -> bus.publishIntegration(unreadable));
+
+        assertRefused(refusal, EventPublishException.Code.PAYLOAD_INVALID, "app-storage", unreadable,
+            "payload_unreadable");
+        assertThat(refusal.exception().getCause()).as("the cause may quote the payload").isNull();
+        verify(kafkaTemplate, never()).send(any(ProducerRecord.class));
+    }
+
+    @Test
     void aDomainEventStaysInsideItsPlugin() {
         DomainEvent event = new DomainEvent() {
             @Override
@@ -425,6 +478,26 @@ class KafkaEventBusCapabilityTest {
             + " owner=enterprise-shell type=" + event.getEventType() + " event_id=" + event.getEventId()
             + " reason=domain_event");
         verify(kafkaTemplate, never()).send(any(ProducerRecord.class));
+    }
+
+    /** An AvatarUploaded event of the app-storage module with the given payload. */
+    private static IntegrationEvent avatar(Object payload) {
+        return new IntegrationEvent("app-storage") {
+            @Override
+            public String eventTypeId() {
+                return "AvatarUploaded";
+            }
+
+            @Override
+            public String getRoutingKey() {
+                return "user:7";
+            }
+
+            @Override
+            public Object payload() {
+                return payload;
+            }
+        };
     }
 
     /** What the bus threw and the WARN lines it logged. */

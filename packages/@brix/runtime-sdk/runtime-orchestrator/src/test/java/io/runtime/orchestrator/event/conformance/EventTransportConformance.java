@@ -34,6 +34,8 @@ import io.runtime.orchestrator.command.CommandDelivery;
 import io.runtime.orchestrator.command.CommandMessages;
 import io.runtime.orchestrator.event.EventDelivery;
 import io.runtime.orchestrator.event.EventSubscriptionTransport;
+import io.runtime.orchestrator.event.MessagePayloads;
+import io.runtime.orchestrator.event.PayloadLimit;
 import io.runtime.orchestrator.event.SubscriptionDelivery;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxEndpoint;
@@ -513,6 +515,86 @@ public abstract class EventTransportConformance {
         assertAll(
             () -> assertEquals(price, world.priceOf("command-1"), "every digit and the scale"),
             () -> assertEquals(fingerprint, world.fingerprintOf("order-7"), "the fingerprint of the committed payload"));
+    }
+
+    @Test
+    void anEventAtTheSizeLimitReachesItsSubscriberWhole() {
+        // Standard-link plan D242 (RFC-019 draft MESSAGE-034 item 4): a transport carries an event whose payload takes
+        // exactly the limit, 262,144 UTF-8 bytes as written and as carried, with its envelope and headers.
+        CanonicalOutboxMessage committed = world.publishAtLimit("event-1");
+        assertAtTheLimit(committed.payload());
+
+        harness.start();
+
+        await("event-1 is handled", () -> world.handledIds().contains("event-1"));
+        settle();
+        assertEquals(noteOf(committed), world.handled().get(0).note(), "every character");
+        assertTrue(harness.parked().isEmpty());
+    }
+
+    @Test
+    void aParkedEventAtTheSizeLimitIsReplayedWhole() {
+        // D242 (MESSAGE-034 item 4): the parking keeps the whole record, and a replay delivers it.
+        world.failing(true);
+        CanonicalOutboxMessage committed = world.publishAtLimit("event-1");
+        harness.start();
+        await("event-1 is parked", () -> !harness.parked().isEmpty());
+        world.failing(false);
+
+        assertTrue(harness.replay("event-1"));
+
+        await("event-1 is handled", () -> world.handledIds().contains("event-1"));
+        assertEquals(noteOf(committed), world.handled().get(0).note(), "every character");
+        await("nothing is parked", () -> harness.parked().isEmpty());
+    }
+
+    @Test
+    void aCommandAtTheSizeLimitReachesItsProviderWhole() {
+        // D242 (MESSAGE-034 item 4): a command too, whose record also carries its key and scope.
+        CanonicalOutboxMessage committed = world.submitAtLimit("command-1", "order-7");
+        String sku = skuOf(committed);
+        assertAtTheLimit(MessagePayloads.write(new ConformanceWorld.Reserve(sku, null)));
+
+        harness.start();
+
+        await("command-1 is handled", () -> world.handledCommands().contains("command-1"));
+        settle();
+        assertEquals(sku, world.skuOf("command-1"), "every character");
+        assertEquals(CommandStatus.State.SUCCEEDED, status("command-1").state());
+        assertTrue(harness.parked().isEmpty());
+    }
+
+    @Test
+    void aParkedCommandAtTheSizeLimitIsReplayedWhole() {
+        // D242 (MESSAGE-034 item 4): a command its provider kept failing is parked whole, and a replay delivers it.
+        world.failNextCommands(null, Integer.MAX_VALUE);
+        CanonicalOutboxMessage committed = world.submitAtLimit("command-1", "order-7");
+        harness.start();
+        await("command-1 is parked", () -> !harness.parked().isEmpty());
+        world.failNextCommands(null, 0);
+
+        assertTrue(harness.replay("command-1"));
+
+        await("command-1 is handled", () -> world.handledCommands().contains("command-1"));
+        assertEquals(skuOf(committed), world.skuOf("command-1"), "every character");
+        await("nothing is parked", () -> harness.parked().isEmpty());
+    }
+
+    /** A payload takes exactly the limit as written and as carried. */
+    private static void assertAtTheLimit(String payload) {
+        assertEquals(PayloadLimit.MAX_BYTES, ConformanceWorld.utf8Bytes(payload), "the limit as written");
+        assertEquals(PayloadLimit.MAX_BYTES, PayloadLimit.measure(payload).bytes(), "the limit as carried");
+    }
+
+    /** The note the publisher committed. */
+    private static String noteOf(CanonicalOutboxMessage committed) {
+        return MessagePayloads.read(committed.payload(), ConformanceWorld.MemberAccepted.class).note();
+    }
+
+    /** The stock unit the publisher committed. */
+    private static String skuOf(CanonicalOutboxMessage committed) {
+        return ((ConformanceWorld.Reserve) CommandMessages.decode(committed.payload(), ConformanceWorld.Reserve.class)
+            .payload()).sku();
     }
 
     @Test

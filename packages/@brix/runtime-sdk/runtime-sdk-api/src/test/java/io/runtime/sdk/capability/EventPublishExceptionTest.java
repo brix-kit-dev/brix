@@ -40,6 +40,7 @@ class EventPublishExceptionTest {
         wireCodes.put(EventPublishException.Code.NO_ACTIVE_TRANSACTION, "event.no_active_transaction");
         wireCodes.put(EventPublishException.Code.TENANT_UNREACHED, "event.tenant_unreached");
         wireCodes.put(EventPublishException.Code.PAYLOAD_INVALID, "event.payload_invalid");
+        wireCodes.put(EventPublishException.Code.PAYLOAD_TOO_LARGE, "event.payload_too_large");
         wireCodes.put(EventPublishException.Code.SEND_FAILED, "event.send_failed");
         wireCodes.put(EventPublishException.Code.PUBLISH_FAILED, "event.publish_failed");
         assertEquals(EnumSet.allOf(EventPublishException.Code.class), EnumSet.copyOf(wireCodes.keySet()),

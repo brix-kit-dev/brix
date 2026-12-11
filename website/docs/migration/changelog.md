@@ -393,6 +393,18 @@ All notable changes to Brix Framework are documented here.
   out of range now fails the build, and it takes a `Duration` or a `Period` as the string it is written as, where it
   expected an object.
 - **A map's empty `Optional` is left out of a payload,** as a record's is; it was written as `null`.
+- **An event's or a command's payload takes at most 256 KiB.** The runtime measures every payload, as it writes it and
+  as the transports carry it, with every number in plain notation, before it checks its schema, and refuses one over
+  262,144 UTF-8 bytes in the publish or submit call: `event.payload_too_large` and `command.payload_too_large`, both
+  the sender's defect (`INTERNAL`, 500). The exception carries the event or command type, the payload's `size` and the
+  `limit`; the event buses log one WARN line, `event=event.publish_refused` with `reason=payload_too_large`, the size
+  and the limit. The limit is the same for every reliability, on the owners' buses, the host's direct bus and both
+  transports, and no setting changes it. A `double` that Java writes with an exponent counts with all its digits, as
+  Kafka carries it (`1.0E300` takes 301 bytes). A payload the runtime writes but cannot read back, such as a number of
+  more than 1,000 digits, is refused too: an event with `event.payload_invalid` (`payload_unreadable`; the owner's bus
+  let a `JacksonException` out, the direct bus answered `event.invalid`), a command with `command.invalid` (it was
+  taken and then parked by its provider). Keep large contents in `FileStorageCapability` and carry their path. Before,
+  nothing limited a payload, and an event larger than Kafka takes (1 MiB by default) was parked when the relay sent it.
 - **The password policy reads its breached-password list through its own class.** platform-identity's
   `PasswordPolicy` opens `META-INF/brix/identity/breached-passwords.txt` with `PasswordPolicy.class.getResourceAsStream`
   instead of through its class loader, because plugin code holds no class loader (root BRX-RS A-2). For a class on the

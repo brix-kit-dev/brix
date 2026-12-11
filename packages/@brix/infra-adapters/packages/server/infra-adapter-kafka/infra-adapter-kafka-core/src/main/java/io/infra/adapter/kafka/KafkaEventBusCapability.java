@@ -38,6 +38,7 @@ import tools.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import io.runtime.orchestrator.event.MessagePayloads;
+import io.runtime.orchestrator.event.PayloadLimit;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxTransportException;
 import io.runtime.orchestrator.tracing.MessageTracing;
@@ -70,7 +71,9 @@ import io.runtime.sdk.event.IntegrationEvent;
  * token (standard-link plan queue item 37, D241): {@code event.invalid} for a domain event, an event without a tenant
  * or with one that is not a number, an event that makes no valid envelope or a record Kafka can never take;
  * {@code event.undeclared} for a type a plugin manifest declares; {@code event.payload_invalid} for a payload that
- * does not write; {@code event.send_failed} ({@code UNAVAILABLE}) when the broker does not take the event now.</p>
+ * does not write or does not read back; {@code event.payload_too_large} for a payload over 262,144 UTF-8 bytes, as
+ * written or as carried, which the line gives with the limit (D242); {@code event.send_failed} ({@code UNAVAILABLE})
+ * when the broker does not take the event now.</p>
  *
  * @author Brix Platform Authors
  * @since 3.0.0
@@ -156,8 +159,10 @@ public class KafkaEventBusCapability implements EventBusCapability {
      * @throws EventPublishException with the code {@code event.invalid} when neither the event nor the caller's
      *     context names a tenant, when the tenant is not a numeric tenant id, when the event makes no valid envelope
      *     or Kafka can never take its record; {@code event.undeclared} when a plugin manifest declares the type;
-     *     {@code event.payload_invalid} when its payload does not write; {@code event.send_failed} when the broker does
-     *     not take the event now
+     *     {@code event.payload_invalid} when its payload does not write or does not read back;
+     *     {@code event.payload_too_large} when its
+     *     payload takes more than 262,144 UTF-8 bytes, as written or as carried; {@code event.send_failed} when the
+     *     broker does not take the event now
      */
     @Override
     public void publishIntegration(IntegrationEvent event) {
@@ -238,7 +243,7 @@ public class KafkaEventBusCapability implements EventBusCapability {
 
     /**
      * The typed payload when the event defines one, else the event as legacy publishers serialized it, written by the
-     * payload codec whatever mapper writes the envelope (D236).
+     * payload codec whatever mapper writes the envelope (D236), and measured as written and as carried (D242).
      */
     private String payload(IntegrationEvent event) {
         Object payload;
@@ -247,11 +252,31 @@ public class KafkaEventBusCapability implements EventBusCapability {
         } catch (UnsupportedOperationException legacy) {
             payload = event;
         }
+        String written;
         try {
-            return MessagePayloads.write(payload);
+            written = MessagePayloads.write(payload);
         } catch (JacksonException unwritable) {
             throw refused(EventPublishException.Code.PAYLOAD_INVALID, event, "payload_unwritable", unwritable);
         }
+        PayloadLimit.Measured measured;
+        try {
+            measured = PayloadLimit.measure(written);
+        } catch (JacksonException unreadable) {
+            // Written but not read back, such as a number of more than 1,000 digits: it can be neither measured as
+            // carried nor carried (D242). The cause is not kept, as it may quote the payload.
+            throw refused(EventPublishException.Code.PAYLOAD_INVALID, event, "payload_unreadable", null);
+        }
+        if (measured.exceeds()) {
+            String producer = textOr(event.getSourceModule(), currentModuleId);
+            log.warn("event=event.publish_refused code={} owner={} type={} event_id={} reason=payload_too_large"
+                + " size={} limit={}", EventPublishException.Code.PAYLOAD_TOO_LARGE.wireCode(), producer,
+                event.eventTypeId(), event.getEventId(), measured.bytes(), PayloadLimit.MAX_BYTES);
+            throw new EventPublishException(EventPublishException.Code.PAYLOAD_TOO_LARGE, Map.of(
+                "eventType", String.valueOf(event.eventTypeId()),
+                "size", String.valueOf(measured.bytes()),
+                "limit", String.valueOf(PayloadLimit.MAX_BYTES)), null);
+        }
+        return written;
     }
 
     /**

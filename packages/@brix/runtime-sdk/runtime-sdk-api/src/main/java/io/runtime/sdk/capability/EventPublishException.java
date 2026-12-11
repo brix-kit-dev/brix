@@ -33,9 +33,11 @@ import io.runtime.sdk.error.ErrorCode;
  * {@code event.send_failed} comes only from the host's direct bus, whose broker did not take a BEST_EFFORT event:
  * {@link ErrorCategory#UNAVAILABLE}, answered 503.</p>
  *
- * <p>The exception carries its code, the event type as its one safe parameter ({@code eventType}) and the cause (root
- * BRX-RS-ERROR-013). The bus says why it refused the event in one WARN line, {@code event=event.publish_refused}, with
- * the code, the publishing owner, the event type, the event id and a reason.</p>
+ * <p>The exception carries its code, the event type as a safe parameter ({@code eventType}) and the cause (root
+ * BRX-RS-ERROR-013); {@code event.payload_too_large} also carries the payload's size and the limit, in bytes
+ * ({@code size}, {@code limit}). The bus says why it refused the event in one WARN line,
+ * {@code event=event.publish_refused}, with the code, the publishing owner, the event type, the event id and a
+ * reason.</p>
  *
  * @author Brix Platform Authors
  * @since 3.0.0
@@ -74,10 +76,19 @@ public class EventPublishException extends BrixException {
         TENANT_UNREACHED("event.tenant_unreached", ErrorCategory.INTERNAL),
 
         /**
-         * The event has no payload, its payload does not write, or it breaks the schema the manifest declares for the
-         * event type ({@link ErrorCategory#INTERNAL}).
+         * The event has no payload, its payload does not write or does not read back (such as a number of more than
+         * 1,000 digits), or it breaks the schema the manifest declares for the event type
+         * ({@link ErrorCategory#INTERNAL}).
          */
         PAYLOAD_INVALID("event.payload_invalid", ErrorCategory.INTERNAL),
+
+        /**
+         * The event's payload takes more than 262,144 UTF-8 bytes (256 KiB), as the platform's codec writes it or as
+         * the transports carry it, with every number in plain notation ({@link ErrorCategory#INTERNAL}). The limit is
+         * the same on every host and transport and cannot be configured (standard-link plan D242): a large content,
+         * such as a file, goes to {@link FileStorageCapability}, and the payload carries its reference.
+         */
+        PAYLOAD_TOO_LARGE("event.payload_too_large", ErrorCategory.INTERNAL),
 
         /**
          * On the host's direct bus only: the broker did not take a BEST_EFFORT event, or its topic could not be
@@ -117,7 +128,9 @@ public class EventPublishException extends BrixException {
      * Creates an event publish exception.
      *
      * @param errorCode stable error code
-     * @param safeParameters non-sensitive safe parameters: the event type, as {@code eventType}
+     * @param safeParameters non-sensitive safe parameters: the event type, as {@code eventType}; for
+     *     {@code event.payload_too_large} also the payload's size and the limit in bytes, as {@code size} and
+     *     {@code limit}
      * @param cause internal cause, kept for logs only
      */
     public EventPublishException(Code errorCode, Map<String, String> safeParameters, Throwable cause) {

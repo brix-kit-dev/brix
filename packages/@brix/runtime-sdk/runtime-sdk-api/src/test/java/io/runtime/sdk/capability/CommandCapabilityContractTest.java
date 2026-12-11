@@ -107,7 +107,7 @@ class CommandCapabilityContractTest {
         for (CommandSubmitException.Code defect : EnumSet.of(CommandSubmitException.Code.INVALID_COMMAND,
                 CommandSubmitException.Code.NO_ACTIVE_TRANSACTION, CommandSubmitException.Code.TRANSACTION_ROLLED_BACK,
                 CommandSubmitException.Code.OUTBOX_APPEND_FAILED, CommandSubmitException.Code.UNDECLARED_COMMAND,
-                CommandSubmitException.Code.TENANT_UNREACHED)) {
+                CommandSubmitException.Code.TENANT_UNREACHED, CommandSubmitException.Code.PAYLOAD_TOO_LARGE)) {
             expected.put(defect, ErrorCategory.INTERNAL);
         }
         assertEquals(EnumSet.allOf(CommandSubmitException.Code.class), EnumSet.copyOf(expected.keySet()),

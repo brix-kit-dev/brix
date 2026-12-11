@@ -36,6 +36,7 @@ import tools.jackson.core.JacksonException;
 import io.runtime.manifest.model.PluginManifest;
 import io.runtime.orchestrator.event.BestEffortEventSender;
 import io.runtime.orchestrator.event.MessagePayloads;
+import io.runtime.orchestrator.event.PayloadLimit;
 import io.runtime.orchestrator.event.PayloadSchemas;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.sdk.capability.EventBusCapability;
@@ -56,15 +57,18 @@ import io.runtime.sdk.event.IntegrationEvent;
  * at once. A TENANT event may only name a tenant the transaction already reaches: subscribers run in that
  * tenant's scope, so the producer must not choose it freely. The relay delivers the committed rows.</p>
  *
- * <p>Every payload is checked, as the platform's codec writes it, against the schema the manifest declares for its
- * event type, before a CRITICAL or STANDARD event is written to the outbox and before a BEST_EFFORT one is handed to
- * its sender (standard-link plan D239, D240; RFC-019 draft MESSAGE-033). The schemas compile when the bus is made,
- * so a publication without a schema, or with one that does not compile, never makes a bus.</p>
+ * <p>Every payload is measured, as the platform's codec writes it and as the transports carry it, and then checked
+ * against the schema the manifest declares for its event type, before a CRITICAL or STANDARD event is written to the
+ * outbox and before a BEST_EFFORT one is handed to its sender (standard-link plan D239, D240, D242; RFC-019 draft
+ * MESSAGE-033, MESSAGE-034). A payload over 262,144 UTF-8 bytes is refused before its schema is checked. The schemas
+ * compile when the bus is made, so a publication without a schema, or with one that does not compile, never makes a
+ * bus.</p>
  *
  * <p>A refused event raises an {@link EventPublishException} with a stable code, before anything is written or sent,
  * and the bus says why in one WARN line, {@code event=event.publish_refused}, with the code, the owner, the event
- * type, the event id and a reason token, and for a payload that breaks its schema the path and rule of each
- * violation, never a value: the exception carries only its code, the event type and the cause (root
+ * type, the event id and a reason token, for a payload over the limit its size and the limit, and for a payload that
+ * breaks its schema the path and rule of each violation, never a value: the exception carries only its code, the
+ * event type, for a payload over the limit its size and the limit, and the cause (root
  * BRX-RS-ERROR-007, ERROR-013), and an endpoint does not log a failure with a known code (standard-link plan queue
  * item 37, D241).</p>
  */
@@ -300,14 +304,32 @@ final class OwnerOutboxEventBus implements EventBusCapability {
     }
 
     /**
-     * The payload as the platform's codec writes it, checked against the schema its publication declares (D239, D240).
-     * One that breaks a rule is refused before it is written or sent; the WARN line names each violation by its path
-     * and rule, never by a value.
+     * The payload as the platform's codec writes it, measured first and then checked against the schema its
+     * publication declares (D239, D240, D242). One over the limit or one that breaks a rule is refused before it is
+     * written or sent; the WARN line gives the size and the limit, or names each violation by its path and rule, never
+     * by a value.
      */
     private String checkedPayload(IntegrationEvent event) {
         String payload = payload(event);
         String eventType = event.eventTypeId();
-        List<PayloadSchemas.Violation> violations = schemas.get(eventType).violations(MessagePayloads.tree(payload));
+        PayloadLimit.Measured measured;
+        try {
+            measured = PayloadLimit.measure(payload);
+        } catch (JacksonException unreadable) {
+            // Written but not read back, such as a number of more than 1,000 digits: it can be neither measured as
+            // carried nor carried (D242). The cause is not kept, as it may quote the payload.
+            throw refused(EventPublishException.Code.PAYLOAD_INVALID, event, "payload_unreadable", null);
+        }
+        if (measured.exceeds()) {
+            log.warn("event=event.publish_refused code={} owner={} type={} event_id={} reason=payload_too_large"
+                + " size={} limit={}", EventPublishException.Code.PAYLOAD_TOO_LARGE.wireCode(), ownerId, eventType,
+                event.getEventId(), measured.bytes(), PayloadLimit.MAX_BYTES);
+            throw new EventPublishException(EventPublishException.Code.PAYLOAD_TOO_LARGE, Map.of(
+                "eventType", String.valueOf(eventType),
+                "size", String.valueOf(measured.bytes()),
+                "limit", String.valueOf(PayloadLimit.MAX_BYTES)), null);
+        }
+        List<PayloadSchemas.Violation> violations = schemas.get(eventType).violations(measured.tree());
         if (!violations.isEmpty()) {
             log.warn("event=event.publish_refused code={} owner={} type={} event_id={} reason=schema_violation"
                 + " violations={}", EventPublishException.Code.PAYLOAD_INVALID.wireCode(), ownerId, eventType,
