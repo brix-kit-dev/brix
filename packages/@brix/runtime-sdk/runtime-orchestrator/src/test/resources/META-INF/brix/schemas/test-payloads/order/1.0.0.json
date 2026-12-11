@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/test-payloads/order/1.0.0",
+  "title": "PayloadSchemasTest: every rule of the platform's payload validator",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "small", "at", "day"],
+  "properties": {
+    "id": { "type": "integer", "x-brix-classification": "internal-identifier" },
+    "small": { "type": "integer", "format": "int32", "x-brix-classification": "operational" },
+    "wide": { "type": "integer", "format": "int64" },
+    "maybe": { "type": ["integer", "null"] },
+    "at": { "type": "string", "format": "date-time" },
+    "day": { "type": "string", "format": "date" },
+    "code": { "type": "string", "pattern": "[0-9]+", "maxLength": 3, "x-brix-classification": "personal" },
+    "counts": { "type": "array", "items": { "type": "integer" } },
+    "price": { "type": "number" },
+    "line": { "$ref": "brix://schemas/test-payloads/line/1.0.0" }
+  }
+}

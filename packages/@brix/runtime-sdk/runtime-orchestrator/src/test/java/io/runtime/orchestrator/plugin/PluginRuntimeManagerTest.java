@@ -138,6 +138,7 @@ class PluginRuntimeManagerTest {
             Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
                 .requiredCapabilities(List.of(EventBusCapability.class.getName()))
                 .eventPublication("TenantFirstOwnerAccepted", "1.0.0", EventReliability.CRITICAL)
+                .publicationSchema("TenantFirstOwnerAccepted", "brix://schemas/plugin-a/tenant-first-owner-accepted/1.0.0")
                 .build()),
             registry,
             List.of("plugin-a"));
@@ -156,6 +157,7 @@ class PluginRuntimeManagerTest {
             Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
                 .data("platform_tenant", "platform_tenant_outbox", "platform_tenant_inbox")
                 .eventPublication("TenantFirstOwnerAccepted", "1.0.0", EventReliability.CRITICAL)
+                .publicationSchema("TenantFirstOwnerAccepted", "brix://schemas/plugin-a/tenant-first-owner-accepted/1.0.0")
                 .build()),
             registry,
             List.of("plugin-a"));
@@ -175,6 +177,7 @@ class PluginRuntimeManagerTest {
                 .requiredCapabilities(List.of(EventBusCapability.class.getName()))
                 .data("platform_tenant", "platform_tenant_outbox", "platform_tenant_inbox")
                 .eventPublication("TenantFirstOwnerAccepted", "1.0.0", EventReliability.CRITICAL)
+                .publicationSchema("TenantFirstOwnerAccepted", "brix://schemas/plugin-a/tenant-first-owner-accepted/1.0.0")
                 .build()),
             registry,
             List.of("plugin-a"));
@@ -183,6 +186,49 @@ class PluginRuntimeManagerTest {
 
         assertTrue(plugin.started);
         assertTrue(manager.ready());
+    }
+
+    @Test
+    void aPublicationWithoutASchemaStopsThePluginBeforeItStarts() {
+        // RFC-019 draft MESSAGE-033 item 5 (D240): the bus checks every payload against the declared schema.
+        RecordingPlugin plugin = new RecordingPlugin();
+        PluginRuntimeManager manager = manager(
+            List.of(plugin),
+            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
+                .requiredCapabilities(List.of(EventBusCapability.class.getName()))
+                .data("platform_tenant", "platform_tenant_outbox", "platform_tenant_inbox")
+                .eventPublication("TenantFirstOwnerAccepted", "1.0.0", EventReliability.CRITICAL)
+                .build()),
+            eventBusRegistry(),
+            List.of("plugin-a"));
+
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+        assertTrue(refused.getMessage().contains("publication 'TenantFirstOwnerAccepted' declares no schemaRef"),
+            refused.getMessage());
+        assertFalse(plugin.started);
+        assertFalse(manager.ready());
+    }
+
+    @Test
+    void aPublicationWhoseSchemaDoesNotCompileStopsThePluginBeforeItStarts() {
+        // D239: the schema compiles when the plugin starts, never at its first event.
+        RecordingPlugin plugin = new RecordingPlugin();
+        PluginRuntimeManager manager = manager(
+            List.of(plugin),
+            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
+                .requiredCapabilities(List.of(EventBusCapability.class.getName()))
+                .data("platform_tenant", "platform_tenant_outbox", "platform_tenant_inbox")
+                .eventPublication("BrokenPattern", "1.0.0", EventReliability.CRITICAL)
+                .publicationSchema("BrokenPattern", "brix://schemas/plugin-a/broken-pattern/1.0.0")
+                .build()),
+            eventBusRegistry(),
+            List.of("plugin-a"));
+
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+        assertTrue(refused.getMessage().contains("publication 'BrokenPattern': the schema "
+            + "brix://schemas/plugin-a/broken-pattern/1.0.0 does not compile"), refused.getMessage());
+        assertFalse(plugin.started);
+        assertFalse(manager.ready());
     }
 
     @Test
@@ -209,6 +255,7 @@ class PluginRuntimeManagerTest {
                 .requiredCapabilities(List.of(EventBusCapability.class.getName()))
                 .data("plugin_a", "plugin_a_outbox", "")
                 .eventPublication("OrderPlaced", "1.0.0", EventReliability.CRITICAL)
+                .publicationSchema("OrderPlaced", "brix://schemas/plugin-a/order-placed/1.0.0")
                 .build()),
             registry,
             List.of("plugin-a"),
@@ -257,6 +304,7 @@ class PluginRuntimeManagerTest {
             List.of(plugin),
             Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
                 .eventPublication("MemberSeen", "1.0.0", EventReliability.BEST_EFFORT)
+                .publicationSchema("MemberSeen", "brix://schemas/plugin-a/member-seen/1.0.0")
                 .eventSubscription("seen", "MemberSeen", ">=1.0.0 <2.0.0", "seen.v1", "event-standard",
                     PluginRuntimeDescriptor.EventSubscription.NO_DURABLE_IDEMPOTENCY)
                 .build()),
@@ -279,6 +327,7 @@ class PluginRuntimeManagerTest {
                 .requiredCapabilities(List.of(EventBusCapability.class.getName()))
                 .data("platform_tenant", "platform_tenant_outbox", "platform_tenant_inbox")
                 .eventPublication("TenantFirstOwnerAccepted", "1.0.0", EventReliability.CRITICAL)
+                .publicationSchema("TenantFirstOwnerAccepted", "brix://schemas/plugin-a/tenant-first-owner-accepted/1.0.0")
                 .eventSubscription("projection", "TenantFirstOwnerAccepted", ">=1.0.0 <2.0.0", "projection.v1",
                     "event-standard", PluginRuntimeDescriptor.EventSubscription.NO_DURABLE_IDEMPOTENCY)
                 .build()),
@@ -645,6 +694,7 @@ class PluginRuntimeManagerTest {
             .requiredCapabilities(List.of(EventBusCapability.class.getName()))
             .data("platform_tenant", "platform_tenant_outbox", "platform_tenant_inbox")
             .eventPublication("TenantFirstOwnerAccepted", "1.0.0", EventReliability.CRITICAL)
+            .publicationSchema("TenantFirstOwnerAccepted", "brix://schemas/plugin-a/tenant-first-owner-accepted/1.0.0")
             .eventSubscription(
                 "projection", "TenantFirstOwnerAccepted", ">=1.0.0 <2.0.0", "projection.v1", "event-standard",
                 "persistent-inbox")
@@ -1284,6 +1334,7 @@ class PluginRuntimeManagerTest {
             .requiredCapabilities(List.of(EventBusCapability.class.getName()))
             .data(pluginId.replace('-', '_'), pluginId.replace('-', '_') + "_outbox", "")
             .eventPublication("OrderPlaced", version, EventReliability.CRITICAL)
+            .publicationSchema("OrderPlaced", "brix://schemas/" + pluginId + "/order-placed/" + version)
             .build();
     }
 

@@ -170,9 +170,11 @@ event it generates nothing: the payload record stays yours. It checks the schema
 array may go without `maxItems` here) and against its earlier minor versions, and lists the event and the schema's
 content hash in `contracts.api`.
 
-The runtime refuses to start a plugin whose declared schema file is missing or has another `$id`. Check that the
-payload matches the schema, and that the event has its contract file, in your own build with `EventSchemaContract`
-from the `runtime-orchestrator` test jar:
+Every published event declares its schema: the runtime checks each payload against it when you publish (see
+[How the runtime checks a payload](#how-the-runtime-checks-a-payload)). It refuses to start a plugin whose publication
+has no `schemaRef`, or whose schema file is missing, has another `$id` or does not compile. Check that the payload
+matches the schema, and that the event has its contract file, in your own build with `EventSchemaContract` from the
+`runtime-orchestrator` test jar:
 
 ```java title="sample-orders-server: SampleOrdersEventSchemasTest.java (excerpt)"
 EventSchemaContract.verify(SampleOrdersPlugin.class, Map.of(
@@ -194,7 +196,7 @@ the host or of a plugin reaches the payloads.
 | Java type | JSON |
 |---|---|
 | record component | a member of the same name |
-| `null`, or an empty `Optional` | the member is left out |
+| `null`, or an empty `Optional` | the member is left out, of a record and of a `Map` |
 | `String` | a string, UTF-8, with no escape for characters outside ASCII |
 | `int`, `long`, `Integer`, `Long` | an integer, every digit (ids above 2^53 included) |
 | `BigDecimal` | a number with its scale and every digit, in plain notation: `10.50`, `1000` (never `1E+3`) |
@@ -203,6 +205,11 @@ the host or of a plugin reaches the payloads.
 | `LocalDate` | `"2026-12-31"` |
 | enum | the constant's name, never its `toString()` or its index |
 | `List` | an array, even with one element |
+
+A type outside this table is written as these settings write it, such as a `LocalDateTime` as
+`"2026-12-10T12:00:00"`, a `double` as `0.1` (NaN and the infinities as the strings `"NaN"`, `"Infinity"`) and a
+`Duration` as `"PT1M30S"`. Whether that is valid is your schema's to say: the runtime checks the JSON, not the Java
+type.
 
 ```json title="what a payload of every type looks like on the wire (its note is null, so it is left out)"
 {"tenantId":1034986858917924864,"orderId":"订单-1001 café","attempts":3,"amount":10.50,"paidAt":"2026-12-08T11:30:16.123456Z","dueDate":"2026-12-31","status":"PARTLY_PAID","refunded":false,"items":[7],"line":{"sku":"sku-1","count":2}}
@@ -219,7 +226,37 @@ the host or of a plugin reaches the payloads.
   these rules write it, also when an operator replays a parked event, so `10.50` arrives as `10.50` with every digit,
   and a command's provider takes its key with the same fingerprint as in process. A record that was on a topic before
   the platform did so carries the value it was sent with.
-- `EventSchemaContract` validates your sample payload written by these rules, as the outbox writes it.
+- `EventSchemaContract` validates your sample payload written by these rules, as the outbox writes it, under the
+  rules below, so it fails your build where a host would refuse the event. It takes a `Duration` or a `Period` as the
+  string it is written as.
+
+#### How the runtime checks a payload
+
+When you publish an event, the runtime writes its payload by the rules above and validates the JSON against the
+schema your manifest declares for the event type: a CRITICAL or STANDARD event before it is written to the outbox, a
+BEST_EFFORT event before it is handed to its sender. The schemas compile when your plugin starts. The rules are the
+same on every host, and neither a host nor a plugin can turn them off:
+
+- JSON Schema 2020-12. A schema that names another dialect does not compile.
+- `format` is checked: a `date-time` is an RFC 3339 date-time with its offset (`2026-12-10T12:00:00+09:00` or
+  `...Z`; an `Instant` is always written so), and a `date` is an RFC 3339 full-date that exists (`2026-02-30` is
+  refused). An `integer` whose `format` is `int32` lies within 32 signed bits; one whose `format` is `int64`, or that
+  has no `format`, within 64, as the generated contract types read it.
+- A keyword that starts with `x-brix-`, such as `x-brix-classification`, is an annotation: it changes no result.
+- Every other keyword means what JSON Schema says: `pattern` is not anchored (write `^...$` to match the whole
+  string), and `maxLength` counts characters as code points.
+- A `$ref` names another brix schema on the class path (`brix://schemas/...`, or relative to the schema's `$id`) or
+  a place in its own document (`#/$defs/...`). The schemas a schema refers to compile with it when your plugin
+  starts, so a reference that leads nowhere stops the plugin, not an event.
+
+A payload that breaks its schema is refused in the publish call with `event.payload_invalid`, like a missing payload
+(see the table below): nothing is written or sent, and the exception rolls your unit of work back, so the business
+change and the event commit together or not at all. If your code catches it, your change commits without the event.
+The WARN line lists each violation by where it is and the rule it breaks, such as
+`violations=[/targetId maxLength, /tenantId required, (root) additionalProperties]`, never a value of the payload: a
+missing member is named by the schema's name for it, an extra one only by the object it is in, and a member name your
+schema does not declare, such as a map's key, is written `*` (`/scores/* maximum`). Subscribers still read leniently,
+as above; they do not validate again.
 
 ### 3. Write the event class
 
@@ -310,11 +347,12 @@ handler that runs into one is retried and then parked:
 | `event.no_active_transaction` | A CRITICAL or STANDARD event outside your unit of work (`no_unit_of_work`) or in a read-only one (`read_only`; a GET endpoint runs read-only), or a TENANT BEST_EFFORT event outside your unit of work (`no_unit_of_work`) | 500 |
 | `event.tenant_unreached` | A TENANT event names a tenant your unit of work does not reach (`tenant_unreached`) | 500 |
 | `event.invalid` | A domain event (`domain_event`): domain events stay inside your plugin. A PLATFORM event that names a tenant (`platform_with_tenant`), a TENANT event whose tenant is not a number (`tenant_not_numeric`), or an event whose `scope()` is neither (`scope_invalid`) | 500 |
-| `event.payload_invalid` | The event has no `payload()` (`payload_missing`), or its payload does not write, such as a getter that throws (`payload_unwritable`) | 500 |
+| `event.payload_invalid` | The event has no `payload()` (`payload_missing`), its payload does not write, such as a getter that throws (`payload_unwritable`), or it breaks its schema (`schema_violation`, see [How the runtime checks a payload](#how-the-runtime-checks-a-payload)) | 500 |
 
 The exception carries the code, the event type as `eventType` and the cause, nothing else. The endpoint does not log a
 failure with a known code, so the runtime says why in one WARN line, `event=event.publish_refused`, with the code, your
-plugin (`owner`), the event type, the event id and the `reason`, never a value of the event. The host's direct bus,
+plugin (`owner`), the event type, the event id and the `reason`, and for `schema_violation` the `violations`, never a
+value of the event. The host's direct bus,
 which only the modules that are not yet plugins use, refuses with the same codes: `event.invalid` also for an event
 without a tenant (`tenant_missing`), one that makes no valid envelope (`envelope_invalid`) or a record Kafka can never
 take; `event.undeclared` for a type a plugin declares (`declared_by_plugin`); and `event.send_failed` (503) when the

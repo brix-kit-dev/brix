@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/test-payloads/bad-pattern/1.0.0",
+  "type": "object",
+  "properties": { "code": { "type": "string", "pattern": "[" } }
+}

@@ -7,6 +7,7 @@
 package io.infra.adapter.persistence.jpa;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -61,6 +62,8 @@ import io.runtime.sdk.event.IntegrationEvent;
 class OwnerOutboxEventBusTest {
 
     private static final String OWNER = "test-owner";
+    /** The class path that holds the test owner's payload schemas. */
+    private static final ClassLoader SCHEMAS = OwnerOutboxEventBusTest.class.getClassLoader();
     private static final Instant NOW = Instant.parse("2026-10-29T01:00:00Z");
 
     private final String outbox = "owner_outbox_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
@@ -259,7 +262,8 @@ class OwnerOutboxEventBusTest {
         transactions = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         List<PluginManifest.EventPublish> publications = new PluginManifestLoader()
             .loadActiveFromClasspath(OwnerOutboxEventBusTest.class).getEvents().getPublishes();
-        bus = new OwnerOutboxEventBus(OWNER, outbox, publications, dataSource, Clock.fixed(NOW, ZoneOffset.UTC));
+        bus = new OwnerOutboxEventBus(OWNER, outbox, publications, SCHEMAS, dataSource,
+            Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @AfterEach
@@ -361,7 +365,8 @@ class OwnerOutboxEventBusTest {
         sometimes.setEventType("MemberAccepted");
         sometimes.setVersion("1.2.0");
         sometimes.setReliability("SOMETIMES");
-        OwnerOutboxEventBus unknown = new OwnerOutboxEventBus(OWNER, outbox, List.of(sometimes), dataSource,
+        sometimes.setSchemaRef("brix://schemas/test-owner/member-accepted/1.0.0");
+        OwnerOutboxEventBus unknown = new OwnerOutboxEventBus(OWNER, outbox, List.of(sometimes), SCHEMAS, dataSource,
             Clock.fixed(NOW, ZoneOffset.UTC));
         MemberAcceptedEvent event = new MemberAcceptedEvent("910001");
 
@@ -445,7 +450,7 @@ class OwnerOutboxEventBusTest {
     void anOwnerWithoutAnOutboxPublishesOnlyBestEffortEvents() {
         List<PluginManifest.EventPublish> publications = new PluginManifestLoader()
             .loadActiveFromClasspath(OwnerOutboxEventBusTest.class).getEvents().getPublishes();
-        OwnerOutboxEventBus withoutOutbox = new OwnerOutboxEventBus(OWNER, null, publications, dataSource,
+        OwnerOutboxEventBus withoutOutbox = new OwnerOutboxEventBus(OWNER, null, publications, SCHEMAS, dataSource,
             Clock.fixed(NOW, ZoneOffset.UTC), () -> message -> { });
 
         MemberAcceptedEvent critical = new MemberAcceptedEvent("910001");
@@ -457,8 +462,8 @@ class OwnerOutboxEventBusTest {
     private OwnerOutboxEventBus busSendingTo(BestEffortEventSender sender) {
         List<PluginManifest.EventPublish> publications = new PluginManifestLoader()
             .loadActiveFromClasspath(OwnerOutboxEventBusTest.class).getEvents().getPublishes();
-        return new OwnerOutboxEventBus(OWNER, outbox, publications, dataSource, Clock.fixed(NOW, ZoneOffset.UTC),
-            () -> sender);
+        return new OwnerOutboxEventBus(OWNER, outbox, publications, SCHEMAS, dataSource,
+            Clock.fixed(NOW, ZoneOffset.UTC), () -> sender);
     }
 
     @Test
@@ -516,6 +521,139 @@ class OwnerOutboxEventBusTest {
             "a member that cannot be read");
         assertInstanceOf(JacksonException.class, refused.getCause(), "kept for the log only");
         assertEquals(0, rows());
+    }
+
+    @Test
+    void aPayloadThatBreaksItsSchemaIsRefusedBeforeTheOutboxAndTheLogNamesTheRuleNotTheValue() {
+        // Standard-link plan D239, D240; RFC-019 draft MESSAGE-033 items 1, 3 and 4.
+        IntegrationEvent longRole = memberAccepted(Map.of("memberId", 7, "role", "SECRET-ROLE"));
+        Refusal refusal = refusal(() -> inUnitOfWork(OWNER, false, TenantScope.tenant(910001L),
+            status -> bus.publishIntegration(longRole)), "a role longer than its schema allows");
+
+        assertSame(Code.PAYLOAD_INVALID, refusal.exception().errorCode());
+        assertEquals(Map.of("eventType", "MemberAccepted"), refusal.exception().safeParameters());
+        assertNull(refusal.exception().getCause(), "the violations are in the log, not in the exception");
+        assertEquals(List.of(warning(Code.PAYLOAD_INVALID, "MemberAccepted", longRole.getEventId(), "schema_violation")
+            + " violations=[/role maxLength]"), refusal.warnings());
+        assertEquals(0, rows());
+
+        // Before the outbox, not after: a plugin that catches the refusal and commits leaves no row behind.
+        inUnitOfWork(OWNER, false, TenantScope.tenant(910001L), status -> refusal(
+            () -> bus.publishIntegration(longRole), "caught by the plugin, whose unit of work then commits"));
+        assertEquals(0, rows(), "nothing was written before the check");
+
+        IntegrationEvent noMember = memberAccepted(Map.of("member", "SECRET-NAME"));
+        Refusal missing = refusal(() -> inUnitOfWork(OWNER, false, TenantScope.tenant(910001L),
+            status -> bus.publishIntegration(noMember)), "a required member left out and an extra one");
+        assertEquals(1, missing.warnings().size());
+        String line = missing.warnings().get(0);
+        assertTrue(line.contains("/memberId required") && line.contains("(root) additionalProperties"), line);
+        assertFalse(line.contains("SECRET-NAME") || line.contains("member,") || line.contains("member]"),
+            "neither the value nor the payload's own member name: " + line);
+        assertEquals(0, rows());
+    }
+
+    @Test
+    void aBestEffortPayloadThatBreaksItsSchemaIsNeitherRegisteredNorSent() {
+        List<CanonicalOutboxMessage> sent = new ArrayList<>();
+        OwnerOutboxEventBus bestEffortBus = busSendingTo(sent::add);
+        IntegrationEvent longNote = heartbeat(Map.of("note", "a note too long"));
+
+        // The caller catches the refusal and its transaction commits: a registered send would leave now.
+        List<Refusal> inTransaction = new ArrayList<>();
+        inUnitOfWork(OWNER, false, TenantScope.none(), status -> inTransaction.add(
+            refusal(() -> bestEffortBus.publishIntegration(longNote), "a BEST_EFFORT event in a transaction")));
+        assertSame(Code.PAYLOAD_INVALID, inTransaction.get(0).exception().errorCode());
+        assertEquals(List.of(warning(Code.PAYLOAD_INVALID, "Heartbeat", longNote.getEventId(), "schema_violation")
+            + " violations=[/note maxLength]"), inTransaction.get(0).warnings());
+        assertEquals(List.of(), sent, "nothing was registered to leave after the commit");
+        Refusal outside = refusal(() -> bestEffortBus.publishIntegration(longNote), "outside a transaction");
+        assertSame(Code.PAYLOAD_INVALID, outside.exception().errorCode());
+        assertEquals(List.of(), sent, "nor sent at once");
+    }
+
+    @Test
+    void aRefusedPayloadRollsTheBusinessChangeBackWithIt() {
+        // D239: the exception rolls the Owner's unit of work back (root BRX-RS-ERROR-011); nothing of it commits.
+        String members = "owner_members_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        jdbc.execute("CREATE TABLE " + members + " (member_id BIGINT PRIMARY KEY)");
+        try {
+            IntegrationEvent invalid = memberAccepted(Map.of("memberId", "seven"));
+            refusal(() -> inUnitOfWork(OWNER, false, TenantScope.tenant(910001L), status -> {
+                jdbc.update("INSERT INTO " + members + " (member_id) VALUES (7)");
+                bus.publishIntegration(invalid);
+            }), "an event that breaks its schema");
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM " + members, Integer.class),
+                "the business change rolled back");
+            assertEquals(0, rows());
+
+            inUnitOfWork(OWNER, false, TenantScope.tenant(910001L), status -> {
+                jdbc.update("INSERT INTO " + members + " (member_id) VALUES (7)");
+                bus.publishIntegration(new MemberAcceptedEvent("910001"));
+            });
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM " + members, Integer.class), "the control");
+            assertEquals(1, rows());
+        } finally {
+            jdbc.execute("DROP TABLE " + members);
+        }
+    }
+
+    @Test
+    void aPublicationWithoutASchemaOrWithOneThatIsMissingMakesNoBus() {
+        // D239: the schemas compile when the bus is made, never at an event.
+        PluginManifest.EventPublish unchecked = new PluginManifest.EventPublish();
+        unchecked.setEventType("MemberAccepted");
+        unchecked.setVersion("1.2.0");
+        unchecked.setReliability("CRITICAL");
+        IllegalArgumentException noSchema = assertThrows(IllegalArgumentException.class, () -> new OwnerOutboxEventBus(
+            OWNER, outbox, List.of(unchecked), SCHEMAS, dataSource, Clock.fixed(NOW, ZoneOffset.UTC)));
+        assertEquals(OWNER + " publishes MemberAccepted without a schemaRef", noSchema.getMessage());
+
+        unchecked.setSchemaRef("brix://schemas/test-owner/absent/1.0.0");
+        IllegalArgumentException missing = assertThrows(IllegalArgumentException.class, () -> new OwnerOutboxEventBus(
+            OWNER, outbox, List.of(unchecked), SCHEMAS, dataSource, Clock.fixed(NOW, ZoneOffset.UTC)));
+        assertTrue(missing.getMessage().contains("META-INF/brix/schemas/test-owner/absent/1.0.0.json"),
+            missing.getMessage());
+    }
+
+    /** A MemberAccepted event of tenant 910001 with the given payload. */
+    private static IntegrationEvent memberAccepted(Object payload) {
+        return new IntegrationEvent(OWNER, "910001") {
+            @Override
+            public String eventTypeId() {
+                return "MemberAccepted";
+            }
+
+            @Override
+            public String getRoutingKey() {
+                return "member-7";
+            }
+
+            @Override
+            public Object payload() {
+                return payload;
+            }
+        };
+    }
+
+    /** A PLATFORM Heartbeat event with the given payload. */
+    private static IntegrationEvent heartbeat(Object payload) {
+        return new IntegrationEvent(OWNER) {
+            @Override
+            public String eventTypeId() {
+                return "Heartbeat";
+            }
+
+            @Override
+            public String getRoutingKey() {
+                return "heartbeat";
+            }
+
+            @Override
+            public Object payload() {
+                return payload;
+            }
+        };
     }
 
     /** What the bus threw and the WARN lines it logged. */

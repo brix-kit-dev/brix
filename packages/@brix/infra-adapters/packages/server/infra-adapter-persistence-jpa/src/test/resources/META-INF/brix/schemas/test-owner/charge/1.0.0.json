@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/test-owner/charge/1.0.0",
+  "title": "PayloadHostSettingsTest: the payload of ChargeRecorded and ChargeNoticed, the payload vector",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tenantId", "orderId", "amount", "paidAt", "dueDate", "status", "refunded", "items", "line"],
+  "properties": {
+    "tenantId": { "type": "integer", "format": "int64", "x-brix-classification": "internal-identifier" },
+    "orderId": { "type": "string", "x-brix-classification": "internal-identifier" },
+    "attempts": { "type": "integer", "format": "int32", "x-brix-classification": "operational" },
+    "amount": { "type": "number", "x-brix-classification": "operational" },
+    "paidAt": { "type": "string", "format": "date-time", "x-brix-classification": "operational" },
+    "dueDate": { "type": "string", "format": "date", "x-brix-classification": "operational" },
+    "status": { "type": "string", "enum": ["PAID", "PARTLY_PAID"], "x-brix-classification": "operational" },
+    "refunded": { "type": "boolean", "x-brix-classification": "operational" },
+    "items": {
+      "type": "array",
+      "items": { "type": "integer", "format": "int64" },
+      "x-brix-classification": "internal-identifier"
+    },
+    "line": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sku", "count"],
+      "properties": {
+        "sku": { "type": "string", "x-brix-classification": "operational" },
+        "count": { "type": "integer", "format": "int32", "x-brix-classification": "operational" }
+      }
+    },
+    "note": { "type": "string", "x-brix-classification": "operational" }
+  }
+}

@@ -47,6 +47,15 @@ events:
       schemaRef: brix://schemas/test-owner/heartbeat/1.0.0
       version: 1.0.0
       reliability: BEST_EFFORT
+    # PayloadHostSettingsTest: the payload vector, through the outbox and after the commit.
+    - eventType: ChargeRecorded
+      schemaRef: brix://schemas/test-owner/charge/1.0.0
+      version: 1.0.0
+      reliability: CRITICAL
+    - eventType: ChargeNoticed
+      schemaRef: brix://schemas/test-owner/charge/1.0.0
+      version: 1.0.0
+      reliability: BEST_EFFORT
   subscribes: []
 tasks:
   provides: []

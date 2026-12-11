@@ -244,10 +244,13 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
     public Optional<EventBusCapability> eventBusFor(String ownerModuleId) {
         Objects.requireNonNull(ownerModuleId, "ownerModuleId must not be null");
         // Every Owner that declares the event bus gets its own (Kafka design §14 K21): it writes CRITICAL and
-        // STANDARD events to its data.outbox, and sends BEST_EFFORT ones with the identity the runtime binds.
+        // STANDARD events to its data.outbox, and sends BEST_EFFORT ones with the identity the runtime binds. It checks
+        // each payload against the schema its publication declares, compiled from the class path of the manifests
+        // (standard-link plan D239).
         return eventBuses.computeIfAbsent(ownerModuleId, ownerId -> owners.declaresEventBus(ownerId)
             ? Optional.of((EventBusCapability) new OwnerOutboxEventBus(ownerId, owners.outboxOf(ownerId).orElse(null),
-                owners.publicationsOf(ownerId), dataSource, Clock.systemUTC(), () -> bestEffort.get()))
+                owners.publicationsOf(ownerId), owners.classLoader(), dataSource, Clock.systemUTC(),
+                () -> bestEffort.get()))
             : Optional.empty());
     }
 

@@ -63,6 +63,9 @@ class MessagePayloadsTest {
     record Noted(String orderId, Optional<String> note) {
     }
 
+    record WithLines(String orderId, Map<String, Optional<String>> lines) {
+    }
+
     @Test
     void thePayloadIsWrittenAsTheVectorByteForByte() {
         assertEquals(PayloadVectors.CHARGE_JSON, MessagePayloads.write(PayloadVectors.CHARGE));
@@ -102,6 +105,16 @@ class MessagePayloadsTest {
         map.put("orderId", "o-1");
         map.put("note", null);
         assertEquals("{\"orderId\":\"o-1\"}", MessagePayloads.write(map));
+        // D243: a map's empty Optional too, as a record's; a present one is its value.
+        map.put("note", Optional.empty());
+        map.put("tag", Optional.of("t"));
+        assertEquals("{\"orderId\":\"o-1\",\"tag\":\"t\"}", MessagePayloads.write(map));
+        Map<String, Optional<String>> typed = new LinkedHashMap<>();
+        typed.put("note", Optional.empty());
+        typed.put("tag", Optional.of("t"));
+        assertEquals("{\"tag\":\"t\"}", MessagePayloads.write(typed));
+        assertEquals("{\"orderId\":\"o-1\",\"lines\":{\"tag\":\"t\"}}",
+            MessagePayloads.write(new WithLines("o-1", typed)), "a map inside a record");
         ObjectNode tree = JsonNodeFactory.instance.objectNode().put("orderId", "o-1");
         tree.putNull("note");
         assertEquals("{\"orderId\":\"o-1\"}", MessagePayloads.write(tree));

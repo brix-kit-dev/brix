@@ -62,10 +62,14 @@ import io.runtime.sdk.annotation.Since;
  * {@link EventPublishException} and a stable code of {@link EventPublishException.Code}: an undeclared type
  * ({@code event.undeclared}), a CRITICAL or STANDARD event outside a writable unit of work of the plugin
  * ({@code event.no_active_transaction}), a tenant the unit of work does not reach ({@code event.tenant_unreached}), an
- * event that cannot be published this way ({@code event.invalid}) or a payload that is missing or does not write
- * ({@code event.payload_invalid}). Each is the plugin's own defect: an endpoint answers it 500 with its code, and a
- * command or event handler that runs into it is retried and then parked. The runtime logs why in one WARN line,
- * {@code event=event.publish_refused} (standard-link plan queue item 37, D241).</p>
+ * event that cannot be published this way ({@code event.invalid}) or a payload that is missing, does not write or
+ * breaks the JSON Schema the manifest declares for the event type ({@code event.payload_invalid}): the runtime checks
+ * every payload, as it writes it, against that schema (standard-link plan D239, D240). Each is the plugin's own
+ * defect: nothing of the event is written or sent, an endpoint answers it 500 with its code, the exception rolls the
+ * plugin's unit of work back unless the plugin catches it, and a command or event handler that runs into it is
+ * retried and then parked. The runtime logs why in one WARN line,
+ * {@code event=event.publish_refused}, which names a schema's violations by path and rule, never by value
+ * (standard-link plan queue item 37, D241).</p>
  *
  * <p>Subscriptions are not made through this interface: a subscriber declares them under
  * {@code events.subscribes} and binds a {@link io.runtime.sdk.plugin.EventHandler} factory.</p>
@@ -92,7 +96,7 @@ public interface EventBusCapability {
      * </ul>
      *
      * @param event The domain event to publish, must not be null
-     * @throws IllegalArgumentException if event is null
+     * @throws NullPointerException if event is null
      * @throws EventPublishException with the code {@code event.invalid} from a bus that keeps domain events inside
      *     their plugin, as the runtime's buses do
      */
@@ -117,7 +121,7 @@ public interface EventBusCapability {
      * ordering across event types or keys (root BRX-RS-MESSAGE-027; Kafka design D31).</p>
      *
      * @param event The integration event to publish, must not be null
-     * @throws IllegalArgumentException if event is null
+     * @throws NullPointerException if event is null
      * @throws EventPublishException with a stable code of {@link EventPublishException.Code} when the runtime
      *     refuses the event (see Refusals above)
      */

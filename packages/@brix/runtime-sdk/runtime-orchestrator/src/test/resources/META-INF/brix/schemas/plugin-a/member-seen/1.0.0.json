@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/plugin-a/member-seen/1.0.0",
+  "title": "PluginRuntimeManagerTest: a published event's payload schema",
+  "type": "object"
+}

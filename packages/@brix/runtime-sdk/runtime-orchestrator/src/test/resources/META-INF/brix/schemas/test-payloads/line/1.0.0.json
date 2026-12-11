@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/test-payloads/line/1.0.0",
+  "title": "PayloadSchemasTest: a schema another one refers to, under the same rules",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["quantity"],
+  "properties": {
+    "quantity": { "type": "integer", "x-brix-classification": "operational" }
+  }
+}

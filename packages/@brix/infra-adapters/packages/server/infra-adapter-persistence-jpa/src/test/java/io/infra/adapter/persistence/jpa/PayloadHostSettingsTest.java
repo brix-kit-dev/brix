@@ -104,9 +104,9 @@ class PayloadHostSettingsTest {
         }
     }
 
-    /** A tenant fact the owner's outbox records. */
-    static final class MemberAcceptedEvent extends IntegrationEvent {
-        MemberAcceptedEvent() {
+    /** A tenant fact the owner's outbox records, of a type whose schema describes the payload vector. */
+    static final class ChargeRecordedEvent extends IntegrationEvent {
+        ChargeRecordedEvent() {
             super(OWNER, TENANT);
         }
 
@@ -121,9 +121,9 @@ class PayloadHostSettingsTest {
         }
     }
 
-    /** A BEST_EFFORT event, which leaves after the commit without an outbox row. */
-    static final class HeartbeatEvent extends IntegrationEvent {
-        HeartbeatEvent() {
+    /** A BEST_EFFORT event of the same schema, which leaves after the commit without an outbox row. */
+    static final class ChargeNoticedEvent extends IntegrationEvent {
+        ChargeNoticedEvent() {
             super(OWNER);
         }
 
@@ -220,8 +220,8 @@ class PayloadHostSettingsTest {
         CommandSender commands = (CommandSender) owners.commandBusFor(OWNER).orElseThrow();
 
         TenantScopes.within(TenantScope.tenant(Long.parseLong(TENANT)), () -> persistence.unitOfWork().required(() -> {
-            owners.eventBusFor(OWNER).orElseThrow().publishIntegration(new MemberAcceptedEvent());
-            owners.eventBusFor(OWNER).orElseThrow().publishIntegration(new HeartbeatEvent());
+            owners.eventBusFor(OWNER).orElseThrow().publishIntegration(new ChargeRecordedEvent());
+            owners.eventBusFor(OWNER).orElseThrow().publishIntegration(new ChargeNoticedEvent());
             return commands.send(CommandRequest.of("ReserveStock", PayloadVectors.CHARGE, "order", "o-7")
                 .forTenant(TENANT), "1.1.0", null);
         }));

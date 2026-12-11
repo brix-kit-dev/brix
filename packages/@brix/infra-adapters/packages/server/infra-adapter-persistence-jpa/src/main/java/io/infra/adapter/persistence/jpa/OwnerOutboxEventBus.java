@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -35,6 +36,7 @@ import tools.jackson.core.JacksonException;
 import io.runtime.manifest.model.PluginManifest;
 import io.runtime.orchestrator.event.BestEffortEventSender;
 import io.runtime.orchestrator.event.MessagePayloads;
+import io.runtime.orchestrator.event.PayloadSchemas;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.EventPublishException;
@@ -54,9 +56,15 @@ import io.runtime.sdk.event.IntegrationEvent;
  * at once. A TENANT event may only name a tenant the transaction already reaches: subscribers run in that
  * tenant's scope, so the producer must not choose it freely. The relay delivers the committed rows.</p>
  *
+ * <p>Every payload is checked, as the platform's codec writes it, against the schema the manifest declares for its
+ * event type, before a CRITICAL or STANDARD event is written to the outbox and before a BEST_EFFORT one is handed to
+ * its sender (standard-link plan D239, D240; RFC-019 draft MESSAGE-033). The schemas compile when the bus is made,
+ * so a publication without a schema, or with one that does not compile, never makes a bus.</p>
+ *
  * <p>A refused event raises an {@link EventPublishException} with a stable code, before anything is written or sent,
  * and the bus says why in one WARN line, {@code event=event.publish_refused}, with the code, the owner, the event
- * type, the event id and a reason token: the exception carries only its code, the event type and the cause (root
+ * type, the event id and a reason token, and for a payload that breaks its schema the path and rule of each
+ * violation, never a value: the exception carries only its code, the event type and the cause (root
  * BRX-RS-ERROR-007, ERROR-013), and an endpoint does not log a failure with a known code (standard-link plan queue
  * item 37, D241).</p>
  */
@@ -73,6 +81,7 @@ final class OwnerOutboxEventBus implements EventBusCapability {
     private final String outbox;
     private final Supplier<BestEffortEventSender> bestEffort;
     private final Map<String, PluginManifest.EventPublish> publications;
+    private final Map<String, PayloadSchemas.Compiled> schemas;
     private final JdbcTemplate jdbc;
     private final Clock clock;
     private volatile String payloadPlaceholder;
@@ -81,21 +90,27 @@ final class OwnerOutboxEventBus implements EventBusCapability {
             String ownerId,
             String outbox,
             List<PluginManifest.EventPublish> publications,
+            ClassLoader schemaClasses,
             DataSource dataSource,
             Clock clock) {
-        this(ownerId, outbox, publications, dataSource, clock, () -> null);
+        this(ownerId, outbox, publications, schemaClasses, dataSource, clock, () -> null);
     }
 
     /**
      * Creates the Owner's event bus.
      *
      * @param outbox the Owner's {@code data.outbox}, or {@code null} when it publishes BEST_EFFORT events only
+     * @param publications the events the Owner's manifest declares under {@code events.publishes}
+     * @param schemaClasses the class path that holds the schema each publication's {@code schemaRef} names
      * @param bestEffort sends the Owner's BEST_EFFORT events; it may supply {@code null}, and they are dropped
+     * @throws IllegalArgumentException when a publication declares no schema, or its schema is missing or does not
+     *     compile
      */
     OwnerOutboxEventBus(
             String ownerId,
             String outbox,
             List<PluginManifest.EventPublish> publications,
+            ClassLoader schemaClasses,
             DataSource dataSource,
             Clock clock,
             Supplier<BestEffortEventSender> bestEffort) {
@@ -107,6 +122,7 @@ final class OwnerOutboxEventBus implements EventBusCapability {
         this.bestEffort = Objects.requireNonNull(bestEffort, "bestEffort must not be null");
         this.publications = publications.stream()
             .collect(Collectors.toUnmodifiableMap(PluginManifest.EventPublish::getEventType, Function.identity()));
+        this.schemas = compile(ownerId, this.publications.values(), schemaClasses);
         this.jdbc = new JdbcTemplate(Objects.requireNonNull(dataSource, "dataSource must not be null"));
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
@@ -148,6 +164,7 @@ final class OwnerOutboxEventBus implements EventBusCapability {
         }
         EventScope scope = event.scope();
         Long tenantId = tenantOf(event, scope, transaction);
+        String payload = checkedPayload(event);
         Instant now = clock.instant();
         jdbc.update("INSERT INTO " + outbox + " (message_id, event_id, message_kind, message_type, event_type,"
                 + " schema_version, reliability, producer_plugin_id, scope, tenant_id, partition_key, occurred_at,"
@@ -170,7 +187,7 @@ final class OwnerOutboxEventBus implements EventBusCapability {
             event.getCausationId(),
             traceparent(event.getTraceId()),
             MDC.get(MDC_TRACESTATE),
-            payload(event),
+            payload,
             Timestamp.from(now),
             Timestamp.from(now));
     }
@@ -194,6 +211,7 @@ final class OwnerOutboxEventBus implements EventBusCapability {
         } else if (scope != EventScope.PLATFORM) {
             throw refused(EventPublishException.Code.INVALID_EVENT, event, "scope_invalid", null);
         }
+        String payload = checkedPayload(event);
         Instant now = clock.instant();
         CanonicalOutboxMessage message = new CanonicalOutboxMessage(
             event.getEventId(),
@@ -211,7 +229,7 @@ final class OwnerOutboxEventBus implements EventBusCapability {
             event.getCausationId(),
             traceparent(event.getTraceId()),
             MDC.get(MDC_TRACESTATE),
-            payload(event),
+            payload,
             0);
         Runnable send = () -> {
             BestEffortEventSender sender = bestEffort.get();
@@ -279,6 +297,41 @@ final class OwnerOutboxEventBus implements EventBusCapability {
         } catch (JacksonException unwritable) {
             throw refused(EventPublishException.Code.PAYLOAD_INVALID, event, "payload_unwritable", unwritable);
         }
+    }
+
+    /**
+     * The payload as the platform's codec writes it, checked against the schema its publication declares (D239, D240).
+     * One that breaks a rule is refused before it is written or sent; the WARN line names each violation by its path
+     * and rule, never by a value.
+     */
+    private String checkedPayload(IntegrationEvent event) {
+        String payload = payload(event);
+        String eventType = event.eventTypeId();
+        List<PayloadSchemas.Violation> violations = schemas.get(eventType).violations(MessagePayloads.tree(payload));
+        if (!violations.isEmpty()) {
+            log.warn("event=event.publish_refused code={} owner={} type={} event_id={} reason=schema_violation"
+                + " violations={}", EventPublishException.Code.PAYLOAD_INVALID.wireCode(), ownerId, eventType,
+                event.getEventId(), violations);
+            throw new EventPublishException(EventPublishException.Code.PAYLOAD_INVALID,
+                Map.of("eventType", String.valueOf(eventType)), null);
+        }
+        return payload;
+    }
+
+    /** Compiles the schema of each publication once, when the bus is made (D239). */
+    private static Map<String, PayloadSchemas.Compiled> compile(String ownerId,
+            java.util.Collection<PluginManifest.EventPublish> publications, ClassLoader schemaClasses) {
+        Objects.requireNonNull(schemaClasses, "schemaClasses must not be null");
+        Map<String, PayloadSchemas.Compiled> compiled = new LinkedHashMap<>();
+        for (PluginManifest.EventPublish publication : publications) {
+            String schemaRef = publication.getSchemaRef();
+            if (schemaRef == null || schemaRef.isBlank()) {
+                throw new IllegalArgumentException(ownerId + " publishes " + publication.getEventType()
+                    + " without a schemaRef");
+            }
+            compiled.put(publication.getEventType(), PayloadSchemas.compile(schemaClasses, schemaRef.trim()));
+        }
+        return Map.copyOf(compiled);
     }
 
     /** PostgreSQL stores the payload as JSONB and needs the bound text cast; H2 and others take it as is. */

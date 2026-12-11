@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/test-owner/member-accepted/1.0.0",
+  "title": "OwnerOutboxEventBusTest: the payload of MemberAccepted",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["memberId"],
+  "properties": {
+    "memberId": { "type": "integer", "x-brix-classification": "internal-identifier" },
+    "role": { "type": "string", "maxLength": 8, "x-brix-classification": "operational" }
+  }
+}

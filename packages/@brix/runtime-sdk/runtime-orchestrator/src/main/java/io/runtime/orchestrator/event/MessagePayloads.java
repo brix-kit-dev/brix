@@ -25,7 +25,7 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>The payload's format is its JSON value, by these rules (D231):</p>
  * <ul>
  *   <li>a member is named after the record component, and a member whose value is null or an empty
- *       {@code Optional} is left out (D232);</li>
+ *       {@code Optional} is left out, of a record and of a map (D232, D243);</li>
  *   <li>a string is UTF-8, with no escape for a character outside ASCII; an integer is a JSON integer; a
  *       {@code BigDecimal} is a JSON number with its scale, in plain notation ({@code 10.50}, {@code 1000}, never
  *       {@code 1E+3}); a boolean is {@code true} or {@code false};</li>
@@ -77,13 +77,31 @@ public final class MessagePayloads {
         .disable(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES)
         // D231: a missing member reads as null, or as a primitive's default.
         .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
-        // D232: a member whose value is null is left out, of a record, a map or a tree.
-        .changeDefaultPropertyInclusion(inclusion ->
-            JsonInclude.Value.construct(JsonInclude.Include.NON_ABSENT, JsonInclude.Include.NON_ABSENT))
+        // D232: a member whose value is null or an empty Optional is left out, of a record, a map or a tree. A map's
+        // values are typed Object, which NON_ABSENT does not see as an Optional, so a filter leaves them out (D243).
+        .changeDefaultPropertyInclusion(inclusion -> JsonInclude.Value.construct(JsonInclude.Include.NON_ABSENT,
+            JsonInclude.Include.CUSTOM, null, AbsentValue.class))
         .disable(JsonNodeFeature.WRITE_NULL_PROPERTIES)
         .build();
 
     private MessagePayloads() {
+    }
+
+    /**
+     * The filter of a map's values and of an {@code Optional}'s content: Jackson leaves out a value this equals, so a
+     * map leaves out a null and an empty {@code Optional} as a record does (D232, D243).
+     */
+    private static final class AbsentValue {
+
+        @Override
+        public boolean equals(Object value) {
+            return value == null || value instanceof java.util.Optional<?> optional && optional.isEmpty();
+        }
+
+        @Override
+        public int hashCode() {
+            return 0;
+        }
     }
 
     /**

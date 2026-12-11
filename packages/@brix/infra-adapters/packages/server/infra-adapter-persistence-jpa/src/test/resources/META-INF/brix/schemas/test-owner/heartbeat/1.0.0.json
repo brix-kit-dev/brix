@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/test-owner/heartbeat/1.0.0",
+  "title": "OwnerOutboxEventBusTest: the payload of Heartbeat",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "note": { "type": "string", "maxLength": 8, "x-brix-classification": "operational" }
+  }
+}

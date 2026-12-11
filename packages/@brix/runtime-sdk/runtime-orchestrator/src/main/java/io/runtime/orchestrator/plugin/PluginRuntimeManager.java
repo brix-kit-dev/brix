@@ -46,6 +46,7 @@ import io.runtime.orchestrator.command.CommandPolicies;
 import io.runtime.orchestrator.command.CommandProviders;
 import io.runtime.orchestrator.command.CommandStatuses;
 import io.runtime.orchestrator.event.EventPolicies;
+import io.runtime.orchestrator.event.PayloadSchemas;
 import io.runtime.orchestrator.internalcontract.BrixRange;
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
@@ -1300,8 +1301,11 @@ public final class PluginRuntimeManager {
     }
 
     /**
-     * Every published event type has a legal name, and its {@code schemaRef} resolves to a schema file the plugin
-     * ships that names itself by that reference and is the schema of the declared version (Kafka design D24, §14 K20).
+     * Every published event type has a legal name and declares its payload's schema: a {@code schemaRef} that resolves
+     * to a schema file the plugin ships, names itself by that reference, is the schema of the declared version and
+     * compiles under the platform's payload rules (Kafka design D24, §14 K20; standard-link plan D239, D240). The event
+     * bus checks every payload of the type against it, so a plugin whose schema is missing or does not compile does
+     * not start (root BRX-RS-BOOT-005; RFC-019 draft MESSAGE-033 item 5).
      */
     private static void validatePublicationContracts(ManagedPlugin plugin) {
         for (PluginRuntimeDescriptor.EventPublication publication : plugin.descriptor.eventPublications().values()) {
@@ -1309,7 +1313,8 @@ public final class PluginRuntimeManager {
             requireEventName(where, publication.id());
             String schemaRef = plugin.descriptor.publicationSchemas().get(publication.id());
             if (schemaRef == null) {
-                continue;
+                throw new PluginRuntimeException(where + " declares no schemaRef: the event bus checks every payload "
+                    + "against the schema its publication declares");
             }
             String resource = EventPolicies.schemaResource(schemaRef);
             if (resource == null || !schemaRef.endsWith("/" + publication.version())) {
@@ -1329,6 +1334,11 @@ public final class PluginRuntimeManager {
                 }
             } catch (java.io.IOException | tools.jackson.core.JacksonException unreadable) {
                 throw new PluginRuntimeException(where + " has an unreadable schema " + resource, unreadable);
+            }
+            try {
+                PayloadSchemas.compile(loader, schemaRef);
+            } catch (IllegalArgumentException | java.io.UncheckedIOException uncompiled) {
+                throw new PluginRuntimeException(where + ": " + uncompiled.getMessage(), uncompiled);
             }
         }
     }

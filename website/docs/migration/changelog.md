@@ -376,6 +376,23 @@ All notable changes to Brix Framework are documented here.
   `event.payload_invalid` instead of `EventSerializationException`, and a record Kafka can never take `event.invalid`.
   A command or event handler that runs into one is retried and then parked as before; a task's attempt, a platform
   operation's audit record and a policy event's delivery record now carry the code instead of a generic failure.
+- **A published event's payload is checked against its schema.** The runtime validates every payload, as it writes it,
+  against the JSON Schema the publisher's manifest declares for the event type: a CRITICAL or STANDARD event before it
+  is written to the outbox, a BEST_EFFORT event before it is handed to its sender. It asserts `format` (a `date-time`
+  with its offset, a `date` that exists) and the integer ranges (`int32`; `int64`, or no `format`), and treats
+  `x-brix-*` keywords as annotations. A payload that breaks its schema is refused with `event.payload_invalid` (500),
+  and the exception rolls the unit of work back, business change included. The WARN line names each violation by its
+  path and rule, never by a value; a member name the schema does not declare, such as a map's key, is written `*`.
+  Before, nothing checked a payload at runtime, and a subscriber met it first.
+- **Every published event declares a schema that compiles.** A plugin whose publication has no `schemaRef`, or whose
+  schema does not compile under these rules (another dialect than 2020-12, a `pattern` that is no regular
+  expression, a `$ref` to a schema that is not a brix schema on the class path), no longer starts; before, a
+  publication without a `schemaRef` was skipped.
+- **`EventSchemaContract` checks what a host checks.** The build-time contract of the `runtime-orchestrator` test
+  jar validates a sample payload under the same rules, so a `LocalDateTime` in a `date-time` property or an `int32`
+  out of range now fails the build, and it takes a `Duration` or a `Period` as the string it is written as, where it
+  expected an object.
+- **A map's empty `Optional` is left out of a payload,** as a record's is; it was written as `null`.
 - **The password policy reads its breached-password list through its own class.** platform-identity's
   `PasswordPolicy` opens `META-INF/brix/identity/breached-passwords.txt` with `PasswordPolicy.class.getResourceAsStream`
   instead of through its class loader, because plugin code holds no class loader (root BRX-RS A-2). For a class on the

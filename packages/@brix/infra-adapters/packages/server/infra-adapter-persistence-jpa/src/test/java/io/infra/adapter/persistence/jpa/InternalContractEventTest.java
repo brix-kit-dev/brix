@@ -93,8 +93,8 @@ class InternalContractEventTest {
             + " created_at TIMESTAMP WITH TIME ZONE NOT NULL)");
         List<PluginManifest.EventPublish> publications = new PluginManifestLoader()
             .loadActiveFromClasspath(InternalContractEventTest.class).getEvents().getPublishes();
-        EventBusCapability ownerBus = new OwnerOutboxEventBus(OWNER, outbox, publications, environment.dataSource,
-            Clock.systemUTC());
+        EventBusCapability ownerBus = new OwnerOutboxEventBus(OWNER, outbox, publications,
+            InternalContractEventTest.class.getClassLoader(), environment.dataSource, Clock.systemUTC());
         OwnerPersistenceProvider host = new OwnerPersistenceProvider() {
             @Override
             public Optional<PersistenceCapability> forOwner(String ownerModuleId) {

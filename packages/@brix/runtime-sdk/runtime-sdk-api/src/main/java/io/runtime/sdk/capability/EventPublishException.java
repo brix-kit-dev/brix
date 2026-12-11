@@ -74,7 +74,8 @@ public class EventPublishException extends BrixException {
         TENANT_UNREACHED("event.tenant_unreached", ErrorCategory.INTERNAL),
 
         /**
-         * The event has no payload, or its payload does not write ({@link ErrorCategory#INTERNAL}).
+         * The event has no payload, its payload does not write, or it breaks the schema the manifest declares for the
+         * event type ({@link ErrorCategory#INTERNAL}).
          */
         PAYLOAD_INVALID("event.payload_invalid", ErrorCategory.INTERNAL),
 
