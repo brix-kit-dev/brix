@@ -244,7 +244,7 @@ class InternalContractBinderTest {
 
     @Test
     void anOwnerWithoutAnEventBusOfItsOwnGetsNoneFromTheHost() {
-        // D125: never the Host's direct bus, which takes no part in the owner's transaction.
+        // D125, D249: never a bus the registry holds, which takes no part in the owner's transaction.
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         registry.register(EventBusCapability.class, new RecordingEventBus(null));
         InternalContractBinder binder = new InternalContractBinder(

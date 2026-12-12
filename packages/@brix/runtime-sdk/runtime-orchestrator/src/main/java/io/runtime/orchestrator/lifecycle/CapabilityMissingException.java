@@ -28,7 +28,7 @@ import java.util.Set;
  * 
  * <h3>Triggering Scenarios</h3>
  * <ul>
- *   <li>Module declares need for event-bus capability, but Host doesn't provide EventBusCapability implementation</li>
+ *   <li>Module declares need for lock capability, but Host doesn't provide LockCapability implementation</li>
  *   <li>Module declares need for scheduling capability (in required), but Host doesn't provide SchedulingCapability implementation</li>
  * </ul>
  * 

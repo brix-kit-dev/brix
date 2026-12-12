@@ -18,14 +18,14 @@ package io.infra.adapter.kafka;
 /**
  * Event serialization exception.
  *
- * @deprecated for removal in 4.0.0; nothing throws it any more. The direct bus refuses an event whose payload does not
+ * @deprecated for removal in 4.0.0; nothing throws it any more. The Owner bus refuses an event whose payload does not
  *     write with {@link io.runtime.sdk.capability.EventPublishException} and the code {@code event.payload_invalid}
  *     (standard-link plan queue item 37, D241), and the canonical Kafka transport reports an envelope it cannot write
  *     as {@code KAFKA_PAYLOAD_INVALID}.
  *
  * <p>Thrown when an event object cannot be serialized to JSON.
- * This exception is used by {@code KafkaEventBusCapability} and the canonical
- * Kafka Outbox transport during event publishing to wrap underlying Jackson
+ * The direct bus, deleted in 3.3.0 (standard-link plan D249), and the canonical
+ * Kafka Outbox transport used it during event publishing to wrap underlying Jackson
  * serialization errors, providing unified serialization failure semantics.</p>
  *
  * <p>Possible causes include:</p>
@@ -35,15 +35,15 @@ package io.infra.adapter.kafka;
  *   <li>Incorrect Jackson serialization configuration</li>
  * </ul>
  *
- * <p>Usage locations:</p>
+ * <p>Former usage locations:</p>
  * <ul>
- *   <li>{@code KafkaEventBusCapability#serializeEvent} - Kafka event publishing serialization</li>
+ *   <li>the direct bus's event serialization, deleted in 3.3.0 with the bus</li>
  *   <li>{@code CanonicalKafkaOutboxTransport#send} - canonical Outbox envelope serialization</li>
  * </ul>
  *
  * @author Brix Platform Team
  * @since 3.0.0
- * @see io.infra.adapter.kafka.KafkaEventBusCapability
+ * @see io.runtime.sdk.capability.EventPublishException
  */
 @Deprecated(since = "3.3.0", forRemoval = true)
 public class EventSerializationException extends RuntimeException {

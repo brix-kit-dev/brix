@@ -78,18 +78,18 @@ import io.runtime.sdk.internalcontract.RuntimeModuleIdentity;
  * DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
  *
  * // Register capabilities
- * registry.register(EventBusCapability.class, kafkaEventBus);
+ * registry.register(LockCapability.class, redisLock);
  * registry.register(StateStoreCapability.class, redisStateStore);
  *
  * // Register from annotation
  * registry.registerFromAnnotation(fallbackAuthContext);
  *
  * // Validate and freeze
- * registry.validateRequired(EventBusCapability.class, StateStoreCapability.class);
+ * registry.validateRequired(LockCapability.class, StateStoreCapability.class);
  * registry.freeze();
  *
  * // Get capability
- * EventBusCapability eventBus = registry.getRequired(EventBusCapability.class);
+ * StateStoreCapability stateStore = registry.getRequired(StateStoreCapability.class);
  * }</pre>
  *
  * @author Brix Platform Authors

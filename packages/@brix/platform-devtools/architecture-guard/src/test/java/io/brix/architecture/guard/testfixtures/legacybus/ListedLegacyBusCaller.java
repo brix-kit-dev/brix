@@ -7,7 +7,7 @@ import java.util.function.Supplier;
 
 import io.runtime.sdk.context.RuntimeContext;
 
-/** Takes the Host's bus from the runtime context, directly and in a nested class, and is listed. */
+/** Calls {@code RuntimeContext.getEventBus()}, directly and in a nested class, and is listed. */
 public class ListedLegacyBusCaller {
 
     Object bus(RuntimeContext context) {

@@ -134,7 +134,7 @@ class OTelMessageTracingTest {
 
     @Test
     void aMessageWithoutContextIsSentInAChildOfTheCurrentSpan() {
-        // The direct bus publishes from a request: its PRODUCER span continues the request's span.
+        // A message sent from a request: its PRODUCER span continues the request's span.
         Span request = sdk.getTracer("test").spanBuilder("request").startSpan();
         try (Scope current = request.makeCurrent(); MessageSpan producer = tracing.producer(message(null, null))) {
             assertThat(producer.traceparent()).contains(request.getSpanContext().getTraceId());

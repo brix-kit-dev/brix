@@ -25,9 +25,10 @@ import io.runtime.sdk.host.Host;
 import io.runtime.sdk.support.AbstractModule;
 
 /**
- * The legacy way to the host's event bus is deprecated for removal (root BRX-RS-CAP-022, CAP-023; standard-link plan
- * queue item 40, 40d-2, D251): {@code RuntimeContext.getEventBus()}, {@code Host.getEventBus()} and
- * {@code AbstractModule}'s {@code getEventBus()}, {@code publishEvent} and {@code publishIntegrationEvent}. Code
+ * The legacy way to a host's event bus, which no host has since 3.3.0, is deprecated for removal (root BRX-RS-CAP-022,
+ * CAP-023; standard-link plan queue item 40, 40d-2, D251): {@code RuntimeContext.getEventBus()},
+ * {@code Host.getEventBus()} and {@code AbstractModule}'s {@code getEventBus()}, {@code publishEvent} and
+ * {@code publishIntegrationEvent}. Code
  * compiled against them is warned until 4.0.0 removes them; a plugin publishes through the bus its
  * {@code PluginContext} gives it.
  */

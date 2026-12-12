@@ -137,8 +137,8 @@ public class OTelAdapterAutoConfiguration {
     }
 
     /**
-     * Records the runtime's message spans on the SDK: a PRODUCER span for each message the outbox relay or the
-     * direct bus sends, a CONSUMER span for each delivery (Kafka design §13 K8).
+     * Records the runtime's message spans on the SDK: a PRODUCER span for each message the outbox relay sends, a
+     * CONSUMER span for each delivery (Kafka design §13 K8).
      *
      * @param openTelemetry OpenTelemetry instance
      * @return the message spans

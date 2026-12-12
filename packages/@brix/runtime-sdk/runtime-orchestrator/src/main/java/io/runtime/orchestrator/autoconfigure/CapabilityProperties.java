@@ -40,7 +40,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *     auto-discovery: true
  *     validate-on-startup: true
  *     required:
- *       - io.runtime.sdk.capability.EventBusCapability
+ *       - io.runtime.sdk.capability.AuthCapability
  *       - io.runtime.sdk.capability.StateStoreCapability
  *     optional:
  *       - io.runtime.sdk.capability.LockCapability
@@ -110,7 +110,7 @@ public class CapabilityProperties {
      * <p>Example:</p>
      * <pre>{@code
      * required:
-     *   - io.runtime.sdk.capability.EventBusCapability
+     *   - io.runtime.sdk.capability.AuthCapability
      *   - io.runtime.sdk.capability.StateStoreCapability
      * }</pre>
      */

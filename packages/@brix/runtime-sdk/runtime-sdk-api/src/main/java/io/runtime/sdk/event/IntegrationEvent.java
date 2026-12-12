@@ -190,8 +190,8 @@ public abstract class IntegrationEvent implements Serializable {
      * <p>A TENANT event names its tenant; an event without one is a PLATFORM event ({@link #scope()}). The event
      * bus a plugin gets from its {@code PluginContext} publishes a TENANT event only for a tenant the publisher's
      * unit of work reaches, and subscribers receive the tenant in the runtime's verified envelope (root
-     * BRX-RS-MESSAGE-021). Only the host's legacy direct bus, kept for modules that are not runtime-managed
-     * plugins, still takes a missing tenant from {@code TenantContext}.</p>
+     * BRX-RS-MESSAGE-021). The host's legacy direct bus, which took a missing tenant from {@code TenantContext}
+     * for modules that are not runtime-managed plugins, is gone since 3.3.0 (standard-link plan D249).</p>
      *
      * @since 3.2.0
      */

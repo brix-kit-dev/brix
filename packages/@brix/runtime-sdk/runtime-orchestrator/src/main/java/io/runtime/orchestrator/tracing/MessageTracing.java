@@ -10,8 +10,8 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 
 /**
  * The spans of the messages the runtime sends and delivers (root BRX-RS-OTEL-002, OTEL-005; Kafka design §13 K8).
- * <p>The outbox relay and the direct bus start a PRODUCER span for each message they send, a child of the trace
- * context the message carries, and send the message with the span's context. The delivery core starts a CONSUMER
+ * <p>The outbox relay starts a PRODUCER span for each message it sends, a child of the trace context the
+ * message carries, and sends the message with the span's context. The delivery core starts a CONSUMER
  * span for each delivery to a subscription, a child of the remote context the delivered message carries, and the
  * handler runs in it. An adapter, such as the OpenTelemetry one, records the spans; {@link #NOOP}, the default,
  * records nothing, and a message keeps the trace context it carries.</p>

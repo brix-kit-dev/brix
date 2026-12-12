@@ -209,8 +209,8 @@ public class JpaPersistenceAutoConfiguration {
      * STANDARD events go to the owner's {@code data.outbox} in its own transaction.
      *
      * <p>It is injected only where {@code @Qualifier("ownerOutboxEventBus")} asks for it. Plain
-     * {@link EventBusCapability} injection points and the Host's own event bus, which the adapters create
-     * only while no default candidate exists, do not see it.</p>
+     * {@link EventBusCapability} injection points do not see it, so the Host's guard, which refuses a bus they
+     * can take, lets it be: the Host has no event bus of its own (standard-link plan D249, D259).</p>
      *
      * @param injectionPoint where the bus is injected
      * @param ownerPersistenceUnits owner persistence registry

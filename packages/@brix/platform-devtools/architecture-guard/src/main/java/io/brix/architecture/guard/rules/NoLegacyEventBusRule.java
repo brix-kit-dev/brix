@@ -12,7 +12,7 @@ import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.lang.ArchRule;
 
 /**
- * Plugins do not take the Host's event bus from {@code RuntimeContext.getEventBus()} (Kafka design §6; standard-link
+ * Plugins do not call {@code RuntimeContext.getEventBus()}: the Host has no event bus (Kafka design §6; standard-link
  * plan L2.3). A plugin publishes through the bus its {@code PluginContext} gives it: CRITICAL and STANDARD events go
  * to its own outbox in its unit of work.
  *

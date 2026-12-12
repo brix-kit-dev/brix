@@ -32,7 +32,7 @@ import io.brix.architecture.guard.BrixArchitectureRules;
  * </ul>
  *
  * <p>infra-adapter-kafka is an infrastructure adapter layer that encapsulates Kafka implementation details
- * and only exposes the EventBusCapability interface externally.
+ * and only exposes the runtime's transport interfaces (OutboxTransport, EventSubscriptionTransport) externally.
  *
  * @see BrixArchitectureRules#adapterProfile()
  */

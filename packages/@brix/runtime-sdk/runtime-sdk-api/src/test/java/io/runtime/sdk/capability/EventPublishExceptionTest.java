@@ -30,8 +30,8 @@ class EventPublishExceptionTest {
 
     @Test
     void everyCodeHasItsWireCodeAndDeclaresItsCategory() throws NoSuchMethodException {
-        // Every refusal is a defect of the publishing plugin, which the end caller cannot fix; only the direct bus's
-        // broker that did not take an event now is unavailable.
+        // Every refusal is a defect of the publishing plugin, which the end caller cannot fix; only the code of the
+        // direct bus's broker that did not take an event, which no bus raises since 3.3.0, is unavailable.
         assertEquals(EventPublishException.Code.class,
             EventPublishException.Code.class.getMethod("category").getDeclaringClass(), "Code declares category()");
         Map<EventPublishException.Code, String> wireCodes = new EnumMap<>(EventPublishException.Code.class);

@@ -436,7 +436,7 @@ public final class InternalContractBinder {
          * The owner's own event bus, the one its {@code PluginContext} gives its handlers (standard-link plan D125;
          * root BRX-RS-HOST-022, DATA-008, MESSAGE-022): CRITICAL and STANDARD events go to the owner's
          * {@code data.outbox} in the contract call's unit of work, so they commit or roll back with its writes. Never
-         * the Host's direct bus, which takes no part in that transaction.
+         * a bus the capability registry holds: the Host has no event bus of its own (standard-link plan D249).
          */
         private EventBusCapability ownerEventBus() {
             return QuerySideEffects.guard(EventBusCapability.class, ownerPersistence.eventBusFor(ownerIdentity.moduleId())

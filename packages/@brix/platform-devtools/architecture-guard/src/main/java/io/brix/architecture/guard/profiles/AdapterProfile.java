@@ -82,7 +82,7 @@ public class AdapterProfile {
     static final ArchRule noRabbitTypeLeakage = AdapterIsolationRule.noRabbitTypeLeakage();
 
     // NOTE: publicInterfaceNoThirdPartyTypes removed from AdapterProfile.
-    // Adapter *implementations* (KafkaEventBusCapability) naturally use third-party
+    // Adapter *implementations* (CanonicalKafkaOutboxTransport) naturally use third-party
     // types internally. The constraint applies only to public method signatures,
     // which is enforced via code review and clean API design.
 }

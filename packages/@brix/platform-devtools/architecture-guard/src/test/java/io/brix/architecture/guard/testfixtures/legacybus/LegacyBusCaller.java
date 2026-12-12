@@ -5,7 +5,7 @@ package io.brix.architecture.guard.testfixtures.legacybus;
 
 import io.runtime.sdk.context.RuntimeContext;
 
-/** Takes the Host's bus from the runtime context and is not listed. */
+/** Calls {@code RuntimeContext.getEventBus()} and is not listed. */
 public class LegacyBusCaller {
 
     Object bus(RuntimeContext context) {

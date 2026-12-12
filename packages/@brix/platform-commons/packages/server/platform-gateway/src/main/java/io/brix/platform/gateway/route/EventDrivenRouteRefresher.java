@@ -48,7 +48,7 @@ import java.util.List;
  * 
  * <h3>usedescription</h3>
  * <p>thiscomponentvia Spring Event mechanismreceiveevent。actualproductionenvironmentin，
- * EventBusCapability ofimplementation（like KafkaEventBusCapability）willwill
+ * EventBusCapability ofimplementationwillwill
  * Kafka messageconvertis Spring ApplicationEvent publish。</p>
  * 
  * @author Brix Team

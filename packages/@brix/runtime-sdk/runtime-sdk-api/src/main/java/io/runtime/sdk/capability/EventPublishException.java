@@ -25,13 +25,13 @@ import io.runtime.sdk.error.ErrorCode;
  * Stable unchecked exception for an event the bus refuses.
  *
  * <p>The bus refuses an event in the publish call with a stable code (root BRX-RS-ERROR-007; standard-link plan queue
- * item 37, D241): a plugin's bus before it writes or sends anything, the host's direct bus also when the broker does
- * not take the event. Each code declares its category, which sets the status an endpoint answers when the handler lets
+ * item 37, D241): a plugin's bus refuses it before it writes or sends anything. Each code declares its category,
+ * which sets the status an endpoint answers when the handler lets
  * the failure out and what a command or event handler that runs into it does (root BRX-RS-MANIFEST-022, MESSAGE-030).
  * Every code but {@code event.send_failed} is a defect of the publishing plugin, which the end caller cannot fix:
  * {@link ErrorCategory#INTERNAL}, answered 500, and a handler that runs into it is retried and then parked.
- * {@code event.send_failed} comes only from the host's direct bus, whose broker did not take a BEST_EFFORT event:
- * {@link ErrorCategory#UNAVAILABLE}, answered 503.</p>
+ * {@code event.send_failed} came only from the host's direct bus, gone since 3.3.0 (standard-link plan D249), so no
+ * bus raises it: {@link ErrorCategory#UNAVAILABLE}, answered 503.</p>
  *
  * <p>The exception carries its code, the event type as a safe parameter ({@code eventType}) and the cause (root
  * BRX-RS-ERROR-013); {@code event.payload_too_large} also carries the payload's size and the limit, in bytes
@@ -52,15 +52,15 @@ public class EventPublishException extends BrixException {
         /**
          * The event cannot be published this way: a domain event, a scope that is neither TENANT nor PLATFORM, a
          * PLATFORM event that names a tenant, or a TENANT event whose tenant is not a number; on the host's direct bus,
-         * an event without a tenant, one that makes no valid envelope, or one whose record the broker can never take,
-         * which no later send changes ({@link ErrorCategory#INTERNAL}).
+         * gone since 3.3.0, also an event without a tenant, one that made no valid envelope, or one whose record the
+         * broker could never take ({@link ErrorCategory#INTERNAL}).
          */
         INVALID_EVENT("event.invalid", ErrorCategory.INTERNAL),
 
         /**
          * The publisher's manifest does not declare the event type under {@code events.publishes}, declares it
          * without a valid reliability, or declares a CRITICAL or STANDARD event without a {@code data.outbox}; on the
-         * host's direct bus, a type that a plugin manifest declares ({@link ErrorCategory#INTERNAL}).
+         * host's direct bus, gone since 3.3.0, also a type a plugin manifest declared ({@link ErrorCategory#INTERNAL}).
          */
         UNDECLARED_EVENT("event.undeclared", ErrorCategory.INTERNAL),
 
@@ -91,8 +91,8 @@ public class EventPublishException extends BrixException {
         PAYLOAD_TOO_LARGE("event.payload_too_large", ErrorCategory.INTERNAL),
 
         /**
-         * On the host's direct bus only: the broker did not take a BEST_EFFORT event, or its topic could not be
-         * prepared ({@link ErrorCategory#UNAVAILABLE}). The same event may go out later.
+         * On the host's direct bus only, gone since 3.3.0 (standard-link plan D249), so no bus raises it: the broker
+         * did not take a BEST_EFFORT event, or its topic could not be prepared ({@link ErrorCategory#UNAVAILABLE}).
          */
         SEND_FAILED("event.send_failed", ErrorCategory.UNAVAILABLE),
 
