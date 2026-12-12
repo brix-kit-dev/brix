@@ -884,7 +884,7 @@ Choose them once. The samples show each one:
 | Contract | `EventSchemaContract.verify(...)` in the publisher's build, as above |
 | Domain service and handler | Plain unit tests: both are classes with constructor arguments. See [Unit tests](./backend-development.md#unit-tests). |
 | End to end | Start your plugins in a host made of configuration, as `sample-e2e` does: a throwaway PostgreSQL schema, an embedded Kafka broker, real HTTP, then wait for the outbox row, the subscriber's change and the inbox receipt |
-| Transport | Adapter authors run the transport conformance suite (`EventTransportConformance` in the `runtime-orchestrator` test jar); every transport passes it |
+| Transport | Adapter authors run the transport conformance suite (`EventTransportConformance` in the `runtime-orchestrator` test jar); every transport passes it. The same jar has the in-process test double, `InProcessEventTransport`, for tests that run without a broker; a host always runs on Kafka |
 
 ## Operating
 
@@ -913,7 +913,7 @@ sends the other types. `code` says why:
 | `KAFKA_TOPIC_UNAVAILABLE` | The host could not prepare the topic |
 | `KAFKA_TOPIC_PARTITIONS` | The topic has fewer partitions than the production profile needs |
 
-On the in-process transport only the message's key waits, with a code such as `EVENT_SUBSCRIBER_NOT_READY` or
+On the in-process test double only the message's key waits, with a code such as `EVENT_SUBSCRIBER_NOT_READY` or
 `EVENT_OWNER_UNAVAILABLE`. A subscription's consumer waits in the same way: it holds back the record's partition, and
 `brix_event_retries_total` counts the tries with `code="EVENT_OWNER_UNAVAILABLE"`.
 

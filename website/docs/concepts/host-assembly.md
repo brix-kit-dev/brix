@@ -252,7 +252,7 @@ Your plugin code works in both modes without changes:
 persistence.unitOfWork().required(() -> {
     order.complete();
     // Same interface everywhere: the event goes to the plugin's outbox, and the host's relay
-    // delivers it over Kafka or in-process, whichever transport the host selects.
+    // delivers it over Kafka.
     events.publishIntegration(new OrderCompleted(order));
     return order;
 });

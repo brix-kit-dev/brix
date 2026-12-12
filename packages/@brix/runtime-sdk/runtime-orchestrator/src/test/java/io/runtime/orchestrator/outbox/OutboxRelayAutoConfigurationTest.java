@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.MapPropertySource;
 
+import io.runtime.orchestrator.event.BestEffortEventSender;
 import io.runtime.orchestrator.event.ConsumedSubscription;
 import io.runtime.orchestrator.event.EventDelivery;
 import io.runtime.orchestrator.event.EventDeliveryProvider;
@@ -38,8 +39,10 @@ import io.runtime.orchestrator.event.EventSubscriptionGroup;
 import io.runtime.orchestrator.event.EventSubscriptionMetricsFactory;
 import io.runtime.orchestrator.event.EventSubscriptionTransport;
 import io.runtime.orchestrator.event.EventsEndpoint;
+import io.runtime.orchestrator.event.InProcessEventTransport;
 import io.runtime.orchestrator.event.ParkedEvent;
 import io.runtime.orchestrator.event.SubscriptionDelivery;
+import io.runtime.orchestrator.event.TransportBestEffortSender;
 
 /**
  * Contract tests for the Spring Host path that assembles the L2B relay.
@@ -182,7 +185,9 @@ class OutboxRelayAutoConfigurationTest {
 
     @Test
     void withTheInProcessTransportTheRelayDeliversAndNoSubscriptionIsConsumed() {
-        EventSubscriptionGroup group = new EventSubscriptionGroup(properties(), OutboxRelayPolicy.defaults(),
+        OutboxRelayProperties properties = properties();
+        properties.setTransport(OutboxRelayAutoConfiguration.IN_PROCESS);
+        EventSubscriptionGroup group = new EventSubscriptionGroup(properties, OutboxRelayPolicy.defaults(),
             () -> null, () -> null, EventSubscriptionMetricsFactory.NOOP);
 
         assertDoesNotThrow(group::start);
@@ -211,7 +216,82 @@ class OutboxRelayAutoConfigurationTest {
         assertTrue(assertThrows(IllegalStateException.class, withoutStores::start).getMessage()
             .contains("brix.outbox.relay.persistence"));
         assertTrue(assertThrows(IllegalStateException.class, withoutTransport::start).getMessage()
-            .contains("in-process"));
+            .contains("transport 'kafka' is not available"));
+    }
+
+    @Test
+    void theTransportIsKafkaUnlessSaidOtherwise() {
+        // Standard-link plan D250: deployed environments use the Kafka transport only.
+        assertEquals("kafka", new OutboxRelayProperties().getTransport());
+        assertEquals(OutboxRelayAutoConfiguration.KAFKA, new OutboxRelayProperties().getTransport());
+    }
+
+    @Test
+    void aHostThatSetsNoTransportRelaysToTheBrokerAndConsumesFromIt() {
+        try (AnnotationConfigApplicationContext context = relayContext(Map.of())) {
+            context.registerBean(OutboxTransport.class, () -> message -> {
+            });
+            context.registerBean(EventSubscriptionTransport.class, UnreachableBroker::new);
+            context.refresh();
+
+            assertTrue(context.getBean(OutboxRelayGroup.class).isRunning());
+            assertTrue(context.getBean(EventSubscriptionGroup.class).isRunning(), "the subscriptions are consumed");
+        }
+    }
+
+    @Test
+    void aHostSetToTheInProcessTransportDoesNotStart() {
+        // Standard-link plan D250, D253: the in-process transport is a test double; no host has it.
+        try (AnnotationConfigApplicationContext context = relayContext(Map.of(
+                "brix.outbox.relay.transport", "in-process"))) {
+            Throwable refused = assertThrows(Exception.class, context::refresh);
+            while (refused.getCause() != null) {
+                refused = refused.getCause();
+            }
+            assertTrue(refused.getMessage().contains("brix.outbox.relay.transport=in-process")
+                && refused.getMessage().contains("test double") && refused.getMessage().contains("D250"),
+                refused.getMessage());
+        }
+    }
+
+    @Test
+    void aTestThatRegistersTheInProcessDoubleRunsOnIt() {
+        try (AnnotationConfigApplicationContext context = relayContext(Map.of(
+                "brix.outbox.relay.transport", "in-process"))) {
+            context.registerBean(OutboxTransport.class, () -> new InProcessEventTransport(pluginsNotStarted()));
+            context.refresh();
+
+            assertTrue(context.getBean(OutboxRelayGroup.class).isRunning(), "the relay delivers through the double");
+            assertFalse(context.getBean(EventSubscriptionGroup.class).isRunning(), "no subscription is consumed");
+            assertTrue(context.getBean(BestEffortEventSender.class) instanceof TransportBestEffortSender);
+        }
+    }
+
+    @Test
+    void theInProcessTransportComesFromTheTestClassesOnly() throws Exception {
+        // Standard-link plan D253: the class is in runtime-orchestrator's test sources and its tests jar.
+        String from = InProcessEventTransport.class.getProtectionDomain().getCodeSource().getLocation().toString();
+        String main = OutboxRelayAutoConfiguration.class.getProtectionDomain().getCodeSource().getLocation().toString();
+
+        assertTrue(from.endsWith("/test-classes/") || from.endsWith("-tests.jar"), from);
+        assertFalse(from.equals(main), main);
+        assertFalse(java.nio.file.Files.exists(java.nio.file.Path.of(
+            "src/main/java/io/runtime/orchestrator/event/InProcessEventTransport.java")));
+    }
+
+    private static AnnotationConfigApplicationContext relayContext(Map<String, Object> more) {
+        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+        Map<String, Object> values = new java.util.HashMap<>(Map.of(
+            "brix.outbox.relay.enabled", "true",
+            "brix.outbox.relay.owner", "enterprise-shell"));
+        values.putAll(more);
+        context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("relay", values));
+        context.registerBean(OutboxStoreRegistry.class,
+            () -> () -> Map.of("platform_tenant_outbox", new EmptyOutboxMessageStore()));
+        context.registerBean(EventDeliveryProvider.class, () -> new EventDeliveryProvider(
+            OutboxRelayAutoConfigurationTest::pluginsNotStarted));
+        context.register(OutboxRelayAutoConfiguration.class);
+        return context;
     }
 
     private static OutboxRelayProperties properties() {

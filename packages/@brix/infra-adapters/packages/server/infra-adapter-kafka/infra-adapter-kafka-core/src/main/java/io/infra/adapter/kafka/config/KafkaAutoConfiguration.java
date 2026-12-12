@@ -287,8 +287,9 @@ public class KafkaAutoConfiguration {
     }
 
     /**
-     * Configures the canonical Outbox transport used by the L2B Relay when {@code brix.outbox.relay.transport=kafka};
-     * by default the relay delivers events in process to the subscribers' inboxes (P4 design D11).
+     * Configures the canonical Outbox transport used by the L2B Relay. Kafka is the transport of every host and the
+     * default of {@code brix.outbox.relay.transport} (standard-link plan D250), so the bean exists unless the
+     * property names another transport, as an automated test does for the in-process test double.
      *
      * @param kafkaTemplate Kafka template
      * @param topics topic names
@@ -298,7 +299,7 @@ public class KafkaAutoConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean(OutboxTransport.class)
-    @ConditionalOnProperty(prefix = "brix.outbox.relay", name = "transport", havingValue = "kafka")
+    @ConditionalOnProperty(prefix = "brix.outbox.relay", name = "transport", havingValue = "kafka", matchIfMissing = true)
     public OutboxTransport kafkaOutboxTransport(
             KafkaTemplate<String, String> kafkaTemplate,
             KafkaEventTopics topics,
@@ -325,7 +326,7 @@ public class KafkaAutoConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean(EventSubscriptionTransport.class)
-    @ConditionalOnProperty(prefix = "brix.outbox.relay", name = "transport", havingValue = "kafka")
+    @ConditionalOnProperty(prefix = "brix.outbox.relay", name = "transport", havingValue = "kafka", matchIfMissing = true)
     public KafkaEventSubscriptionTransport kafkaEventSubscriptionTransport(
             KafkaEventBroker broker,
             KafkaEventTopics topics,

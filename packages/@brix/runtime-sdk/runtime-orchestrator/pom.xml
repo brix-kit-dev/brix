@@ -215,6 +215,8 @@
                         <configuration>
                             <includes>
                                 <include>io/runtime/orchestrator/event/conformance/**</include>
+                                <!-- The in-process transport, a test double for automated tests only (D250, D253). -->
+                                <include>io/runtime/orchestrator/event/InProcessEventTransport.class</include>
                             </includes>
                         </configuration>
                     </execution>

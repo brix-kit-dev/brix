@@ -129,14 +129,17 @@ messages stay until an operator acts.
 
 ## Transports
 
-- **Kafka**:
+- **Kafka**, the transport of every host and the default of `brix.outbox.relay.transport`:
   - one topic per event type, `brix.event.<type>`, and per command type, `brix.command.<type>`;
   - one consumer group per subscription;
   - a compacted parking topic per subscription.
-- **In-process**: the relay hands messages directly to subscribers in the same process. It suits a single-process
-  host and tests.
+- **In-process**, a test double for automated tests only: the relay hands messages directly to subscribers in the
+  same process. `InProcessEventTransport` ships in the `runtime-orchestrator` test jar, never in a host. A test
+  registers it as the `OutboxTransport` bean and sets `brix.outbox.relay.transport=in-process`. A host set to
+  `in-process` does not start, and says why.
 
-Both transports pass the same conformance suite and give the same guarantees, so plugins behave the same on either.
+Both pass the same conformance suite and give the same guarantees, so a plugin tested on the double behaves the same
+on Kafka. Run your host on Kafka locally too, as in production.
 In production the Kafka adapter requires:
 - TLS with a client certificate;
 - at least three replicas;

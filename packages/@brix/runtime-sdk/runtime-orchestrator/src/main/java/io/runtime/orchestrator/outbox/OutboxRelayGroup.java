@@ -99,8 +99,12 @@ public final class OutboxRelayGroup implements SmartLifecycle {
         }
         OutboxTransport chosen = transport.get();
         if (chosen == null) {
+            if (OutboxRelayAutoConfiguration.IN_PROCESS.equals(properties.getTransport())) {
+                throw new IllegalStateException("brix.outbox.relay.transport=in-process: the in-process transport is a"
+                    + " test double for automated tests and no host has it (standard-link plan D250); a host uses kafka");
+            }
             throw new IllegalStateException("The outbox relay is enabled but transport '" + properties.getTransport()
-                + "' is not available");
+                + "' is not available; a host uses kafka, from infra-adapter-kafka-core");
         }
         for (Map.Entry<String, OutboxMessageStore> store : stores.stores().entrySet()) {
             OutboxRelay relay = new OutboxRelay(owner, store.getValue(), chosen, policy, Clock.systemUTC(),

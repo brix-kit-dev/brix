@@ -25,10 +25,12 @@ public class OutboxRelayProperties {
     private String owner;
 
     /**
-     * How claimed messages leave the outbox: {@code in-process} hands events to the subscribers' persistent
-     * inboxes in this process (P4 design D11); {@code kafka} publishes them to the broker.
+     * How claimed messages leave the outbox: {@code kafka}, the default and the only transport of a host, publishes
+     * them to the broker (standard-link plan D250). {@code in-process} names the test double of
+     * runtime-orchestrator's {@code tests} jar, which an automated test registers itself; a host set to it does not
+     * start.
      */
-    private String transport = "in-process";
+    private String transport = OutboxRelayAutoConfiguration.KAFKA;
 
     /**
      * Maximum claimed messages per polling pass.

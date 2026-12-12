@@ -8,7 +8,6 @@ package io.runtime.orchestrator.outbox;
 
 import java.time.Clock;
 import java.time.Duration;
-import java.util.function.Supplier;
 
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.ObjectProvider;
@@ -31,7 +30,6 @@ import io.runtime.orchestrator.command.MicrometerCommandMetrics;
 import io.runtime.orchestrator.command.OwnerCommandIdempotency;
 import io.runtime.orchestrator.endpoint.OwnerEndpointIdempotency;
 import io.runtime.orchestrator.event.BestEffortEventSender;
-import io.runtime.orchestrator.event.InProcessEventTransport;
 import io.runtime.orchestrator.event.TransportBestEffortSender;
 import io.runtime.orchestrator.event.MicrometerEventSubscriptionMetrics;
 import io.runtime.orchestrator.event.PluginEventSubscribers;
@@ -57,7 +55,15 @@ import org.springframework.context.annotation.Bean;
 @EnableConfigurationProperties(OutboxRelayProperties.class)
 public class OutboxRelayAutoConfiguration {
 
-    /** Transport that hands events to the subscribers' persistent inboxes in this process (P4 design D11). */
+    /** The transport of every host: the relay publishes to Kafka and the subscriptions consume from it. */
+    public static final String KAFKA = "kafka";
+
+    /**
+     * The name of the in-process transport, a test double for automated tests (standard-link plan D250, D253). It
+     * ships in runtime-orchestrator's {@code tests} jar, never in a host: a host set to it has no transport and
+     * does not start. A test that registers the double as the {@link OutboxTransport} bean selects it by this
+     * name, and then the relay delivers every event itself and no subscription is consumed.
+     */
     public static final String IN_PROCESS = "in-process";
 
     @Bean
@@ -74,8 +80,8 @@ public class OutboxRelayAutoConfiguration {
     }
 
     /**
-     * The delivery core the in-process transport, the subscription group and the events endpoint share
-     * (Kafka design §4.1). It is built when one of them first needs it, after every bean exists.
+     * The delivery core the subscription group and the events endpoint share (Kafka design §4.1), and the
+     * in-process test double with them. It is built when one of them first needs it, after every bean exists.
      */
     @Bean
     @ConditionalOnMissingBean
@@ -103,8 +109,8 @@ public class OutboxRelayAutoConfiguration {
     }
 
     /**
-     * One relay per owner outbox. With the {@code in-process} transport the group delivers events to the
-     * subscribers' inboxes; otherwise it uses the transport bean the host provides, such as Kafka.
+     * One relay per owner outbox, sending through the transport bean the host provides: Kafka's, from the Kafka
+     * adapter. A host without one does not start (standard-link plan D250).
      */
     @Bean
     @ConditionalOnMissingBean
@@ -112,36 +118,27 @@ public class OutboxRelayAutoConfiguration {
             OutboxRelayProperties properties,
             OutboxRelayPolicy policy,
             ObjectProvider<OutboxStoreRegistry> stores,
-            ObjectProvider<OutboxTransport> brokerTransport,
-            EventDeliveryProvider deliveries,
+            ObjectProvider<OutboxTransport> transport,
             ObjectProvider<OutboxRelayMetricsFactory> metrics,
             ObjectProvider<MessageTracing> tracing) {
-        Supplier<OutboxTransport> transport = IN_PROCESS.equals(properties.getTransport())
-            ? () -> inProcess(deliveries.get())
-            : brokerTransport::getIfAvailable;
-        return new OutboxRelayGroup(properties, policy, stores::getIfAvailable, transport,
+        return new OutboxRelayGroup(properties, policy, stores::getIfAvailable, transport::getIfAvailable,
             outbox -> metrics.getIfAvailable(() -> OutboxRelayMetricsFactory.NOOP).forOutbox(outbox),
             tracing.getIfAvailable(() -> MessageTracing.NOOP));
     }
 
     /**
      * BEST_EFFORT events skip the outbox but go out through the relay's transport, so the same subscriptions
-     * receive them on either transport (Kafka design §14 K21).
+     * receive them (Kafka design §14 K21).
      */
     @Bean
     @ConditionalOnMissingBean
-    public BestEffortEventSender bestEffortEventSender(
-            OutboxRelayProperties properties,
-            EventDeliveryProvider deliveries,
-            ObjectProvider<OutboxTransport> brokerTransport) {
-        return new TransportBestEffortSender(IN_PROCESS.equals(properties.getTransport())
-            ? () -> inProcess(deliveries.get())
-            : brokerTransport::getIfAvailable);
+    public BestEffortEventSender bestEffortEventSender(ObjectProvider<OutboxTransport> transport) {
+        return new TransportBestEffortSender(transport::getIfAvailable);
     }
 
     /**
      * Consumes every declared subscription from the broker the relay sends to (Kafka design §4.2); with the
-     * {@code in-process} transport the relay delivers and the group does nothing.
+     * in-process test double the relay delivers and the group does nothing.
      */
     @Bean
     @ConditionalOnMissingBean
@@ -153,10 +150,6 @@ public class OutboxRelayAutoConfiguration {
             ObjectProvider<EventSubscriptionMetricsFactory> metrics) {
         return new EventSubscriptionGroup(properties, policy, deliveries, broker::getIfAvailable,
             subscription -> metrics.getIfAvailable(() -> EventSubscriptionMetricsFactory.NOOP).forSubscription(subscription));
-    }
-
-    private static OutboxTransport inProcess(EventDelivery delivery) {
-        return delivery == null ? null : new InProcessEventTransport(delivery);
     }
 
     private static EventDelivery delivery(

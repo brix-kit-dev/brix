@@ -60,7 +60,8 @@ return persistence.unitOfWork().required(() -> {
 ```
 
 **Implementations:** each plugin gets an owner outbox bus from the persistence adapter. The host's relay delivers
-outbox messages over the transport it selects: Kafka in production, or in-process.
+outbox messages over Kafka, the transport of every host. An in-process transport exists only as a test double for
+automated tests, in the `runtime-orchestrator` test jar.
 
 ---
 

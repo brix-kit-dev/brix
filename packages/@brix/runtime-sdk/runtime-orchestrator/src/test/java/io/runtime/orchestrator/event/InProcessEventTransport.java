@@ -18,6 +18,10 @@ import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 /**
  * Delivers a claimed outbox event to its subscribers in this process (P4 design D11, §7.3), through the
  * delivery core every transport shares (Kafka design §4.1).
+ * <p>A test double for automated tests (standard-link plan D250, D253): it lives in runtime-orchestrator's test
+ * sources and ships in its {@code tests} jar, never in a host. A test registers it as the {@link OutboxTransport}
+ * bean and sets {@code brix.outbox.relay.transport=in-process}; then the relay delivers every event itself and no
+ * subscription is consumed. A host set to {@code in-process} has no such bean and does not start.</p>
  * <p>The relay marks the outbox row published only when this method returns, that is once every declared
  * subscriber has committed the event or had already committed it; a failed subscriber makes the whole
  * message wait for a retry, and the inbox keeps the others from handling it twice. A failure the core

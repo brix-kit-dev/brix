@@ -31,8 +31,8 @@ import io.runtime.orchestrator.outbox.OutboxRelayProperties;
  * BRX-RS-A-5). It then prepares the broker for the declared event types and subscriptions and starts one
  * consumption per subscription (root BRX-RS-MANIFEST-029). Stopping stops the waiting, gives running
  * handlers their cancellation signal, and lets each consumption finish the record in hand within the
- * relay's lease. With the in-process transport the relay delivers every event itself, so the group does
- * nothing. A broker transport without an adapter that consumes from it stops the host: its events would
+ * relay's lease. With the in-process test double of automated tests (standard-link plan D250) the relay delivers
+ * every event itself, so the group does nothing. A broker transport without an adapter that consumes from it stops the host: its events would
  * be sent and never received.</p>
  */
 public final class EventSubscriptionGroup implements SmartLifecycle {

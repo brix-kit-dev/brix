@@ -83,7 +83,7 @@ public class KafkaEventBusProperties {
 
     /**
      * Canonical event bus configuration: the topics created from the manifests and the subscriptions'
-     * consumers, used when {@code brix.outbox.relay.transport=kafka}.
+     * consumers, used with the Kafka transport, the default of {@code brix.outbox.relay.transport}.
      */
     private EventsProperties events = new EventsProperties();
 

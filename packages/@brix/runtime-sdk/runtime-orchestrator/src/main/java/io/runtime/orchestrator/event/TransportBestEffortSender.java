@@ -13,9 +13,9 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxTransport;
 
 /**
- * Sends a BEST_EFFORT event through the transport the relay uses for the outbox's events: in process it is
- * delivered to its subscribers at once, with Kafka it goes to its event type's topic and the same consumers
- * deliver it (Kafka design §14 K21). A failed send is logged and the event dropped (root BRX-RS-MESSAGE-019).
+ * Sends a BEST_EFFORT event through the transport the relay uses for the outbox's events: with Kafka it goes to
+ * its event type's topic and the same consumers deliver it (Kafka design §14 K21); the in-process test double of
+ * automated tests delivers it to its subscribers at once. A failed send is logged and the event dropped (root BRX-RS-MESSAGE-019).
  *
  * @author Runtime SDK Team
  * @since 3.3.0

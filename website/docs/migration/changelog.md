@@ -14,7 +14,7 @@ All notable changes to Brix Framework are documented here.
 ### ✨ Added
 
 - **One event and command chain for every plugin.** Integration events and commands travel the same path: the
-  publisher's outbox, the relay, Kafka (or in-process), and the subscriber's inbox. Everything is declared in
+  publisher's outbox, the relay, Kafka, and the subscriber's inbox. Everything is declared in
   `META-INF/brix/plugin-manifest.yaml`. See [Events and Commands](../guides/events-and-commands.md).
 - **Typed endpoints.** A handler implements `TypedEndpointHandler<B, R>`, the root's
   `CompletionStage<R> handle(EndpointInvocation<B>)`.
@@ -315,6 +315,14 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **Kafka is the transport of every host.** `brix.outbox.relay.transport` now defaults to `kafka`, and the Kafka
+  adapter provides the relay's transport and the subscriptions' consumers when the property is not set.
+  `InProcessEventTransport` left `runtime-orchestrator`'s main jar for its test jar (`<type>test-jar</type>`,
+  `<scope>test</scope>`): it is a test double for automated tests. A host set to `in-process` no longer starts. The
+  relay says why: `brix.outbox.relay.transport=in-process: the in-process transport is a test double for automated
+  tests and no host has it`. A test that runs on the double registers it as the `OutboxTransport` bean and sets
+  `brix.outbox.relay.transport=in-process`. A host that relied on the old default sets nothing more and needs the
+  Kafka adapter and a broker, locally too. See [Event model](../concepts/event-model.md#transports).
 - **Persistence failures answer at the status of their category.** Every code of `PersistenceCapabilityException`
   declares its category: `persistence.unique_constraint_violation` is `CONFLICT` (409),
   `persistence.optimistic_lock_conflict` and `persistence.lock_timeout` are `ABORTED` (409),
