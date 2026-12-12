@@ -32,14 +32,14 @@ import io.runtime.sdk.annotation.Since;
  * <h3>Usage Example</h3>
  * <pre>{@code
  * @Capability(
- *     type = EventBusCapability.class,
- *     name = "kafka-eventbus",
- *     description = "Kafka-based EventBus implementation",
+ *     type = StateStoreCapability.class,
+ *     name = "redis-statestore",
+ *     description = "Redis-based StateStore implementation",
  *     level = CapabilityLevel.CORE,
  *     priority = 100
  * )
  * @Component
- * public class KafkaEventBus implements EventBusCapability {
+ * public class RedisStateStore implements StateStoreCapability {
  *     // Implementation...
  * }
  * }</pre>

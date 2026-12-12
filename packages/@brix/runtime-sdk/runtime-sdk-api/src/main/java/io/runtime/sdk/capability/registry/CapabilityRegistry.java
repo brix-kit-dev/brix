@@ -36,7 +36,7 @@ import java.util.Set;
  * <h3>Usage Example</h3>
  * <pre>{@code
  * // Get required capability (throws exception if not found)
- * EventBusCapability eventBus = registry.getRequired(EventBusCapability.class);
+ * StateStoreCapability stateStore = registry.getRequired(StateStoreCapability.class);
  * 
  * // Get optional capability
  * registry.get(LockCapability.class).ifPresent(lock -> {

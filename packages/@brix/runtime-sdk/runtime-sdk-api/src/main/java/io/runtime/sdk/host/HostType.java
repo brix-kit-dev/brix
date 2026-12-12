@@ -40,7 +40,7 @@ public enum HostType {
      * 
      * <p>Provides complete implementation of all capabilities, including:</p>
      * <ul>
-     *   <li>Kafka EventBus</li>
+     *   <li>Each plugin's Owner bus over Kafka, no event bus of its own (standard-link plan D249)</li>
      *   <li>Redis StateStore</li>
      *   <li>Complete Observability (OpenTelemetry)</li>
      *   <li>JWT Authentication</li>

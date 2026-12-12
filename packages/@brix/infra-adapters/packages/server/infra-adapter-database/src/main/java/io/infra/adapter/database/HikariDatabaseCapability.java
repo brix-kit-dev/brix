@@ -47,8 +47,8 @@ import io.runtime.sdk.capability.registry.CapabilityLevel;
  * 
  * <h3>Architecture Compliance</h3>
  * <p>HikariCP-based DatabaseCapability implementation. Capability level: STANDARD.
- * Follows existing adapter patterns: {@code infra-adapter-kafka} for EventBusCapability,
- * {@code infra-adapter-redis} for StateStoreCapability.</p>
+ * Follows existing adapter patterns: {@code infra-adapter-redis} for StateStoreCapability,
+ * {@code infra-adapter-idgen} for IdGeneratorCapability.</p>
  * 
  * <h3>Thread Safety</h3>
  * <p>This class is thread-safe. HikariDataSource and JdbcTemplate both support concurrent access.</p>
