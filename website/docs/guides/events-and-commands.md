@@ -376,12 +376,8 @@ The exception carries the code, the event type as `eventType` and the cause, and
 payload's `size` and the `limit`, nothing else. The endpoint does not log a failure with a known code, so the runtime
 says why in one WARN line, `event=event.publish_refused`, with the code, your plugin (`owner`), the event type, the
 event id and the `reason`, for `schema_violation` the `violations` and for `payload_too_large` the `size` and the
-`limit`, never a value of the event. The host's direct bus,
-which only the modules that are not yet plugins use, refuses with the same codes: `event.invalid` also for an event
-without a tenant (`tenant_missing`), one that makes no valid envelope (`envelope_invalid`) or a record Kafka can never
-take; `event.undeclared` for a type a plugin declares (`declared_by_plugin`); and `event.send_failed` (503) when the
-broker does not take the event now. For the last two kinds the `reason` is the transport's code, such as
-`kafka_record_rejected` or `kafka_send_failed`.
+`limit`, never a value of the event. Your plugin's bus is the only event bus: the host's direct bus, which only
+modules that were not yet plugins used, is gone since 3.3.0 (standard-link plan D249).
 
 ### 5. Publish from an internal contract
 
@@ -402,8 +398,8 @@ of its own.
 - Your manifest declares `EventBusCapability` under `capabilities`, as for your handlers. Without it the factory's
   request fails with `internal_contract.owner_capability_undeclared`, and the host does not start.
 - A host without owner persistence gives your plugin no bus of its own, and the request fails with
-  `internal_contract.owner_event_bus_missing`. The host's direct bus is never handed to a contract: it takes no part
-  in your transaction.
+  `internal_contract.owner_event_bus_missing`. The host has no event bus of its own to hand a contract instead: none
+  could take part in your transaction.
 - A platform operational module's contracts get no bus: the module owns no data.
 
 The samples do this. When an operator changes an order's quantity through sample-orders' internal contract,

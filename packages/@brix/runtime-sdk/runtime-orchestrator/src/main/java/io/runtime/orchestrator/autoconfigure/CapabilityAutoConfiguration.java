@@ -45,6 +45,7 @@ import io.runtime.orchestrator.lifecycle.DefaultModuleLifecycleManager;
 import io.runtime.orchestrator.lifecycle.ModuleLifecycleManager;
 import io.runtime.orchestrator.registry.DefaultModuleRegistry;
 import io.runtime.orchestrator.registry.ModuleRegistry;
+import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.ObservabilityCapability;
 import io.runtime.sdk.capability.registry.Capability;
 import io.runtime.sdk.capability.registry.CapabilityDescriptor;
@@ -78,7 +79,7 @@ import io.runtime.sdk.context.RuntimeContext;
  *     auto-discovery: true
  *     validate-on-startup: true
  *     required:
- *       - io.runtime.sdk.capability.EventBusCapability
+ *       - io.runtime.sdk.capability.StateStoreCapability
  *     disabled:
  *       - io.runtime.sdk.capability.ResilienceCapability
  * }</pre>
@@ -479,7 +480,9 @@ public class CapabilityAutoConfiguration {
      * Validates that all required capabilities are registered.
      *
      * <p>Iterates through required list, checks if each capability is registered.
-     * Throws {@link IllegalStateException} if any required capability is not registered.</p>
+     * Throws {@link IllegalStateException} if any required capability is not registered.
+     * A missing {@link EventBusCapability} gets a reason of its own: the Host has no event bus of
+     * its own, and each plugin publishes through its own Owner bus (standard-link plan D249, D259).</p>
      *
      * @param registry capability registry
      * @throws IllegalStateException if any required capability is not registered
@@ -488,6 +491,12 @@ public class CapabilityAutoConfiguration {
         for (String typeName : properties.getRequired()) {
             try {
                 Class<?> capabilityType = Class.forName(typeName);
+                if (capabilityType == EventBusCapability.class && !registry.isAvailable(capabilityType)) {
+                    throw new IllegalStateException("brix.capability.required names " + typeName
+                        + ", but the Host has no event bus of its own: each plugin publishes through its own"
+                        + " Owner bus, which its PluginContext gives it (standard-link plan D249, D259);"
+                        + " remove it from brix.capability.required");
+                }
                 if (!registry.isAvailable(capabilityType)) {
                     throw new IllegalStateException(
                             "Required capability not registered: " + typeName +

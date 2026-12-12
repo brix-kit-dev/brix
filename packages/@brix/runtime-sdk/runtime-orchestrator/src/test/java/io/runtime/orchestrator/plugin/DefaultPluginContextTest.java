@@ -120,7 +120,8 @@ class DefaultPluginContextTest {
     }
 
     @Test
-    void aPluginWithItsOwnOutboxPublishesThroughItWhileOthersGetTheHostsBus() {
+    void aPluginGetsOnlyItsOwnEventBusNeverOneTheRegistryHolds() {
+        // D249, D259: the Host has no event bus of its own, so even one the registry holds goes to no plugin.
         EventBusCapability host = new SilentBus();
         EventBusCapability outbox = new SilentBus();
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
@@ -139,11 +140,16 @@ class DefaultPluginContextTest {
 
         DefaultPluginContext publisher = new DefaultPluginContext(PluginRuntimeDescriptor.builder("plugin-a")
             .requiredCapabilities(List.of(EventBusCapability.class.getName())).build(), registry, owners);
-        DefaultPluginContext other = new DefaultPluginContext(PluginRuntimeDescriptor.builder("plugin-b")
+        DefaultPluginContext optional = new DefaultPluginContext(PluginRuntimeDescriptor.builder("plugin-b")
             .optionalCapabilities(List.of(EventBusCapability.class.getName())).build(), registry, owners);
+        DefaultPluginContext required = new DefaultPluginContext(PluginRuntimeDescriptor.builder("plugin-c")
+            .requiredCapabilities(List.of(EventBusCapability.class.getName())).build(), registry, owners);
 
         assertSame(outbox, QuerySideEffects.unwrap(publisher.require(EventBusCapability.class)));
-        assertSame(host, QuerySideEffects.unwrap(other.find(EventBusCapability.class).orElseThrow()));
+        assertTrue(optional.find(EventBusCapability.class).isEmpty());
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class,
+            () -> required.require(EventBusCapability.class));
+        assertTrue(refused.getMessage().contains("'plugin-c' has no event bus of its own"), refused.getMessage());
     }
 
     @Test

@@ -53,8 +53,8 @@ Layers 1 and 3 must NEVER access Layer 0 directly.
 
 ```java
 // ✅ Layer 2C adapter - CAN access infrastructure
-public class KafkaEventBusAdapter implements EventBusCapability {
-    private final KafkaProducer<String, String> producer; // Kafka client OK here
+public class RedisStateStoreAdapter implements StateStoreCapability {
+    private final RedisTemplate<String, String> redis; // Redis client OK here
 }
 
 // ❌ Layer 1 plugin - CANNOT access infrastructure
@@ -135,17 +135,17 @@ import React from 'react'; // VIOLATION!
 ### Layer 2C: Implementations
 
 **What it is:** Concrete implementations of Layer 2A contracts
-**Examples:** `KafkaEventBusAdapter`, `RedisStateStoreAdapter`
+**Examples:** `RedisStateStoreAdapter`, `OTelObservabilityCapability`
 **Packages:** `io.brix.infra.adapter.*`, `io.brix.platform.*`
 
 ```java
 // Layer 2C - Implements contract, uses Layer 0
-public class KafkaEventBusAdapter implements EventBusCapability {
-    private final KafkaProducer<String, String> producer;
+public class RedisStateStoreAdapter implements StateStoreCapability {
+    private final RedisTemplate<String, String> redis;
     
     @Override
-    public void publish(String eventType, Object payload) {
-        producer.send(new ProducerRecord<>(eventType, serialize(payload)));
+    public void put(String key, Object value) {
+        redis.opsForValue().set(key, serialize(value));
     }
 }
 ```

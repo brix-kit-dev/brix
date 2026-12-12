@@ -349,7 +349,7 @@ Hosts register implementations at startup:
 ```java
 // Inside Host assembly
 CapabilityRegistry registry = new DefaultCapabilityRegistry();
-registry.register(EventBusCapability.class, new KafkaEventBusAdapter());
+registry.register(LockCapability.class, new RedisLockAdapter());
 registry.register(StateStoreCapability.class, new RedisStateStoreAdapter());
 ```
 

@@ -62,15 +62,9 @@ const http = context.getCapability(HttpCapability);
 ```
 
 ```java
-// Backend plugin
-@Service
-public class OrderService {
-    private final EventBusCapability eventBus;
-    
-    public OrderService(EventBusCapability eventBus) {
-        this.eventBus = eventBus;
-    }
-}
+// Backend plugin: a handler factory asks its context for what the manifest declares
+bootstrap.bindEndpointHandlerFactory(PLACE_ORDER, context -> new PlaceOrder(
+    context.require(EventBusCapability.class)));
 ```
 
 ### 2. Host Assembly
@@ -78,10 +72,10 @@ public class OrderService {
 The Host decides which implementations to inject:
 
 ```yaml
-# Standalone Host (production)
+# Standalone Host (production): no event bus of its own; events go through
+# each plugin's Owner bus over Kafka
 brix:
   capabilities:
-    event-bus: kafka
     state-store: redis
 
 # Embedded Host (lightweight): no event bus of its own; events go through
@@ -102,10 +96,10 @@ sequenceDiagram
     participant H as Host
     participant A as Adapter
     
-    P->>RS: getCapability(EventBusCapability)
-    RS->>H: resolve(EventBusCapability)
-    H->>A: return KafkaEventBusAdapter
-    A-->>P: EventBusCapability instance
+    P->>RS: getCapability(StateStoreCapability)
+    RS->>H: resolve(StateStoreCapability)
+    H->>A: return RedisStateStoreAdapter
+    A-->>P: StateStoreCapability instance
 ```
 
 ## Key Benefits

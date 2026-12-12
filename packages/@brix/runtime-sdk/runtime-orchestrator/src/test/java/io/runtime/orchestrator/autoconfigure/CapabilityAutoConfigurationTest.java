@@ -49,6 +49,7 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.support.GenericApplicationContext;
 
+import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
 import io.runtime.orchestrator.endpoint.RuntimeShellEndpointController;
 import io.runtime.orchestrator.manifest.UIManifestLoader;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
@@ -63,6 +64,7 @@ import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.ObservabilityCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.QueryCapability;
+import io.runtime.sdk.capability.StateStoreCapability;
 import io.runtime.sdk.capability.registry.CapabilityRegistry;
 import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.IntegrationEvent;
@@ -88,10 +90,10 @@ class CapabilityAutoConfigurationTest {
         collector.setAccessible(true);
 
         Set<String> identifiers = new HashSet<>();
-        collector.invoke(null, EventBusCapability.class, identifiers);
+        collector.invoke(null, StateStoreCapability.class, identifiers);
 
-        assertTrue(identifiers.contains("EventBusCapability"));
-        assertTrue(identifiers.contains("io.runtime.sdk.capability.EventBusCapability"));
+        assertTrue(identifiers.contains("StateStoreCapability"));
+        assertTrue(identifiers.contains("io.runtime.sdk.capability.StateStoreCapability"));
     }
 
     @Test
@@ -123,6 +125,36 @@ class CapabilityAutoConfigurationTest {
                 noBean(QueryRuntime.class));
 
         assertFalse(verifiedAvailability(manifestLoader).test("platform-identity", PersistenceCapability.class.getName()));
+    }
+
+    @Test
+    void eventBusRequirementIsSatisfiedOnlyByThePluginsOwnBus() {
+        // D249, D259: a plugin's only event bus is its own, so one the registry holds satisfies no plugin.
+        UIManifestLoader manifestLoader = mock(UIManifestLoader.class);
+        DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
+        registry.register(EventBusCapability.class, new NoEventBus());
+        OwnerPersistenceProvider ownerPersistence = new OwnerPersistenceProvider() {
+            @Override
+            public Optional<PersistenceCapability> forOwner(String ownerModuleId) {
+                return Optional.empty();
+            }
+
+            @Override
+            public Optional<EventBusCapability> eventBusFor(String ownerModuleId) {
+                return "platform-identity".equals(ownerModuleId) ? Optional.of(new NoEventBus()) : Optional.empty();
+            }
+        };
+
+        new PluginRegistryAutoConfiguration().pluginCapabilityVerifier(manifestLoader,
+                beanProvider(CapabilityRegistry.class, registry),
+                beanProvider(OwnerPersistenceProvider.class, ownerPersistence),
+                noBean(QueryRuntime.class));
+
+        BiPredicate<String, String> available = verifiedAvailability(manifestLoader);
+        assertTrue(available.test("platform-identity", EventBusCapability.class.getName()));
+        assertTrue(available.test("platform-identity", EventBusCapability.class.getSimpleName()));
+        assertFalse(available.test("platform-tenant", EventBusCapability.class.getName()));
+        assertFalse(available.test("platform-tenant", EventBusCapability.class.getSimpleName()));
     }
 
     @Test
@@ -217,22 +249,43 @@ class CapabilityAutoConfigurationTest {
 
     @Test
     void aBeanInjectedOnlyByQualifierIsNotTheHostsCapability() {
-        EventBusCapability owner = new NoEventBus();
-        EventBusCapability host = new NoEventBus();
+        StateStoreCapability owner = mock(StateStoreCapability.class);
+        StateStoreCapability host = mock(StateStoreCapability.class);
         try (GenericApplicationContext context = new GenericApplicationContext()) {
             // Registered first, so taking the first bean of the type would pick it.
-            context.registerBean("ownerOutboxEventBus", EventBusCapability.class, () -> owner,
+            context.registerBean("ownerStateStore", StateStoreCapability.class, () -> owner,
                 definition -> ((AbstractBeanDefinition) definition).setDefaultCandidate(false));
-            context.registerBean("hostEventBus", EventBusCapability.class, () -> host);
+            context.registerBean("hostStateStore", StateStoreCapability.class, () -> host);
             context.refresh();
             CapabilityProperties properties = new CapabilityProperties();
             properties.setAutoDiscovery(false);
-            properties.setRequired(List.of(EventBusCapability.class.getName()));
+            properties.setRequired(List.of(StateStoreCapability.class.getName()));
 
             CapabilityRegistry registry = new CapabilityAutoConfiguration(properties)
                 .capabilityRegistry(context, observabilityProvider());
 
-            assertSame(host, registry.getRequired(EventBusCapability.class));
+            assertSame(host, registry.getRequired(StateStoreCapability.class));
+        }
+    }
+
+    @Test
+    void aHostThatStillRequiresTheEventBusIsRefusedWithItsReason() {
+        // D249, D259: the owners' buses take their qualifier, so none of them is the Host's.
+        try (GenericApplicationContext context = new GenericApplicationContext()) {
+            context.registerBean("ownerOutboxEventBus", EventBusCapability.class, NoEventBus::new,
+                definition -> ((AbstractBeanDefinition) definition).setDefaultCandidate(false));
+            context.refresh();
+            CapabilityProperties properties = new CapabilityProperties();
+            properties.setAutoDiscovery(false);
+            properties.setRequired(List.of(EventBusCapability.class.getName()));
+            CapabilityAutoConfiguration autoConfiguration = new CapabilityAutoConfiguration(properties);
+
+            IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> autoConfiguration.capabilityRegistry(context, observabilityProvider()));
+
+            assertTrue(refused.getMessage().contains("brix.capability.required names "
+                + EventBusCapability.class.getName() + ", but the Host has no event bus of its own"), refused.getMessage());
+            assertTrue(refused.getMessage().contains("remove it from brix.capability.required"), refused.getMessage());
         }
     }
 

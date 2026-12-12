@@ -19,15 +19,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
-import java.util.function.Supplier;
 
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringSerializer;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -49,17 +44,12 @@ import tools.jackson.databind.json.JsonMapper;
 import io.infra.adapter.kafka.CanonicalKafkaOutboxTransport;
 import io.infra.adapter.kafka.KafkaClientSettings;
 import io.infra.adapter.kafka.KafkaEventBroker;
-import io.infra.adapter.kafka.KafkaEventBusCapability;
 import io.infra.adapter.kafka.KafkaEventSettings;
 import io.infra.adapter.kafka.KafkaEventSubscriptionTransport;
 import io.infra.adapter.kafka.KafkaEventTopics;
 import io.infra.adapter.kafka.health.KafkaHealthIndicator;
-import io.micrometer.core.instrument.MeterRegistry;
 import io.runtime.orchestrator.event.EventSubscriptionTransport;
 import io.runtime.orchestrator.outbox.OutboxTransport;
-import io.runtime.orchestrator.plugin.PluginRuntimeManager;
-import io.runtime.orchestrator.tracing.MessageTracing;
-import io.runtime.sdk.capability.EventBusCapability;
 
 /**
  * Kafka Event Bus Auto-Configuration.
@@ -81,7 +71,6 @@ import io.runtime.sdk.capability.EventBusCapability;
  *       production profile</td><td>1</td></tr>
  *   <tr><td>brix.infra.kafka.events.min-insync-replicas</td><td>Replicas that must have each write; at least 2 under
  *       the production profile</td><td>1</td></tr>
- *   <tr><td>brix.infra.module-id</td><td>Producer id of direct-bus events that name no source module</td><td>unknown</td></tr>
  * </table>
  * 
  * <h3>Conditional Assembly</h3>
@@ -223,42 +212,7 @@ public class KafkaAutoConfiguration {
     }
 
     /**
-     * The direct bus for BEST_EFFORT integration events (Kafka design §13 K2): canonical envelopes on
-     * {@code brix.event.<eventType>}; an event type a plugin manifest declares CRITICAL or STANDARD is refused.
-     *
-     * <p>The {@code tenantIdProvider} is injected optionally. When {@code platform-common} is on the classpath, its
-     * auto-configuration registers a {@code Supplier<Optional<String>>} bean backed by {@code TenantContext}.</p>
-     *
-     * @param kafkaTemplate Kafka template
-     * @param topics topic names
-     * @param broker the broker's reachability and topics
-     * @param moduleId producer id for events that name no source module
-     * @param tenantIdProvider optional tenant ID supplier from platform-common
-     * @param plugins the plugin runtime, for the reliability each manifest declares
-     * @param meterRegistry publish metrics, when the host has Micrometer
-     * @param tracing the PRODUCER span of each event, when a tracing adapter records one
-     * @return the direct bus
-     */
-    @Bean
-    @ConditionalOnMissingBean(EventBusCapability.class)
-    public KafkaEventBusCapability kafkaEventBusCapability(
-            KafkaTemplate<String, String> kafkaTemplate,
-            KafkaEventTopics topics,
-            KafkaEventBroker broker,
-            @Value("${brix.infra.module-id:unknown}") String moduleId,
-            @Autowired(required = false) Supplier<Optional<String>> tenantIdProvider,
-            ObjectProvider<PluginRuntimeManager> plugins,
-            ObjectProvider<MeterRegistry> meterRegistry,
-            ObjectProvider<MessageTracing> tracing) {
-        return new KafkaEventBusCapability(kafkaTemplate, topics, broker, createEventObjectMapper(), moduleId,
-            tenantIdProvider, eventType -> Optional.ofNullable(plugins.getIfAvailable())
-                .flatMap(runtime -> runtime.eventReliability(eventType)),
-            meterRegistry.getIfAvailable(), tracing.getIfAvailable(() -> MessageTracing.NOOP));
-    }
-
-    /**
-     * Names the canonical event bus's topics and consumer groups (Kafka design D18, D19); the direct bus uses the
-     * same topics.
+     * Names the canonical event bus's topics and consumer groups (Kafka design D18, D19).
      *
      * @param properties Kafka configuration properties
      * @return the names
@@ -271,7 +225,7 @@ public class KafkaAutoConfiguration {
 
     /**
      * Probes the broker and creates the canonical event bus's topics from the manifests (Kafka design §4.4); the
-     * direct bus has its topics created the same way, so nothing relies on the broker creating topics by itself.
+     * transport creates the topic of a type it is about to send, so nothing relies on the broker creating topics.
      *
      * @param properties Kafka configuration properties
      * @param topics topic names

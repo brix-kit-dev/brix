@@ -323,7 +323,8 @@ The host properties the test sets show what a host needs for this chain:
 - `brix.outbox.relay.transport=kafka`;
 - `brix.infra.kafka.bootstrap-servers`;
 - the required plugins;
-- `EventBusCapability` and `IdGeneratorCapability` under `brix.capability.required`.
+- `IdGeneratorCapability` under `brix.capability.required`; not `EventBusCapability`: each plugin gets its own Owner
+  bus, and the host has none of its own.
 
 ## Extending it
 

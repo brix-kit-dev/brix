@@ -38,6 +38,7 @@ import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.query.QueryRuntime;
 import io.runtime.orchestrator.registry.ModuleRegistry;
 import io.runtime.sdk.capability.CommandCapability;
+import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.ExternalHttpCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.QueryCapability;
@@ -118,6 +119,10 @@ public class PluginRegistryAutoConfiguration {
      * and a plugin's requirement is satisfied when the persistence adapter provides a
      * persistence unit for that plugin (root blueprint BRX-RS-DATA-026).</p>
      *
+     * <p>So is {@link EventBusCapability}: a plugin's only event bus is its own Owner bus, which the
+     * persistence adapter gives every owner that declares it. The Host has no event bus of its own, so a
+     * requirement is never satisfied by one the registry holds (standard-link plan D249, D259).</p>
+     *
      * <p>{@link QueryCapability} is per plugin too: the runtime builds it from the plugin's
      * own query declarations, and a requirement is satisfied when the Host Profile has
      * query settings (root BRX-RS-MESSAGE-005; query design §4.2, §4.3).</p>
@@ -142,7 +147,7 @@ public class PluginRegistryAutoConfiguration {
         }
         // Build the alphabet of capability identifiers the Host advertises.
         // Four identifier classes are accepted, in order of canonicity:
-        //   (1) Contract-interface simple name (e.g. "EventBusCapability")
+        //   (1) Contract-interface simple name (e.g. "StateStoreCapability")
         //       -- the vendor-neutral, blueprint-canonical identifier; plugin
         //          manifests SHOULD declare requirements at this level so they
         //          remain decoupled from the concrete Adapter implementation
@@ -175,11 +180,13 @@ public class PluginRegistryAutoConfiguration {
             available.size());
         OwnerPersistenceProvider persistence = ownerPersistence.getIfAvailable(OwnerPersistenceProvider::none);
         boolean queries = queryRuntime.getIfAvailable(QueryRuntime::unconfigured).configured();
-        manifestLoader.verifyRequiredCapabilities((pluginId, capability) -> available.contains(capability)
-            || (names(PersistenceCapability.class, capability) && persistence.forOwner(pluginId).isPresent())
-            || (names(QueryCapability.class, capability) && queries)
-            || (names(CommandCapability.class, capability) && persistence.commandBusFor(pluginId).isPresent())
-            || names(ExternalHttpCapability.class, capability));
+        manifestLoader.verifyRequiredCapabilities((pluginId, capability) -> names(EventBusCapability.class, capability)
+            ? persistence.eventBusFor(pluginId).isPresent()
+            : available.contains(capability)
+                || (names(PersistenceCapability.class, capability) && persistence.forOwner(pluginId).isPresent())
+                || (names(QueryCapability.class, capability) && queries)
+                || (names(CommandCapability.class, capability) && persistence.commandBusFor(pluginId).isPresent())
+                || names(ExternalHttpCapability.class, capability));
         return new PluginCapabilityVerifier();
     }
 

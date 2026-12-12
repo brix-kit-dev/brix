@@ -132,7 +132,7 @@ class PluginRuntimeManagerTest {
     @Test
     void reliableEventPublisherWithoutOutboxFailsBeforeStart() {
         RecordingPlugin plugin = new RecordingPlugin();
-        DefaultCapabilityRegistry registry = eventBusRegistry();
+        DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         PluginRuntimeManager manager = manager(
             List.of(plugin),
             Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
@@ -151,7 +151,7 @@ class PluginRuntimeManagerTest {
     @Test
     void reliableEventPublisherRequiresEventBusCapabilityDeclaration() {
         RecordingPlugin plugin = new RecordingPlugin();
-        DefaultCapabilityRegistry registry = eventBusRegistry();
+        DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         PluginRuntimeManager manager = manager(
             List.of(plugin),
             Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
@@ -168,9 +168,33 @@ class PluginRuntimeManagerTest {
     }
 
     @Test
+    void aRequiredEventBusIsThePluginsOwnNeverOneTheRegistryHolds() {
+        // D249, D259: the Host has no event bus of its own, so one in the registry satisfies no plugin.
+        RecordingPlugin plugin = new RecordingPlugin();
+        DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
+        registry.register(EventBusCapability.class, new NoEventBus());
+        PluginRuntimeManager manager = new PluginRuntimeManager(
+            () -> List.of(plugin),
+            candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a")
+                .requiredCapabilities(List.of(EventBusCapability.class.getName()))
+                .data("platform_tenant", "platform_tenant_outbox", "platform_tenant_inbox")
+                .eventPublication("TenantFirstOwnerAccepted", "1.0.0", EventReliability.CRITICAL)
+                .publicationSchema("TenantFirstOwnerAccepted", "brix://schemas/plugin-a/tenant-first-owner-accepted/1.0.0")
+                .build()),
+            registry,
+            List.of("plugin-a"));
+
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+        assertTrue(refused.getMessage().contains("is missing required capabilities: ["
+            + EventBusCapability.class.getName() + "]"), refused.getMessage());
+        assertFalse(plugin.started);
+        assertFalse(manager.ready());
+    }
+
+    @Test
     void reliableEventPublisherStartsWhenPolicyAndCapabilityAreReady() {
         RecordingPlugin plugin = new RecordingPlugin();
-        DefaultCapabilityRegistry registry = eventBusRegistry();
+        DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         PluginRuntimeManager manager = manager(
             List.of(plugin),
             Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
@@ -199,7 +223,7 @@ class PluginRuntimeManagerTest {
                 .data("platform_tenant", "platform_tenant_outbox", "platform_tenant_inbox")
                 .eventPublication("TenantFirstOwnerAccepted", "1.0.0", EventReliability.CRITICAL)
                 .build()),
-            eventBusRegistry(),
+            new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
 
         PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
@@ -221,7 +245,7 @@ class PluginRuntimeManagerTest {
                 .eventPublication("BrokenPattern", "1.0.0", EventReliability.CRITICAL)
                 .publicationSchema("BrokenPattern", "brix://schemas/plugin-a/broken-pattern/1.0.0")
                 .build()),
-            eventBusRegistry(),
+            new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
 
         PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
@@ -235,12 +259,17 @@ class PluginRuntimeManagerTest {
     void aPluginWhoseMessagingTablesAreRefusedFailsBeforeItStarts() {
         // Kafka design §14 K19: a missing or incomplete outbox fails the plugin at start, not at its first event.
         RecordingPlugin plugin = new RecordingPlugin();
-        DefaultCapabilityRegistry registry = eventBusRegistry();
+        DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         List<String> checked = new ArrayList<>();
         OwnerPersistenceProvider persistence = new OwnerPersistenceProvider() {
             @Override
             public Optional<io.runtime.sdk.capability.PersistenceCapability> forOwner(String ownerModuleId) {
                 return Optional.empty();
+            }
+
+            @Override
+            public Optional<EventBusCapability> eventBusFor(String ownerModuleId) {
+                return Optional.of(new NoEventBus());
             }
 
             @Override
@@ -331,7 +360,7 @@ class PluginRuntimeManagerTest {
                 .eventSubscription("projection", "TenantFirstOwnerAccepted", ">=1.0.0 <2.0.0", "projection.v1",
                     "event-standard", PluginRuntimeDescriptor.EventSubscription.NO_DURABLE_IDEMPOTENCY)
                 .build()),
-            eventBusRegistry(),
+            new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
 
         PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
@@ -405,7 +434,7 @@ class PluginRuntimeManagerTest {
         PluginRuntimeManager manager = manager(
             List.of(first, second),
             Map.of(first, publisher("plugin-a", "1.0.0"), second, publisher("plugin-b", "1.0.0")),
-            eventBusRegistry(),
+            new DefaultCapabilityRegistry(),
             List.of());
 
         manager.start();
@@ -422,7 +451,7 @@ class PluginRuntimeManagerTest {
         PluginRuntimeManager manager = manager(
             List.of(publisher, subscriber),
             Map.of(publisher, publisher("plugin-a", "2.0.0"), subscriber, subscriber("plugin-a-owner")),
-            eventBusRegistry(),
+            new DefaultCapabilityRegistry(),
             List.of());
 
         manager.start();
@@ -439,7 +468,7 @@ class PluginRuntimeManagerTest {
         PluginRuntimeManager manager = manager(
             List.of(publisher, subscriber),
             Map.of(publisher, publisher("plugin-a", "1.0.0"), subscriber, subscriber("plugin-x-owner")),
-            eventBusRegistry(),
+            new DefaultCapabilityRegistry(),
             List.of());
 
         manager.start();
@@ -700,7 +729,7 @@ class PluginRuntimeManagerTest {
                 "persistent-inbox")
             .build();
         PluginRuntimeManager manager = manager(
-            List.of(plugin), Map.of(plugin, descriptor), eventBusRegistry(), List.of("plugin-a"));
+            List.of(plugin), Map.of(plugin, descriptor), new DefaultCapabilityRegistry(), List.of("plugin-a"));
         PluginEventSubscribers declared = new PluginEventSubscribers(manager);
 
         manager.start();
@@ -1307,7 +1336,38 @@ class PluginRuntimeManagerTest {
             () -> plugins,
             plugin -> Optional.ofNullable(descriptors.get(plugin)),
             registry,
-            requiredPlugins);
+            requiredPlugins,
+            PluginEndpointDispatcher.none(),
+            ignored -> {
+            },
+            List::of,
+            null,
+            ownerBuses(descriptors.values()));
+    }
+
+    /** Gives every plugin that declares the event bus its own, as the persistence adapter does (D249). */
+    private static OwnerPersistenceProvider ownerBuses(java.util.Collection<PluginRuntimeDescriptor> descriptors) {
+        return new OwnerPersistenceProvider() {
+            @Override
+            public Optional<io.runtime.sdk.capability.PersistenceCapability> forOwner(String ownerModuleId) {
+                return Optional.empty();
+            }
+
+            @Override
+            public Optional<EventBusCapability> eventBusFor(String ownerModuleId) {
+                return descriptors.stream()
+                    .filter(descriptor -> descriptor.identity().pluginId().equals(ownerModuleId))
+                    .filter(PluginRuntimeManagerTest::declaresEventBus)
+                    .findFirst()
+                    .map(descriptor -> new NoEventBus());
+            }
+        };
+    }
+
+    private static boolean declaresEventBus(PluginRuntimeDescriptor descriptor) {
+        Set<String> names = Set.of(EventBusCapability.class.getName(), EventBusCapability.class.getSimpleName());
+        return descriptor.requiredCapabilities().stream().anyMatch(names::contains)
+            || descriptor.optionalCapabilities().stream().anyMatch(names::contains);
     }
 
     private InternalContractProvider ownerCapabilityProvider() {
@@ -1345,20 +1405,6 @@ class PluginRuntimeManagerTest {
                 "event-standard", PluginRuntimeDescriptor.EventSubscription.PERSISTENT_INBOX)
             .subscriptionPolicies("projection.v1", "event-standard", "partition-serial", publisherPolicyRef)
             .build();
-    }
-
-    private static DefaultCapabilityRegistry eventBusRegistry() {
-        DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
-        registry.register(EventBusCapability.class, new EventBusCapability() {
-            @Override
-            public void publish(DomainEvent event) {
-            }
-
-            @Override
-            public void publishIntegration(IntegrationEvent event) {
-            }
-        });
-        return registry;
     }
 
     private static PluginRuntimeDescriptor subscriber() {

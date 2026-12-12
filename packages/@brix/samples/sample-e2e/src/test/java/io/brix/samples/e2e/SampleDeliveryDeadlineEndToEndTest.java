@@ -51,8 +51,7 @@ import io.runtime.orchestrator.event.MicrometerEventSubscriptionMetrics;
  */
 @SpringBootTest(classes = SampleHost.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "spring.jpa.open-in-view=false",
-    "brix.capability.required[0]=io.runtime.sdk.capability.EventBusCapability",
-    "brix.capability.required[1]=io.runtime.sdk.capability.IdGeneratorCapability",
+    "brix.capability.required[0]=io.runtime.sdk.capability.IdGeneratorCapability",
     "brix.runtime-shell.required-plugins[0]=sample-orders",
     "brix.runtime-shell.required-plugins[1]=sample-shipping",
     "brix.infra.database.migration.fail-on-error=true",

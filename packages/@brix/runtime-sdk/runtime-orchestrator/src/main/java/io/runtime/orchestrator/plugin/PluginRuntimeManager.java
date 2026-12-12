@@ -1052,6 +1052,7 @@ public final class PluginRuntimeManager {
         for (String declaration : plugin.descriptor.requiredCapabilities()) {
             boolean available = declaresPersistence(declaration)
                 ? ownerPersistence.forOwner(plugin.id()).isPresent()
+                : declaresEvents(declaration) ? ownerPersistence.eventBusFor(plugin.id()).isPresent()
                 : declaresQueries(declaration) ? queries.configured()
                 : declaresCommands(declaration) ? ownerPersistence.commandBusFor(plugin.id()).isPresent()
                 : declaresExternalHttp(declaration) || capabilityAvailable(declaration);
@@ -1090,9 +1091,9 @@ public final class PluginRuntimeManager {
                 throw new PluginRuntimeException("Plugin '" + plugin.id()
                     + "' publishes CRITICAL/STANDARD events without required EventBusCapability declaration");
             }
-            if (!capabilityAvailable(EventBusCapability.class.getName())) {
+            if (ownerPersistence.eventBusFor(plugin.id()).isEmpty()) {
                 throw new PluginRuntimeException("Plugin '" + plugin.id()
-                    + "' publishes CRITICAL/STANDARD events but EventBusCapability is not registered");
+                    + "' publishes CRITICAL/STANDARD events but has no event bus of its own");
             }
         }
 
@@ -1492,6 +1493,15 @@ public final class PluginRuntimeManager {
     private static boolean declaresCommands(String declaration) {
         return CommandCapability.class.getName().equals(declaration)
             || CommandCapability.class.getSimpleName().equals(declaration);
+    }
+
+    /**
+     * A plugin's only event bus is its own Owner bus, which the Host's persistence adapter gives every owner that
+     * declares it; the Host has none of its own (standard-link plan D249, D259).
+     */
+    private static boolean declaresEvents(String declaration) {
+        return EventBusCapability.class.getName().equals(declaration)
+            || EventBusCapability.class.getSimpleName().equals(declaration);
     }
 
     /** The runtime provides every plugin its own external calls (standard-link plan L8.1). */

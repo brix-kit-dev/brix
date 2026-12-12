@@ -315,6 +315,14 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A plugin's event bus is only its own, and a host has none.** The host's direct bus is gone (see Removed). A
+  plugin that requires `EventBusCapability` is satisfied only by its own Owner bus, which the persistence adapter
+  gives every owner whose manifest declares it: the startup checks no longer count one in the capability registry,
+  and `PluginContext` never hands out another. Every host refuses to start while it holds an `EventBusCapability`
+  bean that plain injection can take, whichever adapter brings it, and names the bean
+  (`HostEventBusGuardAutoConfiguration`); the owners' buses take their qualifier and do not count. A host drops
+  `io.runtime.sdk.capability.EventBusCapability` from `brix.capability.required`: a host that still names it refuses
+  to start and says to remove it (standard-link plan D249, D259). `RuntimeContext.getEventBus()` now throws.
 - **Kafka is the transport of every host.** `brix.outbox.relay.transport` now defaults to `kafka`, and the Kafka
   adapter provides the relay's transport and the subscriptions' consumers when the property is not set.
   `InProcessEventTransport` left `runtime-orchestrator`'s main jar for its test jar (`<type>test-jar</type>`,
@@ -616,6 +624,11 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The host's direct event bus.** infra-adapter-kafka-core's `KafkaEventBusCapability`, its bean, its helper
+  `IntegrationEventMetadataSupport`, the `brix.infra.module-id` setting and the bus's meters
+  `brix.event.published.total`, `brix.event.publish.error` and `brix.event.publish.duration`. Nothing in Brix
+  published through it any more: every plugin publishes through its own Owner bus (standard-link plan D249).
+  `EventPublishException.Code.SEND_FAILED` (`event.send_failed`) stays in the API, but no bus raises it now.
 - **The in-memory and webhook event buses.** infra-adapter-simple's `InMemoryEventBusCapability` and its
   `brix.infra.simple.event-bus.*` settings, and the whole `infra-adapter-webhook` module (`HttpWebhookEventBus`, its
   signing and retries, `brix.infra.webhook.*`). Both were built only when a host switched them on, and no host did.
@@ -625,7 +638,7 @@ All notable changes to Brix Framework are documented here.
   with the module: every adapter package the guard names must exist. Pushing events to a third-party system will be
   a subscriber of the Owner bus, built when the first customer needs it.
 - platform-tenant's `PrincipalAdmissionService`, its implementation, its bean and `AdmissionMode`: nothing called
-  `admit`, and it published `PrincipalJoinedEvent` through the host's direct event bus, which goes away
+  `admit`, and it published `PrincipalJoinedEvent` through the host's direct event bus, which is gone as well
   (standard-link plan D249). `PrincipalJoinedEvent` and `PrincipalLeftEvent` stay in `runtime-sdk-api`; nothing
   publishes them.
 - runtime-orchestrator's `io.runtime.orchestrator.manifest.PluginManifestValidator` and its copy of

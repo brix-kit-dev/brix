@@ -341,7 +341,6 @@ the code stays the same:
 | `command.provider_missing`, `query.provider_missing` | 503 | No plugin on this host provides the command or the query, or its provider stopped |
 | `query.rejected`, `query.circuit_open` | 503 | The query was not admitted, or its breaker is open |
 | `notification.delivery.failed` | 503 | The mail server refused the message, failed or did not answer in time; nothing of the call is kept |
-| `event.send_failed` | 503 | The host's direct bus, which only modules that are not yet plugins use: the broker did not take a BEST_EFFORT event now |
 | `query.deadline_exceeded` | 504 | The query did not answer before the deadline |
 | `query.provider_failed` | 503 | The provider's database was out of reach, or a lock it needed was not free in time; the call may be tried again |
 | `query.provider_failed` | 500, as `platform.unknown` | The provider failed otherwise; the cause is only in the log |

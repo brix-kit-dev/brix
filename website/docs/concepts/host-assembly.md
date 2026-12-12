@@ -227,11 +227,13 @@ brix:
       type: simple      # In-memory, no Redis
 ```
 
-There is no in-memory or webhook event bus: events go only through each plugin's Owner bus, and every host carries
-them over Kafka (standard-link plan D249, D250). An embedded host whose plugins publish or subscribe to events
-assembles the persistence adapter and Kafka as a standalone host does. One without them provides no
-`EventBusCapability`, and the host's capability check refuses a plugin that requires it. Pushing events to a
-customer's system will be a subscriber of the Owner bus, not a bus of its own.
+There is no in-memory, webhook or host-level event bus: events go only through each plugin's Owner bus, and every
+host carries them over Kafka (standard-link plan D249, D250). A host that holds an `EventBusCapability` bean that
+plain injection can take, whichever adapter brings it, refuses to start and names the bean, and a host whose
+`brix.capability.required` names `EventBusCapability` refuses to start with the same reason (D259). An embedded
+host whose plugins publish or subscribe to events assembles the persistence adapter and Kafka as a standalone host
+does. One without them provides no `EventBusCapability`, and the host's capability check refuses a plugin that
+requires it. Pushing events to a customer's system will be a subscriber of the Owner bus, not a bus of its own.
 
 ## Capability Equivalence
 
@@ -314,7 +316,7 @@ class HostIntegrationTest {
     @Test
     void allCapabilitiesRegistered() {
         // Verify all expected capabilities are available
-        assertThat(context.getBean(EventBusCapability.class)).isNotNull();
+        assertThat(context.getBean(IdGeneratorCapability.class)).isNotNull();
         assertThat(context.getBean(StateStoreCapability.class)).isNotNull();
     }
 }

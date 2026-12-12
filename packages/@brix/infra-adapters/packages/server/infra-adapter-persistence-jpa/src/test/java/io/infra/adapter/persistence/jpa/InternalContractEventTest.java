@@ -142,7 +142,7 @@ class InternalContractEventTest {
         assertEquals(TENANT, ((Number) row.get("tenant_id")).longValue());
         assertEquals("PENDING", row.get("status"), "the relay sends it after the commit");
         assertEquals(1L, notes());
-        assertEquals(0, hostBus.published, "the Host's direct bus takes no part");
+        assertEquals(0, hostBus.published, "a bus the registry holds takes no part");
     }
 
     @Test
@@ -200,7 +200,7 @@ class InternalContractEventTest {
         }
     }
 
-    /** The Host's direct bus: it must never see a contract's event. */
+    /** A bus the registry holds, as no Host does since 3.3.0 (D249): it must never see a contract's event. */
     private static final class RecordingBus implements EventBusCapability {
 
         private int published;

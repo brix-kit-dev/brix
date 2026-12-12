@@ -53,7 +53,7 @@ class TenantAutoConfigurationEventBusTest {
             Qualifier qualifier = bus.getAnnotation(Qualifier.class);
             assertTrue(qualifier != null && OWNER_BUS.equals(qualifier.value()),
                     bus.getDeclaringExecutable().getName() + " takes the event bus named " + OWNER_BUS
-                            + ", not the host's direct bus");
+                            + ", not an event bus plain injection takes");
         }
     }
 }

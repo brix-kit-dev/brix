@@ -45,10 +45,11 @@ import io.runtime.sdk.plugin.PluginIdentity;
  *
  * <p>{@link PersistenceCapability} is owner-scoped rather than global: it is
  * resolved for this plugin through the {@link OwnerPersistenceProvider}
- * (root blueprint BRX-RS-DATA-026). So is {@link EventBusCapability} for a
- * plugin that publishes through its own outbox: its CRITICAL and STANDARD
- * events go there in its own transaction (root BRX-RS-MESSAGE-017,
- * MESSAGE-022); other plugins get the Host's event bus.</p>
+ * (root blueprint BRX-RS-DATA-026). So is {@link EventBusCapability}: a
+ * plugin's only event bus is its own Owner bus, whose CRITICAL and STANDARD
+ * events go to its outbox in its own transaction (root BRX-RS-MESSAGE-017,
+ * MESSAGE-022). The Host has no event bus of its own, so a plugin without
+ * one is never handed another (standard-link plan D249, D259).</p>
  *
  * @author Runtime SDK Team
  * @since 3.0.10
@@ -167,10 +168,10 @@ public final class DefaultPluginContext implements PluginContext {
                     + "brix.query.max-deadline")));
         }
         if (capabilityType == EventBusCapability.class) {
-            Optional<EventBusCapability> outbox = ownerEventBus();
-            if (outbox.isPresent()) {
-                return QuerySideEffects.guard(capabilityType, capabilityType.cast(outbox.get()));
-            }
+            return QuerySideEffects.guard(capabilityType, capabilityType.cast(ownerEventBus()
+                .orElseThrow(() -> new PluginRuntimeException("Plugin '" + descriptor.identity().pluginId()
+                    + "' has no event bus of its own: the Host's persistence adapter gives one to every owner that "
+                    + "declares EventBusCapability, and the Host has none of its own (standard-link plan D249)"))));
         }
         if (capabilityType == CommandCapability.class) {
             return QuerySideEffects.guard(capabilityType, capabilityType.cast(commandCapability()
@@ -200,10 +201,7 @@ public final class DefaultPluginContext implements PluginContext {
             return queries.capabilityFor(descriptor).map(capabilityType::cast);
         }
         if (capabilityType == EventBusCapability.class) {
-            Optional<EventBusCapability> outbox = ownerEventBus();
-            if (outbox.isPresent()) {
-                return outbox.map(capabilityType::cast).map(bus -> QuerySideEffects.guard(capabilityType, bus));
-            }
+            return ownerEventBus().map(capabilityType::cast).map(bus -> QuerySideEffects.guard(capabilityType, bus));
         }
         if (capabilityType == CommandCapability.class) {
             return commandCapability().map(capabilityType::cast)

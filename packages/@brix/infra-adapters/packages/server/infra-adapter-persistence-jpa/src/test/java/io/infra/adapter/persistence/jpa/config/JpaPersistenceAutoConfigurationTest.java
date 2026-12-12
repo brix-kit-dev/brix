@@ -8,6 +8,7 @@ package io.infra.adapter.persistence.jpa.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -15,10 +16,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.persistence.autoconfigure.EntityScan;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration;
@@ -28,14 +28,13 @@ import org.springframework.context.annotation.Configuration;
 
 import io.infra.adapter.persistence.jpa.config.tenant.TenantRecord;
 import io.infra.adapter.persistence.jpa.config.tenant.TenantRecordRepository;
+import io.runtime.orchestrator.autoconfigure.HostEventBusGuardAutoConfiguration;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.TenantScope;
 import io.runtime.orchestrator.persistence.TenantScopes;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
-import io.runtime.sdk.event.DomainEvent;
-import io.runtime.sdk.event.IntegrationEvent;
 
 class JpaPersistenceAutoConfigurationTest {
 
@@ -96,16 +95,16 @@ class JpaPersistenceAutoConfigurationTest {
     }
 
     @Test
-    void theOwnersOutboxBusIsInjectedByQualifierAndHidesNoHostBus() {
+    void theOwnersOutboxBusIsInjectedOnlyByItsQualifier() {
+        // D249, D259: plain injection takes no event bus, so the Host's guard lets the owners' buses be.
         jpaRunner
-            .withConfiguration(AutoConfigurations.of(HostEventBusAutoConfiguration.class))
+            .withConfiguration(AutoConfigurations.of(HostEventBusGuardAutoConfiguration.class))
             .withUserConfiguration(OwnerModuleConfiguration.class, OwnerEventsConfiguration.class)
             .run(context -> {
                 assertTrue(context.getStartupFailure() == null, () -> String.valueOf(context.getStartupFailure()));
                 OwnerEventsConfiguration.InjectedEvents injected = context.getBean(OwnerEventsConfiguration.InjectedEvents.class);
 
-                // The Host's bus is created after the adapter's beans exist, as the broker adapters create theirs.
-                assertSame(context.getBean("hostEventBus"), injected.plain());
+                assertNull(injected.plain());
                 assertSame(context.getBean(OwnerPersistenceProvider.class).eventBusFor("test-owner").orElseThrow(),
                     injected.owner());
             });
@@ -128,36 +127,17 @@ class JpaPersistenceAutoConfigurationTest {
             });
     }
 
-    /** A module of the test owner that publishes through its outbox and also sees the Host's bus. */
+    /** A module of the test owner that publishes through its outbox; plain injection finds no bus. */
     @Configuration(proxyBeanMethods = false)
     static class OwnerEventsConfiguration {
 
         @Bean
         InjectedEvents injectedEvents(
-                @Qualifier("ownerOutboxEventBus") EventBusCapability owner, EventBusCapability plain) {
-            return new InjectedEvents(owner, plain);
+                @Qualifier("ownerOutboxEventBus") EventBusCapability owner, ObjectProvider<EventBusCapability> plain) {
+            return new InjectedEvents(owner, plain.getIfAvailable());
         }
 
         record InjectedEvents(EventBusCapability owner, EventBusCapability plain) {
-        }
-    }
-
-    /** Creates its bus only while there is none, as the Kafka adapter does. */
-    @AutoConfiguration(after = JpaPersistenceAutoConfiguration.class)
-    static class HostEventBusAutoConfiguration {
-
-        @Bean
-        @ConditionalOnMissingBean(EventBusCapability.class)
-        EventBusCapability hostEventBus() {
-            return new EventBusCapability() {
-                @Override
-                public void publish(DomainEvent event) {
-                }
-
-                @Override
-                public void publishIntegration(IntegrationEvent event) {
-                }
-            };
         }
     }
 
