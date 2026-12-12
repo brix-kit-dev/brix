@@ -22,7 +22,7 @@ package io.infra.adapter;
  * to replace error-prone string-based {@code basePackages} declarations.
  * Placing the marker at the root {@code io.infra.adapter} package ensures that
  * all infrastructure adapter sub-packages (kafka, redis, minio, otel, simple,
- * webhook, fallback, etc.) are included in component scanning.</p>
+ * fallback, etc.) are included in component scanning.</p>
  *
  * <h3>Architecture Position</h3>
  * <ul>

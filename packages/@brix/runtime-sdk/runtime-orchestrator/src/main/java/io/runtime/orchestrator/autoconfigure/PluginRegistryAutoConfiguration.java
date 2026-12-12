@@ -154,10 +154,10 @@ public class PluginRegistryAutoConfiguration {
         //       is also discoverable for every super-interface of X — required
         //       for graceful evolution of contract names (e.g. AuthContextCapability
         //       → AuthCapability rename in 3.2.0).
-        //   (3) Implementation name from @Capability(name="...") (e.g. "in-memory-event-bus")
+        //   (3) Implementation name from @Capability(name="...") (e.g. "in-memory-state-store")
         //       -- allows fine-grained selection when a plugin really requires
         //          a specific implementation flavor.
-        //   (4) Implementation aliases (e.g. "simpleEventBus")
+        //   (4) Implementation aliases (e.g. "simpleStateStore")
         //       -- backwards-compat / convenience names exposed by the adapter.
         Set<String> available = new HashSet<>();
         for (CapabilityDescriptor d : registry.getAllDescriptors()) {

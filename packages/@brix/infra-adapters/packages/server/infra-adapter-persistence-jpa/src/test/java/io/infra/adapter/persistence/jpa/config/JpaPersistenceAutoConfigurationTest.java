@@ -142,7 +142,7 @@ class JpaPersistenceAutoConfigurationTest {
         }
     }
 
-    /** Creates its bus only while there is none, as the Kafka, in-memory and webhook adapters do. */
+    /** Creates its bus only while there is none, as the Kafka adapter does. */
     @AutoConfiguration(after = JpaPersistenceAutoConfiguration.class)
     static class HostEventBusAutoConfiguration {
 

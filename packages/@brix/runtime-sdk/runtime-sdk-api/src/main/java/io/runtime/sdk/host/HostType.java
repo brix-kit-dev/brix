@@ -54,7 +54,7 @@ public enum HostType {
      * 
      * <p>Streamlined capability implementation, suitable for embedding in customer systems:</p>
      * <ul>
-     *   <li>HTTP Webhook EventBus</li>
+     *   <li>No event bus of its own (standard-link plan D256)</li>
      *   <li>Local memory StateStore</li>
      *   <li>Delegated Auth</li>
      *   <li>Basic Observability</li>
@@ -67,7 +67,7 @@ public enum HostType {
      * 
      * <p>Minimal implementation for local development:</p>
      * <ul>
-     *   <li>In-memory EventBus</li>
+     *   <li>Each plugin's Owner bus over Kafka, as on every host (standard-link plan D250)</li>
      *   <li>In-memory StateStore</li>
      *   <li>Simple Authentication</li>
      *   <li>Console logging</li>

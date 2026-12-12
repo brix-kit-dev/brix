@@ -33,7 +33,7 @@ package io.brix.platform.starter.shell;
  * <pre>
  * AbstractShellProperties
  *     ├── StandaloneShellProperties  — Product mode (Kafka/Redis/Declarative capability configuration)
- *     └── EmbeddedShellProperties    — Embedded mode (Webhook/In-memory storage/Lightweight configuration)
+ *     └── EmbeddedShellProperties    — Embedded mode (In-memory storage/Lightweight configuration, no event bus)
  * </pre>
  * 
  * <h2>Configuration Example</h2>
