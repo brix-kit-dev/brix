@@ -67,9 +67,8 @@ import io.runtime.sdk.context.RuntimeContext;
  *     
  *     @Override
  *     protected void doStart() {
- *         // Start background tasks
- *         getScheduling().ifPresent(s -> 
- *             s.scheduleAtFixedRate("cleanup", Duration.ofHours(1), this::cleanupExpired));
+ *         // Recurring work is a task the manifest declares under tasks.provides: the runtime
+ *         // runs it, and the module starts no threads of its own.
  *     }
  *     
  *     @Override

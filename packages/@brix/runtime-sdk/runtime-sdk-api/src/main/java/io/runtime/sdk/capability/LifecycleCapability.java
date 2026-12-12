@@ -51,20 +51,19 @@ import io.runtime.sdk.annotation.Since;
  * <pre>{@code
  * public class BookingModule implements LifecycleCapability {
  *     private RuntimeContext context;
- *     private ScheduledExecutorService scheduler;
+ *     private int maxDaysAhead;
  *     
  *     @Override
  *     public void onInit(RuntimeContext context) {
  *         this.context = context;
  *         // Load configuration
- *         int poolSize = context.getConfigStore().getInt("booking.thread-pool-size", 10);
- *         this.scheduler = Executors.newScheduledThreadPool(poolSize);
+ *         this.maxDaysAhead = context.getConfigStore().getInt("booking.max-days-ahead", 30);
  *     }
  *     
  *     @Override
  *     public void onStart() {
- *         // Start background tasks
- *         scheduler.scheduleAtFixedRate(this::cleanExpiredBookings, 0, 1, TimeUnit.HOURS);
+ *         // Open module-owned resources. Recurring work is a task the manifest declares under
+ *         // tasks.provides: the runtime runs it, and the module starts no threads of its own.
  *     }
  *     
  *     @Override
@@ -75,14 +74,12 @@ import io.runtime.sdk.annotation.Since;
  *     
  *     @Override
  *     public void onStop() {
- *         // Graceful shutdown
- *         scheduler.shutdown();
+ *         // Graceful shutdown: finish the work in hand
  *     }
  *     
  *     @Override
  *     public void onDestroy() {
  *         // Clean up resources
- *         scheduler.shutdownNow();
  *     }
  * }
  * }</pre>
