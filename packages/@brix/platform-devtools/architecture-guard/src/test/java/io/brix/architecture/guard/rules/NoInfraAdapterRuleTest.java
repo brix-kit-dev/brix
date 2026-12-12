@@ -103,7 +103,6 @@ class NoInfraAdapterRuleTest {
             for (String namedAdapter : List.of(
                     ArchitectureLayers.INFRA_ADAPTER_KAFKA,
                     ArchitectureLayers.INFRA_ADAPTER_REDIS,
-                    ArchitectureLayers.INFRA_ADAPTER_WEBHOOK,
                     ArchitectureLayers.INFRA_ADAPTER_OTEL)) {
                 PackageMatcher matcher = PackageMatcher.of(namedAdapter);
                 assertTrue(adapterPackages.stream().anyMatch(matcher::matches),

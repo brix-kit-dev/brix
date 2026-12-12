@@ -32,7 +32,6 @@
         In-memory Infrastructure Adapter Implementation (Open Source)
         
         Provides lightweight capability implementations for development and testing:
-        - InMemoryEventBusCapability: In-memory event bus
         - InMemoryStateStoreCapability: In-memory state store
         - InMemoryLockCapability: In-memory distributed lock
         - InMemorySchedulingCapability: In-memory scheduled tasks

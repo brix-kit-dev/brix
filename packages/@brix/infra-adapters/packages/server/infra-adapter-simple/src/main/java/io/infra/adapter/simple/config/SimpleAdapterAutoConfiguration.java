@@ -22,17 +22,14 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
-import org.springframework.core.env.Environment;
 
 import io.infra.adapter.simple.DelegatedAuthContextCapability;
-import io.infra.adapter.simple.InMemoryEventBusCapability;
 import io.infra.adapter.simple.auth.DelegatedAuthConfig;
 import io.infra.adapter.simple.InMemoryLockCapability;
 import io.infra.adapter.simple.InMemorySchedulingCapability;
 import io.infra.adapter.simple.InMemoryStateStoreCapability;
 import io.infra.adapter.simple.JdkHttpCapability;
 import io.runtime.sdk.capability.AuthContextCapability;
-import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.HttpCapability;
 import io.runtime.sdk.capability.LockCapability;
 import io.runtime.sdk.capability.SchedulingCapability;
@@ -43,6 +40,9 @@ import io.runtime.sdk.capability.StateStoreCapability;
  * 
  * <p>When configured with {@code brix.infra.simple.enabled=true}, automatically assembles
  * in-memory capability implementations. Suitable for local development and testing scenarios.</p>
+ *
+ * <p>It assembles no event bus: a plugin publishes only through its Owner bus, over Kafka on every host
+ * (standard-link plan D249, D250). The in-memory event bus it had was removed with the webhook adapter.</p>
  * 
  * <h3>Configuration Example</h3>
  * <pre>{@code
@@ -53,9 +53,6 @@ import io.runtime.sdk.capability.StateStoreCapability;
  *       state-store:
  *         max-size: 10000
  *         default-ttl: 1h
- *       event-bus:
- *         async-mode: false
- *         max-history-size: 1000
  *       lock:
  *         default-expiry: 5m
  *       scheduling:
@@ -71,36 +68,6 @@ import io.runtime.sdk.capability.StateStoreCapability;
 public class SimpleAdapterAutoConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(SimpleAdapterAutoConfiguration.class);
-
-    /**
-     * Configures in-memory event bus.
-     *
-     * <p>A development adapter: it loses what it holds on a restart and reaches only this process, so the production
-     * profile ({@code prod} or {@code production}) refuses to start with it (root BRX-RS-BOOT-003; Kafka design §13
-     * K5).</p>
-     *
-     * @param properties Configuration properties
-     * @param environment the active profiles
-     * @return Event bus capability instance
-     * @throws IllegalStateException under the production profile
-     */
-    @Bean
-    @ConditionalOnMissingBean(EventBusCapability.class)
-    public EventBusCapability eventBusCapability(SimpleAdapterProperties properties, Environment environment) {
-        if (environment.matchesProfiles("prod", "production")) {
-            throw new IllegalStateException("The in-memory event bus is a development adapter and the production profile"
-                + " does not start with it (root BRX-RS-BOOT-003); use the Kafka event bus");
-        }
-        SimpleAdapterProperties.EventBusConfig config = properties.getEventBus();
-        
-        log.info("Configuring in-memory event bus: asyncMode={}, maxHistorySize={}", 
-            config.isAsyncMode(), config.getMaxHistorySize());
-        
-        return new InMemoryEventBusCapability(
-            config.isAsyncMode(),
-            config.getMaxHistorySize()
-        );
-    }
 
     /**
      * Configures in-memory state store

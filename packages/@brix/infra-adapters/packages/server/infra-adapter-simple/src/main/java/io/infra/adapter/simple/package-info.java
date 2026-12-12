@@ -23,11 +23,13 @@
  * 
  * <h2>Core Classes</h2>
  * <ul>
- *   <li>{@link io.infra.adapter.simple.InMemoryEventBusCapability} - In-memory event bus</li>
  *   <li>{@link io.infra.adapter.simple.InMemoryStateStoreCapability} - In-memory state store (based on Caffeine)</li>
  *   <li>{@link io.infra.adapter.simple.InMemoryLockCapability} - In-memory distributed lock</li>
  *   <li>{@link io.infra.adapter.simple.InMemorySchedulingCapability} - In-memory scheduled tasks</li>
  * </ul>
+ *
+ * <p>There is no in-memory event bus: a plugin publishes only through its Owner bus, over Kafka on every host
+ * (standard-link plan D249, D250).</p>
  * 
  * <h2>Use Cases</h2>
  * <ul>

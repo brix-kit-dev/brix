@@ -200,7 +200,7 @@ graph TB
 
 ### Embedded Host
 
-Lightweight mode for embedding in customer systems:
+Lightweight mode for embedding in customer systems. It declares the capabilities it provides:
 
 ```xml
 <!-- Embedded Host pom.xml -->
@@ -209,10 +209,6 @@ Lightweight mode for embedding in customer systems:
     <dependency>
         <groupId>io.brix</groupId>
         <artifactId>infra-adapter-simple</artifactId>
-    </dependency>
-    <dependency>
-        <groupId>io.brix</groupId>
-        <artifactId>infra-adapter-webhook</artifactId>
     </dependency>
     
     <!-- Only the required plugins -->
@@ -227,15 +223,15 @@ Lightweight mode for embedding in customer systems:
 # Embedded Host configuration
 brix:
   capabilities:
-    event-bus:
-      type: simple      # In-memory, no Kafka
     state-store:
       type: simple      # In-memory, no Redis
-    integration:
-      type: webhook     # Webhooks to customer systems
-      webhook:
-        target-url: ${CUSTOMER_WEBHOOK_URL}
 ```
+
+There is no in-memory or webhook event bus: events go only through each plugin's Owner bus, and every host carries
+them over Kafka (standard-link plan D249, D250). An embedded host whose plugins publish or subscribe to events
+assembles the persistence adapter and Kafka as a standalone host does. One without them provides no
+`EventBusCapability`, and the host's capability check refuses a plugin that requires it. Pushing events to a
+customer's system will be a subscriber of the Owner bus, not a bus of its own.
 
 ## Capability Equivalence
 
@@ -330,14 +326,15 @@ Change adapters through profiles:
 
 ```yaml
 # application-standalone.yml
-brix.capabilities.event-bus.type: kafka
+brix.capabilities.state-store.type: redis
 
-# application-embedded.yml  
-brix.capabilities.event-bus.type: simple
-
-# application-test.yml
-brix.capabilities.event-bus.type: mock
+# application-embedded.yml
+brix.capabilities.state-store.type: simple
 ```
+
+Events do not switch: every host carries them over Kafka through each plugin's Owner bus, and automated tests run on
+the in-process test double from the `runtime-orchestrator` test jar (see
+[Events and Commands](../guides/events-and-commands.md#testing)).
 
 ```bash
 # Run with different profiles

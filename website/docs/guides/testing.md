@@ -589,38 +589,24 @@ class OrderIntegrationTest {
     @Autowired
     private OrderService orderService;
     
-    @Autowired
-    private TestEventBus testEventBus;  // In-memory event bus
-    
     @Test
-    void shouldProcessOrderLifecycle() {
-        // Create order
+    void shouldCreateOrder() {
         var command = new CreateOrderCommand("customer-1", List.of(
             new OrderItem("product-1", "Widget", 1, 49.99)
         ));
         
         Order order = orderService.createOrder(command);
         
-        // Verify event published
-        var event = testEventBus.getPublished(OrderCreatedEvent.class).getFirst();
-        assertThat(event.orderId()).isEqualTo(order.getId());
-        
-        // Simulate payment
-        testEventBus.publish(new PaymentCompletedEvent(
-            "event-1",
-            order.getId(),
-            "payment-123",
-            "49.99"
-        ));
-        
-        // Wait for processing
-        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
-            var completed = orderService.findById(order.getId()).orElseThrow();
-            assertThat(completed.getStatus()).isEqualTo(OrderStatus.COMPLETED);
-        });
+        assertThat(orderService.findById(order.getId())).isPresent();
     }
 }
 ```
+
+There is no in-memory event bus to read published events from or to publish into (standard-link plan D249, D250): a
+plugin's events leave through its Owner bus, and every host carries them over Kafka. A test that follows an event end
+to end starts the plugins in a host made of configuration with an embedded Kafka broker, as `sample-e2e` does, and
+waits for the outbox row, the subscriber's change and the inbox receipt; see
+[Events and Commands](./events-and-commands.md#testing).
 
 ## Test Configuration
 

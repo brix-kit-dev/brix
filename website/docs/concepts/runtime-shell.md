@@ -84,10 +84,10 @@ brix:
     event-bus: kafka
     state-store: redis
 
-# Embedded Host (lightweight)
+# Embedded Host (lightweight): no event bus of its own; events go through
+# each plugin's Owner bus over Kafka when its plugins publish any
 brix:
   capabilities:
-    event-bus: simple
     state-store: simple
 ```
 

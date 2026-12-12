@@ -47,8 +47,7 @@ packages/
 │   ├── infra-adapter-otel/
 │   ├── infra-adapter-outbox/
 │   ├── infra-adapter-redis/
-│   ├── infra-adapter-simple/
-│   └── infra-adapter-webhook/
+│   └── infra-adapter-simple/
 ├── web/
 │   ├── infra-adapter-http-web/
 │   ├── infra-adapter-iframe-web/
@@ -71,7 +70,7 @@ packages/
 
 | Adapter Area | Typical Capabilities |
 |--------------|----------------------|
-| Eventing | `EventBusCapability`, outbox processing, webhook-based delivery |
+| Eventing | `EventBusCapability` through the plugin's Owner bus, the outbox relay and Kafka |
 | State and locking | `StateStoreCapability`, `LockCapability`, cache-oriented persistence |
 | Data access | relational data access, object storage, identifier generation |
 | Observability | tracing, metrics, and logging integration |

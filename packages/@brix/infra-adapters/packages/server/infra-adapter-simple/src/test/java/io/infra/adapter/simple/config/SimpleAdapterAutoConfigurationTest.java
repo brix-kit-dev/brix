@@ -7,18 +7,20 @@
 package io.infra.adapter.simple.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
-import io.infra.adapter.simple.InMemoryEventBusCapability;
 import io.runtime.sdk.capability.EventBusCapability;
+import io.runtime.sdk.capability.LockCapability;
+import io.runtime.sdk.capability.StateStoreCapability;
 
 /**
- * The in-memory event bus is a development adapter (root BRX-RS-BOOT-003; Kafka design §13 K5).
+ * The simple adapter assembles no event bus: a plugin publishes only through its Owner bus, over Kafka on every host
+ * (standard-link plan D249, D250); the in-memory event bus was removed with the webhook adapter (queue item 40, 40c).
+ * Its other in-memory capabilities stay.
  */
 class SimpleAdapterAutoConfigurationTest {
 
@@ -27,17 +29,18 @@ class SimpleAdapterAutoConfigurationTest {
         .withPropertyValues("brix.infra.simple.enabled=true");
 
     @Test
-    void theInMemoryEventBusStartsOutsideTheProductionProfile() {
-        contextRunner.withPropertyValues("spring.profiles.active=embedded").run(context ->
-            assertThat(context).getBean(EventBusCapability.class).isInstanceOf(InMemoryEventBusCapability.class));
+    void theSimpleAdapterAssemblesNoEventBus() {
+        contextRunner.withPropertyValues("spring.profiles.active=embedded").run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context).doesNotHaveBean(EventBusCapability.class);
+            assertThat(context).hasSingleBean(StateStoreCapability.class);
+            assertThat(context).hasSingleBean(LockCapability.class);
+        });
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"prod", "production"})
-    void theProductionProfileDoesNotStartWithTheInMemoryEventBus(String profile) {
-        contextRunner.withPropertyValues("spring.profiles.active=" + profile).run(context -> {
-            assertThat(context).hasFailed();
-            assertThat(context.getStartupFailure()).rootCause().hasMessageContaining("BRX-RS-BOOT-003");
-        });
+    @Test
+    void theInMemoryEventBusIsGone() {
+        assertThatThrownBy(() -> Class.forName("io.infra.adapter.simple.InMemoryEventBusCapability"))
+            .isInstanceOf(ClassNotFoundException.class);
     }
 }

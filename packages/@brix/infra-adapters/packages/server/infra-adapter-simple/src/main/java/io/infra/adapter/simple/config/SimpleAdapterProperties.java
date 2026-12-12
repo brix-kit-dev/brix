@@ -44,11 +44,6 @@ public class SimpleAdapterProperties {
     private StateStoreConfig stateStore = new StateStoreConfig();
 
     /**
-     * Event bus configuration
-     */
-    private EventBusConfig eventBus = new EventBusConfig();
-
-    /**
      * Distributed lock configuration
      */
     private LockConfig lock = new LockConfig();
@@ -79,14 +74,6 @@ public class SimpleAdapterProperties {
 
     public void setStateStore(StateStoreConfig stateStore) {
         this.stateStore = stateStore;
-    }
-
-    public EventBusConfig getEventBus() {
-        return eventBus;
-    }
-
-    public void setEventBus(EventBusConfig eventBus) {
-        this.eventBus = eventBus;
     }
 
     public LockConfig getLock() {
@@ -143,37 +130,6 @@ public class SimpleAdapterProperties {
 
         public void setDefaultTtl(Duration defaultTtl) {
             this.defaultTtl = defaultTtl;
-        }
-    }
-
-    /**
-     * Event bus configuration
-     */
-    public static class EventBusConfig {
-        /**
-         * Whether to use async mode
-         */
-        private boolean asyncMode = false;
-
-        /**
-         * Maximum event history count
-         */
-        private int maxHistorySize = 1000;
-
-        public boolean isAsyncMode() {
-            return asyncMode;
-        }
-
-        public void setAsyncMode(boolean asyncMode) {
-            this.asyncMode = asyncMode;
-        }
-
-        public int getMaxHistorySize() {
-            return maxHistorySize;
-        }
-
-        public void setMaxHistorySize(int maxHistorySize) {
-            this.maxHistorySize = maxHistorySize;
         }
     }
 

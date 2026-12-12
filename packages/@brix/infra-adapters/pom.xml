@@ -38,7 +38,6 @@
           - infra-adapter-minio: Object storage capability implementation
           - infra-adapter-otel: OpenTelemetry observability implementation
           - infra-adapter-simple: Lightweight in-memory implementation
-          - infra-adapter-webhook: HTTP Webhook implementation
           - infra-adapter-fallback: Minimal fallback default implementation
         - web/     Frontend Web TypeScript adapters
         - mobile/  Frontend Mobile TypeScript adapters
@@ -86,7 +85,6 @@
         <module>packages/server/infra-adapter-database</module>
         <module>packages/server/infra-adapter-minio</module>
         <module>packages/server/infra-adapter-simple</module>
-        <module>packages/server/infra-adapter-webhook</module>
         <module>packages/server/infra-adapter-outbox</module>
         <module>packages/server/infra-adapter-persistence-jpa</module>
         <module>packages/server/infra-adapter-otel</module>

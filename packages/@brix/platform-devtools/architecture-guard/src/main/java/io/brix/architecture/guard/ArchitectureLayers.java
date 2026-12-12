@@ -116,9 +116,6 @@ public final class ArchitectureLayers {
     /** Redis adapter package */
     public static final String INFRA_ADAPTER_REDIS = "io.infra.adapter.redis..";
 
-    /** Webhook adapter package */
-    public static final String INFRA_ADAPTER_WEBHOOK = "io.infra.adapter.webhook..";
-
     /** OpenTelemetry adapter package */
     public static final String INFRA_ADAPTER_OTEL = "io.infra.adapter.otel..";
 

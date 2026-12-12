@@ -612,6 +612,14 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The in-memory and webhook event buses.** infra-adapter-simple's `InMemoryEventBusCapability` and its
+  `brix.infra.simple.event-bus.*` settings, and the whole `infra-adapter-webhook` module (`HttpWebhookEventBus`, its
+  signing and retries, `brix.infra.webhook.*`). Both were built only when a host switched them on, and no host did.
+  Events go only through each plugin's Owner bus, and every host carries them over Kafka (standard-link plan D249,
+  D250). infra-adapter-simple keeps its other in-memory capabilities and assembles no event bus. A host that listed
+  `infra-adapter-webhook` drops the dependency. Architecture Guard's `ArchitectureLayers.INFRA_ADAPTER_WEBHOOK` goes
+  with the module: every adapter package the guard names must exist. Pushing events to a third-party system will be
+  a subscriber of the Owner bus, built when the first customer needs it.
 - runtime-orchestrator's `io.runtime.orchestrator.manifest.PluginManifestValidator` and its copy of
   `plugin-manifest.schema.json`, and the `UIManifestLoader(ObjectMapper, PluginManifestValidator)` constructor:
   the schema and its check are `io.runtime.manifest.validation.PluginManifestSchema` in runtime-manifest, which the
