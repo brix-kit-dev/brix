@@ -70,9 +70,6 @@ import io.runtime.sdk.context.RuntimeContext;
  *         // Start background tasks
  *         getScheduling().ifPresent(s -> 
  *             s.scheduleAtFixedRate("cleanup", Duration.ofHours(1), this::cleanupExpired));
- *         
- *         // Publish module ready event
- *         publishEvent(new ModuleReadyEvent(getModuleId()));
  *     }
  *     
  *     @Override
@@ -376,7 +373,13 @@ public abstract class AbstractModule implements LifecycleCapability {
      * Get event bus
      * 
      * @return event bus capability
+     * @since 3.0.0
+     * @deprecated since 3.3.0, for removal in 4.0.0: publish through the {@link EventBusCapability} the plugin's
+     *     {@link io.runtime.sdk.plugin.PluginContext} gives it, {@code context.require(EventBusCapability.class)},
+     *     the plugin's own bus (root BRX-RS-CAP-022, CAP-023; standard-link plan D249, D251)
      */
+    @Deprecated(since = "3.3.0", forRemoval = true)
+    @SuppressWarnings("removal")
     protected EventBusCapability getEventBus() {
         return getContext().getEventBus();
     }
@@ -448,7 +451,12 @@ public abstract class AbstractModule implements LifecycleCapability {
      * Convenience method to publish a domain event
      * 
      * @param event domain event
+     * @since 3.0.0
+     * @deprecated since 3.3.0, for removal in 4.0.0: publish through the {@link EventBusCapability} the plugin's
+     *     {@link io.runtime.sdk.plugin.PluginContext} gives it, {@code context.require(EventBusCapability.class)},
+     *     the plugin's own bus (root BRX-RS-CAP-022, CAP-023; standard-link plan D249, D251)
      */
+    @Deprecated(since = "3.3.0", forRemoval = true)
     protected void publishEvent(io.runtime.sdk.event.DomainEvent event) {
         getEventBus().publish(event);
     }
@@ -457,7 +465,12 @@ public abstract class AbstractModule implements LifecycleCapability {
      * Convenience method to publish an integration event
      * 
      * @param event integration event
+     * @since 3.0.0
+     * @deprecated since 3.3.0, for removal in 4.0.0: publish through the {@link EventBusCapability} the plugin's
+     *     {@link io.runtime.sdk.plugin.PluginContext} gives it, {@code context.require(EventBusCapability.class)},
+     *     the plugin's own bus (root BRX-RS-CAP-022, CAP-023; standard-link plan D249, D251)
      */
+    @Deprecated(since = "3.3.0", forRemoval = true)
     protected void publishIntegrationEvent(io.runtime.sdk.event.IntegrationEvent event) {
         getEventBus().publishIntegration(event);
     }

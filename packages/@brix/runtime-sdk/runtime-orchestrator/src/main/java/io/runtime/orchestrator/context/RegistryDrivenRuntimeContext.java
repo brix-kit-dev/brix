@@ -62,13 +62,13 @@ import io.runtime.sdk.context.RuntimeContext;
  * <pre>{@code
  * // Created in Host layer AutoConfiguration
  * DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
- * registry.register(EventBusCapability.class, kafkaEventBus);
+ * registry.register(StateStoreCapability.class, redisStateStore);
  * registry.freeze();
  *
  * RuntimeContext context = new RegistryDrivenRuntimeContext(registry, "platform", "default");
  *
  * // Plugin layer usage
- * EventBusCapability eventBus = context.getEventBus();
+ * StateStoreCapability stateStore = context.getStateStore();
  * context.getCapability(LockCapability.class).ifPresent(lock -> ...);
  * }</pre>
  *

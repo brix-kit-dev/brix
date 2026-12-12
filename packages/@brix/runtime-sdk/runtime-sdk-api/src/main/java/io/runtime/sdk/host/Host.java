@@ -53,7 +53,6 @@ import java.util.Optional;
  * <h3>Implementation Example</h3>
  * <pre>{@code
  * public class FullProductHost implements Host {
- *     private final KafkaEventBusCapability eventBus;
  *     private final RedisStateStoreCapability stateStore;
  *     // ... other capability implementations
  *     
@@ -63,8 +62,8 @@ import java.util.Optional;
  *     }
  *     
  *     @Override
- *     public EventBusCapability getEventBus() {
- *         return eventBus;
+ *     public StateStoreCapability getStateStore() {
+ *         return stateStore;
  *     }
  *     
  *     // ... other capability getter methods
@@ -107,7 +106,13 @@ public interface Host {
      * Get event bus capability implementation
      * 
      * @return event bus capability
+     * @since 3.0.0
+     * @deprecated since 3.3.0, for removal in 4.0.0: a plugin publishes through the {@link EventBusCapability} its
+     *     {@link io.runtime.sdk.plugin.PluginContext} gives it, {@code context.require(EventBusCapability.class)}, the
+     *     plugin's own bus; the host's own event bus goes away (root BRX-RS-CAP-022, CAP-023; standard-link plan
+     *     D249, D251)
      */
+    @Deprecated(since = "3.3.0", forRemoval = true)
     EventBusCapability getEventBus();
 
     /**

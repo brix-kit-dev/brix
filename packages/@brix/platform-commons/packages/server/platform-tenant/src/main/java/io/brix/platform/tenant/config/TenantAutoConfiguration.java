@@ -42,8 +42,6 @@ import io.brix.platform.tenant.repository.TenantMemberRepository;
 import io.brix.platform.tenant.repository.TenantPrincipalRepository;
 import io.brix.platform.tenant.repository.TenantRepository;
 import io.brix.platform.tenant.service.FirstOwnerInvitationService;
-import io.brix.platform.tenant.service.PrincipalAdmissionService;
-import io.brix.platform.tenant.service.PrincipalAdmissionServiceImpl;
 import io.brix.platform.tenant.service.TenantAdministrationService;
 import io.brix.platform.tenant.service.TenantProvisioningService;
 import io.brix.platform.tenant.service.TenantProvisioningServiceImpl;
@@ -212,18 +210,6 @@ public class TenantAutoConfiguration {
             persistence.repository(TenantMemberRepository.class),
             persistence.repository(TenantPrincipalRepository.class),
             persistence.repository(InstallationQuotaRepository.class));
-    }
-
-    @Bean
-    @ConditionalOnMissingBean(PrincipalAdmissionService.class)
-    public PrincipalAdmissionService principalAdmissionService(
-            PersistenceCapability persistence,
-            IdGenerator idGenerator,
-            EventBusCapability eventBus) {
-        return new PrincipalAdmissionServiceImpl(
-            persistence.repository(TenantPrincipalRepository.class),
-            idGenerator,
-            eventBus);
     }
 
     /**

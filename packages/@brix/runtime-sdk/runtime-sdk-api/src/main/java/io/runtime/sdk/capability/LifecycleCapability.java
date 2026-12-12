@@ -65,9 +65,6 @@ import io.runtime.sdk.annotation.Since;
  *     public void onStart() {
  *         // Start background tasks
  *         scheduler.scheduleAtFixedRate(this::cleanExpiredBookings, 0, 1, TimeUnit.HOURS);
- *         
- *         // Publish module ready event
- *         context.getEventBus().publishIntegration(new ModuleReadyEvent("booking"));
  *     }
  *     
  *     @Override

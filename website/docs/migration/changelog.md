@@ -609,6 +609,10 @@ All notable changes to Brix Framework are documented here.
   safe parameters and cause (root BRX-RS-ERROR-013). `getEventId()` returns `null` for a refusal with a code: read the
   id from the event you published; the runtime logs it with the refusal.
 - `EventSerializationException` (infra-adapter-kafka-core), for removal in 4.0.0: nothing throws it any more.
+- `RuntimeContext.getEventBus()`, `Host.getEventBus()`, and `AbstractModule`'s `getEventBus()`, `publishEvent` and
+  `publishIntegrationEvent`, for removal in 4.0.0: publish through the `EventBusCapability` the plugin's
+  `PluginContext` gives it, `context.require(EventBusCapability.class)`, the plugin's own bus. The plugin profile
+  already refuses a call (`NoLegacyEventBusRule`), and nothing in Brix calls them any more.
 
 ### 🗑️ Removed
 
@@ -620,6 +624,10 @@ All notable changes to Brix Framework are documented here.
   `infra-adapter-webhook` drops the dependency. Architecture Guard's `ArchitectureLayers.INFRA_ADAPTER_WEBHOOK` goes
   with the module: every adapter package the guard names must exist. Pushing events to a third-party system will be
   a subscriber of the Owner bus, built when the first customer needs it.
+- platform-tenant's `PrincipalAdmissionService`, its implementation, its bean and `AdmissionMode`: nothing called
+  `admit`, and it published `PrincipalJoinedEvent` through the host's direct event bus, which goes away
+  (standard-link plan D249). `PrincipalJoinedEvent` and `PrincipalLeftEvent` stay in `runtime-sdk-api`; nothing
+  publishes them.
 - runtime-orchestrator's `io.runtime.orchestrator.manifest.PluginManifestValidator` and its copy of
   `plugin-manifest.schema.json`, and the `UIManifestLoader(ObjectMapper, PluginManifestValidator)` constructor:
   the schema and its check are `io.runtime.manifest.validation.PluginManifestSchema` in runtime-manifest, which the

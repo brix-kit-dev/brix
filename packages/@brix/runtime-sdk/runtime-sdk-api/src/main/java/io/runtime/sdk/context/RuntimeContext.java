@@ -52,7 +52,8 @@ import io.runtime.sdk.capability.registry.CapabilityRegistry;
  * <h3>Capability Classification</h3>
  * <table border="1">
  *   <tr><th>Category</th><th>Capability</th><th>Description</th></tr>
- *   <tr><td rowspan="6">Core Capabilities (Required)</td><td>EventBus</td><td>Event Publishing</td></tr>
+ *   <tr><td rowspan="6">Core Capabilities (Required)</td><td>EventBus</td>
+ *       <td>Event Publishing (deprecated since 3.3.0: a plugin publishes through its own bus)</td></tr>
  *   <tr><td>StateStore</td><td>State Storage</td></tr>
  *   <tr><td>AuthContext</td><td>Authentication Context</td></tr>
  *   <tr><td>Observability</td><td>Observability</td></tr>
@@ -102,9 +103,6 @@ import io.runtime.sdk.capability.registry.CapabilityRegistry;
  *                 }
  *             }
  *         });
- *         
- *         // Publish event
- *         context.getEventBus().publish(new BookingCreatedEvent(bookingId));
  *     }
  * }
  * }</pre>
@@ -197,7 +195,14 @@ public interface RuntimeContext {
      * Equivalent to {@code getCapabilityRequired(EventBusCapability.class)}.</p>
      * 
      * @return EventBus capability instance, never returns null
+     * @since 3.0.0
+     * @deprecated since 3.3.0, for removal in 4.0.0: publish through the {@link EventBusCapability} the plugin's
+     *     {@link io.runtime.sdk.plugin.PluginContext} gives it, {@code context.require(EventBusCapability.class)}:
+     *     the plugin's own bus, which writes a CRITICAL or STANDARD event to the plugin's outbox in its unit of work
+     *     and checks each payload against the schema the plugin's manifest declares. The plugin profile's
+     *     {@code NoLegacyEventBusRule} refuses a call (root BRX-RS-CAP-022, CAP-023; standard-link plan D249, D251).
      */
+    @Deprecated(since = "3.3.0", forRemoval = true)
     default EventBusCapability getEventBus() {
         return getCapabilityRequired(EventBusCapability.class);
     }
