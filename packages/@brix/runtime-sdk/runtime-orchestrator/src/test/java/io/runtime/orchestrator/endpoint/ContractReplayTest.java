@@ -131,11 +131,11 @@ class ContractReplayTest {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher();
         call(dispatcher, LAMP, "k-1");
 
-        EndpointHandlingException refused = assertThrows(EndpointHandlingException.class,
+        EndpointIdempotencyRefusedException refused = assertThrows(EndpointIdempotencyRefusedException.class,
             () -> call(dispatcher, Map.of("name", "desk"), "k-1"));
 
-        assertEquals(422, refused.status());
-        assertEquals("endpoint.idempotency_conflict", refused.errorCode());
+        assertEquals(422, EndpointFailures.of(refused).status());
+        assertEquals("endpoint.idempotency_conflict", refused.errorCode().wireCode());
         assertEquals(1, handled);
         assertEquals(1, owner.writes);
     }
@@ -144,10 +144,10 @@ class ContractReplayTest {
     void aCallWithoutAKeyIsRefusedBeforeTheHandler() {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher();
 
-        EndpointHandlingException refused = assertThrows(EndpointHandlingException.class,
+        EndpointIdempotencyRefusedException refused = assertThrows(EndpointIdempotencyRefusedException.class,
             () -> call(dispatcher, LAMP, null));
 
-        assertEquals(400, refused.status());
+        assertEquals(400, EndpointFailures.of(refused).status());
         assertEquals(0, handled);
     }
 
@@ -213,10 +213,10 @@ class ContractReplayTest {
         assertThrows(EndpointHandlingException.class, () -> call(dispatcher, LAMP, "k-1"));
         afterTheWrite = null;
 
-        EndpointHandlingException refused = assertThrows(EndpointHandlingException.class,
+        EndpointIdempotencyRefusedException refused = assertThrows(EndpointIdempotencyRefusedException.class,
             () -> call(dispatcher, Map.of("name", "desk"), "k-1"));
 
-        assertEquals(422, refused.status());
+        assertEquals(422, EndpointFailures.of(refused).status());
         assertEquals(1, handled);
     }
 
@@ -256,11 +256,11 @@ class ContractReplayTest {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher();
         records.anotherCallRunning = true;
 
-        EndpointHandlingException refused = assertThrows(EndpointHandlingException.class,
+        EndpointIdempotencyRefusedException refused = assertThrows(EndpointIdempotencyRefusedException.class,
             () -> call(dispatcher, LAMP, "k-1"));
 
-        assertEquals(409, refused.status());
-        assertEquals("endpoint.idempotency_in_progress", refused.errorCode());
+        assertEquals(409, EndpointFailures.of(refused).status());
+        assertEquals("endpoint.idempotency_in_progress", refused.errorCode().wireCode());
         assertEquals(0, owner.writes);
     }
 
@@ -283,10 +283,10 @@ class ContractReplayTest {
         call(dispatcher, LAMP, "k-1");
         records.findsNothing = true;
 
-        EndpointHandlingException refused = assertThrows(EndpointHandlingException.class,
+        EndpointIdempotencyRefusedException refused = assertThrows(EndpointIdempotencyRefusedException.class,
             () -> call(dispatcher, Map.of("name", "desk"), "k-1"));
 
-        assertEquals(422, refused.status());
+        assertEquals(422, EndpointFailures.of(refused).status());
         assertEquals(1, owner.writes);
     }
 

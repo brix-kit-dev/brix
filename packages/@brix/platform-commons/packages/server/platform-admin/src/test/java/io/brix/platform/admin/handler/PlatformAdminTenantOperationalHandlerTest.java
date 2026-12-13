@@ -46,6 +46,7 @@ import io.brix.platform.tenant.internal.TenantAdministrationException;
 import io.brix.platform.tenant.internal.TenantAdministrationTenant;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointContract;
+import io.runtime.orchestrator.endpoint.EndpointIdempotencyRefusedException;
 import io.runtime.orchestrator.endpoint.EndpointRequestInvalidException;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.TypedEndpointRules;
@@ -568,6 +569,26 @@ class PlatformAdminTenantOperationalHandlerTest {
         assertEquals("INVITATION", record.targetType());
         assertEquals(null, record.targetId());
         assertEquals(java.util.List.of(42L), record.affectedTenants());
+    }
+
+    @Test
+    void aRefusalOfTheRuntimesWriteContractIsRecordedWithItsCodeAndPassesThrough() {
+        // A call that reaches the owner's write while another with its key runs: the runtime's write contract refuses it
+        // inside the owner, and the refusal comes out through the handler unchanged (standard-link plan queue item 39,
+        // 39b, D264). The audit reads its code from the BrixException, as it did from EndpointHandlingException.
+        EndpointIdempotencyRefusedException running = new EndpointIdempotencyRefusedException(
+            EndpointIdempotencyRefusedException.Code.IN_PROGRESS);
+        when(tenantAdministration.createPendingTenant(any())).thenThrow(running);
+
+        EndpointIdempotencyRefusedException failure = assertThrows(EndpointIdempotencyRefusedException.class,
+            () -> new CreatePlatformTenantHandler(context).handle(invocation(
+                new CreatePlatformTenantRequest("acme", "Acme"), Map.of(), Optional.of("1001"), Optional.empty())));
+
+        assertEquals(running, failure);
+        RecordPlatformAuditCommand record = recorded(org.mockito.Mockito.inOrder(audit));
+        assertEquals(PlatformAuditActions.TENANT_CREATED, record.action());
+        assertEquals(false, record.success());
+        assertEquals("endpoint.idempotency_in_progress", record.errorCode());
     }
 
     @Test

@@ -463,10 +463,27 @@ All notable changes to Brix Framework are documented here.
   the import and the annotation were added, and commit. The records and `contracts.api` do not change.
 - **The dispatcher checks the caller before the request** (root 3.4.0 BRX-RS-MANIFEST-022, RFC-010). The
   authentication, tenant context and permission checks now come before the request is built and checked against its
-  schema. A call without a verified caller gets 401 `ENDPOINT_AUTHENTICATION_REQUIRED` and a caller the entry refuses
+  schema. A call without a verified caller gets 401 `endpoint.authentication_required` and a caller the entry refuses
   403, whatever the request, and neither is told what the request breaks: before, a request that broke its schema got
   400 `endpoint.invalid_request` and its violations first. A call that passes the checks, and a call to an anonymous
   entry, is answered as before. Plugins change nothing. See [Failures](../guides/endpoints.md#failures).
+- **The dispatcher's access refusals have lowercase codes** (root BRX-RS-ERROR-012; standard-link plan queue item 39,
+  D264). Each keeps its status; a client that compares the code changes it:
+
+  | Before | Now | Status |
+  |---|---|---|
+  | `ENDPOINT_AUTHENTICATION_REQUIRED` | `endpoint.authentication_required` | 401 |
+  | `ENDPOINT_TOKEN_NOT_ACCEPTED` | `endpoint.token_not_accepted` | 403 |
+  | `ENDPOINT_TENANT_CONTEXT_FORBIDDEN` | `endpoint.tenant_context_forbidden` | 403 |
+  | `ENDPOINT_TENANT_CONTEXT_REQUIRED` | `endpoint.tenant_context_required` | 403 |
+  | `ENDPOINT_PERMISSION_DENIED` | `endpoint.permission_denied` | 403 |
+
+  `EndpointAccessDeniedException` (runtime-orchestrator) holds the new codes and no longer extends
+  `EndpointHandlingException`. The idempotency refusals `endpoint.idempotency_key_required`,
+  `endpoint.idempotency_in_progress` and `endpoint.idempotency_conflict` keep their codes and their 400, 409 and 422;
+  they are now `EndpointIdempotencyRefusedException`, a `BrixException` whose codes declare `INVALID`, `ABORTED` and
+  `CONFLICT`. One that a write through an internal contract raises comes out through the handler, and the handler's
+  plugin reads its code from `errorCode()`.
 - **An endpoint's body is read after the access checks, and only as JSON** (root 3.4.0 BRX-RS-MANIFEST-022). The
   runtime's controller no longer has Spring read the body before the dispatcher; the dispatcher reads it once the call
   has passed its checks, in `application/json` or `application/*+json`, as the host's JSON mapper reads it, and a
@@ -542,7 +559,7 @@ All notable changes to Brix Framework are documented here.
     check does not apply to it.
   - The handler gets the session as `actorId()` and never the token. The identity owner checks that it is the session
     it opened last, unused and unexpired, and spends it in the same transaction.
-  - A call without a session, or with an expired one, answers 401 `ENDPOINT_AUTHENTICATION_REQUIRED` before the
+  - A call without a session, or with an expired one, answers 401 `endpoint.authentication_required` before the
     handler, where it answered 400 `PLATFORM_BOOTSTRAP_INVALID_REQUEST`.
   - `bootstrap-setup` accepts the bootstrap session only, for an operational module's entries under
     `/api/platform/bootstrap/`. Every other token policy refuses the session, including an endpoint that names none.
@@ -621,6 +638,10 @@ All notable changes to Brix Framework are documented here.
   `publishIntegrationEvent`, for removal in 4.0.0: publish through the `EventBusCapability` the plugin's
   `PluginContext` gives it, `context.require(EventBusCapability.class)`, the plugin's own bus. The plugin profile
   already refuses a call (`NoLegacyEventBusRule`), and nothing in Brix calls them any more.
+- `EndpointHandlingException`, for removal in 4.0.0: with it the handler chose the HTTP status, which the runtime
+  decides (root BRX-RS-MANIFEST-022). Throw a `BrixException` whose code declares its category; the runtime answers
+  with the category's status (see [Failures](../guides/endpoints.md#failures)). Until 4.0.0 the runtime answers it with
+  the status it carries.
 
 ### 🗑️ Removed
 

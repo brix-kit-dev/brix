@@ -29,7 +29,6 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 import io.runtime.sdk.plugin.EndpointHandler;
-import io.runtime.sdk.plugin.EndpointHandlingException;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
 import io.runtime.sdk.plugin.TypedEndpointHandler;
@@ -95,11 +94,11 @@ class EndpointExactNumbersTest {
         post(dispatcher, "{\"amount\": 12345678901234567.89}", "k-1");
 
         // Both are 12345678901234568 as a double: the second payment would get the first one's answer.
-        EndpointHandlingException refused = assertThrows(EndpointHandlingException.class,
+        EndpointIdempotencyRefusedException refused = assertThrows(EndpointIdempotencyRefusedException.class,
             () -> post(dispatcher, "{\"amount\": 12345678901234567.88}", "k-1"));
 
-        assertEquals(422, refused.status());
-        assertEquals("endpoint.idempotency_conflict", refused.errorCode());
+        assertEquals(422, EndpointFailures.of(refused).status());
+        assertEquals("endpoint.idempotency_conflict", refused.errorCode().wireCode());
     }
 
     @Test

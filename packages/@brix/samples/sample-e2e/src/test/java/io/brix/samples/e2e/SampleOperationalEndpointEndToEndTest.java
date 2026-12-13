@@ -130,9 +130,9 @@ class SampleOperationalEndpointEndToEndTest {
         // Root BRX-RS-MANIFEST-022 (3.4.0): the caller is checked before the request. Nobody signed in gets 401, and a
         // member's token, which is not a platform token, 403, whatever the request; neither is told what it breaks.
         SampleInfrastructure.assertRefusedBeforeTheRequest(SampleInfrastructure.postAnonymously(port,
-            path(SampleHost.TENANT, orderId), Map.of("delta", "two"), key()), 401, "ENDPOINT_AUTHENTICATION_REQUIRED");
+            path(SampleHost.TENANT, orderId), Map.of("delta", "two"), key()), 401, "endpoint.authentication_required");
         SampleInfrastructure.assertRefusedBeforeTheRequest(SampleInfrastructure.post(port,
-            path(SampleHost.TENANT, orderId), Map.of("delta", "two"), key()), 403, "ENDPOINT_TOKEN_NOT_ACCEPTED");
+            path(SampleHost.TENANT, orderId), Map.of("delta", "two"), key()), 403, "endpoint.token_not_accepted");
 
         // The owner's refusal rolls its unit of work back, and its code reaches the operator.
         HttpResponse<String> tooMany = adjust(SampleHost.TENANT, orderId, Map.of("delta", 5000), key());
@@ -208,9 +208,9 @@ class SampleOperationalEndpointEndToEndTest {
         for (String[] body : new String[][] {{"application/json", "{\"delta\": "}, {"text/plain", "x"},
                 {"application/yaml", "delta: 1\n"}}) {
             SampleInfrastructure.assertRefusedBeforeTheRequest(SampleInfrastructure.postTextAnonymously(port, path,
-                body[0], body[1], key()), 401, "ENDPOINT_AUTHENTICATION_REQUIRED");
+                body[0], body[1], key()), 401, "endpoint.authentication_required");
             SampleInfrastructure.assertRefusedBeforeTheRequest(SampleInfrastructure.postTextAsMember(port, path,
-                body[0], body[1], key()), 403, "ENDPOINT_TOKEN_NOT_ACCEPTED");
+                body[0], body[1], key()), 403, "endpoint.token_not_accepted");
         }
         assertEquals(3, quantity(jdbc, orderId));
         // A whole number written with a fraction of zero is the whole number, as it was.

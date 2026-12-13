@@ -22,9 +22,18 @@ package io.runtime.sdk.plugin;
  * response shape. Plugins use stable error codes and status values without
  * importing protocol framework types.</p>
  *
+ * <p>The thrower chooses the status here, which root BRX-RS-MANIFEST-022 leaves to the runtime: a handler's expected
+ * failure is a {@link io.runtime.sdk.error.BrixException} whose {@link io.runtime.sdk.error.ErrorCode} declares its
+ * {@link io.runtime.sdk.error.ErrorCategory}, and the runtime answers with the status of that category (root
+ * BRX-RS-ERROR-018, ERROR-019). Until this class is removed, the runtime still answers it with the status it
+ * carries.</p>
+ *
  * @author Runtime SDK Team
  * @since 3.0.10
+ * @deprecated since 3.3.0, removed in 4.0.0 (root BRX-RS-CAP-022, CAP-023): throw a
+ *     {@link io.runtime.sdk.error.BrixException} whose code declares its category instead.
  */
+@Deprecated(since = "3.3.0", forRemoval = true)
 public class EndpointHandlingException extends RuntimeException {
 
     private final int status;

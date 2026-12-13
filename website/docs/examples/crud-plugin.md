@@ -562,7 +562,6 @@ import com.example.task.api.TaskPriority;
 import com.example.task.api.TaskQuery;
 import com.example.task.api.TaskStatus;
 import com.example.task.api.UpdateTaskCommand;
-import io.runtime.sdk.plugin.EndpointHandlingException;
 import io.runtime.sdk.plugin.EndpointInvocation;
 
 final class TaskRequests {
@@ -574,7 +573,7 @@ final class TaskRequests {
         Map<?, ?> body = body(request);
         String title = text(body.get("title"));
         if (title == null || title.length() > 200) {
-            throw invalid("A task needs a title of at most 200 characters");
+            throw invalid();
         }
         return new CreateTaskCommand(title, text(body.get("description")),
             constant(TaskPriority.class, body.get("priority")), text(body.get("assigneeId")),
@@ -585,7 +584,7 @@ final class TaskRequests {
         Map<?, ?> body = body(request);
         String title = text(body.get("title"));
         if (title != null && title.length() > 200) {
-            throw invalid("A title has at most 200 characters");
+            throw invalid();
         }
         return new UpdateTaskCommand(title, text(body.get("description")),
             constant(TaskStatus.class, body.get("status")), constant(TaskPriority.class, body.get("priority")),
@@ -611,8 +610,8 @@ final class TaskRequests {
         }
     }
 
-    static EndpointHandlingException notFound() {
-        return new EndpointHandlingException(404, "TASK_NOT_FOUND", "No such task");
+    static TaskException notFound() {
+        return new TaskException(TaskException.Code.NOT_FOUND);
     }
 
     private static Map<?, ?> body(EndpointInvocation<Object> request) {
@@ -633,7 +632,7 @@ final class TaskRequests {
         try {
             return text == null ? null : Enum.valueOf(type, text);
         } catch (IllegalArgumentException unknown) {
-            throw invalid("Unknown " + type.getSimpleName());
+            throw invalid();
         }
     }
 
@@ -642,7 +641,7 @@ final class TaskRequests {
         try {
             return text == null ? null : OffsetDateTime.parse(text);
         } catch (DateTimeParseException notATime) {
-            throw invalid("Dates must be ISO-8601 date-times");
+            throw invalid();
         }
     }
 
@@ -650,12 +649,60 @@ final class TaskRequests {
         try {
             return value == null ? fallback : Integer.parseInt(value);
         } catch (NumberFormatException notANumber) {
-            throw invalid("page and size must be numbers");
+            throw invalid();
         }
     }
 
-    private static EndpointHandlingException invalid(String message) {
-        return new EndpointHandlingException(400, "TASK_INVALID", message);
+    private static TaskException invalid() {
+        return new TaskException(TaskException.Code.INVALID);
+    }
+}
+```
+
+A handler never chooses an HTTP status. It throws a `BrixException` whose code names its category, and the runtime
+answers with the category's status: 400 for `task.invalid`, 404 for `task.not_found`
+([Failures](../guides/endpoints.md#failures)):
+
+```java
+// task-plugin-server/src/main/java/com/example/task/server/TaskException.java
+package com.example.task.server;
+
+import java.util.Map;
+
+import io.runtime.sdk.error.BrixException;
+import io.runtime.sdk.error.ErrorCategory;
+import io.runtime.sdk.error.ErrorCode;
+
+/** An expected failure of a task endpoint: the runtime answers with the status of its code's category. */
+final class TaskException extends BrixException {
+
+    enum Code implements ErrorCode {
+        /** The request is not a task the plugin accepts: 400. */
+        INVALID("task.invalid", ErrorCategory.INVALID),
+        /** The caller's tenant has no such task: 404. */
+        NOT_FOUND("task.not_found", ErrorCategory.NOT_FOUND);
+
+        private final String wireCode;
+        private final ErrorCategory category;
+
+        Code(String wireCode, ErrorCategory category) {
+            this.wireCode = wireCode;
+            this.category = category;
+        }
+
+        @Override
+        public String wireCode() {
+            return wireCode;
+        }
+
+        @Override
+        public ErrorCategory category() {
+            return category;
+        }
+    }
+
+    TaskException(Code code) {
+        super(code, Map.of(), null);
     }
 }
 ```

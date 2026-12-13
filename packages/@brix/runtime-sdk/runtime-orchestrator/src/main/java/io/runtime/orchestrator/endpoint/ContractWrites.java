@@ -14,7 +14,6 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import io.runtime.sdk.plugin.EndpointHandlingException;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -93,7 +92,8 @@ public final class ContractWrites {
      * @param method the contract's method
      * @param target calls the owner
      * @return the write's result, kept or given again; without a call that replays its results, what the owner returned
-     * @throws EndpointHandlingException 409 while another call with the key runs, 422 when it holds other content
+     * @throws EndpointIdempotencyRefusedException {@code endpoint.idempotency_in_progress} while another call with
+     *     the key runs, {@code endpoint.idempotency_conflict} when it holds other content
      */
     public Object write(String ownerId, Method method, Supplier<Object> target) {
         Write write = CURRENT.get();
@@ -111,11 +111,12 @@ public final class ContractWrites {
         OwnerEndpointIdempotency.Reservation reservation = store.reserve(ownerId, call.key(), call.fingerprint(),
             call.tenantId(), call.traceId(), call.route().contract().replay().retention());
         return switch (reservation.state()) {
-            case IN_PROGRESS -> throw EndpointReplay.refused(call, 409, EndpointReplay.IN_PROGRESS);
+            case IN_PROGRESS ->
+                throw EndpointReplay.refused(call, EndpointIdempotencyRefusedException.Code.IN_PROGRESS);
             case HELD -> {
                 OwnerEndpointIdempotency.Held held = reservation.held();
                 if (!held.fingerprint().equals(call.fingerprint())) {
-                    throw EndpointReplay.refused(call, 422, EndpointReplay.CONFLICT);
+                    throw EndpointReplay.refused(call, EndpointIdempotencyRefusedException.Code.CONFLICT);
                 }
                 write.repeated = true;
                 yield read(held.writeResult(), method);

@@ -22,7 +22,6 @@ import tools.jackson.databind.ObjectReader;
 
 import io.runtime.orchestrator.idempotency.IdempotencyScopes;
 import io.runtime.orchestrator.idempotency.RequestFingerprint;
-import io.runtime.sdk.plugin.EndpointHandlingException;
 import io.runtime.sdk.plugin.EndpointResponse;
 
 /**
@@ -47,12 +46,6 @@ final class EndpointReplay {
     static final String REPLAYED_HEADER = "Idempotent-Replayed";
     /** The outcome of an answer given again, among those of {@link EndpointMetrics#finished}. */
     static final String REPLAYED = "replayed";
-    /** The call names no key, or a key that is not 1 to 128 visible ASCII characters. */
-    static final String KEY_REQUIRED = "endpoint.idempotency_key_required";
-    /** Another call with the key has not finished. */
-    static final String IN_PROGRESS = "endpoint.idempotency_in_progress";
-    /** An earlier call holds the key with other content. */
-    static final String CONFLICT = "endpoint.idempotency_conflict";
     /** The largest answer the runtime keeps (design D76). */
     static final int MAX_BODY_BYTES = 64 * 1024;
 
@@ -114,12 +107,14 @@ final class EndpointReplay {
      * @param actorId its verified caller
      * @param traceId its trace
      * @return the call
-     * @throws EndpointHandlingException 400 when the call names no usable key
+     * @throws EndpointIdempotencyRefusedException {@code endpoint.idempotency_key_required} when the call names no
+     *     usable key
      */
     Call admit(EndpointRoute route, Optional<String> key, JsonNode request, Optional<String> tenantId,
             Optional<String> actorId, String traceId) {
         String value = key.filter(candidate -> KEY.matcher(candidate).matches())
-            .orElseThrow(() -> new EndpointHandlingException(400, KEY_REQUIRED, KEY_REQUIRED));
+            .orElseThrow(() -> new EndpointIdempotencyRefusedException(
+                EndpointIdempotencyRefusedException.Code.KEY_REQUIRED));
         String caller = actorId.orElseThrow(() -> new IllegalStateException(
             "Endpoint '" + route.endpointId() + "' replays its results and has no verified caller"));
         String scope = IdempotencyScopes.bounded(tenantId.orElse("platform") + "|" + caller);
@@ -141,7 +136,7 @@ final class EndpointReplay {
         OwnerEndpointIdempotency.Reservation reservation = store.reserve(ownerId, call.key(), call.fingerprint(),
             call.tenantId(), call.traceId(), call.route().contract().replay().retention());
         return switch (reservation.state()) {
-            case IN_PROGRESS -> throw refused(call, 409, IN_PROGRESS);
+            case IN_PROGRESS -> throw refused(call, EndpointIdempotencyRefusedException.Code.IN_PROGRESS);
             case HELD -> replay(call, reservation.held());
             case TAKEN -> {
                 Object answer = handler.get();
@@ -217,7 +212,7 @@ final class EndpointReplay {
 
     private Replayed replay(Call call, OwnerEndpointIdempotency.Held held) {
         if (!held.fingerprint().equals(call.fingerprint())) {
-            throw refused(call, 422, CONFLICT);
+            throw refused(call, EndpointIdempotencyRefusedException.Code.CONFLICT);
         }
         log.info("event=endpoint.idempotency_replayed plugin={} endpoint={} trace_id={} first_trace_id={}",
             call.route().pluginId(), call.route().endpointId(), call.traceId(), held.traceId());
@@ -238,10 +233,10 @@ final class EndpointReplay {
         store.complete(call.route().pluginId(), call.key(), answer.status(), body);
     }
 
-    static EndpointHandlingException refused(Call call, int status, String code) {
+    static EndpointIdempotencyRefusedException refused(Call call, EndpointIdempotencyRefusedException.Code code) {
         log.warn("event=endpoint.idempotency_refused plugin={} endpoint={} code={} trace_id={}",
-            call.route().pluginId(), call.route().endpointId(), code, call.traceId());
-        return new EndpointHandlingException(status, code, code);
+            call.route().pluginId(), call.route().endpointId(), code.wireCode(), call.traceId());
+        return new EndpointIdempotencyRefusedException(code);
     }
 
     private static Long number(String tenantId) {

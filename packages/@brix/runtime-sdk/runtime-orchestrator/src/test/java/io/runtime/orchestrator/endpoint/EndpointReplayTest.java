@@ -137,35 +137,34 @@ class EndpointReplayTest {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher();
         dispatcher.invoke("POST", PATH, LAMP, Map.of(), caller("k-1"));
 
-        EndpointHandlingException refused = assertThrows(EndpointHandlingException.class,
+        EndpointIdempotencyRefusedException refused = assertThrows(EndpointIdempotencyRefusedException.class,
             () -> dispatcher.invoke("POST", PATH, Map.of("name", "desk", "size", 2), Map.of(), caller("k-1")));
 
-        assertEquals(422, refused.status());
-        assertEquals("endpoint.idempotency_conflict", refused.errorCode());
-        assertEquals(1, handled.size());
         assertEquals(422, EndpointFailures.of(refused).status());
+        assertEquals("endpoint.idempotency_conflict", refused.errorCode().wireCode());
+        assertEquals(1, handled.size());
     }
 
     @Test
     void aCallWhileAnotherWithTheKeyRunsIsRefusedAtOnce() {
         records.anotherCallRunning = true;
 
-        EndpointHandlingException refused = assertThrows(EndpointHandlingException.class,
+        EndpointIdempotencyRefusedException refused = assertThrows(EndpointIdempotencyRefusedException.class,
             () -> dispatcher().invoke("POST", PATH, LAMP, Map.of(), caller("k-1")));
 
-        assertEquals(409, refused.status());
-        assertEquals("endpoint.idempotency_in_progress", refused.errorCode());
+        assertEquals(409, EndpointFailures.of(refused).status());
+        assertEquals("endpoint.idempotency_in_progress", refused.errorCode().wireCode());
         assertTrue(handled.isEmpty());
         assertEquals(List.of("conflict"), outcomes);
     }
 
     @Test
     void aCallWithoutAKeyNeverReachesItsUnitOfWork() {
-        EndpointHandlingException refused = assertThrows(EndpointHandlingException.class,
+        EndpointIdempotencyRefusedException refused = assertThrows(EndpointIdempotencyRefusedException.class,
             () -> dispatcher().invoke("POST", PATH, LAMP, Map.of(), caller("u-1", null, null)));
 
-        assertEquals(400, refused.status());
-        assertEquals("endpoint.idempotency_key_required", refused.errorCode());
+        assertEquals(400, EndpointFailures.of(refused).status());
+        assertEquals("endpoint.idempotency_key_required", refused.errorCode().wireCode());
         assertEquals(0, unitOfWork.began);
         assertTrue(handled.isEmpty());
     }
@@ -173,10 +172,10 @@ class EndpointReplayTest {
     @ParameterizedTest
     @ValueSource(strings = {"with space", "ключ", " "})
     void aKeyOfOtherCharactersIsRefused(String key) {
-        EndpointHandlingException refused = assertThrows(EndpointHandlingException.class,
+        EndpointIdempotencyRefusedException refused = assertThrows(EndpointIdempotencyRefusedException.class,
             () -> dispatcher().invoke("POST", PATH, LAMP, Map.of(), caller(key)));
 
-        assertEquals(400, refused.status());
+        assertEquals(400, EndpointFailures.of(refused).status());
         assertEquals(0, unitOfWork.began);
     }
 
@@ -186,7 +185,7 @@ class EndpointReplayTest {
 
         dispatcher.invoke("POST", PATH, LAMP, Map.of(), caller("k".repeat(128)));
 
-        assertThrows(EndpointHandlingException.class,
+        assertThrows(EndpointIdempotencyRefusedException.class,
             () -> dispatcher.invoke("POST", PATH, LAMP, Map.of(), caller("k".repeat(129))));
         assertEquals(1, handled.size());
     }

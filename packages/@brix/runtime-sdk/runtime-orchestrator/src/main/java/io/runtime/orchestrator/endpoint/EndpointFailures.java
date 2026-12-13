@@ -50,8 +50,19 @@ final class EndpointFailures {
      * @param failure what the dispatcher or the handler threw
      * @return the answer
      */
+    @SuppressWarnings("removal")
     static Failure of(RuntimeException failure) {
+        if (failure instanceof EndpointAccessDeniedException denied) {
+            // Root BRX-RS-MANIFEST-022, ERROR-019 item 3: the Dispatcher's own refusal, 401 or 403, with its own code.
+            return new Failure(denied.status(), denied.errorCode(), denied.getMessage(), List.of(), false);
+        }
+        if (failure instanceof EndpointIdempotencyRefusedException refused) {
+            // The Dispatcher's own refusal too (idempotency design D75), at its own status, not that of its category.
+            return known(status(refused.code()), refused.code().wireCode());
+        }
         if (failure instanceof EndpointHandlingException handling) {
+            // Deprecated since 3.3.0, removed in 4.0.0 (standard-link plan queue item 39, D264): a handler written
+            // before then may still choose its status, and is answered with it until the class is gone.
             return new Failure(handling.status(), handling.errorCode(), handling.getMessage(), List.of(), false);
         }
         if (failure instanceof BrixQueryException query && query.is(BrixQueryException.Code.PROVIDER_FAILED)) {
@@ -115,6 +126,22 @@ final class EndpointFailures {
             }
         }
         return status(code.category());
+    }
+
+    /**
+     * Returns the status of an idempotency refusal, the Dispatcher's own (idempotency design D75; root
+     * BRX-RS-ERROR-019 item 3): a call without a usable key 400, one while another with the key runs 409, and one with
+     * other content than the call that holds the key 422.
+     *
+     * @param code the refusal
+     * @return the status
+     */
+    static int status(EndpointIdempotencyRefusedException.Code code) {
+        return switch (code) {
+            case KEY_REQUIRED -> 400;
+            case IN_PROGRESS -> 409;
+            case CONFLICT -> 422;
+        };
     }
 
     /**

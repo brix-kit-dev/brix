@@ -119,7 +119,6 @@ import java.util.Objects;
 import com.example.hello.api.Greeting;
 import com.example.hello.core.GreetingService;
 import io.runtime.sdk.plugin.EndpointHandler;
-import io.runtime.sdk.plugin.EndpointHandlingException;
 import io.runtime.sdk.plugin.EndpointInvocation;
 
 /** GET /api/greetings?name=...: the returned record becomes a 200 response with a JSON body. */
@@ -136,9 +135,55 @@ final class GreetHandler implements EndpointHandler<EndpointInvocation<Object>, 
         List<String> names = request.queryParameters().getOrDefault("name", List.of());
         String name = names.isEmpty() || names.get(0).isBlank() ? "World" : names.get(0);
         if (name.length() > 100) {
-            throw new EndpointHandlingException(400, "HELLO_NAME_TOO_LONG", "A name has at most 100 characters");
+            throw new HelloException(HelloException.Code.NAME_TOO_LONG);
         }
         return greetings.greet(request.tenantId().orElseThrow(), name);
+    }
+}
+```
+
+A handler never chooses an HTTP status. It throws a `BrixException` whose code names its category, and the runtime
+answers with the category's status: here 400, with `hello.name_too_long` as the `errorCode`
+([Failures](../guides/endpoints.md#failures)).
+
+```java
+// hello-plugin-server/src/main/java/com/example/hello/server/HelloException.java
+package com.example.hello.server;
+
+import java.util.Map;
+
+import io.runtime.sdk.error.BrixException;
+import io.runtime.sdk.error.ErrorCategory;
+import io.runtime.sdk.error.ErrorCode;
+
+/** An expected failure of the hello plugin: the runtime answers with the status of its code's category. */
+final class HelloException extends BrixException {
+
+    enum Code implements ErrorCode {
+        /** A name of more than 100 characters: 400. */
+        NAME_TOO_LONG("hello.name_too_long", ErrorCategory.INVALID);
+
+        private final String wireCode;
+        private final ErrorCategory category;
+
+        Code(String wireCode, ErrorCategory category) {
+            this.wireCode = wireCode;
+            this.category = category;
+        }
+
+        @Override
+        public String wireCode() {
+            return wireCode;
+        }
+
+        @Override
+        public ErrorCategory category() {
+            return category;
+        }
+    }
+
+    HelloException(Code code) {
+        super(code, Map.of(), null);
     }
 }
 ```

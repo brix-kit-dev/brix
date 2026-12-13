@@ -361,8 +361,11 @@ A call first has to pass the access checks, then its request is checked (root BR
 
 | Code | Status | When |
 |---|---|---|
-| `ENDPOINT_AUTHENTICATION_REQUIRED` | 401 | The entry requires a verified caller and the call has none: no token, or one the host could not verify |
-| `ENDPOINT_TOKEN_NOT_ACCEPTED`, `ENDPOINT_TENANT_CONTEXT_FORBIDDEN`, `ENDPOINT_TENANT_CONTEXT_REQUIRED`, `ENDPOINT_PERMISSION_DENIED` | 403 | The entry does not take the caller's token, its tenant context does not fit the entry, or it lacks a permission the manifest names |
+| `endpoint.authentication_required` | 401 | The entry requires a verified caller and the call has none: no token, or one the host could not verify |
+| `endpoint.token_not_accepted`, `endpoint.tenant_context_forbidden`, `endpoint.tenant_context_required`, `endpoint.permission_denied` | 403 | The entry does not take the caller's token, its tenant context does not fit the entry, or it lacks a permission the manifest names |
+
+Before 3.3.0 these codes were written in capitals, such as `ENDPOINT_AUTHENTICATION_REQUIRED`; the
+[changelog](../migration/changelog.md) lists each old code with its new one. The status of each is the same.
 
 A refused call gets one of these whatever its request, and its body has no `violations`: a caller without a token
 learns nothing about the fields an entry takes. A client signs in first; then it is told what its request breaks. An
@@ -429,6 +432,9 @@ The schema's `enum` lists the sort orders your query supports, so a caller canno
 
 `EndpointHandler<EndpointInvocation<Object>, R>` still works. Its body is the raw JSON, it may return `EndpointResponse`
 and throw `EndpointHandlingException`, and the runtime checks neither its request against a schema nor its response.
+`EndpointHandlingException` lets the handler choose the status, which the runtime decides: it is deprecated since 3.3.0
+and removed in 4.0.0. Until then the runtime answers it with the status it carries; throw a `BrixException` whose code
+declares its category instead, as [Failures](#failures) shows.
 Its body has to be JSON text, as every endpoint's. Its numbers are as
 the host's JSON mapper reads them: a decimal is a `Double`, which keeps about 17 significant digits, so an endpoint
 that takes amounts is a `TypedEndpointHandler`. It runs

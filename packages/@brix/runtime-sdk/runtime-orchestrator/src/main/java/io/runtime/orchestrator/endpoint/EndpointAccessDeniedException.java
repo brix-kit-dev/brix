@@ -15,41 +15,77 @@
  */
 package io.runtime.orchestrator.endpoint;
 
-import io.runtime.sdk.plugin.EndpointHandlingException;
-
 /**
  * Raised by the Runtime Shell Dispatcher when an invocation fails the declared
  * endpoint access policy. It is always thrown before the endpoint handler runs.
  *
+ * <p>The refusal is the Dispatcher's own (root BRX-RS-MANIFEST-022): it answers 401 when the call has no verified
+ * caller and 403 otherwise, with its own {@code endpoint.} code, not by an error category (root BRX-RS-ERROR-019
+ * item 3). Since 3.3.0 the codes are lowercase, as root BRX-RS-ERROR-012 writes them, and the refusal no longer
+ * extends the deprecated {@code EndpointHandlingException} (standard-link plan queue item 39, 39b, D264); until then
+ * they were {@code ENDPOINT_AUTHENTICATION_REQUIRED}, {@code ENDPOINT_TOKEN_NOT_ACCEPTED},
+ * {@code ENDPOINT_TENANT_CONTEXT_FORBIDDEN}, {@code ENDPOINT_TENANT_CONTEXT_REQUIRED} and
+ * {@code ENDPOINT_PERMISSION_DENIED}.</p>
+ *
  * @author Runtime SDK Team
  * @since 3.2.0
  */
-public final class EndpointAccessDeniedException extends EndpointHandlingException {
+public final class EndpointAccessDeniedException extends RuntimeException {
 
     /** No Runtime-verified principal for an endpoint that requires one. */
-    public static final String AUTHENTICATION_REQUIRED = "ENDPOINT_AUTHENTICATION_REQUIRED";
+    public static final String AUTHENTICATION_REQUIRED = "endpoint.authentication_required";
     /** The verified token class is not accepted by the endpoint. */
-    public static final String TOKEN_NOT_ACCEPTED = "ENDPOINT_TOKEN_NOT_ACCEPTED";
+    public static final String TOKEN_NOT_ACCEPTED = "endpoint.token_not_accepted";
     /** The endpoint forbids a tenant context but the principal carries one. */
-    public static final String TENANT_CONTEXT_FORBIDDEN = "ENDPOINT_TENANT_CONTEXT_FORBIDDEN";
+    public static final String TENANT_CONTEXT_FORBIDDEN = "endpoint.tenant_context_forbidden";
     /** The endpoint requires a tenant context but the principal carries none. */
-    public static final String TENANT_CONTEXT_REQUIRED = "ENDPOINT_TENANT_CONTEXT_REQUIRED";
+    public static final String TENANT_CONTEXT_REQUIRED = "endpoint.tenant_context_required";
     /** The verified principal lacks the declared permissions. */
-    public static final String PERMISSION_DENIED = "ENDPOINT_PERMISSION_DENIED";
+    public static final String PERMISSION_DENIED = "endpoint.permission_denied";
 
+    private static final long serialVersionUID = 1L;
+
+    private final int status;
+    private final String errorCode;
     private final String endpointId;
 
     /**
      * Creates an access denial.
      *
-     * @param status protocol status code
-     * @param errorCode stable error code
+     * @param status protocol status code, 401 or 403
+     * @param errorCode one of the {@code endpoint.} codes of this class
      * @param endpointId denied endpoint id
      * @param message safe error message
      */
     public EndpointAccessDeniedException(int status, String errorCode, String endpointId, String message) {
-        super(status, errorCode, message);
+        super(message, null, false, false);
+        if (status != 401 && status != 403) {
+            throw new IllegalArgumentException("An access refusal answers 401 or 403");
+        }
+        if (errorCode == null || !errorCode.startsWith("endpoint.")) {
+            throw new IllegalArgumentException("An access refusal has an endpoint. code");
+        }
+        this.status = status;
+        this.errorCode = errorCode;
         this.endpointId = endpointId;
+    }
+
+    /**
+     * Returns the protocol status code.
+     *
+     * @return 401 or 403
+     */
+    public int status() {
+        return status;
+    }
+
+    /**
+     * Returns the stable error code.
+     *
+     * @return one of the {@code endpoint.} codes of this class
+     */
+    public String errorCode() {
+        return errorCode;
     }
 
     /**

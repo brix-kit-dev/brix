@@ -303,15 +303,15 @@ class SamplePluginsEndToEndTest {
         Map<String, Object> noQuantity = Map.of("sku", "sku-2", "quantity", 0);
         SampleInfrastructure.assertRefusedBeforeTheRequest(
             SampleInfrastructure.postAnonymously(port, "/api/sample-orders/orders", noQuantity), 401,
-            "ENDPOINT_AUTHENTICATION_REQUIRED");
+            "endpoint.authentication_required");
         SampleInfrastructure.assertRefusedBeforeTheRequest(
             SampleInfrastructure.postAsOperator(port, "/api/sample-orders/orders", noQuantity), 403,
-            "ENDPOINT_TOKEN_NOT_ACCEPTED");
+            "endpoint.token_not_accepted");
         // Queue item 10, Q10b: the body is read only after those checks. Nobody signed in still gets 401 for a body that
         // is not JSON text; the member, who passes them, gets an invalid request (D131).
         SampleInfrastructure.assertRefusedBeforeTheRequest(SampleInfrastructure.postTextAnonymously(port,
             "/api/sample-orders/orders", "application/json", "{\"sku\": ", "client-key-not-json"), 401,
-            "ENDPOINT_AUTHENTICATION_REQUIRED");
+            "endpoint.authentication_required");
         HttpResponse<String> notJson = SampleInfrastructure.postTextAsMember(port, "/api/sample-orders/orders",
             "application/json", "{\"sku\": ", "client-key-not-json");
         assertEquals(400, notJson.statusCode(), notJson.body());

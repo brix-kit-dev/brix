@@ -284,7 +284,6 @@ import java.util.Map;
 import com.example.reservation.core.model.Reservation;
 import com.example.reservation.core.service.ReservationService;
 import io.runtime.sdk.plugin.EndpointHandler;
-import io.runtime.sdk.plugin.EndpointHandlingException;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
 
@@ -293,8 +292,6 @@ import io.runtime.sdk.plugin.EndpointResponse;
  */
 public final class CreateReservationHandler
         implements EndpointHandler<EndpointInvocation<Object>, EndpointResponse> {
-
-    static final String INVALID = "RESERVATION_INVALID";
 
     private final ReservationService reservations;
 
@@ -311,8 +308,7 @@ public final class CreateReservationHandler
         LocalDate checkOut = date(body.get("checkOut"));
         if (customerId == null || roomId == null || checkIn == null || checkOut == null
                 || !checkOut.isAfter(checkIn)) {
-            throw new EndpointHandlingException(400, INVALID,
-                "A reservation needs a customer, a room and a check-out after the check-in");
+            throw new ReservationException(ReservationException.Code.INVALID);
         }
         long tenantId = Long.parseLong(request.tenantId().orElseThrow());
         Reservation reservation = reservations.create(tenantId, customerId, roomId, checkIn, checkOut);
@@ -388,15 +384,58 @@ final class ReservationIds {
         }
     }
 
-    static EndpointHandlingException notFound() {
-        return new EndpointHandlingException(404, "RESERVATION_NOT_FOUND", "No such reservation");
+    static ReservationException notFound() {
+        return new ReservationException(ReservationException.Code.NOT_FOUND);
     }
 }
 ```
 
 `ReservationMapper` turns the entity into `ReservationResponse`, the record the response schema describes. A
-handler fails with `EndpointHandlingException`: the client gets that status and a body with the `errorCode` and the
-`message`.
+handler never chooses an HTTP status: it fails with a `BrixException` whose code names its category, and the client
+gets the category's status and a body with the code as `errorCode` ([Failures](endpoints.md#failures)):
+
+```java title="server/handler/ReservationException.java"
+package com.example.reservation.server.handler;
+
+import java.util.Map;
+
+import io.runtime.sdk.error.BrixException;
+import io.runtime.sdk.error.ErrorCategory;
+import io.runtime.sdk.error.ErrorCode;
+
+/** An expected failure of a reservation endpoint: the runtime answers with the status of its code's category. */
+final class ReservationException extends BrixException {
+
+    enum Code implements ErrorCode {
+        /** The request is not a reservation the plugin accepts: 400. */
+        INVALID("reservation.invalid", ErrorCategory.INVALID),
+        /** The caller's tenant has no such reservation: 404. */
+        NOT_FOUND("reservation.not_found", ErrorCategory.NOT_FOUND);
+
+        private final String wireCode;
+        private final ErrorCategory category;
+
+        Code(String wireCode, ErrorCategory category) {
+            this.wireCode = wireCode;
+            this.category = category;
+        }
+
+        @Override
+        public String wireCode() {
+            return wireCode;
+        }
+
+        @Override
+        public ErrorCategory category() {
+            return category;
+        }
+    }
+
+    ReservationException(Code code) {
+        super(code, Map.of(), null);
+    }
+}
+```
 
 The plugin class binds a factory to every handler ID the manifest declares. The runtime calls each factory with the
 plugin's `PluginContext`, the only way to reach a capability:

@@ -339,7 +339,6 @@ import com.example.todo.api.TodoView;
 import com.example.todo.core.model.Todo;
 import com.example.todo.core.service.TodoService;
 import io.runtime.sdk.plugin.EndpointHandler;
-import io.runtime.sdk.plugin.EndpointHandlingException;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
 
@@ -376,8 +375,7 @@ final class TodoEndpoints {
         public EndpointResponse handle(EndpointInvocation<Object> request) {
             Object title = request.body() instanceof Map<?, ?> body ? body.get("title") : null;
             if (!(title instanceof String text) || text.isBlank() || text.length() > 200) {
-                throw new EndpointHandlingException(400, "TODO_INVALID",
-                    "A TODO needs a title of at most 200 characters");
+                throw new TodoException(TodoException.Code.INVALID);
             }
             long tenantId = Long.parseLong(request.tenantId().orElseThrow());
             return EndpointResponse.created(view(todos.create(tenantId, text)));
@@ -405,8 +403,8 @@ final class TodoEndpoints {
             return new EndpointResponse(204, null);
         }
 
-        private static EndpointHandlingException notFound() {
-            return new EndpointHandlingException(404, "TODO_NOT_FOUND", "No such TODO");
+        private static TodoException notFound() {
+            return new TodoException(TodoException.Code.NOT_FOUND);
         }
     }
 
@@ -419,6 +417,53 @@ final class TodoEndpoints {
 ```
 
 `TodoView` is a record in `backend/api`: `record TodoView(String id, String title, boolean completed, String createdAt)`.
+
+A handler never chooses an HTTP status. It throws a `BrixException` whose code names its category, and the runtime
+answers with the category's status: 400 for `todo.invalid`, 404 for `todo.not_found`
+([Failures](../guides/endpoints.md#failures)):
+
+```java title="backend/server/TodoException.java"
+package com.example.todo.server;
+
+import java.util.Map;
+
+import io.runtime.sdk.error.BrixException;
+import io.runtime.sdk.error.ErrorCategory;
+import io.runtime.sdk.error.ErrorCode;
+
+/** An expected failure of a TODO endpoint: the runtime answers with the status of its code's category. */
+final class TodoException extends BrixException {
+
+    enum Code implements ErrorCode {
+        /** The request is not a TODO the plugin accepts: 400. */
+        INVALID("todo.invalid", ErrorCategory.INVALID),
+        /** The caller's tenant has no such TODO: 404. */
+        NOT_FOUND("todo.not_found", ErrorCategory.NOT_FOUND);
+
+        private final String wireCode;
+        private final ErrorCategory category;
+
+        Code(String wireCode, ErrorCategory category) {
+            this.wireCode = wireCode;
+            this.category = category;
+        }
+
+        @Override
+        public String wireCode() {
+            return wireCode;
+        }
+
+        @Override
+        public ErrorCategory category() {
+            return category;
+        }
+    }
+
+    TodoException(Code code) {
+        super(code, Map.of(), null);
+    }
+}
+```
 
 The plugin class binds a factory to each handler ID. The runtime calls the factories with the plugin's
 `PluginContext`, the only way to reach a capability:
