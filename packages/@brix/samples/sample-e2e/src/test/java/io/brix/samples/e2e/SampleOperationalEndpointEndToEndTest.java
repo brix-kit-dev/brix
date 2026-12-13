@@ -134,15 +134,17 @@ class SampleOperationalEndpointEndToEndTest {
         SampleInfrastructure.assertRefusedBeforeTheRequest(SampleInfrastructure.post(port,
             path(SampleHost.TENANT, orderId), Map.of("delta", "two"), key()), 403, "endpoint.token_not_accepted");
 
-        // The owner's refusal rolls its unit of work back, and its code reaches the operator.
+        // The owner's refusal rolls its unit of work back, and the operator gets the module's code for it, whose
+        // category gives the status (standard-link plan queue item 39, 39f).
         HttpResponse<String> tooMany = adjust(SampleHost.TENANT, orderId, Map.of("delta", 5000), key());
         assertEquals(409, tooMany.statusCode(), tooMany.body());
-        assertEquals("SAMPLE_ORDER_QUANTITY_INVALID", JSON.readTree(tooMany.body()).get("errorCode").asString());
+        assertEquals("sample-operations.order_quantity_invalid",
+            JSON.readTree(tooMany.body()).get("errorCode").asString());
 
         // The unit of work is bound to the tenant the command names: another tenant does not see the order.
         HttpResponse<String> elsewhere = adjust(SampleHost.TENANT + 1, orderId, Map.of("delta", 1), key());
         assertEquals(404, elsewhere.statusCode(), elsewhere.body());
-        assertEquals("SAMPLE_ORDER_NOT_FOUND", JSON.readTree(elsewhere.body()).get("errorCode").asString());
+        assertEquals("sample-operations.order_not_found", JSON.readTree(elsewhere.body()).get("errorCode").asString());
 
         // A member's token is not a platform token.
         HttpResponse<String> member = SampleInfrastructure.post(port, path(SampleHost.TENANT, orderId), Map.of("delta", 1),
@@ -277,6 +279,7 @@ class SampleOperationalEndpointEndToEndTest {
         // The owner committed, then the handler failed: the change stands, with its result and no answer.
         HttpResponse<String> stopped = adjust(SampleHost.TENANT, orderId, Map.of("delta", 1), key);
         assertEquals(503, stopped.statusCode(), stopped.body());
+        assertEquals("sample-operations.audit_write_failed", JSON.readTree(stopped.body()).get("errorCode").asString());
         assertEquals(4, quantity(jdbc, orderId));
         assertEquals(1, count(jdbc, "SELECT COUNT(*) FROM sample_orders_endpoint_idempotency WHERE idempotency_key = ?"
             + " AND result_status IS NULL AND write_result ->> 'quantity' = '4'", key));

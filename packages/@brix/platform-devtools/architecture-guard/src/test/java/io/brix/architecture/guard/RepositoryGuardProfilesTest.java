@@ -706,7 +706,7 @@ class RepositoryGuardProfilesTest {
         return path.isEmpty() ? "." : path;
     }
 
-    private static Path repositoryRoot() {
+    static Path repositoryRoot() {
         Path current = Path.of("").toAbsolutePath();
         while (current != null) {
             if (Files.exists(current.resolve("pom.xml"))

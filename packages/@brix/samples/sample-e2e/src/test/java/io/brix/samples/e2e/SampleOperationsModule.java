@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
+import io.brix.samples.e2e.SampleOperationsEndpointException.Code;
 import io.brix.samples.orders.internal.AdjustOrderQuantity;
 import io.brix.samples.orders.internal.AdjustedOrder;
 import io.brix.samples.orders.internal.SampleOrderAdministration;
@@ -21,13 +22,13 @@ import io.runtime.orchestrator.operational.OperationalBootstrapContext;
 import io.runtime.orchestrator.operational.OperationalContext;
 import io.runtime.orchestrator.operational.PlatformOperationalModule;
 import io.runtime.sdk.plugin.BrixHealth;
-import io.runtime.sdk.plugin.EndpointHandlingException;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * The sample's operational module, only in these tests. It owns no data: an operator's change reaches sample-orders
- * through its internal contract, in sample-orders' own unit of work (root BRX-RS-HOST-019, HOST-020).
+ * through its internal contract, in sample-orders' own unit of work (root BRX-RS-HOST-019, HOST-020). Its handler fails
+ * with a {@link SampleOperationsEndpointException}, whose code declares its category, as a plugin's does.
  */
 public final class SampleOperationsModule implements PlatformOperationalModule {
 
@@ -90,14 +91,22 @@ public final class SampleOperationsModule implements PlatformOperationalModule {
                 adjusted = orders.adjustQuantity(
                     new AdjustOrderQuantity(request.tenantId(), request.orderId(), request.delta()));
             } catch (SampleOrderAdministrationException refused) {
-                int status = SampleOrderAdministrationException.ORDER_NOT_FOUND.equals(refused.code()) ? 404 : 409;
-                throw new EndpointHandlingException(status, refused.code(), refused.getMessage());
+                throw new SampleOperationsEndpointException(code(refused), refused);
             }
             if (FAIL_AFTER_THE_WRITE.get()) {
-                throw new EndpointHandlingException(503, "SAMPLE_AUDIT_WRITE_FAILED", "the change could not be recorded");
+                throw new SampleOperationsEndpointException(Code.AUDIT_WRITE_FAILED);
             }
             pause(PAUSE_AFTER_THE_WRITE.get());
             return CompletableFuture.completedFuture(adjusted);
+        }
+
+        /** The module's code for the owner's refusal: a refusal the module does not know is its own error. */
+        private static Code code(SampleOrderAdministrationException refused) {
+            return switch (refused.code()) {
+                case SampleOrderAdministrationException.ORDER_NOT_FOUND -> Code.ORDER_NOT_FOUND;
+                case SampleOrderAdministrationException.QUANTITY_INVALID -> Code.ORDER_QUANTITY_INVALID;
+                default -> throw new IllegalStateException("sample-orders refused with an unknown code", refused);
+            };
         }
 
         private static void pause(Duration duration) {
