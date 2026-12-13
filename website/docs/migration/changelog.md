@@ -700,7 +700,9 @@ All notable changes to Brix Framework are documented here.
 - `EndpointHandlingException`, for removal in 4.0.0: with it the handler chose the HTTP status, which the runtime
   decides (root BRX-RS-MANIFEST-022). Throw a `BrixException` whose code declares its category; the runtime answers
   with the category's status (see [Failures](../guides/endpoints.md#failures)). Until 4.0.0 the runtime answers it with
-  the status it carries.
+  the status it carries. Brix's own main code no longer throws it but in platform-admin's old platform login, TOTP
+  login and setup endpoints, which identity-auth M1 slice 4 removes; the guard module's
+  `EndpointHandlingExceptionUsersTest` fails the build when another main source of the repository names it.
 
 ### 🗑️ Removed
 
