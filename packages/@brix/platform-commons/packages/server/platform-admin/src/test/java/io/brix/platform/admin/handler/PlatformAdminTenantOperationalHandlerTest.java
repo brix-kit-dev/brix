@@ -8,6 +8,7 @@ package io.brix.platform.admin.handler;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
@@ -56,6 +57,7 @@ import io.runtime.orchestrator.operational.OperationalModuleDescriptorLoader;
 import io.runtime.orchestrator.operational.OperationalModuleIdentity;
 import io.runtime.orchestrator.operational.RuntimeOperationalView;
 import io.runtime.sdk.plugin.EndpointHandler;
+import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.plugin.EndpointHandlingException;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
@@ -371,81 +373,83 @@ class PlatformAdminTenantOperationalHandlerTest {
     }
 
     @Test
-    void createFirstOwnerInvitationMapsOwnerConfigurationFailureToServiceUnavailable() {
-        when(tenantAdministration.createFirstOwnerInvitation(any())).thenThrow(
-            new TenantAdministrationException(
-                "FIRST_OWNER_INVITE_BASE_URL_NOT_CONFIGURED",
-                "FIRST_OWNER invitation base URL is not configured"));
+    void createFirstOwnerInvitationLetsTheOwnersConfigurationFailureThroughAsUnavailable() {
+        TenantAdministrationException refused = new TenantAdministrationException(
+            TenantAdministrationException.Code.FIRST_OWNER_INVITE_BASE_URL_NOT_CONFIGURED);
+        when(tenantAdministration.createFirstOwnerInvitation(any())).thenThrow(refused);
         CreateFirstOwnerInvitationHandler handler = new CreateFirstOwnerInvitationHandler(context);
 
-        EndpointHandlingException failure = assertThrows(
-            EndpointHandlingException.class,
+        TenantAdministrationException failure = assertThrows(
+            TenantAdministrationException.class,
             () -> handler.handle(invocation(
                 new CreateFirstOwnerInvitationRequest("owner@example.invalid", "en-US"),
                 Map.of("tenantId", "42"),
                 Optional.of("1001"),
                 Optional.empty())));
 
-        assertEquals(503, failure.status());
-        assertEquals("FIRST_OWNER_INVITE_BASE_URL_NOT_CONFIGURED", failure.errorCode());
+        assertSame(refused, failure);
+        assertEquals("platform-tenant.first_owner_invite_base_url_not_configured", failure.errorCode().wireCode());
+        assertEquals(ErrorCategory.UNAVAILABLE, failure.errorCode().category());
     }
 
     @Test
-    void createFirstOwnerInvitationMapsInviteeSetupConfigurationFailureToServiceUnavailable() {
-        when(tenantAdministration.createFirstOwnerInvitation(any())).thenThrow(
-            new TenantAdministrationException(
-                "FIRST_OWNER_SETUP_BASE_URL_NOT_CONFIGURED",
-                "FIRST_OWNER setup base URL is not configured"));
+    void createFirstOwnerInvitationLetsTheInviteeSetupConfigurationFailureThroughAsUnavailable() {
+        TenantAdministrationException refused = new TenantAdministrationException(
+            TenantAdministrationException.Code.FIRST_OWNER_SETUP_BASE_URL_NOT_CONFIGURED);
+        when(tenantAdministration.createFirstOwnerInvitation(any())).thenThrow(refused);
         CreateFirstOwnerInvitationHandler handler = new CreateFirstOwnerInvitationHandler(context);
 
-        EndpointHandlingException failure = assertThrows(
-            EndpointHandlingException.class,
+        TenantAdministrationException failure = assertThrows(
+            TenantAdministrationException.class,
             () -> handler.handle(invocation(
                 new CreateFirstOwnerInvitationRequest("owner@example.invalid", "en-US"),
                 Map.of("tenantId", "42"),
                 Optional.of("1001"),
                 Optional.empty())));
 
-        assertEquals(503, failure.status());
-        assertEquals("FIRST_OWNER_SETUP_BASE_URL_NOT_CONFIGURED", failure.errorCode());
+        assertSame(refused, failure);
+        assertEquals("platform-tenant.first_owner_setup_base_url_not_configured", failure.errorCode().wireCode());
+        assertEquals(ErrorCategory.UNAVAILABLE, failure.errorCode().category());
     }
 
     @Test
-    void createFirstOwnerInvitationMapsInviteeIdentityEligibilityFailureToConflict() {
-        when(tenantAdministration.createFirstOwnerInvitation(any())).thenThrow(
-            new TenantAdministrationException(
-                "FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE",
-                "FIRST_OWNER invitee identity is not eligible for setup"));
+    void createFirstOwnerInvitationLetsTheInviteeEligibilityFailureThroughAsAConflict() {
+        TenantAdministrationException refused = new TenantAdministrationException(
+            TenantAdministrationException.Code.FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE);
+        when(tenantAdministration.createFirstOwnerInvitation(any())).thenThrow(refused);
         CreateFirstOwnerInvitationHandler handler = new CreateFirstOwnerInvitationHandler(context);
 
-        EndpointHandlingException failure = assertThrows(
-            EndpointHandlingException.class,
+        TenantAdministrationException failure = assertThrows(
+            TenantAdministrationException.class,
             () -> handler.handle(invocation(
                 new CreateFirstOwnerInvitationRequest("owner@example.invalid", "en-US"),
                 Map.of("tenantId", "42"),
                 Optional.of("1001"),
                 Optional.empty())));
 
-        assertEquals(409, failure.status());
-        assertEquals("FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE", failure.errorCode());
+        assertSame(refused, failure);
+        assertEquals("platform-tenant.first_owner_invitee_identity_not_eligible", failure.errorCode().wireCode());
+        assertEquals(ErrorCategory.CONFLICT, failure.errorCode().category());
     }
 
     @Test
-    void createFirstOwnerInvitationMapsMissingTenantToNotFound() {
-        when(tenantAdministration.createFirstOwnerInvitation(any())).thenThrow(
-            new TenantAdministrationException("TENANT_NOT_FOUND", "Tenant not found"));
+    void createFirstOwnerInvitationLetsTheMissingTenantThroughAsNotFound() {
+        TenantAdministrationException refused = new TenantAdministrationException(
+            TenantAdministrationException.Code.TENANT_NOT_FOUND);
+        when(tenantAdministration.createFirstOwnerInvitation(any())).thenThrow(refused);
         CreateFirstOwnerInvitationHandler handler = new CreateFirstOwnerInvitationHandler(context);
 
-        EndpointHandlingException failure = assertThrows(
-            EndpointHandlingException.class,
+        TenantAdministrationException failure = assertThrows(
+            TenantAdministrationException.class,
             () -> handler.handle(invocation(
                 new CreateFirstOwnerInvitationRequest("owner@example.invalid", "en-US"),
                 Map.of("tenantId", "42"),
                 Optional.of("1001"),
                 Optional.empty())));
 
-        assertEquals(404, failure.status());
-        assertEquals("TENANT_NOT_FOUND", failure.errorCode());
+        assertSame(refused, failure);
+        assertEquals("platform-tenant.tenant_not_found", failure.errorCode().wireCode());
+        assertEquals(ErrorCategory.NOT_FOUND, failure.errorCode().category());
     }
 
     @Test
@@ -470,23 +474,23 @@ class PlatformAdminTenantOperationalHandlerTest {
     }
 
     @Test
-    void resendFirstOwnerInvitationMapsOwnerFailure() {
-        when(tenantAdministration.resendFirstOwnerInvitation(any())).thenThrow(
-            new TenantAdministrationException(
-                "FIRST_OWNER_INVITATION_MISSING",
-                "No pending FIRST_OWNER invitation exists"));
+    void resendFirstOwnerInvitationLetsTheOwnersFailureThrough() {
+        TenantAdministrationException refused = new TenantAdministrationException(
+            TenantAdministrationException.Code.FIRST_OWNER_INVITATION_MISSING);
+        when(tenantAdministration.resendFirstOwnerInvitation(any())).thenThrow(refused);
         ResendFirstOwnerInvitationHandler handler = new ResendFirstOwnerInvitationHandler(context);
 
-        EndpointHandlingException failure = assertThrows(
-            EndpointHandlingException.class,
+        TenantAdministrationException failure = assertThrows(
+            TenantAdministrationException.class,
             () -> handler.handle(invocation(
                 new ResendFirstOwnerInvitationRequest("en-US"),
                 Map.of("tenantId", "42"),
                 Optional.of("1001"),
                 Optional.empty())));
 
-        assertEquals(404, failure.status());
-        assertEquals("FIRST_OWNER_INVITATION_MISSING", failure.errorCode());
+        assertSame(refused, failure);
+        assertEquals("platform-tenant.first_owner_invitation_missing", failure.errorCode().wireCode());
+        assertEquals(ErrorCategory.NOT_FOUND, failure.errorCode().category());
     }
 
     @Test
@@ -509,23 +513,23 @@ class PlatformAdminTenantOperationalHandlerTest {
     }
 
     @Test
-    void revokeFirstOwnerInvitationMapsOwnerFailure() {
-        doThrow(new TenantAdministrationException(
-            "FIRST_OWNER_INVITATION_NOT_REVOKABLE",
-            "FIRST_OWNER invitation is not revokable"))
-            .when(tenantAdministration).revokeFirstOwnerInvitation(any());
+    void revokeFirstOwnerInvitationLetsTheOwnersFailureThrough() {
+        TenantAdministrationException refused = new TenantAdministrationException(
+            TenantAdministrationException.Code.FIRST_OWNER_INVITATION_NOT_REVOKABLE);
+        doThrow(refused).when(tenantAdministration).revokeFirstOwnerInvitation(any());
         RevokeFirstOwnerInvitationHandler handler = new RevokeFirstOwnerInvitationHandler(context);
 
-        EndpointHandlingException failure = assertThrows(
-            EndpointHandlingException.class,
+        TenantAdministrationException failure = assertThrows(
+            TenantAdministrationException.class,
             () -> handler.handle(invocation(
                 new RevokeFirstOwnerInvitationRequest(42L, 7L),
                 Map.of("tenantId", "42", "invitationId", "7"),
                 Optional.of("1001"),
                 Optional.empty())));
 
-        assertEquals(409, failure.status());
-        assertEquals("FIRST_OWNER_INVITATION_NOT_REVOKABLE", failure.errorCode());
+        assertSame(refused, failure);
+        assertEquals("platform-tenant.first_owner_invitation_not_revokable", failure.errorCode().wireCode());
+        assertEquals(ErrorCategory.CONFLICT, failure.errorCode().category());
     }
 
     @Test
@@ -553,19 +557,20 @@ class PlatformAdminTenantOperationalHandlerTest {
 
     @Test
     void aFailedInvitationIsRecordedAsAFailureAndItsOwnErrorIsReturned() {
+        // Standard-link queue item 39, 39c, D263: the audit keeps the tenant's code, module included.
         when(tenantAdministration.createFirstOwnerInvitation(any())).thenThrow(
-            new TenantAdministrationException("TENANT_NOT_FOUND", "Tenant not found"));
+            new TenantAdministrationException(TenantAdministrationException.Code.TENANT_NOT_FOUND));
 
-        EndpointHandlingException failure = assertThrows(EndpointHandlingException.class,
+        TenantAdministrationException failure = assertThrows(TenantAdministrationException.class,
             () -> new CreateFirstOwnerInvitationHandler(context).handle(invocation(
                 new CreateFirstOwnerInvitationRequest("owner@example.invalid", "en-US"),
                 Map.of("tenantId", "42"), Optional.of("1001"), Optional.empty())));
 
-        assertEquals("TENANT_NOT_FOUND", failure.errorCode());
+        assertEquals("platform-tenant.tenant_not_found", failure.errorCode().wireCode());
         RecordPlatformAuditCommand record = recorded(org.mockito.Mockito.inOrder(audit));
         assertEquals(PlatformAuditActions.FIRST_OWNER_INVITATION_CREATED, record.action());
         assertEquals(false, record.success());
-        assertEquals("tenant_not_found", record.errorCode());
+        assertEquals("platform-tenant.tenant_not_found", record.errorCode());
         assertEquals("INVITATION", record.targetType());
         assertEquals(null, record.targetId());
         assertEquals(java.util.List.of(42L), record.affectedTenants());
@@ -608,16 +613,17 @@ class PlatformAdminTenantOperationalHandlerTest {
 
     @Test
     void whenAFailedOperationCannotBeRecordedItsOwnErrorIsStillReturned() {
-        doThrow(new TenantAdministrationException("FIRST_OWNER_INVITATION_NOT_REVOKABLE", "not revokable"))
+        doThrow(new TenantAdministrationException(
+                TenantAdministrationException.Code.FIRST_OWNER_INVITATION_NOT_REVOKABLE))
             .when(tenantAdministration).revokeFirstOwnerInvitation(any());
         IllegalStateException unavailable = new IllegalStateException("platform audit unavailable");
         when(audit.record(any())).thenThrow(unavailable);
 
-        EndpointHandlingException failure = assertThrows(EndpointHandlingException.class,
+        TenantAdministrationException failure = assertThrows(TenantAdministrationException.class,
             () -> new RevokeFirstOwnerInvitationHandler(context).handle(invocation(
                 new RevokeFirstOwnerInvitationRequest(42L, 7L), Map.of("tenantId", "42", "invitationId", "7"), Optional.of("1001"), Optional.empty())));
 
-        assertEquals("FIRST_OWNER_INVITATION_NOT_REVOKABLE", failure.errorCode());
+        assertEquals("platform-tenant.first_owner_invitation_not_revokable", failure.errorCode().wireCode());
         assertEquals(unavailable, failure.getSuppressed()[0]);
     }
 

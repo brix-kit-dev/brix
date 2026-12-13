@@ -42,6 +42,10 @@ public final class DispatcherInvitationAcceptance implements InvitationAcceptanc
     private static final JsonMapper JSON = JsonMapper.builder().build();
     /** The runtime's answer while another call with the key has not finished. */
     private static final String ACCEPTANCE_RUNNING = "endpoint.idempotency_in_progress";
+    /** The tenant Owner's codes the page tells apart (standard-link queue item 39, 39c, D263). */
+    private static final String TENANT_NOT_PENDING = "platform-tenant.tenant_not_pending_activation";
+    private static final String OWNER_EXISTS = "platform-tenant.first_owner_already_exists";
+    private static final String EMAIL_MISMATCH = "platform-tenant.first_owner_invitation_email_mismatch";
 
     private final JwtIssuerCapability issuer;
     private final Supplier<String> internalBaseUrl;
@@ -95,10 +99,10 @@ public final class DispatcherInvitationAcceptance implements InvitationAcceptanc
         if (code != null && code.contains("QUOTA")) {
             return "invitation_quota";
         }
-        if ("TENANT_NOT_PENDING_ACTIVATION".equals(code) || "FIRST_OWNER_ALREADY_EXISTS".equals(code)) {
+        if (TENANT_NOT_PENDING.equals(code) || OWNER_EXISTS.equals(code)) {
             return "invitation_taken";
         }
-        if ("FIRST_OWNER_INVITATION_EMAIL_MISMATCH".equals(code)) {
+        if (EMAIL_MISMATCH.equals(code)) {
             return "invitation_mismatch";
         }
         return status >= 500 ? "unavailable" : "invitation_invalid";

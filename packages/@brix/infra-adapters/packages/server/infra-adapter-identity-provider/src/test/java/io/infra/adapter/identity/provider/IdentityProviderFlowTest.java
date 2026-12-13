@@ -840,11 +840,13 @@ class IdentityProviderFlowTest {
                     && actions.contains("first_owner_accept");
             if (!identityToken) {
                 return org.springframework.http.ResponseEntity.status(403)
-                        .body(Map.of("errorCode", "FIRST_OWNER_ACTOR_IDENTITY_REQUIRED", "message", "identity required"));
+                        .body(Map.of("errorCode", "platform-tenant.first_owner_actor_identity_required",
+                                "message", "platform-tenant.first_owner_actor_identity_required"));
             }
             if (!TestCapabilities.INVITATION_TOKEN.equals(body.get("invitationToken"))) {
                 return org.springframework.http.ResponseEntity.status(409)
-                        .body(Map.of("errorCode", "TENANT_NOT_PENDING_ACTIVATION", "message", "not pending"));
+                        .body(Map.of("errorCode", "platform-tenant.tenant_not_pending_activation",
+                                "message", "platform-tenant.tenant_not_pending_activation"));
             }
             tenants.invitationAccepted = true;
             return org.springframework.http.ResponseEntity.ok(Map.of("tenantId", String.valueOf(TestCapabilities.NEW_TENANT_ID),

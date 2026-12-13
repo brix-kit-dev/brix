@@ -9,12 +9,15 @@ package io.brix.platform.tenant;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -23,6 +26,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.ResolvableType;
 
+import io.brix.platform.tenant.endpoint.AcceptFirstOwnerInvitationRequest;
 import io.brix.platform.tenant.event.TenantFirstOwnerAcceptedPayload;
 import io.brix.platform.tenant.repository.PlatformTenantFirstOwnerProjectionRepository;
 import io.brix.platform.tenant.repository.TenantMemberRepository;
@@ -41,6 +45,8 @@ import io.runtime.orchestrator.query.QuerySettings;
 import io.runtime.orchestrator.query.QueryTracing;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.event.identity.FirstOwnerInviteeSetupCompletedEvent;
+import io.runtime.sdk.plugin.EndpointHandler;
+import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EventHandler;
 import io.runtime.sdk.plugin.PluginContext;
 import io.runtime.sdk.plugin.QueryHandler;
@@ -102,6 +108,27 @@ class PlatformTenantPluginTest {
 
         assertEquals(Set.of("platform-tenant.tenant-reference#1"),
             queries.bind(descriptor, Map.of(PlatformTenantPlugin.QUERY_TENANT_REFERENCE, handler)).keySet());
+    }
+
+    @Test
+    void theAcceptanceGetsTheContractOrAFailureNeverNothing() {
+        // Standard-link queue item 39, 39c, D263: while the runtime has bound no provider, the plugin's supplier throws
+        // instead of handing the handler null, so the handler's own check is an invariant.
+        PluginContext context = new DefaultPluginContext(descriptor, new DefaultCapabilityRegistry(),
+            owner -> Optional.empty());
+        @SuppressWarnings("unchecked")
+        EndpointHandler<EndpointInvocation<AcceptFirstOwnerInvitationRequest>, ?> handler =
+            (EndpointHandler<EndpointInvocation<AcceptFirstOwnerInvitationRequest>, ?>) configured()
+                .endpointHandlerFactories().get(PlatformTenantPlugin.ENDPOINT_FIRST_OWNER_ACCEPT).create(context);
+        EndpointInvocation<AcceptFirstOwnerInvitationRequest> invitee = new EndpointInvocation<>(
+            new AcceptFirstOwnerInvitationRequest("raw-invite-token"), Map.of(), Map.of(),
+            Map.of("x-auth-token-role", List.of("actor"), "x-auth-token-type", List.of("access")),
+            Optional.empty(), Optional.of("900"), Optional.of("trace-1"), Instant.now().plusSeconds(30));
+
+        IllegalStateException unbound = assertThrows(IllegalStateException.class, () -> handler.handle(invitee));
+
+        assertEquals("TenantAdministration internal contract is not available for the platform-tenant handlers",
+            unbound.getMessage());
     }
 
     private DefaultPluginBootstrapContext configured() {

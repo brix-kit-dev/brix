@@ -9,14 +9,18 @@ package io.brix.platform.tenant.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.OffsetDateTime;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.data.domain.PageRequest;
@@ -61,6 +65,7 @@ import io.brix.platform.tenant.repository.TenantRepository;
 import io.brix.platform.tenant.security.SecretHashing;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
+import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException;
 import io.runtime.sdk.capability.NotificationCapability;
 import io.runtime.sdk.capability.NotificationRequest;
 import io.runtime.sdk.capability.NotificationTemplateKeys;
@@ -179,6 +184,51 @@ class FirstOwnerInvitationServiceTest {
     }
 
     @Test
+    void theIdentityOwnersSetupFailuresBecomeTheTenantsCodesAndKeepTheirCause() {
+        // Standard-link queue item 39, 39c, D263: the same reason, now the tenant's, so the endpoint answers with its
+        // category. A code the identity owner never raises is the platform's own error.
+        Tenant tenant = pendingTenant(100L);
+        when(tenantRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(tenant));
+        when(invitationRepository.findLatestByTenantAndPurposeForUpdate(
+                100L, InvitationPurpose.FIRST_OWNER, InvitationStatus.PENDING, PageRequest.of(0, 1)))
+            .thenReturn(java.util.List.of());
+        when(idGenerator.nextId()).thenReturn(200L);
+        when(invitationRepository.save(any(TenantInvitation.class))).thenAnswer(inv -> inv.getArgument(0));
+        Map<String, TenantAdministrationException.Code> codes = new LinkedHashMap<>();
+        codes.put("FIRST_OWNER_IDENTITY_NOT_FOUND", TenantAdministrationException.Code.FIRST_OWNER_IDENTITY_NOT_FOUND);
+        codes.put("FIRST_OWNER_INVITEE_IDENTITY_NOT_ACTIVE",
+            TenantAdministrationException.Code.FIRST_OWNER_INVITEE_IDENTITY_NOT_ACTIVE);
+        codes.put("FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE",
+            TenantAdministrationException.Code.FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE);
+        codes.put("NOTIFICATION_PROVIDER_MISSING", TenantAdministrationException.Code.NOTIFICATION_PROVIDER_MISSING);
+        codes.put("FIRST_OWNER_SETUP_BASE_URL_NOT_CONFIGURED",
+            TenantAdministrationException.Code.FIRST_OWNER_SETUP_BASE_URL_NOT_CONFIGURED);
+        codes.put("FIRST_OWNER_SETUP_BASE_URL_INVALID",
+            TenantAdministrationException.Code.FIRST_OWNER_SETUP_BASE_URL_INVALID);
+        CreateFirstOwnerInvitationCommand command = new CreateFirstOwnerInvitationCommand(
+            100L, "Owner@Example.com", "platform-identity:9", "en-US");
+        for (Map.Entry<String, TenantAdministrationException.Code> code : codes.entrySet()) {
+            IdentitySetupException raised = new IdentitySetupException(code.getKey(), "raised by the identity owner");
+            // doThrow: re-stubbing with when() would call the mock, which already throws the previous code
+            doThrow(raised).when(inviteeIdentitySetupCapability).sendSetupIfRequired(
+                100L, "Owner@Example.com", "platform-identity:9", "en-US");
+
+            TenantAdministrationException failure = assertThrows(
+                TenantAdministrationException.class, () -> service.create(command));
+
+            assertEquals(code.getValue(), failure.code(), code.getKey());
+            assertSame(raised, failure.getCause(), code.getKey());
+        }
+        IdentitySetupException unknown = new IdentitySetupException("SOMETHING_NEW", "raised by the identity owner");
+        doThrow(unknown).when(inviteeIdentitySetupCapability).sendSetupIfRequired(
+            100L, "Owner@Example.com", "platform-identity:9", "en-US");
+
+        IllegalStateException invariant = assertThrows(IllegalStateException.class, () -> service.create(command));
+
+        assertSame(unknown, invariant.getCause());
+    }
+
+    @Test
     void setupCompletionDeliveryReissuesInvitationTokenAndSendsInvitation() {
         String oldRawToken = "old-tenant-owner-token";
         TenantInvitation invitation = firstOwnerInvitation(200L, 100L, "owner@example.com", oldRawToken);
@@ -284,7 +334,7 @@ class FirstOwnerInvitationServiceTest {
                 "platform-identity:9",
                 "en-US")));
 
-        assertEquals("FIRST_OWNER_INVITE_BASE_URL_INVALID", failure.code());
+        assertEquals(TenantAdministrationException.Code.FIRST_OWNER_INVITE_BASE_URL_INVALID, failure.code());
     }
 
     @Test
@@ -342,7 +392,7 @@ class FirstOwnerInvitationServiceTest {
                 rawToken,
                 500L)));
 
-        assertEquals("FIRST_OWNER_INVITATION_EMAIL_MISMATCH", failure.code());
+        assertEquals(TenantAdministrationException.Code.FIRST_OWNER_INVITATION_EMAIL_MISMATCH, failure.code());
         verify(tenantRepository, never()).save(any(Tenant.class));
         verify(tenantMemberRepository, never()).save(any(TenantMember.class));
         verify(eventBusCapability, never()).publishIntegration(any(IntegrationEvent.class));
@@ -363,7 +413,7 @@ class FirstOwnerInvitationServiceTest {
                 rawToken,
                 500L)));
 
-        assertEquals("FIRST_OWNER_INVITATION_NOT_ACCEPTABLE", failure.code());
+        assertEquals(TenantAdministrationException.Code.FIRST_OWNER_INVITATION_NOT_ACCEPTABLE, failure.code());
         verify(tenantRepository, never()).save(any(Tenant.class));
         verify(tenantMemberRepository, never()).save(any(TenantMember.class));
         verify(profileRepository, never()).save(any(BizUserProfile.class));

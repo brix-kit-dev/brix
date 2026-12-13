@@ -28,7 +28,6 @@ import org.slf4j.LoggerFactory;
 
 import io.brix.platform.audit.internal.PlatformAuditAdministration;
 import io.brix.platform.audit.internal.RecordPlatformAuditCommand;
-import io.brix.platform.tenant.internal.TenantAdministrationException;
 import io.runtime.orchestrator.operational.OperationalContext;
 import io.runtime.sdk.error.BrixException;
 import io.runtime.sdk.plugin.EndpointHandlingException;
@@ -152,8 +151,6 @@ final class PlatformOperationAudit {
         String code = null;
         if (failure instanceof EndpointHandlingException endpoint) {
             code = endpoint.errorCode();
-        } else if (failure instanceof TenantAdministrationException tenant) {
-            code = tenant.code();
         } else if (failure instanceof BrixException brix && brix.errorCode() != null) {
             code = brix.errorCode().wireCode();
         }

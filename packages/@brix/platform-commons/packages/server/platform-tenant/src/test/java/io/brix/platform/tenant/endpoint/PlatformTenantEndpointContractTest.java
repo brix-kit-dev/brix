@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -24,16 +25,21 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
 import io.brix.platform.tenant.internal.FirstOwnerAcceptanceResult;
+import io.brix.platform.tenant.PlatformTenantPlugin;
 import io.brix.platform.tenant.internal.TenantAdministration;
 import io.runtime.manifest.loader.PluginManifestLoader;
 import io.runtime.manifest.model.PluginManifest;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
+import io.runtime.orchestrator.endpoint.EndpointAccessDeniedException;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointRequestInvalidException;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.ReplayableAnswers;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
+import io.runtime.orchestrator.plugin.ClasspathPluginRuntimeDescriptorResolver;
+import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointResponse;
 
 /**
@@ -145,6 +151,106 @@ class PlatformTenantEndpointContractTest {
             assertThrows(EndpointRequestInvalidException.class, () -> dispatcher.invoke("POST",
                 "/api/tenant/first-owner-invitations/accept", broken, Map.of(), invitee), broken.toString());
         }
+    }
+
+    @Test
+    void theRuntimeRefusesBeforeTheAcceptanceWhatItsHandlerOnlyChecksAsInvariants() {
+        // Standard-link queue item 39, 39c, D263: with the access policy and the request schema the manifest declares,
+        // a call without a verified actor, one with a tenant context and a request without a token, a blank one
+        // included, never reach the handler, which gets the typed request.
+        TenantAdministration administration = mock(TenantAdministration.class);
+        DefaultPluginEndpointDispatcher dispatcher = declared(PlatformTenantPlugin.ENDPOINT_FIRST_OWNER_ACCEPT,
+            new AcceptFirstOwnerInvitationHandler(() -> administration));
+        Map<String, String> invitee = Map.of("x-actor-id", "900", "x-auth-token-role", "actor",
+            "x-auth-token-type", "identity", "x-auth-allowed-action",
+            AcceptFirstOwnerInvitationHandler.FIRST_OWNER_ACCEPT_ACTION);
+        Map<String, Object> token = Map.of("invitationToken", "raw-invite-token");
+
+        Map<String, String> anonymous = new LinkedHashMap<>(invitee);
+        anonymous.remove("x-actor-id");
+        assertRefused(EndpointAccessDeniedException.AUTHENTICATION_REQUIRED, 401,
+            () -> accept(dispatcher, token, anonymous));
+        Map<String, String> inATenant = new LinkedHashMap<>(invitee);
+        inATenant.put("x-tenant-id", "42");
+        assertRefused(EndpointAccessDeniedException.TENANT_CONTEXT_FORBIDDEN, 403,
+            () -> accept(dispatcher, token, inATenant));
+        List<Object> broken = new java.util.ArrayList<>(List.of(Map.of(), Map.of("invitationToken", ""),
+            Map.of("invitationToken", "   "), Map.of("invitationToken", 7), List.of("raw-invite-token"),
+            "raw-invite-token"));
+        broken.add(null);
+        for (Object body : broken) {
+            assertThrows(EndpointRequestInvalidException.class, () -> accept(dispatcher, body, invitee),
+                String.valueOf(body));
+        }
+        verifyNoInteractions(administration);
+
+        when(administration.acceptFirstOwnerInvitation(any())).thenReturn(
+            new FirstOwnerAcceptanceResult(42L, 500L, 600L, "ACTIVE"));
+        assertEquals(200, ((EndpointResponse) accept(dispatcher, token, invitee)).status());
+    }
+
+    @Test
+    void theRuntimeRefusesBeforeTheSessionWhatItsHandlerOnlyChecksAsInvariants() {
+        // Standard-link queue item 39, 39c, D263: a staff call without a tenant context, or whose role the grant table
+        // does not know, so that the declared permission is not granted, never reaches the handler.
+        DefaultPluginEndpointDispatcher dispatcher = declared(PlatformTenantPlugin.ENDPOINT_TENANT_SESSION,
+            new TenantSessionHandler());
+        Map<String, String> owner = Map.of("x-actor-id", "2001", "x-tenant-id", "42", "x-auth-token-role", "actor",
+            "x-auth-token-type", "access", "x-auth-token-scope", "actor", "x-auth-tenant-role-type", "OWNER",
+            "x-auth-tenant-ref-id", "7");
+
+        Map<String, String> noTenant = new LinkedHashMap<>(owner);
+        noTenant.remove("x-tenant-id");
+        assertRefused(EndpointAccessDeniedException.TENANT_CONTEXT_REQUIRED, 403,
+            () -> session(dispatcher, noTenant));
+        Map<String, String> noRole = new LinkedHashMap<>(owner);
+        noRole.remove("x-auth-tenant-role-type");
+        assertRefused(EndpointAccessDeniedException.PERMISSION_DENIED, 403, () -> session(dispatcher, noRole));
+        Map<String, String> unknownRole = new LinkedHashMap<>(owner);
+        unknownRole.put("x-auth-tenant-role-type", "GUEST");
+        assertRefused(EndpointAccessDeniedException.PERMISSION_DENIED, 403, () -> session(dispatcher, unknownRole));
+
+        assertEquals(200, ((EndpointResponse) session(dispatcher, owner)).status());
+    }
+
+    /**
+     * The dispatcher with one of platform-tenant's endpoints as its descriptor declares it, and the grant table the
+     * runtime builds from the descriptor's permissions: the access policy, the method, the path and the schemas are
+     * the manifest's. The answer is not replayed here, which comes after the checks this class looks at.
+     */
+    private static DefaultPluginEndpointDispatcher declared(String endpointId, EndpointHandler<?, ?> handler) {
+        PluginRuntimeDescriptor descriptor = new ClasspathPluginRuntimeDescriptorResolver()
+            .resolve(new PlatformTenantPlugin()).orElseThrow();
+        PluginRuntimeDescriptor.EndpointDeclaration endpoint = descriptor.endpointDeclarations().get(endpointId);
+        List<TenantGrantTable.PermissionDeclaration> permissions = descriptor.permissionDeclarations().stream()
+            .map(permission -> new TenantGrantTable.PermissionDeclaration("platform-tenant", permission.id(),
+                permission.grants()))
+            .toList();
+        List<TenantGrantTable.EndpointPolicyDeclaration> policies = descriptor.endpointDeclarations().values().stream()
+            .map(declared -> new TenantGrantTable.EndpointPolicyDeclaration("platform-tenant", declared.id(),
+                declared.accessPolicy()))
+            .toList();
+        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
+        dispatcher.replaceSnapshot(List.of(new EndpointRoute("platform-tenant", endpoint.id(), endpoint.method(),
+            endpoint.path(), endpoint.accessPolicy(), handler, new EndpointContract(
+                endpoint.contract().requestSchemaRef(), endpoint.contract().responseSchemaRef(),
+                endpoint.contract().status()))), TenantGrantTable.build(permissions, policies));
+        return dispatcher;
+    }
+
+    private static Object accept(DefaultPluginEndpointDispatcher dispatcher, Object body, Map<String, String> caller) {
+        return dispatcher.invoke("POST", "/api/tenant/first-owner-invitations/accept", body, Map.of(),
+            headers(caller));
+    }
+
+    private static Object session(DefaultPluginEndpointDispatcher dispatcher, Map<String, String> caller) {
+        return dispatcher.invoke("GET", "/api/tenant/session", null, Map.of(), headers(caller));
+    }
+
+    private static void assertRefused(String code, int status, org.junit.jupiter.api.function.Executable call) {
+        EndpointAccessDeniedException refused = assertThrows(EndpointAccessDeniedException.class, call, code);
+        assertEquals(code, refused.errorCode());
+        assertEquals(status, refused.status());
     }
 
     private static Map<String, List<String>> headers(Map<String, String> values) {

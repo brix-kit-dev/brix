@@ -38,6 +38,7 @@ import io.runtime.sdk.capability.IdentityAccountCapability;
 import io.runtime.sdk.capability.JwtIssuerCapability;
 import io.runtime.sdk.capability.JwtIssuerCapability.ActorTokenRequest;
 import io.runtime.sdk.capability.JwtIssuerCapability.AuthenticationContext;
+import io.runtime.sdk.capability.JwtIssuerCapability.IdentityTokenRequest;
 import io.runtime.sdk.capability.JwtIssuerCapability.IssuedToken;
 import io.runtime.sdk.capability.JwtIssuerCapability.OidcIdTokenRequest;
 import io.runtime.sdk.capability.JwtIssuerCapability.PlatformAdminTokenRequest;
@@ -129,6 +130,25 @@ class JwtIssuerCapabilityImplTest {
         assertEquals("PLATFORM_SUPER_ADMIN", user.getPlatformRole());
         assertEquals(List.of("PLATFORM_SUPER_ADMIN"), user.getRoles());
         assertEquals(List.of("platform:admin:read", "platform:audit:read"), user.getPermissions());
+    }
+
+    @Test
+    void identityTokensNameTheIdentityAsTheirVerifiedSubject(@TempDir Path tempDir) throws Exception {
+        // Standard-link queue item 39, 39c, D263: the FIRST_OWNER acceptance reads the identity id from the verified
+        // subject of an actor access token or an identity token, so one that is no identity id is the platform's own
+        // error. The issuer names the identity in both (the actor token: the session token test below).
+        JwtProperties properties = new JwtProperties();
+        TestKeys keys = writeKeys(tempDir);
+        properties.setPrivateKeyPath(keys.privateKeyPath().toUri().toString());
+        properties.setPublicKeyPath(keys.publicKeyPath().toUri().toString());
+        JwtIssuerCapabilityImpl issuer = new JwtIssuerCapabilityImpl(properties, objectMapper);
+
+        AuthenticatedUser user = new JwtValidator(properties).validate(issuer.issueIdentityToken(
+                new IdentityTokenRequest(21L, "owner@example.invalid", "owner")));
+
+        assertEquals("21", user.getUserId());
+        assertEquals(TokenType.IDENTITY, user.getTokenType());
+        assertTrue(user.getAllowedActions().contains("first_owner_accept"));
     }
 
     @Test

@@ -24,13 +24,23 @@ class DispatcherInvitationAcceptanceTest {
 
     @Test
     void theOwnersRefusalsKeepTheirReasons() {
+        // Standard-link queue item 39, 39c, D263: the tenant Owner's codes name their module; the old capitals are
+        // no longer answered and tell the page nothing more than their status.
         assertThat(DispatcherInvitationAcceptance.reason(409, "INSTALLATION_QUOTA_EXCEEDED"))
                 .isEqualTo("invitation_quota");
-        assertThat(DispatcherInvitationAcceptance.reason(409, "FIRST_OWNER_ALREADY_EXISTS"))
+        assertThat(DispatcherInvitationAcceptance.reason(409, "platform-tenant.first_owner_already_exists"))
                 .isEqualTo("invitation_taken");
-        assertThat(DispatcherInvitationAcceptance.reason(403, "FIRST_OWNER_INVITATION_EMAIL_MISMATCH"))
+        assertThat(DispatcherInvitationAcceptance.reason(409, "platform-tenant.tenant_not_pending_activation"))
+                .isEqualTo("invitation_taken");
+        assertThat(DispatcherInvitationAcceptance.reason(409, "platform-tenant.first_owner_invitation_email_mismatch"))
                 .isEqualTo("invitation_mismatch");
-        assertThat(DispatcherInvitationAcceptance.reason(404, "FIRST_OWNER_INVITATION_NOT_FOUND"))
+        assertThat(DispatcherInvitationAcceptance.reason(404, "platform-tenant.first_owner_invitation_invalid"))
+                .isEqualTo("invitation_invalid");
+        assertThat(DispatcherInvitationAcceptance.reason(403, "platform-tenant.first_owner_actor_identity_required"))
+                .isEqualTo("invitation_invalid");
+        assertThat(DispatcherInvitationAcceptance.reason(409, "TENANT_NOT_PENDING_ACTIVATION"))
+                .isEqualTo("invitation_invalid");
+        assertThat(DispatcherInvitationAcceptance.reason(409, "FIRST_OWNER_INVITATION_EMAIL_MISMATCH"))
                 .isEqualTo("invitation_invalid");
         assertThat(DispatcherInvitationAcceptance.reason(503, null)).isEqualTo("unavailable");
     }

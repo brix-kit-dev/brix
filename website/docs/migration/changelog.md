@@ -484,6 +484,47 @@ All notable changes to Brix Framework are documented here.
   they are now `EndpointIdempotencyRefusedException`, a `BrixException` whose codes declare `INVALID`, `ABORTED` and
   `CONFLICT`. One that a write through an internal contract raises comes out through the handler, and the handler's
   plugin reads its code from `errorCode()`.
+- **The tenant owner's failures name their module and declare a category** (root BRX-RS-ERROR-007, ERROR-012,
+  ERROR-018; multi-tenant BRX-TENANT-CONTRACT-006; standard-link plan queue item 39, D263, D267).
+  `TenantAdministrationException` (platform-tenant) is a `BrixException`, and its codes are `platform-tenant.` and the
+  old code in lowercase. platform-admin's FIRST_OWNER invitation endpoints and platform-tenant's FIRST_OWNER acceptance
+  no longer choose the status: the runtime answers with the code's category, which gives each code the status it had,
+  and the answer's message is the code. A client that compares the code changes it:
+
+  | Before | Now | Status |
+  |---|---|---|
+  | `TENANT_NOT_FOUND` | `platform-tenant.tenant_not_found` | 404 |
+  | `FIRST_OWNER_IDENTITY_NOT_FOUND` | `platform-tenant.first_owner_identity_not_found` | 404 |
+  | `FIRST_OWNER_INVITATION_INVALID` | `platform-tenant.first_owner_invitation_invalid` | 404 |
+  | `FIRST_OWNER_INVITATION_MISSING` | `platform-tenant.first_owner_invitation_missing` | 404 |
+  | `FIRST_OWNER_INVITATION_EXISTS` | `platform-tenant.first_owner_invitation_exists` | 409 |
+  | `TENANT_NOT_PENDING_ACTIVATION` | `platform-tenant.tenant_not_pending_activation` | 409 |
+  | `FIRST_OWNER_INVITATION_NOT_REVOKABLE` | `platform-tenant.first_owner_invitation_not_revokable` | 409 |
+  | `FIRST_OWNER_INVITATION_NOT_ACCEPTABLE` | `platform-tenant.first_owner_invitation_not_acceptable` | 409 |
+  | `FIRST_OWNER_INVITATION_EMAIL_MISMATCH` | `platform-tenant.first_owner_invitation_email_mismatch` | 409 |
+  | `FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE` | `platform-tenant.first_owner_invitee_identity_not_eligible` | 409 |
+  | `FIRST_OWNER_INVITEE_IDENTITY_NOT_ACTIVE` | `platform-tenant.first_owner_invitee_identity_not_active` | 409 |
+  | `FIRST_OWNER_ALREADY_EXISTS` | `platform-tenant.first_owner_already_exists` | 409 |
+  | `NOTIFICATION_PROVIDER_MISSING` | `platform-tenant.notification_provider_missing` | 503 |
+  | `FIRST_OWNER_INVITE_BASE_URL_NOT_CONFIGURED` | `platform-tenant.first_owner_invite_base_url_not_configured` | 503 |
+  | `FIRST_OWNER_INVITE_BASE_URL_INVALID` | `platform-tenant.first_owner_invite_base_url_invalid` | 503 |
+  | `FIRST_OWNER_SETUP_BASE_URL_NOT_CONFIGURED` | `platform-tenant.first_owner_setup_base_url_not_configured` | 503 |
+  | `FIRST_OWNER_SETUP_BASE_URL_INVALID` | `platform-tenant.first_owner_setup_base_url_invalid` | 503 |
+  | `TENANT_EVENT_SERIALIZATION_FAILED` | `platform-tenant.tenant_event_serialization_failed` | 500, was 400 |
+  | `FIRST_OWNER_ACTOR_IDENTITY_REQUIRED` | `platform-tenant.first_owner_actor_identity_required` | 403 |
+
+  The last is the acceptance's own: a token that is neither an actor's access token nor an identity token allowed to
+  accept. What the runtime refuses before the acceptance and the tenant session, a call without a verified caller, a
+  tenant context the entry forbids or lacks, a role without the permission, and a request its schema refuses, it
+  answers with its `endpoint.*` codes, as it already did; the handlers' own codes for these, `FIRST_OWNER_AUTH_REQUIRED`,
+  `FIRST_OWNER_AUTH_INVALID`, `FIRST_OWNER_TENANT_CONTEXT_FORBIDDEN`, `FIRST_OWNER_REQUEST_REQUIRED`,
+  `FIRST_OWNER_REQUEST_INVALID`, `TENANT_ADMINISTRATION_UNAVAILABLE`, `TENANT_CONTEXT_REQUIRED` and
+  `TENANT_ACTOR_REQUIRED`, which no call reached, are gone. A fan-out of pending invitations after an invitee's setup
+  that the tenant owner refuses is recorded with the tenant's code, where it said `policy.handler_failed`, and the
+  platform audit records a refused platform operation under the new code: `platform-tenant.tenant_not_found` where it
+  wrote `tenant_not_found`. The internal contract `TenantAdministration` is 2.0.0 and
+  platform-admin requires `>=2.0.0 <3.0.0`; its `latestFirstOwnerInvitation(Long)`, deprecated since 1.1.0, is now
+  removed in 3.0.0 instead of 2.0.0, as a deprecation lasts at least six months (root BRX-RS-CAP-023).
 - **An endpoint's body is read after the access checks, and only as JSON** (root 3.4.0 BRX-RS-MANIFEST-022). The
   runtime's controller no longer has Spring read the body before the dispatcher; the dispatcher reads it once the call
   has passed its checks, in `application/json` or `application/*+json`, as the host's JSON mapper reads it, and a

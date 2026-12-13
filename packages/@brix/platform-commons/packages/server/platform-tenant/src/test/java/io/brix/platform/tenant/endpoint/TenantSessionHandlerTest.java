@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test;
 
 import io.runtime.sdk.plugin.AccessDecision;
 import io.runtime.sdk.plugin.AccessScope;
-import io.runtime.sdk.plugin.EndpointHandlingException;
 import io.runtime.sdk.plugin.EndpointInvocation;
 
 class TenantSessionHandlerTest {
@@ -40,10 +39,12 @@ class TenantSessionHandlerTest {
     }
 
     @Test
-    void requiresAVerifiedTenantMember() {
-        assertThrows(EndpointHandlingException.class,
+    void aCallWithoutATenantMemberIsThePlatformsOwnError() {
+        // The runtime refuses such a call before the handler (PlatformTenantEndpointContractTest): standard-link queue
+        // item 39, 39c, D263. The handler checks it as an invariant, answered 500 platform.unknown.
+        assertThrows(IllegalStateException.class,
                 () -> handler.handle(invocation(Optional.of("42"), AccessDecision.none())));
-        assertThrows(EndpointHandlingException.class, () -> handler.handle(invocation(Optional.empty(),
+        assertThrows(IllegalStateException.class, () -> handler.handle(invocation(Optional.empty(),
                 new AccessDecision(Set.of(), Map.of(), Optional.of("MEMBER"), Optional.of("7")))));
     }
 

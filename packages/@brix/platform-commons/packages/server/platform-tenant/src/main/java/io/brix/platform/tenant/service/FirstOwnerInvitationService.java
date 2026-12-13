@@ -45,6 +45,7 @@ import io.brix.platform.tenant.internal.FirstOwnerInvitationView;
 import io.brix.platform.tenant.internal.ResendFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.RevokeFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.TenantAdministrationException;
+import io.brix.platform.tenant.internal.TenantAdministrationException.Code;
 import io.brix.platform.tenant.repository.BizUserProfileRepository;
 import io.brix.platform.tenant.repository.InstallationQuotaRepository;
 import io.brix.platform.tenant.repository.TenantAuditLogRepository;
@@ -127,9 +128,7 @@ public class FirstOwnerInvitationService {
                 command.tenantId(),
                 InvitationPurpose.FIRST_OWNER)
             .ifPresent(existing -> {
-                throw new TenantAdministrationException(
-                    "FIRST_OWNER_INVITATION_EXISTS",
-                    "A pending FIRST_OWNER invitation already exists");
+                throw new TenantAdministrationException(Code.FIRST_OWNER_INVITATION_EXISTS);
             });
         TokenPair tokenPair = newTokenPair();
         TenantInvitation invitation = newFirstOwnerInvitation(
@@ -160,9 +159,7 @@ public class FirstOwnerInvitationService {
             throw new IllegalArgumentException("tenantId is required");
         }
         tenantRepository.findById(tenantId)
-            .orElseThrow(() -> new TenantAdministrationException(
-                "TENANT_NOT_FOUND",
-                "Tenant not found"));
+            .orElseThrow(() -> new TenantAdministrationException(Code.TENANT_NOT_FOUND));
         return invitationRepository.findLatestByTenantAndPurpose(
                 tenantId,
                 InvitationPurpose.FIRST_OWNER,
@@ -184,9 +181,7 @@ public class FirstOwnerInvitationService {
         TenantInvitation existing = latestPendingFirstOwnerInvitation(
                 command.tenantId(),
                 InvitationPurpose.FIRST_OWNER)
-            .orElseThrow(() -> new TenantAdministrationException(
-                "FIRST_OWNER_INVITATION_MISSING",
-                "No pending FIRST_OWNER invitation exists"));
+            .orElseThrow(() -> new TenantAdministrationException(Code.FIRST_OWNER_INVITATION_MISSING));
         existing.revoke(OffsetDateTime.now());
         invitationRepository.save(existing);
         TokenPair tokenPair = newTokenPair();
@@ -215,15 +210,11 @@ public class FirstOwnerInvitationService {
      */
     public void revoke(RevokeFirstOwnerInvitationCommand command) {
         TenantInvitation invitation = invitationRepository.findById(command.invitationId())
-            .orElseThrow(() -> new TenantAdministrationException(
-                "FIRST_OWNER_INVITATION_MISSING",
-                "FIRST_OWNER invitation not found"));
+            .orElseThrow(() -> new TenantAdministrationException(Code.FIRST_OWNER_INVITATION_MISSING));
         if (!invitation.getTenantId().equals(command.tenantId())
                 || invitation.getInvitationPurpose() != InvitationPurpose.FIRST_OWNER
                 || invitation.getStatus() != InvitationStatus.PENDING) {
-            throw new TenantAdministrationException(
-                "FIRST_OWNER_INVITATION_NOT_REVOKABLE",
-                "FIRST_OWNER invitation is not revokable");
+            throw new TenantAdministrationException(Code.FIRST_OWNER_INVITATION_NOT_REVOKABLE);
         }
         invitation.revoke(OffsetDateTime.now());
         invitationRepository.save(invitation);
@@ -239,9 +230,7 @@ public class FirstOwnerInvitationService {
         OffsetDateTime now = OffsetDateTime.now();
         TenantInvitation invitation = invitationRepository.findByTokenHashForUpdate(
                 SecretHashing.sha256Base64Url(command.invitationToken()))
-            .orElseThrow(() -> new TenantAdministrationException(
-                "FIRST_OWNER_INVITATION_INVALID",
-                "FIRST_OWNER invitation is invalid"));
+            .orElseThrow(() -> new TenantAdministrationException(Code.FIRST_OWNER_INVITATION_INVALID));
         validateAcceptanceInvitation(invitation, now);
         String identityEmail = withIdentitySetupErrors(
             () -> inviteeIdentitySetupCapability.requireIdentityEmail(command.identityId()));
@@ -251,9 +240,7 @@ public class FirstOwnerInvitationService {
         requirePendingTenant(tenant);
         InstallationQuota quota = lockInstallationQuota();
         if (tenantMemberRepository.existsActiveOwnerByTenantId(tenant.getId())) {
-            throw new TenantAdministrationException(
-                "FIRST_OWNER_ALREADY_EXISTS",
-                "Tenant already has an active OWNER");
+            throw new TenantAdministrationException(Code.FIRST_OWNER_ALREADY_EXISTS);
         }
         if (!quota.hasAvailableSlot()) {
             throw new QuotaExceededException("installationTenants", quota.getUsed(), quota.getQuota());
@@ -318,9 +305,7 @@ public class FirstOwnerInvitationService {
         Tenant tenant = lockTenant(invitation.getTenantId());
         requirePendingTenant(tenant);
         if (tenantMemberRepository.existsActiveOwnerByTenantId(tenant.getId())) {
-            throw new TenantAdministrationException(
-                "FIRST_OWNER_ALREADY_EXISTS",
-                "Tenant already has an active OWNER");
+            throw new TenantAdministrationException(Code.FIRST_OWNER_ALREADY_EXISTS);
         }
         TokenPair tokenPair = newTokenPair();
         invitation.setTokenHash(tokenPair.hash());
@@ -352,9 +337,7 @@ public class FirstOwnerInvitationService {
 
     private Tenant lockTenant(Long tenantId) {
         return tenantRepository.findByIdForUpdate(tenantId)
-            .orElseThrow(() -> new TenantAdministrationException(
-                "TENANT_NOT_FOUND",
-                "Tenant not found"));
+            .orElseThrow(() -> new TenantAdministrationException(Code.TENANT_NOT_FOUND));
     }
 
     private InstallationQuota lockInstallationQuota() {
@@ -378,9 +361,7 @@ public class FirstOwnerInvitationService {
 
     private static void requirePendingTenant(Tenant tenant) {
         if (tenant.getStatus() != TenantStatus.PENDING_ACTIVATION) {
-            throw new TenantAdministrationException(
-                "TENANT_NOT_PENDING_ACTIVATION",
-                "Tenant is not pending activation");
+            throw new TenantAdministrationException(Code.TENANT_NOT_PENDING_ACTIVATION);
         }
     }
 
@@ -390,9 +371,7 @@ public class FirstOwnerInvitationService {
         if (invitation.getInvitationPurpose() != InvitationPurpose.FIRST_OWNER
                 || invitation.getTargetRole() != TenantMemberType.OWNER
                 || !invitation.isPendingNow(now)) {
-            throw new TenantAdministrationException(
-                "FIRST_OWNER_INVITATION_NOT_ACCEPTABLE",
-                "FIRST_OWNER invitation is not acceptable");
+            throw new TenantAdministrationException(Code.FIRST_OWNER_INVITATION_NOT_ACCEPTABLE);
         }
     }
 
@@ -400,9 +379,7 @@ public class FirstOwnerInvitationService {
             TenantInvitation invitation,
             String identityEmail) {
         if (!normalizeEmail(invitation.getInviteeEmail()).equals(normalizeEmail(identityEmail))) {
-            throw new TenantAdministrationException(
-                "FIRST_OWNER_INVITATION_EMAIL_MISMATCH",
-                "FIRST_OWNER invitation email does not match actor identity");
+            throw new TenantAdministrationException(Code.FIRST_OWNER_INVITATION_EMAIL_MISMATCH);
         }
     }
 
@@ -412,16 +389,13 @@ public class FirstOwnerInvitationService {
             String rawToken,
             String locale) {
         NotificationCapability notification = notificationCapability.orElseThrow(
-            () -> new TenantAdministrationException(
-                "NOTIFICATION_PROVIDER_MISSING",
-                "NotificationCapability is required for FIRST_OWNER invitations"));
+            () -> new TenantAdministrationException(Code.NOTIFICATION_PROVIDER_MISSING));
         // The token rides in the fragment: browsers never send it to a server or in a Referer, and
         // the hosted invitation page reads it into memory only (frontend BRX-FE-ROUTE-004, FE-7).
         String inviteUrl = UriComponentsBuilder.fromUriString(requireBaseUrl(
                 inviteBaseUrl,
-                "FIRST_OWNER_INVITE_BASE_URL_NOT_CONFIGURED",
-                "FIRST_OWNER_INVITE_BASE_URL_INVALID",
-                "FIRST_OWNER invitation base URL"))
+                Code.FIRST_OWNER_INVITE_BASE_URL_NOT_CONFIGURED,
+                Code.FIRST_OWNER_INVITE_BASE_URL_INVALID))
             .fragment("token=" + rawToken)
             .build(true)
             .toUriString();
@@ -433,15 +407,9 @@ public class FirstOwnerInvitationService {
             Map.of("inviteUrl", inviteUrl)));
     }
 
-    private static String requireBaseUrl(
-            String value,
-            String missingCode,
-            String invalidCode,
-            String description) {
+    private static String requireBaseUrl(String value, Code missingCode, Code invalidCode) {
         if (value == null || value.isBlank()) {
-            throw new TenantAdministrationException(
-                missingCode,
-                description + " is not configured");
+            throw new TenantAdministrationException(missingCode);
         }
         String normalized = value.trim();
         try {
@@ -453,15 +421,11 @@ public class FirstOwnerInvitationService {
                     || containsTokenQuery(uri.getRawQuery())
                     || uri.getRawFragment() != null
                     || isPlatformConsolePath(uri.getPath())) {
-                throw new TenantAdministrationException(
-                    invalidCode,
-                    description + " is invalid");
+                throw new TenantAdministrationException(invalidCode);
             }
             return normalized;
         } catch (URISyntaxException ex) {
-            throw new TenantAdministrationException(
-                invalidCode,
-                description + " is invalid");
+            throw new TenantAdministrationException(invalidCode, ex);
         }
     }
 
@@ -527,9 +491,7 @@ public class FirstOwnerInvitationService {
         try {
             return objectMapper.writeValueAsString(payload);
         } catch (JacksonException ex) {
-            throw new TenantAdministrationException(
-                "TENANT_EVENT_SERIALIZATION_FAILED",
-                "Failed to serialize platform-tenant event payload");
+            throw new TenantAdministrationException(Code.TENANT_EVENT_SERIALIZATION_FAILED, ex);
         }
     }
 
@@ -563,8 +525,25 @@ public class FirstOwnerInvitationService {
         try {
             return call.execute();
         } catch (IdentitySetupException ex) {
-            throw new TenantAdministrationException(ex.code(), ex.getMessage());
+            throw new TenantAdministrationException(identitySetupCode(ex), ex);
         }
+    }
+
+    /**
+     * The tenant's code for a failure of the identity owner's invitee setup: the same reason, now the tenant's
+     * (standard-link queue item 39, 39c, D263). A code the identity owner never raises is the platform's own error.
+     */
+    private static Code identitySetupCode(IdentitySetupException failure) {
+        return switch (String.valueOf(failure.code())) {
+            case "FIRST_OWNER_IDENTITY_NOT_FOUND" -> Code.FIRST_OWNER_IDENTITY_NOT_FOUND;
+            case "FIRST_OWNER_INVITEE_IDENTITY_NOT_ACTIVE" -> Code.FIRST_OWNER_INVITEE_IDENTITY_NOT_ACTIVE;
+            case "FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE" -> Code.FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE;
+            case "NOTIFICATION_PROVIDER_MISSING" -> Code.NOTIFICATION_PROVIDER_MISSING;
+            case "FIRST_OWNER_SETUP_BASE_URL_NOT_CONFIGURED" -> Code.FIRST_OWNER_SETUP_BASE_URL_NOT_CONFIGURED;
+            case "FIRST_OWNER_SETUP_BASE_URL_INVALID" -> Code.FIRST_OWNER_SETUP_BASE_URL_INVALID;
+            default -> throw new IllegalStateException(
+                "The identity owner raised a setup failure the tenant does not know: " + failure.code(), failure);
+        };
     }
 
     @FunctionalInterface

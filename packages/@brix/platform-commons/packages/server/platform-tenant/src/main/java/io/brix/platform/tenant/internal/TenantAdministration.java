@@ -25,9 +25,11 @@ public interface TenantAdministration {
 
     /**
      * Exact contract version. 1.1.0 added the tenant-targeted invitation lookup and the invitee
-     * setup fan-out as default methods (root BRX-RS-CAP-019).
+     * setup fan-out as default methods (root BRX-RS-CAP-019). 2.0.0 (Major, standard-link queue item
+     * 39, 39c, D267): every failure is a {@link TenantAdministrationException} whose code declares
+     * its category and is named {@code platform-tenant.<reason>}; the codes had no module before.
      */
-    String CONTRACT_VERSION = "1.1.0";
+    String CONTRACT_VERSION = "2.0.0";
 
     /**
      * Creates a pending tenant without creating a member, profile, or quota usage.
@@ -57,8 +59,9 @@ public interface TenantAdministration {
      *
      * @param tenantId tenant identifier
      * @return latest invitation view when one exists
-     * @deprecated introduced in contract 1.0.0, deprecated in 1.1.0, removed in 2.0.0 (root
-     *     BRX-RS-CAP-022). A bare id names no target tenant, so the runtime binds no tenant scope and
+     * @deprecated introduced in contract 1.0.0, deprecated in 1.1.0, removed in 3.0.0 (root
+     *     BRX-RS-CAP-022; 2.0.0 keeps it, as root CAP-023 asks six months of deprecation, D267).
+     *     A bare id names no target tenant, so the runtime binds no tenant scope and
      *     the invitation table is refused; use {@link #latestFirstOwnerInvitation(FirstOwnerInvitationLookup)}
      */
     @Deprecated(since = "1.1.0")

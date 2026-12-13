@@ -12,7 +12,6 @@ import java.util.concurrent.CompletionStage;
 import io.brix.platform.tenant.internal.ResendFirstOwnerInvitationCommand;
 import io.brix.platform.audit.api.PlatformAuditActions;
 import io.brix.platform.tenant.internal.TenantAdministration;
-import io.brix.platform.tenant.internal.TenantAdministrationException;
 import io.runtime.orchestrator.operational.OperationalContext;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.TypedEndpointHandler;
@@ -48,16 +47,10 @@ public final class ResendFirstOwnerInvitationHandler
             PlatformAuditActions.FIRST_OWNER_INVITATION_RESENT,
             new PlatformOperationAudit.Target("INVITATION", null, tenantId),
             resent -> new PlatformOperationAudit.Target("INVITATION", resent.invitationId(), tenantId),
-            () -> {
-                try {
-                    return FirstOwnerInvitationDto.from(tenantAdministration.resendFirstOwnerInvitation(
-                        new ResendFirstOwnerInvitationCommand(
-                            tenantId,
-                            PlatformOperationalInvocationSupport.platformOperatorRef(actorId),
-                            request.locale())));
-                } catch (TenantAdministrationException ex) {
-                    throw PlatformEndpointErrors.tenantAdministration(ex);
-                }
-            }));
+            () -> FirstOwnerInvitationDto.from(tenantAdministration.resendFirstOwnerInvitation(
+                new ResendFirstOwnerInvitationCommand(
+                    tenantId,
+                    PlatformOperationalInvocationSupport.platformOperatorRef(actorId),
+                    request.locale())))));
     }
 }

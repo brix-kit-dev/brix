@@ -6,7 +6,6 @@
 package io.brix.platform.tenant.endpoint;
 
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -16,7 +15,6 @@ import java.util.stream.Collectors;
 
 import io.brix.platform.tenant.internal.AcceptFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.TenantAdministration;
-import io.brix.platform.tenant.internal.TenantAdministrationException;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.TypedEndpointHandler;
 
@@ -26,6 +24,12 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * <p>The runtime checks the request against
  * {@code brix://schemas/platform-tenant/accept-first-owner-invitation-request/1.0.0} before the caller, and the answer
  * against {@code brix://schemas/platform-tenant/first-owner-acceptance/1.0.0} (standard-link plan L7.9).</p>
+ *
+ * <p>The runtime authenticates the caller and refuses a tenant context before the handler runs, and hands it the
+ * typed request (root BRX-RS-MANIFEST-022). The handler refuses a caller whose token is neither an actor access token
+ * nor an identity token allowed to accept, with its own code at 403; what the runtime guarantees it only checks as
+ * invariants, whose failure is the platform's own error, answered 500 {@code platform.unknown}. The tenant owner's
+ * failures pass through, answered with their category's status (standard-link queue item 39, 39c, D263).</p>
  */
 public final class AcceptFirstOwnerInvitationHandler
         implements TypedEndpointHandler<AcceptFirstOwnerInvitationRequest, FirstOwnerAcceptanceDto> {
@@ -46,88 +50,54 @@ public final class AcceptFirstOwnerInvitationHandler
     @Override
     public CompletionStage<FirstOwnerAcceptanceDto> handle(
             EndpointInvocation<AcceptFirstOwnerInvitationRequest> invocation) {
-        Long identityId = requireVerifiedActorIdentity(invocation);
-        AcceptFirstOwnerInvitationRequest request = request(invocation.body());
-        try {
-            return CompletableFuture.completedFuture(FirstOwnerAcceptanceDto.from(
-                tenantAdministration().acceptFirstOwnerInvitation(
-                    new AcceptFirstOwnerInvitationCommand(request.invitationToken(), identityId))));
-        } catch (TenantAdministrationException ex) {
-            throw PlatformTenantEndpointErrors.tenantAdministration(ex);
+        long identityId = verifiedIdentity(invocation);
+        Object body = invocation.body();
+        if (!(body instanceof AcceptFirstOwnerInvitationRequest request)) {
+            throw new IllegalStateException("The runtime handed the acceptance no request of its type");
         }
+        return CompletableFuture.completedFuture(FirstOwnerAcceptanceDto.from(
+            tenantAdministration().acceptFirstOwnerInvitation(
+                new AcceptFirstOwnerInvitationCommand(request.invitationToken(), identityId))));
     }
 
     private TenantAdministration tenantAdministration() {
         TenantAdministration tenantAdministration = tenantAdministrationSupplier.get();
         if (tenantAdministration == null) {
-            throw PlatformTenantEndpointErrors.serviceUnavailable(
-                "TENANT_ADMINISTRATION_UNAVAILABLE",
-                "tenant administration is not available");
+            throw new IllegalStateException("The tenant administration contract gave the acceptance no provider");
         }
         return tenantAdministration;
     }
 
-    private static Long requireVerifiedActorIdentity(EndpointInvocation<?> invocation) {
-        invocation.tenantId().ifPresent(tenant -> {
-            throw PlatformTenantEndpointErrors.forbidden(
-                "FIRST_OWNER_TENANT_CONTEXT_FORBIDDEN",
-                "FIRST_OWNER acceptance forbids caller tenant context");
-        });
-        Long identityId = invocation.actorId()
-            .map(AcceptFirstOwnerInvitationHandler::parseIdentityId)
-            .orElseThrow(() -> PlatformTenantEndpointErrors.unauthorized(
-                "FIRST_OWNER_AUTH_REQUIRED",
-                "verified actor identity is required"));
+    /**
+     * The identity accepting. The runtime has refused a call with a tenant context or without a verified actor; an
+     * actor access token and an identity token name the identity id as their subject, which the runtime verified.
+     */
+    private static long verifiedIdentity(EndpointInvocation<?> invocation) {
+        if (invocation.tenantId().isPresent()) {
+            throw new IllegalStateException("The runtime handed the acceptance a tenant context, which it forbids");
+        }
+        String actorId = invocation.actorId().orElseThrow(() -> new IllegalStateException(
+            "The runtime handed the acceptance no verified actor, which it requires"));
         String tokenType = firstHeader(invocation, TOKEN_TYPE_HEADER);
         String tokenRole = firstHeader(invocation, TOKEN_ROLE_HEADER);
         boolean actorAccess = "access".equals(tokenType) && "actor".equals(tokenRole);
         boolean preLinkIdentity = "identity".equals(tokenType)
             && allowedActions(invocation).contains(FIRST_OWNER_ACCEPT_ACTION);
         if (!actorAccess && !preLinkIdentity) {
-            throw PlatformTenantEndpointErrors.forbidden(
-                "FIRST_OWNER_ACTOR_IDENTITY_REQUIRED",
-                "FIRST_OWNER acceptance requires an actor-login identity");
+            throw new PlatformTenantEndpointException(
+                PlatformTenantEndpointException.Code.FIRST_OWNER_ACTOR_IDENTITY_REQUIRED);
+        }
+        long identityId;
+        try {
+            identityId = Long.parseLong(actorId);
+        } catch (NumberFormatException notAnId) {
+            throw new IllegalStateException("The verified subject of an actor or identity token is not an identity id",
+                notAnId);
+        }
+        if (identityId <= 0) {
+            throw new IllegalStateException("The verified subject of an actor or identity token is not an identity id");
         }
         return identityId;
-    }
-
-    private static Long parseIdentityId(String value) {
-        try {
-            long parsed = Long.parseLong(value);
-            if (parsed <= 0) {
-                throw PlatformTenantEndpointErrors.unauthorized(
-                    "FIRST_OWNER_AUTH_REQUIRED",
-                    "verified actor identity is required");
-            }
-            return parsed;
-        } catch (NumberFormatException ex) {
-            throw PlatformTenantEndpointErrors.unauthorized(
-                "FIRST_OWNER_AUTH_INVALID",
-                "verified actor identity is invalid");
-        }
-    }
-
-    private static AcceptFirstOwnerInvitationRequest request(Object body) {
-        if (body instanceof AcceptFirstOwnerInvitationRequest typed) {
-            return typed;
-        }
-        if (body instanceof Map<?, ?> map) {
-            Object token = map.get("invitationToken");
-            return requestFromToken(token);
-        }
-        throw PlatformTenantEndpointErrors.badRequest(
-            "FIRST_OWNER_REQUEST_REQUIRED",
-            "first owner acceptance request body is required");
-    }
-
-    private static AcceptFirstOwnerInvitationRequest requestFromToken(Object token) {
-        try {
-            return new AcceptFirstOwnerInvitationRequest(token == null ? null : String.valueOf(token));
-        } catch (IllegalArgumentException ex) {
-            throw PlatformTenantEndpointErrors.badRequest(
-                "FIRST_OWNER_REQUEST_INVALID",
-                ex.getMessage());
-        }
     }
 
     private static String normalize(String value) {

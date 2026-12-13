@@ -15,6 +15,8 @@ import java.util.ServiceLoader;
 
 import org.junit.jupiter.api.Test;
 
+import io.brix.platform.tenant.internal.TenantAdministration;
+import io.runtime.orchestrator.internalcontract.BrixRange;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptorLoader;
 import io.runtime.orchestrator.operational.PlatformOperationalModule;
 import io.runtime.orchestrator.operational.ServiceLoaderOperationalModuleDiscovery;
@@ -39,6 +41,9 @@ class PlatformAdminOperationalDescriptorTest {
         assertEquals("brix.internal.tenant.administration", tenantContract.contractId());
         assertEquals("io.brix.platform.tenant.internal.TenantAdministration", tenantContract.contractType());
         assertEquals("platform-admin.tenant-administration", tenantContract.privilegeAllowlistRef());
+        // Standard-link queue item 39, 39c, D267: contract 2.0.0 renamed the stable errors this module passes on.
+        assertEquals(">=2.0.0 <3.0.0", tenantContract.versionRange());
+        assertTrue(BrixRange.contains(TenantAdministration.CONTRACT_VERSION, tenantContract.versionRange()));
         assertTrue(descriptor.requiredContracts().stream()
             .anyMatch(contract -> "brix.internal.platform.bootstrap-administration".equals(contract.contractId())
                 && "io.brix.platform.identity.internal.PlatformBootstrapAdministration"

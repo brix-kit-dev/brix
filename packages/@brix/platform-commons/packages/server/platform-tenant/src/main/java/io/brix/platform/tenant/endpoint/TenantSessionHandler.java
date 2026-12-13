@@ -18,15 +18,20 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  *
  * <p>The request takes no parameters and the answer is checked against
  * {@code brix://schemas/platform-tenant/tenant-session/1.0.0} (standard-link plan L7.9).</p>
+ *
+ * <p>The runtime refuses a call without a tenant context, and one whose tenant role grants no
+ * {@code tenant:profile:read}, before the handler runs (root BRX-RS-MANIFEST-022). The handler only checks that as
+ * invariants: a call it gets without either is the platform's own error, answered 500 {@code platform.unknown}
+ * (standard-link queue item 39, 39c, D263).</p>
  */
 public final class TenantSessionHandler implements TypedEndpointHandler<Object, TenantSessionDto> {
 
     @Override
     public CompletionStage<TenantSessionDto> handle(EndpointInvocation<Object> invocation) {
-        String tenantId = invocation.tenantId().orElseThrow(() -> PlatformTenantEndpointErrors.forbidden(
-                "TENANT_CONTEXT_REQUIRED", "a tenant context is required"));
-        String memberType = invocation.access().tenantRoleType().orElseThrow(() -> PlatformTenantEndpointErrors.forbidden(
-                "TENANT_ACTOR_REQUIRED", "a verified tenant member is required"));
+        String tenantId = invocation.tenantId().orElseThrow(() -> new IllegalStateException(
+                "The runtime handed the tenant session no tenant context, which the endpoint requires"));
+        String memberType = invocation.access().tenantRoleType().orElseThrow(() -> new IllegalStateException(
+                "The runtime handed the tenant session no tenant role, without which its permission is not granted"));
         Map<String, String> scopes = new TreeMap<>();
         for (Map.Entry<String, AccessScope> entry : invocation.access().effectivePermissions().entrySet()) {
             scopes.put(entry.getKey(), entry.getValue().name());
