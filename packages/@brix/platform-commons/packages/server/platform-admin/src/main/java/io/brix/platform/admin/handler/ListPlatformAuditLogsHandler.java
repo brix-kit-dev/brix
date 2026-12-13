@@ -29,7 +29,6 @@ import io.brix.platform.audit.internal.PlatformAuditPage;
 import io.brix.platform.audit.internal.PlatformAuditQuery;
 import io.runtime.orchestrator.operational.OperationalContext;
 import io.runtime.sdk.plugin.EndpointHandler;
-import io.runtime.sdk.plugin.EndpointHandlingException;
 import io.runtime.sdk.plugin.EndpointInvocation;
 
 /**
@@ -40,12 +39,12 @@ import io.runtime.sdk.plugin.EndpointInvocation;
  * maps the page back to the fields the console shows. Records are always newest first, so
  * {@code sort} is not interpreted; the owner cannot filter by tenant, so {@code tenantId} is refused.
  * The actor is shown by identity id only (platform audit design §14.2 D8).</p>
+ *
+ * <p>A query the owner cannot answer is {@code platform-admin.audit_query_invalid}, 400 by its category (standard-link
+ * queue item 39, 39d, D263).</p>
  */
 public final class ListPlatformAuditLogsHandler
         implements EndpointHandler<EndpointInvocation<Void>, PlatformPageDto<PlatformAuditLogDto>> {
-
-    /** Stable error of a query the owner cannot answer. */
-    static final String QUERY_INVALID = "PLATFORM_AUDIT_QUERY_INVALID";
 
     private static final int DEFAULT_SIZE = 20;
 
@@ -76,7 +75,8 @@ public final class ListPlatformAuditLogsHandler
 
     private static PlatformAuditQuery query(EndpointInvocation<?> invocation) {
         if (PlatformReadQuerySupport.firstQuery(invocation, "tenantId", null) != null) {
-            throw invalid("the platform audit cannot be filtered by tenant");
+            // The platform audit cannot be filtered by tenant.
+            throw new PlatformAdminEndpointException(PlatformAdminEndpointException.Code.AUDIT_QUERY_INVALID);
         }
         try {
             return new PlatformAuditQuery(
@@ -89,7 +89,7 @@ public final class ListPlatformAuditLogsHandler
                 result(PlatformReadQuerySupport.firstQuery(invocation, "result", null)));
         } catch (IllegalArgumentException rejected) {
             // Includes PlatformAuditRejectedException, the owner's refusal of a query it cannot answer.
-            throw invalid(rejected.getMessage());
+            throw new PlatformAdminEndpointException(PlatformAdminEndpointException.Code.AUDIT_QUERY_INVALID, rejected);
         }
     }
 
@@ -121,10 +121,6 @@ public final class ListPlatformAuditLogsHandler
                 throw new IllegalArgumentException("times must be ISO-8601 with an offset", invalid);
             }
         }
-    }
-
-    private static EndpointHandlingException invalid(String message) {
-        return new EndpointHandlingException(400, QUERY_INVALID, message);
     }
 
     static PlatformAuditLogDto toDto(PlatformAuditEntryView entry) {

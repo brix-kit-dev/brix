@@ -15,29 +15,32 @@ final class PlatformOperationalInvocationSupport {
     private PlatformOperationalInvocationSupport() {
     }
 
+    /**
+     * The platform administrator calling. Every platform entry that asks for one requires a platform token and forbids
+     * a tenant context, so the runtime has refused a call with a tenant context or without a verified actor before the
+     * handler, with its own {@code endpoint.*} codes; a platform token names the administrator's identity id as its
+     * subject, which the runtime verified. A call that still gets here otherwise is the platform's own error, answered
+     * 500 {@code platform.unknown} (standard-link queue item 39, 39d, D263).
+     *
+     * @param invocation the call
+     * @return the administrator's identity id
+     */
     static Long requirePlatformActorId(EndpointInvocation<?> invocation) {
-        invocation.tenantId().ifPresent(tenant -> {
-            throw PlatformEndpointErrors.forbidden(
-                "PLATFORM_TENANT_CONTEXT_FORBIDDEN",
-                "platform endpoints forbid tenant context");
-        });
-        String value = invocation.actorId()
-            .orElseThrow(() -> PlatformEndpointErrors.unauthorized(
-                "PLATFORM_AUTH_REQUIRED",
-                "platform actor is required"));
-        try {
-            long parsed = Long.parseLong(value);
-            if (parsed <= 0) {
-                throw PlatformEndpointErrors.unauthorized(
-                    "PLATFORM_AUTH_REQUIRED",
-                    "platform actor is required");
-            }
-            return parsed;
-        } catch (NumberFormatException ex) {
-            throw PlatformEndpointErrors.unauthorized(
-                "PLATFORM_AUTH_INVALID",
-                "platform actor is invalid");
+        if (invocation.tenantId().isPresent()) {
+            throw new IllegalStateException("The runtime handed a platform entry a tenant context, which it forbids");
         }
+        String value = invocation.actorId().orElseThrow(() -> new IllegalStateException(
+            "The runtime handed a platform entry no verified actor, which it requires"));
+        long parsed;
+        try {
+            parsed = Long.parseLong(value);
+        } catch (NumberFormatException notAnId) {
+            throw new IllegalStateException("The verified subject of a platform token is not an identity id", notAnId);
+        }
+        if (parsed <= 0) {
+            throw new IllegalStateException("The verified subject of a platform token is not an identity id");
+        }
+        return parsed;
     }
 
     static Long requirePathLong(EndpointInvocation<?> invocation, String name) {

@@ -7,6 +7,7 @@
 package io.brix.platform.admin.handler;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -30,9 +31,13 @@ import io.brix.platform.identity.internal.PlatformBootstrapAdministration;
 import io.runtime.orchestrator.operational.OperationalContext;
 import io.runtime.orchestrator.operational.OperationalModuleIdentity;
 import io.runtime.orchestrator.operational.RuntimeOperationalView;
-import io.runtime.sdk.plugin.EndpointHandlingException;
+import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.plugin.EndpointInvocation;
 
+/**
+ * The two bootstrap handlers answer the bootstrap owner's refusals by category, with platform-admin's own codes, and
+ * treat what the runtime refuses before them as an invariant (standard-link queue item 39, 39d, D263).
+ */
 class BootstrapHandlerErrorMappingTest {
 
     private final PlatformBootstrapAdministration bootstrapAdministration =
@@ -53,42 +58,44 @@ class BootstrapHandlerErrorMappingTest {
     }
 
     @Test
-    void openSessionInvalidRequestMapsToStableBadRequest() {
-        when(bootstrapAdministration.openSession(any()))
-                .thenThrow(new IllegalArgumentException("bootstrap setup code is invalid"));
+    void openSessionInvalidRequestIsAnInvalidRequestOfPlatformAdmin() {
+        IllegalArgumentException refused = new IllegalArgumentException("bootstrap setup code is invalid");
+        when(bootstrapAdministration.openSession(any())).thenThrow(refused);
 
-        EndpointHandlingException ex = assertThrows(
-                EndpointHandlingException.class,
+        PlatformAdminEndpointException ex = assertThrows(
+                PlatformAdminEndpointException.class,
                 () -> new OpenBootstrapSessionHandler(context)
                         .handle(invocation(new BootstrapSessionRequest("bad-code"), Map.of(), Optional.empty())));
 
-        assertEquals(400, ex.status());
-        assertEquals("PLATFORM_BOOTSTRAP_INVALID_REQUEST", ex.errorCode());
+        assertEquals("platform-admin.bootstrap_request_invalid", ex.errorCode().wireCode());
+        assertEquals(ErrorCategory.INVALID, ex.errorCode().category());
+        assertSame(refused, ex.getCause());
     }
 
     @Test
-    void openSessionTenantContextMapsToStableBadRequest() {
-        EndpointHandlingException ex = assertThrows(
-                EndpointHandlingException.class,
-                () -> new OpenBootstrapSessionHandler(context)
-                        .handle(invocation(null, Map.of(), Optional.of("tenant-a"))));
+    void openSessionTreatsATenantContextAsAnInvariant() {
+        // The runtime refuses it before the handler (PlatformAdminEndpointAuthorizationTest).
+        assertThrows(
+                IllegalStateException.class,
+                () -> new OpenBootstrapSessionHandler(context).handle(
+                        invocation(new BootstrapSessionRequest("setup-code"), Map.of(), Optional.of("tenant-a"))));
 
-        assertEquals(400, ex.status());
-        assertEquals("PLATFORM_BOOTSTRAP_TENANT_CONTEXT_FORBIDDEN", ex.errorCode());
+        verify(bootstrapAdministration, never()).openSession(any());
     }
 
     @Test
-    void openSessionOwnerNotReadyMapsToStableConflict() {
-        when(bootstrapAdministration.openSession(any()))
-                .thenThrow(new IllegalStateException("bootstrap is closed"));
+    void openSessionOwnerNotReadyIsAConflictOfPlatformAdmin() {
+        IllegalStateException closed = new IllegalStateException("bootstrap is closed");
+        when(bootstrapAdministration.openSession(any())).thenThrow(closed);
 
-        EndpointHandlingException ex = assertThrows(
-                EndpointHandlingException.class,
+        PlatformAdminEndpointException ex = assertThrows(
+                PlatformAdminEndpointException.class,
                 () -> new OpenBootstrapSessionHandler(context)
                         .handle(invocation(new BootstrapSessionRequest("setup-code"), Map.of(), Optional.empty())));
 
-        assertEquals(409, ex.status());
-        assertEquals("PLATFORM_BOOTSTRAP_NOT_READY", ex.errorCode());
+        assertEquals("platform-admin.bootstrap_not_ready", ex.errorCode().wireCode());
+        assertEquals(ErrorCategory.CONFLICT, ex.errorCode().category());
+        assertSame(closed, ex.getCause());
     }
 
     @Test
@@ -128,61 +135,67 @@ class BootstrapHandlerErrorMappingTest {
     }
 
     @Test
-    void createFirstAdminWithoutAVerifiedSessionIsUnauthorized() {
-        EndpointHandlingException ex = assertThrows(
-                EndpointHandlingException.class,
+    void createFirstAdminTreatsAMissingSessionAsAnInvariant() {
+        // The runtime answers 401 endpoint.authentication_required before the handler
+        // (PlatformAdminEndpointAuthorizationTest).
+        assertThrows(
+                IllegalStateException.class,
                 () -> new CreateFirstAdminHandler(context).handle(invocation(
                         new CreateFirstAdminRequest("Owner", "owner@example.invalid", null),
                         Map.of("authorization", List.of("Bearer bootstrap-token")),
                         Optional.empty())));
 
-        assertEquals(401, ex.status());
-        assertEquals("PLATFORM_BOOTSTRAP_SESSION_REQUIRED", ex.errorCode());
         verify(bootstrapAdministration, never()).createFirstAdmin(any());
     }
 
     @Test
-    void createFirstAdminInvalidRequestMapsToStableBadRequest() {
-        when(bootstrapAdministration.createFirstAdmin(any()))
-                .thenThrow(new IllegalArgumentException("bootstrap session is invalid"));
+    void createFirstAdminInvalidRequestIsAnInvalidRequestOfPlatformAdmin() {
+        IllegalArgumentException refused = new IllegalArgumentException("bootstrap session is invalid");
+        when(bootstrapAdministration.createFirstAdmin(any())).thenThrow(refused);
 
-        EndpointHandlingException ex = assertThrows(
-                EndpointHandlingException.class,
+        PlatformAdminEndpointException ex = assertThrows(
+                PlatformAdminEndpointException.class,
                 () -> new CreateFirstAdminHandler(context).handle(invocation(
                         new CreateFirstAdminRequest("Owner", "owner@example.invalid", null),
                         Map.of(),
                         Optional.empty(),
                         Optional.of("session-jti"))));
 
-        assertEquals(400, ex.status());
-        assertEquals("PLATFORM_BOOTSTRAP_INVALID_REQUEST", ex.errorCode());
+        assertEquals("platform-admin.bootstrap_request_invalid", ex.errorCode().wireCode());
+        assertEquals(ErrorCategory.INVALID, ex.errorCode().category());
+        assertSame(refused, ex.getCause());
     }
 
     @Test
-    void createFirstAdminTenantContextMapsToStableBadRequest() {
-        EndpointHandlingException ex = assertThrows(
-                EndpointHandlingException.class,
-                () -> new CreateFirstAdminHandler(context).handle(invocation(null, Map.of(), Optional.of("tenant-a"))));
+    void createFirstAdminTreatsATenantContextAsAnInvariant() {
+        // The runtime answers 403 endpoint.tenant_context_forbidden before the handler.
+        assertThrows(
+                IllegalStateException.class,
+                () -> new CreateFirstAdminHandler(context).handle(invocation(
+                        new CreateFirstAdminRequest("Owner", "owner@example.invalid", null),
+                        Map.of(),
+                        Optional.of("tenant-a"),
+                        Optional.of("session-jti"))));
 
-        assertEquals(400, ex.status());
-        assertEquals("PLATFORM_BOOTSTRAP_TENANT_CONTEXT_FORBIDDEN", ex.errorCode());
+        verify(bootstrapAdministration, never()).createFirstAdmin(any());
     }
 
     @Test
-    void createFirstAdminOwnerNotReadyMapsToStableConflict() {
-        when(bootstrapAdministration.createFirstAdmin(any()))
-                .thenThrow(new IllegalStateException("bootstrap is closed"));
+    void createFirstAdminOwnerNotReadyIsAConflictOfPlatformAdmin() {
+        IllegalStateException closed = new IllegalStateException("bootstrap is closed");
+        when(bootstrapAdministration.createFirstAdmin(any())).thenThrow(closed);
 
-        EndpointHandlingException ex = assertThrows(
-                EndpointHandlingException.class,
+        PlatformAdminEndpointException ex = assertThrows(
+                PlatformAdminEndpointException.class,
                 () -> new CreateFirstAdminHandler(context).handle(invocation(
                         new CreateFirstAdminRequest("Owner", "owner@example.invalid", null),
                         Map.of(),
                         Optional.empty(),
                         Optional.of("session-jti"))));
 
-        assertEquals(409, ex.status());
-        assertEquals("PLATFORM_BOOTSTRAP_NOT_READY", ex.errorCode());
+        assertEquals("platform-admin.bootstrap_not_ready", ex.errorCode().wireCode());
+        assertEquals(ErrorCategory.CONFLICT, ex.errorCode().category());
+        assertSame(closed, ex.getCause());
     }
 
     private static <T> EndpointInvocation<T> invocation(

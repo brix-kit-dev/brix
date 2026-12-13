@@ -30,7 +30,6 @@ import io.brix.platform.audit.internal.PlatformAuditAdministration;
 import io.brix.platform.audit.internal.RecordPlatformAuditCommand;
 import io.runtime.orchestrator.operational.OperationalContext;
 import io.runtime.sdk.error.BrixException;
-import io.runtime.sdk.plugin.EndpointHandlingException;
 import io.runtime.sdk.plugin.EndpointInvocation;
 
 /**
@@ -40,13 +39,11 @@ import io.runtime.sdk.plugin.EndpointInvocation;
  * <p>The target owner commits in its own transaction and the record commits in the platform audit
  * owner's; the runtime never lets the two share one (root HOST-020, DATA-029). A failed operation is
  * recorded as a failure with its stable code and its own error is returned. When the record itself
- * cannot be written the request fails with {@value #WRITE_FAILED}, while the owner's change stays; the
- * persistence adapter counts that failure for the platform audit owner. Nothing is swallowed.</p>
+ * cannot be written the request fails with {@code platform-admin.audit_write_failed}, 503 by its category
+ * (standard-link queue item 39, 39d, D263), while the owner's change stays; the persistence adapter counts
+ * that failure for the platform audit owner. Nothing is swallowed.</p>
  */
 final class PlatformOperationAudit {
-
-    /** Stable error of a request whose operation succeeded but could not be recorded. */
-    static final String WRITE_FAILED = "PLATFORM_AUDIT_WRITE_FAILED";
 
     /** Execution identity of every record platform-admin writes. */
     static final String EXECUTION_IDENTITY = "platform-admin";
@@ -116,8 +113,8 @@ final class PlatformOperationAudit {
         } catch (RuntimeException auditFailure) {
             log.error("event=platform.audit.operation_write_failed action={} outcome=success trace={}",
                 action, traceId, auditFailure);
-            throw new EndpointHandlingException(503, WRITE_FAILED,
-                "the operation completed but its platform audit record could not be written");
+            throw new PlatformAdminEndpointException(PlatformAdminEndpointException.Code.AUDIT_WRITE_FAILED,
+                auditFailure);
         }
         return result;
     }
@@ -146,12 +143,14 @@ final class PlatformOperationAudit {
             .orElseGet(() -> UUID.randomUUID().toString());
     }
 
-    /** The stable code of a failed operation, in the form the audit catalog keeps. */
+    /**
+     * The stable code of a failed operation, in the form the audit catalog keeps. The owners and the runtime's write
+     * contract fail with {@link BrixException}s (standard-link queue item 39, 39b, 39c); anything else is recorded as
+     * {@code platform.operation_failed}.
+     */
     static String errorCode(Throwable failure) {
         String code = null;
-        if (failure instanceof EndpointHandlingException endpoint) {
-            code = endpoint.errorCode();
-        } else if (failure instanceof BrixException brix && brix.errorCode() != null) {
+        if (failure instanceof BrixException brix && brix.errorCode() != null) {
             code = brix.errorCode().wireCode();
         }
         if (code == null || code.isBlank()) {

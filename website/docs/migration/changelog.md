@@ -525,6 +525,24 @@ All notable changes to Brix Framework are documented here.
   wrote `tenant_not_found`. The internal contract `TenantAdministration` is 2.0.0 and
   platform-admin requires `>=2.0.0 <3.0.0`; its `latestFirstOwnerInvitation(Long)`, deprecated since 1.1.0, is now
   removed in 3.0.0 instead of 2.0.0, as a deprecation lasts at least six months (root BRX-RS-CAP-023).
+- **platform-admin's own failures name their module and declare a category** (root BRX-RS-MANIFEST-021, ERROR-012,
+  ERROR-018, ERROR-019; standard-link plan queue item 39, D263). The console's audit query, the bootstrap session, the
+  first administrator's creation and the audit of platform-admin's own writes no longer choose the status: the runtime
+  answers with the code's category, which gives each code the status it had, and the answer's message is the code. A
+  client that compares the code changes it:
+
+  | Before | Now | Status |
+  |---|---|---|
+  | `PLATFORM_AUDIT_QUERY_INVALID` | `platform-admin.audit_query_invalid` | 400 |
+  | `PLATFORM_AUDIT_WRITE_FAILED` | `platform-admin.audit_write_failed` | 503 |
+  | `PLATFORM_BOOTSTRAP_INVALID_REQUEST` | `platform-admin.bootstrap_request_invalid` | 400 |
+  | `PLATFORM_BOOTSTRAP_NOT_READY` | `platform-admin.bootstrap_not_ready` | 409 |
+
+  What the runtime refuses before these handlers, a call without a verified caller or with a tenant context, it answers
+  with its `endpoint.*` codes, as it already did; the handlers' own codes for these, `PLATFORM_AUTH_REQUIRED`,
+  `PLATFORM_AUTH_INVALID`, `PLATFORM_TENANT_CONTEXT_FORBIDDEN`, `PLATFORM_BOOTSTRAP_TENANT_CONTEXT_FORBIDDEN` and
+  `PLATFORM_BOOTSTRAP_SESSION_REQUIRED`, which no call reached, are gone. The old platform login, TOTP login and setup
+  endpoints, which identity-auth M1 slice 4 removes, keep their codes and statuses.
 - **An endpoint's body is read after the access checks, and only as JSON** (root 3.4.0 BRX-RS-MANIFEST-022). The
   runtime's controller no longer has Spring read the body before the dispatcher; the dispatcher reads it once the call
   has passed its checks, in `application/json` or `application/*+json`, as the host's JSON mapper reads it, and a

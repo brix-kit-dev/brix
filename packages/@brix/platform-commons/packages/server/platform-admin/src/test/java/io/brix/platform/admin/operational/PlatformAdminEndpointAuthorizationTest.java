@@ -179,6 +179,23 @@ class PlatformAdminEndpointAuthorizationTest {
     }
 
     @Test
+    void aTenantContextIsRefusedBeforeThePublicEntriesHandlersToo() {
+        // Every platform entry forbids a tenant context, and the runtime refuses it before the handler even where it
+        // asks for no token; the entries that ask for one are covered above. The handlers' own checks for it are
+        // invariants (standard-link queue item 39, 39d, D263).
+        Map<String, List<String>> tenantOnly = Map.of("x-tenant-id", List.of("42"));
+        List<String> publicEntries = descriptor.endpoints().values().stream()
+            .filter(endpoint -> !endpoint.accessPolicy().requiresVerifiedPrincipal())
+            .map(OperationalModuleDescriptor.EndpointDeclaration::endpointId)
+            .toList();
+        assertEquals(7, publicEntries.size(), publicEntries.toString());
+        for (String endpointId : publicEntries) {
+            assertDenied(endpointId, 403, EndpointAccessDeniedException.TENANT_CONTEXT_FORBIDDEN, tenantOnly);
+        }
+        handled.forEach((endpointId, count) -> assertEquals(0, count.get(), endpointId));
+    }
+
+    @Test
     void theFirstAdministratorIsCreatedOnlyForTheBootstrapSession() {
         // super-admin 4.0.1 §6, BRX-SA-BOOT-004, SA-7; standard-link plan point 10b-7a (D96, D97, D98).
         List<String> everything = new ArrayList<>(SUPER_ADMIN_PERMISSIONS);

@@ -40,7 +40,7 @@ import io.brix.platform.audit.internal.PlatformAuditAdministration;
 import io.brix.platform.audit.internal.PlatformAuditEntryView;
 import io.brix.platform.audit.internal.PlatformAuditPage;
 import io.brix.platform.audit.internal.PlatformAuditQuery;
-import io.runtime.sdk.plugin.EndpointHandlingException;
+import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.plugin.EndpointInvocation;
 
 /**
@@ -118,21 +118,24 @@ class ListPlatformAuditLogsHandlerTest {
                 Map.of("fromTime", List.of("2026-10-29T00:00:00Z"), "toTime", List.of("2026-10-28T00:00:00Z")),
                 Map.of("size", List.of("0")),
                 Map.<String, List<String>>of("actorIdentityId", List.of("someone")))) {
-            EndpointHandlingException refused = assertThrows(EndpointHandlingException.class,
+            // Standard-link queue item 39, 39d, D263: the code declares its category, which gives the 400 it had.
+            PlatformAdminEndpointException refused = assertThrows(PlatformAdminEndpointException.class,
                 () -> handler.handle(invocation(parameters)), parameters.toString());
-            assertEquals(400, refused.status());
-            assertEquals("PLATFORM_AUDIT_QUERY_INVALID", refused.errorCode());
+            assertEquals("platform-admin.audit_query_invalid", refused.errorCode().wireCode());
+            assertEquals(ErrorCategory.INVALID, refused.errorCode().category());
         }
         verifyNoInteractions(audit);
     }
 
     @Test
-    void aTenantContextIsRefusedBeforeTheOwnerIsAsked() {
+    void aTenantContextIsAnInvariantCheckedBeforeTheOwnerIsAsked() {
+        // The runtime answers 403 endpoint.tenant_context_forbidden before the handler (standard-link queue item 39,
+        // 39d, D263; PlatformAdminEndpointAuthorizationTest).
         EndpointInvocation<Void> withTenant = new EndpointInvocation<>(
             null, Map.of(), Map.of(), Map.of(), Optional.of("910001"), Optional.of("1001"), Optional.empty(),
             Instant.now().plusSeconds(30));
 
-        assertEquals(403, assertThrows(EndpointHandlingException.class, () -> handler.handle(withTenant)).status());
+        assertThrows(IllegalStateException.class, () -> handler.handle(withTenant));
         verifyNoInteractions(audit);
     }
 

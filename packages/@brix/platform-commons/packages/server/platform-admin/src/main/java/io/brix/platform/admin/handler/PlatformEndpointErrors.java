@@ -10,7 +10,10 @@ import io.runtime.sdk.capability.AuthFlowCapability.AuthFlowException;
 import io.runtime.sdk.plugin.EndpointHandlingException;
 
 /**
- * Stable Runtime Entry error mapping for platform-admin handlers.
+ * The status and code of the old platform login, TOTP login and setup endpoints' failures (EX-2026-002), which choose
+ * their status through the deprecated {@code EndpointHandlingException} until identity-auth M1 slice 4 deletes them
+ * (standard-link queue item 39, D262). Every other platform-admin endpoint fails with a {@code BrixException} whose
+ * code declares its category, such as {@link PlatformAdminEndpointException} (39d).
  */
 final class PlatformEndpointErrors {
 
@@ -23,14 +26,6 @@ final class PlatformEndpointErrors {
 
     static EndpointHandlingException conflict(String errorCode, RuntimeException cause) {
         return new EndpointHandlingException(409, errorCode, safeMessage(cause));
-    }
-
-    static EndpointHandlingException unauthorized(String errorCode, String message) {
-        return new EndpointHandlingException(401, errorCode, safeMessage(message));
-    }
-
-    static EndpointHandlingException forbidden(String errorCode, String message) {
-        return new EndpointHandlingException(403, errorCode, safeMessage(message));
     }
 
     static EndpointHandlingException authFlow(AuthFlowException cause) {

@@ -32,7 +32,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 import io.runtime.orchestrator.persistence.OwnerBoundaryProxies;
 import io.runtime.sdk.capability.UnitOfWork;
-import io.runtime.sdk.plugin.EndpointHandlingException;
+import io.runtime.sdk.error.BrixException;
+import io.runtime.sdk.error.ErrorCategory;
+import io.runtime.sdk.error.ErrorCode;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
 import io.runtime.sdk.plugin.TypedEndpointHandler;
@@ -84,6 +86,31 @@ class ContractReplayTest {
     /** What fails after the owner committed, as platform-admin's audit can. */
     private RuntimeException afterTheWrite;
     private int handled;
+
+    /** The code platform-admin's audit fails with after the owner committed (standard-link queue item 39, 39d). */
+    private enum AuditCode implements ErrorCode {
+        AUDIT_WRITE_FAILED;
+
+        @Override
+        public String wireCode() {
+            return "platform-admin.audit_write_failed";
+        }
+
+        @Override
+        public ErrorCategory category() {
+            return ErrorCategory.UNAVAILABLE;
+        }
+    }
+
+    /** The audit's failure: the owner's change stays, and the same call again records it. */
+    private static final class NotRecorded extends BrixException {
+
+        private static final long serialVersionUID = 1L;
+
+        NotRecorded() {
+            super(AuditCode.AUDIT_WRITE_FAILED, Map.of(), null);
+        }
+    }
 
     final class Handler implements TypedEndpointHandler<CreateThing, Object> {
         @Override
@@ -154,8 +181,8 @@ class ContractReplayTest {
     @Test
     void aCallThatStoppedAfterTheOwnerCommittedGoesOnWithoutWritingAgain() {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher();
-        afterTheWrite = new EndpointHandlingException(503, "PLATFORM_AUDIT_WRITE_FAILED", "not recorded");
-        assertThrows(EndpointHandlingException.class, () -> call(dispatcher, LAMP, "k-1"));
+        afterTheWrite = new NotRecorded();
+        assertThrows(NotRecorded.class, () -> call(dispatcher, LAMP, "k-1"));
         assertEquals(1, owner.writes);
         assertNull(records.committed.get(KEY).status());
 
@@ -196,8 +223,8 @@ class ContractReplayTest {
     @Test
     void aCallAfterThatGetsTheKeptAnswerBeforeTheHandler() {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher();
-        afterTheWrite = new EndpointHandlingException(503, "PLATFORM_AUDIT_WRITE_FAILED", "not recorded");
-        assertThrows(EndpointHandlingException.class, () -> call(dispatcher, LAMP, "k-1"));
+        afterTheWrite = new NotRecorded();
+        assertThrows(NotRecorded.class, () -> call(dispatcher, LAMP, "k-1"));
         afterTheWrite = null;
         call(dispatcher, LAMP, "k-1");
 
@@ -209,8 +236,8 @@ class ContractReplayTest {
     @Test
     void otherContentAfterAStoppedCallIsRefusedBeforeTheHandler() {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher();
-        afterTheWrite = new EndpointHandlingException(503, "PLATFORM_AUDIT_WRITE_FAILED", "not recorded");
-        assertThrows(EndpointHandlingException.class, () -> call(dispatcher, LAMP, "k-1"));
+        afterTheWrite = new NotRecorded();
+        assertThrows(NotRecorded.class, () -> call(dispatcher, LAMP, "k-1"));
         afterTheWrite = null;
 
         EndpointIdempotencyRefusedException refused = assertThrows(EndpointIdempotencyRefusedException.class,
@@ -357,8 +384,8 @@ class ContractReplayTest {
             things.remove(request);
             return null;
         };
-        afterTheWrite = new EndpointHandlingException(503, "PLATFORM_AUDIT_WRITE_FAILED", "not recorded");
-        assertThrows(EndpointHandlingException.class, () -> call(dispatcher, LAMP, "k-1"));
+        afterTheWrite = new NotRecorded();
+        assertThrows(NotRecorded.class, () -> call(dispatcher, LAMP, "k-1"));
         afterTheWrite = null;
         assertNull(records.committed.get(KEY).writeResult());
 
@@ -382,8 +409,8 @@ class ContractReplayTest {
             assertEquals("lamp", split.get(0).name());
             return split.get(0);
         };
-        afterTheWrite = new EndpointHandlingException(503, "PLATFORM_AUDIT_WRITE_FAILED", "not recorded");
-        assertThrows(EndpointHandlingException.class, () -> call(dispatcher, LAMP, "k-1"));
+        afterTheWrite = new NotRecorded();
+        assertThrows(NotRecorded.class, () -> call(dispatcher, LAMP, "k-1"));
         afterTheWrite = null;
 
         call(dispatcher, LAMP, "k-1");

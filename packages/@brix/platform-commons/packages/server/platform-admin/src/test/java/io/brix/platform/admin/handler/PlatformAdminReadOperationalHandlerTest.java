@@ -31,7 +31,6 @@ import io.brix.platform.tenant.internal.TenantAdministration;
 import io.runtime.orchestrator.operational.OperationalContext;
 import io.runtime.orchestrator.operational.OperationalModuleIdentity;
 import io.runtime.orchestrator.operational.RuntimeOperationalView;
-import io.runtime.sdk.plugin.EndpointHandlingException;
 import io.runtime.sdk.plugin.EndpointInvocation;
 
 class PlatformAdminReadOperationalHandlerTest {
@@ -141,11 +140,13 @@ class PlatformAdminReadOperationalHandlerTest {
     }
 
     @Test
-    void listTenantsRejectsTenantContext() {
+    void listTenantsTreatsATenantContextAsAnInvariant() {
+        // The runtime answers 403 endpoint.tenant_context_forbidden before the handler (standard-link queue item 39,
+        // 39d, D263; PlatformAdminEndpointAuthorizationTest): a call that still gets here is the platform's own error.
         ListPlatformTenantsHandler handler = new ListPlatformTenantsHandler(context);
 
-        EndpointHandlingException failure = assertThrows(
-            EndpointHandlingException.class,
+        assertThrows(
+            IllegalStateException.class,
             () -> handler.handle(new EndpointInvocation<>(
             null,
             Map.of(),
@@ -155,28 +156,31 @@ class PlatformAdminReadOperationalHandlerTest {
             Optional.of("1001"),
             Optional.of("trace-1"),
             Instant.now().plusSeconds(30))));
-        assertEquals(403, failure.status());
-        assertEquals("PLATFORM_TENANT_CONTEXT_FORBIDDEN", failure.errorCode());
+        org.mockito.Mockito.verifyNoInteractions(tenantAdministration);
     }
 
     @Test
-    void listAdminsRejectsMissingPlatformActorWithStableUnauthorizedResponse() {
+    void listAdminsTreatsAMissingOrUnreadablePlatformActorAsAnInvariant() {
+        // The runtime answers 401 endpoint.authentication_required without a verified actor, and a platform token names
+        // the administrator's identity id (standard-link queue item 39, 39d, D263).
         ListPlatformAdminsHandler handler = new ListPlatformAdminsHandler(context);
 
-        EndpointHandlingException failure = assertThrows(
-            EndpointHandlingException.class,
-            () -> handler.handle(new EndpointInvocation<>(
-                null,
-                Map.of(),
-                Map.of(),
-                Map.of(),
-                Optional.empty(),
-                Optional.empty(),
-                Optional.of("trace-1"),
-                Instant.now().plusSeconds(30))));
-
-        assertEquals(401, failure.status());
-        assertEquals("PLATFORM_AUTH_REQUIRED", failure.errorCode());
+        for (Optional<String> actor : List.of(Optional.<String>empty(), Optional.of("not-an-id"), Optional.of("0"),
+                Optional.of("-5"))) {
+            assertThrows(
+                IllegalStateException.class,
+                () -> handler.handle(new EndpointInvocation<>(
+                    null,
+                    Map.of(),
+                    Map.of(),
+                    Map.of(),
+                    Optional.empty(),
+                    actor,
+                    Optional.of("trace-1"),
+                    Instant.now().plusSeconds(30))),
+                actor.toString());
+        }
+        org.mockito.Mockito.verifyNoInteractions(identityAdministration);
     }
 
     private static EndpointInvocation<Void> invocation(Map<String, List<String>> queryParameters) {

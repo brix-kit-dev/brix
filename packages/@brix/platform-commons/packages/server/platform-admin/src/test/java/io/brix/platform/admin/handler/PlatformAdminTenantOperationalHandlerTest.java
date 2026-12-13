@@ -58,7 +58,6 @@ import io.runtime.orchestrator.operational.OperationalModuleIdentity;
 import io.runtime.orchestrator.operational.RuntimeOperationalView;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.error.ErrorCategory;
-import io.runtime.sdk.plugin.EndpointHandlingException;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
 
@@ -335,16 +334,17 @@ class PlatformAdminTenantOperationalHandlerTest {
     }
 
     @Test
-    void createTenantRejectsTenantContext() {
+    void createTenantTreatsATenantContextAsAnInvariant() {
+        // The runtime answers 403 endpoint.tenant_context_forbidden before the handler (standard-link queue item 39,
+        // 39d, D263; PlatformAdminEndpointAuthorizationTest).
         CreatePlatformTenantHandler handler = new CreatePlatformTenantHandler(context);
 
-        EndpointHandlingException failure = assertThrows(EndpointHandlingException.class, () -> handler.handle(invocation(
+        assertThrows(IllegalStateException.class, () -> handler.handle(invocation(
             new CreatePlatformTenantRequest("acme", "Acme"),
             Map.of(),
             Optional.of("1001"),
             Optional.of("tenant-a"))));
-        assertEquals(403, failure.status());
-        assertEquals("PLATFORM_TENANT_CONTEXT_FORBIDDEN", failure.errorCode());
+        org.mockito.Mockito.verifyNoInteractions(tenantAdministration);
     }
 
     @Test
@@ -580,7 +580,7 @@ class PlatformAdminTenantOperationalHandlerTest {
     void aRefusalOfTheRuntimesWriteContractIsRecordedWithItsCodeAndPassesThrough() {
         // A call that reaches the owner's write while another with its key runs: the runtime's write contract refuses it
         // inside the owner, and the refusal comes out through the handler unchanged (standard-link plan queue item 39,
-        // 39b, D264). The audit reads its code from the BrixException, as it did from EndpointHandlingException.
+        // 39b, D264). The audit reads its code from the BrixException.
         EndpointIdempotencyRefusedException running = new EndpointIdempotencyRefusedException(
             EndpointIdempotencyRefusedException.Code.IN_PROGRESS);
         when(tenantAdministration.createPendingTenant(any())).thenThrow(running);
@@ -600,14 +600,17 @@ class PlatformAdminTenantOperationalHandlerTest {
     void whenTheRecordCannotBeWrittenTheRequestFailsButTheOwnersChangeStays() {
         when(tenantAdministration.createPendingTenant(any())).thenReturn(
             new TenantAdministrationTenant(42L, "acme", "Acme", "PENDING_ACTIVATION"));
-        when(audit.record(any())).thenThrow(new IllegalStateException("platform audit unavailable"));
+        IllegalStateException unavailable = new IllegalStateException("platform audit unavailable");
+        when(audit.record(any())).thenThrow(unavailable);
 
-        EndpointHandlingException failure = assertThrows(EndpointHandlingException.class,
+        // Standard-link queue item 39, 39d, D263: the code declares its category, which gives the 503 it had.
+        PlatformAdminEndpointException failure = assertThrows(PlatformAdminEndpointException.class,
             () -> new CreatePlatformTenantHandler(context).handle(invocation(
                 new CreatePlatformTenantRequest("acme", "Acme"), Map.of(), Optional.of("1001"), Optional.empty())));
 
-        assertEquals(503, failure.status());
-        assertEquals("PLATFORM_AUDIT_WRITE_FAILED", failure.errorCode());
+        assertEquals("platform-admin.audit_write_failed", failure.errorCode().wireCode());
+        assertEquals(ErrorCategory.UNAVAILABLE, failure.errorCode().category());
+        assertEquals(unavailable, failure.getCause());
         verify(tenantAdministration).createPendingTenant(any());
     }
 
@@ -647,7 +650,7 @@ class PlatformAdminTenantOperationalHandlerTest {
 
     @Test
     void aRequestRefusedBeforeTheOperationIsNotRecorded() {
-        assertThrows(EndpointHandlingException.class, () -> new CreatePlatformTenantHandler(context).handle(invocation(
+        assertThrows(IllegalStateException.class, () -> new CreatePlatformTenantHandler(context).handle(invocation(
             new CreatePlatformTenantRequest("acme", "Acme"), Map.of(), Optional.of("1001"), Optional.of("tenant-a"))));
 
         org.mockito.Mockito.verifyNoInteractions(audit);

@@ -27,6 +27,11 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * call gets the first answer before this handler runs. A call that stopped after the owner committed runs it again,
  * and the contract gives its result again without writing (root BRX-RS-MANIFEST-018; idempotency design §5.6;
  * standard-link plan point 10b-7, D95).</p>
+ *
+ * <p>The owner's refusals are answered by category (standard-link queue item 39, 39d, D263): what it finds invalid is
+ * {@code platform-admin.bootstrap_request_invalid}, 400, and a bootstrap that does not allow it now is
+ * {@code platform-admin.bootstrap_not_ready}, 409. The runtime refuses a call without a verified session or with a
+ * tenant context before the handler.</p>
  */
 public final class CreateFirstAdminHandler
         implements TypedEndpointHandler<CreateFirstAdminRequest, CreatePlatformAdminResponse> {
@@ -39,15 +44,12 @@ public final class CreateFirstAdminHandler
 
     @Override
     public CompletionStage<CreatePlatformAdminResponse> handle(EndpointInvocation<CreateFirstAdminRequest> invocation) {
-        invocation.tenantId().ifPresent(tenant -> {
-            throw PlatformEndpointErrors.badRequest(
-                    "PLATFORM_BOOTSTRAP_TENANT_CONTEXT_FORBIDDEN",
-                    new IllegalArgumentException("bootstrap endpoints forbid tenant context"));
-        });
-        String session = invocation.actorId()
-                .orElseThrow(() -> PlatformEndpointErrors.unauthorized(
-                        "PLATFORM_BOOTSTRAP_SESSION_REQUIRED",
-                        "a verified bootstrap session is required"));
+        if (invocation.tenantId().isPresent()) {
+            throw new IllegalStateException("The runtime handed a bootstrap entry a tenant context, which it forbids");
+        }
+        String session = invocation.actorId().orElseThrow(() -> new IllegalStateException(
+                "The runtime handed the first administrator's creation no verified bootstrap session, which it "
+                        + "requires"));
         CreateFirstAdminRequest request = invocation.body();
         try {
             var created = bootstrapAdministration.createFirstAdmin(new CreateFirstPlatformAdminCommand(
@@ -58,9 +60,9 @@ public final class CreateFirstAdminHandler
             return CompletableFuture.completedFuture(
                     new CreatePlatformAdminResponse(created.id(), created.identityId(), created.setupLinkSent()));
         } catch (IllegalArgumentException e) {
-            throw PlatformEndpointErrors.badRequest("PLATFORM_BOOTSTRAP_INVALID_REQUEST", e);
+            throw new PlatformAdminEndpointException(PlatformAdminEndpointException.Code.BOOTSTRAP_REQUEST_INVALID, e);
         } catch (IllegalStateException e) {
-            throw PlatformEndpointErrors.conflict("PLATFORM_BOOTSTRAP_NOT_READY", e);
+            throw new PlatformAdminEndpointException(PlatformAdminEndpointException.Code.BOOTSTRAP_NOT_READY, e);
         }
     }
 }
