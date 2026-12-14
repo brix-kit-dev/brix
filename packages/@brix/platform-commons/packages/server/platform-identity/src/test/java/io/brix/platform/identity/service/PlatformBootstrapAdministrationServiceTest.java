@@ -35,6 +35,7 @@ import io.brix.platform.identity.internal.BootstrapSessionCommand;
 import io.brix.platform.identity.internal.BootstrapSessionView;
 import io.brix.platform.identity.internal.BootstrapStatusView;
 import io.brix.platform.identity.internal.CreateFirstPlatformAdminCommand;
+import io.brix.platform.identity.internal.PlatformBootstrapAdministrationException;
 import io.brix.platform.identity.repository.BootstrapStateRepository;
 import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformAdminRepository;
@@ -210,10 +211,13 @@ class PlatformBootstrapAdministrationServiceTest {
                 .thenReturn(Optional.of(replaced), Optional.of(spent), Optional.of(expired));
 
         for (String session : List.of("older-session", "spent-session", "expired-session")) {
-            IllegalArgumentException rejected = assertThrows(IllegalArgumentException.class,
+            // Contract 3.0.0 (standard-link queue item 39, 39g, D269): the contract's code, 400.
+            PlatformBootstrapAdministrationException rejected = assertThrows(
+                    PlatformBootstrapAdministrationException.class,
                     () -> service.createFirstAdmin(new CreateFirstPlatformAdminCommand(
                             session, "Owner", "owner@example.invalid", null)), session);
-            assertEquals("bootstrap session is invalid", rejected.getMessage(), session);
+            assertEquals(PlatformBootstrapAdministrationException.Code.BOOTSTRAP_SESSION_INVALID, rejected.code(),
+                    session);
         }
         verify(identityRepository, never()).save(any(Identity.class));
         verify(platformAdminRepository, never()).save(any(PlatformAdmin.class));
@@ -230,8 +234,9 @@ class PlatformBootstrapAdministrationServiceTest {
 
         PlatformBootstrapAdministrationService service = service(Optional.empty(), Optional.empty());
 
-        assertThrows(IllegalArgumentException.class,
+        PlatformBootstrapAdministrationException rejected = assertThrows(PlatformBootstrapAdministrationException.class,
                 () -> service.openSession(new BootstrapSessionCommand("wrong-code")));
+        assertEquals(PlatformBootstrapAdministrationException.Code.BOOTSTRAP_SETUP_CODE_INVALID, rejected.code());
         assertEquals(List.of(), audit.facts());
         verify(bootstrapStateRepository, never()).save(any(BootstrapState.class));
     }

@@ -15,8 +15,9 @@ import io.runtime.sdk.error.ErrorCode;
  * An expected failure of a platform-admin endpoint itself, answered with its category's status and its code (root
  * BRX-RS-MANIFEST-022, ERROR-012, ERROR-018, ERROR-019). Each code is the module and the old code's reason in
  * lowercase, and its category gives it the status the old code had; the changelog lists the old names (standard-link
- * queue item 39, 39d, D263). The tenant owner's failures are its own {@code TenantAdministrationException}s (39c);
- * the old platform login, TOTP login and setup endpoints still go through {@link PlatformEndpointErrors} (D262).
+ * queue item 39, 39d, D263). The tenant owner's failures are its own {@code TenantAdministrationException}s (39c), and
+ * the bootstrap owner's its own {@code PlatformBootstrapAdministrationException}s (39g, D269); the old platform login,
+ * TOTP login and setup endpoints still go through {@link PlatformEndpointErrors} (D262).
  */
 final class PlatformAdminEndpointException extends BrixException {
 
@@ -35,10 +36,11 @@ final class PlatformAdminEndpointException extends BrixException {
          * stays; the same call again, under its key, gets the owner's result without a second write and records it.
          */
         AUDIT_WRITE_FAILED("platform-admin.audit_write_failed", ErrorCategory.UNAVAILABLE),
-        /** The bootstrap owner refused what the request names: the setup code, the session or the new administrator. */
-        BOOTSTRAP_REQUEST_INVALID("platform-admin.bootstrap_request_invalid", ErrorCategory.INVALID),
-        /** The installation's bootstrap does not allow the request now, for example because it is closed. */
-        BOOTSTRAP_NOT_READY("platform-admin.bootstrap_not_ready", ErrorCategory.CONFLICT);
+        /**
+         * The bootstrap session request's body is not a JSON object. The runtime does not check the request of this
+         * untyped handler against its schema. What the bootstrap owner refuses is its own code (39g, D269).
+         */
+        BOOTSTRAP_REQUEST_INVALID("platform-admin.bootstrap_request_invalid", ErrorCategory.INVALID);
 
         private final String wireCode;
         private final ErrorCategory category;

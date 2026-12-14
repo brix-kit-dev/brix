@@ -46,6 +46,8 @@ public final class DispatcherInvitationAcceptance implements InvitationAcceptanc
     private static final String TENANT_NOT_PENDING = "platform-tenant.tenant_not_pending_activation";
     private static final String OWNER_EXISTS = "platform-tenant.first_owner_already_exists";
     private static final String EMAIL_MISMATCH = "platform-tenant.first_owner_invitation_email_mismatch";
+    /** No tenant slot is left (39g, D269): the tenant Owner answered 500 here before. */
+    private static final String QUOTA_EXCEEDED = "platform-tenant.installation_quota_exceeded";
 
     private final JwtIssuerCapability issuer;
     private final Supplier<String> internalBaseUrl;
@@ -96,7 +98,7 @@ public final class DispatcherInvitationAcceptance implements InvitationAcceptanc
             // The same acceptance is running: the invitation is fine, and its outcome is not known yet.
             return "unavailable";
         }
-        if (code != null && code.contains("QUOTA")) {
+        if (QUOTA_EXCEEDED.equals(code)) {
             return "invitation_quota";
         }
         if (TENANT_NOT_PENDING.equals(code) || OWNER_EXISTS.equals(code)) {

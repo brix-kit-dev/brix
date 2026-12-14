@@ -129,7 +129,8 @@ public interface TenantProvisioningService {
      * @param request the tenant creation request containing code, name, and owner identity
      * @return the created tenant entity with generated ID
      * @throws IllegalArgumentException if request validation fails
-     * @throws IllegalStateException if tenant code already exists
+     * @throws io.brix.platform.tenant.internal.TenantAdministrationException
+     *     {@code platform-tenant.tenant_code_exists} if another tenant has the code
      * @throws io.brix.platform.tenant.exception.InvalidReferenceException if owner identity not found
      */
     Tenant createTenant(CreateTenantRequest request);

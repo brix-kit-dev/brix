@@ -212,7 +212,8 @@ tenantContext:
   `tenantContext.mode: forbidden`; a plugin that declares it does not start.
 - The session is the caller the keys belong to. `create-first-admin` replays its answer through the identity owner's
   contract: the same session and key get the first answer. The write spends the session, so another key under it
-  writes nothing, and once the session has expired the runtime answers 401 before it would replay.
+  writes nothing and is answered 400 `platform-identity.bootstrap_session_invalid`, and once the session has expired
+  the runtime answers 401 before it would replay.
 
 ## Deadlines and limits
 

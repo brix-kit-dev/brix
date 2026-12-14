@@ -11,6 +11,9 @@ import io.runtime.sdk.error.ErrorCode;
  * BRX-TENANT-CONTRACT-006). Each code declares its category: an endpoint answers with the category's status and the
  * code, and the platform audit records the code. Contract 2.0.0 gave the codes these names; before, they were the same
  * reasons in capitals with no module, which the changelog lists (standard-link queue item 39, 39c, D263, D267).
+ * Contract 2.1.0 added {@link Code#TENANT_CODE_EXISTS} and {@link Code#INSTALLATION_QUOTA_EXCEEDED}: a tenant code
+ * another tenant has and an installation with no tenant slot left were an {@code IllegalStateException} and a
+ * {@code QuotaExceededException}, answered 500 (39g, D266, D269).
  *
  * @author Brix Platform Team
  * @since 3.2.0
@@ -34,6 +37,8 @@ public final class TenantAdministrationException extends BrixException {
         FIRST_OWNER_INVITATION_EXISTS("platform-tenant.first_owner_invitation_exists", ErrorCategory.CONFLICT),
         /** The tenant is no longer pending activation. */
         TENANT_NOT_PENDING_ACTIVATION("platform-tenant.tenant_not_pending_activation", ErrorCategory.CONFLICT),
+        /** Another tenant already has the code. */
+        TENANT_CODE_EXISTS("platform-tenant.tenant_code_exists", ErrorCategory.CONFLICT),
         /** The invitation is not pending, or belongs to another tenant. */
         FIRST_OWNER_INVITATION_NOT_REVOKABLE("platform-tenant.first_owner_invitation_not_revokable",
             ErrorCategory.CONFLICT),
@@ -51,6 +56,11 @@ public final class TenantAdministrationException extends BrixException {
             ErrorCategory.CONFLICT),
         /** The tenant already has an active OWNER. */
         FIRST_OWNER_ALREADY_EXISTS("platform-tenant.first_owner_already_exists", ErrorCategory.CONFLICT),
+        /**
+         * The installation has no tenant slot left for the tenant the FIRST_OWNER acceptance would activate. It stays
+         * refused until a slot is freed or the quota raised.
+         */
+        INSTALLATION_QUOTA_EXCEEDED("platform-tenant.installation_quota_exceeded", ErrorCategory.CONFLICT),
         /** No notification provider is installed to send the invitation. */
         NOTIFICATION_PROVIDER_MISSING("platform-tenant.notification_provider_missing", ErrorCategory.UNAVAILABLE),
         /** The invitation base URL is not configured. */

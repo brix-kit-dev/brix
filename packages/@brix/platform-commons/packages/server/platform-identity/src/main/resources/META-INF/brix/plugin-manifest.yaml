@@ -50,7 +50,9 @@ internalContracts:
     - contractId: brix.internal.platform.bootstrap-administration
       contractType: io.brix.platform.identity.internal.PlatformBootstrapAdministration
       # 2.0.0 (standard-link plan point 10b-7a): the first admin is created for the runtime-verified bootstrap session.
-      contractVersion: 2.0.0
+      # 3.0.0 (standard-link queue item 39, 39g, D269): every refusal is a PlatformBootstrapAdministrationException whose
+      # code declares its category.
+      contractVersion: 3.0.0
       providerId: platform-identity.internal.bootstrap-administration
       owner: platform-identity
       # The bootstrap endpoint that writes through this method has its results replayed: the runtime keeps the result in

@@ -512,9 +512,14 @@ All notable changes to Brix Framework are documented here.
   | `FIRST_OWNER_SETUP_BASE_URL_INVALID` | `platform-tenant.first_owner_setup_base_url_invalid` | 503 |
   | `TENANT_EVENT_SERIALIZATION_FAILED` | `platform-tenant.tenant_event_serialization_failed` | 500, was 400 |
   | `FIRST_OWNER_ACTOR_IDENTITY_REQUIRED` | `platform-tenant.first_owner_actor_identity_required` | 403 |
+  | `platform.unknown` | `platform-tenant.tenant_code_exists` | 409, was 500 |
+  | `platform.unknown` | `platform-tenant.installation_quota_exceeded` | 409, was 500 |
 
-  The last is the acceptance's own: a token that is neither an actor's access token nor an identity token allowed to
-  accept. What the runtime refuses before the acceptance and the tenant session, a call without a verified caller, a
+  `FIRST_OWNER_ACTOR_IDENTITY_REQUIRED` is the acceptance's own: a token that is neither an actor's access token nor an
+  identity token allowed to accept. The last two were no refusal at all but an unexpected exception: a tenant code
+  another tenant has, at the tenant's creation, and a FIRST_OWNER acceptance when the installation has no tenant slot
+  left, which the hosted acceptance page now tells apart as the tenant limit, where it said the service was unavailable.
+  What the runtime refuses before the acceptance and the tenant session, a call without a verified caller, a
   tenant context the entry forbids or lacks, a role without the permission, and a request its schema refuses, it
   answers with its `endpoint.*` codes, as it already did; the handlers' own codes for these, `FIRST_OWNER_AUTH_REQUIRED`,
   `FIRST_OWNER_AUTH_INVALID`, `FIRST_OWNER_TENANT_CONTEXT_FORBIDDEN`, `FIRST_OWNER_REQUEST_REQUIRED`,
@@ -522,27 +527,52 @@ All notable changes to Brix Framework are documented here.
   `TENANT_ACTOR_REQUIRED`, which no call reached, are gone. A fan-out of pending invitations after an invitee's setup
   that the tenant owner refuses is recorded with the tenant's code, where it said `policy.handler_failed`, and the
   platform audit records a refused platform operation under the new code: `platform-tenant.tenant_not_found` where it
-  wrote `tenant_not_found`. The internal contract `TenantAdministration` is 2.0.0 and
-  platform-admin requires `>=2.0.0 <3.0.0`; its `latestFirstOwnerInvitation(Long)`, deprecated since 1.1.0, is now
-  removed in 3.0.0 instead of 2.0.0, as a deprecation lasts at least six months (root BRX-RS-CAP-023).
+  wrote `tenant_not_found`. The internal contract `TenantAdministration` is 2.1.0 (2.0.0 renamed the codes, 2.1.0
+  added the last two) and platform-admin requires `>=2.0.0 <3.0.0`; its `latestFirstOwnerInvitation(Long)`,
+  deprecated since 1.1.0, is now removed in 3.0.0 instead of 2.0.0, as a deprecation lasts at least six months (root
+  BRX-RS-CAP-023).
 - **platform-admin's own failures name their module and declare a category** (root BRX-RS-MANIFEST-021, ERROR-012,
-  ERROR-018, ERROR-019; standard-link plan queue item 39, D263). The console's audit query, the bootstrap session, the
-  first administrator's creation and the audit of platform-admin's own writes no longer choose the status: the runtime
-  answers with the code's category, which gives each code the status it had, and the answer's message is the code. A
-  client that compares the code changes it:
+  ERROR-018, ERROR-019; standard-link plan queue item 39, D263). The console's audit query and the audit of
+  platform-admin's own writes no longer choose the status: the runtime answers with the code's category, which gives
+  each code the status it had, and the answer's message is the code. A client that compares the code changes it:
 
   | Before | Now | Status |
   |---|---|---|
   | `PLATFORM_AUDIT_QUERY_INVALID` | `platform-admin.audit_query_invalid` | 400 |
   | `PLATFORM_AUDIT_WRITE_FAILED` | `platform-admin.audit_write_failed` | 503 |
-  | `PLATFORM_BOOTSTRAP_INVALID_REQUEST` | `platform-admin.bootstrap_request_invalid` | 400 |
-  | `PLATFORM_BOOTSTRAP_NOT_READY` | `platform-admin.bootstrap_not_ready` | 409 |
+
+  The bootstrap session and the first administrator's creation answer the bootstrap owner's codes, in the next entry.
 
   What the runtime refuses before these handlers, a call without a verified caller or with a tenant context, it answers
   with its `endpoint.*` codes, as it already did; the handlers' own codes for these, `PLATFORM_AUTH_REQUIRED`,
   `PLATFORM_AUTH_INVALID`, `PLATFORM_TENANT_CONTEXT_FORBIDDEN`, `PLATFORM_BOOTSTRAP_TENANT_CONTEXT_FORBIDDEN` and
   `PLATFORM_BOOTSTRAP_SESSION_REQUIRED`, which no call reached, are gone. The old platform login, TOTP login and setup
   endpoints, which identity-auth M1 slice 4 removes, keep their codes and statuses.
+- **The bootstrap owner's refusals name their module and declare a category** (root BRX-RS-ERROR-007, ERROR-012,
+  ERROR-018, ERROR-019; standard-link plan queue item 39, D263, D269). `PlatformBootstrapAdministrationException`
+  (platform-identity) is a `BrixException`, and the bootstrap session and the first administrator's creation pass it
+  on as the owner raised it: the runtime answers with the code's category, where platform-admin answered 400 for any
+  `IllegalArgumentException` of the owner and 409 for any `IllegalStateException`, whether the caller or the
+  installation's configuration was wrong. A client that compares the code or the status changes it:
+
+  | Before | Now | Status |
+  |---|---|---|
+  | `PLATFORM_BOOTSTRAP_INVALID_REQUEST` | `platform-identity.bootstrap_setup_code_invalid` | 400 |
+  | `PLATFORM_BOOTSTRAP_INVALID_REQUEST` | `platform-identity.bootstrap_session_invalid` | 400 |
+  | `PLATFORM_BOOTSTRAP_INVALID_REQUEST` | `platform-identity.bootstrap_email_registered` | 409, was 400 |
+  | `PLATFORM_BOOTSTRAP_INVALID_REQUEST` | `platform-admin.bootstrap_request_invalid` | 400 |
+  | `PLATFORM_BOOTSTRAP_NOT_READY` | `platform-identity.bootstrap_closed` | 409 |
+  | `PLATFORM_BOOTSTRAP_NOT_READY` | `platform-identity.bootstrap_disabled` | 409 |
+  | `PLATFORM_BOOTSTRAP_NOT_READY` | `platform-identity.notification_provider_missing` | 503, was 409 |
+  | `PLATFORM_BOOTSTRAP_NOT_READY` | `platform-identity.setup_base_url_not_configured` | 503, was 409 |
+  | `PLATFORM_BOOTSTRAP_NOT_READY` | `platform-identity.jwt_issuer_missing` | 503, was 409 |
+
+  A wrong setup code, a missing one and any code when the installation configured none are answered alike:
+  `BootstrapSessionCommand` carries a missing or blank code to the owner, where it threw an `IllegalArgumentException`
+  itself. `platform-admin.bootstrap_request_invalid` is left for a session request whose body is no JSON object. A
+  verified session whose bootstrap state is missing, which only a broken installation has, is 500 `platform.unknown`,
+  where it was 409. The internal contract `PlatformBootstrapAdministration` is 3.0.0 and platform-admin requires
+  `>=3.0.0 <4.0.0`.
 - **An endpoint's body is read after the access checks, and only as JSON** (root 3.4.0 BRX-RS-MANIFEST-022). The
   runtime's controller no longer has Spring read the body before the dispatcher; the dispatcher reads it once the call
   has passed its checks, in `application/json` or `application/*+json`, as the host's JSON mapper reads it, and a

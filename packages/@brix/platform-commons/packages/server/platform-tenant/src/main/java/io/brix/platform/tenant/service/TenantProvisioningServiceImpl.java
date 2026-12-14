@@ -26,6 +26,7 @@ import io.brix.platform.tenant.entity.Organization;
 import io.brix.platform.tenant.entity.Tenant;
 import io.brix.platform.tenant.enums.TenantStatus;
 import io.brix.platform.tenant.exception.QuotaExceededException;
+import io.brix.platform.tenant.internal.TenantAdministrationException;
 import io.brix.platform.tenant.repository.BizUserProfileRepository;
 import io.brix.platform.tenant.repository.InstallationQuotaRepository;
 import io.brix.platform.tenant.repository.OrganizationRepository;
@@ -162,7 +163,8 @@ public class TenantProvisioningServiceImpl implements TenantProvisioningService 
      * <p>Any exception during provisioning triggers complete rollback.
      * The caller should handle exceptions appropriately:
      * <ul>
-     *   <li>{@code IllegalStateException} - Duplicate tenant code</li>
+     *   <li>{@link TenantAdministrationException} {@code platform-tenant.tenant_code_exists} - Duplicate tenant
+     *   code (standard-link queue item 39, 39g, D269)</li>
      *   <li>{@code DataAccessException} - Database errors</li>
      * </ul>
      *
@@ -188,7 +190,7 @@ public class TenantProvisioningServiceImpl implements TenantProvisioningService 
         // Validate tenant code uniqueness
         if (tenantRepository.existsByCode(request.getCode())) {
             log.warn("Tenant code already exists: {}", request.getCode());
-            throw new IllegalStateException("Tenant code already exists: " + request.getCode());
+            throw new TenantAdministrationException(TenantAdministrationException.Code.TENANT_CODE_EXISTS);
         }
 
         // =====================================================================

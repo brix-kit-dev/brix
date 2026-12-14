@@ -25,9 +25,16 @@ class DispatcherInvitationAcceptanceTest {
     @Test
     void theOwnersRefusalsKeepTheirReasons() {
         // Standard-link queue item 39, 39c, D263: the tenant Owner's codes name their module; the old capitals are
-        // no longer answered and tell the page nothing more than their status.
-        assertThat(DispatcherInvitationAcceptance.reason(409, "INSTALLATION_QUOTA_EXCEEDED"))
+        // no longer answered and tell the page nothing more than their status. 39g (D266, D269): an exhausted
+        // installation quota has a code of its own, which the page tells apart; it was 500 and said "unavailable".
+        assertThat(DispatcherInvitationAcceptance.reason(409, "platform-tenant.installation_quota_exceeded"))
                 .isEqualTo("invitation_quota");
+        assertThat(DispatcherInvitationAcceptance.reason(409, "INSTALLATION_QUOTA_EXCEEDED"))
+                .isEqualTo("invitation_invalid");
+        assertThat(DispatcherInvitationAcceptance.reason(409, "QUOTA_EXCEEDED"))
+                .isEqualTo("invitation_invalid");
+        assertThat(DispatcherInvitationAcceptance.reason(500, "platform.unknown"))
+                .isEqualTo("unavailable");
         assertThat(DispatcherInvitationAcceptance.reason(409, "platform-tenant.first_owner_already_exists"))
                 .isEqualTo("invitation_taken");
         assertThat(DispatcherInvitationAcceptance.reason(409, "platform-tenant.tenant_not_pending_activation"))

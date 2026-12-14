@@ -37,7 +37,6 @@ import io.brix.platform.tenant.enums.InvitationStatus;
 import io.brix.platform.tenant.enums.TenantMemberType;
 import io.brix.platform.tenant.enums.TenantStatus;
 import io.brix.platform.tenant.event.TenantFirstOwnerAcceptedEvent;
-import io.brix.platform.tenant.exception.QuotaExceededException;
 import io.brix.platform.tenant.internal.AcceptFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.CreateFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.FirstOwnerAcceptanceResult;
@@ -243,7 +242,9 @@ public class FirstOwnerInvitationService {
             throw new TenantAdministrationException(Code.FIRST_OWNER_ALREADY_EXISTS);
         }
         if (!quota.hasAvailableSlot()) {
-            throw new QuotaExceededException("installationTenants", quota.getUsed(), quota.getQuota());
+            // Standard-link queue item 39, 39g (D266, D269): the contract's own code, answered 409, where a
+            // QuotaExceededException, no BrixException, was answered 500.
+            throw new TenantAdministrationException(Code.INSTALLATION_QUOTA_EXCEEDED);
         }
 
         quota.reserveSlot();

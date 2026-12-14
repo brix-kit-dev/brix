@@ -29,7 +29,8 @@ import io.runtime.sdk.error.ErrorCategory;
  * The tenant administration contract's failures (standard-link queue item 39, 39c, D263, D267): each code declares its
  * category, so an endpoint answers with the category's status, the status the old code got at the endpoints that
  * reach it, except the serialization failure, the platform's own, now 500 where it was 400. Contract 2.0.0 carries
- * them.
+ * them. Contract 2.1.0 adds a duplicate tenant code and an exhausted installation quota, 409 where they were 500 (39g,
+ * D266, D269).
  */
 class TenantAdministrationExceptionTest {
 
@@ -42,12 +43,14 @@ class TenantAdministrationExceptionTest {
         expected.put("platform-tenant.first_owner_invitation_missing", ErrorCategory.NOT_FOUND);
         expected.put("platform-tenant.first_owner_invitation_exists", ErrorCategory.CONFLICT);
         expected.put("platform-tenant.tenant_not_pending_activation", ErrorCategory.CONFLICT);
+        expected.put("platform-tenant.tenant_code_exists", ErrorCategory.CONFLICT);
         expected.put("platform-tenant.first_owner_invitation_not_revokable", ErrorCategory.CONFLICT);
         expected.put("platform-tenant.first_owner_invitation_not_acceptable", ErrorCategory.CONFLICT);
         expected.put("platform-tenant.first_owner_invitation_email_mismatch", ErrorCategory.CONFLICT);
         expected.put("platform-tenant.first_owner_invitee_identity_not_eligible", ErrorCategory.CONFLICT);
         expected.put("platform-tenant.first_owner_invitee_identity_not_active", ErrorCategory.CONFLICT);
         expected.put("platform-tenant.first_owner_already_exists", ErrorCategory.CONFLICT);
+        expected.put("platform-tenant.installation_quota_exceeded", ErrorCategory.CONFLICT);
         expected.put("platform-tenant.notification_provider_missing", ErrorCategory.UNAVAILABLE);
         expected.put("platform-tenant.first_owner_invite_base_url_not_configured", ErrorCategory.UNAVAILABLE);
         expected.put("platform-tenant.first_owner_invite_base_url_invalid", ErrorCategory.UNAVAILABLE);
@@ -87,9 +90,10 @@ class TenantAdministrationExceptionTest {
     }
 
     @Test
-    void theManifestProvidesTheContractAtTwoPointZero() {
-        // D267: renaming the stable errors is a Major change, as D99 was for the bootstrap contract.
-        assertEquals("2.0.0", TenantAdministration.CONTRACT_VERSION);
+    void theManifestProvidesTheContractAtTwoPointOne() {
+        // D267: renaming the stable errors is a Major change, as D99 was for the bootstrap contract. D269: two codes
+        // for failures 2.0.0 already promised as this exception are a compatible extension (root BRX-RS-CAP-019).
+        assertEquals("2.1.0", TenantAdministration.CONTRACT_VERSION);
         PluginManifest manifest = new PluginManifestLoader().loadActiveFromClasspath(PlatformTenantPlugin.class);
         List<String> provided = manifest.getInternalContracts().getProvides().stream()
             .filter(contract -> TenantAdministration.CONTRACT_ID.equals(contract.getContractId()))

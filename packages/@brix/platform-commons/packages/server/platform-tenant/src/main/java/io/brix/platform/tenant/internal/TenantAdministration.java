@@ -27,9 +27,13 @@ public interface TenantAdministration {
      * Exact contract version. 1.1.0 added the tenant-targeted invitation lookup and the invitee
      * setup fan-out as default methods (root BRX-RS-CAP-019). 2.0.0 (Major, standard-link queue item
      * 39, 39c, D267): every failure is a {@link TenantAdministrationException} whose code declares
-     * its category and is named {@code platform-tenant.<reason>}; the codes had no module before.
+     * its category and is named {@code platform-tenant.<reason>}; the codes had no module before. 2.1.0 (Minor, 39g,
+     * D269): {@link #createPendingTenant} refuses a code another tenant has with
+     * {@code platform-tenant.tenant_code_exists}, and {@link #acceptFirstOwnerInvitation} an installation with no
+     * tenant slot left with {@code platform-tenant.installation_quota_exceeded}, as 2.0.0 promised; they were an
+     * {@code IllegalStateException} and a {@code QuotaExceededException} (root BRX-RS-CAP-019).
      */
-    String CONTRACT_VERSION = "2.0.0";
+    String CONTRACT_VERSION = "2.1.0";
 
     /**
      * Creates a pending tenant without creating a member, profile, or quota usage.

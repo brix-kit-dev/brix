@@ -9,13 +9,12 @@ package io.brix.platform.identity.internal;
 /**
  * Command for opening a one-time BOOTSTRAP_SETUP session.
  *
- * @param setupCode operator-provided bootstrap setup code
+ * <p>Contract 3.0.0 (standard-link queue item 39, 39g, D269): the command carries what the caller presented, a missing
+ * or blank code too, and the owner refuses that as it refuses a wrong one, with
+ * {@code platform-identity.bootstrap_setup_code_invalid}. It was an {@link IllegalArgumentException} of this record
+ * before the owner was asked.</p>
+ *
+ * @param setupCode the setup code the operator presented, or {@code null} when the request named none
  */
 public record BootstrapSessionCommand(String setupCode) {
-
-    public BootstrapSessionCommand {
-        if (setupCode == null || setupCode.isBlank()) {
-            throw new IllegalArgumentException("setupCode is required");
-        }
-    }
 }

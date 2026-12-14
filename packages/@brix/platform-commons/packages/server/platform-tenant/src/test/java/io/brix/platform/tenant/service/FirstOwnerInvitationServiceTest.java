@@ -49,7 +49,6 @@ import io.brix.platform.tenant.enums.InvitationStatus;
 import io.brix.platform.tenant.enums.TenantMemberType;
 import io.brix.platform.tenant.enums.TenantStatus;
 import io.brix.platform.tenant.event.TenantFirstOwnerAcceptedEvent;
-import io.brix.platform.tenant.exception.QuotaExceededException;
 import io.brix.platform.tenant.internal.AcceptFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.CreateFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.FirstOwnerAcceptanceResult;
@@ -437,9 +436,12 @@ class FirstOwnerInvitationServiceTest {
             .thenReturn(Optional.of(quota));
         when(tenantMemberRepository.existsActiveOwnerByTenantId(100L)).thenReturn(false);
 
-        assertThrows(QuotaExceededException.class, () -> service.accept(new AcceptFirstOwnerInvitationCommand(
-            rawToken,
-            500L)));
+        // Standard-link queue item 39, 39g (D266, D269): the contract's own code, answered 409, where a
+        // QuotaExceededException was answered 500; the hosted acceptance page tells it apart as invitation_quota.
+        TenantAdministrationException refused = assertThrows(TenantAdministrationException.class,
+            () -> service.accept(new AcceptFirstOwnerInvitationCommand(rawToken, 500L)));
+        assertSame(TenantAdministrationException.Code.INSTALLATION_QUOTA_EXCEEDED, refused.code());
+        assertEquals("platform-tenant.installation_quota_exceeded", refused.getMessage());
 
         assertEquals(3, quota.getUsed());
         verify(tenantMemberRepository, never()).save(any(TenantMember.class));

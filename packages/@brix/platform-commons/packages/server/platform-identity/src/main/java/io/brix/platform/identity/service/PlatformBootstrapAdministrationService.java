@@ -35,6 +35,8 @@ import io.brix.platform.identity.internal.BootstrapStatusView;
 import io.brix.platform.identity.internal.CreateFirstPlatformAdminCommand;
 import io.brix.platform.identity.internal.PlatformAdminCreationView;
 import io.brix.platform.identity.internal.PlatformBootstrapAdministration;
+import io.brix.platform.identity.internal.PlatformBootstrapAdministrationException;
+import io.brix.platform.identity.internal.PlatformBootstrapAdministrationException.Code;
 import io.brix.platform.identity.repository.BootstrapStateRepository;
 import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformAdminRepository;
@@ -47,6 +49,10 @@ import io.runtime.sdk.capability.NotificationTemplateKeys;
 
 /**
  * Owner-side implementation of the Bootstrap administration contract.
+ *
+ * <p>Every refusal is a {@link PlatformBootstrapAdministrationException} whose code declares its category (contract
+ * 3.0.0; standard-link queue item 39, 39g, D269). A bootstrap state row that a verified session finds missing is no
+ * refusal but a broken invariant: openSession writes it before it signs a session.</p>
  */
 public class PlatformBootstrapAdministrationService implements PlatformBootstrapAdministration {
 
@@ -111,20 +117,23 @@ public class PlatformBootstrapAdministrationService implements PlatformBootstrap
     public BootstrapSessionView openSession(BootstrapSessionCommand command) {
         BootstrapState state = lockOrCreateSingleton();
         if (state.isCompleted() || platformAdminRepository.countCompletedFormalSuperAdmins() > 0) {
-            throw new IllegalStateException("bootstrap is closed");
+            throw new PlatformBootstrapAdministrationException(Code.BOOTSTRAP_CLOSED);
         }
         if (!properties.isEnabled()) {
-            throw new IllegalStateException("bootstrap is disabled");
+            throw new PlatformBootstrapAdministrationException(Code.BOOTSTRAP_DISABLED);
         }
         String configuredCode = trimToNull(properties.getSetupCode());
-        if (configuredCode == null || !SecretHashing.sha256Base64Url(configuredCode)
-                .equals(SecretHashing.sha256Base64Url(command.setupCode()))) {
+        String presentedCode = command.setupCode();
+        // A missing code is refused as a wrong one, before it is hashed: hashing refuses a blank secret.
+        if (configuredCode == null || presentedCode == null || presentedCode.isBlank()
+                || !SecretHashing.sha256Base64Url(configuredCode)
+                        .equals(SecretHashing.sha256Base64Url(presentedCode))) {
             log.warn("[PlatformIdentity] security event action={} resourceType={} success=false",
                     PlatformAuditActions.SETUP_TOKEN_INVALID, RESOURCE_TYPE_BOOTSTRAP);
-            throw new IllegalArgumentException("bootstrap setup code is invalid");
+            throw new PlatformBootstrapAdministrationException(Code.BOOTSTRAP_SETUP_CODE_INVALID);
         }
         JwtIssuerCapability issuer = jwtIssuerCapability.orElseThrow(
-                () -> new IllegalStateException("JwtIssuerCapability is required"));
+                () -> new PlatformBootstrapAdministrationException(Code.JWT_ISSUER_MISSING));
         long ttlSeconds = Math.max(30L, properties.getBootstrapSessionTtlSeconds());
         long setupCodeTtlSeconds = Math.max(60L, properties.getSetupCodeTtlSeconds());
         OffsetDateTime now = OffsetDateTime.now();
@@ -152,21 +161,21 @@ public class PlatformBootstrapAdministrationService implements PlatformBootstrap
     public PlatformAdminCreationView createFirstAdmin(CreateFirstPlatformAdminCommand command) {
         BootstrapState state = lockSingleton();
         if (state.isCompleted() || platformAdminRepository.countCompletedFormalSuperAdmins() > 0) {
-            throw new IllegalStateException("bootstrap is closed");
+            throw new PlatformBootstrapAdministrationException(Code.BOOTSTRAP_CLOSED);
         }
         // The runtime verified the session's token (point 10b-7a); under the singleton's lock this checks that it is
         // the session opened last, unused and unexpired, and the same transaction spends it below.
         if (!state.isBootstrapSessionUsable(command.bootstrapSessionId(), OffsetDateTime.now())) {
-            throw new IllegalArgumentException("bootstrap session is invalid");
+            throw new PlatformBootstrapAdministrationException(Code.BOOTSTRAP_SESSION_INVALID);
         }
         if (identityRepository.existsByEmail(command.email())) {
-            throw new IllegalArgumentException("email is already registered");
+            throw new PlatformBootstrapAdministrationException(Code.BOOTSTRAP_EMAIL_REGISTERED);
         }
         NotificationCapability notification = notificationCapability.orElseThrow(
-                () -> new IllegalStateException("NotificationCapability is required"));
+                () -> new PlatformBootstrapAdministrationException(Code.NOTIFICATION_PROVIDER_MISSING));
         String setupBaseUrl = trimToNull(properties.getSetupBaseUrl());
         if (setupBaseUrl == null) {
-            throw new IllegalStateException("platform setup base URL is required");
+            throw new PlatformBootstrapAdministrationException(Code.SETUP_BASE_URL_NOT_CONFIGURED);
         }
 
         Identity identity = new Identity(command.email().trim().toLowerCase(), command.username().trim());

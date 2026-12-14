@@ -24,8 +24,9 @@ import io.runtime.sdk.error.ErrorCategory;
 /**
  * platform-admin's own failures (standard-link queue item 39, 39d, D263): each code declares its category, so the
  * runtime answers with the category's status, the status the old code had: {@code PLATFORM_AUDIT_QUERY_INVALID} and
- * {@code PLATFORM_BOOTSTRAP_INVALID_REQUEST} 400, {@code PLATFORM_AUDIT_WRITE_FAILED} 503 and
- * {@code PLATFORM_BOOTSTRAP_NOT_READY} 409.
+ * {@code PLATFORM_BOOTSTRAP_INVALID_REQUEST} 400 and {@code PLATFORM_AUDIT_WRITE_FAILED} 503. What the bootstrap owner
+ * refuses is its own code since contract 3.0.0, so {@code platform-admin.bootstrap_not_ready} is gone and
+ * {@code platform-admin.bootstrap_request_invalid} is left for a body that is no JSON object (39g, D269).
  */
 class PlatformAdminEndpointExceptionTest {
 
@@ -35,7 +36,6 @@ class PlatformAdminEndpointExceptionTest {
         expected.put("platform-admin.audit_query_invalid", ErrorCategory.INVALID);
         expected.put("platform-admin.audit_write_failed", ErrorCategory.UNAVAILABLE);
         expected.put("platform-admin.bootstrap_request_invalid", ErrorCategory.INVALID);
-        expected.put("platform-admin.bootstrap_not_ready", ErrorCategory.CONFLICT);
 
         Map<String, ErrorCategory> declared = Arrays.stream(PlatformAdminEndpointException.Code.values())
             .collect(Collectors.toMap(PlatformAdminEndpointException.Code::wireCode,
@@ -56,14 +56,14 @@ class PlatformAdminEndpointExceptionTest {
     @Test
     void itCarriesOnlyItsCodeAndItsCause() {
         // Root BRX-RS-ERROR-013: no message of its own; the cause stays for the log and is never answered.
-        IllegalStateException cause = new IllegalStateException("bootstrap is closed");
+        IllegalStateException cause = new IllegalStateException("the platform audit is down");
         PlatformAdminEndpointException failure = new PlatformAdminEndpointException(
-            PlatformAdminEndpointException.Code.BOOTSTRAP_NOT_READY, cause);
+            PlatformAdminEndpointException.Code.AUDIT_WRITE_FAILED, cause);
 
         assertTrue(failure instanceof BrixException);
-        assertSame(PlatformAdminEndpointException.Code.BOOTSTRAP_NOT_READY, failure.code());
+        assertSame(PlatformAdminEndpointException.Code.AUDIT_WRITE_FAILED, failure.code());
         assertSame(failure.code(), failure.errorCode());
-        assertEquals("platform-admin.bootstrap_not_ready", failure.getMessage());
+        assertEquals("platform-admin.audit_write_failed", failure.getMessage());
         assertEquals(Map.of(), failure.safeParameters());
         assertSame(cause, failure.getCause());
 

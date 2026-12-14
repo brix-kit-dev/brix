@@ -28,10 +28,9 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * and the contract gives its result again without writing (root BRX-RS-MANIFEST-018; idempotency design §5.6;
  * standard-link plan point 10b-7, D95).</p>
  *
- * <p>The owner's refusals are answered by category (standard-link queue item 39, 39d, D263): what it finds invalid is
- * {@code platform-admin.bootstrap_request_invalid}, 400, and a bootstrap that does not allow it now is
- * {@code platform-admin.bootstrap_not_ready}, 409. The runtime refuses a call without a verified session or with a
- * tenant context before the handler.</p>
+ * <p>The owner's refusals pass through as it raised them, and the runtime answers each code with its category's
+ * status (contract 3.0.0; standard-link queue item 39, 39g, D269). The runtime refuses a call without a verified
+ * session, with a tenant context or with a request its schema refuses before the handler.</p>
  */
 public final class CreateFirstAdminHandler
         implements TypedEndpointHandler<CreateFirstAdminRequest, CreatePlatformAdminResponse> {
@@ -51,18 +50,12 @@ public final class CreateFirstAdminHandler
                 "The runtime handed the first administrator's creation no verified bootstrap session, which it "
                         + "requires"));
         CreateFirstAdminRequest request = invocation.body();
-        try {
-            var created = bootstrapAdministration.createFirstAdmin(new CreateFirstPlatformAdminCommand(
-                    session,
-                    request.username(),
-                    request.email(),
-                    request.notes()));
-            return CompletableFuture.completedFuture(
-                    new CreatePlatformAdminResponse(created.id(), created.identityId(), created.setupLinkSent()));
-        } catch (IllegalArgumentException e) {
-            throw new PlatformAdminEndpointException(PlatformAdminEndpointException.Code.BOOTSTRAP_REQUEST_INVALID, e);
-        } catch (IllegalStateException e) {
-            throw new PlatformAdminEndpointException(PlatformAdminEndpointException.Code.BOOTSTRAP_NOT_READY, e);
-        }
+        var created = bootstrapAdministration.createFirstAdmin(new CreateFirstPlatformAdminCommand(
+                session,
+                request.username(),
+                request.email(),
+                request.notes()));
+        return CompletableFuture.completedFuture(
+                new CreatePlatformAdminResponse(created.id(), created.identityId(), created.setupLinkSent()));
     }
 }

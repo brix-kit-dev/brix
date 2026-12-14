@@ -21,9 +21,12 @@ public interface PlatformBootstrapAdministration {
 
     /**
      * Contract version. 2.0.0 (standard-link plan point 10b-7a, D99): {@link CreateFirstPlatformAdminCommand} names the
-     * runtime-verified bootstrap session instead of carrying its raw token.
+     * runtime-verified bootstrap session instead of carrying its raw token. 3.0.0 (Major, standard-link queue item 39,
+     * 39g, D269): every refusal is a {@link PlatformBootstrapAdministrationException} whose code declares its category
+     * and is named {@code platform-identity.<reason>}; they were {@code IllegalArgumentException}s and
+     * {@code IllegalStateException}s.
      */
-    String CONTRACT_VERSION = "2.0.0";
+    String CONTRACT_VERSION = "3.0.0";
 
     /**
      * Returns the minimum public bootstrap status.
@@ -37,6 +40,8 @@ public interface PlatformBootstrapAdministration {
      *
      * @param command setup-code command
      * @return bootstrap session token view
+     * @throws PlatformBootstrapAdministrationException {@code bootstrap_closed}, {@code bootstrap_disabled},
+     *     {@code bootstrap_setup_code_invalid} or {@code jwt_issuer_missing}
      */
     BootstrapSessionView openSession(BootstrapSessionCommand command);
 
@@ -45,6 +50,9 @@ public interface PlatformBootstrapAdministration {
      *
      * @param command creation command naming the runtime-verified bootstrap session
      * @return non-sensitive creation result
+     * @throws PlatformBootstrapAdministrationException {@code bootstrap_closed}, {@code bootstrap_session_invalid},
+     *     {@code bootstrap_email_registered}, {@code notification_provider_missing} or
+     *     {@code setup_base_url_not_configured}
      */
     PlatformAdminCreationView createFirstAdmin(CreateFirstPlatformAdminCommand command);
 }

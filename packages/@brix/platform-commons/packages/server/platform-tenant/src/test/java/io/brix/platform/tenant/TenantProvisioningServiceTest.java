@@ -42,6 +42,7 @@ import io.brix.platform.tenant.entity.Organization;
 import io.brix.platform.tenant.entity.Tenant;
 import io.brix.platform.tenant.enums.TenantStatus;
 import io.brix.platform.tenant.exception.QuotaExceededException;
+import io.brix.platform.tenant.internal.TenantAdministrationException;
 import io.brix.platform.tenant.repository.BizUserProfileRepository;
 import io.brix.platform.tenant.repository.InstallationQuotaRepository;
 import io.brix.platform.tenant.repository.OrganizationRepository;
@@ -172,13 +173,15 @@ class TenantProvisioningServiceTest {
 
             when(tenantRepository.existsByCode("existing-code")).thenReturn(true);
 
-            // When & Then
-            IllegalStateException exception = assertThrows(
-                IllegalStateException.class,
+            // When & Then: the contract's code, answered 409, where an IllegalStateException was answered 500
+            // (standard-link queue item 39, 39g, D266, D269).
+            TenantAdministrationException exception = assertThrows(
+                TenantAdministrationException.class,
                 () -> service.createTenant(request)
             );
 
-            assertTrue(exception.getMessage().contains("already exists"));
+            assertEquals(TenantAdministrationException.Code.TENANT_CODE_EXISTS, exception.code());
+            assertEquals("platform-tenant.tenant_code_exists", exception.getMessage());
             verify(tenantRepository, never()).saveAndFlush(any());
         }
 

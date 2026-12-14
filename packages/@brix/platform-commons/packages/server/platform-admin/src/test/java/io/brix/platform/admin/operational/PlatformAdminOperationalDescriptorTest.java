@@ -15,6 +15,7 @@ import java.util.ServiceLoader;
 
 import org.junit.jupiter.api.Test;
 
+import io.brix.platform.identity.internal.PlatformBootstrapAdministration;
 import io.brix.platform.tenant.internal.TenantAdministration;
 import io.runtime.orchestrator.internalcontract.BrixRange;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptorLoader;
@@ -44,10 +45,17 @@ class PlatformAdminOperationalDescriptorTest {
         // Standard-link queue item 39, 39c, D267: contract 2.0.0 renamed the stable errors this module passes on.
         assertEquals(">=2.0.0 <3.0.0", tenantContract.versionRange());
         assertTrue(BrixRange.contains(TenantAdministration.CONTRACT_VERSION, tenantContract.versionRange()));
-        assertTrue(descriptor.requiredContracts().stream()
-            .anyMatch(contract -> "brix.internal.platform.bootstrap-administration".equals(contract.contractId())
-                && "io.brix.platform.identity.internal.PlatformBootstrapAdministration"
-                    .equals(contract.contractType())));
+        var bootstrapContract = descriptor.requiredContracts().stream()
+            .filter(contract -> "brix.internal.platform.bootstrap-administration".equals(contract.contractId()))
+            .findFirst()
+            .orElseThrow();
+        assertEquals("io.brix.platform.identity.internal.PlatformBootstrapAdministration",
+            bootstrapContract.contractType());
+        // Standard-link queue item 39, 39g, D269: contract 3.0.0 made the bootstrap owner's refusals categorized codes,
+        // which the two bootstrap handlers pass on instead of guessing a status from the exception's type.
+        assertEquals(">=3.0.0 <4.0.0", bootstrapContract.versionRange());
+        assertTrue(BrixRange.contains(PlatformBootstrapAdministration.CONTRACT_VERSION,
+                bootstrapContract.versionRange()));
         assertTrue(descriptor.requiredContracts().stream()
             .anyMatch(contract -> "brix.internal.platform.identity-administration".equals(contract.contractId())
                 && "io.brix.platform.identity.internal.PlatformIdentityAdministration"
