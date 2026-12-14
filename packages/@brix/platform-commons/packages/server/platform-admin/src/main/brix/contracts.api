@@ -5,6 +5,11 @@ schema platform-admin/create-platform-tenant-request 1.0.0 sha256:aab1c166cd5bc2
 schema platform-admin/current-first-owner-invitation 1.0.0 sha256:06cf64493ef7355a3108cee6245e6ffb7d02f5fe8cbdbcca84ec630e586ad290
 schema platform-admin/current-first-owner-invitation-request 1.0.0 sha256:8b12cb563564dfbaef9ac61d41549eaa4d23d5b926af3ba2966a42b1ed1d0cc9
 schema platform-admin/first-owner-invitation 1.0.0 sha256:f1151eaae4bf17425cc4872d2d1ddc690c5f98c2e3b05a071640fbd6b189d4ec
+schema platform-admin/platform-admin 1.0.0 sha256:c9a438bab686d553df92985f3a52f394b29e76413ca69c881dd4058f23aefbbf
+schema platform-admin/platform-admin-list-request 1.0.0 sha256:194fe3975be0f9aafd273540953c1446852d731ff2b46a4e2f666c691ba7adff
+schema platform-admin/platform-admin-page 1.0.0 sha256:0259d4d24f087a00759e7a46a0ea47b35dca3c2922b18f285277cc4ecdc55d9f
 schema platform-admin/platform-tenant 1.0.0 sha256:ac41b48c556b1066a3c1215e3015c7321951d9d3360cf8e692715d3730ee6de8
+schema platform-admin/platform-tenant-list-request 1.0.0 sha256:9e5829b6206d4d8c222efc4c1aed6c644327a17a5de38b256031ae61bee08564
+schema platform-admin/platform-tenant-page 1.0.0 sha256:e4665c95e4528a1cf1139dd16409c8c163fc9d045f4df4e09ddc870acc755d5f
 schema platform-admin/resend-first-owner-invitation-request 1.0.0 sha256:45d4bfb05c49b535c99e463a641dca83dc71c45c14f6f581f3229e79ca8ae224
 schema platform-admin/revoke-first-owner-invitation-request 1.0.0 sha256:f691254eb6199080aa7996ed38b2670b6cc23592f04018faef738c73868753aa

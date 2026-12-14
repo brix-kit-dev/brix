@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/platform-admin/1.0.0",
+  "title": "A platform administrator, as the platform console lists them",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["adminId", "identityId", "username", "email", "role", "status", "mfaEnabled"],
+  "properties": {
+    "adminId": { "type": "string", "minLength": 1 },
+    "identityId": { "type": "string", "minLength": 1 },
+    "username": { "type": "string" },
+    "email": { "type": "string" },
+    "role": { "type": "string", "minLength": 1 },
+    "status": { "type": "string", "minLength": 1 },
+    "mfaEnabled": { "type": "boolean" },
+    "notes": { "type": ["string", "null"] },
+    "createdAt": { "type": ["string", "null"] }
+  }
+}

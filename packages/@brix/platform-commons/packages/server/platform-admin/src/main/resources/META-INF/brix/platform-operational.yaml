@@ -217,8 +217,12 @@ endpoints:
       transport: http
       method: GET
       path: /api/platform/admins
+      # The runtime checks the query against the request schema before the handler: a page, size, sort or status the
+      # schema does not allow, an empty or repeated parameter and any other parameter are answered 400
+      # endpoint.invalid_request; the answer is checked against the page's schema (standard-link queue item 39, 39i,
+      # D271).
       request:
-        schemaRef: brix://schemas/empty/1.0.0
+        schemaRef: brix://schemas/platform-admin/platform-admin-list-request/1.0.0
       response:
         schemaRef: brix://schemas/platform-admin/platform-admin-page/1.0.0
       handlerId: platform.admins.list
@@ -239,8 +243,12 @@ endpoints:
       transport: http
       method: GET
       path: /api/platform/tenants
+      # The runtime checks the query against the request schema before the handler: a page, size, sort or status the
+      # schema does not allow, an empty or repeated parameter and any other parameter are answered 400
+      # endpoint.invalid_request; the answer is checked against the page's schema (standard-link queue item 39, 39i,
+      # D271).
       request:
-        schemaRef: brix://schemas/empty/1.0.0
+        schemaRef: brix://schemas/platform-admin/platform-tenant-list-request/1.0.0
       response:
         schemaRef: brix://schemas/platform-admin/platform-tenant-page/1.0.0
       handlerId: platform.tenants.list

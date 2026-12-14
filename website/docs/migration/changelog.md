@@ -583,6 +583,20 @@ All notable changes to Brix Framework are documented here.
   `null` as `application/json` when the tenant has none, where it was 200 with no body and no content type, which the
   invitation's schema did not allow. A tenant that does not exist is still 404 `platform-tenant.tenant_not_found`. The
   platform console reads `null` as no invitation and changes nothing.
+- **The tenant and platform administrator lists check their queries and their answers** (root BRX-RS-MANIFEST-018,
+  BRX-RS-MANIFEST-022; standard-link plan queue item 39, D271).
+  `GET /api/platform/tenants` and `GET /api/platform/admins` are typed. The runtime checks the query against
+  `platform-admin/platform-tenant-list-request/1.0.0` and `platform-admin/platform-admin-list-request/1.0.0` before the
+  handler: `page` is an integer from 0, `size` one from 1, `sort` a field the list sorts by, alone or with `asc` or
+  `desc` (`ASC`, `DESC`), `status` one of the list's statuses and `q` at most 256 characters, and nothing else may come
+  with them. A page or size that is no integer and a status the owner does not know are answered 400
+  `endpoint.invalid_request`, where they were 500 `platform.unknown`, and so are a page below 0, a size below 1, a
+  sort field or direction the list does not know, an empty or repeated parameter, a longer search and any other
+  parameter, which the lists took as page 0, size 1, `createdAt` descending, left out, the first, nothing found and
+  ignored. A size above 200 is still answered as 200 and a blank search still filters nothing. The answers are checked
+  against `platform-admin/platform-tenant-page/1.0.0` and `platform-admin/platform-admin-page/1.0.0`, which the lists
+  named and which did not exist; a row is `platform-admin/platform-tenant/1.0.0`, as a created tenant is, or
+  `platform-admin/platform-admin/1.0.0`. The platform console sends only values the schemas allow and changes nothing.
 - **An endpoint's body is read after the access checks, and only as JSON** (root 3.4.0 BRX-RS-MANIFEST-022). The
   runtime's controller no longer has Spring read the body before the dispatcher; the dispatcher reads it once the call
   has passed its checks, in `application/json` or `application/*+json`, as the host's JSON mapper reads it, and a

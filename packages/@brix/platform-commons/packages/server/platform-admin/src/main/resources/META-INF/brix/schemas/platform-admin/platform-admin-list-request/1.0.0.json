@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/platform-admin-list-request/1.0.0",
+  "title": "The query of GET /api/platform/admins",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "page": { "type": "integer", "minimum": 0, "maximum": 2147483647, "description": "The page, from 0; 0 when left out" },
+    "size": { "type": "integer", "minimum": 1, "maximum": 2147483647, "description": "Rows a page; 20 when left out, and a size above 200 is answered as 200" },
+    "sort": {
+      "type": "string",
+      "description": "A field, then its direction; a field alone sorts descending, and createdAt descending when left out",
+      "enum": [
+        "createdAt", "createdAt,asc", "createdAt,desc", "createdAt,ASC", "createdAt,DESC",
+        "adminId", "adminId,asc", "adminId,desc", "adminId,ASC", "adminId,DESC",
+        "id", "id,asc", "id,desc", "id,ASC", "id,DESC",
+        "identityId", "identityId,asc", "identityId,desc", "identityId,ASC", "identityId,DESC",
+        "role", "role,asc", "role,desc", "role,ASC", "role,DESC",
+        "status", "status,asc", "status,desc", "status,ASC", "status,DESC"
+      ]
+    },
+    "status": { "type": "string", "enum": ["ACTIVE", "REVOKED"] },
+    "q": { "type": "string", "maxLength": 256, "description": "Text the email or the username contains, in any case; a blank one filters nothing" }
+  }
+}
