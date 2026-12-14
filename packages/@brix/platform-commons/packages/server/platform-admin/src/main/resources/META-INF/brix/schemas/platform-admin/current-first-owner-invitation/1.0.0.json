@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/current-first-owner-invitation/1.0.0",
+  "title": "A tenant's current first owner invitation, without its token or link, or null when it has none",
+  "anyOf": [
+    { "$ref": "brix://schemas/platform-admin/first-owner-invitation/1.0.0" },
+    { "type": "null" }
+  ]
+}

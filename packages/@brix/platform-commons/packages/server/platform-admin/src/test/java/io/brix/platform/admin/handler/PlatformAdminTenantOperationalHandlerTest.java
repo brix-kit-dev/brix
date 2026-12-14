@@ -7,9 +7,11 @@
 package io.brix.platform.admin.handler;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -39,6 +41,7 @@ import io.brix.platform.audit.internal.PlatformAuditAdministration;
 import io.brix.platform.audit.internal.RecordPlatformAuditCommand;
 import io.brix.platform.tenant.internal.CreateFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.CreatePendingTenantCommand;
+import io.brix.platform.tenant.internal.FirstOwnerInvitationLookup;
 import io.brix.platform.tenant.internal.FirstOwnerInvitationView;
 import io.brix.platform.tenant.internal.ResendFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.RevokeFirstOwnerInvitationCommand;
@@ -60,6 +63,7 @@ import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
+import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 class PlatformAdminTenantOperationalHandlerTest {
 
@@ -67,6 +71,7 @@ class PlatformAdminTenantOperationalHandlerTest {
     private static final String INVITE = "platform.tenants.first-owner-invitations.create.v1";
     private static final String RESEND = "platform.tenants.first-owner-invitations.resend.v1";
     private static final String REVOKE = "platform.tenants.first-owner-invitations.revoke.v1";
+    private static final String CURRENT = "platform.tenants.first-owner-invitations.current.v1";
 
     private final TenantAdministration tenantAdministration = org.mockito.Mockito.mock(TenantAdministration.class);
     private final PlatformAuditAdministration audit = org.mockito.Mockito.mock(PlatformAuditAdministration.class);
@@ -284,6 +289,74 @@ class PlatformAdminTenantOperationalHandlerTest {
             contract, getClass().getClassLoader()));
     }
 
+    @Test
+    void theCurrentInvitationIsAnsweredAsItsSchemaSays() {
+        // Standard-link queue item 39, 39h, D270: the real descriptor and schemas, through the dispatcher.
+        when(tenantAdministration.latestFirstOwnerInvitation(any(FirstOwnerInvitationLookup.class))).thenReturn(
+            Optional.of(new FirstOwnerInvitationView(
+                7L, 42L, "owner@example.invalid", "PENDING", OffsetDateTime.parse("2026-07-28T12:00:00Z"))));
+
+        EndpointResponse answer = (EndpointResponse) current("42", Map.of());
+
+        assertEquals(200, answer.status());
+        JsonNode body = (JsonNode) answer.body();
+        assertEquals("7", body.get("invitationId").asString());
+        assertEquals("42", body.get("tenantId").asString());
+        assertEquals("PENDING", body.get("status").asString());
+        ArgumentCaptor<FirstOwnerInvitationLookup> lookup = ArgumentCaptor.forClass(FirstOwnerInvitationLookup.class);
+        verify(tenantAdministration).latestFirstOwnerInvitation(lookup.capture());
+        assertEquals(42L, lookup.getValue().tenantId());
+    }
+
+    @Test
+    void aTenantWithoutAnInvitationIsAnsweredWithNull() {
+        // The response schema allows null: the legacy handler answered nothing, unchecked, where its schema said an
+        // invitation (D270).
+        when(tenantAdministration.latestFirstOwnerInvitation(any(FirstOwnerInvitationLookup.class)))
+            .thenReturn(Optional.empty());
+
+        EndpointResponse answer = (EndpointResponse) current("42", Map.of());
+
+        assertEquals(200, answer.status());
+        assertTrue(((JsonNode) answer.body()).isNull());
+    }
+
+    @ParameterizedTest
+    @MethodSource("currentReadsTheSchemaRefuses")
+    void aCurrentReadTheSchemaRefusesNeverReachesTheOwner(String tenantId, Map<String, List<String>> query) {
+        // A tenant id that is no positive integer was a 500 (39h): the runtime now refuses it with 400
+        // endpoint.invalid_request, as it does on the other invitation endpoints.
+        assertThrows(EndpointRequestInvalidException.class, () -> current(tenantId, query));
+
+        verify(tenantAdministration, never()).latestFirstOwnerInvitation(any(FirstOwnerInvitationLookup.class));
+    }
+
+    static Stream<Arguments> currentReadsTheSchemaRefuses() {
+        return Stream.of(
+            Arguments.of("abc", Map.of()),
+            Arguments.of("0", Map.of()),
+            Arguments.of("-1", Map.of()),
+            Arguments.of("4.5", Map.of()),
+            Arguments.of("99999999999999999999", Map.of()),
+            // The path names the tenant, and nothing else comes with it.
+            Arguments.of("42", Map.of("status", List.of("PENDING"))));
+    }
+
+    @Test
+    void theCurrentInvitationIsATypedReadOfItsTwoSchemas() {
+        EndpointContract contract = endpoint(CURRENT).contract();
+        GetFirstOwnerInvitationStatusHandler handler = new GetFirstOwnerInvitationStatusHandler(context);
+
+        // TypedEndpointRules accepts a handler of the old shape without looking at its schemas, which it ignores.
+        assertInstanceOf(TypedEndpointHandler.class, handler);
+        assertEquals("brix://schemas/platform-admin/current-first-owner-invitation-request/1.0.0",
+            contract.requestSchemaRef());
+        assertEquals("brix://schemas/platform-admin/current-first-owner-invitation/1.0.0",
+            contract.responseSchemaRef());
+        assertEquals(200, contract.status());
+        assertEquals(Optional.empty(), TypedEndpointRules.problem(handler, contract, getClass().getClassLoader()));
+    }
+
     private Object create(Map<String, Object> request) {
         return call(CREATE, new CreatePlatformTenantHandler(context), "/api/platform/tenants", request,
             "platform:tenant:create");
@@ -302,6 +375,12 @@ class PlatformAdminTenantOperationalHandlerTest {
     private Object revoke(String invitationId, Map<String, List<String>> query) {
         return call(REVOKE, new RevokeFirstOwnerInvitationHandler(context),
             "/api/platform/tenants/42/first-owner-invitations/" + invitationId, null, query,
+            "platform:tenant:first-owner-invite");
+    }
+
+    private Object current(String tenantId, Map<String, List<String>> query) {
+        return call(CURRENT, new GetFirstOwnerInvitationStatusHandler(context),
+            "/api/platform/tenants/" + tenantId + "/first-owner-invitations/current", null, query,
             "platform:tenant:first-owner-invite");
     }
 

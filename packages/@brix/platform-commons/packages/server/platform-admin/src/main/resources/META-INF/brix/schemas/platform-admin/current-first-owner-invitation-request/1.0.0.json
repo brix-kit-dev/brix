@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/current-first-owner-invitation-request/1.0.0",
+  "title": "The path variable of GET /api/platform/tenants/{tenantId}/first-owner-invitations/current",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tenantId"],
+  "properties": {
+    "tenantId": { "type": "integer", "minimum": 1 }
+  }
+}

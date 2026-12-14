@@ -573,6 +573,16 @@ All notable changes to Brix Framework are documented here.
   verified session whose bootstrap state is missing, which only a broken installation has, is 500 `platform.unknown`,
   where it was 409. The internal contract `PlatformBootstrapAdministration` is 3.0.0 and platform-admin requires
   `>=3.0.0 <4.0.0`.
+- **The FIRST_OWNER invitation read checks its request and its answer** (root BRX-RS-MANIFEST-022, ERROR-018;
+  standard-link plan queue item 39, D270).
+  `GET /api/platform/tenants/{tenantId}/first-owner-invitations/current` is typed, as the invitation's creation,
+  resend and revoke are. The runtime checks the path's tenant against
+  `platform-admin/current-first-owner-invitation-request/1.0.0` before the handler, so a tenant id that is no positive
+  integer is answered 400 `endpoint.invalid_request`, where it was 500 `platform.unknown`, and so is a query parameter,
+  which the endpoint ignored. Its answer is `platform-admin/current-first-owner-invitation/1.0.0`: the invitation, or
+  `null` as `application/json` when the tenant has none, where it was 200 with no body and no content type, which the
+  invitation's schema did not allow. A tenant that does not exist is still 404 `platform-tenant.tenant_not_found`. The
+  platform console reads `null` as no invitation and changes nothing.
 - **An endpoint's body is read after the access checks, and only as JSON** (root 3.4.0 BRX-RS-MANIFEST-022). The
   runtime's controller no longer has Spring read the body before the dispatcher; the dispatcher reads it once the call
   has passed its checks, in `application/json` or `application/*+json`, as the host's JSON mapper reads it, and a

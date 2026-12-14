@@ -335,10 +335,13 @@ endpoints:
       transport: http
       method: GET
       path: /api/platform/tenants/{tenantId}/first-owner-invitations/current
+      # The runtime checks the path's tenant against the request schema before the handler, as on the other invitation
+      # endpoints; a tenant without an invitation is answered with null, which the response schema allows
+      # (standard-link queue item 39, 39h, D270).
       request:
-        schemaRef: brix://schemas/empty/1.0.0
+        schemaRef: brix://schemas/platform-admin/current-first-owner-invitation-request/1.0.0
       response:
-        schemaRef: brix://schemas/platform-admin/first-owner-invitation/1.0.0
+        schemaRef: brix://schemas/platform-admin/current-first-owner-invitation/1.0.0
       handlerId: platform.tenants.first-owner-invitations.current
       authentication:
         mode: required
