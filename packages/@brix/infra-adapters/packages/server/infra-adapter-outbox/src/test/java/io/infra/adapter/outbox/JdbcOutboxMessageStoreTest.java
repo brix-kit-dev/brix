@@ -20,6 +20,14 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import javax.sql.DataSource;
 
@@ -27,6 +35,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -45,7 +54,9 @@ class JdbcOutboxMessageStoreTest {
 
     private static final OffsetDateTime NOW = OffsetDateTime.parse("2026-07-28T01:00:00Z");
 
+    private final ExecutorService otherRelay = Executors.newSingleThreadExecutor();
     private JdbcTemplate jdbcTemplate;
+    private TransactionTemplate transactions;
     private JdbcOutboxMessageStore store;
     private String table;
 
@@ -64,7 +75,8 @@ class JdbcOutboxMessageStoreTest {
         org.springframework.jdbc.datasource.DataSourceTransactionManager transactionManager =
             new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource);
         table = "outbox_test_" + Long.toHexString(System.nanoTime());
-        store = new JdbcOutboxMessageStore(jdbcTemplate, new TransactionTemplate(transactionManager), table);
+        transactions = new TransactionTemplate(transactionManager);
+        store = new JdbcOutboxMessageStore(jdbcTemplate, transactions, table);
         jdbcTemplate.execute("""
             CREATE TABLE %s (
                 message_id VARCHAR(64) PRIMARY KEY,
@@ -100,6 +112,7 @@ class JdbcOutboxMessageStoreTest {
 
     @AfterEach
     void dropTable() {
+        otherRelay.shutdownNow();
         jdbcTemplate.execute("DROP TABLE IF EXISTS " + table);
     }
 
@@ -131,16 +144,16 @@ class JdbcOutboxMessageStoreTest {
     void aBacklogOfAKeyDueBeforeItsEarlierMessageDoesNotFillTheBatch() {
         // Those messages cannot leave before the earlier one, so as candidates they would take the batch from it for good.
         insert("a", "PENDING", 0, NOW.minusSeconds(1), null, "key-1", NOW.minusSeconds(30));
-        insert("b", "PENDING", 0, NOW.minusSeconds(40), null, "key-1", NOW.minusSeconds(29));
-        insert("c", "PENDING", 0, NOW.minusSeconds(40), null, "key-1", NOW.minusSeconds(28));
-        insert("d", "PENDING", 0, NOW.minusSeconds(40), null, "key-1", NOW.minusSeconds(27));
+        for (int i = 1; i <= 10; i++) {
+            insert("b-" + i, "PENDING", 0, NOW.minusSeconds(40), null, "key-1", NOW.minusSeconds(29));
+        }
         insert("e", "PENDING", 0, NOW.minusSeconds(20), null, "key-2", NOW.minusSeconds(26));
 
         List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 2);
 
         assertEquals(List.of("e", "a"), claimed.stream().map(CanonicalOutboxMessage::messageId).toList());
         store.markPublished("relay-a", "a", NOW.plusSeconds(1));
-        assertEquals(List.of("b", "c"), store.claimDue("relay-b", NOW.plusSeconds(2), Duration.ofSeconds(30), 2).stream()
+        assertEquals(List.of("b-1", "b-2"), store.claimDue("relay-b", NOW.plusSeconds(2), Duration.ofSeconds(30), 2).stream()
             .map(CanonicalOutboxMessage::messageId).toList());
     }
 
@@ -173,7 +186,9 @@ class JdbcOutboxMessageStoreTest {
     @Test
     void aMessageBehindALeftOutOneTakesNoPlaceInTheBatchEither() {
         insertTyped("a", "Refused", "key-1", NOW.minusSeconds(30));
-        insertTyped("b", "Taken", "key-1", NOW.minusSeconds(20));
+        for (int i = 1; i <= 5; i++) {
+            insertTyped("b-" + i, "Taken", "key-1", NOW.minusSeconds(20));
+        }
         insertTyped("c", "Taken", "key-2", NOW.minusSeconds(10));
 
         List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 1, Set.of("Refused"));
@@ -438,6 +453,72 @@ class JdbcOutboxMessageStoreTest {
     }
 
     @Test
+    void aClaimTakesTheOthersWhileAnotherTransactionHoldsAMessage() throws Exception {
+        // Who waits for nobody cannot deadlock. The held message's successor stays behind it: its key leaves in order.
+        insert("a", "PENDING", 0, NOW.minusSeconds(3), null, "key-1", NOW.minusSeconds(30));
+        insert("b", "PENDING", 0, NOW.minusSeconds(2), null, "key-1", NOW.minusSeconds(20));
+        insert("c", "PENDING", 0, NOW.minusSeconds(1), null, "key-2", NOW.minusSeconds(10));
+
+        List<String> others = whileAnotherTransaction("UPDATE " + table + " SET last_error_code = 'HELD'"
+            + " WHERE message_id = 'a'", () -> claim(store, "relay-b", 10));
+
+        assertEquals(List.of("c"), others);
+        assertEquals(List.of("a", "b"), claim(store, "relay-a", 10));
+    }
+
+    @Test
+    void relaysThatReadTheSameMessagesInOppositeOrdersShareThem() throws Exception {
+        // Relay a has read "a" and "b" when "a" is released for a later try, so relay b reads "b" first. Each claims one
+        // and comes to the one the other has locked: if it waited, the database would end one of them as a deadlock.
+        insert("a", "PENDING", 0, NOW.minusSeconds(3), null, "key-1", NOW.minusSeconds(30));
+        insert("b", "PENDING", 0, NOW.minusSeconds(2), null, "key-2", NOW.minusSeconds(20));
+        CountDownLatch aIsClaimed = new CountDownLatch(1);
+        CountDownLatch bIsClaimed = new CountDownLatch(1);
+        AtomicReference<Future<List<String>>> other = new AtomicReference<>();
+        JdbcOutboxMessageStore relayB = observed(() -> { }, () -> {
+            bIsClaimed.countDown();
+            await(aIsClaimed);
+        });
+        JdbcOutboxMessageStore relayA = observed(() -> {
+            elsewhere(() -> jdbcTemplate.update("UPDATE " + table + " SET available_at = ? WHERE message_id = 'a'",
+                timestamp(NOW.minusSeconds(1))));
+            other.set(otherRelay.submit(() -> claim(relayB, "relay-b", 10)));
+            await(bIsClaimed);
+        }, aIsClaimed::countDown);
+
+        String here = outcome(() -> claim(relayA, "relay-a", 10));
+        assertEquals("a claims [a], b claims [b]",
+            "a claims " + here + ", b claims " + outcome(() -> other.get().get(10, TimeUnit.SECONDS)));
+    }
+
+    @Test
+    void aClaimTakesTheNextMessagesWhileAnotherRelayClaimsAWholeBatch() {
+        for (int i = 1; i <= 5; i++) {
+            insert("m-" + i, "PENDING", 0, NOW.minusSeconds(10 - i), null, "key-" + i, NOW.minusSeconds(30 - i));
+        }
+
+        List<String> claimed = whileAnotherTransaction("UPDATE " + table + " SET last_error_code = 'HELD'"
+            + " WHERE message_id IN ('m-1', 'm-2')", () -> claim(store, "relay-b", 2));
+
+        assertEquals(List.of("m-3", "m-4"), claimed);
+    }
+
+    @Test
+    void aMessageThatIsRepublishedAtThatMomentIsNotPurged() throws Exception {
+        OffsetDateTime cutoff = NOW.minusDays(14);
+        for (int i = 1; i <= 3; i++) {
+            insert("old-" + i, "PUBLISHED", 1, NOW.minusDays(20), null, "key-" + i, NOW.minusDays(20));
+            published("old-" + i, cutoff.minusSeconds(i));
+        }
+
+        int purged = whileAnotherTransaction("UPDATE " + table + " SET status = 'PENDING' WHERE message_id = 'old-1'",
+            () -> store.purge(cutoff, 10));
+
+        assertEquals(2, purged);
+        assertEquals(List.of("old-1"), claim(store, "relay-a", 10));
+    }
+
+    @Test
     void publishedAndDiscardedMessagesOlderThanTheCutoffArePurgedABatchAtATime() {
         OffsetDateTime cutoff = NOW.minusDays(14);
         for (int i = 1; i <= 3; i++) {
@@ -460,6 +541,22 @@ class JdbcOutboxMessageStoreTest {
     }
 
     @Test
+    void aPurgeKeepsItsLimitWhereTheDatabaseTakesTheOutboxForSmall() {
+        // PostgreSQL joins such a table row by row and would choose the batch anew for each of them.
+        OffsetDateTime cutoff = NOW.minusDays(14);
+        for (int i = 1; i <= 5; i++) {
+            insert("old-" + i, "PUBLISHED", 1, NOW.minusDays(20), null, "key-" + i, NOW.minusDays(20));
+            published("old-" + i, cutoff.minusSeconds(i));
+            if (i == 1) {
+                jdbcTemplate.execute((System.getenv("BRIX_P0_POSTGRES_URL") == null ? "ANALYZE TABLE " : "ANALYZE ") + table);
+            }
+        }
+
+        assertEquals(2, store.purge(cutoff, 2));
+        assertEquals(3, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class));
+    }
+
+    @Test
     void backlogSnapshotReportsPendingInFlightParkedAndOldestAge() {
         insert("m-6", "PENDING", 0, NOW.minusSeconds(60), null);
         insert("m-7", "IN_FLIGHT", 1, NOW.minusSeconds(20), NOW.plusSeconds(30));
@@ -471,6 +568,71 @@ class JdbcOutboxMessageStoreTest {
         assertEquals(1, snapshot.inFlightCount());
         assertEquals(1, snapshot.parkedCount());
         assertEquals(Duration.ofSeconds(60), snapshot.oldestPendingAge());
+    }
+
+    private static List<String> claim(JdbcOutboxMessageStore outbox, String relay, int batch) {
+        return outbox.claimDue(relay, NOW, Duration.ofSeconds(30), batch).stream()
+            .map(CanonicalOutboxMessage::messageId)
+            .toList();
+    }
+
+    /** What a relay claimed, or why it failed: either of two relays may be the one the database ends. */
+    private static String outcome(Callable<List<String>> claim) {
+        try {
+            return claim.call().toString();
+        } catch (Exception failure) {
+            return failure.toString();
+        }
+    }
+
+    /** A relay's store that does something once it has read its candidates, and once it has claimed the first of them. */
+    private JdbcOutboxMessageStore observed(Runnable hasRead, Runnable hasClaimedOne) {
+        AtomicBoolean claimedOne = new AtomicBoolean();
+        JdbcTemplate statements = new JdbcTemplate(jdbcTemplate.getDataSource()) {
+            @Override
+            public <T> List<T> query(String sql, RowMapper<T> rowMapper, Object... arguments) {
+                List<T> rows = super.query(sql, rowMapper, arguments);
+                if (!claimedOne.get()) {
+                    hasRead.run();
+                }
+                return rows;
+            }
+
+            @Override
+            public int update(String sql, Object... arguments) {
+                int rows = super.update(sql, arguments);
+                if (claimedOne.compareAndSet(false, true)) {
+                    hasClaimedOne.run();
+                }
+                return rows;
+            }
+        };
+        return new JdbcOutboxMessageStore(statements, transactions, table);
+    }
+
+    /** Runs {@code work} on another thread while a transaction that has run {@code statement} is open, then commits it. */
+    private <T> T whileAnotherTransaction(String statement, Callable<T> work) {
+        return transactions.execute(status -> {
+            assertTrue(jdbcTemplate.update(statement) > 0);
+            return elsewhere(work);
+        });
+    }
+
+    /** What another relay or clean-up does meanwhile. It must not wait for this thread's transaction. */
+    private <T> T elsewhere(Callable<T> work) {
+        try {
+            return otherRelay.submit(work).get(10, TimeUnit.SECONDS);
+        } catch (Exception failure) {
+            throw new AssertionError("it waited for the other transaction, or failed", failure);
+        }
+    }
+
+    private static void await(CountDownLatch other) {
+        try {
+            assertTrue(other.await(10, TimeUnit.SECONDS), "the other relay did not come this far");
+        } catch (InterruptedException interrupted) {
+            throw new AssertionError(interrupted);
+        }
     }
 
     private void insert(

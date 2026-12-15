@@ -42,9 +42,12 @@ import io.runtime.orchestrator.outbox.ParkedOutboxMessage;
  * <p>Messages leave in the order the database numbered them ({@code seq}, an identity column of the
  * canonical table), not by the producers' clocks. A message is claimed only while every earlier message
  * of its partition key that is still pending or in flight belongs to the same claim; the claim UPDATE
- * checks this itself, so two relays that read the same candidates cannot split one key between them
- * (root BRX-RS-MESSAGE-027). A claimed row that does not form a canonical message is parked with
- * {@value #ERROR_INVALID_ROW} instead of failing the claim.</p>
+ * checks this itself, so two relays cannot split one key between them (root BRX-RS-MESSAGE-027). A claimed
+ * row that does not form a canonical message is parked with {@value #ERROR_INVALID_ROW} instead of failing
+ * the claim.</p>
+ *
+ * <p>A claim and a purge never wait for a row another transaction has locked, such as a message another relay is
+ * claiming: they leave it out. The other one deals with it, or the next pass does.</p>
  *
  * @author Brix Platform Authors
  * @since 3.0.10
@@ -59,6 +62,9 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
 
     /** Error code of a claimed row that does not form a canonical message. */
     public static final String ERROR_INVALID_ROW = "OUTBOX_INVALID_ROW";
+
+    /** A claim reads this many times its batch, so four relays that claim at the same moment each find a batch. */
+    private static final int CANDIDATES_PER_MESSAGE = 4;
 
     private static final Logger log = LoggerFactory.getLogger(JdbcOutboxMessageStore.class);
 
@@ -152,12 +158,13 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
             arguments.addAll(List.of(STATUS_PENDING, STATUS_IN_FLIGHT));
             arguments.addAll(leftOutTypes);
         }
-        arguments.add(batchSize);
+        arguments.add(batchSize * CANDIDATES_PER_MESSAGE);
         return transactionTemplate.execute(status -> {
             // A message stays behind an earlier one of its partition key that waits for its retry or is in
             // flight (root BRX-RS-MESSAGE-027). What has been due longest goes first, so a message that waited does not
             // keep the others from their turn; a message due before an earlier one of its key waits for that one, or
             // a backlog of its key would fill the batch without the earlier one that has to leave first.
+            // This statement does not lock: with a large backlog the database then has no fast plan for it.
             List<Candidate> candidates = jdbcTemplate.query("""
                 SELECT m.message_id, m.partition_key, m.seq
                   FROM %1$s m
@@ -188,15 +195,20 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
             List<CanonicalOutboxMessage> claimed = new ArrayList<>();
             OffsetDateTime claimUntil = now.plus(leaseDuration);
             for (Candidate candidate : candidates) {
-                // Every earlier message of the key that is still pending or in flight must be ours already:
-                // another relay may hold one that this transaction cannot see as claimed yet.
+                if (claimed.size() == batchSize) {
+                    break;
+                }
+                // A message another transaction has locked is left out, not waited for: relays that claim at the same
+                // moment, each in an order of its own, would deadlock. Every earlier message of the key that is still
+                // pending or in flight must be ours already: another relay may hold one that this transaction cannot
+                // see as claimed yet.
                 int updated = jdbcTemplate.update("""
                     UPDATE %1$s
                        SET status = ?,
                            claim_owner = ?,
                            claim_until = ?,
                            attempt_count = attempt_count + 1
-                     WHERE message_id = ?
+                     WHERE message_id = (SELECT message_id FROM %1$s WHERE message_id = ? FOR UPDATE SKIP LOCKED)
                        AND (
                             (status = ? AND available_at <= ?)
                          OR (status = ? AND claim_until < ?)
@@ -483,14 +495,19 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
         if (limit <= 0) {
             throw new IllegalArgumentException("limit must be positive");
         }
+        // The WITH makes the database choose the rows once. Without it, it may choose again for each row of a small table,
+        // skip those it has just deleted, and so delete more than the limit.
         return jdbcTemplate.update("""
             DELETE FROM %1$s
              WHERE message_id IN (
-                SELECT message_id
-                  FROM %1$s
-                 WHERE (status = ? AND published_at < ?)
-                    OR (status = ? AND available_at < ?)
-                 LIMIT ?)
+                WITH expired AS (
+                    SELECT message_id
+                      FROM %1$s
+                     WHERE (status = ? AND published_at < ?)
+                        OR (status = ? AND available_at < ?)
+                     LIMIT ?
+                       FOR UPDATE SKIP LOCKED)
+                SELECT message_id FROM expired)
             """.formatted(tableName),
             STATUS_PUBLISHED,
             timestamp(before),

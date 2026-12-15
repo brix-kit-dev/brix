@@ -15,7 +15,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * Deletes a batch of expired rows from a canonical messaging table (root BRX-RS-MESSAGE-026; Kafka design D34): the
- * rows whose time column is before the cutoff, at most a limit, chosen by their primary key, in one statement.
+ * rows whose time column is before the cutoff, at most a limit, chosen by their primary key, in one statement. Rows
+ * another transaction has locked are left out, not waited for, so clean-ups of two hosts cannot deadlock: the other
+ * host deletes them, or the next pass does.
  *
  * @author Brix Platform Authors
  * @since 3.3.0
@@ -58,7 +60,10 @@ final class ExpiredRecords {
             throw new IllegalArgumentException("limit must be positive");
         }
         String columns = String.join(", ", key);
-        return jdbc.update("DELETE FROM " + table + " WHERE (" + columns + ") IN (SELECT " + columns + " FROM " + table
-            + " WHERE " + timeColumn + " < ? LIMIT ?)", Timestamp.from(before.toInstant()), limit);
+        // The WITH makes the database choose the rows once. Without it, it may choose again for each row of a small table,
+        // skip those it has just deleted, and so delete more than the limit.
+        return jdbc.update("DELETE FROM " + table + " WHERE (" + columns + ") IN (WITH expired AS (SELECT " + columns
+            + " FROM " + table + " WHERE " + timeColumn + " < ? LIMIT ? FOR UPDATE SKIP LOCKED) SELECT " + columns
+            + " FROM expired)", Timestamp.from(before.toInstant()), limit);
     }
 }

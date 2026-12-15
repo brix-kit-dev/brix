@@ -1099,6 +1099,16 @@ All notable changes to Brix Framework are documented here.
     `brix.query.max-depth`, so it can be higher or lower than the one logged before.
   - A unit of work that is nested deeper than connections are kept for is logged once, at WARN, as
     `event=connection_pool.nesting_not_covered` with its transaction's name.
+- **Relays and clean-ups of two hosts no longer deadlock** (root BRX-RS-MESSAGE-027; standard-link plan queue item 43,
+  D277). Every host's relay claims messages from the same outboxes, and every host deletes old rows from them, from the
+  inboxes and from the tables of idempotency keys and command outcomes. They chose rows first and locked them
+  afterwards, so two hosts at work at the same moment could lock the same rows in opposite orders. PostgreSQL then ended
+  one of the two, and that host's round or clean-up failed and was tried again. Now they leave out the rows another
+  transaction has locked (`FOR UPDATE SKIP LOCKED`), so none of them waits:
+  - a relay leaves the messages another relay is claiming to that one, and takes the next ones. The messages of one key
+    still leave in order;
+  - a clean-up leaves rows that somebody else has locked to the other host, or to its next pass;
+  - a host that runs alone works as before.
 
 ---
 
