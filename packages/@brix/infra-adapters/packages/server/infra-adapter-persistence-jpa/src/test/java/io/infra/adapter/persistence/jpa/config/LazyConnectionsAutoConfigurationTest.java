@@ -25,15 +25,21 @@ import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
+import org.springframework.boot.micrometer.metrics.autoconfigure.CompositeMeterRegistryAutoConfiguration;
+import org.springframework.boot.micrometer.metrics.autoconfigure.MetricsAutoConfiguration;
+import org.springframework.boot.micrometer.metrics.autoconfigure.export.simple.SimpleMetricsExportAutoConfiguration;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 import com.zaxxer.hikari.HikariDataSource;
 
+import io.infra.adapter.persistence.jpa.ConnectionAcquisition;
 import io.infra.adapter.persistence.jpa.OwnerPersistenceUnits;
 import io.infra.adapter.persistence.jpa.config.tenant.TenantRecordRepository;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
@@ -43,8 +49,9 @@ import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
 
 /**
- * The Host's Hibernate takes pooled connections lazily, and a query's provider waits for one no longer than the
- * query's deadline (query design §5.8 items 2 and 3), on Spring Boot's own HikariCP pool.
+ * The Host's Hibernate takes pooled connections lazily, a query's provider waits for one no longer than the query's
+ * deadline, and new work leaves connections for work already begun (query design §5.8 items 2, 3 and 6), on Spring
+ * Boot's own HikariCP pool.
  */
 class LazyConnectionsAutoConfigurationTest {
 
@@ -130,6 +137,66 @@ class LazyConnectionsAutoConfigurationTest {
                     release.countDown();
                     holder.join(30_000);
                 }
+            });
+    }
+
+    @Test
+    void newWorkLeavesConnectionsForWorkAlreadyBegunAndTheMetersShowWhoWaits() {
+        // The test owner's manifest declares no query: another owner's write, a read and an audit record may start inside.
+        runner.withConfiguration(AutoConfigurations.of(
+                MetricsAutoConfiguration.class,
+                CompositeMeterRegistryAutoConfiguration.class,
+                SimpleMetricsExportAutoConfiguration.class,
+                TenantIsolationMetricsAutoConfiguration.class))
+            .withPropertyValues("spring.datasource.hikari.maximum-pool-size=4")
+            .run(context -> {
+                assertNull(context.getStartupFailure());
+                HikariDataSource pool = context.getBean(HikariDataSource.class);
+                Gauge waiting = context.getBean(MeterRegistry.class).get(ConnectionAcquisition.WAITING).gauge();
+                PersistenceCapability persistence = persistence(context);
+                TenantRecordRepository records = persistence.repository(TenantRecordRepository.class);
+                CountDownLatch holding = new CountDownLatch(1);
+                CountDownLatch release = new CountDownLatch(1);
+                Thread first = new Thread(() -> TenantScopes.within(TENANT, () -> persistence.unitOfWork()
+                    .required(() -> {
+                        records.findByLabel("none");
+                        holding.countDown();
+                        awaitQuietly(release);
+                        return null;
+                    })), "holds-the-connection-new-work-may-have");
+                Thread second = new Thread(() -> TenantScopes.within(TENANT,
+                    () -> persistence.unitOfWork().required(() -> records.findByLabel("none"))), "waits");
+                first.start();
+                try {
+                    assertTrue(holding.await(30, SECONDS));
+                    second.start();
+                    long end = System.nanoTime() + SECONDS.toNanos(30);
+                    while (waiting.value() != 1.0) {
+                        assertTrue(System.nanoTime() < end, "waiting: " + waiting.value());
+                        Thread.sleep(5);
+                    }
+                    assertEquals(1, active(pool), "three of the four connections are free");
+                } finally {
+                    release.countDown();
+                    first.join(30_000);
+                    second.join(30_000);
+                }
+                assertEquals(0.0, waiting.value());
+                assertEquals(0, active(pool));
+            });
+    }
+
+    @Test
+    void withoutLazyConnectionsNothingIsKeptAndNobodyWaits() {
+        runner.withConfiguration(AutoConfigurations.of(
+                MetricsAutoConfiguration.class,
+                CompositeMeterRegistryAutoConfiguration.class,
+                SimpleMetricsExportAutoConfiguration.class,
+                TenantIsolationMetricsAutoConfiguration.class))
+            .withPropertyValues("brix.persistence.lazy-connections=false")
+            .run(context -> {
+                assertNull(context.getStartupFailure());
+                assertNull(context.getBean(MeterRegistry.class).find(ConnectionAcquisition.WAITING).gauge());
             });
     }
 

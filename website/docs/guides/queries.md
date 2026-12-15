@@ -407,12 +407,24 @@ brix:
 
 Only `max-deadline` has no default. A timeout policy longer than the cap keeps the host from starting.
 
-**Connections.** A unit of work takes a pooled connection only when its first statement runs, and a query's provider
-waits for a free connection no longer than the query's deadline. When the pool stays exhausted, the call fails within
-its deadline: `query.deadline_exceeded` when the wait used up the deadline, or a transient `query.provider_failed` when
-the pool's own timeout ended it first. At startup the host logs `event=connection_pool.too_small` at WARN when the pool
-is smaller than one connection per relay, per consumer and per query level, plus one for a request.
-`brix.persistence.lazy-connections: false` turns lazy connections off.
+**Connections.** A unit of work takes a pooled connection only when its first statement runs. A unit of work that has
+one keeps it while it calls another plugin, whose own unit of work needs a second.
+
+- **Work that has begun comes first.** New work, such as a request, a delivery or a relay's round, gets a connection
+  only while enough are left for what may start inside work that has begun: one for another owner's write, one for each
+  query of the longest chain the plugins' manifests declare (at least one, because owners also read from each other
+  through internal contracts), and one for an audit record. With more callers than connections, new work waits and what
+  has begun finishes. Otherwise callers that hold one connection each could all wait for a second.
+- **Waits are bounded.** A query's provider waits for a connection no longer than the query's deadline. When none comes
+  in time, the call fails within its deadline: `query.deadline_exceeded` when the wait used up the deadline, or a
+  transient `query.provider_failed` when the pool's own timeout ended it first.
+- **Size.** At startup the host logs `event=connection_pool.checked` with the pool's size and the least it should have,
+  or `event=connection_pool.too_small` at WARN when it has less: one connection per relay and per consumer, one for a
+  request, and those kept for what starts inside it. New work never uses the kept ones, three where no plugin sends a
+  query, so add them when you size the pool for a number of requests at once. The database has to let every host open its
+  whole pool, so PostgreSQL's `max_connections` covers all of them.
+
+`brix.persistence.lazy-connections: false` turns all of this off, except the check at startup.
 
 ## Testing
 
@@ -432,6 +444,7 @@ is smaller than one connection per relay, per consumer and per query level, plus
 | `brix_query_calls_seconds` | `consumer`, `query`, `outcome` | Call durations; `outcome` is `ok` or the error code |
 | `brix_query_circuit_open` | `consumer`, `query` | 1 while the breaker is open |
 | `brix_query_in_flight` | `query` | Calls running now |
+| `brix_persistence_connections_waiting` | | Threads waiting until a connection is free that is not kept for work already begun. They have not asked the pool yet, so `hikaricp_connections_pending` does not count them |
 
 The labels never carry a tenant, a user or request values. The enterprise host's alert rules
 (`prometheus-rules/queries.rules.yml`) cover three cases:

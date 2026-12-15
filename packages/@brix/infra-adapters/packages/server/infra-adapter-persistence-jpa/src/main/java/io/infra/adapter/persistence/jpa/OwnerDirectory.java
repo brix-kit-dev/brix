@@ -31,6 +31,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import io.runtime.manifest.loader.ManifestLoadException;
@@ -151,6 +153,37 @@ final class OwnerDirectory {
                 .orElse(0);
         }
         return new ConnectionPoolBudget.Demand(relays, consumers);
+    }
+
+    /**
+     * Returns the longest chain of queries the active manifests declare: how often a plugin that consumes a query can
+     * call a provider that consumes one itself, and so on. Versions are not compared, so it is never too short.
+     *
+     * @param maxDepth how deeply the Host lets queries call queries; ends a chain of optional queries that is a circle
+     */
+    int longestQueryChain(int maxDepth) {
+        Set<String> callers = Set.copyOf(ownerIds());
+        int length = 0;
+        while (length < maxDepth) {
+            Set<String> asked = callers.stream()
+                .flatMap(ownerId -> queries(ownerId, PluginManifest.ContractSection::getConsumes))
+                .collect(Collectors.toSet());
+            callers = ownerIds().stream()
+                .filter(ownerId -> queries(ownerId, PluginManifest.ContractSection::getProvides).anyMatch(asked::contains))
+                .collect(Collectors.toSet());
+            if (callers.isEmpty()) {
+                break;
+            }
+            length++;
+        }
+        return length;
+    }
+
+    private Stream<String> queries(String ownerId,
+            Function<PluginManifest.ContractSection, List<PluginManifest.ContractRef>> direction) {
+        return manifestOf(ownerId).map(PluginManifest::getQueries).map(direction).orElse(List.of()).stream()
+            .map(PluginManifest.ContractRef::getQueryType)
+            .filter(Objects::nonNull);
     }
 
     /**

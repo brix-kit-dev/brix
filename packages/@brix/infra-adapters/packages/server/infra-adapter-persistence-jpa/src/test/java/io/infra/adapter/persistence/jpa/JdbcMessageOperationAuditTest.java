@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -29,6 +30,8 @@ import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
 import org.springframework.orm.jpa.persistenceunit.PersistenceManagedTypes;
 import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
+import org.springframework.transaction.TransactionExecution;
+import org.springframework.transaction.TransactionExecutionListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.infra.adapter.persistence.jpa.custodial.PolicyAuditRow;
@@ -111,6 +114,23 @@ class JdbcMessageOperationAuditTest {
         assertThat(row.get("REASON_CODE")).isEqualTo("operator-request");
         assertThat(row.get("TRACE_ID")).isNotNull();
         assertThat(row.get("WRITER")).isEqualTo(MessageOperationAudit.CUSTODIAN);
+    }
+
+    @Test
+    void theRecordsTransactionIsACustodians() {
+        // By its name the pool knows that nothing starts inside it (query design §5.8 item 6).
+        List<String> begun = new ArrayList<>();
+        transactionManager.addListener(new TransactionExecutionListener() {
+            @Override
+            public void beforeBegin(TransactionExecution transaction) {
+                begun.add(transaction.getTransactionName());
+            }
+        });
+
+        audit().record(MessageOperation.of(MessageOperationAudit.REPLAYED, "event-1", "platform-audit.identity-locked",
+            "ops-alice", "svc-operator", "projection fixed"));
+
+        assertThat(begun).containsExactly(ConnectionReserve.CUSTODIAN + MessageOperationAudit.CUSTODIAN);
     }
 
     @Test

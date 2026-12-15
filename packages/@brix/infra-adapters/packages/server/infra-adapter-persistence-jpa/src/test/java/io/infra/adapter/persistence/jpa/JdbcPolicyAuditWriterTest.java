@@ -15,6 +15,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -34,6 +35,8 @@ import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
 import org.springframework.orm.jpa.persistenceunit.PersistenceManagedTypes;
 import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
+import org.springframework.transaction.TransactionExecution;
+import org.springframework.transaction.TransactionExecutionListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.infra.adapter.persistence.jpa.config.TenantIsolationMeterBinder;
@@ -131,6 +134,22 @@ class JdbcPolicyAuditWriterTest {
         assertThat(row.get("TRACE_ID")).isEqualTo("0af7651916cd43dd8448eb211c80319c");
         assertThat(row.get("SOURCE_IP")).isEqualTo("203.0.113.0/24");
         assertThat(row.get("WRITER")).isEqualTo("runtime.tenant-policy-audit");
+    }
+
+    @Test
+    void theRecordsTransactionIsACustodians() {
+        // By its name the pool knows that nothing starts inside it (query design §5.8 item 6).
+        List<String> begun = new ArrayList<>();
+        transactionManager.addListener(new TransactionExecutionListener() {
+            @Override
+            public void beforeBegin(TransactionExecution transaction) {
+                begun.add(transaction.getTransactionName());
+            }
+        });
+
+        writer().record(discovery("0af7651916cd43dd8448eb211c80319c"));
+
+        assertThat(begun).containsExactly(ConnectionReserve.CUSTODIAN + "runtime.tenant-policy-audit");
     }
 
     @Test

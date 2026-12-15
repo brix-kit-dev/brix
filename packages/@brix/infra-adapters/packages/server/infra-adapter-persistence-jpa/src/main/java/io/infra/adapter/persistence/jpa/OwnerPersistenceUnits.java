@@ -436,6 +436,16 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
     }
 
     /**
+     * The longest chain of queries the active manifests declare, at most {@code maxDepth}.
+     *
+     * @param maxDepth how deeply the Host lets queries call queries, 0 without query settings
+     * @return how many providers can be at work inside each other, 0 when no plugin consumes a query
+     */
+    public int longestQueryChain(int maxDepth) {
+        return owners.longestQueryChain(maxDepth);
+    }
+
+    /**
      * Refuses an Owner whose canonical messaging table does not match the platform schema (root
      * BRX-RS-MESSAGE-026, Kafka design §14 K19).
      */

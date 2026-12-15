@@ -225,31 +225,35 @@ public class JpaPersistenceAutoConfiguration {
     }
 
     /**
-     * Warns at startup when the Host's connection pool is clearly too small for the work that holds connections
-     * (query design §5.8 item 4).
+     * Keeps connections of the Host's pool for work that starts inside other work, and warns at startup when the pool
+     * is clearly too small for the work that holds connections (query design §5.8 items 4 and 6).
      *
      * @param dataSource the Host's data source
      * @param ownerPersistenceUnits owner persistence registry, which knows the active manifests
      * @param queries the Host's query runtime, if any
-     * @return the check, run once every singleton exists
+     * @param acquisition how Hibernate takes connections, unless it uses the pool itself
+     * @return the set-up, run once every singleton exists and before the relays, the consumers and the endpoints start
      */
     @Bean
     @ConditionalOnBean(OwnerPersistenceUnits.class)
     public SmartInitializingSingleton connectionPoolBudget(
             DataSource dataSource,
             OwnerPersistenceUnits ownerPersistenceUnits,
-            ObjectProvider<QueryRuntime> queries) {
-        return () -> ConnectionPoolBudget.report(dataSource, ownerPersistenceUnits.connectionDemand(),
-            queries.getIfAvailable(QueryRuntime::unconfigured).maxDepth());
+            ObjectProvider<QueryRuntime> queries,
+            ObjectProvider<ConnectionAcquisition> acquisition) {
+        return () -> ConnectionPoolBudget.apply(dataSource, ownerPersistenceUnits.connectionDemand(),
+            ownerPersistenceUnits.longestQueryChain(queries.getIfAvailable(QueryRuntime::unconfigured).maxDepth()),
+            acquisition.getIfAvailable());
     }
 
     /**
-     * Owner units of work take a pooled connection only for their first statement, and a query's provider waits for
-     * one no longer than the query's deadline (query design §5.8 items 2 and 3).
+     * Owner units of work take a pooled connection only for their first statement, a query's provider waits for one no
+     * longer than the query's deadline, and new work leaves connections for work already begun (query design §5.8
+     * items 2, 3 and 6).
      *
      * <p>Hibernate gets the lazy data source; the transaction manager and the adapter's JDBC access keep the pool,
      * and in a transaction both use the session's one connection. {@code brix.persistence.lazy-connections=false}
-     * gives Hibernate the pool itself again.</p>
+     * gives Hibernate the pool itself again, with none of this.</p>
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(HibernatePropertiesCustomizer.class)

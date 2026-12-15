@@ -40,6 +40,8 @@ import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
  *   query's provider takes its own.</li>
  *   <li>While a query's provider reads, a connection is waited for only until the query's deadline. A pool that stays
  *   exhausted fails the query within its deadline, not after the pool's own timeout.</li>
+ *   <li>New work waits while the connections left are needed by work that has already begun, so that callers which
+ *   need more than one at once never wait for each other's for ever ({@link ConnectionReserve}).</li>
  * </ul>
  *
  * <p>The unit of work sets the deadline ({@link #within}); Hibernate and the transaction manager do not see it. A
@@ -51,12 +53,19 @@ import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
  */
 public final class ConnectionAcquisition implements AutoCloseable {
 
+    /**
+     * Gauge of the threads that wait until a connection becomes free that is not kept for work already begun. They have
+     * not asked the pool yet, so {@code hikaricp.connections.pending} does not count them.
+     */
+    public static final String WAITING = "brix.persistence.connections.waiting";
+
     private static final String CONNECTION_FAILURE = "08001";
 
     /** The deadline of the current thread's connection waits, as a {@link System#nanoTime()} value. */
     private static final ThreadLocal<Long> DEADLINE = new ThreadLocal<>();
 
     private final ScheduledThreadPoolExecutor alarms;
+    private volatile ConnectionReserve reserve;
 
     /**
      * Creates the acquisition, with one daemon thread that ends waits at their deadline.
@@ -86,6 +95,24 @@ public final class ConnectionAcquisition implements AutoCloseable {
      */
     DataSource bounded(DataSource pool) {
         return new Bounded(Objects.requireNonNull(pool, "pool must not be null"));
+    }
+
+    /**
+     * Keeps connections of the pool for work that starts inside other work, from now on. Set once at startup, before
+     * the relays, the consumers and the endpoints begin.
+     */
+    void keep(ConnectionReserve connections) {
+        this.reserve = Objects.requireNonNull(connections, "connections must not be null");
+    }
+
+    /**
+     * Returns how many threads wait now, as {@link #WAITING} shows it.
+     *
+     * @return the waiting threads
+     */
+    public int waiting() {
+        ConnectionReserve connections = reserve;
+        return connections == null ? 0 : connections.waiting();
     }
 
     /**
@@ -121,15 +148,48 @@ public final class ConnectionAcquisition implements AutoCloseable {
 
     private Connection acquire(ConnectionSource source) throws SQLException {
         Long deadline = DEADLINE.get();
-        if (deadline == null) {
-            return source.connection();
-        }
-        long remaining = deadline - System.nanoTime();
-        if (remaining <= 0) {
+        long asked = System.nanoTime();
+        if (deadline != null && deadline - asked <= 0) {
             throw new SQLTimeoutException("the deadline passed before a connection was asked for");
         }
+        ConnectionReserve connections = reserve;
+        if (connections == null) {
+            return pooled(source, deadline);
+        }
+        long end = deadline != null ? deadline : asked + connections.poolTimeout().toNanos();
+        ConnectionReserve.Place place = enter(connections, end - asked);
+        Connection pooled = null;
+        try {
+            // Without a deadline the pool ends the wait itself, unless part of its time went to waiting for the place.
+            pooled = pooled(source, deadline != null || place.waited() ? Long.valueOf(end) : null);
+            return place.keptUntilClosed(pooled);
+        } finally {
+            if (pooled == null) {
+                place.leave();
+            }
+        }
+    }
+
+    private static ConnectionReserve.Place enter(ConnectionReserve connections, long nanos) throws SQLException {
+        try {
+            ConnectionReserve.Place place = connections.enter(nanos);
+            if (place == null) {
+                throw unavailable(null);
+            }
+            return place;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new SQLException("interrupted while waiting for a pooled connection", interrupted);
+        }
+    }
+
+    /** Takes a connection from the pool, waiting until {@code end} at most, or as long as the pool itself waits. */
+    private Connection pooled(ConnectionSource source, Long end) throws SQLException {
+        if (end == null) {
+            return source.connection();
+        }
         Wait wait = new Wait(Thread.currentThread());
-        ScheduledFuture<?> alarm = alarms.schedule(wait::end, remaining, TimeUnit.NANOSECONDS);
+        ScheduledFuture<?> alarm = alarms.schedule(wait::end, end - System.nanoTime(), TimeUnit.NANOSECONDS);
         try {
             return source.connection();
         } catch (SQLException failure) {

@@ -18,6 +18,7 @@ package io.infra.adapter.persistence.jpa;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -32,7 +33,12 @@ import java.sql.SQLTimeoutException;
 import java.sql.SQLTransientConnectionException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
 
@@ -44,14 +50,17 @@ import org.junit.jupiter.api.Test;
 /**
  * Connection waits bounded by the current deadline, and connections taken only for the first statement (query design
  * §5.8 items 2 and 3). A wait that the deadline ends and a connection asked for only after it fail differently
- * (standard-link plan queue item 41, D272).
+ * (standard-link plan queue item 41, D272). What a wait for a connection that is not kept for work already begun looks
+ * like from outside (§5.8 item 6, queue item 43, D275); who waits is {@link ConnectionReserveTest}'s.
  */
 class ConnectionAcquisitionTest {
 
     private final ConnectionAcquisition acquisition = new ConnectionAcquisition();
+    private final ExecutorService threads = Executors.newCachedThreadPool();
 
     @AfterEach
     void close() {
+        threads.shutdownNow();
         acquisition.close();
         Thread.interrupted();
     }
@@ -158,6 +167,131 @@ class ConnectionAcquisitionTest {
         }
     }
 
+    @Test
+    void newWorkWaitsForAConnectionThatIsNotKeptOnlyUntilItsDeadline() throws Exception {
+        FakePool pool = new FakePool();
+        acquisition.keep(new ConnectionReserve(4, Duration.ofSeconds(30), 0));
+        Connection taken = onAnotherThread(() -> take(pool));
+        long started = System.nanoTime();
+
+        SQLException failure = failureWithin(Duration.ofMillis(500), pool);
+
+        long waited = Duration.ofNanos(System.nanoTime() - started).toMillis();
+        assertInstanceOf(SQLTransientConnectionException.class, failure);
+        assertEquals("08001", failure.getSQLState());
+        assertTrue(waited >= 450 && waited < 5_000, "waited " + waited + " ms");
+        assertEquals(1, pool.requests.get(), "the pool is asked only once there is a connection to take");
+
+        taken.close();
+        ConnectionAcquisition.within(Duration.ofSeconds(5), () -> take(pool));
+    }
+
+    @Test
+    void withoutADeadlineThePoolsOwnTimeoutBoundsBothWaits() throws Exception {
+        // The place comes after 300 ms, and then the pool has no connection: 600 ms in all, not 300 and 600 more.
+        FakePool pool = new FakePool();
+        acquisition.keep(new ConnectionReserve(4, Duration.ofMillis(600), 0));
+        Connection taken = onAnotherThread(() -> take(pool));
+        pool.exhausted = true;
+        Thread closing = new Thread(() -> {
+            try {
+                Thread.sleep(300);
+                taken.close();
+            } catch (InterruptedException | SQLException unexpected) {
+                throw new IllegalStateException(unexpected);
+            }
+        });
+        long started = System.nanoTime();
+        closing.start();
+
+        WrappedSqlException thrown = assertThrows(WrappedSqlException.class, () -> take(pool));
+
+        long waited = Duration.ofNanos(System.nanoTime() - started).toMillis();
+        assertInstanceOf(SQLTransientConnectionException.class, thrown.getCause());
+        assertEquals(2, pool.requests.get());
+        assertTrue(waited >= 550 && waited < 5_000, "waited " + waited + " ms");
+        assertFalse(Thread.currentThread().isInterrupted());
+        closing.join();
+    }
+
+    @Test
+    void aConnectionThePoolDoesNotGiveKeepsNobodyWaiting() throws Exception {
+        FakePool pool = new FakePool();
+        acquisition.keep(new ConnectionReserve(4, Duration.ofSeconds(30), 0));
+        pool.failure = new SQLException("connection refused", "08006");
+
+        assertSame(pool.failure, failureWithin(Duration.ofSeconds(5), pool));
+
+        pool.failure = null;
+        onAnotherThread(() -> ConnectionAcquisition.within(Duration.ofSeconds(5), () -> take(pool)));
+    }
+
+    @Test
+    void anInterruptedWaitFailsAndStaysInterrupted() throws Exception {
+        FakePool pool = new FakePool();
+        acquisition.keep(new ConnectionReserve(4, Duration.ofSeconds(30), 0));
+        onAnotherThread(() -> take(pool));
+        Thread.currentThread().interrupt();
+
+        SQLException failure = failureWithin(Duration.ofSeconds(5), pool);
+
+        assertTrue(Thread.interrupted());
+        assertInstanceOf(InterruptedException.class, failure.getCause());
+        assertEquals(1, pool.requests.get());
+    }
+
+    @Test
+    void aConnectionGivesItsPlaceBackOnceThePoolHasItAgain() throws Exception {
+        FakePool pool = new FakePool();
+        acquisition.keep(new ConnectionReserve(4, Duration.ofSeconds(30), 0));
+        DataSource lazy = acquisition.lazy(pool);
+        Connection first = lazy.getConnection();
+        first.createStatement();
+        assertEquals(1, pool.closed.get(), "the lazy proxy has read the pool's defaults");
+
+        Future<Connection> next = threads.submit(() -> {
+            Connection second = lazy.getConnection();
+            second.createStatement();
+            assertEquals(2, pool.closed.get(), "closed before the next one is let on");
+            return second;
+        });
+        awaitWaiting(1);
+        first.close();
+
+        next.get(10, TimeUnit.SECONDS).close();
+        assertEquals(0, acquisition.waiting());
+        assertEquals(3, pool.closed.get());
+    }
+
+    @Test
+    void aConnectionThatKeepsAPlaceIsOtherwiseThePools() throws Exception {
+        FakePool pool = new FakePool();
+        acquisition.keep(new ConnectionReserve(4, Duration.ofSeconds(30), 0));
+
+        Connection connection = acquisition.bounded(pool).getConnection();
+
+        assertTrue(connection.getAutoCommit());
+        assertEquals(Connection.TRANSACTION_READ_COMMITTED, connection.getTransactionIsolation());
+        assertEquals(connection, connection);
+        assertNotEquals(connection, pool.connection);
+        pool.refusesClose = true;
+        assertSame(pool.refusal, assertThrows(SQLException.class, connection::close), "the driver's exception itself");
+        onAnotherThread(() -> ConnectionAcquisition.within(Duration.ofSeconds(5), () -> take(pool)));
+    }
+
+    private void awaitWaiting(int waiting) throws InterruptedException {
+        long end = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (acquisition.waiting() != waiting) {
+            assertTrue(System.nanoTime() < end, "waiting: " + acquisition.waiting());
+            Thread.sleep(5);
+        }
+    }
+
+    /** Another request: it holds its connection while this thread asks for one. */
+    private <T> T onAnotherThread(Callable<T> work) throws Exception {
+        return threads.submit(work).get(10, TimeUnit.SECONDS);
+    }
+
     private SQLException failureWithin(Duration timeout, FakePool pool) {
         WrappedSqlException thrown = assertThrows(WrappedSqlException.class,
             () -> ConnectionAcquisition.within(timeout, () -> take(pool)));
@@ -180,12 +314,18 @@ class ConnectionAcquisitionTest {
         }
     }
 
-    /** A pool that hands out one connection, or, when exhausted, waits as HikariCP does until it is interrupted. */
+    /**
+     * A pool that hands out one connection, or, when exhausted, waits as HikariCP does until it is interrupted or its
+     * own timeout, long after every deadline here, ends the wait.
+     */
     private static final class FakePool implements DataSource {
 
         final AtomicInteger requests = new AtomicInteger();
+        final AtomicInteger closed = new AtomicInteger();
+        final SQLException refusal = new SQLException("the connection is broken");
         final Connection connection = connection();
         volatile boolean exhausted;
+        volatile boolean refusesClose;
         volatile SQLException failure;
 
         @Override
@@ -196,11 +336,12 @@ class ConnectionAcquisitionTest {
             }
             if (exhausted) {
                 try {
-                    new CountDownLatch(1).await();
+                    new CountDownLatch(1).await(10, TimeUnit.SECONDS);
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     throw new SQLException("Interrupted during connection acquisition", interrupted);
                 }
+                throw new SQLTransientConnectionException("the pool's own timeout");
             }
             return connection;
         }
@@ -243,7 +384,7 @@ class ConnectionAcquisitionTest {
             return false;
         }
 
-        private static Connection connection() {
+        private Connection connection() {
             Statement statement = (Statement) Proxy.newProxyInstance(Statement.class.getClassLoader(),
                 new Class<?>[] {Statement.class}, (proxy, method, args) -> defaultValue(method.getReturnType()));
             return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(),
@@ -251,6 +392,13 @@ class ConnectionAcquisitionTest {
                     case "getAutoCommit" -> true;
                     case "getTransactionIsolation" -> Connection.TRANSACTION_READ_COMMITTED;
                     case "createStatement" -> statement;
+                    case "close" -> {
+                        if (refusesClose) {
+                            throw refusal;
+                        }
+                        closed.incrementAndGet();
+                        yield null;
+                    }
                     default -> defaultValue(method.getReturnType());
                 });
         }

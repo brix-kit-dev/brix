@@ -1081,6 +1081,24 @@ All notable changes to Brix Framework are documented here.
     now waits and is answered 409 `platform-tenant.first_owner_invitation_not_revokable`;
   - two calls of `suspendTenant` or `terminateTenant` for one tenant at the same moment could both release its slot in
     the installation quota. The second now waits and finds the tenant's new status. No code calls them yet.
+- **Callers no longer wait for each other's connections** (root BRX-RS-MESSAGE-008; query design §5.8; standard-link
+  plan queue item 43, D275). A unit of work keeps its pooled connection while it calls another owner, whose unit of work
+  needs one of its own. With more such callers than connections, those that came first took every connection and then
+  waited for each other's until a deadline ended it, and the query's circuit breaker refused most of the rest: on a host
+  with 20 connections, 30 callers got 147 answers and 3,484 refusals in 12 seconds. Now new work gets a connection only
+  while enough are left for what may start inside work that has begun, so what has begun finishes and everybody is
+  answered. See [Queries](../guides/queries.md#host-settings).
+  - The host works out how many to leave from its plugins' manifests: one for another owner's write, one for each query
+    of the longest chain (at least one), one for an audit record. There is nothing to set. New work has that many fewer:
+    17 of 20 where no plugin sends a query. Add them to the pool's size if requests need all of it.
+  - A wait for a connection ends and fails as before, at the deadline or after the pool's own timeout.
+  - Gauge `brix.persistence.connections.waiting`: the threads that wait before they ask the pool, which
+    `hikaricp.connections.pending` does not count.
+  - `event=connection_pool.checked` and `event=connection_pool.too_small` say `queryChain` and `keptForNestedWork`
+    instead of `queryDepth`. The minimum counts a request and the connections kept for what starts inside it, not
+    `brix.query.max-depth`, so it can be higher or lower than the one logged before.
+  - A unit of work that is nested deeper than connections are kept for is logged once, at WARN, as
+    `event=connection_pool.nesting_not_covered` with its transaction's name.
 
 ---
 

@@ -16,8 +16,8 @@
 package io.infra.adapter.persistence.jpa;
 
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.Optional;
-import java.util.OptionalInt;
 
 import javax.sql.DataSource;
 
@@ -28,12 +28,16 @@ import org.springframework.util.ClassUtils;
 import com.zaxxer.hikari.HikariDataSource;
 
 /**
- * Checks at startup whether the Host's connection pool is clearly too small (query design §5.8 item 4).
+ * Sets up the Host's connection pool at startup: keeps connections of it for work that starts inside other work, and
+ * warns when it is clearly too small (query design §5.8 items 4 and 6).
  *
- * <p>Some work holds a pooled connection for as long as it runs: every relay and every consumer, and a request whose
- * queries call queries, which holds one connection per level. The pool needs at least one connection for each of
- * those plus one for a request. Connections are taken lazily (see {@link ConnectionAcquisition}), so an HTTP worker
- * thread holds none until its first statement; the HTTP thread count is therefore not part of the minimum.</p>
+ * <p>Every relay and every consumer holds a pooled connection while it works, and a request holds up to one for
+ * itself, one for another owner's write, one for each query of the longest chain the active manifests declare (or one
+ * for a read through a contract) and one for an audit record. A pool with a connection for all of that lets a request in
+ * while every relay and consumer is at work. In a smaller one they wait for each other, but not for ever, as long as one
+ * request fits with everything inside it ({@link ConnectionReserve}). Connections are taken lazily (see
+ * {@link ConnectionAcquisition}), so an HTTP worker thread holds none until its first statement; the HTTP thread count is
+ * therefore not part of the minimum.</p>
  */
 public final class ConnectionPoolBudget {
 
@@ -54,66 +58,68 @@ public final class ConnectionPoolBudget {
     public record Demand(int relays, int consumers) {
     }
 
+    /** What the pool lets its users have. */
+    private record Limits(int size, Duration timeout) {
+    }
+
     /**
-     * Logs the comparison, and a warning when the pool is smaller than the minimum.
+     * Keeps connections of the pool for nested work, unless one request with everything inside it does not fit, and
+     * logs how the pool's size compares with the minimum, as a warning when it is smaller.
      *
      * @param pool the Host's data source
      * @param demand the relays and consumers of the active owners
-     * @param queryDepth how deeply queries may call queries, 0 without query settings
+     * @param queryChain the longest chain of queries the active manifests declare, 0 when no plugin consumes one
+     * @param acquisition how Hibernate takes connections, or {@code null} when it uses the pool itself
      */
-    public static void report(DataSource pool, Demand demand, int queryDepth) {
-        OptionalInt size = maximumPoolSize(pool);
-        if (size.isEmpty()) {
+    public static void apply(DataSource pool, Demand demand, int queryChain, ConnectionAcquisition acquisition) {
+        Optional<Limits> limits = limits(pool);
+        if (limits.isEmpty()) {
             log.debug("event=connection_pool.unknown reason=not-hikari");
             return;
         }
-        Optional<String> shortfall = shortfall(size.getAsInt(), demand, queryDepth);
-        if (shortfall.isPresent()) {
-            log.warn("event=connection_pool.too_small {}", shortfall.get());
+        int size = limits.get().size();
+        int kept = 0;
+        if (acquisition != null && size >= ConnectionReserve.smallestPool(queryChain)) {
+            acquisition.keep(new ConnectionReserve(size, limits.get().timeout(), queryChain));
+            kept = ConnectionReserve.leftByNewWork(queryChain);
+        }
+        String comparison = comparison(size, demand, queryChain, kept);
+        if (size < minimum(demand, queryChain)) {
+            log.warn("event=connection_pool.too_small {} reason={}", comparison, kept > 0
+                ? "requests wait while the relays and consumers are at work"
+                : "work that holds connections can wait for one until its deadline");
         } else {
-            log.info("event=connection_pool.checked size={} minimum={} relays={} consumers={} queryDepth={}",
-                size.getAsInt(), minimum(demand, queryDepth), demand.relays(), demand.consumers(), queryDepth);
+            log.info("event=connection_pool.checked {}", comparison);
         }
     }
 
-    /**
-     * Returns the warning for a pool smaller than the minimum.
-     *
-     * @param poolSize the pool's maximum size
-     * @param demand the relays and consumers of the active owners
-     * @param queryDepth how deeply queries may call queries
-     * @return the warning, or empty when the pool is large enough
-     */
-    static Optional<String> shortfall(int poolSize, Demand demand, int queryDepth) {
-        int minimum = minimum(demand, queryDepth);
-        if (poolSize >= minimum) {
-            return Optional.empty();
-        }
-        return Optional.of("size=" + poolSize + " minimum=" + minimum + " relays=" + demand.relays()
-            + " consumers=" + demand.consumers() + " queryDepth=" + queryDepth
-            + " reason=work that holds connections can wait for one");
+    static int minimum(Demand demand, int queryChain) {
+        return demand.relays() + demand.consumers() + ConnectionReserve.smallestPool(queryChain);
     }
 
-    private static int minimum(Demand demand, int queryDepth) {
-        return demand.relays() + demand.consumers() + queryDepth + 1;
+    private static String comparison(int size, Demand demand, int queryChain, int kept) {
+        return "size=" + size + " minimum=" + minimum(demand, queryChain) + " relays=" + demand.relays()
+            + " consumers=" + demand.consumers() + " queryChain=" + queryChain + " keptForNestedWork=" + kept;
     }
 
-    private static OptionalInt maximumPoolSize(DataSource pool) {
-        return HIKARI_PRESENT ? HikariPools.maximumSize(pool) : OptionalInt.empty();
+    private static Optional<Limits> limits(DataSource pool) {
+        return HIKARI_PRESENT ? HikariPools.limits(pool) : Optional.empty();
     }
 
     /** Kept apart so that this class loads without HikariCP on the class path. */
     private static final class HikariPools {
 
-        static OptionalInt maximumSize(DataSource pool) {
+        static Optional<Limits> limits(DataSource pool) {
             try {
                 if (pool.isWrapperFor(HikariDataSource.class)) {
-                    return OptionalInt.of(pool.unwrap(HikariDataSource.class).getMaximumPoolSize());
+                    HikariDataSource hikari = pool.unwrap(HikariDataSource.class);
+                    return Optional.of(new Limits(hikari.getMaximumPoolSize(),
+                        Duration.ofMillis(hikari.getConnectionTimeout())));
                 }
             } catch (SQLException failure) {
                 log.debug("event=connection_pool.unknown reason=unwrap-failed", failure);
             }
-            return OptionalInt.empty();
+            return Optional.empty();
         }
     }
 }

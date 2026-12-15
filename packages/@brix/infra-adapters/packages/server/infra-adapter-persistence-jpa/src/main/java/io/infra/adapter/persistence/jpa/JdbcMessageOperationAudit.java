@@ -72,7 +72,7 @@ final class JdbcMessageOperationAudit implements MessageOperationAudit {
         transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         transactions.setTimeout(Math.toIntExact(Math.max(1, Objects.requireNonNull(timeout,
             "timeout must not be null").toSeconds())));
-        transactions.setName("brix-custodian:" + CUSTODIAN);
+        transactions.setName(ConnectionReserve.CUSTODIAN + CUSTODIAN);
     }
 
     @Override
