@@ -30,6 +30,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * <p>The scope also answers Spring's flush callback by writing the owner's pending changes to the database, so
  * that work hooked to the moment before the commit, as the notification capability's sending is, runs after every
  * write of the unit of work (root BRX-RS-ERROR-017 item 1, RFC-012).</p>
+ *
+ * <p>The scope keeps the transaction's deadline, so a failure of work that joined the transaction is judged against
+ * the time the transaction has (standard-link plan queue item 41, D272).</p>
  */
 final class OwnerTransactionScope implements TransactionSynchronization {
 
@@ -39,30 +42,33 @@ final class OwnerTransactionScope implements TransactionSynchronization {
     private final boolean transactionReadOnly;
     private final TransactionStatus status;
     private final TenantScopeState tenancy;
+    private final long deadline;
     private final Runnable flush;
     private int readOnlySections;
     private boolean completing;
 
     private OwnerTransactionScope(String ownerId, boolean transactionReadOnly, TransactionStatus status,
-            TenantScopeState tenancy, Runnable flush) {
+            TenantScopeState tenancy, long deadline, Runnable flush) {
         this.ownerId = ownerId;
         this.transactionReadOnly = transactionReadOnly;
         this.status = status;
         this.tenancy = tenancy;
+        this.deadline = deadline;
         this.flush = flush;
     }
 
     /**
      * Binds a new scope to the transaction that has just been started for {@code ownerId}.
      *
+     * @param deadline when the transaction's time is up, as a {@link System#nanoTime()} value
      * @param flush writes the owner's pending changes to the database, failing as a repository does
      */
     static OwnerTransactionScope open(String ownerId, boolean readOnly, TransactionStatus status,
-            TenantScopeState tenancy, Runnable flush) {
+            TenantScopeState tenancy, long deadline, Runnable flush) {
         if (TransactionSynchronizationManager.hasResource(RESOURCE_KEY)) {
             throw new IllegalStateException("An owner unit of work is already bound to this transaction");
         }
-        OwnerTransactionScope scope = new OwnerTransactionScope(ownerId, readOnly, status, tenancy, flush);
+        OwnerTransactionScope scope = new OwnerTransactionScope(ownerId, readOnly, status, tenancy, deadline, flush);
         TransactionSynchronizationManager.bindResource(RESOURCE_KEY, scope);
         TransactionSynchronizationManager.registerSynchronization(scope);
         return scope;
@@ -99,6 +105,11 @@ final class OwnerTransactionScope implements TransactionSynchronization {
     /** The tenant scope this transaction is bound to. */
     TenantScopeState tenancy() {
         return tenancy;
+    }
+
+    /** When this transaction's time is up, as a {@link System#nanoTime()} value. */
+    long deadline() {
+        return deadline;
     }
 
     boolean readOnly() {

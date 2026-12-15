@@ -195,7 +195,8 @@ class OwnerCommandBusTest {
         // Root BRX-RS-DATA-008: one transaction writes one owner's data.
         assertThrows(CommandSubmitException.class, () -> transactions.executeWithoutResult(status -> {
             OwnerTransactionScope.open("another-owner", false, status,
-                new TenantScopeState(TenantScope.none(), OwnerTenantTables.none("another-owner")), () -> { });
+                new TenantScopeState(TenantScope.none(), OwnerTenantTables.none("another-owner")), aMinuteFromNow(),
+                () -> { });
             bus.submit(CommandRequest.of("ReserveStock", new Reserve("sku-1"), "order", "order-7"));
         }));
     }
@@ -299,8 +300,13 @@ class OwnerCommandBusTest {
     private void inUnitOfWork(TenantScope scope, java.util.function.Consumer<TransactionStatus> work) {
         transactions.executeWithoutResult(status -> {
             OwnerTransactionScope.open(OWNER, false, status, new TenantScopeState(scope, OwnerTenantTables.none(OWNER)),
-                () -> { });
+                aMinuteFromNow(), () -> { });
             work.accept(status);
         });
+    }
+
+    /** A transaction deadline that does not pass during a test, as a {@link System#nanoTime()} value. */
+    private static long aMinuteFromNow() {
+        return System.nanoTime() + java.util.concurrent.TimeUnit.MINUTES.toNanos(1);
     }
 }

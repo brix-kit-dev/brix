@@ -840,8 +840,9 @@ class OwnerOutboxEventBusTest {
     private void inUnitOfWork(
             String owner, boolean readOnly, TenantScope scope, java.util.function.Consumer<TransactionStatus> work) {
         transactions.executeWithoutResult(status -> {
+            // A deadline that does not pass during the test.
             OwnerTransactionScope.open(owner, readOnly, status, new TenantScopeState(scope, OwnerTenantTables.none(owner)),
-                () -> { });
+                System.nanoTime() + java.util.concurrent.TimeUnit.MINUTES.toNanos(1), () -> { });
             work.accept(status);
         });
     }

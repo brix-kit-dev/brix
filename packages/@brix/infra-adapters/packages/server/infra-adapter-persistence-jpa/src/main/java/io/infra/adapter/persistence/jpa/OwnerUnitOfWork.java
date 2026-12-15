@@ -53,6 +53,11 @@ import io.runtime.sdk.capability.UnitOfWork;
  *
  * <p>Each new transaction under a registered cross-tenant policy or a platform operation is counted
  * in {@value TenantIsolationMetrics#POLICY_USES}, with whether the work succeeded.</p>
+ *
+ * <p>Each new transaction has a deadline: the timeout it was started with, counted from just before it begins. A
+ * persistence failure after the deadline that no more specific code describes is
+ * {@link PersistenceCapabilityException.Code#TIMEOUT}, whichever layer noticed that the time was up (standard-link plan
+ * queue item 41, D272).</p>
  */
 final class OwnerUnitOfWork implements UnitOfWork {
 
@@ -90,7 +95,7 @@ final class OwnerUnitOfWork implements UnitOfWork {
         Objects.requireNonNull(work, "work must not be null");
         OwnerTransactionScope current = OwnerTransactionScope.joinable(ownerId);
         if (current == null) {
-            return inNewTransaction(readWriteTransactions, false, work);
+            return inNewTransaction(readWriteTransactions, false, transactionTimeout, work);
         }
         if (current.readOnly()) {
             throw readOnlyViolation();
@@ -103,7 +108,7 @@ final class OwnerUnitOfWork implements UnitOfWork {
         Objects.requireNonNull(work, "work must not be null");
         OwnerTransactionScope current = OwnerTransactionScope.joinable(ownerId);
         if (current == null) {
-            return inNewTransaction(readOnlyTransactions, true, work);
+            return inNewTransaction(readOnlyTransactions, true, transactionTimeout, work);
         }
         if (current.readOnly()) {
             return work.get();
@@ -130,7 +135,7 @@ final class OwnerUnitOfWork implements UnitOfWork {
         }
         Duration bounded = timeout.compareTo(transactionTimeout) < 0 ? timeout : transactionTimeout;
         return ConnectionAcquisition.within(bounded,
-            () -> inNewTransaction(newTransactions(transactionManager, bounded, true), true, work));
+            () -> inNewTransaction(newTransactions(transactionManager, bounded, true), true, bounded, work));
     }
 
     /**
@@ -151,18 +156,27 @@ final class OwnerUnitOfWork implements UnitOfWork {
         }
         Duration bounded = timeout.compareTo(transactionTimeout) < 0 ? timeout : transactionTimeout;
         return ConnectionAcquisition.within(bounded,
-            () -> inNewTransaction(newTransactions(transactionManager, bounded, false), false, work));
+            () -> inNewTransaction(newTransactions(transactionManager, bounded, false), false, bounded, work));
     }
 
-    private <T> T inNewTransaction(TransactionTemplate transactions, boolean readOnly, Supplier<T> work) {
+    /**
+     * Runs {@code work} in a new transaction of this owner.
+     *
+     * @param timeout the transaction's timeout, which {@code transactions} gives Spring and Hibernate in whole seconds
+     */
+    private <T> T inNewTransaction(TransactionTemplate transactions, boolean readOnly, Duration timeout,
+            Supplier<T> work) {
+        // Taken before the transaction begins and not rounded up, so it is never later than the deadlines Spring and
+        // Hibernate count from the begin: a failure because their time was up comes after it.
+        long deadline = System.nanoTime() + timeout.toNanos();
         // A new transaction binds the scope the runtime requested; a joined one keeps its own.
         TenantScopeState tenancy = new TenantScopeState(TenantScopes.requested(), tenantTables);
         EntityManagerHolder requestEntityManager = detachRequestEntityManager();
         boolean succeeded = false;
         try {
             T result = transactions.execute(status -> {
-                OwnerTransactionScope scope = OwnerTransactionScope.open(ownerId, readOnly, status, tenancy,
-                    this::flushSession);
+                OwnerTransactionScope scope = OwnerTransactionScope.open(ownerId, readOnly, status, tenancy, deadline,
+                    () -> flushSession(deadline));
                 tenancy.syncFilters(session());
                 if (!readOnly) {
                     return work.get();
@@ -176,7 +190,7 @@ final class OwnerUnitOfWork implements UnitOfWork {
             succeeded = true;
             return result;
         } catch (RuntimeException failure) {
-            RuntimeException translated = failureTranslator.translateUnitOfWorkFailure(ownerId, failure);
+            RuntimeException translated = failureTranslator.translateUnitOfWorkFailure(ownerId, failure, deadline);
             if (translated instanceof PersistenceCapabilityException persistence) {
                 TenantIsolationMetrics.ownerFailure(ownerId, persistence.code().wireCode());
             }
@@ -193,7 +207,7 @@ final class OwnerUnitOfWork implements UnitOfWork {
     }
 
     private <T> T inReadOnlySection(OwnerTransactionScope current, Supplier<T> work) {
-        flushSession();
+        flushSession(current.deadline());
         SessionImplementor session = session();
         FlushMode flushMode = session.getHibernateFlushMode();
         session.setHibernateFlushMode(FlushMode.MANUAL);
@@ -229,12 +243,16 @@ final class OwnerUnitOfWork implements UnitOfWork {
         return null;
     }
 
-    /** Writes this owner's pending changes to the database; a failure is translated as a repository's is. */
-    private void flushSession() {
+    /**
+     * Writes this owner's pending changes to the database; a failure is translated as a repository's is.
+     *
+     * @param deadline when the transaction's time is up, as a {@link System#nanoTime()} value
+     */
+    private void flushSession(long deadline) {
         try {
             session().flush();
         } catch (RuntimeException failure) {
-            throw failureTranslator.translateRepositoryFailure(ownerId, failure);
+            throw failureTranslator.translateRepositoryFailure(ownerId, failure, deadline);
         }
     }
 

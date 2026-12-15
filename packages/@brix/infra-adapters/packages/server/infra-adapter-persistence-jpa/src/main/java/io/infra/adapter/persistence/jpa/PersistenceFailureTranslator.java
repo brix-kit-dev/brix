@@ -52,6 +52,13 @@ import io.runtime.sdk.capability.PersistenceCapabilityException.Code;
  * <p>SQL states are interpreted here and nowhere else, so plugins never depend on vendor exception
  * types. The original failure is kept as the cause for diagnostics; safe parameters only carry the
  * owner id and, for constraint violations, the constraint name.</p>
+ *
+ * <p>A failure that no more specific code describes is {@link Code#TIMEOUT} once the unit of work's deadline has
+ * passed, and {@link Code#FAILURE} before it. Past its deadline a unit of work fails at whichever layer notices first:
+ * the database cancels a statement, Spring refuses to create a query, Spring Data wraps that refusal for a derived
+ * query as if its JPQL were wrong, Hibernate refuses to prepare a statement or to flush at the commit. Only the first
+ * two say it is a timeout, so the deadline decides, not the failure's type or message (standard-link plan queue item
+ * 41, D272).</p>
  */
 final class PersistenceFailureTranslator {
 
@@ -75,9 +82,12 @@ final class PersistenceFailureTranslator {
      * Translates a failure raised by repository code.
      *
      * <p>Every failure coming out of a repository is a persistence failure, including JPA usage
-     * errors, so anything that is not already translated becomes {@link Code#FAILURE}.</p>
+     * errors, so anything that is not already translated becomes {@link Code#FAILURE}, or {@link Code#TIMEOUT} once
+     * {@code deadline} has passed.</p>
+     *
+     * @param deadline when the unit of work's time is up, as a {@link System#nanoTime()} value
      */
-    PersistenceCapabilityException translateRepositoryFailure(String ownerId, RuntimeException failure) {
+    PersistenceCapabilityException translateRepositoryFailure(String ownerId, RuntimeException failure, long deadline) {
         PersistenceCapabilityException translated = translatedCause(failure);
         if (translated != null) {
             return translated;
@@ -85,21 +95,23 @@ final class PersistenceFailureTranslator {
         DataAccessException dataAccess = failure instanceof DataAccessException known
             ? known
             : jpaTranslator.translateExceptionIfPossible(failure);
-        return translate(ownerId, failure, dataAccess);
+        return translate(ownerId, failure, dataAccess, deadline);
     }
 
     /**
      * Translates a failure raised while beginning or completing a unit of work.
      *
      * <p>Failures of the work itself, such as business exceptions, are returned unchanged.</p>
+     *
+     * @param deadline when the unit of work's time is up, as a {@link System#nanoTime()} value
      */
-    RuntimeException translateUnitOfWorkFailure(String ownerId, RuntimeException failure) {
+    RuntimeException translateUnitOfWorkFailure(String ownerId, RuntimeException failure, long deadline) {
         if (failure instanceof TransactionSystemException rollback
                 && rollback.getApplicationException() instanceof RuntimeException work
                 && !connectionLost(sqlState(rollback))) {
             // Failed work whose rollback failed too, as on a connection that broke, with an error that names no SQL
             // state: what ended the work says why.
-            RuntimeException translated = translateUnitOfWorkFailure(ownerId, work);
+            RuntimeException translated = translateUnitOfWorkFailure(ownerId, work, deadline);
             translated.addSuppressed(rollback);
             return translated;
         }
@@ -108,10 +120,10 @@ final class PersistenceFailureTranslator {
             return translated;
         }
         if (failure instanceof DataAccessException dataAccess) {
-            return translate(ownerId, failure, dataAccess);
+            return translate(ownerId, failure, dataAccess, deadline);
         }
         if (failure instanceof TransactionException) {
-            return translate(ownerId, failure, null);
+            return translate(ownerId, failure, null, deadline);
         }
         return failure;
     }
@@ -135,11 +147,15 @@ final class PersistenceFailureTranslator {
     private PersistenceCapabilityException translate(
             String ownerId,
             RuntimeException failure,
-            DataAccessException dataAccess) {
+            DataAccessException dataAccess,
+            long deadline) {
         String sqlState = sqlState(failure);
         Map<String, String> safeParameters = new LinkedHashMap<>();
         safeParameters.put("owner", ownerId);
         Code code = classify(failure, dataAccess, sqlState);
+        if (code == Code.FAILURE && System.nanoTime() - deadline >= 0) {
+            code = Code.TIMEOUT;
+        }
         if (code == Code.UNIQUE_CONSTRAINT_VIOLATION || code == Code.DATA_INTEGRITY_VIOLATION) {
             constraintName(failure).ifPresent(name -> safeParameters.put("constraint", name));
         }

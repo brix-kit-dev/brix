@@ -22,21 +22,31 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.net.ConnectException;
 import java.sql.SQLException;
 import java.sql.SQLTransientConnectionException;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.dao.InvalidDataAccessApiUsageException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.TransientDataAccessResourceException;
+import org.springframework.data.jpa.repository.query.BadJpqlGrammarException;
+import org.springframework.jdbc.UncategorizedSQLException;
+import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.TransactionSystemException;
+import org.springframework.transaction.TransactionTimedOutException;
 
 import io.runtime.sdk.capability.PersistenceCapabilityException;
 import io.runtime.sdk.capability.PersistenceCapabilityException.Code;
 
 /**
  * What the persistence adapter calls the database being out of reach: a delivery waits for that and spends no attempt,
- * so nothing else may read as it (standard-link plan D90).
+ * so nothing else may read as it (standard-link plan D90). And what it calls a timeout: past the unit of work's deadline
+ * a failure no more specific code describes, whichever layer raised it (standard-link plan queue item 41, D272).
  */
 class PersistenceFailureTranslatorTest {
 
@@ -100,7 +110,7 @@ class PersistenceFailureTranslatorTest {
             new SQLException("Connection is closed"));
         rollback.initApplicationException(work);
 
-        assertSame(work, translator.translateUnitOfWorkFailure("owner-a", rollback));
+        assertSame(work, translator.translateUnitOfWorkFailure("owner-a", rollback, notYet()));
         assertSame(rollback, work.getSuppressed()[0], "the rollback's failure stays for diagnostics");
     }
 
@@ -110,7 +120,8 @@ class PersistenceFailureTranslatorTest {
             new SQLException("An I/O error occurred while sending to the backend.", "08006"));
         rollback.initApplicationException(new IllegalStateException("the projection is failing"));
 
-        assertTrue(translator.translateUnitOfWorkFailure("owner-a", rollback) instanceof PersistenceCapabilityException);
+        assertTrue(translator.translateUnitOfWorkFailure("owner-a", rollback, notYet())
+            instanceof PersistenceCapabilityException);
         assertEquals(Code.UNAVAILABLE, code(rollback));
     }
 
@@ -123,12 +134,98 @@ class PersistenceFailureTranslatorTest {
     @Test
     void theFailureNamesItsOwner() {
         PersistenceCapabilityException translated = (PersistenceCapabilityException) translator.translateUnitOfWorkFailure(
-            "owner-a", new CannotCreateTransactionException("no connection"));
+            "owner-a", new CannotCreateTransactionException("no connection"), notYet());
 
         assertEquals(Map.of("owner", "owner-a"), translated.safeParameters());
     }
 
+    @Test
+    void whatHibernateAndSpringDataThrowPastTheDeadlineIsATimeout() {
+        // How a unit of work past its deadline fails when no layer says timeout: Hibernate refuses to prepare a
+        // statement or to flush at the commit, and Spring Data wraps Spring's refusal to create a derived query as if its
+        // JPQL were wrong. Before the deadline they are failures.
+        RuntimeException hibernate = new JpaSystemException(
+            new org.hibernate.TransactionException("Transaction timeout expired"));
+        RuntimeException derived = new BadJpqlGrammarException("Transaction timed out; Bad SELECT",
+            "SELECT o FROM OwnedNote o WHERE o.code = ?1", new TransactionTimedOutException("Transaction timed out"));
+        for (RuntimeException failure : List.of(hibernate, derived)) {
+            assertEquals(Code.TIMEOUT, repositoryCode(failure, passed()), failure.toString());
+            assertEquals(Code.TIMEOUT, code(failure, passed()), failure.toString());
+            assertEquals(Code.FAILURE, repositoryCode(failure, notYet()), failure.toString());
+            assertEquals(Code.FAILURE, code(failure, notYet()), failure.toString());
+        }
+    }
+
+    @Test
+    void theDeadlineDecidesNotTheFailuresShape() {
+        // A usage error is no timeout before the deadline; after it, the unit of work has run out of time all the same.
+        RuntimeException usage = new InvalidDataAccessApiUsageException("The given id must not be null");
+
+        assertEquals(Code.FAILURE, repositoryCode(usage, notYet()));
+        assertEquals(Code.TIMEOUT, repositoryCode(usage, passed()));
+    }
+
+    @Test
+    void aMoreSpecificCodeStaysPastTheDeadline() {
+        Map<RuntimeException, Code> specific = new LinkedHashMap<>();
+        specific.put(new CannotCreateTransactionException("no connection"), Code.UNAVAILABLE);
+        specific.put(new TransientDataAccessResourceException("no connection",
+            new SQLTransientConnectionException("no pooled connection became free before the deadline", "08001")),
+            Code.UNAVAILABLE);
+        specific.put(sql("23505"), Code.UNIQUE_CONSTRAINT_VIOLATION);
+        specific.put(sql("23502"), Code.DATA_INTEGRITY_VIOLATION);
+        specific.put(sql("55P03"), Code.LOCK_TIMEOUT);
+        specific.put(sql("25006"), Code.READ_ONLY_VIOLATION);
+        specific.put(sql("57014"), Code.TIMEOUT);
+        specific.put(new OptimisticLockingFailureException("stale"), Code.OPTIMISTIC_LOCK_CONFLICT);
+        specific.put(new EmptyResultDataAccessException(1), Code.ENTITY_NOT_FOUND);
+
+        specific.forEach((failure, expected) -> {
+            assertEquals(expected, code(failure, passed()), failure.toString());
+            assertEquals(expected, repositoryCode(failure, passed()), failure.toString());
+            assertEquals(expected, code(failure, notYet()), failure.toString());
+        });
+    }
+
+    @Test
+    void theWorksOwnFailureStaysUntranslatedPastTheDeadline() {
+        IllegalStateException work = new IllegalStateException("the projection is failing");
+
+        assertSame(work, translator.translateUnitOfWorkFailure("owner-a", work, passed()));
+    }
+
+    @Test
+    void aFailureTranslatedInTimeKeepsItsCodeWhenTheUnitOfWorkEndsLate() {
+        PersistenceCapabilityException inTime = new PersistenceCapabilityException(Code.FAILURE, Map.of("owner", "owner-a"));
+
+        assertSame(inTime, translator.translateUnitOfWorkFailure("owner-a", new JpaSystemException(inTime), passed()));
+        assertSame(inTime, translator.translateRepositoryFailure("owner-a", new JpaSystemException(inTime), passed()));
+    }
+
     private Code code(RuntimeException failure) {
-        return ((PersistenceCapabilityException) translator.translateUnitOfWorkFailure("owner-a", failure)).code();
+        return code(failure, notYet());
+    }
+
+    private Code code(RuntimeException failure, long deadline) {
+        return ((PersistenceCapabilityException) translator.translateUnitOfWorkFailure("owner-a", failure, deadline))
+            .code();
+    }
+
+    private Code repositoryCode(RuntimeException failure, long deadline) {
+        return translator.translateRepositoryFailure("owner-a", failure, deadline).code();
+    }
+
+    private static UncategorizedSQLException sql(String state) {
+        return new UncategorizedSQLException("writing", "insert", new SQLException("refused", state));
+    }
+
+    /** A deadline that does not pass during the test, as a {@link System#nanoTime()} value. */
+    private static long notYet() {
+        return System.nanoTime() + TimeUnit.MINUTES.toNanos(1);
+    }
+
+    /** A deadline that has passed. */
+    private static long passed() {
+        return System.nanoTime() - 1;
     }
 }

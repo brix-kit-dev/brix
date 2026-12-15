@@ -342,6 +342,19 @@ All notable changes to Brix Framework are documented here.
   `persistence.entity_not_found` itself, for instance from `saveAndFlush`, now rejects its command with that code;
   found at the commit, after the handler returned, either is retried and then parked as before. The other codes are
   retried as before, and `persistence.unavailable` is still waited for. A test freezes each code's category.
+- **A unit of work past its deadline fails with `persistence.timeout`, whichever layer notices** (root
+  BRX-RS-DATA-042, BRX-RS-ERROR-018; standard-link plan queue item 41, D272). Once an owner's unit of work is past its
+  deadline, a persistence failure that no more specific code describes is `persistence.timeout` (`DEADLINE_EXCEEDED`,
+  504); before the deadline it is still `persistence.failure` (`INTERNAL`, 500). Such a unit of work fails where the
+  passed deadline is first noticed, and only two places said so: Spring, which refuses to create a JPQL query, and the
+  database, which cancels a statement. A statement Hibernate prepares, as for a save, a `findById` or a flush (before
+  a read-only section, for a callback before the commit, at the commit), and a derived query, whose refusal Spring
+  Data wraps as if its JPQL were wrong, were `persistence.failure`, which an endpoint answered 500 where it now answers
+  504, and which `brix.persistence.owner.failures` now counts as `persistence.timeout`. The deadline is the one the
+  unit of work was started with, an endpoint's or a delivery's, or else the owner's transaction timeout, counted from
+  just before the transaction begins. A more specific code stays what it was, `persistence.unavailable` too, and a
+  handler's own exception passes unchanged. Deliveries and commands retry the timeout as they retried the failure, and
+  a task's failed run records it. A client retries a 504 with the same idempotency key.
 - **Command, query, notification and policy audit failures answer at the status of their category.** Every code of
   `CommandSubmitException`, `BrixQueryException`, `NotificationException` and `PolicyAuditException` declares its
   category, so every code of the API now does, and a test fails a code that does not. `command.access_denied` is

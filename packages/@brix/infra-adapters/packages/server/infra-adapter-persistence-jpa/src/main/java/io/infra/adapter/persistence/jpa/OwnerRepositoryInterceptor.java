@@ -33,7 +33,8 @@ import io.runtime.sdk.capability.PersistenceCapabilityException;
  * BRX-RS-DATA-028), which also prevents one owner's repository from running in another owner's
  * transaction. Before each call the session's tenant filters are brought in line with the
  * transaction's tenant scope, including tenants a policy has just bound (BRX-RS-DATA-040).
- * Failures are translated into stable error codes (BRX-RS-DATA-042).</p>
+ * Failures are translated into stable error codes (BRX-RS-DATA-042), against the deadline of the transaction the call
+ * runs in (standard-link plan queue item 41, D272).</p>
  */
 final class OwnerRepositoryInterceptor implements MethodInterceptor {
 
@@ -62,7 +63,7 @@ final class OwnerRepositoryInterceptor implements MethodInterceptor {
             scope.tenancy().syncFilters(sharedEntityManager.unwrap(Session.class));
             return invocation.proceed();
         } catch (RuntimeException failure) {
-            throw failureTranslator.translateRepositoryFailure(ownerId, failure);
+            throw failureTranslator.translateRepositoryFailure(ownerId, failure, scope.deadline());
         }
     }
 }
