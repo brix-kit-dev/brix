@@ -106,13 +106,10 @@ final class PersistenceFailureTranslator {
      * @param deadline when the unit of work's time is up, as a {@link System#nanoTime()} value
      */
     RuntimeException translateUnitOfWorkFailure(String ownerId, RuntimeException failure, long deadline) {
-        if (failure instanceof TransactionSystemException rollback
-                && rollback.getApplicationException() instanceof RuntimeException work
-                && !connectionLost(sqlState(rollback))) {
-            // Failed work whose rollback failed too, as on a connection that broke, with an error that names no SQL
-            // state: what ended the work says why.
-            RuntimeException translated = translateUnitOfWorkFailure(ownerId, work, deadline);
-            translated.addSuppressed(rollback);
+        Optional<RuntimeException> work = workBehind(failure);
+        if (work.isPresent()) {
+            RuntimeException translated = translateUnitOfWorkFailure(ownerId, work.get(), deadline);
+            translated.addSuppressed(failure);
             return translated;
         }
         PersistenceCapabilityException translated = translatedCause(failure);
@@ -126,6 +123,51 @@ final class PersistenceFailureTranslator {
             return translate(ownerId, failure, null, deadline);
         }
         return failure;
+    }
+
+    /**
+     * The code of a failed write of the platform's own, which says why in an error of its own
+     * ({@link WriteFailureReasons}). The rule is the one a unit of work's failure is judged by, so that one failure
+     * never gets two answers (standard-link plan queue item 42, D273).
+     *
+     * <p>It needs no deadline: such a write goes through JDBC, where a connection refused and a statement cancelled
+     * because the time was up say so themselves.</p>
+     *
+     * @param failure what the write threw; the first Spring persistence failure among its causes decides
+     */
+    static Code codeOf(RuntimeException failure) {
+        Optional<RuntimeException> work = workBehind(failure);
+        if (work.isPresent()) {
+            return codeOf(work.get());
+        }
+        PersistenceCapabilityException translated = translatedCause(failure);
+        if (translated != null) {
+            return translated.code();
+        }
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof DataAccessException dataAccess) {
+                return classify(dataAccess, dataAccess, sqlState(dataAccess));
+            }
+            if (cause instanceof TransactionException transaction) {
+                return classify(transaction, null, sqlState(transaction));
+            }
+            if (cause.getCause() == cause) {
+                break;
+            }
+        }
+        return Code.FAILURE;
+    }
+
+    /**
+     * The work that failed before its rollback failed too, as on a connection that broke, when the rollback's error
+     * names no SQL state of a lost connection: what ended the work says why.
+     */
+    private static Optional<RuntimeException> workBehind(RuntimeException failure) {
+        return failure instanceof TransactionSystemException rollback
+                && rollback.getApplicationException() instanceof RuntimeException work
+                && !connectionLost(sqlState(rollback))
+            ? Optional.of(work)
+            : Optional.empty();
     }
 
     /**

@@ -384,6 +384,14 @@ All notable changes to Brix Framework are documented here.
   write ran out of time (reason `timeout`), 500 otherwise. The outbox append now records that reason, as the policy
   audit already did. The codes and their categories stay as they are, the envelope still carries the code only, and a
   command handler that runs into any of them is retried as before.
+- **A command and a policy audit record answer 503 however the database is out of reach** (root BRX-RS-DATA-042,
+  BRX-RS-ERROR-013; standard-link plan queue item 42, D273). When one of the two was the first statement of its
+  transaction and the pool had no connection to give, because others held them all or the database refused new ones,
+  `command.outbox_append_failed` and `audit.policy_use_write_failed` recorded the reason `failure` and answered 500.
+  They now record `unavailable` and answer 503, as the entry above says they do, and
+  `brix.tenant.isolation.policy.audit.failures` counts the audit's under that reason. The runtime judges both by the
+  rule it judges a repository's failure by, so the three cannot differ again. The other reasons and the codes stay as
+  they are.
 - **Payloads keep one format, whatever the host configures for Jackson.** The runtime writes and reads every event
   and command payload with its own payload codec, `MessagePayloads`, instead of the host's `ObjectMapper`: no
   `spring.jackson.*` property, customizer or other mapper changes what the outbox records or what a handler reads.

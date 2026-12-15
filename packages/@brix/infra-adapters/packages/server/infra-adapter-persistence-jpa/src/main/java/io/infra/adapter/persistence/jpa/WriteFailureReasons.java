@@ -15,17 +15,15 @@
  */
 package io.infra.adapter.persistence.jpa;
 
-import org.springframework.dao.DataAccessResourceFailureException;
-import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.dao.QueryTimeoutException;
-import org.springframework.transaction.CannotCreateTransactionException;
-import org.springframework.transaction.TransactionTimedOutException;
-
 /**
  * Why a write of the platform's own failed: the policy audit's record ({@link JdbcPolicyAuditWriter}) and a command's
  * outbox row ({@link OwnerCommandBus}) carry it as the {@code reason} of their error, a fixed token and never the
  * failure's message (root BRX-RS-ERROR-013). An endpoint answers {@value #UNAVAILABLE} 503 and {@value #TIMEOUT} 504;
  * the others are the platform's defects, 500 (standard-link plan queue item 38, D229).
+ *
+ * <p>{@link PersistenceFailureTranslator} judges the failure, as it judges a repository's and a unit of work's, so a
+ * database out of reach is answered 503 whichever of them met it. A list of failure types kept here missed the one a
+ * unit of work's first statement gets from a pool that has no connection to give (queue item 42, D273).</p>
  */
 final class WriteFailureReasons {
 
@@ -35,7 +33,7 @@ final class WriteFailureReasons {
     /** The statement or the transaction ran out of time. */
     static final String TIMEOUT = "timeout";
 
-    /** The database could not be reached, or no transaction could be begun on it. */
+    /** The database was out of reach: no connection was given, the connection broke, or no transaction could begin. */
     static final String UNAVAILABLE = "unavailable";
 
     /** Anything else. */
@@ -45,23 +43,17 @@ final class WriteFailureReasons {
     }
 
     /**
-     * Returns the reason of a failed write, from the first cause that tells.
+     * Returns the reason of a failed write.
      *
      * @param failure what the write threw
      * @return one of the reasons above
      */
-    static String of(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof DataIntegrityViolationException) {
-                return INTEGRITY;
-            }
-            if (cause instanceof QueryTimeoutException || cause instanceof TransactionTimedOutException) {
-                return TIMEOUT;
-            }
-            if (cause instanceof DataAccessResourceFailureException || cause instanceof CannotCreateTransactionException) {
-                return UNAVAILABLE;
-            }
-        }
-        return FAILURE;
+    static String of(RuntimeException failure) {
+        return switch (PersistenceFailureTranslator.codeOf(failure)) {
+            case UNIQUE_CONSTRAINT_VIOLATION, DATA_INTEGRITY_VIOLATION -> INTEGRITY;
+            case TIMEOUT -> TIMEOUT;
+            case UNAVAILABLE -> UNAVAILABLE;
+            default -> FAILURE;
+        };
     }
 }
