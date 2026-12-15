@@ -21,7 +21,9 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.sql.Connection;
 import java.sql.Statement;
+import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -40,6 +42,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
@@ -52,12 +55,17 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import io.infra.adapter.persistence.jpa.fixture.ForeignNote;
+import io.infra.adapter.persistence.jpa.fixture.ForeignNoteRepository;
 import io.infra.adapter.persistence.jpa.fixture.OwnedNote;
 import io.infra.adapter.persistence.jpa.fixture.OwnedNoteRepository;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
+import io.runtime.orchestrator.event.DeliveryDeadline;
+import io.runtime.orchestrator.event.EventDelivery;
+import io.runtime.orchestrator.event.EventDeliveryException;
+import io.runtime.orchestrator.event.SubscriptionDelivery;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.OwnerUnitOfWorkEndpointBoundary;
 import io.runtime.sdk.capability.PersistenceCapability;
@@ -76,14 +84,19 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * <p>The deadline is 800 ms, so connection waits end at 0.8 s, and the transaction Spring and Hibernate count in whole
  * seconds lasts 1 s. Work here meets its deadline at 1.3 s, after both. Before item 41 the statements Hibernate
  * prepares, its flush, and Spring Data's derived queries failed there with {@code persistence.failure}, which an
- * endpoint answers 500; only JPQL queries and statements the database cancels said {@code persistence.timeout}, 504.
- * A unit of work that holds no connection yet appears only where no connection is asked for: asking for one after the
- * deadline still reads as the database out of reach, which the second point of queue item 41 changes.</p>
+ * endpoint answers 500; only JPQL queries and statements the database cancels said {@code persistence.timeout},
+ * 504.</p>
+ *
+ * <p>A unit of work that holds no connection yet asks for its first one at 1.3 s and is refused. Before item 41 that
+ * read as the database out of reach, {@code persistence.unavailable}, which an endpoint answers 503 and a delivery
+ * waits for without spending an attempt. A connection asked for in time that the pool does not give by the deadline
+ * still reads so.</p>
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class UnitOfWorkPastDeadlineTest {
 
     private static final String OWNER = "owner-a";
+    private static final String OTHER_OWNER = "owner-b";
     private static final Duration DEADLINE = Duration.ofMillis(800);
     private static final Duration PAST_IT = Duration.ofMillis(1300);
     private static final String PATH = "/api/test/notes";
@@ -94,6 +107,9 @@ class UnitOfWorkPastDeadlineTest {
     private OwnerPersistenceValidator validator;
     private JpaOwnerPersistence persistence;
     private OwnerUnitOfWork unitOfWork;
+    private OwnerPersistenceValidator otherValidator;
+    private JpaOwnerPersistence otherOwner;
+    private EntityManager shared;
     private OwnedNoteRepository notes;
     private boolean postgres;
 
@@ -122,13 +138,18 @@ class UnitOfWorkPastDeadlineTest {
         factory.afterPropertiesSet();
         entityManagerFactory = factory.getObject();
         JpaTransactionManager transactionManager = new JpaTransactionManager(entityManagerFactory);
-        EntityManager shared = SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory);
+        shared = SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory);
         PersistenceFailureTranslator translator = new PersistenceFailureTranslator(new HibernateJpaDialect());
         unitOfWork = new OwnerUnitOfWork(OWNER, entityManagerFactory, shared, transactionManager,
             JpaTestEnvironment.TRANSACTION_TIMEOUT, translator, OwnerTenantTables.none(OWNER));
-        validator = OwnerPersistenceValidator.create(OWNER, Set.of(OwnedNote.class, ForeignNote.class),
-            entityManagerFactory, pool, true, JpaTestEnvironment.GLOBAL_TABLES, Set.of());
+        validator = OwnerPersistenceValidator.create(OWNER, Set.of(OwnedNote.class), entityManagerFactory, pool, true,
+            JpaTestEnvironment.GLOBAL_TABLES, Set.of());
         persistence = new JpaOwnerPersistence(OWNER, type -> OWNER, shared, validator, unitOfWork, translator);
+        otherValidator = OwnerPersistenceValidator.create(OTHER_OWNER, Set.of(ForeignNote.class), entityManagerFactory,
+            pool, true, JpaTestEnvironment.GLOBAL_TABLES, Set.of());
+        otherOwner = new JpaOwnerPersistence(OTHER_OWNER, type -> OTHER_OWNER, shared, otherValidator,
+            new OwnerUnitOfWork(OTHER_OWNER, entityManagerFactory, shared, transactionManager,
+                JpaTestEnvironment.TRANSACTION_TIMEOUT, translator, OwnerTenantTables.none(OTHER_OWNER)), translator);
         notes = persistence.repository(OwnedNoteRepository.class);
         unitOfWork.required(() -> notes.save(new OwnedNote(1L, "n-1", "committed")));
         unitOfWork.required(() -> notes.save(new OwnedNote(2L, "n-2", "committed")));
@@ -136,6 +157,7 @@ class UnitOfWorkPastDeadlineTest {
 
     @AfterAll
     void close() {
+        otherValidator.close();
         validator.close();
         entityManagerFactory.close();
         acquisition.close();
@@ -168,10 +190,84 @@ class UnitOfWorkPastDeadlineTest {
     @Test
     void aDerivedQueryThatIsTheFirstStatementPastTheDeadlineIsATimeout() {
         // Spring refuses before any connection is asked for.
-        assertTimeout(failure(() -> unitOfWork.requiredWithin(DEADLINE, () -> {
+        assertTimeout(firstPastTheDeadline(() -> notes.findByCode("n-2")));
+    }
+
+    @Test
+    void aFirstStatementThatAsksForItsConnectionPastTheDeadlineIsATimeout() {
+        // Hibernate's statements and the platform's own JDBC writes, which share the unit of work's connection.
+        assertTimeout(firstPastTheDeadline(() -> notes.findById(2L)));
+        assertTimeout(firstPastTheDeadline(() -> notes.saveAndFlush(new OwnedNote(5L, "n-5", "late"))));
+        assertTimeout(firstPastTheDeadline(() -> new JdbcTemplate(pool)
+            .update("update owned_note set note_text = 'late' where id = 2")));
+        assertTimeout(failure(() -> unitOfWork.readOnlyWithin(DEADLINE, () -> {
             pauseUntil(System.nanoTime());
-            return notes.findByCode("n-2");
+            return notes.findById(2L);
         })));
+        assertEquals(Optional.empty(), unitOfWork.readOnly(() -> notes.findById(5L)));
+        assertEquals("committed", textOf("n-2"));
+    }
+
+    @Test
+    void aFirstStatementThatIsTheFlushAtTheCommitPastTheDeadlineIsATimeout() {
+        // An entity persisted with its id needs no statement before the flush, so the commit asks for the connection.
+        assertTimeout(failure(() -> unitOfWork.requiredWithin(DEADLINE, () -> {
+            shared.persist(new OwnedNote(6L, "n-6", "late"));
+            pauseUntil(System.nanoTime());
+            return null;
+        })));
+        assertEquals(Optional.empty(), unitOfWork.readOnly(() -> notes.findById(6L)));
+    }
+
+    @Test
+    void aConnectionIsRefusedAtTheExactDeadlineWhereSpringAndHibernateCountWholeSeconds() {
+        // 1.2 s, so Spring and Hibernate would go on until 2 s: at 1.3 s only the refusal tells, for a query too.
+        Duration deadline = Duration.ofMillis(1200);
+        for (Supplier<Object> late : List.<Supplier<Object>>of(
+                () -> notes.findById(2L), () -> notes.findByCode("n-2"), () -> notes.findByText("committed"))) {
+            assertTimeout(failure(() -> unitOfWork.requiredWithin(deadline, () -> {
+                pauseUntil(System.nanoTime());
+                return late.get();
+            })));
+        }
+    }
+
+    @Test
+    void aDeliveryWhoseHandlerReachesAnotherOwnerPastItsDeadlineSpendsAnAttempt() {
+        // The delivery's unit of work holds a connection from its inbox record on. The other owner's is a new one, with
+        // a timeout of its own that has hardly begun, so the refusal itself has to say that the time is up.
+        ForeignNoteRepository othersNotes = otherOwner.repository(ForeignNoteRepository.class);
+        PersistenceCapabilityException late = failure(() -> DeliveryDeadline.inUnitOfWork(owners(), OWNER,
+            Clock.systemUTC(), Clock.systemUTC().instant().plus(DEADLINE), () -> {
+                long started = System.nanoTime();
+                notes.findByCode("n-1");
+                pauseUntil(started);
+                return otherOwner.unitOfWork().required(() -> othersNotes.findById(1L));
+            }));
+
+        assertTimeout(late, OTHER_OWNER);
+        assertEquals(EventDelivery.HANDLER_FAILED, deliveryFailure(late).errorCode());
+    }
+
+    @Test
+    void aWaitForAConnectionThatTheDeadlineEndsIsStillTheDatabaseOutOfReach() throws Exception {
+        // Asked for in time, and the pool had none to give, as when the database is down (plan D48): a delivery waits.
+        List<Connection> taken = new ArrayList<>();
+        try {
+            for (int connection = 0; connection < pool.getMaximumPoolSize(); connection++) {
+                taken.add(pool.getConnection());
+            }
+
+            PersistenceCapabilityException waited = failure(
+                () -> unitOfWork.requiredWithin(DEADLINE, () -> notes.findById(2L)));
+
+            assertEquals(Code.UNAVAILABLE, waited.code(), () -> "failed with " + waited.code() + ": " + chain(waited));
+            assertEquals(SubscriptionDelivery.OWNER_UNAVAILABLE, deliveryFailure(waited).errorCode());
+        } finally {
+            for (Connection connection : taken) {
+                connection.close();
+            }
+        }
     }
 
     @Test
@@ -269,6 +365,27 @@ class UnitOfWorkPastDeadlineTest {
         assertEquals(Optional.empty(), unitOfWork.readOnly(() -> notes.findById(4L)));
     }
 
+    @Test
+    void anEndpointWhoseHandlerFirstReachesTheDatabasePastItsDeadlineFailsWithATimeout() {
+        // Answered 504 like any late handler; before, 503, as if the database could not be reached.
+        DefaultPluginEndpointDispatcher dispatcher = dispatcher(invocation -> {
+            pauseUntil(System.nanoTime());
+            notes.findById(2L);
+            return CompletableFuture.completedFuture(Map.of("id", 2));
+        });
+
+        assertTimeout(assertThrows(PersistenceCapabilityException.class,
+            () -> dispatcher.invoke("POST", PATH, Map.of(), Map.of(), Map.of())));
+    }
+
+    /** Runs {@code late} as the first statement of a unit of work past its deadline, which holds no connection yet. */
+    private PersistenceCapabilityException firstPastTheDeadline(Supplier<Object> late) {
+        return failure(() -> unitOfWork.requiredWithin(DEADLINE, () -> {
+            pauseUntil(System.nanoTime());
+            return late.get();
+        }));
+    }
+
     /** Runs {@code late} in a unit of work that held a connection in time and runs it after its deadline. */
     private PersistenceCapabilityException pastTheDeadline(Supplier<Object> late) {
         return failure(() -> unitOfWork.requiredWithin(DEADLINE, () -> {
@@ -284,17 +401,27 @@ class UnitOfWorkPastDeadlineTest {
     }
 
     private static void assertTimeout(PersistenceCapabilityException failure) {
+        assertTimeout(failure, OWNER);
+    }
+
+    private static void assertTimeout(PersistenceCapabilityException failure, String owner) {
         assertEquals(Code.TIMEOUT, failure.code(), () -> "failed with " + failure.code() + ": " + chain(failure));
         assertEquals(ErrorCategory.DEADLINE_EXCEEDED, failure.code().category());
-        assertEquals(Map.of("owner", OWNER), failure.safeParameters());
+        assertEquals(Map.of("owner", owner), failure.safeParameters());
+    }
+
+    /** What the delivery core makes of a handler that let {@code failure} out. */
+    private static EventDeliveryException deliveryFailure(PersistenceCapabilityException failure) {
+        return EventDeliveryException.whileHandling(EventDelivery.HANDLER_FAILED, "the handler failed", failure);
     }
 
     private String textOf(String code) {
         return unitOfWork.readOnly(() -> notes.findByCode(code).orElseThrow().getText());
     }
 
-    private DefaultPluginEndpointDispatcher dispatcher(TypedEndpointHandler<JsonNode, Map<String, Integer>> handler) {
-        OwnerPersistenceProvider host = new OwnerPersistenceProvider() {
+    /** This owner's persistence as the host hands it to the runtime. */
+    private OwnerPersistenceProvider owners() {
+        return new OwnerPersistenceProvider() {
             @Override
             public Optional<PersistenceCapability> forOwner(String ownerModuleId) {
                 return OWNER.equals(ownerModuleId) ? Optional.of(persistence) : Optional.empty();
@@ -306,8 +433,11 @@ class UnitOfWorkPastDeadlineTest {
                 return unitOfWork.requiredWithin(timeout, work);
             }
         };
+    }
+
+    private DefaultPluginEndpointDispatcher dispatcher(TypedEndpointHandler<JsonNode, Map<String, Integer>> handler) {
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(DEADLINE,
-            new OwnerUnitOfWorkEndpointBoundary(host), JsonMapper.builder().build());
+            new OwnerUnitOfWorkEndpointBoundary(owners()), JsonMapper.builder().build());
         EndpointAccessPolicy anonymous = EndpointAccessPolicy.fromDeclaration(
             Map.of("mode", "anonymous"), Map.of("policyRef", "test-public"), Map.of("mode", "forbidden"));
         dispatcher.replaceSnapshot(List.of(new EndpointRoute(OWNER, "test.notes.create.v1", "POST", PATH, anonymous,

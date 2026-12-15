@@ -117,8 +117,9 @@ class LazyConnectionsAutoConfigurationTest {
                     assertTrue(holding.await(30, SECONDS));
                     long started = System.nanoTime();
 
+                    // Long enough that a slow machine still asks for the connection before the deadline.
                     PersistenceCapabilityException failure = assertThrows(PersistenceCapabilityException.class,
-                        () -> TenantScopes.within(TENANT, () -> units.readOnly("test-owner", Duration.ofMillis(300),
+                        () -> TenantScopes.within(TENANT, () -> units.readOnly("test-owner", Duration.ofSeconds(1),
                             () -> records.findByLabel("none"))));
 
                     long waited = Duration.ofNanos(System.nanoTime() - started).toMillis();

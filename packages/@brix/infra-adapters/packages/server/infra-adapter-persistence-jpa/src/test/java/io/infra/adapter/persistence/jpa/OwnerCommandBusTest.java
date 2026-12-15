@@ -18,6 +18,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.SQLTimeoutException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -237,6 +238,11 @@ class OwnerCommandBusTest {
         assertEquals("unavailable", refusedReason(busOn(unreachable, outbox)));
         assertEquals("timeout", refusedReason(busOn(outOfTime, outbox)));
         assertEquals("failure", refusedReason(busOn(h2, "missing_outbox")));
+        try (ConnectionAcquisition acquisition = new ConnectionAcquisition()) {
+            // The row is the first statement, and the time is up before it asks for a connection (queue item 41, D272).
+            OwnerCommandBus late = busOn(acquisition.lazy(h2), outbox);
+            assertEquals("timeout", ConnectionAcquisition.within(Duration.ZERO, () -> refusedReason(late)));
+        }
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM " + outbox, Integer.class));
     }
 

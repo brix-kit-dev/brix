@@ -55,10 +55,10 @@ import io.runtime.sdk.capability.PersistenceCapabilityException.Code;
  *
  * <p>A failure that no more specific code describes is {@link Code#TIMEOUT} once the unit of work's deadline has
  * passed, and {@link Code#FAILURE} before it. Past its deadline a unit of work fails at whichever layer notices first:
- * the database cancels a statement, Spring refuses to create a query, Spring Data wraps that refusal for a derived
- * query as if its JPQL were wrong, Hibernate refuses to prepare a statement or to flush at the commit. Only the first
- * two say it is a timeout, so the deadline decides, not the failure's type or message (standard-link plan queue item
- * 41, D272).</p>
+ * the database cancels a statement, {@link ConnectionAcquisition} refuses a connection, Spring refuses to create a
+ * query, Spring Data wraps that refusal for a derived query as if its JPQL were wrong, Hibernate refuses to prepare a
+ * statement or to flush at the commit. Only the first three say it is a timeout, so the deadline decides, not the
+ * failure's type or message (standard-link plan queue item 41, D272).</p>
  */
 final class PersistenceFailureTranslator {
 

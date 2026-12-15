@@ -17,6 +17,7 @@ package io.infra.adapter.persistence.jpa;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.SQLTimeoutException;
 import java.sql.SQLTransientConnectionException;
 import java.time.Duration;
 import java.util.Objects;
@@ -43,7 +44,10 @@ import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
  *
  * <p>The unit of work sets the deadline ({@link #within}); Hibernate and the transaction manager do not see it. A
  * wait that the deadline ends is interrupted and fails with {@link SQLTransientConnectionException} (SQL state
- * 08001), which the persistence layer reports as unavailable.</p>
+ * 08001), which the persistence layer reports as unavailable. A connection asked for only after the deadline is not
+ * waited for and fails with {@link SQLTimeoutException}, which the persistence layer reports as a timeout: the time
+ * went to something else, and nothing says that the pool or the database is to blame (standard-link plan queue item
+ * 41, D272).</p>
  */
 public final class ConnectionAcquisition implements AutoCloseable {
 
@@ -122,7 +126,7 @@ public final class ConnectionAcquisition implements AutoCloseable {
         }
         long remaining = deadline - System.nanoTime();
         if (remaining <= 0) {
-            throw unavailable(null);
+            throw new SQLTimeoutException("the deadline passed before a connection was asked for");
         }
         Wait wait = new Wait(Thread.currentThread());
         ScheduledFuture<?> alarm = alarms.schedule(wait::end, remaining, TimeUnit.NANOSECONDS);

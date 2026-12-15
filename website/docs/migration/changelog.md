@@ -355,6 +355,16 @@ All notable changes to Brix Framework are documented here.
   just before the transaction begins. A more specific code stays what it was, `persistence.unavailable` too, and a
   handler's own exception passes unchanged. Deliveries and commands retry the timeout as they retried the failure, and
   a task's failed run records it. A client retries a 504 with the same idempotency key.
+- **A unit of work that asks for its first connection only after its deadline fails with `persistence.timeout`** (root
+  BRX-RS-DATA-042, BRX-RS-ERROR-018; standard-link plan queue item 41, D272). A unit of work takes a connection for its
+  first statement, so a handler that does something slow before that statement, such as a call to an outside service,
+  may ask for one when its time is already up. It is refused at once, as before, but the refusal is now
+  `persistence.timeout` (`DEADLINE_EXCEEDED`, 504) where it was `persistence.unavailable` (`UNAVAILABLE`, 503), which
+  says that the database cannot be reached. `brix.persistence.owner.failures` counts it so too. An event or command
+  handler that calls another owner's contract after its deadline is refused the same way, and its delivery now spends
+  an attempt, as any late handler's does; it waited for the database without spending one. A connection asked for in
+  time that the pool does not give by the deadline is still `persistence.unavailable`, as is a database that cannot be
+  reached, and a delivery still waits for both.
 - **Command, query, notification and policy audit failures answer at the status of their category.** Every code of
   `CommandSubmitException`, `BrixQueryException`, `NotificationException` and `PolicyAuditException` declares its
   category, so every code of the API now does, and a test fails a code that does not. `command.access_denied` is

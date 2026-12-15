@@ -18,6 +18,7 @@ package io.infra.adapter.persistence.jpa;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,6 +28,7 @@ import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
+import java.sql.SQLTimeoutException;
 import java.sql.SQLTransientConnectionException;
 import java.sql.Statement;
 import java.time.Duration;
@@ -41,7 +43,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Connection waits bounded by the current deadline, and connections taken only for the first statement (query design
- * §5.8 items 2 and 3).
+ * §5.8 items 2 and 3). A wait that the deadline ends and a connection asked for only after it fail differently
+ * (standard-link plan queue item 41, D272).
  */
 class ConnectionAcquisitionTest {
 
@@ -78,21 +81,40 @@ class ConnectionAcquisitionTest {
         pool.exhausted = true;
         long started = System.nanoTime();
 
-        SQLException failure = failureWithin(Duration.ofMillis(200), pool);
+        SQLException failure = failureWithin(Duration.ofMillis(500), pool);
 
         long waited = Duration.ofNanos(System.nanoTime() - started).toMillis();
         assertInstanceOf(SQLTransientConnectionException.class, failure);
         assertEquals("08001", failure.getSQLState());
-        assertTrue(waited >= 150 && waited < 5_000, "waited " + waited + " ms");
+        assertTrue(waited >= 450 && waited < 5_000, "waited " + waited + " ms");
         assertFalse(Thread.currentThread().isInterrupted(), "the interrupt that ended the wait does not outlive it");
     }
 
     @Test
-    void aDeadlineThatHasPassedFailsWithoutWaiting() {
-        FakePool pool = new FakePool();
-        pool.exhausted = true;
+    void aConnectionAskedForAfterTheDeadlineIsATimeoutWithoutWaiting() {
+        // The pool is not asked, so nothing says that it, or the database, is to blame: not even an SQL state does.
+        for (boolean exhausted : new boolean[] {false, true}) {
+            FakePool pool = new FakePool();
+            pool.exhausted = exhausted;
 
-        assertInstanceOf(SQLTransientConnectionException.class, failureWithin(Duration.ZERO, pool));
+            SQLException failure = failureWithin(Duration.ZERO, pool);
+
+            assertInstanceOf(SQLTimeoutException.class, failure);
+            assertNull(failure.getSQLState());
+            assertEquals(0, pool.requests.get());
+        }
+    }
+
+    @Test
+    void aDeadlineThatHasPassedOutsideRefusesTheConnectionInside() {
+        // As another owner's unit of work, begun after the endpoint's or the delivery's deadline, asks for its first.
+        FakePool pool = new FakePool();
+
+        WrappedSqlException thrown = assertThrows(WrappedSqlException.class,
+            () -> ConnectionAcquisition.within(Duration.ZERO,
+                () -> ConnectionAcquisition.within(Duration.ofSeconds(30), () -> take(pool))));
+
+        assertInstanceOf(SQLTimeoutException.class, thrown.getCause());
         assertEquals(0, pool.requests.get());
     }
 
@@ -103,7 +125,7 @@ class ConnectionAcquisitionTest {
         long started = System.nanoTime();
 
         WrappedSqlException thrown = assertThrows(WrappedSqlException.class,
-            () -> ConnectionAcquisition.within(Duration.ofMillis(200),
+            () -> ConnectionAcquisition.within(Duration.ofMillis(500),
                 () -> ConnectionAcquisition.within(Duration.ofSeconds(30), () -> take(pool))));
 
         assertInstanceOf(SQLTransientConnectionException.class, thrown.getCause());
