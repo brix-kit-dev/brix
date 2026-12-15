@@ -14,12 +14,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -29,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -54,6 +57,7 @@ import io.brix.platform.tenant.internal.CreateFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.FirstOwnerAcceptanceResult;
 import io.brix.platform.tenant.internal.FirstOwnerInvitationView;
 import io.brix.platform.tenant.internal.ResendFirstOwnerInvitationCommand;
+import io.brix.platform.tenant.internal.RevokeFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.TenantAdministrationException;
 import io.brix.platform.tenant.repository.BizUserProfileRepository;
 import io.brix.platform.tenant.repository.InstallationQuotaRepository;
@@ -126,9 +130,6 @@ class FirstOwnerInvitationServiceTest {
     void createDelegatesSetupDeliveryWhenInviteeIdentityRequiresSetup() {
         Tenant tenant = pendingTenant(100L);
         when(tenantRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(tenant));
-        when(invitationRepository.findLatestByTenantAndPurposeForUpdate(
-                100L, InvitationPurpose.FIRST_OWNER, InvitationStatus.PENDING, PageRequest.of(0, 1)))
-            .thenReturn(java.util.List.of());
         when(inviteeIdentitySetupCapability.sendSetupIfRequired(
                 100L, "Owner@Example.com", "platform-identity:9", "en-US"))
             .thenReturn(true);
@@ -160,9 +161,6 @@ class FirstOwnerInvitationServiceTest {
     void createSendsInvitationImmediatelyForActiveInviteeIdentity() {
         Tenant tenant = pendingTenant(100L);
         when(tenantRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(tenant));
-        when(invitationRepository.findLatestByTenantAndPurposeForUpdate(
-                100L, InvitationPurpose.FIRST_OWNER, InvitationStatus.PENDING, PageRequest.of(0, 1)))
-            .thenReturn(java.util.List.of());
         when(inviteeIdentitySetupCapability.sendSetupIfRequired(
                 100L, "Owner@Example.com", "platform-identity:9", "en-US"))
             .thenReturn(false);
@@ -188,9 +186,6 @@ class FirstOwnerInvitationServiceTest {
         // category. A code the identity owner never raises is the platform's own error.
         Tenant tenant = pendingTenant(100L);
         when(tenantRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(tenant));
-        when(invitationRepository.findLatestByTenantAndPurposeForUpdate(
-                100L, InvitationPurpose.FIRST_OWNER, InvitationStatus.PENDING, PageRequest.of(0, 1)))
-            .thenReturn(java.util.List.of());
         when(idGenerator.nextId()).thenReturn(200L);
         when(invitationRepository.save(any(TenantInvitation.class))).thenAnswer(inv -> inv.getArgument(0));
         Map<String, TenantAdministrationException.Code> codes = new LinkedHashMap<>();
@@ -290,6 +285,110 @@ class FirstOwnerInvitationServiceTest {
         assertFalse(inviteUrl.contains(oldRawToken));
     }
 
+    // Multi-tenant §5.7, standard-link queue item 43, 43a (D274): every flow locks the invitation, the tenant, the
+    // installation quota. FirstOwnerInvitationLockOrderTest shows on PostgreSQL what the order is for.
+
+    @Test
+    void createRefusesASecondPendingInvitationWithoutLockingTheFirst() {
+        when(tenantRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(pendingTenant(100L)));
+        when(invitationRepository.existsByTenantIdAndInvitationPurposeAndStatus(
+                100L, InvitationPurpose.FIRST_OWNER, InvitationStatus.PENDING))
+            .thenReturn(true);
+
+        TenantAdministrationException refused = assertThrows(TenantAdministrationException.class,
+            () -> service.create(new CreateFirstOwnerInvitationCommand(
+                100L, "Owner@Example.com", "platform-identity:9", "en-US")));
+
+        assertEquals(TenantAdministrationException.Code.FIRST_OWNER_INVITATION_EXISTS, refused.code());
+        verify(invitationRepository, never()).findLatestByTenantAndPurposeForUpdate(any(), any(), any(), any());
+        verify(invitationRepository, never()).save(any(TenantInvitation.class));
+    }
+
+    @Test
+    void resendLocksTheInvitationBeforeTheTenant() {
+        when(invitationRepository.findLatestByTenantAndPurposeForUpdate(
+                100L, InvitationPurpose.FIRST_OWNER, InvitationStatus.PENDING, PageRequest.of(0, 1)))
+            .thenReturn(List.of(firstOwnerInvitation(200L, 100L, "owner@example.com", "old-tenant-owner-token")));
+        when(tenantRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(pendingTenant(100L)));
+        when(invitationRepository.save(any(TenantInvitation.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.resend(new ResendFirstOwnerInvitationCommand(100L, "platform-identity:9", "en-US"));
+
+        InOrder locks = inOrder(invitationRepository, tenantRepository);
+        locks.verify(invitationRepository).findLatestByTenantAndPurposeForUpdate(
+            100L, InvitationPurpose.FIRST_OWNER, InvitationStatus.PENDING, PageRequest.of(0, 1));
+        locks.verify(tenantRepository).findByIdForUpdate(100L);
+    }
+
+    @Test
+    void resendTakesTheInvitationThatReplacedTheOneItWaitedFor() {
+        // The first locking read waited for another administrator's resend, which ended that invitation: it finds
+        // nothing. The replacement is pending, so the second read locks it.
+        TenantInvitation replacement = firstOwnerInvitation(201L, 100L, "owner@example.com", "replacement-token");
+        when(invitationRepository.findLatestByTenantAndPurposeForUpdate(
+                100L, InvitationPurpose.FIRST_OWNER, InvitationStatus.PENDING, PageRequest.of(0, 1)))
+            .thenReturn(List.of())
+            .thenReturn(List.of(replacement));
+        when(invitationRepository.existsByTenantIdAndInvitationPurposeAndStatus(
+                100L, InvitationPurpose.FIRST_OWNER, InvitationStatus.PENDING))
+            .thenReturn(true);
+        when(tenantRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(pendingTenant(100L)));
+        when(idGenerator.nextId()).thenReturn(202L);
+        when(invitationRepository.save(any(TenantInvitation.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        FirstOwnerInvitationView resent = service.resend(
+            new ResendFirstOwnerInvitationCommand(100L, "platform-identity:9", "en-US"));
+
+        assertEquals(202L, resent.id());
+        assertEquals(InvitationStatus.REVOKED, replacement.getStatus());
+    }
+
+    @Test
+    void resendWithoutAPendingInvitationSaysFirstWhatIsWrongWithTheTenant() {
+        ResendFirstOwnerInvitationCommand command =
+            new ResendFirstOwnerInvitationCommand(100L, "platform-identity:9", "en-US");
+        when(invitationRepository.findLatestByTenantAndPurposeForUpdate(
+                100L, InvitationPurpose.FIRST_OWNER, InvitationStatus.PENDING, PageRequest.of(0, 1)))
+            .thenReturn(List.of());
+        Tenant active = pendingTenant(100L);
+        active.activate();
+        when(tenantRepository.findByIdForUpdate(100L))
+            .thenReturn(Optional.empty())
+            .thenReturn(Optional.of(active))
+            .thenReturn(Optional.of(pendingTenant(100L)));
+
+        for (TenantAdministrationException.Code code : List.of(
+                TenantAdministrationException.Code.TENANT_NOT_FOUND,
+                TenantAdministrationException.Code.TENANT_NOT_PENDING_ACTIVATION,
+                TenantAdministrationException.Code.FIRST_OWNER_INVITATION_MISSING)) {
+            assertEquals(code, assertThrows(TenantAdministrationException.class,
+                () -> service.resend(command)).code());
+        }
+        verify(invitationRepository, never()).save(any(TenantInvitation.class));
+    }
+
+    @Test
+    void revokeDecidesFromTheInvitationItHasLocked() {
+        TenantInvitation pending = firstOwnerInvitation(200L, 100L, "owner@example.com", "tenant-owner-token");
+        TenantInvitation accepted = firstOwnerInvitation(201L, 100L, "owner@example.com", "accepted-token");
+        accepted.accept(OffsetDateTime.now());
+        when(invitationRepository.findByIdForUpdate(200L)).thenReturn(Optional.of(pending));
+        when(invitationRepository.findByIdForUpdate(201L)).thenReturn(Optional.of(accepted));
+        when(invitationRepository.findByIdForUpdate(202L)).thenReturn(Optional.empty());
+
+        service.revoke(new RevokeFirstOwnerInvitationCommand(100L, 200L, "platform-identity:9"));
+
+        assertEquals(InvitationStatus.REVOKED, pending.getStatus());
+        assertEquals(TenantAdministrationException.Code.FIRST_OWNER_INVITATION_NOT_REVOKABLE,
+            assertThrows(TenantAdministrationException.class, () -> service.revoke(
+                new RevokeFirstOwnerInvitationCommand(100L, 201L, "platform-identity:9"))).code());
+        assertEquals(InvitationStatus.ACCEPTED, accepted.getStatus());
+        assertEquals(TenantAdministrationException.Code.FIRST_OWNER_INVITATION_MISSING,
+            assertThrows(TenantAdministrationException.class, () -> service.revoke(
+                new RevokeFirstOwnerInvitationCommand(100L, 202L, "platform-identity:9"))).code());
+        verify(invitationRepository, never()).findById(any());
+    }
+
     /**
      * The token must not end up in a query string or behind a configured fragment, and the link
      * opens the hosted invitation page, never a /platform/** page (identity-auth BRX-IA-ONBOARD-002).
@@ -316,9 +415,6 @@ class FirstOwnerInvitationServiceTest {
             inviteBaseUrl);
         Tenant tenant = pendingTenant(100L);
         when(tenantRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(tenant));
-        when(invitationRepository.findLatestByTenantAndPurposeForUpdate(
-                100L, InvitationPurpose.FIRST_OWNER, InvitationStatus.PENDING, PageRequest.of(0, 1)))
-            .thenReturn(java.util.List.of());
         when(inviteeIdentitySetupCapability.sendSetupIfRequired(
                 100L, "Owner@Example.com", "platform-identity:9", "en-US"))
             .thenReturn(false);

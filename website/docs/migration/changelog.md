@@ -1069,6 +1069,18 @@ All notable changes to Brix Framework are documented here.
     server's reply text. The caller still gets `notification.delivery.failed`;
   - meter `brix.notification.sends{template,outcome}`, outcome `sent`, `rejected`, `timeout` or `failed`. The
     platform's four templates start at zero, so the first failure after a start shows as an increase.
+- **The FIRST_OWNER invitation flows no longer deadlock** (multi-tenant §5.7; standard-link plan queue item 43, D274).
+  An acceptance, and the delivery that sends the link after the invitee's setup, locked the invitation and then its
+  tenant; a resend and a creation locked the tenant first. When two of them met on one tenant, each held what the other
+  needed: PostgreSQL ended one of them after a second, and its caller was answered 409 `persistence.lock_timeout`. Every
+  flow now locks the invitation, the tenant and the installation quota in this order, so the second waits for the first
+  and is answered by what it left: a resend that comes after the acceptance, for example, gets 409
+  `platform-tenant.tenant_not_pending_activation`. Two decisions that were made from a row read without its lock are
+  fixed with it:
+  - a revocation that met the acceptance could write `REVOKED` over `ACCEPTED`, on a tenant that was already active. It
+    now waits and is answered 409 `platform-tenant.first_owner_invitation_not_revokable`;
+  - two calls of `suspendTenant` or `terminateTenant` for one tenant at the same moment could both release its slot in
+    the installation quota. The second now waits and finds the tenant's new status. No code calls them yet.
 
 ---
 

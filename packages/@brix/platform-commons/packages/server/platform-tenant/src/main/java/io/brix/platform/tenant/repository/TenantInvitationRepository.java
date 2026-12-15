@@ -22,10 +22,18 @@ import jakarta.persistence.LockModeType;
 /**
  * Repository for tenant invitation records owned by {@code platform-tenant}.
  *
+ * <p>A flow locks the invitation before its tenant, and the tenant before the installation quota (multi-tenant §5.7);
+ * a flow that holds the tenant already only reads the invitation.</p>
+ *
  * @author Brix Platform Team
  * @since 3.2.0
  */
 public interface TenantInvitationRepository extends JpaRepository<TenantInvitation, Long> {
+
+    /** Locks one invitation, as whoever held it before has left it. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT i FROM TenantInvitation i WHERE i.id = :id")
+    Optional<TenantInvitation> findByIdForUpdate(@Param("id") Long id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT i FROM TenantInvitation i WHERE i.tokenHash = :tokenHash")
@@ -48,6 +56,12 @@ public interface TenantInvitationRepository extends JpaRepository<TenantInvitati
             @Param("purpose") InvitationPurpose purpose,
             @Param("status") InvitationStatus status,
             Pageable pageable);
+
+    /** Whether the tenant has an invitation of this purpose in this state, read without locking it. */
+    boolean existsByTenantIdAndInvitationPurposeAndStatus(
+            Long tenantId,
+            InvitationPurpose invitationPurpose,
+            InvitationStatus status);
 
     @Query("""
             SELECT i FROM TenantInvitation i

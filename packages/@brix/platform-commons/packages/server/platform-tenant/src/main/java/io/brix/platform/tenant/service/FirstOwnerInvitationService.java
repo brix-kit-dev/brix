@@ -62,6 +62,12 @@ import io.runtime.sdk.capability.NotificationTemplateKeys;
 /**
  * FIRST_OWNER invitation workflow owned by {@code platform-tenant}.
  *
+ * <p>Every flow locks its rows in one order: the invitation, the tenant, the installation quota (multi-tenant §5.7).
+ * An administrator resends an invitation while its invitee accepts it: with one order the second waits for the first
+ * and is answered by what it left; with two orders each held what the other needed, and PostgreSQL ended one of them as
+ * a deadlock. So a flow that holds the tenant only reads whether an invitation is pending
+ * (standard-link queue item 43, 43a, D274).</p>
+ *
  * @author Brix Platform Team
  * @since 3.2.0
  */
@@ -123,12 +129,10 @@ public class FirstOwnerInvitationService {
     public FirstOwnerInvitationView create(CreateFirstOwnerInvitationCommand command) {
         Tenant tenant = lockTenant(command.tenantId());
         requirePendingTenant(tenant);
-        latestPendingFirstOwnerInvitation(
-                command.tenantId(),
-                InvitationPurpose.FIRST_OWNER)
-            .ifPresent(existing -> {
-                throw new TenantAdministrationException(Code.FIRST_OWNER_INVITATION_EXISTS);
-            });
+        // Only read: the tenant's row keeps two creations apart, and who holds the invitation may be waiting for it.
+        if (hasPendingFirstOwnerInvitation(command.tenantId())) {
+            throw new TenantAdministrationException(Code.FIRST_OWNER_INVITATION_EXISTS);
+        }
         TokenPair tokenPair = newTokenPair();
         TenantInvitation invitation = newFirstOwnerInvitation(
             command.tenantId(),
@@ -175,11 +179,10 @@ public class FirstOwnerInvitationService {
      * @return replacement invitation view without token material
      */
     public FirstOwnerInvitationView resend(ResendFirstOwnerInvitationCommand command) {
+        Optional<TenantInvitation> pending = lockPendingFirstOwnerInvitation(command.tenantId());
         Tenant tenant = lockTenant(command.tenantId());
         requirePendingTenant(tenant);
-        TenantInvitation existing = latestPendingFirstOwnerInvitation(
-                command.tenantId(),
-                InvitationPurpose.FIRST_OWNER)
+        TenantInvitation existing = pending
             .orElseThrow(() -> new TenantAdministrationException(Code.FIRST_OWNER_INVITATION_MISSING));
         existing.revoke(OffsetDateTime.now());
         invitationRepository.save(existing);
@@ -203,12 +206,13 @@ public class FirstOwnerInvitationService {
     }
 
     /**
-     * Revokes a pending FIRST_OWNER invitation.
+     * Revokes a pending FIRST_OWNER invitation. The row is locked before its status is read, so an invitation somebody
+     * accepts at the same moment stays accepted and cannot be revoked.
      *
      * @param command revoke command
      */
     public void revoke(RevokeFirstOwnerInvitationCommand command) {
-        TenantInvitation invitation = invitationRepository.findById(command.invitationId())
+        TenantInvitation invitation = invitationRepository.findByIdForUpdate(command.invitationId())
             .orElseThrow(() -> new TenantAdministrationException(Code.FIRST_OWNER_INVITATION_MISSING));
         if (!invitation.getTenantId().equals(command.tenantId())
                 || invitation.getInvitationPurpose() != InvitationPurpose.FIRST_OWNER
@@ -350,14 +354,31 @@ public class FirstOwnerInvitationService {
                 0)));
     }
 
-    private Optional<TenantInvitation> latestPendingFirstOwnerInvitation(Long tenantId, InvitationPurpose purpose) {
-        return invitationRepository.findLatestByTenantAndPurposeForUpdate(
-                tenantId,
-                purpose,
-                InvitationStatus.PENDING,
-                PageRequest.of(0, 1))
-            .stream()
-            .findFirst();
+    private boolean hasPendingFirstOwnerInvitation(Long tenantId) {
+        return invitationRepository.existsByTenantIdAndInvitationPurposeAndStatus(
+            tenantId,
+            InvitationPurpose.FIRST_OWNER,
+            InvitationStatus.PENDING);
+    }
+
+    /**
+     * Locks the tenant's pending FIRST_OWNER invitation, before the tenant. A read that waited for the lock finds
+     * nothing when the holder ended the invitation; if another one is pending since, as after another administrator's
+     * resend, it is that one's turn. Every further turn follows a change somebody else committed, and the unit of
+     * work's deadline ends them all.
+     */
+    private Optional<TenantInvitation> lockPendingFirstOwnerInvitation(Long tenantId) {
+        Optional<TenantInvitation> locked;
+        do {
+            locked = invitationRepository.findLatestByTenantAndPurposeForUpdate(
+                    tenantId,
+                    InvitationPurpose.FIRST_OWNER,
+                    InvitationStatus.PENDING,
+                    PageRequest.of(0, 1))
+                .stream()
+                .findFirst();
+        } while (locked.isEmpty() && hasPendingFirstOwnerInvitation(tenantId));
+        return locked;
     }
 
     private static void requirePendingTenant(Tenant tenant) {

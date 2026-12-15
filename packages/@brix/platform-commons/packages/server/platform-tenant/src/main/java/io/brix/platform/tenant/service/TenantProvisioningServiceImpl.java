@@ -74,6 +74,11 @@ import io.brix.platform.tenant.repository.TenantRepository;
  *   <li>Status: ACTIVE</li>
  * </ul>
  *
+ * <h3>Locks</h3>
+ * <p>A change of a tenant's status locks the tenant's row first and the installation quota after it, the order in
+ * which the FIRST_OWNER acceptance takes them (multi-tenant §5.7). What it decides from is the row it has locked
+ * (standard-link queue item 43, 43a, D274).
+ *
  * <h3>Audit Logging</h3>
  * <p>Note: Audit logging integration is handled separately through
  * {@link AuditService}. Callers should log provisioning events explicitly.
@@ -232,7 +237,7 @@ public class TenantProvisioningServiceImpl implements TenantProvisioningService 
      * <p>This method:
      * <ol>
      *   <li>Validates the tenant ID is not null</li>
-     *   <li>Loads the tenant entity from database</li>
+     *   <li>Locks the tenant's row and loads it, before the installation quota</li>
      *   <li>Delegates to {@link Tenant#suspend()} for state transition</li>
      *   <li>Persists the updated tenant</li>
      * </ol>
@@ -251,7 +256,7 @@ public class TenantProvisioningServiceImpl implements TenantProvisioningService 
 
         log.info("Suspending tenant: id={}", tenantId);
 
-        Tenant tenant = tenantRepository.findById(tenantId)
+        Tenant tenant = tenantRepository.findByIdForUpdate(tenantId)
             .orElseThrow(() -> new IllegalArgumentException("Tenant not found: " + tenantId));
 
         TenantStatus previousStatus = tenant.getStatus();
@@ -274,7 +279,7 @@ public class TenantProvisioningServiceImpl implements TenantProvisioningService 
      * <p>This method:
      * <ol>
      *   <li>Validates the tenant ID is not null</li>
-     *   <li>Loads the tenant entity from database</li>
+     *   <li>Locks the tenant's row and loads it, before the installation quota</li>
      *   <li>Delegates to {@link Tenant#activate()} for state transition</li>
      *   <li>Persists the updated tenant</li>
      * </ol>
@@ -294,7 +299,7 @@ public class TenantProvisioningServiceImpl implements TenantProvisioningService 
 
         log.info("Activating tenant: id={}", tenantId);
 
-        Tenant tenant = tenantRepository.findById(tenantId)
+        Tenant tenant = tenantRepository.findByIdForUpdate(tenantId)
             .orElseThrow(() -> new IllegalArgumentException("Tenant not found: " + tenantId));
 
         TenantStatus previousStatus = tenant.getStatus();
@@ -322,7 +327,7 @@ public class TenantProvisioningServiceImpl implements TenantProvisioningService 
 
         log.info("Terminating tenant: id={}", tenantId);
 
-        Tenant tenant = tenantRepository.findById(tenantId)
+        Tenant tenant = tenantRepository.findByIdForUpdate(tenantId)
             .orElseThrow(() -> new IllegalArgumentException("Tenant not found: " + tenantId));
 
         TenantStatus previousStatus = tenant.getStatus();

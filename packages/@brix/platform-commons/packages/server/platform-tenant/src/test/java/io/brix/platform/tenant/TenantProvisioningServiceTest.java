@@ -15,6 +15,7 @@
  */
 package io.brix.platform.tenant;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -27,8 +28,10 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import static org.mockito.ArgumentMatchers.any;
 import org.mockito.Mock;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -63,6 +66,7 @@ import io.brix.platform.tenant.service.TenantProvisioningServiceImpl;
  *   <li>Create Tenant Tests - Tests for the complete provisioning workflow</li>
  *   <li>Suspend Tenant Tests - Tests for tenant suspension state transitions</li>
  *   <li>Activate Tenant Tests - Tests for tenant activation state transitions</li>
+ *   <li>Lock Order Tests - The tenant's row is locked before the installation quota</li>
  *   <li>Validation Tests - Tests for input validation and error handling</li>
  * </ul>
  *
@@ -311,7 +315,7 @@ class TenantProvisioningServiceTest {
             Tenant tenant = createActiveTenant(tenantId, "test-tenant");
                 InstallationQuota quota = createQuota(3, 1);
 
-            when(tenantRepository.findById(tenantId)).thenReturn(Optional.of(tenant));
+            when(tenantRepository.findByIdForUpdate(tenantId)).thenReturn(Optional.of(tenant));
                 when(installationQuotaRepository.findByInstallationIdForUpdate(InstallationQuota.DEFAULT_INSTALLATION_ID))
                     .thenReturn(Optional.of(quota));
                 when(installationQuotaRepository.save(any(InstallationQuota.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -342,7 +346,7 @@ class TenantProvisioningServiceTest {
         void shouldThrowWhenTenantNotFound() {
             // Given
             Long nonExistentId = 999L;
-            when(tenantRepository.findById(nonExistentId)).thenReturn(Optional.empty());
+            when(tenantRepository.findByIdForUpdate(nonExistentId)).thenReturn(Optional.empty());
 
             // When & Then
             IllegalArgumentException error = assertThrows(
@@ -359,7 +363,7 @@ class TenantProvisioningServiceTest {
             Long tenantId = 1L;
             Tenant tenant = createPendingTenant(tenantId, "pending-tenant");
 
-            when(tenantRepository.findById(tenantId)).thenReturn(Optional.of(tenant));
+            when(tenantRepository.findByIdForUpdate(tenantId)).thenReturn(Optional.of(tenant));
 
             // When & Then
             assertThrows(
@@ -385,7 +389,7 @@ class TenantProvisioningServiceTest {
             Tenant tenant = createPendingTenant(tenantId, "pending-tenant");
                 InstallationQuota quota = createQuota(3, 0);
 
-            when(tenantRepository.findById(tenantId)).thenReturn(Optional.of(tenant));
+            when(tenantRepository.findByIdForUpdate(tenantId)).thenReturn(Optional.of(tenant));
                 when(installationQuotaRepository.findByInstallationIdForUpdate(InstallationQuota.DEFAULT_INSTALLATION_ID))
                     .thenReturn(Optional.of(quota));
                 when(installationQuotaRepository.save(any(InstallationQuota.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -409,7 +413,7 @@ class TenantProvisioningServiceTest {
             Tenant tenant = createSuspendedTenant(tenantId, "suspended-tenant");
                 InstallationQuota quota = createQuota(3, 0);
 
-            when(tenantRepository.findById(tenantId)).thenReturn(Optional.of(tenant));
+            when(tenantRepository.findByIdForUpdate(tenantId)).thenReturn(Optional.of(tenant));
                 when(installationQuotaRepository.findByInstallationIdForUpdate(InstallationQuota.DEFAULT_INSTALLATION_ID))
                     .thenReturn(Optional.of(quota));
                 when(installationQuotaRepository.save(any(InstallationQuota.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -433,7 +437,7 @@ class TenantProvisioningServiceTest {
             Tenant tenant = createPendingTenant(tenantId, "pending-tenant");
             InstallationQuota quota = createQuota(3, 3);
 
-            when(tenantRepository.findById(tenantId)).thenReturn(Optional.of(tenant));
+            when(tenantRepository.findByIdForUpdate(tenantId)).thenReturn(Optional.of(tenant));
             when(installationQuotaRepository.findByInstallationIdForUpdate(InstallationQuota.DEFAULT_INSTALLATION_ID))
                     .thenReturn(Optional.of(quota));
 
@@ -462,7 +466,7 @@ class TenantProvisioningServiceTest {
         void shouldThrowWhenTenantNotFoundOnActivate() {
             // Given
             Long nonExistentId = 999L;
-            when(tenantRepository.findById(nonExistentId)).thenReturn(Optional.empty());
+            when(tenantRepository.findByIdForUpdate(nonExistentId)).thenReturn(Optional.empty());
 
             // When & Then
             IllegalArgumentException error = assertThrows(
@@ -486,7 +490,7 @@ class TenantProvisioningServiceTest {
         void shouldThrowWhenTenantNotFoundOnTerminate() {
             // Given
             Long nonExistentId = 999L;
-            when(tenantRepository.findById(nonExistentId)).thenReturn(Optional.empty());
+            when(tenantRepository.findByIdForUpdate(nonExistentId)).thenReturn(Optional.empty());
 
             // When & Then
             IllegalArgumentException error = assertThrows(
@@ -494,6 +498,43 @@ class TenantProvisioningServiceTest {
                 () -> service.terminateTenant(nonExistentId)
             );
             assertEquals("Tenant not found: 999", error.getMessage());
+        }
+    }
+
+    // =========================================================================
+    // Lock Order Tests
+    // =========================================================================
+
+    @Nested
+    @DisplayName("Lock Order Tests")
+    class LockOrderTests {
+
+        // Multi-tenant §5.7, standard-link queue item 43, 43a (D274): the FIRST_OWNER acceptance locks the tenant and
+        // then the quota. A change of status that took the quota first could deadlock with it, and one that read the
+        // tenant without its lock decided from a status that another transaction was changing.
+        @Test
+        @DisplayName("should lock the tenant before the installation quota")
+        void shouldLockTheTenantBeforeTheInstallationQuota() {
+            // Given
+            when(tenantRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(createActiveTenant(1L, "suspended")));
+            when(tenantRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(createPendingTenant(2L, "activated")));
+            when(tenantRepository.findByIdForUpdate(3L)).thenReturn(Optional.of(createActiveTenant(3L, "terminated")));
+            when(installationQuotaRepository.findByInstallationIdForUpdate(InstallationQuota.DEFAULT_INSTALLATION_ID))
+                .thenReturn(Optional.of(createQuota(3, 2)));
+
+            // When
+            service.suspendTenant(1L);
+            service.activateTenant(2L);
+            service.terminateTenant(3L);
+
+            // Then
+            InOrder locks = inOrder(tenantRepository, installationQuotaRepository);
+            for (Long tenantId : List.of(1L, 2L, 3L)) {
+                locks.verify(tenantRepository).findByIdForUpdate(tenantId);
+                locks.verify(installationQuotaRepository)
+                    .findByInstallationIdForUpdate(InstallationQuota.DEFAULT_INSTALLATION_ID);
+            }
+            verify(tenantRepository, never()).findById(any());
         }
     }
 
