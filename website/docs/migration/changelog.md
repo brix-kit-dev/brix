@@ -1109,6 +1109,19 @@ All notable changes to Brix Framework are documented here.
     still leave in order;
   - a clean-up leaves rows that somebody else has locked to the other host, or to its next pass;
   - a host that runs alone works as before.
+- **PostgreSQL notices when a host is lost** (standard-link plan queue item 43, D278). A host that loses its network or
+  its power closes nothing, and PostgreSQL kept its transactions open, with every row they had locked, until TCP gave
+  the connections up: more than two hours with the defaults of Linux. The relays, deliveries and requests of the other
+  hosts that needed one of those rows waited for it and failed, again and again. Now each new connection of a host's
+  pool asks PostgreSQL to probe it when it has been quiet for 10 seconds, to end it when three probes in 15 seconds stay
+  unanswered, and to end one on which something sent has not been taken for 25 seconds. The rows are free after
+  about half a minute. See [A Host That Is Lost](../guides/deployment.md#a-host-that-is-lost).
+  - A slow host keeps its connections: its kernel answers the probes, however long a statement, a transaction or a
+    migration takes. Only a host that stops reading an answer for 25 seconds loses the connection it comes on.
+  - There is nothing to set. `spring.datasource.hikari.connection-init-sql` runs after these settings and can change
+    them. They are sent only to a `jdbc:postgresql:` URL and need PostgreSQL 12 or later.
+  - A pool that somebody started before the host could complete its settings is left as it is and logged once at WARN as
+    `event=connection_pool.lost_host_not_detected`.
 
 ---
 

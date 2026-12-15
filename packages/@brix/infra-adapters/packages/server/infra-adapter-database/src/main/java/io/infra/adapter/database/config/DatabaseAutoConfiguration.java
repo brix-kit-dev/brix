@@ -16,6 +16,7 @@
 package io.infra.adapter.database.config;
 
 import io.infra.adapter.database.HikariDatabaseCapability;
+import io.infra.adapter.database.LostHostDetection;
 import io.infra.adapter.database.health.DatabaseHealthIndicator;
 import io.infra.adapter.database.metrics.HikariPoolMetricsExporter;
 import io.runtime.sdk.capability.DatabaseCapability;
@@ -26,6 +27,7 @@ import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -89,6 +91,23 @@ public class DatabaseAutoConfiguration {
     );
 
     /**
+     * Has the database notice when this host is lost, whoever makes the pool: Spring Boot's own has its settings bound
+     * before this sees it, and has opened no connection yet.
+     */
+    @Bean
+    static BeanPostProcessor lostHostDetection() {
+        return new BeanPostProcessor() {
+            @Override
+            public Object postProcessBeforeInitialization(Object bean, String beanName) {
+                if (bean instanceof HikariDataSource pool) {
+                    LostHostDetection.apply(pool);
+                }
+                return bean;
+            }
+        };
+    }
+
+    /**
      * Creates HikariCP data source.
      * 
      * <p>Builds HikariCP connection pool based on configuration properties, setting driver class,
@@ -126,6 +145,7 @@ public class DatabaseAutoConfiguration {
         if (properties.getSchemaName() != null && !"public".equals(properties.getSchemaName())) {
             config.setSchema(properties.getSchemaName());
         }
+        LostHostDetection.apply(config); // the constructor below starts the pool
 
         log.info("[Database] Creating HikariCP data source: dialect={}, url={}, poolSize={}-{}", 
                 dialect.getDisplayName(), properties.getUrl(),

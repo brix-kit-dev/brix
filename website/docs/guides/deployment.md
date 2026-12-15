@@ -363,6 +363,25 @@ management:
         enabled: true
 ```
 
+### A Host That Is Lost
+
+A host that loses its network or its power closes nothing, and PostgreSQL cannot tell it from a quiet one. It would keep
+the host's transactions open, with every row they have locked, until TCP gives the connections up: more than two hours
+with the defaults of Linux. The other hosts could not change those rows in the meantime.
+
+Each new connection of the host's pool therefore asks PostgreSQL (12 or later) to check on it:
+
+```sql
+SET tcp_keepalives_idle = 10; SET tcp_keepalives_interval = 5; SET tcp_keepalives_count = 3; SET tcp_user_timeout = 25000
+```
+
+A lost host's rows are then free after about half a minute. A long statement, transaction or migration ends nothing,
+because the host's kernel answers the checks while the host is busy. A host that is there loses a connection only when it
+stops reading an answer for 25 seconds, as when the JVM stands still that long in the middle of a large result. There is
+nothing to set. Your own `spring.datasource.hikari.connection-init-sql` runs after these settings, so it can change them.
+Where a pooler such as PgBouncer stands between the host and the database, set the same there: PostgreSQL then sees the
+pooler, not the host.
+
 ### Environment Variables
 
 | Variable | Description | Required |
