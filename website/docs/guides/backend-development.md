@@ -594,6 +594,39 @@ Persistence failures reach your code as `PersistenceCapabilityException`, never 
 A write reaches the database when the unit of work flushes, at its commit unless you flush first. To answer a caller
 with a code of your own, check first, for instance that a referenced entity exists, rather than wait for a constraint.
 
+### Row locks
+
+A row that a unit of work updates, deletes or reads with `@Lock(LockModeType.PESSIMISTIC_WRITE)` stays locked until the
+unit of work ends, and another one that needs it waits. A change locks its row when the unit of work flushes, not when
+you make it. Two that wait for each other are a deadlock: PostgreSQL ends one of them after about a second, and that
+call fails with `persistence.lock_timeout`, which may be tried again. These habits prevent most of them:
+
+- **Lock several rows first, all in one query, in the order of their ids.** Before you change several rows that another
+  call may change too, lock them with one query that orders by the id, before anything else in the unit of work reads
+  them:
+
+  ```java
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("SELECT i FROM OrderItem i WHERE i.id IN :ids ORDER BY i.id")
+  List<OrderItem> lockByIds(@Param("ids") Collection<Long> ids);
+  ```
+
+  To learn the ids, select only the ids. A row that you read before without a lock keeps what it had then: your change
+  fails with `persistence.optimistic_lock_conflict`, or, without `@Version`, overwrites the other call's. Then change
+  the rows as you like, one by one or with a `@Modifying` query on the same ids. To sort only the changes does not help:
+  the updates leave in the order in which you read the rows, and `findAllById` promises none. A `@Modifying` query
+  alone locks its rows in the order the database happens to find them.
+- **Take tables in one order, too.** When a call changes rows of several tables, lock them with such queries table by
+  table, in the same order in every call, such as the order before its items. Reading a row does not lock it, and a
+  change you make to it is written only when the unit of work flushes: after the rows your queries have locked and
+  after any `@Modifying` query, even when your code changed it first.
+- **Add new rows in the order of their unique key.** A new row whose key another call is adding waits for that call.
+  Hibernate inserts in the order of your `save` calls, before it writes any change.
+- **Do not wait for what comes after you.** PostgreSQL cannot see such a wait, so it does not end it. When the runtime
+  waits for the result that you returned, it gives up at the deadline. A wait of your own may never end, `join()` above
+  all, and it keeps your connection and every row you have locked. In the handler that sent a command, the command's
+  [receipt and every change of its status](./events-and-commands.md#commands) come after your commit.
+
 ### Notifications
 
 `NotificationCapability.send(...)` sends an email from one of the platform's templates (root BRX-RS-ERROR-017):
@@ -657,6 +690,21 @@ CREATE INDEX idx_sample_orders_order_tenant ON sample_orders_order (tenant_id, p
   [what the platform creates](./events-and-commands.md#tables-what-the-platform-creates-for-you).
 - Never change a migration that has run in a shared environment. Add a new version. Make breaking changes in steps
   (expand, migrate, contract).
+- Alter one existing table per file. Each file runs in a transaction of its own, which keeps the tables it alters
+  locked until it ends, while hosts that still run the version before go on working, perhaps on the same tables in
+  another order.
+  - A foreign key locks the table it points at, too, also when the table that has it is new. Begin a file that adds one
+    with `LOCK TABLE first, second IN SHARE ROW EXCLUSIVE MODE;`, naming every existing table it touches, in the order
+    in which your calls write them; Hibernate writes new rows before changed ones. Add the key with
+    `ADD CONSTRAINT … FOREIGN KEY` on a column that exists already. `ADD COLUMN … REFERENCES` needs
+    `IN ACCESS EXCLUSIVE MODE`, and so does dropping a foreign key, or a table that has one: that mode waits even for
+    calls that only read, so name the tables in the order in which your calls read or write them.
+  - Begin a file that does more than one thing to a table with the strongest lock it needs, such as
+    `LOCK TABLE t IN ACCESS EXCLUSIVE MODE;` before you fill a column and make it `NOT NULL`. Otherwise a call that has
+    read the table waits behind the file's first statement to write it, and the file's stronger statement waits for that
+    call. Putting `ALTER TABLE` before `CREATE INDEX` is enough. A file that only fills many rows begins with
+    `LOCK TABLE t IN SHARE ROW EXCLUSIVE MODE;`, as its `UPDATE` locks rows in the order in which they are stored.
+  - When your calls write two tables in both orders, no order helps: PostgreSQL ends the call or the migration.
 - No foreign keys to another plugin's tables or to platform tables. Store their IDs as plain values.
 - PostgreSQL is the reference database.
 

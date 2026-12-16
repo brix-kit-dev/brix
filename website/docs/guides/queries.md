@@ -415,6 +415,14 @@ one keeps it while it calls another plugin, whose own unit of work needs a secon
   query of the longest chain the plugins' manifests declare (at least one, because owners also read from each other
   through internal contracts), and one for an audit record. With more callers than connections, new work waits and what
   has begun finishes. Otherwise callers that hold one connection each could all wait for a second.
+- **One owner deep, one way.** An owner that writes for another one, through an internal contract, does not call a third
+  owner to write: the host keeps no connection for that, so under load such calls could wait for each other until their
+  deadlines. The first time it happens, the host logs `event=connection_pool.nesting_not_covered`. Let the caller call
+  both owners, or send a command. Two owners do not write for each other either: each could hold rows that the other
+  one's call waits for, and PostgreSQL cannot see such a circle, as half of it is in the host.
+- **No open session in view.** Set `spring.jpa.open-in-view=false` in the host. At Spring Boot's default, a request
+  that a controller of your own answers keeps its first connection until the answer is written, however slowly the
+  client reads, and what it starts afterwards needs another one.
 - **Waits are bounded.** A query's provider waits for a connection no longer than the query's deadline. When none comes
   in time, the call fails within its deadline: `query.deadline_exceeded` when the wait used up the deadline, or a
   transient `query.provider_failed` when the pool's own timeout ended it first.

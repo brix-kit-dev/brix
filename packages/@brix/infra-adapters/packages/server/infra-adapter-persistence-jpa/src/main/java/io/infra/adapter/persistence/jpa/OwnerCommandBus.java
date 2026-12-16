@@ -51,9 +51,10 @@ import io.runtime.sdk.command.CommandRequest;
  * like the Owner's events.
  *
  * <p>Inside the Owner's unit of work the command commits or rolls back with it, and the durable receipt completes
- * after the commit, or exceptionally after a rollback (MESSAGE-012). With no transaction at all the command is
- * written on its own, and the receipt is complete when {@code submit} returns. Inside another Owner's transaction, or
- * a read-only one, it is refused: one transaction writes one Owner's data (DATA-008). The runtime builds the
+ * after the commit, or exceptionally after a rollback (MESSAGE-012); the unit of work that sent the command cannot
+ * wait for it ({@link PendingReceipt}). With no transaction at all the command is written on its own, and the receipt is
+ * complete when {@code submit} returns. Inside another Owner's transaction, or a read-only one, it is refused: one
+ * transaction writes one Owner's data (DATA-008). The runtime builds the
  * envelope: a new command id, this Owner as the producer, the tenant only when the unit of work reaches it, and the
  * schema version the Owner's manifest sends (the lower bound of its {@code versionRange}).</p>
  *
@@ -188,7 +189,7 @@ final class OwnerCommandBus implements CommandCapability, CommandSender, SentCom
                 Map.of("commandType", request.commandType(), "reason", WriteFailureReasons.of(failure)), failure);
         }
         CommandReceipt receipt = new CommandReceipt(commandId, request.commandType(), now, CommandReceipt.Status.QUEUED);
-        CompletableFuture<CommandReceipt> durable = new CompletableFuture<>();
+        CompletableFuture<CommandReceipt> durable = PendingReceipt.ofThisThread();
         if (inTransaction) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override

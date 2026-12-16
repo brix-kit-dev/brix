@@ -7,6 +7,7 @@
 package io.runtime.sdk.capability;
 
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 /**
@@ -14,7 +15,11 @@ import java.util.concurrent.CompletionStage;
  * command is durable.
  *
  * @param commandId the command's id, stable across retries
- * @param durableReceipt completes after the submitting unit of work commits, exceptionally when it rolls back
+ * @param durableReceipt completes after the submitting unit of work commits, exceptionally when it rolls back. That unit of
+ *     work cannot wait for it: {@code get} and {@code join} there, on the receipt or on a stage made with its own
+ *     methods other than {@code minimalCompletionStage}, fail at once with an {@link IllegalStateException}. A future
+ *     that only contains the receipt, such as one of {@link CompletableFuture#allOf}, is not recognized, so do not wait
+ *     for it either
  * @author Runtime SDK Team
  * @since 3.3.0
  */

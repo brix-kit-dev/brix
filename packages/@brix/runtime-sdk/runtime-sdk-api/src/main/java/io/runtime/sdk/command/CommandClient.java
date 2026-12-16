@@ -28,7 +28,7 @@ public interface CommandClient<C> {
      *
      * @param command the request
      * @param idempotencyKey the business key the owner deduplicates by, such as an order id
-     * @return the command id and its durable receipt
+     * @return the command id and its durable receipt, which the unit of work that submits the command cannot wait for
      * @throws io.runtime.sdk.capability.CommandSubmitException when the command cannot be queued: the owner is
      *     missing, the caller may not send it on behalf of the current user, there is no unit of work to join, or its
      *     payload takes more than 262,144 UTF-8 bytes ({@code command.payload_too_large}; a large content goes to
@@ -44,7 +44,7 @@ public interface CommandClient<C> {
      * @param command the request
      * @param idempotencyKey the business key the owner deduplicates by
      * @param partitionKey the ordering key
-     * @return the command id and its durable receipt
+     * @return the command id and its durable receipt, which the unit of work that submits the command cannot wait for
      * @throws io.runtime.sdk.capability.CommandSubmitException when the command cannot be queued
      */
     CommandSubmission submit(C command, String idempotencyKey, String partitionKey);

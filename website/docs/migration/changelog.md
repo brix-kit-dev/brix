@@ -1122,6 +1122,20 @@ All notable changes to Brix Framework are documented here.
     them. They are sent only to a `jdbc:postgresql:` URL and need PostgreSQL 12 or later.
   - A pool that somebody started before the host could complete its settings is left as it is and logged once at WARN as
     `event=connection_pool.lost_host_not_detected`.
+- **A handler that waits for its own command's receipt fails at once** (root BRX-RS-MESSAGE-012; standard-link plan
+  queue item 43, D279). `CommandSubmission.durableReceipt()` completes after the commit, and the commit comes after the
+  handler. A handler that waited for the receipt, or whose result was made from it, waited for itself until its
+  deadline, or without end in `join()`, and kept its connection and every row it had locked. PostgreSQL cannot see such
+  a wait. Now it fails at once with an `IllegalStateException` that says so, the unit of work rolls back and the command
+  is not sent. Code that ignores the receipt, as the samples do, that attaches to it, or that waits for it once the unit
+  of work has ended works as before. See [Commands](../guides/events-and-commands.md#commands).
+  - A handler that waited with a limit, caught the `TimeoutException` and went on now fails, unless it catches every
+    exception: then it goes on at once, and its command is sent as before. Leave the wait out: it could never succeed.
+  - The receipt is recognized, and so are the stages made with its own methods other than `minimalCompletionStage()`; a
+    future that only contains it, such as one of `CompletableFuture.allOf`, is not.
+  - The guides now say how to keep units of work from deadlocking: [Row locks](../guides/backend-development.md#row-locks),
+    one altered table per [migration](../guides/backend-development.md#migrations), and
+    [one owner deep, one way](../guides/queries.md#host-settings).
 
 ---
 

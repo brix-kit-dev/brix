@@ -7,6 +7,7 @@
 package io.infra.adapter.persistence.jpa;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,12 +23,17 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.sql.DataSource;
 
@@ -35,6 +41,7 @@ import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.AbstractDataSource;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
@@ -42,9 +49,18 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
 import io.runtime.manifest.loader.PluginManifestLoader;
 import io.runtime.manifest.model.PluginManifest;
 import io.runtime.orchestrator.command.SentCommand;
+import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
+import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
+import io.runtime.orchestrator.endpoint.EndpointContract;
+import io.runtime.orchestrator.endpoint.EndpointInvocationBoundary;
+import io.runtime.orchestrator.endpoint.EndpointRoute;
+import io.runtime.orchestrator.event.DeliveryDeadline;
 import io.runtime.orchestrator.event.PayloadLimit;
 import io.runtime.orchestrator.event.conformance.ConformanceWorld;
 import io.runtime.orchestrator.persistence.TenantScope;
@@ -52,6 +68,7 @@ import io.runtime.sdk.capability.CommandReceipt;
 import io.runtime.sdk.capability.CommandSubmission;
 import io.runtime.sdk.capability.CommandSubmitException;
 import io.runtime.sdk.command.CommandRequest;
+import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Kafka design §14 K22 (root BRX-RS-MESSAGE-010 to MESSAGE-013): an owner's commands go to its own outbox, with the
@@ -61,6 +78,7 @@ class OwnerCommandBusTest {
 
     private static final String OWNER = "test-owner";
     private static final Instant NOW = Instant.parse("2026-10-30T00:00:00Z");
+    private static final String AFTER_THE_COMMIT = "only after the unit of work that sent it commits";
 
     /** A stock unit: {@code {"sku":"..."}} takes 10 bytes around it. */
     record Reserve(String sku) {
@@ -143,6 +161,140 @@ class OwnerCommandBusTest {
 
         assertThrows(CompletionException.class, () -> submitted[0].durableReceipt().toCompletableFuture().join());
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM " + outbox, Integer.class));
+    }
+
+    @Test
+    void theUnitOfWorkThatSentACommandCannotWaitForItsReceipt() {
+        // It completes after the commit, so the wait would be for itself, with the connection and the rows it has locked
+        // (standard-link plan queue item 43, D279).
+        inUnitOfWork(TenantScope.none(), status -> {
+            CompletableFuture<CommandReceipt> receipt = reserve().durableReceipt().toCompletableFuture();
+            for (CompletableFuture<?> own : List.of(receipt, receipt.copy(), receipt.thenApply(CommandReceipt::commandId),
+                    receipt.handle((done, failure) -> done), receipt.whenComplete((done, failure) -> { }),
+                    receipt.thenCompose(CompletableFuture::completedFuture),
+                    receipt.thenCombine(CompletableFuture.completedFuture(7), (done, other) -> other))) {
+                own.orTimeout(10, TimeUnit.SECONDS); // ends a wait that is not refused
+                for (Executable wait : List.<Executable>of(own::get, () -> own.get(10, TimeUnit.SECONDS), own::join)) {
+                    assertTrue(assertThrows(IllegalStateException.class, wait).getMessage().contains(AFTER_THE_COMMIT));
+                }
+            }
+        });
+    }
+
+    @Test
+    void anotherThreadAndWhoeverComesAfterTheCommitMayWaitForAReceipt() throws Exception {
+        CommandSubmission[] submitted = new CommandSubmission[1];
+        List<String> attached = new ArrayList<>();
+        CompletableFuture<CommandReceipt> elsewhere = new CompletableFuture<>();
+        inUnitOfWork(TenantScope.none(), status -> {
+            submitted[0] = reserve();
+            CompletableFuture<CommandReceipt> receipt = submitted[0].durableReceipt().toCompletableFuture();
+            receipt.thenAccept(done -> attached.add(done.commandId()));
+            Thread another = new Thread(() -> {
+                try {
+                    elsewhere.complete(receipt.get(10, TimeUnit.SECONDS));
+                } catch (Exception failure) {
+                    elsewhere.completeExceptionally(failure);
+                }
+            });
+            another.start();
+            while (another.isAlive() && another.getState() != Thread.State.TIMED_WAITING) {
+                Thread.onSpinWait(); // until it waits, or was refused
+            }
+            assertEquals(List.of(), attached);
+        });
+
+        String commandId = submitted[0].commandId();
+        assertEquals(commandId, elsewhere.get(10, TimeUnit.SECONDS).commandId());
+        assertEquals(List.of(commandId), attached);
+        assertEquals(commandId,
+            submitted[0].durableReceipt().thenApply(CommandReceipt::commandId).toCompletableFuture().join());
+    }
+
+    @Test
+    void aStageThatHasItsResultOrWaitsForSomethingElseAfterTheCommitIsNotRefused() throws Exception {
+        CommandSubmission[] submitted = new CommandSubmission[1];
+        inUnitOfWork(TenantScope.none(), status -> {
+            submitted[0] = reserve();
+            CompletableFuture<String> answered = submitted[0].durableReceipt().toCompletableFuture()
+                .thenApply(CommandReceipt::commandId);
+            answered.complete("without the receipt");
+            assertEquals("without the receipt", answered.join());
+        });
+
+        CompletableFuture<String> other = new CompletableFuture<>();
+        CompletableFuture<String> afterTheReceipt = submitted[0].durableReceipt().toCompletableFuture()
+            .thenCompose(done -> other);
+        Thread waiting = Thread.currentThread();
+        Thread completing = new Thread(() -> {
+            while (waiting.getState() != Thread.State.TIMED_WAITING) {
+                Thread.onSpinWait();
+            }
+            other.complete("later");
+        });
+        completing.setDaemon(true);
+        completing.start();
+
+        assertEquals("later", afterTheReceipt.get(10, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void aFutureThatOnlyContainsTheReceiptIsNotRecognized() {
+        // The guide lists these as what the check cannot see (Events and Commands, "Commands").
+        inUnitOfWork(TenantScope.none(), status -> {
+            CompletableFuture<CommandReceipt> receipt = reserve().durableReceipt().toCompletableFuture();
+            CompletableFuture<CommandReceipt> another = reserve().durableReceipt().toCompletableFuture();
+            CompletableFuture<CommandReceipt> ownFuture = new CompletableFuture<>();
+            receipt.thenAccept(ownFuture::complete);
+            for (CompletableFuture<?> hiding : List.of(receipt.minimalCompletionStage().toCompletableFuture(),
+                    CompletableFuture.completedFuture("order").thenCompose(order -> receipt),
+                    CompletableFuture.allOf(receipt, another), CompletableFuture.anyOf(receipt, another), ownFuture)) {
+                assertThrows(TimeoutException.class, () -> hiding.get(20, TimeUnit.MILLISECONDS));
+            }
+        });
+    }
+
+    @Test
+    void aDeliveryWhoseHandlerReturnsItsOwnReceiptFailsAtOnceAndNotAtItsDeadline() {
+        AtomicBoolean cancelled = new AtomicBoolean();
+
+        assertRefusedAtOnce(() -> inUnitOfWork(TenantScope.none(), status -> DeliveryDeadline.await(
+            reserve().durableReceipt().thenAccept(done -> { }), Clock.systemUTC(), Instant.now().plusSeconds(20),
+            cancelled)));
+
+        assertFalse(cancelled.get());
+    }
+
+    @Test
+    void anEndpointThatAnswersWithItsOwnReceiptFailsAtOnceAndNotAtItsDeadline() {
+        // The dispatcher waits for the answer inside the unit of work that the boundary opened.
+        EndpointInvocationBoundary boundary = (route, handlerCall) -> {
+            Object[] answer = new Object[1];
+            inUnitOfWork(TenantScope.none(), status -> answer[0] = handlerCall.get());
+            return answer[0];
+        };
+        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(20), boundary,
+            JsonMapper.builder().build());
+        TypedEndpointHandler<JsonNode, Map<String, String>> handler = invocation ->
+            reserve().durableReceipt().thenApply(done -> Map.of("commandId", done.commandId()));
+        dispatcher.replaceSnapshot(List.of(new EndpointRoute(OWNER, "test.stock.reserve.v1", "POST", "/api/test/stock",
+            EndpointAccessPolicy.fromDeclaration(Map.of("mode", "anonymous"), Map.of("policyRef", "test-public"),
+                Map.of("mode", "forbidden")), handler, EndpointContract.none())));
+
+        assertRefusedAtOnce(() -> dispatcher.invoke("POST", "/api/test/stock", Map.of(), Map.of(), Map.of()));
+    }
+
+    /** {@code handled} waits for the receipt of a command it sent: refused long before its 20 s deadline, nothing kept. */
+    private void assertRefusedAtOnce(Executable handled) {
+        long started = System.nanoTime();
+        IllegalStateException refused = assertThrows(IllegalStateException.class, handled);
+        assertTrue(refused.getMessage().contains(AFTER_THE_COMMIT), refused::toString);
+        assertTrue(Duration.ofNanos(System.nanoTime() - started).toSeconds() < 10, "not at the deadline");
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM " + outbox, Integer.class), "rolled back");
+    }
+
+    private CommandSubmission reserve() {
+        return bus.submit(CommandRequest.of("ReserveStock", new Reserve("sku-1"), "order", "order-7"));
     }
 
     @Test
@@ -313,6 +465,6 @@ class OwnerCommandBusTest {
 
     /** A transaction deadline that does not pass during a test, as a {@link System#nanoTime()} value. */
     private static long aMinuteFromNow() {
-        return System.nanoTime() + java.util.concurrent.TimeUnit.MINUTES.toNanos(1);
+        return System.nanoTime() + TimeUnit.MINUTES.toNanos(1);
     }
 }

@@ -21,9 +21,9 @@ import io.runtime.sdk.command.CommandType;
  * tenant.</p>
  *
  * <p>The returned {@link CommandSubmission#durableReceipt()} completes when the command is durably queued:
- * after the surrounding unit of work commits, or exceptionally when it rolls back. It says nothing about the
- * provider accepting or completing the command; {@link io.runtime.sdk.command.CommandClient#status(String)} says
- * how the provider handled it.</p>
+ * after the surrounding unit of work commits, or exceptionally when it rolls back, so that unit of work cannot wait
+ * for it. It says nothing about the provider accepting or completing the command;
+ * {@link io.runtime.sdk.command.CommandClient#status(String)} says how the provider handled it.</p>
  *
  * @author Runtime SDK Team
  * @since 3.0.10

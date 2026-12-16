@@ -93,7 +93,8 @@ CommandClient<CancelOrder> cancellations = context.require(CommandCapability.cla
 // inside a unit of work of the sending plugin; the tenant is the current call's
 CommandSubmission submission = cancellations.submit(
     CancelOrder.builder().orderId(orderId).reason(CancelOrder.Reason.SHIPPING_REFUSED).build(), orderId);
-// submission.durableReceipt() completes once the command is durably queued (QUEUED), not when it is handled.
+// submission.durableReceipt() completes once the command is durably queued (QUEUED), not when it is handled. That is
+// after this unit of work commits, so do not wait for it here: the wait would fail.
 
 // Later, by its id: whether the provider ran it, took it as a duplicate, or parked it. Only this plugin, in this
 // tenant, reads it; anything else is UNKNOWN.

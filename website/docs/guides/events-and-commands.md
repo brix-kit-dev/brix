@@ -728,6 +728,18 @@ return CompletableFuture.completedFuture(new RefusedShipment(orderId, cancellati
   sender.
 - `durableReceipt()` completes once your transaction has committed and the command is queued (status `QUEUED`). It
   does not mean the owner has applied it.
+- Do not wait for the receipt in the handler that sent the command. Your transaction commits only after the handler
+  has finished, so the handler would wait for itself, with its connection and every row it has locked. Answer without
+  the receipt, as above.
+  - `get()` and `join()` fail at once there with an `IllegalStateException`, on the receipt and on a stage made with the
+    receipt's own methods, such as `thenApply`. So does a handler that returns one, because the runtime waits for the
+    result before it commits. Unless you catch the exception, the transaction rolls back and nothing is sent.
+  - A future that only contains the receipt is not recognized: one from `minimalCompletionStage()`, a chain that starts
+    from another stage, such as `completedFuture(order).thenCompose(o -> ...durableReceipt())`, one of
+    `CompletableFuture.allOf` or `anyOf`, or a future that you complete yourself. When you return it, the call fails at
+    its deadline; when you `join()` it, the wait never ends.
+  - Do not wait there for the command's status to change either. The command leaves after your commit, so until then
+    `status(...)` answers `QUEUED`.
 - A query is read-only. It cannot send a command.
 
 `CommandCapability.submit(CommandRequest)`, which takes the command type as a string and a tenant you name, is
