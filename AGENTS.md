@@ -29,8 +29,19 @@ Never silently modify a frozen blueprint. Architecture changes require a new ver
 
 Work is planned by the owner's rule `开发规则：点、线、面与插线板` (2026-12-07) in the sibling control plane's `../brix-enterprise/AGENTS.md`; read it there. In short:
 
-- A point (a plugin or a feature) is finished before the next one starts: code, tests, end-to-end verification, docs and the merge, plus a deploy when one is needed. It connects to other points only through its published, locked contracts.
+- A point (a plugin or a feature) is finished before the next one starts: code, tests, docs and the merge. The one-off regression and the deploy come once per batch (see the next section). It connects to other points only through its published, locked contracts.
 - The message standard link (commands, events, queries and endpoints) is the power strip, and plugins are the appliances plugged into it. Only the strip's socket specification is a one-way door: what plugins and callers build against and would have to change with it. For now that means the socket specification of the message standard link and of multi-tenancy.
-- The strip's own safety is a two-way door. A gate on how a plugin is written inside waits for the plugin that needs it.
+- The strip's own safety is a two-way door, but a severe problem is fixed first whichever door it is. A gate on how a plugin is written inside waits for the plugin that needs it.
 
 The queue and where each item went are in `../brix-enterprise/docs/v3.3.0-运行壳-标准链路收尾-设计方案.md` §11.1.
+
+## Development method: points, batches, weeks
+
+Work follows the owner's rule `开发方法：点、批、周` (2026-12-17) in the sibling control plane's `../brix-enterprise/AGENTS.md`; read it there. In short:
+
+- Each point: first a test or script that reproduces the problem and fails on the old code, then the change. Push a branch for CI and merge when it shows no new failure. The record has at most 20 lines.
+- A high-risk point (transactions and locks, message delivery, login and permissions, tenant isolation, migrations that change data) is also read by one independent reviewer while CI runs.
+- No counter-proof runs: the fixed code is no longer broken on purpose to see its tests fail. The negative, concurrency, fault-injection and duplicate-delivery tests a blueprint requires stay, and so do the violating samples of the guard rules.
+- A batch is one whole feature or one whole list of points, and it is not closed in the middle. When all its points are merged: one one-off regression, one deploy, and a report that tells the owner what changed and where to see it. A list that would take more than a week is split before it starts.
+- Each week: an independent architecture review by `../brix-enterprise/docs/v1.0-独立架构评审标准.md`, in a session of its own, while the current list goes on. Before starting work, read the date in the last row of its §12; after seven days, get the review started first.
+- A severe problem (data lost or changed wrongly, access without permission or across tenants, a stuck host, subscription or flow, mass failure under normal concurrency) is fixed right after the current point. Only the owner can postpone it.
