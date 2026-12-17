@@ -84,6 +84,9 @@ final class EndpointFailures {
             // Standard-link plan queue item 10, Q10b, D132: the host writes the answer; the span and meters record it.
             return known(EndpointMediaTypeUnsupportedException.STATUS, EndpointMediaTypeUnsupportedException.ERROR_TYPE);
         }
+        if (failure instanceof EndpointRequestTooLargeException) {
+            return known(EndpointRequestTooLargeException.STATUS, EndpointRequestTooLargeException.CODE);
+        }
         if (failure instanceof EndpointDeadlineExceededException) {
             return known(504, EndpointDeadlineExceededException.CODE);
         }

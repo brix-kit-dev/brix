@@ -22,8 +22,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
 
 import io.runtime.orchestrator.autoconfigure.CapabilityAutoConfiguration;
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
@@ -36,6 +38,7 @@ import io.runtime.orchestrator.endpoint.EndpointMetrics;
 import io.runtime.orchestrator.endpoint.EndpointTracing;
 import io.runtime.orchestrator.endpoint.OwnerEndpointIdempotency;
 import io.runtime.orchestrator.endpoint.PluginEndpointDispatcher;
+import io.runtime.orchestrator.endpoint.RequestBodyLimitFilter;
 import io.runtime.orchestrator.endpoint.RuntimeShellEndpointController;
 import io.runtime.orchestrator.event.EventSubscriptionTransport;
 import io.runtime.orchestrator.external.ExternalHttpGateway;
@@ -464,6 +467,25 @@ public class RuntimeShellBootstrapAutoConfiguration {
                 ObjectProvider<tools.jackson.databind.ObjectMapper> json) {
             return new RuntimeShellEndpointController(dispatcher, authCapabilityProvider,
                 json.getIfAvailable(() -> tools.jackson.databind.json.JsonMapper.builder().build()));
+        }
+
+        /**
+         * Limits how long a request body that is read as a stream may be, whoever reads it (standard-link plan §11.1,
+         * hardening item 6, D280). It comes before every filter that reads a body as a stream, such as Spring's for
+         * forms sent with {@code PUT}.
+         *
+         * @param properties the host's settings
+         * @return the filter, for every path
+         */
+        @Bean
+        @ConditionalOnMissingBean(name = "runtimeShellRequestBodyLimit")
+        FilterRegistrationBean<RequestBodyLimitFilter> runtimeShellRequestBodyLimit(
+                RuntimeShellBootstrapProperties properties) {
+            FilterRegistrationBean<RequestBodyLimitFilter> registration = new FilterRegistrationBean<>(
+                new RequestBodyLimitFilter(properties.getMaxRequestBodySize().toBytes()));
+            registration.setName("runtimeShellRequestBodyLimit");
+            registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 20);
+            return registration;
         }
     }
 

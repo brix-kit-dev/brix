@@ -635,6 +635,18 @@ All notable changes to Brix Framework are documented here.
   `application/yaml` now, which a host with Jackson's YAML module used to read, numbers as doubles. A host that
   provides its own `PluginEndpointDispatcher` gets the body read first, as before, through the default of the new
   `invoke(..., EndpointRequestBody, ...)` overload. `EndpointJsonBodyAdvice` is gone.
+- **The body of a request has a limit, 1 MiB unless the host sets another** (standard-link plan §11.1, hardening item 6,
+  D280). The host used to read a body whole, however long it was, so a single caller could use up its memory, and need
+  not have signed in. Now whatever reads a longer body as a stream gets no further than the limit, and the call is
+  answered 413: an endpoint's with `endpoint.request_too_large`, once the call has passed its access checks, and that of
+  a Spring controller, such as those of the login pages, through the platform's `GlobalExceptionHandler`, with the new
+  code `PLATFORM-V-002`. Set `brix.runtime-shell.max-request-body-size` if your host's clients send more. Forms sent
+  with `POST` and multipart bodies keep the servlet container's limits, and the management port has none. See
+  [Host settings](../guides/endpoints.md#host-settings-and-meters).
+  - A body that a Spring controller cannot read because it is not the JSON it should be is answered 400; it was 500, with
+    a stack trace in the log.
+  - A controller that refuses a request with a `ResponseStatusException` of 413, such as for a file that is too large,
+    is answered with `PLATFORM-V-002`; it was `PLATFORM-V-001`.
 - **A notification sent in a unit of work goes out at its commit** (root 3.4.0 BRX-RS-ERROR-017, RFC-012).
   `NotificationCapability.send` still checks the request and renders the template at once, but inside a unit of work
   it now hands the email to the mail server at the last moment before that unit of work commits: after all of its

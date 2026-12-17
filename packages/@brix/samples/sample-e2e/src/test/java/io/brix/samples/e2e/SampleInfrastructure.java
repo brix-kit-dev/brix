@@ -179,6 +179,13 @@ final class SampleInfrastructure {
         return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
+    /** Sends a body as a publisher gives it, with its length or without one, and the headers given. */
+    static HttpResponse<String> post(int port, String path, HttpRequest.BodyPublisher body, String... headers)
+            throws Exception {
+        return HTTP.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).headers(headers)
+            .timeout(Duration.ofSeconds(30)).POST(body).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
     /** Places an order under a key of its own: sample-orders' endpoint requires one (standard-link plan point 10a). */
     static HttpResponse<String> place(int port, Map<String, Object> order) throws Exception {
         return post(port, "/api/sample-orders/orders", order, UUID.randomUUID().toString());

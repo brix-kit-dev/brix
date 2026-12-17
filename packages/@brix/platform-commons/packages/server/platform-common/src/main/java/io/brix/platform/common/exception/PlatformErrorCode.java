@@ -74,6 +74,11 @@ public enum PlatformErrorCode {
     
     // ========== PLATFORM Common Errors (PLATFORM-*-*) ==========
     INVALID_PARAMETER("PLATFORM-V-001", "Invalid request parameter", 400),
+    /**
+     * The request's body is larger than the host takes, as brix.runtime-shell.max-request-body-size or a controller
+     * says.
+     */
+    REQUEST_TOO_LARGE("PLATFORM-V-002", "Request body too large", 413),
     RESOURCE_NOT_FOUND("PLATFORM-B-001", "Target resource not found", 404),
     DUPLICATED_OPERATION("PLATFORM-B-002", "Duplicate operation", 409),
     INTERNAL_ERROR("PLATFORM-S-001", "Internal system error", 500),

@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.util.unit.DataSize;
 
 /**
  * Runtime Shell bootstrap configuration properties.
@@ -51,6 +52,13 @@ public class RuntimeShellBootstrapProperties {
      * The other endpoint limits (standard-link plan L7.5).
      */
     private Endpoints endpoints = new Endpoints();
+
+    /**
+     * How long the body of a request to the host may be, when the host reads it as a stream; reading a longer one
+     * fails, and an endpoint answers 413 (the endpoint guide says what a Spring controller answers). The servlet
+     * container has limits of its own for forms sent with POST and for multipart bodies.
+     */
+    private DataSize maxRequestBodySize = DataSize.ofMegabytes(1);
 
     /**
      * Returns required plugin ids.
@@ -176,6 +184,22 @@ public class RuntimeShellBootstrapProperties {
      */
     public void setEndpoints(Endpoints endpoints) {
         this.endpoints = endpoints;
+    }
+
+    /**
+     * Returns how long the body of a request to the host may be.
+     * @return the limit
+     */
+    public DataSize getMaxRequestBodySize() {
+        return maxRequestBodySize;
+    }
+
+    /**
+     * Sets how long the body of a request to the host may be.
+     * @param maxRequestBodySize the limit, at least 1 byte
+     */
+    public void setMaxRequestBodySize(DataSize maxRequestBodySize) {
+        this.maxRequestBodySize = maxRequestBodySize;
     }
 
     /**

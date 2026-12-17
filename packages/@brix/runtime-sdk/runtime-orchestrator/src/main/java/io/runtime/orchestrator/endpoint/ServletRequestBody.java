@@ -38,7 +38,8 @@ import tools.jackson.databind.ObjectReader;
  * being no body. A typed endpoint's tree keeps every decimal digit (queue item 7, D123). A body that is not JSON text
  * is an invalid request (D131). A body of another content type is not read (D132): a {@code POST}, {@code PUT} or
  * {@code PATCH} with one fails, as one with a {@code Content-Type} that does not parse, or with a body and no
- * {@code Content-Type}, does; any other method's body is ignored, as Spring ignored it.</p>
+ * {@code Content-Type}, does; any other method's body is ignored, as Spring ignored it. A body longer than the host takes
+ * fails as too large (D280; {@link RequestBodyLimitFilter}).</p>
  *
  * @author Runtime SDK Team
  * @since 3.4.0
@@ -135,6 +136,8 @@ final class ServletRequestBody implements EndpointRequestBody {
     private byte[] bytes() {
         try (InputStream body = request.getInputStream()) {
             return body == null ? new byte[0] : body.readAllBytes();
+        } catch (RequestBodyTooLargeException tooLarge) {
+            throw new EndpointRequestTooLargeException();
         } catch (IOException unreadable) {
             throw new EndpointRequestInvalidException(NOT_JSON);
         }
@@ -144,6 +147,8 @@ final class ServletRequestBody implements EndpointRequestBody {
         try {
             InputStream body = request.getInputStream();
             return body != null && body.read() != -1;
+        } catch (RequestBodyTooLargeException tooLarge) {
+            return true;
         } catch (IOException unreadable) {
             return false;
         }

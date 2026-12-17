@@ -18,7 +18,8 @@ import tools.jackson.databind.JsonNode;
  *
  * <p>A body is JSON: {@code application/json} or {@code application/*+json}. A body that is not JSON text fails with
  * {@link EndpointRequestInvalidException} (D131); one of another content type fails with
- * {@link EndpointMediaTypeUnsupportedException} (D132).</p>
+ * {@link EndpointMediaTypeUnsupportedException} (D132), and one longer than the host takes with
+ * {@link EndpointRequestTooLargeException} (D280).</p>
  *
  * @author Runtime SDK Team
  * @since 3.4.0
@@ -32,6 +33,7 @@ public interface EndpointRequestBody {
      * @return the body; {@code null} when the request has none
      * @throws EndpointRequestInvalidException when the body is not JSON text
      * @throws EndpointMediaTypeUnsupportedException when its content type is not JSON
+     * @throws EndpointRequestTooLargeException when it is longer than the host takes
      */
     Object value();
 

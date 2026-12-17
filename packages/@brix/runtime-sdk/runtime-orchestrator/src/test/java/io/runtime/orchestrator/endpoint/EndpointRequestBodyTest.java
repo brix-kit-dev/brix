@@ -245,6 +245,41 @@ class EndpointRequestBodyTest {
     }
 
     @Test
+    void aBodyLongerThanTheHostTakesIsTooLargeOnceTheCallPassedItsChecks() throws Exception {
+        // Standard-link plan §11.1, hardening item 6, D280.
+        String longest = "{\"amount\": 1}";
+        RequestBodyLimitFilter limit = new RequestBodyLimitFilter(longest.length());
+        MockMvc granted = MockMvcBuilders.standaloneSetup(controller(platformAdmin(Set.of(PERMISSION))))
+            .addFilters(limit).build();
+        MockMvc nobody = MockMvcBuilders.standaloneSetup(controller(null)).addFilters(limit).build();
+
+        assertEquals(200, send(granted, post(GUARDED).contentType(MediaType.APPLICATION_JSON).content(longest))
+            .getStatus());
+        for (MockHttpServletRequestBuilder request : List.of(post(GUARDED), post(TYPED), post(LEGACY), get(LEGACY))) {
+            MockHttpServletResponse answer = send(granted, request.contentType(MediaType.APPLICATION_JSON)
+                .content(longest + " "));
+
+            assertDenied(answer, 413, EndpointRequestTooLargeException.CODE);
+            assertEquals(List.of("errorCode", "message", "traceId"),
+                List.copyOf(JSON.readTree(answer.getContentAsString()).propertyNames()));
+        }
+        assertEquals(1, handled.get());
+        assertDenied(send(nobody, post(GUARDED).contentType(MediaType.APPLICATION_JSON).content(longest + " ")), 401,
+            EndpointAccessDeniedException.AUTHENTICATION_REQUIRED);
+        // A body of another content type, or of none, is not read: it is refused for that, whatever its length.
+        assertEquals(415, send(granted, post(LEGACY).contentType(MediaType.TEXT_PLAIN).content(longest + " "))
+            .getStatus());
+        assertEquals(415, send(granted, post(LEGACY).content(longest + " ")).getStatus());
+
+        String tooLarge = "413 " + EndpointRequestTooLargeException.CODE;
+        String unsupported = "415 " + EndpointMediaTypeUnsupportedException.ERROR_TYPE;
+        assertEquals(List.of("200 null", tooLarge, tooLarge, tooLarge, tooLarge,
+            "401 " + EndpointAccessDeniedException.AUTHENTICATION_REQUIRED, unsupported, unsupported), spans);
+        assertEquals(List.of("ok", "invalid", "invalid", "invalid", "invalid", "denied", "invalid", "invalid"),
+            outcomes);
+    }
+
+    @Test
     void aDispatcherOfAHostsOwnGetsTheBodyReadFirstAsBefore() throws Exception {
         // A host that provides its own PluginEndpointDispatcher keeps working (root BRX-RS-CAP-019).
         AtomicReference<Object> received = new AtomicReference<>();

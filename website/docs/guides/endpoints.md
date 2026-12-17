@@ -353,6 +353,7 @@ The runtime's own answers:
 | Code | Status | When |
 |---|---|---|
 | `endpoint.invalid_request` | 400 | The request breaks its schema, has a number too long written out, or its body is not JSON text. The body lists `violations`, each a `path` and a `rule`, never a value; a body that is not JSON text has one, path `$`, rule `json`. |
+| `endpoint.request_too_large` | 413 | The body is longer than the host takes, 1 MiB unless it sets another limit. Keep large content in `FileStorageCapability` and send its path. |
 | `endpoint.rejected` | 503 | The endpoint already runs as many calls as the host allows |
 | `endpoint.deadline_exceeded` | 504 | The handler did not answer before the deadline, or answered after it; its unit of work rolls back |
 | `endpoint.idempotency_key_required`, `endpoint.idempotency_in_progress`, `endpoint.idempotency_conflict` | 400, 409, 422 | See [Repeating a call](#repeating-a-call) |
@@ -372,7 +373,8 @@ A refused call gets one of these whatever its request, and its body has no `viol
 learns nothing about the fields an entry takes. A client signs in first; then it is told what its request breaks. An
 anonymous entry checks no caller, only the tenant context, so a request that breaks its schema gets
 `endpoint.invalid_request` as before. A body of another content type than JSON, YAML among them, is answered 415
-Unsupported Media Type by the host, once the call has passed the access checks too.
+Unsupported Media Type by the host, once the call has passed the access checks too; forms and multipart bodies that
+are too long can be answered before them ([Host settings](#host-settings-and-meters)).
 
 ## Traces
 
@@ -393,8 +395,23 @@ With the OpenTelemetry adapter, the server span is named after the method and th
 | `brix.runtime-shell.endpoints.interactive-read` | `PT10S` |
 | `brix.runtime-shell.endpoints.interactive-write` | `PT15S` |
 | `brix.runtime-shell.endpoints.concurrency` | `64` calls at once, for each endpoint |
+| `brix.runtime-shell.max-request-body-size` | `1MB` for a request body that the host reads as a stream, see below |
 
-A setting longer than the endpoint deadline stops the host.
+A deadline longer than the endpoint deadline stops the host.
+
+The limit on a body holds for whatever reads it as a stream on the host's port: the runtime for an endpoint, a Spring
+controller, and Spring's filter for forms sent with `PUT`, `PATCH` or `DELETE`. The host reads at most the limit and one
+byte more, and nothing at all when the request announces a longer body in its `Content-Length`; the servlet container
+then reads and drops up to `server.tomcat.max-swallow-size`, 2 MiB by default, of what is left, so that the caller can
+read the answer, and closes the connection. A Spring controller answers 413 with `PLATFORM-V-002` through the
+platform's `GlobalExceptionHandler`, which the common starter adds unless `brix.service.registration-enabled` is
+`false`, whether it takes the body with `@RequestBody` or reads the stream itself; without that handler Spring answers
+400 for a body taken with `@RequestBody`, and 413 for one the controller reads itself. Forms and multipart bodies can
+be read before any access check, whether or not the call would be refused: Spring's filter reads forms sent with `PUT`,
+`PATCH` or `DELETE` and answers 413, without an error code, for one that is longer than the limit; the servlet
+container reads forms sent with `POST` and multipart bodies itself as soon as a filter asks for a parameter or a part,
+up to `server.tomcat.max-http-form-post-size` and the `spring.servlet.multipart` limits. The management port has no
+limit. A gateway in front of the host has a limit of its own, 1 MiB in nginx: raise both together.
 
 | Meter | What |
 |---|---|

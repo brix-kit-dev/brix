@@ -15,6 +15,7 @@
  */
 package io.brix.platform.starter.web;
 
+import java.io.IOException;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -24,9 +25,12 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -61,8 +65,10 @@ import jakarta.servlet.http.HttpServletRequest;
  *   <li>MethodArgumentTypeMismatchException - Parameter type mismatch</li>
  *   <li>HttpRequestMethodNotSupportedException - HTTP method not supported</li>
  *   <li>HttpMediaTypeNotSupportedException - Media type not supported</li>
+ *   <li>HttpMessageNotReadableException - Request body too long or not what its content type says</li>
  *   <li>NoHandlerFoundException - Resource not found</li>
- *   <li>Exception - Fallback handling for unknown exceptions</li>
+ *   <li>Exception - Fallback handling for unknown exceptions; a body longer than the host takes that a controller
+ *   read itself is answered as above</li>
  * </ul>
  * 
  * @author Brix Platform Authors Team
@@ -380,6 +386,52 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Handle a request body that could not be read: one that is longer than the host takes (413), or one that is not
+     * what its content type says (400).
+     *
+     * @param ex what the reading of the body failed with
+     * @param request HTTP request
+     * @return Error response
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiResponse<Void>> handleHttpMessageNotReadableException(
+            HttpMessageNotReadableException ex, HttpServletRequest request) {
+
+        HttpStatusCode refused = refusedBody(ex);
+        return unreadableBody(refused != null ? refused : HttpStatus.BAD_REQUEST, request);
+    }
+
+    /**
+     * The status of a body that the host refused to hand on, such as one longer than it takes: the read failed with an
+     * I/O failure that knows its status (standard-link plan §11.1, hardening item 6, D280).
+     *
+     * @param failure what the request failed with
+     * @return the status, or {@code null} when nothing refused the body
+     */
+    private static HttpStatusCode refusedBody(Throwable failure) {
+        Throwable cause = failure;
+        for (int depth = 0; cause != null && depth < 32; depth++, cause = cause.getCause()) {
+            if (cause instanceof IOException && cause instanceof ErrorResponse refusal) {
+                return refusal.getStatusCode();
+            }
+        }
+        return null;
+    }
+
+    private static ResponseEntity<ApiResponse<Void>> unreadableBody(HttpStatusCode status, HttpServletRequest request) {
+        PlatformErrorCode errorCode = responseStatusErrorCode(status.value());
+        log.warn("[GlobalExceptionHandler] Request body not readable: status={}, code={}, path={}",
+            status.value(), errorCode.getCode(), request.getRequestURI());
+
+        ApiResponse<Void> response = ApiResponse.failure(
+            errorCode,
+            errorCode.getMessage()
+        );
+
+        return ResponseEntity.status(status).body(response);
+    }
+
+    /**
      * Handle framework exceptions that already carry a stable HTTP status.
      *
      * <p>Runtime Shell endpoint dispatch uses this path for unpublished routes.
@@ -414,6 +466,7 @@ public class GlobalExceptionHandler {
             case 403 -> PlatformErrorCode.FORBIDDEN;
             case 404 -> PlatformErrorCode.RESOURCE_NOT_FOUND;
             case 409 -> PlatformErrorCode.DUPLICATED_OPERATION;
+            case 413 -> PlatformErrorCode.REQUEST_TOO_LARGE;
             case 429 -> PlatformErrorCode.RATE_LIMIT_EXCEEDED;
             case 503 -> PlatformErrorCode.CAPABILITY_UNAVAILABLE;
             default -> statusCode >= 500
@@ -432,7 +485,13 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleException(
             Exception ex, HttpServletRequest request) {
-        
+
+        // A controller that reads the body itself gets the refusal of a body longer than the host takes as it is.
+        HttpStatusCode refused = refusedBody(ex);
+        if (refused != null) {
+            return unreadableBody(refused, request);
+        }
+
         log.error("[GlobalExceptionHandler] Unknown exception, path: {}", 
             request.getRequestURI(), ex);
         

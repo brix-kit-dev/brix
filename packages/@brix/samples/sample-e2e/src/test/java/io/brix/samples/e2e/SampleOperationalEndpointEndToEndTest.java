@@ -11,7 +11,10 @@ import static io.brix.samples.e2e.SampleInfrastructure.WAIT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
+import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -234,6 +237,33 @@ class SampleOperationalEndpointEndToEndTest {
     }
 
     @Test
+    void aBodyLongerThanTheHostTakesIsRefused() throws Exception {
+        // Standard-link plan §11.1, hardening item 6, D280: 1 MiB, as this host sets no other limit.
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        String orderId = placedOrder();
+        String change = "{\"delta\": 1}";
+        String longest = change + " ".repeat(1024 * 1024 - change.length());
+        HttpResponse<String> taken = adjustText(orderId, "application/json", longest);
+        assertEquals(201, taken.statusCode(), taken.body());
+
+        String tooLong = longest + " ";
+        assertTooLarge(adjustText(orderId, "application/json", tooLong));
+        // A client need not say beforehand how long its body is.
+        String path = path(SampleHost.TENANT, orderId);
+        assertTooLarge(SampleInfrastructure.post(port, path, HttpRequest.BodyPublishers.ofInputStream(
+                () -> new ByteArrayInputStream(tooLong.getBytes(StandardCharsets.UTF_8))),
+            "Content-Type", "application/json", "Idempotency-Key", key(), SampleHost.OPERATOR_HEADER, "9001"));
+        // Root BRX-RS-MANIFEST-022: the caller is checked before anything of the request, its length included.
+        SampleInfrastructure.assertRefusedBeforeTheRequest(SampleInfrastructure.postTextAnonymously(port, path,
+            "application/json", tooLong, key()), 401, "endpoint.authentication_required");
+        SampleInfrastructure.assertRefusedBeforeTheRequest(SampleInfrastructure.postTextAsMember(port, path,
+            "application/json", tooLong, key()), 403, "endpoint.token_not_accepted");
+
+        assertEquals(4, quantity(jdbc, orderId));
+        assertEquals(1, adjustments(jdbc, orderId));
+    }
+
+    @Test
     void aRepeatedChangeIsMadeOnce() throws Exception {
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         String orderId = placedOrder();
@@ -376,6 +406,13 @@ class SampleOperationalEndpointEndToEndTest {
 
     private HttpResponse<String> adjustText(String orderId, String contentType, String text) throws Exception {
         return SampleInfrastructure.postTextAsOperator(port, path(SampleHost.TENANT, orderId), contentType, text, key());
+    }
+
+    private static void assertTooLarge(HttpResponse<String> answer) {
+        assertEquals(413, answer.statusCode(), answer.body());
+        JsonNode body = JSON.readTree(answer.body());
+        assertEquals("endpoint.request_too_large", body.get("errorCode").asString(), answer.body());
+        assertTrue(body.hasNonNull("traceId"), answer.body());
     }
 
     private static void assertViolation(HttpResponse<String> answer, String path, String rule) {
