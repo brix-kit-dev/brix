@@ -39,7 +39,10 @@ import tools.jackson.databind.ObjectReader;
  * is an invalid request (D131). A body of another content type is not read (D132): a {@code POST}, {@code PUT} or
  * {@code PATCH} with one fails, as one with a {@code Content-Type} that does not parse, or with a body and no
  * {@code Content-Type}, does; any other method's body is ignored, as Spring ignored it. A body longer than the host takes
- * fails as too large (D280; {@link RequestBodyLimitFilter}).</p>
+ * fails as too large (D280), and one that does not arrive in the time the host waits for it as late (D281; both
+ * {@link RequestBodyLimitFilter}). A body that cannot be read, such as one whose chunks the servlet container refuses,
+ * is an invalid request whether or not the request names a content type: the call does not go on as one without a
+ * body.</p>
  *
  * @author Runtime SDK Team
  * @since 3.4.0
@@ -138,6 +141,8 @@ final class ServletRequestBody implements EndpointRequestBody {
             return body == null ? new byte[0] : body.readAllBytes();
         } catch (RequestBodyTooLargeException tooLarge) {
             throw new EndpointRequestTooLargeException();
+        } catch (RequestBodyTimeoutException late) {
+            throw new EndpointRequestTimeoutException();
         } catch (IOException unreadable) {
             throw new EndpointRequestInvalidException(NOT_JSON);
         }
@@ -149,8 +154,10 @@ final class ServletRequestBody implements EndpointRequestBody {
             return body != null && body.read() != -1;
         } catch (RequestBodyTooLargeException tooLarge) {
             return true;
+        } catch (RequestBodyTimeoutException late) {
+            throw new EndpointRequestTimeoutException();
         } catch (IOException unreadable) {
-            return false;
+            throw new EndpointRequestInvalidException(NOT_JSON);
         }
     }
 

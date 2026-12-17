@@ -18,6 +18,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.Principal;
@@ -32,10 +33,13 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
+import jakarta.servlet.ReadListener;
+import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -248,7 +252,7 @@ class EndpointRequestBodyTest {
     void aBodyLongerThanTheHostTakesIsTooLargeOnceTheCallPassedItsChecks() throws Exception {
         // Standard-link plan §11.1, hardening item 6, D280.
         String longest = "{\"amount\": 1}";
-        RequestBodyLimitFilter limit = new RequestBodyLimitFilter(longest.length());
+        RequestBodyLimitFilter limit = new RequestBodyLimitFilter(longest.length(), Duration.ofSeconds(30), 2 << 20);
         MockMvc granted = MockMvcBuilders.standaloneSetup(controller(platformAdmin(Set.of(PERMISSION))))
             .addFilters(limit).build();
         MockMvc nobody = MockMvcBuilders.standaloneSetup(controller(null)).addFilters(limit).build();
@@ -277,6 +281,141 @@ class EndpointRequestBodyTest {
             "401 " + EndpointAccessDeniedException.AUTHENTICATION_REQUIRED, unsupported, unsupported), spans);
         assertEquals(List.of("ok", "invalid", "invalid", "invalid", "invalid", "denied", "invalid", "invalid"),
             outcomes);
+    }
+
+    @Test
+    void aBodyThatDoesNotComeInTimeIsLateOnceTheCallPassedItsChecks() throws Exception {
+        // Standard-link plan §11.1, point 2a, D281: a byte every 20 ms would take 2 s; the host waits 100 ms in all.
+        RequestBodyLimitFilter waiting = new RequestBodyLimitFilter(1024, Duration.ofMillis(100), 2 << 20);
+        for (String path : List.of(GUARDED, TYPED, LEGACY)) {
+            AtomicReference<ResponseEntity<Object>> answer = new AtomicReference<>();
+            waiting.doFilter(slowly(path), new MockHttpServletResponse(), (limited, unused) -> answer.set(
+                controller(platformAdmin(Set.of(PERMISSION))).dispatch((HttpServletRequest) limited)));
+            assertEquals(408, answer.get().getStatusCode().value(), path);
+        }
+        // Root BRX-RS-MANIFEST-022: the caller is checked before anything of the request, how it comes included.
+        AtomicReference<ResponseEntity<Object>> refused = new AtomicReference<>();
+        waiting.doFilter(slowly(GUARDED), new MockHttpServletResponse(), (limited, unused) -> refused.set(
+            controller(null).dispatch((HttpServletRequest) limited)));
+        assertEquals(401, refused.get().getStatusCode().value());
+
+        assertEquals(0, handled.get());
+        String late = "408 " + EndpointRequestTimeoutException.CODE;
+        assertEquals(List.of(late, late, late, "401 " + EndpointAccessDeniedException.AUTHENTICATION_REQUIRED), spans);
+        assertEquals(List.of("invalid", "invalid", "invalid", "denied"), outcomes);
+    }
+
+    @Test
+    void aBodyThatCannotBeReadIsAnInvalidRequestAndNoHandlerRuns() throws Exception {
+        // Standard-link plan §11.1, point 2a, D281: Tomcat fails a read of a body in chunks it refuses, and has
+        // answered 400 itself. A call without a Content-Type went on as one without a body: its handler ran, and what
+        // it did stood, while the caller was told 400.
+        for (String type : new String[] {null, MediaType.APPLICATION_JSON_VALUE}) {
+            for (String path : List.of(GUARDED, TYPED, LEGACY)) {
+                MockHttpServletRequest request = unreadable(path);
+                request.setContentType(type);
+
+                ResponseEntity<Object> answer = controller(platformAdmin(Set.of(PERMISSION))).dispatch(request);
+
+                assertEquals(400, answer.getStatusCode().value(), path + " " + type);
+            }
+        }
+        assertEquals(0, handled.get());
+        String invalid = "400 " + EndpointRequestInvalidException.CODE;
+        assertEquals(List.of(invalid, invalid, invalid, invalid, invalid, invalid), spans);
+    }
+
+    /** A request to {@code path} whose body fails every read, as Tomcat fails a body in chunks it refuses. */
+    private static MockHttpServletRequest unreadable(String path) {
+        ServletInputStream body = new ServletInputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("the chunk is refused");
+            }
+
+            @Override
+            public boolean isFinished() {
+                return false;
+            }
+
+            @Override
+            public boolean isReady() {
+                return true;
+            }
+
+            @Override
+            public void setReadListener(ReadListener listener) {
+                throw new UnsupportedOperationException();
+            }
+        };
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", path) {
+            @Override
+            public ServletInputStream getInputStream() {
+                return body;
+            }
+        };
+        request.addHeader("Transfer-Encoding", "chunked");
+        return request;
+    }
+
+    /**
+     * A request with a JSON body, of announced length, that comes a byte every 20 ms, as a slow caller sends it: a read
+     * returns what has come, as the servlet container's does.
+     */
+    private static MockHttpServletRequest slowly(String path) {
+        byte[] content = ("{\"amount\": 1}" + " ".repeat(87)).getBytes(StandardCharsets.UTF_8);
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", path) {
+            private final ServletInputStream body = new ServletInputStream() {
+                private int next;
+
+                @Override
+                public int read() throws IOException {
+                    byte[] one = new byte[1];
+                    return read(one, 0, 1) < 0 ? -1 : one[0];
+                }
+
+                @Override
+                public int read(byte[] target, int offset, int length) throws IOException {
+                    if (length == 0) {
+                        return 0;
+                    }
+                    if (next == content.length) {
+                        return -1;
+                    }
+                    try {
+                        Thread.sleep(20);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new java.io.InterruptedIOException();
+                    }
+                    target[offset] = content[next++];
+                    return 1;
+                }
+
+                @Override
+                public boolean isFinished() {
+                    return next == content.length;
+                }
+
+                @Override
+                public boolean isReady() {
+                    return true;
+                }
+
+                @Override
+                public void setReadListener(ReadListener listener) {
+                    throw new UnsupportedOperationException();
+                }
+            };
+
+            @Override
+            public ServletInputStream getInputStream() {
+                return body;
+            }
+        };
+        request.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        request.setContent(content);
+        return request;
     }
 
     @Test

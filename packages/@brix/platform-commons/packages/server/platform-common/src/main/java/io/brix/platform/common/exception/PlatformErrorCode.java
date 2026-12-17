@@ -79,6 +79,11 @@ public enum PlatformErrorCode {
      * says.
      */
     REQUEST_TOO_LARGE("PLATFORM-V-002", "Request body too large", 413),
+    /**
+     * The request's body did not arrive in the time the host waits for it, as brix.runtime-shell.request-body-timeout
+     * says.
+     */
+    REQUEST_TIMEOUT("PLATFORM-V-003", "Request body not received in time", 408),
     RESOURCE_NOT_FOUND("PLATFORM-B-001", "Target resource not found", 404),
     DUPLICATED_OPERATION("PLATFORM-B-002", "Duplicate operation", 409),
     INTERNAL_ERROR("PLATFORM-S-001", "Internal system error", 500),

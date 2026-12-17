@@ -22,10 +22,13 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
+import org.springframework.core.env.Environment;
+import org.springframework.util.unit.DataSize;
 
 import io.runtime.orchestrator.autoconfigure.CapabilityAutoConfiguration;
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
@@ -471,21 +474,50 @@ public class RuntimeShellBootstrapAutoConfiguration {
 
         /**
          * Limits how long a request body that is read as a stream may be, whoever reads it (standard-link plan §11.1,
-         * hardening item 6, D280). It comes before every filter that reads a body as a stream, such as Spring's for
-         * forms sent with {@code PUT}.
+         * hardening item 6, D280), and how long the host waits for it (point 2a, D281). It comes before every filter
+         * that reads a body as a stream, such as Spring's for forms sent with {@code PUT}. After a call it reads and
+         * drops what the call left of the body, as much as {@code server.tomcat.max-swallow-size} says, 2 MiB unless
+         * set, the servlet container having been told to read no more ({@link RuntimeShellTomcatConfiguration}).
          *
          * @param properties the host's settings
+         * @param environment the host's environment
          * @return the filter, for every path
          */
         @Bean
         @ConditionalOnMissingBean(name = "runtimeShellRequestBodyLimit")
         FilterRegistrationBean<RequestBodyLimitFilter> runtimeShellRequestBodyLimit(
-                RuntimeShellBootstrapProperties properties) {
+                RuntimeShellBootstrapProperties properties, Environment environment) {
+            long dropped = Binder.get(environment).bind("server.tomcat.max-swallow-size", DataSize.class)
+                .orElse(DataSize.ofMegabytes(2)).toBytes();
             FilterRegistrationBean<RequestBodyLimitFilter> registration = new FilterRegistrationBean<>(
-                new RequestBodyLimitFilter(properties.getMaxRequestBodySize().toBytes()));
+                new RequestBodyLimitFilter(properties.getMaxRequestBodySize().toBytes(),
+                    properties.getRequestBodyTimeout(), dropped));
             registration.setName("runtimeShellRequestBodyLimit");
             registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 20);
             return registration;
+        }
+    }
+
+    /**
+     * Sets Tomcat up for the time the host waits for a body (standard-link plan §11.1, point 2a, D281), when the host
+     * runs on Tomcat, as Spring Boot's web starter has it do.
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = {"org.apache.coyote.http11.AbstractHttp11Protocol",
+        "org.springframework.boot.tomcat.ConfigurableTomcatWebServerFactory"})
+    static class RuntimeShellTomcatConfiguration {
+
+        /**
+         * Has Tomcat read nothing of a body after a call, and wait for the next bytes of one no longer than the host
+         * waits for it.
+         *
+         * @param properties the host's settings
+         * @return the customizer
+         */
+        @Bean
+        @ConditionalOnMissingBean(name = "runtimeShellTomcatBodyWaits")
+        TomcatBodyWaits runtimeShellTomcatBodyWaits(RuntimeShellBootstrapProperties properties) {
+            return new TomcatBodyWaits(properties.getRequestBodyTimeout());
         }
     }
 

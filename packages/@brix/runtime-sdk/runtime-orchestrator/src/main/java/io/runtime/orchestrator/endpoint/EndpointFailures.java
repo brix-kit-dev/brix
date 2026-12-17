@@ -87,6 +87,9 @@ final class EndpointFailures {
         if (failure instanceof EndpointRequestTooLargeException) {
             return known(EndpointRequestTooLargeException.STATUS, EndpointRequestTooLargeException.CODE);
         }
+        if (failure instanceof EndpointRequestTimeoutException) {
+            return known(EndpointRequestTimeoutException.STATUS, EndpointRequestTimeoutException.CODE);
+        }
         if (failure instanceof EndpointDeadlineExceededException) {
             return known(504, EndpointDeadlineExceededException.CODE);
         }

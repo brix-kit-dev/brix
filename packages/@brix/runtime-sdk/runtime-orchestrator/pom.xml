@@ -121,6 +121,17 @@
         </dependency>
 
         <!--
+          Spring Boot's Tomcat (optional; active only when the Host runs on Tomcat, as spring-boot-starter-web has it):
+          Tomcat reads and drops nothing of a body after a call and waits for the next bytes of one no longer than the
+          Host waits for it (standard-link plan §11.1, point 2a, D281).
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-tomcat</artifactId>
+            <optional>true</optional>
+        </dependency>
+
+        <!--
           Spring MVC, tests only: MockMvc serves the endpoint bridge as a Host does. The bridge itself reads its
           request bodies, after the dispatcher's access checks (standard-link plan queue item 10, Q10b, D130).
         -->

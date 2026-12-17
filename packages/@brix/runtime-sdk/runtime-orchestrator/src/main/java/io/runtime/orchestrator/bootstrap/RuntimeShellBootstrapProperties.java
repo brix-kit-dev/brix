@@ -15,6 +15,7 @@
  */
 package io.runtime.orchestrator.bootstrap;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -59,6 +60,13 @@ public class RuntimeShellBootstrapProperties {
      * container has limits of its own for forms sent with POST and for multipart bodies.
      */
     private DataSize maxRequestBodySize = DataSize.ofMegabytes(1);
+
+    /**
+     * How long the host waits, in all, for the body of a request to it that it reads as a stream, and for what a call
+     * left of a body to drop it; a body that has not come in that time fails, and an endpoint answers 408 (the endpoint
+     * guide says what a Spring controller answers). No single wait for the next bytes of a body is longer either.
+     */
+    private Duration requestBodyTimeout = Duration.ofSeconds(30);
 
     /**
      * Returns required plugin ids.
@@ -200,6 +208,22 @@ public class RuntimeShellBootstrapProperties {
      */
     public void setMaxRequestBodySize(DataSize maxRequestBodySize) {
         this.maxRequestBodySize = maxRequestBodySize;
+    }
+
+    /**
+     * Returns how long the host waits for the body of a request to it, in all.
+     * @return the time
+     */
+    public Duration getRequestBodyTimeout() {
+        return requestBodyTimeout;
+    }
+
+    /**
+     * Sets how long the host waits for the body of a request to it, in all.
+     * @param requestBodyTimeout the time, at least a millisecond
+     */
+    public void setRequestBodyTimeout(Duration requestBodyTimeout) {
+        this.requestBodyTimeout = requestBodyTimeout;
     }
 
     /**

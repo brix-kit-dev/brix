@@ -647,6 +647,30 @@ All notable changes to Brix Framework are documented here.
     a stack trace in the log.
   - A controller that refuses a request with a `ResponseStatusException` of 413, such as for a file that is too large,
     is answered with `PLATFORM-V-002`; it was `PLATFORM-V-001`.
+- **The host waits for the body of a request 30 s in all, unless it sets another time** (standard-link plan §11.1,
+  point 2a, D281). A caller that sent its body a byte at a time, or announced one and sent nothing, kept one of the
+  host's request threads as long as it liked: Tomcat waited for the next bytes as long as for a new request, 60 s by
+  default, and after the answer read and dropped up to 2 MiB of the rest however slowly it came, also for a call it had
+  refused before reading the body, such as one without a valid token. Now only the time the reads of a body wait
+  counts, and once it reaches `brix.runtime-shell.request-body-timeout` the next read fails: an endpoint's call is
+  answered 408 with `endpoint.request_timeout`, once it has passed its access checks, and a Spring controller's 408
+  with the new code `PLATFORM-V-003`. Tomcat waits for the next bytes no longer than that and answers 408 itself when
+  they do not come. After the call the host reads and drops the rest of the body only while that time lasts, up to
+  `server.tomcat.max-swallow-size`; Tomcat's own `maxSwallowSize` is set to 0, so it reads once more at most and closes
+  the connection. Forms sent with `POST` and multipart bodies are limited only for each wait, and the management port
+  not at all: have the proxy in front of the host receive the whole body first, see
+  [A Slow Caller](../guides/deployment.md#a-slow-caller).
+  - A controller that refuses a request with a `ResponseStatusException` of 408 is answered with `PLATFORM-V-003`; it
+    was `PLATFORM-V-001`.
+  - A body sent in chunks may carry no chunk extensions and no trailer fields, which Tomcat keeps only for a host that
+    allows them by name anyway: its `maxExtensionSize` is set to 0 and its `maxTrailerSize` to 2, and such a body is
+    answered 400. Tomcat reads the size line of a chunk within one read, waiting for each of its bytes, and a line that
+    went on kept the read past the host's time as long as the caller liked; one read now waits for 15 bytes at most.
+  - The answer to a call that did not read all of its body ends once the host has dropped the rest, and the connection
+    is closed after it.
+  - An endpoint's call that names no `Content-Type` and whose body cannot be read, as when Tomcat refuses its chunks
+    or the caller goes away before sending it, no longer runs its handler as if it had no body. Tomcat answers such a
+    call 400 itself, through the host's error page, as it answered it before.
 - **A notification sent in a unit of work goes out at its commit** (root 3.4.0 BRX-RS-ERROR-017, RFC-012).
   `NotificationCapability.send` still checks the request and renders the template at once, but inside a unit of work
   it now hands the email to the mail server at the last moment before that unit of work commits: after all of its

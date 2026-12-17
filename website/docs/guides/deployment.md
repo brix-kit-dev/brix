@@ -382,6 +382,28 @@ nothing to set. Your own `spring.datasource.hikari.connection-init-sql` runs aft
 Where a pooler such as PgBouncer stands between the host and the database, set the same there: PostgreSQL then sees the
 pooler, not the host.
 
+### A Slow Caller
+
+Every request keeps one of the host's request threads, 200 by default, while the host reads its body. The host waits for
+a body 30 s in all, and drops what a call left of one only while that time lasts (see
+[Host settings](endpoints.md#host-settings-and-meters)); a body sent in chunks can keep a thread longer. Forms sent with
+`POST` and multipart bodies, which the servlet container reads itself, are limited only for each wait, and the
+management port not at all. These limits keep one slow caller from keeping a thread for long, not many slow callers
+from keeping all of them.
+
+So have the proxy in front of the host receive the whole body of a request before it passes the request on, with a
+limit on its size and on the time it takes to come. A proxy that handles many connections on a few threads, as nginx,
+Caddy and HAProxy do, holds a slow caller at little cost, and the host gets the body at once:
+
+- nginx does so by default (`proxy_request_buffering on`); `client_max_body_size`, 1 MiB by default, limits the size,
+  and `client_body_timeout` each wait for the next bytes.
+- Caddy: `request_buffers` in `reverse_proxy`, at least as large as the host's limit, and `read_body` in the server's
+  `timeouts`.
+- HAProxy: `option http-buffer-request` with `timeout http-request`; it waits for a body only until its buffer,
+  `tune.bufsize`, is full.
+
+Keep the management port off the network that callers reach.
+
 ### Environment Variables
 
 | Variable | Description | Required |
@@ -562,6 +584,7 @@ logging:
 ## Security Checklist
 
 - [ ] **HTTPS only** - Configure TLS termination
+- [ ] **Whole requests** - The proxy receives a body before it passes the request on ([A Slow Caller](#a-slow-caller))
 - [ ] **Secrets management** - Use Kubernetes Secrets or Vault
 - [ ] **Network policies** - Restrict pod-to-pod communication
 - [ ] **Image scanning** - Scan for vulnerabilities

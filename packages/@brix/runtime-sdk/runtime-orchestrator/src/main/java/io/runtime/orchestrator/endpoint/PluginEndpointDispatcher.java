@@ -140,6 +140,7 @@ public interface PluginEndpointDispatcher {
      * @throws EndpointRequestInvalidException when the body is not JSON text
      * @throws EndpointMediaTypeUnsupportedException when the body's content type is not JSON
      * @throws EndpointRequestTooLargeException when the body is longer than the host takes
+     * @throws EndpointRequestTimeoutException when the body does not arrive in the time the host waits for it
      * @since 3.4.0
      */
     default Object invoke(

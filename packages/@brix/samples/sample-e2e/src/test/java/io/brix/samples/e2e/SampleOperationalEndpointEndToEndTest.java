@@ -12,6 +12,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -19,6 +25,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -66,7 +73,8 @@ import tools.jackson.databind.JsonNode;
     "brix.outbox.relay.retry-jitter-max=50ms",
     "brix.infra.kafka.outbox.publish-timeout-ms=3000",
     "brix.query.max-deadline=5s",
-    "brix.tasks.min-interval=1s"
+    "brix.tasks.min-interval=1s",
+    "brix.runtime-shell.request-body-timeout=2s"
 })
 @EnabledIfEnvironmentVariable(named = "BRIX_P0_POSTGRES_URL", matches = ".+",
     disabledReason = "needs a throwaway PostgreSQL in BRIX_P0_POSTGRES_URL, _USER and _PASSWORD")
@@ -264,6 +272,122 @@ class SampleOperationalEndpointEndToEndTest {
     }
 
     @Test
+    void aBodyThatComesTooSlowlyIsRefusedOnceTheHostHasWaitedForItAsLongAsItWaits() throws Exception {
+        // Standard-link plan §11.1, point 2a, D281: this host waits 2 s for a body in all. The code before waited for
+        // each of its bytes as long as for a new request, so a caller kept one of the host's request threads as long as
+        // it liked; this one, a byte every 250 ms, would have been answered 201 after 10 s.
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        String orderId = placedOrder();
+
+        Raw slow = slowCall(OPERATOR, orderId, padded("{\"delta\": 1}", 40), 40, Duration.ofMillis(250));
+
+        assertEquals(408, slow.status(), slow.toString());
+        assertEquals("endpoint.request_timeout", JSON.readTree(slow.body()).get("errorCode").asString(),
+            slow.toString());
+        assertTrue(slow.answeredMillis() < 6_000, slow.toString());
+        assertTrue(slow.closedMillis() >= 0 && slow.closedMillis() < 8_000, slow.toString());
+        assertEquals(3, quantity(jdbc, orderId));
+        assertEquals(0, adjustments(jdbc, orderId));
+    }
+
+    @Test
+    void aBodyThatStopsComingIsRefusedAsSoon() throws Exception {
+        // Standard-link plan §11.1, point 2a, D281: the servlet container's own wait for the next bytes of a body is no
+        // longer than the host's time; it was 60 s, as long as for a new request.
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        String orderId = placedOrder();
+
+        Raw silent = slowCall(OPERATOR, orderId, padded("{\"delta\": 1}", 40), 5, Duration.ofMillis(10));
+
+        // Tomcat answers it itself, through the host's error page.
+        assertEquals(408, silent.status(), silent.toString());
+        assertTrue(silent.answeredMillis() < 6_000, silent.toString());
+        assertTrue(silent.closedMillis() >= 0 && silent.closedMillis() < 8_000, silent.toString());
+        assertEquals(3, quantity(jdbc, orderId));
+        assertEquals(0, adjustments(jdbc, orderId));
+    }
+
+    @Test
+    void aCallRefusedBeforeItsBodyKeepsNoThreadForTheRestOfIt() throws Exception {
+        // Standard-link plan §11.1, point 2a, D281: nobody signed in is answered 401 at once, and the host reads and
+        // drops the rest of the body only while its time lasts; the answer ends after that. The code before read and
+        // dropped up to 2 MiB of it, however slowly it came: this one, a byte every 250 ms, would have kept a request
+        // thread for 100 s. A caller that sends all of its body before it reads the answer still gets to read it
+        // (aBodyLongerThanTheHostTakesIsRefused).
+        String orderId = placedOrder();
+
+        Raw refused = slowCall(ANONYMOUS, orderId, padded("{\"delta\": 1}", 400), 400, Duration.ofMillis(250));
+
+        assertEquals(401, refused.status(), refused.toString());
+        assertEquals("endpoint.authentication_required", JSON.readTree(refused.body()).get("errorCode").asString(),
+            refused.toString());
+        assertTrue(refused.answeredMillis() < 3_000, refused.toString());
+        assertTrue(refused.completeMillis() >= 0 && refused.completeMillis() < 4_000, refused.toString());
+        assertTrue(refused.closedMillis() >= 0 && refused.closedMillis() < 6_000, refused.toString());
+    }
+
+    @Test
+    void aBodyInChunksWhoseSizeLineGoesOnIsRefusedAtOnce() throws Exception {
+        // Standard-link plan §11.1, point 2a, D281: Tomcat reads the size line of a chunk within one read, waiting for
+        // each of its bytes, and the host counts the time of a read only once it is over. A line that went on, a byte
+        // every 250 ms, kept the request's thread past the host's 2 s, as long as the caller liked: the host takes no
+        // chunk extensions now.
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        String orderId = placedOrder();
+
+        Raw endless = slowCall(OPERATOR, orderId, CHUNKED, ENDLESS_LINE, ENDLESS_LINE.length, Duration.ofMillis(250));
+
+        // Tomcat answers it itself, through the host's error page.
+        assertEquals(400, endless.status(), endless.toString());
+        assertTrue(endless.answeredMillis() < 3_000, endless.toString());
+        assertTrue(endless.closedMillis() >= 0 && endless.closedMillis() < 4_000, endless.toString());
+        assertEquals(3, quantity(jdbc, orderId));
+        assertEquals(0, adjustments(jdbc, orderId));
+    }
+
+    @Test
+    void aCallRefusedBeforeItsBodyInChunksKeepsNoThreadForItEither() throws Exception {
+        // Standard-link plan §11.1, point 2a, D281: what is left of a body in chunks is dropped in the same reads.
+        String orderId = placedOrder();
+
+        Raw refused = slowCall(ANONYMOUS, orderId, CHUNKED, ENDLESS_LINE, ENDLESS_LINE.length, Duration.ofMillis(250));
+
+        assertEquals(401, refused.status(), refused.toString());
+        assertTrue(refused.answeredMillis() < 3_000, refused.toString());
+        assertTrue(refused.closedMillis() >= 0 && refused.closedMillis() < 4_000, refused.toString());
+    }
+
+    @Test
+    void aBodyInChunksIsTakenAsAnyOther() throws Exception {
+        // Without chunk extensions and trailer fields, the chunks and the line that ends them are taken as before.
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        String orderId = placedOrder();
+        byte[] chunks = "6\r\n{\"delt\r\n6\r\na\": 1}\r\n0\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
+
+        Raw taken = slowCall(OPERATOR, orderId, CHUNKED + "\r\nConnection: close", chunks, chunks.length,
+            Duration.ZERO);
+
+        assertEquals(201, taken.status(), taken.toString());
+        assertEquals(4, quantity(jdbc, orderId));
+        assertEquals(1, adjustments(jdbc, orderId));
+    }
+
+    @Test
+    void aFormInChunksWithAChunkExtensionIsRefusedAsAnyOtherBody() throws Exception {
+        // Standard-link plan §11.1, point 2a, D281: Spring's filter for forms sent with PUT reads them, before any
+        // access check, through the JDK's InputStreamReader, which took the read Tomcat gives no bytes when it refuses
+        // a chunk extension for a failure of its own: a caller who need not have signed in got a 500, the host an
+        // ERROR.
+        byte[] form = "3;x\r\na=b\r\n0\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
+
+        Raw refused = slowCall("PUT", "application/x-www-form-urlencoded", ANONYMOUS, "1", CHUNKED, form, form.length,
+            Duration.ZERO);
+
+        assertEquals(400, refused.status(), refused.toString());
+        assertTrue(refused.answeredMillis() < 3_000, refused.toString());
+    }
+
+    @Test
     void aRepeatedChangeIsMadeOnce() throws Exception {
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         String orderId = placedOrder();
@@ -406,6 +530,151 @@ class SampleOperationalEndpointEndToEndTest {
 
     private HttpResponse<String> adjustText(String orderId, String contentType, String text) throws Exception {
         return SampleInfrastructure.postTextAsOperator(port, path(SampleHost.TENANT, orderId), contentType, text, key());
+    }
+
+    private static final String OPERATOR = SampleHost.OPERATOR_HEADER + ": 9001";
+    private static final String ANONYMOUS = SampleHost.ANONYMOUS_HEADER + ": yes";
+    private static final String CHUNKED = "Transfer-Encoding: chunked";
+
+    /** The size line of a chunk that goes on, with an extension: 15 s of it, a byte every 250 ms. */
+    private static final byte[] ENDLESS_LINE = ("1;" + "a".repeat(58)).getBytes(StandardCharsets.US_ASCII);
+
+    /**
+     * What a call over a socket of its own got, and when: its status, the text of the answer and its body, and the
+     * milliseconds after the call began at which its first bytes came, all of it had come, and the host closed the
+     * connection, or -1.
+     */
+    private record Raw(int status, String text, String body, long answeredMillis, long completeMillis,
+            long closedMillis) {
+
+        static Raw of(byte[] bytes, long answeredMillis, long completeMillis, long closedMillis) {
+            String text = new String(bytes, StandardCharsets.UTF_8);
+            int end = text.indexOf("\r\n\r\n");
+            if (!text.startsWith("HTTP/1.1 ") || end < 0) {
+                return new Raw(-1, text, "", answeredMillis, completeMillis, closedMillis);
+            }
+            String body = text.substring(end + 4);
+            if (text.substring(0, end).toLowerCase(Locale.ROOT).contains("transfer-encoding: chunked")) {
+                body = unchunked(body);
+            }
+            return new Raw(Integer.parseInt(text.substring(9, 12)), text, body, answeredMillis, completeMillis,
+                closedMillis);
+        }
+
+        /** Whether the bytes hold a whole answer: its head and as much of its body as the head announces. */
+        static boolean whole(byte[] bytes) {
+            String text = new String(bytes, StandardCharsets.ISO_8859_1);
+            int end = text.indexOf("\r\n\r\n");
+            if (end < 0) {
+                return false;
+            }
+            String head = text.substring(0, end).toLowerCase(Locale.ROOT);
+            String body = text.substring(end + 4);
+            if (head.contains("transfer-encoding: chunked")) {
+                return body.startsWith("0\r\n\r\n") || body.contains("\r\n0\r\n\r\n");
+            }
+            int length = head.indexOf("content-length:");
+            if (length < 0) {
+                return false;
+            }
+            int line = head.indexOf("\r\n", length);
+            return body.length() >= Long.parseLong(head.substring(length + 15, line < 0 ? head.length() : line).trim());
+        }
+
+        /** The body of an answer sent in chunks, of ASCII text. */
+        private static String unchunked(String chunks) {
+            StringBuilder body = new StringBuilder();
+            int at = 0;
+            int line = chunks.indexOf("\r\n");
+            while (line >= 0) {
+                int size = Integer.parseInt(chunks.substring(at, line).split(";")[0].trim(), 16);
+                if (size == 0 || line + 2 + size > chunks.length()) {
+                    break;
+                }
+                body.append(chunks, line + 2, line + 2 + size);
+                at = line + 2 + size + 2;
+                line = chunks.indexOf("\r\n", at);
+            }
+            return body.toString();
+        }
+    }
+
+    /** Sends a change whose body has a {@code Content-Length}, as the call below does. */
+    private Raw slowCall(String caller, String orderId, byte[] body, int sent, Duration pause) throws Exception {
+        return slowCall(caller, orderId, "Content-Length: " + body.length, body, sent, pause);
+    }
+
+    /**
+     * Sends a change over a socket of its own, as a slow client does: the head at once, with the lines of
+     * {@code framing}, then the first {@code sent} bytes of the body one at a time, each after {@code pause}, on a
+     * thread of its own; and reads what the host answers until it closes the connection, for 15 s at most.
+     */
+    private Raw slowCall(String caller, String orderId, String framing, byte[] body, int sent, Duration pause)
+            throws Exception {
+        return slowCall("POST", "application/json", caller, orderId, framing, body, sent, pause);
+    }
+
+    /** Sends a call as the one above does, with its method and the type of its body. */
+    private Raw slowCall(String method, String type, String caller, String orderId, String framing, byte[] body,
+            int sent, Duration pause) throws Exception {
+        long started = System.nanoTime();
+        try (Socket socket = new Socket("localhost", port)) {
+            OutputStream out = socket.getOutputStream();
+            out.write((method + " " + path(SampleHost.TENANT, orderId) + " HTTP/1.1\r\nHost: localhost\r\n"
+                + "Content-Type: " + type + "\r\n" + framing + "\r\nIdempotency-Key: " + key()
+                + "\r\n" + caller + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            Thread sender = new Thread(() -> {
+                try {
+                    for (int next = 0; next < sent; next++) {
+                        Thread.sleep(pause.toMillis());
+                        out.write(body[next]);
+                        out.flush();
+                    }
+                } catch (IOException | InterruptedException over) {
+                    // The host closed the connection, or the call is over.
+                }
+            }, "slow-caller");
+            sender.setDaemon(true);
+            sender.start();
+            ByteArrayOutputStream answer = new ByteArrayOutputStream();
+            long answered = -1;
+            long complete = -1;
+            long closed = -1;
+            InputStream in = socket.getInputStream();
+            byte[] buffer = new byte[8192];
+            try {
+                for (long left = Duration.ofSeconds(15).toNanos(); left > 0;
+                        left = Duration.ofSeconds(15).toNanos() - (System.nanoTime() - started)) {
+                    socket.setSoTimeout((int) Math.max(1, TimeUnit.NANOSECONDS.toMillis(left)));
+                    int read = in.read(buffer);
+                    long now = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+                    if (read < 0) {
+                        closed = now;
+                        break;
+                    }
+                    if (answered < 0) {
+                        answered = now;
+                    }
+                    answer.write(buffer, 0, read);
+                    if (complete < 0 && Raw.whole(answer.toByteArray())) {
+                        complete = now;
+                    }
+                }
+            } catch (SocketTimeoutException stillOpen) {
+                // The host kept the connection for 15 s.
+            } catch (IOException reset) {
+                closed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+            } finally {
+                sender.interrupt();
+            }
+            return Raw.of(answer.toByteArray(), answered, complete, closed);
+        }
+    }
+
+    /** The text, followed by as many spaces as make it {@code length} bytes long. */
+    private static byte[] padded(String text, int length) {
+        return (text + " ".repeat(length - text.length())).getBytes(StandardCharsets.UTF_8);
     }
 
     private static void assertTooLarge(HttpResponse<String> answer) {

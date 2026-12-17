@@ -60,6 +60,22 @@ class GlobalExceptionHandlerTest {
         }
     }
 
+    /** What the host's time limit on request bodies fails a read with: an I/O failure that knows its status. */
+    private static final class Late extends IOException implements ErrorResponse {
+
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public HttpStatusCode getStatusCode() {
+            return HttpStatus.REQUEST_TIMEOUT;
+        }
+
+        @Override
+        public ProblemDetail getBody() {
+            return ProblemDetail.forStatus(HttpStatus.REQUEST_TIMEOUT);
+        }
+    }
+
     @Test
     void aBodyThatIsTooLongIsAnsweredWithTheStatusOfItsCauseAndAnyOtherUnreadableOneWith400() {
         // Standard-link plan §11.1, hardening item 6, D280: such a body used to be answered 500, with its stack trace
@@ -82,6 +98,27 @@ class GlobalExceptionHandlerTest {
             new HttpMessageNotReadableException("not readable", cause, new MockHttpInputMessage(new byte[0])),
             new MockHttpServletRequest("POST", "/auth/api/identify"));
         return response.getStatusCode().value() + " " + response.getBody().getCode();
+    }
+
+    @Test
+    void aBodyThatDidNotArriveInTimeIsAnswered408WithTheCodeForIt() throws Exception {
+        // Standard-link plan §11.1, point 2a, D281: it would have been 500, as any other failure of a controller.
+        assertEquals("408 PLATFORM-V-003", unreadable(new Late()));
+        assertEquals("408 PLATFORM-V-003", unreadable(new RuntimeException("as the JSON mapper wraps it", new Late())));
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new Login())
+            .setControllerAdvice(new GlobalExceptionHandler())
+            .addFilters(new Waiting())
+            .build();
+
+        mvc.perform(post("/identify").contentType(MediaType.APPLICATION_JSON).content("{\"identifier\":\"a\"}"))
+            .andExpect(status().is(408)).andExpect(jsonPath("$.code").value("PLATFORM-V-003"));
+        mvc.perform(post("/raw").contentType(MediaType.TEXT_PLAIN).content("a"))
+            .andExpect(status().is(408)).andExpect(jsonPath("$.code").value("PLATFORM-V-003"));
+        // A controller's own refusal of a request it waited for too long has that code too; it was V-001.
+        var response = new GlobalExceptionHandler().handleResponseStatusException(
+            new ResponseStatusException(HttpStatus.REQUEST_TIMEOUT), new MockHttpServletRequest("POST", "/api/files"));
+        assertEquals(408, response.getStatusCode().value());
+        assertEquals("PLATFORM-V-003", response.getBody().getCode());
     }
 
     @Test
@@ -170,7 +207,22 @@ class GlobalExceptionHandlerTest {
             chain.doFilter(new HttpServletRequestWrapper(request) {
                 @Override
                 public ServletInputStream getInputStream() {
-                    return new Refusing(new ByteArrayInputStream(body), body.length > BYTES);
+                    return new Refusing(new ByteArrayInputStream(body), body.length > BYTES ? new TooLarge() : null);
+                }
+            }, response);
+        }
+    }
+
+    /** The host's time limit as the runtime sets it, for a body that does not come: its first read fails. */
+    private static final class Waiting extends OncePerRequestFilter {
+
+        @Override
+        protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+                throws ServletException, IOException {
+            chain.doFilter(new HttpServletRequestWrapper(request) {
+                @Override
+                public ServletInputStream getInputStream() {
+                    return new Refusing(InputStream.nullInputStream(), new Late());
                 }
             }, response);
         }
@@ -179,24 +231,24 @@ class GlobalExceptionHandlerTest {
     private static final class Refusing extends ServletInputStream {
 
         private final InputStream body;
-        private final boolean tooLarge;
+        private final IOException refusal;
 
-        Refusing(InputStream body, boolean tooLarge) {
+        Refusing(InputStream body, IOException refusal) {
             this.body = body;
-            this.tooLarge = tooLarge;
+            this.refusal = refusal;
         }
 
         @Override
         public int read() throws IOException {
-            if (tooLarge) {
-                throw new TooLarge();
+            if (refusal != null) {
+                throw refusal;
             }
             return body.read();
         }
 
         @Override
         public boolean isFinished() {
-            return !tooLarge;
+            return refusal == null;
         }
 
         @Override

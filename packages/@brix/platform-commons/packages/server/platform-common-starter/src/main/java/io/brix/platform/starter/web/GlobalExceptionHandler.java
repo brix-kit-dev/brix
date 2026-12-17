@@ -65,7 +65,7 @@ import jakarta.servlet.http.HttpServletRequest;
  *   <li>MethodArgumentTypeMismatchException - Parameter type mismatch</li>
  *   <li>HttpRequestMethodNotSupportedException - HTTP method not supported</li>
  *   <li>HttpMediaTypeNotSupportedException - Media type not supported</li>
- *   <li>HttpMessageNotReadableException - Request body too long or not what its content type says</li>
+ *   <li>HttpMessageNotReadableException - Request body too long, too late or not what its content type says</li>
  *   <li>NoHandlerFoundException - Resource not found</li>
  *   <li>Exception - Fallback handling for unknown exceptions; a body longer than the host takes that a controller
  *   read itself is answered as above</li>
@@ -386,8 +386,8 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * Handle a request body that could not be read: one that is longer than the host takes (413), or one that is not
-     * what its content type says (400).
+     * Handle a request body that could not be read: one that is longer than the host takes (413), one that did not
+     * arrive in the time the host waits for it (408), or one that is not what its content type says (400).
      *
      * @param ex what the reading of the body failed with
      * @param request HTTP request
@@ -402,8 +402,9 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * The status of a body that the host refused to hand on, such as one longer than it takes: the read failed with an
-     * I/O failure that knows its status (standard-link plan §11.1, hardening item 6, D280).
+     * The status of a body that the host refused to hand on, one longer than it takes or one that did not arrive in
+     * time: the read failed with an I/O failure that knows its status (standard-link plan §11.1, hardening item 6,
+     * D280; point 2a, D281).
      *
      * @param failure what the request failed with
      * @return the status, or {@code null} when nothing refused the body
@@ -465,6 +466,7 @@ public class GlobalExceptionHandler {
             case 401 -> PlatformErrorCode.UNAUTHORIZED;
             case 403 -> PlatformErrorCode.FORBIDDEN;
             case 404 -> PlatformErrorCode.RESOURCE_NOT_FOUND;
+            case 408 -> PlatformErrorCode.REQUEST_TIMEOUT;
             case 409 -> PlatformErrorCode.DUPLICATED_OPERATION;
             case 413 -> PlatformErrorCode.REQUEST_TOO_LARGE;
             case 429 -> PlatformErrorCode.RATE_LIMIT_EXCEEDED;
@@ -486,7 +488,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleException(
             Exception ex, HttpServletRequest request) {
 
-        // A controller that reads the body itself gets the refusal of a body longer than the host takes as it is.
+        // A controller that reads the body itself gets the refusal of a body too long or too late as it is.
         HttpStatusCode refused = refusedBody(ex);
         if (refused != null) {
             return unreadableBody(refused, request);

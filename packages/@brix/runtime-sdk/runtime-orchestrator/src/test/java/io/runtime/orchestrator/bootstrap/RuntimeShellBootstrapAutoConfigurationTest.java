@@ -7,6 +7,7 @@
 package io.runtime.orchestrator.bootstrap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -15,6 +16,7 @@ import static org.mockito.Mockito.when;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.security.Principal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.Collections;
@@ -25,12 +27,17 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
+import org.apache.catalina.connector.Connector;
+import org.apache.coyote.http11.AbstractHttp11Protocol;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.core.Ordered;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.DelegatingServletInputStream;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -82,9 +89,114 @@ class RuntimeShellBootstrapAutoConfigurationTest {
         assertTrue(registration.getOrder() < -9900, "order " + registration.getOrder());
     }
 
+    @Test
+    void theHostWaitsForABodyThirtySecondsInAllUnlessItSetsAnotherTime() throws Exception {
+        // Standard-link plan §11.1, point 2a, D281.
+        assertEquals(Duration.ofSeconds(30), new RuntimeShellBootstrapProperties().getRequestBodyTimeout());
+        RuntimeShellBootstrapProperties configured = new Binder(new MapConfigurationPropertySource(
+            Map.of("brix.runtime-shell.request-body-timeout", "5s")))
+            .bind("brix.runtime-shell", RuntimeShellBootstrapProperties.class).get();
+        assertEquals(Duration.ofSeconds(5), configured.getRequestBodyTimeout());
+        RuntimeShellBootstrapProperties empty = new RuntimeShellBootstrapProperties();
+        new Binder(new MapConfigurationPropertySource(Map.of("brix.runtime-shell.request-body-timeout", "")))
+            .bind("brix.runtime-shell", Bindable.ofInstance(empty));
+        assertEquals(Duration.ofSeconds(30), empty.getRequestBodyTimeout());
+        configured.setRequestBodyTimeout(Duration.ZERO);
+        assertThrows(IllegalArgumentException.class, () -> limit(configured));
+    }
+
+    @Test
+    void theHostDropsAsMuchOfAnUnreadBodyAsTheServletContainerWould() throws Exception {
+        // Spring Boot's server.tomcat.max-swallow-size, 2 MiB unless set; a negative size drops all of it.
+        assertEquals(2 * 1024 * 1024, dropped(new MockEnvironment(), 3 * 1024 * 1024));
+        assertEquals(64 * 1024, dropped(new MockEnvironment().withProperty("server.tomcat.max-swallow-size", "64KB"),
+            3 * 1024 * 1024));
+        assertEquals(3 * 1024 * 1024, dropped(new MockEnvironment().withProperty("server.tomcat.max-swallow-size",
+            "-1"), 3 * 1024 * 1024));
+    }
+
+    @Test
+    void tomcatDropsNothingItselfAndWaitsForTheNextBytesOfABodyNoLongerThanTheHost() {
+        // Standard-link plan §11.1, point 2a, D281.
+        TomcatBodyWaits waits = new RuntimeShellBootstrapAutoConfiguration.RuntimeShellTomcatConfiguration()
+            .runtimeShellTomcatBodyWaits(new RuntimeShellBootstrapProperties());
+        for (int[] timeouts : new int[][] {{60_000, 30_000}, {10_000, 10_000}, {-1, 30_000}, {0, 30_000}}) {
+            Connector connector = new Connector("HTTP/1.1");
+            AbstractHttp11Protocol<?> http = (AbstractHttp11Protocol<?>) connector.getProtocolHandler();
+            http.setConnectionTimeout(timeouts[0]);
+            http.setMaxSwallowSize(2 * 1024 * 1024);
+            http.setDisableUploadTimeout(true);
+
+            waits.customize(connector);
+
+            assertEquals(0, http.getMaxSwallowSize());
+            // A read of a body sent in chunks waits for 15 bytes at most: no chunk extensions, no trailer fields.
+            assertEquals(0, http.getMaxExtensionSize());
+            assertEquals(2, http.getMaxTrailerSize());
+            assertEquals(timeouts[1], http.getConnectionUploadTimeout(), "connection timeout " + timeouts[0]);
+            assertFalse(http.getDisableUploadTimeout());
+            // Its wait for a new request stays as it is.
+            assertEquals(timeouts[0], http.getConnectionTimeout());
+        }
+        RuntimeShellBootstrapProperties shortest = new RuntimeShellBootstrapProperties();
+        shortest.setRequestBodyTimeout(Duration.ofMillis(1));
+        Connector connector = new Connector("HTTP/1.1");
+        new TomcatBodyWaits(shortest.getRequestBodyTimeout()).customize(connector);
+        assertEquals(1, ((AbstractHttp11Protocol<?>) connector.getProtocolHandler()).getConnectionUploadTimeout());
+        // A time too long to count in milliseconds leaves the connection timeout, or the longest wait Tomcat takes.
+        for (int[] timeouts : new int[][] {{60_000, 60_000}, {-1, Integer.MAX_VALUE}}) {
+            Connector endless = new Connector("HTTP/1.1");
+            AbstractHttp11Protocol<?> http = (AbstractHttp11Protocol<?>) endless.getProtocolHandler();
+            http.setConnectionTimeout(timeouts[0]);
+            new TomcatBodyWaits(Duration.ofSeconds(Long.MAX_VALUE)).customize(endless);
+            assertEquals(timeouts[1], http.getConnectionUploadTimeout(), "connection timeout " + timeouts[0]);
+        }
+
+        // It sets up every connector of the host's Tomcat, after Spring Boot's own settings of server.tomcat.
+        TomcatServletWebServerFactory factory = new TomcatServletWebServerFactory();
+        waits.customize(factory);
+        assertEquals(1, factory.getConnectorCustomizers().size());
+        assertEquals(Ordered.LOWEST_PRECEDENCE, waits.getOrder());
+    }
+
     private static FilterRegistrationBean<RequestBodyLimitFilter> limit(RuntimeShellBootstrapProperties properties) {
+        return limit(properties, new MockEnvironment());
+    }
+
+    private static FilterRegistrationBean<RequestBodyLimitFilter> limit(RuntimeShellBootstrapProperties properties,
+            MockEnvironment environment) {
         return new RuntimeShellBootstrapAutoConfiguration.RuntimeShellWebConfiguration()
-            .runtimeShellRequestBodyLimit(properties);
+            .runtimeShellRequestBodyLimit(properties, environment);
+    }
+
+    /** How many bytes of a body of the given length, announced and unread, the registered filter drops after a call. */
+    private static long dropped(MockEnvironment environment, long length) throws Exception {
+        AtomicLong read = new AtomicLong();
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/auth/api/identify") {
+            @Override
+            public long getContentLengthLong() {
+                return length;
+            }
+
+            @Override
+            public ServletInputStream getInputStream() {
+                return new DelegatingServletInputStream(new InputStream() {
+                    @Override
+                    public int read() {
+                        if (read.get() == length) {
+                            return -1;
+                        }
+                        read.incrementAndGet();
+                        return 'a';
+                    }
+                });
+            }
+        };
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        limit(new RuntimeShellBootstrapProperties(), environment).getFilter().doFilter(request, response,
+            (limited, answer) -> ((MockHttpServletResponse) answer).setStatus(401));
+        assertEquals(401, response.getStatus());
+        return read.get();
     }
 
     /** How many bytes of an endless body the registered filter lets a reader have, without the one that is too many. */

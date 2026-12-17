@@ -354,6 +354,7 @@ The runtime's own answers:
 |---|---|---|
 | `endpoint.invalid_request` | 400 | The request breaks its schema, has a number too long written out, or its body is not JSON text. The body lists `violations`, each a `path` and a `rule`, never a value; a body that is not JSON text has one, path `$`, rule `json`. |
 | `endpoint.request_too_large` | 413 | The body is longer than the host takes, 1 MiB unless it sets another limit. Keep large content in `FileStorageCapability` and send its path. |
+| `endpoint.request_timeout` | 408 | The body did not arrive in the time the host waits for it, 30 s in all unless it sets another time. The handler did not run; the call may be sent again. |
 | `endpoint.rejected` | 503 | The endpoint already runs as many calls as the host allows |
 | `endpoint.deadline_exceeded` | 504 | The handler did not answer before the deadline, or answered after it; its unit of work rolls back |
 | `endpoint.idempotency_key_required`, `endpoint.idempotency_in_progress`, `endpoint.idempotency_conflict` | 400, 409, 422 | See [Repeating a call](#repeating-a-call) |
@@ -396,22 +397,49 @@ With the OpenTelemetry adapter, the server span is named after the method and th
 | `brix.runtime-shell.endpoints.interactive-write` | `PT15S` |
 | `brix.runtime-shell.endpoints.concurrency` | `64` calls at once, for each endpoint |
 | `brix.runtime-shell.max-request-body-size` | `1MB` for a request body that the host reads as a stream, see below |
+| `brix.runtime-shell.request-body-timeout` | `30s` that the host waits for a request body in all, see below |
 
 A deadline longer than the endpoint deadline stops the host.
 
 The limit on a body holds for whatever reads it as a stream on the host's port: the runtime for an endpoint, a Spring
 controller, and Spring's filter for forms sent with `PUT`, `PATCH` or `DELETE`. The host reads at most the limit and one
-byte more, and nothing at all when the request announces a longer body in its `Content-Length`; the servlet container
-then reads and drops up to `server.tomcat.max-swallow-size`, 2 MiB by default, of what is left, so that the caller can
-read the answer, and closes the connection. A Spring controller answers 413 with `PLATFORM-V-002` through the
-platform's `GlobalExceptionHandler`, which the common starter adds unless `brix.service.registration-enabled` is
-`false`, whether it takes the body with `@RequestBody` or reads the stream itself; without that handler Spring answers
-400 for a body taken with `@RequestBody`, and 413 for one the controller reads itself. Forms and multipart bodies can
-be read before any access check, whether or not the call would be refused: Spring's filter reads forms sent with `PUT`,
-`PATCH` or `DELETE` and answers 413, without an error code, for one that is longer than the limit; the servlet
-container reads forms sent with `POST` and multipart bodies itself as soon as a filter asks for a parameter or a part,
-up to `server.tomcat.max-http-form-post-size` and the `spring.servlet.multipart` limits. The management port has no
-limit. A gateway in front of the host has a limit of its own, 1 MiB in nginx: raise both together.
+byte more, and nothing at all when the request announces a longer body in its `Content-Length`.
+
+So does the time the host waits for a body, 30 s in all unless `brix.runtime-shell.request-body-timeout` says
+otherwise. Only the time its reads wait for the next bytes counts, not the time the host spends on what has come; over a
+slow link that waiting is most of the time a body takes, so set it longer if your clients send large bodies over slow
+links. A time too long to count in nanoseconds, some 292 years, is no limit. Once the reads have waited that long and
+the body has not all come, the next read fails: an endpoint answers 408 with `endpoint.request_timeout`,
+and a Spring controller 408 with `PLATFORM-V-003`. Tomcat waits for the next bytes of a body no longer than that time,
+nor than its `server.tomcat.connection-timeout`, and answers 408 itself, through the host's error page, when they do
+not come.
+
+After a call the host reads and drops what is left of the body, so that a caller that sends all of its body before it
+reads the answer can read it: up to `server.tomcat.max-swallow-size`, 2 MiB by default, and only while the time lasts.
+The end of the answer goes out after that. The servlet container then reads once more at most, and closes the
+connection, as it does after any answer it sent before the body had all been read. So a body with a `Content-Length`
+that comes slowly keeps the request's thread for three times that time at most, whether or not the call reads it: the
+time, one last wait that began just before the time was up, and the one more read after the answer; while Tomcat ends a
+wait that ran out, it can hold a second thread for it. A body sent in chunks can keep the thread longer, since Tomcat
+reads the size line of a chunk within one read and waits for each of its bytes. So the host takes no chunk extensions
+and no trailer fields, and one read waits for 15 bytes at most; a call whose body comes in chunks a byte at a time
+still keeps a thread for up to about a quarter of an hour at the defaults. Tomcat answers a body with chunk extensions
+or trailer fields 400 through the host's error page, as it answers any body it cannot read, and the endpoint's handler
+does not run. A call that reads its body without waiting, through a `ReadListener`, is limited only by Tomcat's wait
+for the next bytes and by its asynchronous timeout, and one that goes on asynchronously drops nothing; the servlet
+container closes its connection when its body has not all been read.
+
+A Spring controller answers 413 with `PLATFORM-V-002` through the platform's `GlobalExceptionHandler`, which the common
+starter adds unless `brix.service.registration-enabled` is `false`, whether it takes the body with `@RequestBody` or
+reads the stream itself; without that handler Spring answers 400 for a body taken with `@RequestBody`, and 413 for one
+the controller reads itself. Forms and multipart bodies can be read before any access check, whether or not the call
+would be refused: Spring's filter reads forms sent with `PUT`, `PATCH` or `DELETE` and answers 413 or 408, without an
+error code, for one that is longer than the limit or late; the servlet container reads forms sent with `POST` and
+multipart bodies itself as soon as a filter asks for a parameter or a part, up to
+`server.tomcat.max-http-form-post-size` and the `spring.servlet.multipart` limits, and limits only each wait for their
+next bytes. The management port has no limits. A gateway in front of the host has a limit of its own, 1 MiB in nginx:
+raise both together, and have it receive the whole body before it passes a request on, as
+[A Slow Caller](deployment.md#a-slow-caller) says.
 
 | Meter | What |
 |---|---|
