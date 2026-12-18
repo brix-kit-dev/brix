@@ -50,13 +50,21 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * and only while the time the host waits for the body lasts; the end of the answer goes out after that. A body that the
  * call reads without waiting is left to its reader. The servlet container is to read once more at most after the answer
  * and close the connection; the runtime's auto-configuration sets Tomcat up so. It reads forms sent with {@code POST}
- * and multipart bodies itself, with limits of its own, and there only each wait for the next bytes is limited. The
- * management port has a servlet context of its own, without this filter.</p>
+ * and multipart bodies itself, with limits of its own and not through this filter's request; the runtime's
+ * auto-configuration has Tomcat count the waits of those reads too, against the same time, and log their end when this
+ * filter has not ({@link #TIMEOUT_LOGGED}, point 2b, D282). The management port has a servlet context of its own,
+ * without this filter.</p>
  *
  * @author Runtime SDK Team
  * @since 3.4.0
  */
 public final class RequestBodyLimitFilter extends OncePerRequestFilter {
+
+    /**
+     * The request attribute that the filter sets when it logs that a wait for the body of the request ended,
+     * {@code event=request.body_timeout}, so that the host logs it once (standard-link plan §11.1, point 2b, D282).
+     */
+    public static final String TIMEOUT_LOGGED = RequestBodyLimitFilter.class.getName() + ".timeoutLogged";
 
     private static final Logger log = LoggerFactory.getLogger(RequestBodyLimitFilter.class);
 
@@ -114,6 +122,7 @@ public final class RequestBodyLimitFilter extends OncePerRequestFilter {
             if (!request.isAsyncStarted()) {
                 limited.dropTheRest(dropped);
                 if (limited.late()) {
+                    request.setAttribute(TIMEOUT_LOGGED, Boolean.TRUE);
                     log.warn("event=request.body_timeout method={} path={} timeout_ms={}", request.getMethod(),
                         request.getRequestURI(), RequestBodyTimeoutException.millis(timeout));
                 }

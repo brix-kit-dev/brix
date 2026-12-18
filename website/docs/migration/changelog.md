@@ -657,15 +657,31 @@ All notable changes to Brix Framework are documented here.
   with the new code `PLATFORM-V-003`. Tomcat waits for the next bytes no longer than that and answers 408 itself when
   they do not come. After the call the host reads and drops the rest of the body only while that time lasts, up to
   `server.tomcat.max-swallow-size`; Tomcat's own `maxSwallowSize` is set to 0, so it reads once more at most and closes
-  the connection. Forms sent with `POST` and multipart bodies are limited only for each wait, and the management port
-  not at all: have the proxy in front of the host receive the whole body first, see
-  [A Slow Caller](../guides/deployment.md#a-slow-caller).
+  the connection. The management port is not limited, and many slow callers still keep many threads: have the proxy in
+  front of the host receive the whole body first, see [A Slow Caller](../guides/deployment.md#a-slow-caller).
   - A controller that refuses a request with a `ResponseStatusException` of 408 is answered with `PLATFORM-V-003`; it
     was `PLATFORM-V-001`.
   - A body sent in chunks may carry no chunk extensions and no trailer fields, which Tomcat keeps only for a host that
     allows them by name anyway: its `maxExtensionSize` is set to 0 and its `maxTrailerSize` to 2, and such a body is
     answered 400. Tomcat reads the size line of a chunk within one read, waiting for each of its bytes, and a line that
     went on kept the read past the host's time as long as the caller liked; one read now waits for 15 bytes at most.
+- **The host waits for forms sent with `POST` and multipart bodies no longer either** (standard-link plan §11.1, point
+  2b, D282). Tomcat reads them itself as soon as anything asks for a parameter or a part: the platform's filter for the
+  tenant header does so for every request without the header, and Spring's `DispatcherServlet` for every multipart body
+  before it looks for a controller, both before any access check. Those reads did not count against the time, so a
+  caller who need not have signed in still kept a request thread as long as it liked with such a body sent a byte at a
+  time. Now the waits of every read of a body count, Tomcat's own included, and once they reach
+  `brix.runtime-shell.request-body-timeout` the next read fails as when Tomcat's own wait for the next bytes ends:
+  Tomcat answers a multipart body 408 itself, through the host's error page, when it read it for the parts, as Spring
+  does, and 400 when it read it for a parameter, as the filter for the tenant header does, and closes the connection of
+  a form without an answer. A controller that then asks for the parts or the parameters fails with the same end of the
+  wait, which the platform's `GlobalExceptionHandler` logs as a warning, no longer as an error with its stack, also when
+  Tomcat's own wait for the next bytes ended first; it still logs an error when Tomcat's parser of multipart bodies
+  dropped the end of the wait, as it does when the wait ends in the headers of a part, such as for a body sent a byte at
+  a time. The host logs `event=request.body_timeout` once for each request whose body it stopped waiting for on the
+  request's own thread, these included; a call that went on asynchronously and reads its body late gets only the
+  handler's warning. A large upload over a slow link has to come within that time as well, unless the proxy in front of
+  the host receives it whole first, or the host sets the time longer.
   - The answer to a call that did not read all of its body ends once the host has dropped the rest, and the connection
     is closed after it.
   - An endpoint's call that names no `Content-Type` and whose body cannot be read, as when Tomcat refuses its chunks

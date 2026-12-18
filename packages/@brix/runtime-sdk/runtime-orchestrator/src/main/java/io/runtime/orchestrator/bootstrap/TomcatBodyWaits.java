@@ -29,6 +29,9 @@ import org.springframework.core.Ordered;
  * line has 8 digits at most, and one read waits for 15 bytes at most, the line ending the chunk before and the line
  * ending the body included; one that waits for the 15th fails.</p>
  *
+ * <p>Tomcat reads a form sent with {@code POST} and a multipart body itself, not through the filter's request, so a
+ * valve of the host's engine counts the waits of those reads too ({@link TomcatBodyWaitValve}, point 2b, D282).</p>
+ *
  * @author Runtime SDK Team
  * @since 3.4.0
  */
@@ -48,6 +51,7 @@ final class TomcatBodyWaits implements WebServerFactoryCustomizer<ConfigurableTo
     @Override
     public void customize(ConfigurableTomcatWebServerFactory factory) {
         factory.addConnectorCustomizers(this::customize);
+        factory.addEngineValves(new TomcatBodyWaitValve(timeout));
     }
 
     /**

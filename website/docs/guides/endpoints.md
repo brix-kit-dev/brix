@@ -435,9 +435,19 @@ reads the stream itself; without that handler Spring answers 400 for a body take
 the controller reads itself. Forms and multipart bodies can be read before any access check, whether or not the call
 would be refused: Spring's filter reads forms sent with `PUT`, `PATCH` or `DELETE` and answers 413 or 408, without an
 error code, for one that is longer than the limit or late; the servlet container reads forms sent with `POST` and
-multipart bodies itself as soon as a filter asks for a parameter or a part, up to
-`server.tomcat.max-http-form-post-size` and the `spring.servlet.multipart` limits, and limits only each wait for their
-next bytes. The management port has no limits. A gateway in front of the host has a limit of its own, 1 MiB in nginx:
+multipart bodies itself as soon as anything asks for a parameter or a part, up to
+`server.tomcat.max-http-form-post-size` and the `spring.servlet.multipart` limits. The platform's filter for the tenant
+header asks for a parameter of every request without the header, and Spring's `DispatcherServlet` for the parts of
+every multipart body before it looks for a controller. The host waits for those bodies no longer than for any other:
+once the time is up, Tomcat answers a multipart body 408 itself, through the host's error page, when it read it for
+the parts, and 400 when it read it for a parameter, as for the tenant header; it closes the connection of a form
+without an answer, as it does when its own wait for the next bytes ends. A controller that then asks for the parts or
+the parameters fails with the same end of the wait, which the platform's handler logs as a warning, not as an error,
+unless Tomcat's parser of multipart bodies dropped it, as it does when the wait ends in the headers of a part, such as
+for a body sent a byte at a time: the handler then still logs an error. The host logs `event=request.body_timeout`
+once for each request whose body it stopped waiting for on the request's own thread; a call that went on
+asynchronously and reads its body late fails the same way, and only the platform's handler logs it, as a body not
+readable. The management port has no limits. A gateway in front of the host has a limit of its own, 1 MiB in nginx:
 raise both together, and have it receive the whole body before it passes a request on, as
 [A Slow Caller](deployment.md#a-slow-caller) says.
 

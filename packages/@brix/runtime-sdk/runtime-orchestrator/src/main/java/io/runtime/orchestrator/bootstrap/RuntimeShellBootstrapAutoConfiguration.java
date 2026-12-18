@@ -499,8 +499,8 @@ public class RuntimeShellBootstrapAutoConfiguration {
     }
 
     /**
-     * Sets Tomcat up for the time the host waits for a body (standard-link plan §11.1, point 2a, D281), when the host
-     * runs on Tomcat, as Spring Boot's web starter has it do.
+     * Sets Tomcat up for the time the host waits for a body (standard-link plan §11.1, points 2a and 2b, D281 and
+     * D282), when the host runs on Tomcat, as Spring Boot's web starter has it do.
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(name = {"org.apache.coyote.http11.AbstractHttp11Protocol",
@@ -508,8 +508,8 @@ public class RuntimeShellBootstrapAutoConfiguration {
     static class RuntimeShellTomcatConfiguration {
 
         /**
-         * Has Tomcat read nothing of a body after a call, and wait for the next bytes of one no longer than the host
-         * waits for it.
+         * Has Tomcat read nothing of a body after a call, wait for the next bytes of one no longer than the host waits
+         * for it, and count the waits of its own reads of forms and multipart bodies against that time too.
          *
          * @param properties the host's settings
          * @return the customizer

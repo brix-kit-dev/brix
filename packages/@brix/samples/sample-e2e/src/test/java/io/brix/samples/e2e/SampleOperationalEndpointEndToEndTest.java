@@ -25,6 +25,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -34,6 +35,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.sql.DataSource;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import jakarta.servlet.Filter;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,11 +47,16 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 import io.runtime.orchestrator.bootstrap.RuntimeShellBootstrap;
+import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -57,7 +67,8 @@ import tools.jackson.databind.JsonNode;
  * goes on from there. What the contract changes it announces through sample-orders' own outbox, with the write
  * (standard-link plan queue item 8, D125), and sample-shipping's shipment follows it.
  */
-@SpringBootTest(classes = SampleHost.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+@SpringBootTest(classes = {SampleHost.class, SampleOperationalEndpointEndToEndTest.FormReader.class},
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "spring.jpa.open-in-view=false",
     "brix.capability.required[0]=io.runtime.sdk.capability.IdGeneratorCapability",
     "brix.runtime-shell.required-plugins[0]=sample-orders",
@@ -388,6 +399,70 @@ class SampleOperationalEndpointEndToEndTest {
     }
 
     @Test
+    void aFormThatAFilterReadsComesNoSlowerThanTheHostWaitsForIt() throws Exception {
+        // Standard-link plan §11.1, point 2b, D282: Tomcat reads a form sent with POST itself as soon as anything asks
+        // for a parameter, as the platform's filter for the tenant header does for every request without the header,
+        // before any access check. The code before limited only each wait for the next bytes, so a caller who need not
+        // have signed in kept a request thread as long as it liked: this form, a byte every 250 ms, was read for 10 s
+        // and answered 200, and the host logged nothing.
+        byte[] form = ("tenantId=42&pad=" + "x".repeat(24)).getBytes(StandardCharsets.US_ASCII);
+        ListAppender<ILoggingEvent> logged = bodyTimeouts();
+
+        Raw slow = call("POST", FORMS, "application/x-www-form-urlencoded", "Content-Length: " + form.length, form,
+            form.length, Duration.ofMillis(250));
+
+        // Tomcat ends the read as it does when its own wait for the next bytes ends: without an answer.
+        assertEquals("", slow.text(), slow.toString());
+        assertTrue(slow.closedMillis() >= 1_500 && slow.closedMillis() < 6_000, slow.toString());
+        assertEquals(1, bodyTimeouts(logged, FORMS).size(), slow.toString());
+
+        // A form that comes in time is read as before.
+        Raw taken = call("POST", FORMS, "application/x-www-form-urlencoded",
+            "Content-Length: " + form.length + "\r\nConnection: close", form, form.length, Duration.ZERO);
+        assertEquals(200, taken.status(), taken.toString());
+        assertEquals("42", taken.body(), taken.toString());
+    }
+
+    @Test
+    void aMultipartBodyComesNoSlowerThanTheHostWaitsForItEither() throws Exception {
+        // Standard-link plan §11.1, point 2b, D282: Spring's DispatcherServlet has Tomcat read a multipart body before
+        // it looks for a controller, so before an endpoint's access checks. The code before limited only each wait for
+        // the next bytes: this body, from a caller who has not signed in, a byte every 150 ms, was read for 9 s and
+        // only then refused.
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        String orderId = placedOrder();
+        byte[] parts = "--b\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nb\r\n--b--\r\n"
+            .getBytes(StandardCharsets.US_ASCII);
+        ListAppender<ILoggingEvent> logged = bodyTimeouts();
+
+        Raw slow = slowCall("POST", MULTIPART, ANONYMOUS, orderId, "Content-Length: " + parts.length, parts,
+            parts.length, Duration.ofMillis(150));
+
+        // Tomcat answers it itself, through the host's error page.
+        assertEquals(408, slow.status(), slow.toString());
+        assertTrue(slow.answeredMillis() >= 1_500 && slow.answeredMillis() < 6_000, slow.toString());
+        assertTrue(slow.closedMillis() >= 0 && slow.closedMillis() < 8_000, slow.toString());
+        assertEquals(1, bodyTimeouts(logged, path(SampleHost.TENANT, orderId)).size(), slow.toString());
+
+        // One that a filter reads for the request's parameters first, as the platform's filter for the tenant header
+        // does for every request without the header, Tomcat refuses 400 instead.
+        ListAppender<ILoggingEvent> again = bodyTimeouts();
+        Raw read = call("POST", FORMS, MULTIPART, "Content-Length: " + parts.length, parts, parts.length,
+            Duration.ofMillis(150));
+        assertEquals(400, read.status(), read.toString());
+        assertTrue(read.answeredMillis() >= 1_500 && read.answeredMillis() < 6_000, read.toString());
+        assertTrue(read.closedMillis() >= 0 && read.closedMillis() < 8_000, read.toString());
+        assertEquals(1, bodyTimeouts(again, FORMS).size(), read.toString());
+
+        // A multipart body that comes in time is read as before, and refused: the endpoints take JSON only.
+        Raw taken = slowCall("POST", MULTIPART, OPERATOR, orderId,
+            "Content-Length: " + parts.length + "\r\nConnection: close", parts, parts.length, Duration.ZERO);
+        assertEquals(415, taken.status(), taken.toString());
+        assertEquals(3, quantity(jdbc, orderId));
+        assertEquals(0, adjustments(jdbc, orderId));
+    }
+
+    @Test
     void aRepeatedChangeIsMadeOnce() throws Exception {
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         String orderId = placedOrder();
@@ -535,6 +610,10 @@ class SampleOperationalEndpointEndToEndTest {
     private static final String OPERATOR = SampleHost.OPERATOR_HEADER + ": 9001";
     private static final String ANONYMOUS = SampleHost.ANONYMOUS_HEADER + ": yes";
     private static final String CHUNKED = "Transfer-Encoding: chunked";
+    private static final String MULTIPART = "multipart/form-data; boundary=b";
+
+    /** Where {@link FormReader} answers. */
+    private static final String FORMS = "/sample-forms/tenant";
 
     /** The size line of a chunk that goes on, with an extension: 15 s of it, a byte every 250 ms. */
     private static final byte[] ENDLESS_LINE = ("1;" + "a".repeat(58)).getBytes(StandardCharsets.US_ASCII);
@@ -617,12 +696,18 @@ class SampleOperationalEndpointEndToEndTest {
     /** Sends a call as the one above does, with its method and the type of its body. */
     private Raw slowCall(String method, String type, String caller, String orderId, String framing, byte[] body,
             int sent, Duration pause) throws Exception {
+        return call(method, path(SampleHost.TENANT, orderId), type, framing + "\r\nIdempotency-Key: " + key() + "\r\n"
+            + caller, body, sent, pause);
+    }
+
+    /** Sends a call as the ones above do, to the target, with these lines in its head after the type of its body. */
+    private Raw call(String method, String target, String type, String lines, byte[] body, int sent, Duration pause)
+            throws Exception {
         long started = System.nanoTime();
         try (Socket socket = new Socket("localhost", port)) {
             OutputStream out = socket.getOutputStream();
-            out.write((method + " " + path(SampleHost.TENANT, orderId) + " HTTP/1.1\r\nHost: localhost\r\n"
-                + "Content-Type: " + type + "\r\n" + framing + "\r\nIdempotency-Key: " + key()
-                + "\r\n" + caller + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.write((method + " " + target + " HTTP/1.1\r\nHost: localhost\r\nContent-Type: " + type + "\r\n" + lines
+                + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
             out.flush();
             Thread sender = new Thread(() -> {
                 try {
@@ -672,6 +757,31 @@ class SampleOperationalEndpointEndToEndTest {
         }
     }
 
+    /** Starts listening for the host's lines that a wait for the body of a request ended. */
+    private static ListAppender<ILoggingEvent> bodyTimeouts() {
+        ListAppender<ILoggingEvent> logged = new ListAppender<>() {
+            @Override
+            protected void append(ILoggingEvent event) {
+                if (event.getFormattedMessage().startsWith("event=request.body_timeout ")) {
+                    super.append(event);
+                }
+            }
+        };
+        logged.start();
+        ((Logger) LoggerFactory.getLogger("io.runtime.orchestrator")).addAppender(logged);
+        return logged;
+    }
+
+    /** Stops listening, and gives the lines heard for the path. */
+    private static List<String> bodyTimeouts(ListAppender<ILoggingEvent> logged, String path) {
+        ((Logger) LoggerFactory.getLogger("io.runtime.orchestrator")).detachAppender(logged);
+        // The appender takes each line under its own lock.
+        synchronized (logged) {
+            return logged.list.stream().map(ILoggingEvent::getFormattedMessage)
+                .filter(line -> line.contains(" path=" + path + " ")).toList();
+        }
+    }
+
     /** The text, followed by as many spaces as make it {@code length} bytes long. */
     private static byte[] padded(String text, int length) {
         return (text + " ".repeat(length - text.length())).getBytes(StandardCharsets.UTF_8);
@@ -718,5 +828,26 @@ class SampleOperationalEndpointEndToEndTest {
     private static boolean shipped(JdbcTemplate jdbc, String orderId, int quantity, long version) {
         return count(jdbc, "SELECT COUNT(*) FROM sample_shipping_shipment WHERE order_id = ? AND quantity = ?"
             + " AND order_version = ?", orderId, quantity, version) == 1;
+    }
+
+    /**
+     * Asks for a parameter of every request to {@code /sample-forms/}, before the host's limits on a body, as the
+     * platform's filter for the tenant header does for every request without the header, and answers it itself with
+     * the parameter's value: Tomcat reads a form sent with {@code POST} for it (standard-link plan §11.1, point 2b).
+     */
+    @Configuration(proxyBeanMethods = false)
+    static class FormReader {
+
+        @Bean
+        FilterRegistrationBean<Filter> sampleFormReader() {
+            FilterRegistrationBean<Filter> reader = new FilterRegistrationBean<>((request, response, chain) -> {
+                String tenant = request.getParameter("tenantId");
+                response.setContentType("text/plain");
+                response.getWriter().write(String.valueOf(tenant));
+            });
+            reader.addUrlPatterns("/sample-forms/*");
+            reader.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
+            return reader;
+        }
     }
 }

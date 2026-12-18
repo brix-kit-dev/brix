@@ -385,11 +385,12 @@ pooler, not the host.
 ### A Slow Caller
 
 Every request keeps one of the host's request threads, 200 by default, while the host reads its body. The host waits for
-a body 30 s in all, and drops what a call left of one only while that time lasts (see
-[Host settings](endpoints.md#host-settings-and-meters)); a body sent in chunks can keep a thread longer. Forms sent with
-`POST` and multipart bodies, which the servlet container reads itself, are limited only for each wait, and the
-management port not at all. These limits keep one slow caller from keeping a thread for long, not many slow callers
-from keeping all of them.
+a body 30 s in all, forms sent with `POST` and multipart bodies, which the servlet container reads itself, included,
+and drops what a call left of one only while that time lasts (see
+[Host settings](endpoints.md#host-settings-and-meters)); a body sent in chunks can keep a thread longer. The management
+port has no such limits. A large upload over a slow link has to come within that time too, unless the proxy in front
+of the host receives it whole first, as below, or the host sets `brix.runtime-shell.request-body-timeout` longer.
+These limits keep one slow caller from keeping a thread for long, not many slow callers from keeping all of them.
 
 So have the proxy in front of the host receive the whole body of a request before it passes the request on, with a
 limit on its size and on the time it takes to come. A proxy that handles many connections on a few threads, as nginx,

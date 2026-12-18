@@ -62,9 +62,10 @@ public class RuntimeShellBootstrapProperties {
     private DataSize maxRequestBodySize = DataSize.ofMegabytes(1);
 
     /**
-     * How long the host waits, in all, for the body of a request to it that it reads as a stream, and for what a call
-     * left of a body to drop it; a body that has not come in that time fails, and an endpoint answers 408 (the endpoint
-     * guide says what a Spring controller answers). No single wait for the next bytes of a body is longer either.
+     * How long the host waits, in all, for the body of a request to it, and for what a call left of a body to drop it;
+     * a body that has not come in that time fails, and an endpoint answers 408 (the endpoint guide says what a Spring
+     * controller answers, and what Tomcat does with a form or a multipart body it reads itself). No single wait for the
+     * next bytes of a body is longer either.
      */
     private Duration requestBodyTimeout = Duration.ofSeconds(30);
 

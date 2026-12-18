@@ -152,10 +152,13 @@ class RuntimeShellBootstrapAutoConfigurationTest {
             assertEquals(timeouts[1], http.getConnectionUploadTimeout(), "connection timeout " + timeouts[0]);
         }
 
-        // It sets up every connector of the host's Tomcat, after Spring Boot's own settings of server.tomcat.
+        // It sets up every connector of the host's Tomcat, after Spring Boot's own settings of server.tomcat, and
+        // counts the waits of Tomcat's own reads of a body too, for every request to the host (point 2b, D282).
         TomcatServletWebServerFactory factory = new TomcatServletWebServerFactory();
         waits.customize(factory);
         assertEquals(1, factory.getConnectorCustomizers().size());
+        assertEquals(1, factory.getEngineValves().size());
+        assertTrue(factory.getEngineValves().iterator().next() instanceof TomcatBodyWaitValve);
         assertEquals(Ordered.LOWEST_PRECEDENCE, waits.getOrder());
     }
 
