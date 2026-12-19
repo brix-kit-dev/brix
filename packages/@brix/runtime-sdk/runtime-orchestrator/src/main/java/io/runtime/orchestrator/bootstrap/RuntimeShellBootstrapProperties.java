@@ -70,6 +70,14 @@ public class RuntimeShellBootstrapProperties {
     private Duration requestBodyTimeout = Duration.ofSeconds(30);
 
     /**
+     * The proxies whose word the host takes for a caller's address, in {@code X-Forwarded-For}, and for the scheme it
+     * used, in {@code X-Forwarded-Proto}: IP addresses, or ranges such as {@code 10.1.2.0/24}. Nobody's unless it names
+     * one, so behind a proxy that it does not name all callers count as one: for the limits on requests and failed
+     * logins, in login records and in audits.
+     */
+    private List<String> trustedProxies = new ArrayList<>();
+
+    /**
      * Returns required plugin ids.
      *
      * @return required plugin ids
@@ -225,6 +233,22 @@ public class RuntimeShellBootstrapProperties {
      */
     public void setRequestBodyTimeout(Duration requestBodyTimeout) {
         this.requestBodyTimeout = requestBodyTimeout;
+    }
+
+    /**
+     * Returns the proxies whose word the host takes for a caller's address.
+     * @return IP addresses or ranges of them
+     */
+    public List<String> getTrustedProxies() {
+        return trustedProxies;
+    }
+
+    /**
+     * Sets the proxies whose word the host takes for a caller's address.
+     * @param trustedProxies IP addresses or ranges of them
+     */
+    public void setTrustedProxies(List<String> trustedProxies) {
+        this.trustedProxies = trustedProxies != null ? trustedProxies : new ArrayList<>();
     }
 
     /**

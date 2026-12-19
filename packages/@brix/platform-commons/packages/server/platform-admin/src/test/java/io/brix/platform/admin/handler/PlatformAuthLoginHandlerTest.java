@@ -33,6 +33,8 @@ import io.runtime.sdk.capability.AuthFlowCapability.LoginResult;
 import io.runtime.sdk.capability.AuthFlowCapability.LoginStatus;
 import io.runtime.sdk.capability.AuthFlowCapability.MfaVerifyCommand;
 import io.runtime.sdk.plugin.EndpointHandlingException;
+import io.runtime.sdk.plugin.AccessDecision;
+import io.runtime.sdk.plugin.CancellationSignal;
 import io.runtime.sdk.plugin.EndpointInvocation;
 
 class PlatformAuthLoginHandlerTest {
@@ -164,16 +166,25 @@ class PlatformAuthLoginHandlerTest {
         assertEquals("PLATFORM_AUTH_TENANT_CONTEXT_FORBIDDEN", ex.errorCode());
     }
 
+    /** A call from 203.0.113.10, as the runtime judged it, whose caller writes another address (point 45c-5, D290). */
     private static <T> EndpointInvocation<T> invocation(T body, Optional<String> tenantId) {
         return new EndpointInvocation<>(
                 body,
                 Map.of(),
                 Map.of(),
-                Map.of("x-forwarded-for", List.of("203.0.113.10")),
+                Map.of("x-forwarded-for", List.of("192.0.2.1"), "x-real-ip", List.of("192.0.2.1")),
                 tenantId,
                 Optional.empty(),
+                Optional.empty(),
+                Optional.empty(),
+                Optional.empty(),
+                Set.of(),
                 Optional.of("trace-1"),
-                Instant.now().plusSeconds(30));
+                Instant.now().plusSeconds(30),
+                AccessDecision.none(),
+                CancellationSignal.none(),
+                Optional.empty(),
+                Optional.of("203.0.113.10"));
     }
 
     private record TestOperationalContext(AuthFlowCapability authFlow) implements OperationalContext {

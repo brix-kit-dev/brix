@@ -7,6 +7,7 @@
 package io.runtime.orchestrator.endpoint;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -279,6 +280,19 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
         assertEquals("handled", invoke(Map.of()));
         assertDenied(403, EndpointAccessDeniedException.TENANT_CONTEXT_FORBIDDEN,
             caller("2001", "42", "actor", "access", "actor"));
+    }
+
+    @Test
+    void theHandlerGetsTheCallersAddressAndNotTheHeaderThatCarriesIt() {
+        // Root BRX-RS-SECURITY-001; standard-link plan §11.1, point 45c-5, D290.
+        publish(TestEndpointAccessPolicies.anonymous("platform-auth:login"));
+
+        assertEquals("handled", invoke(Map.of("x-caller-address", List.of("203.0.113.9"))));
+        assertEquals("handled", invoke(Map.of()));
+
+        assertEquals(Optional.of("203.0.113.9"), handler.invocations.get(0).callerAddress());
+        assertFalse(handler.invocations.get(0).headers().containsKey("x-caller-address"));
+        assertEquals(Optional.empty(), handler.invocations.get(1).callerAddress());
     }
 
     @Test

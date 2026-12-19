@@ -442,6 +442,7 @@ What the handler receives on `EndpointInvocation`:
 | `body()` | The request as `B` |
 | `tenantId()`, `actorId()` | The tenant and the caller the runtime verified |
 | `access()` | The authorization result, such as the caller's tenant role and effective permissions |
+| `callerAddress()` | The IP address the call came from, as the host judged it. Never read a header for it: the caller writes those. Mask it in logs |
 | `traceId()`, `deadline()`, `cancellation()` | The request's trace ID, its absolute deadline, and the signal the runtime sets at it |
 
 [Endpoints](./endpoints.md) covers the rest: query parameters, lists and paging, failures and the runtime's own

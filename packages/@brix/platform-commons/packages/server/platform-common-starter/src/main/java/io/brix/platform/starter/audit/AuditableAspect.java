@@ -167,7 +167,7 @@ public class AuditableAspect {
             context.userId = request.getHeader(USER_ID_HEADER);
             context.tenantId = request.getHeader(TENANT_ID_HEADER);
             context.requestId = request.getHeader(REQUEST_ID_HEADER);
-            context.clientIp = getClientIp(request);
+            context.clientIp = request.getRemoteAddr();
             context.path = request.getRequestURI();
             context.httpMethod = request.getMethod();
         }
@@ -239,25 +239,6 @@ public class AuditableAspect {
         }
         
         return str;
-    }
-    
-    /**
-     * Get client IP address
-     */
-    private String getClientIp(HttpServletRequest request) {
-        String[] headers = {"X-Forwarded-For", "X-Real-IP", "Proxy-Client-IP"};
-        
-        for (String header : headers) {
-            String ip = request.getHeader(header);
-            if (ip != null && !ip.isEmpty() && !"unknown".equalsIgnoreCase(ip)) {
-                if (ip.contains(",")) {
-                    ip = ip.split(",")[0].trim();
-                }
-                return ip;
-            }
-        }
-        
-        return request.getRemoteAddr();
     }
     
     /**

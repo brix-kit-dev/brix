@@ -738,13 +738,18 @@ class IdentityProviderFlowTest {
     }
 
     /** The same session with an access token that has run out. */
-    private static BffSession expire(BffSession s) {
-        return new BffSession(s.csrfToken(), s.createdAt(), s.absoluteExpiresAt(), s.lastSeenAt(), s.accessToken(), 0L,
-                s.refreshToken(), s.idToken(), s.subject(), s.email(), s.username(), s.contextKind(), s.contextId(),
+    private static BffSession expire(BffSession session) {
+        return withAccessTokenUntil(session, 0L);
+    }
+
+    /** The same session with an access token that runs out then. */
+    static BffSession withAccessTokenUntil(BffSession s, long epochSecond) {
+        return new BffSession(s.csrfToken(), s.createdAt(), s.absoluteExpiresAt(), s.lastSeenAt(), s.accessToken(),
+                epochSecond, s.refreshToken(), s.idToken(), s.subject(), s.email(), s.username(), s.contextKind(), s.contextId(),
                 s.tenantId(), s.tenantName(), s.memberType(), s.acr(), s.amr(), s.authTime(), s.sid());
     }
 
-    private static Map<String, Object> apiClaims(Browser.Response response) {
+    static Map<String, Object> apiClaims(Browser.Response response) {
         assertThat(response.status()).isEqualTo(200);
         return JSON.readValue(response.body(), new TypeReference<Map<String, Object>>() {});
     }
@@ -760,7 +765,7 @@ class IdentityProviderFlowTest {
         return result;
     }
 
-    private static int freePort() {
+    static int freePort() {
         try (ServerSocket socket = new ServerSocket(0)) {
             return socket.getLocalPort();
         } catch (IOException e) {

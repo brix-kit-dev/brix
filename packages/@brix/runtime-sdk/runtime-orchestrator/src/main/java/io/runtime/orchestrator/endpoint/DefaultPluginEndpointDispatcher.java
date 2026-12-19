@@ -81,11 +81,12 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
     private static final String TENANT_ROLE_TYPE_HEADER = "x-auth-tenant-role-type";
     private static final String TENANT_REF_HEADER = "x-auth-tenant-ref-id";
     private static final String ALLOWED_ACTION_HEADER = "x-auth-allowed-action";
+    private static final String CALLER_ADDRESS_HEADER = "x-caller-address";
     private static final String AUTHORIZATION_HEADER = "authorization";
     private static final String TRACEPARENT_HEADER = "traceparent";
     /** What a handler never sees (root BRX-RS-MANIFEST-022: plugins do not parse credentials or trace headers). */
-    private static final Set<String> HIDDEN_HEADERS =
-        Set.of("proxy-authorization", TRACEPARENT_HEADER, "tracestate", "baggage", "x-trace-id");
+    private static final Set<String> HIDDEN_HEADERS = Set.of("proxy-authorization", TRACEPARENT_HEADER, "tracestate",
+        "baggage", "x-trace-id", CALLER_ADDRESS_HEADER);
     private static final String MDC_TRACEPARENT = "traceparent";
     private static final String MDC_TRACE_ID = "traceId";
 
@@ -381,7 +382,8 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
                 access,
                 cancelled::get,
                 replay == null ? Optional.empty()
-                    : Optional.of(new IdempotencyContext(replay.key().scope(), replay.key().key())));
+                    : Optional.of(new IdempotencyContext(replay.key().scope(), replay.key().key())),
+                firstHeader(headers, CALLER_ADDRESS_HEADER));
             // Typed queries the handler makes take their caller, user, tenant and deadline from this call (root
             // BRX-RS-MANIFEST-028). A tenant user's permissions come only from the grant table, so none are forwarded.
             boolean tenantUser = firstHeader(headers, TOKEN_ROLE_HEADER)

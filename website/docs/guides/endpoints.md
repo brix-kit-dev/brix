@@ -398,6 +398,7 @@ With the OpenTelemetry adapter, the server span is named after the method and th
 | `brix.runtime-shell.endpoints.concurrency` | `64` calls at once, for each endpoint |
 | `brix.runtime-shell.max-request-body-size` | `1MB` for a request body that the host reads as a stream, see below |
 | `brix.runtime-shell.request-body-timeout` | `30s` that the host waits for a request body in all, see below |
+| `brix.runtime-shell.trusted-proxies` | none: the proxies whose word the host takes for a caller's address, see [Behind a Proxy](./deployment.md#behind-a-proxy) |
 
 A deadline longer than the endpoint deadline stops the host.
 

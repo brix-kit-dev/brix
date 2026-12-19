@@ -83,19 +83,6 @@ final class PlatformOperationalInvocationSupport {
             .orElseThrow(() -> new IllegalArgumentException("bearer token is required"));
     }
 
-    /** The address that a login is recorded with, or {@code null}; both steps of the platform login name it. */
-    static String clientIp(EndpointInvocation<?> invocation) {
-        return invocation.headers().getOrDefault("x-forwarded-for", java.util.List.of()).stream()
-            .filter(value -> value != null && !value.isBlank())
-            .map(value -> value.split(",", 2)[0].trim())
-            .filter(value -> !value.isBlank())
-            .findFirst()
-            .orElseGet(() -> invocation.headers().getOrDefault("x-real-ip", java.util.List.of()).stream()
-                .filter(value -> value != null && !value.isBlank())
-                .findFirst()
-                .orElse(null));
-    }
-
     static String requiredQueryParameter(EndpointInvocation<?> invocation, String name) {
         return invocation.queryParameters().getOrDefault(name, java.util.List.of()).stream()
             .filter(value -> value != null && !value.isBlank())

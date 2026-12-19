@@ -31,7 +31,8 @@ import io.infra.adapter.identity.provider.support.Secrets;
  *
  * <p>Requests that already carry an {@code Authorization} header keep it (the exempted
  * legacy platform console, EX-2026-002). Requests without a live session continue without
- * credentials, so protected endpoints answer 401 as before.</p>
+ * credentials, so protected endpoints answer 401 as before. A request of a live session whose
+ * access token cannot be renewed for now is answered 503 here.</p>
  *
  * @since 3.2.0
  */
@@ -62,20 +63,31 @@ public final class BffSessionRelayFilter extends OncePerRequestFilter {
         }
         if (!SAFE_METHODS.contains(request.getMethod())
                 && !Secrets.matches(session.get().csrfToken(), request.getHeader(BffController.CSRF_HEADER))) {
-            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
-            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-            response.getOutputStream().write(
-                    "{\"errorCode\":\"BFF_CSRF_REJECTED\",\"message\":\"CSRF token is missing or invalid\"}"
-                            .getBytes(StandardCharsets.UTF_8));
+            refuse(response, HttpServletResponse.SC_FORBIDDEN, "BFF_CSRF_REJECTED", "CSRF token is missing or invalid");
             return;
         }
-        Optional<BffSession> current = refresher.currentTokens(sessionId.get(), session.get());
+        Optional<BffSession> current;
+        try {
+            current = refresher.currentTokens(sessionId.get(), session.get());
+        } catch (BffTokenRefresher.RenewalUnavailableException e) {
+            response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(BffTokenRefresher.PAUSE.toSeconds()));
+            refuse(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "BFF_RENEWAL_UNAVAILABLE", e.getMessage());
+            return;
+        }
         if (current.isEmpty()) {
             BffCookies.clear(response, BffCookies.SESSION, "Strict");
             chain.doFilter(request, response);
             return;
         }
         chain.doFilter(new BearerRequest(request, "Bearer " + current.get().accessToken()), response);
+    }
+
+    private static void refuse(HttpServletResponse response, int status, String errorCode, String message)
+            throws IOException {
+        response.setStatus(status);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.getOutputStream().write(("{\"errorCode\":\"" + errorCode + "\",\"message\":\"" + message + "\"}")
+                .getBytes(StandardCharsets.UTF_8));
     }
 
     /** The request as the Dispatcher sees it: with the session's access token. */

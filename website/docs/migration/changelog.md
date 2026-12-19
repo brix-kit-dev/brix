@@ -936,6 +936,9 @@ All notable changes to Brix Framework are documented here.
   well, under the same exemption. `TotpCapability.validateCode(String, String)`: `matchTimeStep(String, String)` checks
   the code and returns the time step it belongs to, which whoever accepts the code records, so that it works once. An
   implementation of the interface has to provide it now; it was a default method that took every code for wrong.
+- **An endpoint invocation's full constructor without the caller's address** (standard-link plan point 45c-5, D290; see
+  Fixed), under the same exemption. `EndpointInvocation` has a 16th component, `callerAddress()`; only the runtime
+  builds one with all of them. The shorter constructors, which tests use, stay.
 
 ### 🐛 Fixed
 
@@ -1270,6 +1273,38 @@ All notable changes to Brix Framework are documented here.
   - The code that finished the setup does not sign in afterwards as well (RFC 6238 §5.2).
   - A host of an earlier version that still runs beside one of this version does not wait: set the first administrator
     up once the last such host has stopped.
+- **Behind a proxy, the host tells its callers apart, and nobody chooses the address they are counted and recorded
+  under** (root BRX-RS-SECURITY-001, SECURITY-011, SECURITY-014; standard-link plan point 45c-5, D290). The host took
+  the address that connected, which behind a proxy is the proxy's for everybody: anyone could lock an account out of the
+  hosted login for everybody with five wrong passwords, or use up the request limit of all. The platform console's login
+  and the call log took the first address of `X-Forwarded-For` instead, which the caller writes itself. Now every part
+  of the host goes by one address, the one that connected, unless `brix.runtime-shell.trusted-proxies`, which is new,
+  names it: then the last address in `X-Forwarded-For` that is none of these proxies. See
+  [Behind a Proxy](../guides/deployment.md#behind-a-proxy).
+  - **A host behind a proxy has to name it.** Until then the login record (`last_login_ip`) and the audits show the
+    proxy's address, and the host logs `event=request.forwarded_for_ignored` once.
+  - A host that sets `server.forward-headers-strategy` to `native` or `framework`, or `server.tomcat.remoteip.*-header`,
+    does not start. On Kubernetes, where Spring Boot turns the first one on by itself, the host takes it back: name the
+    ingress controller's addresses with the upgrade, or all callers count as one.
+  - `EndpointInvocation.callerAddress()` gives a handler that address.
+  - Over IPv6 the host's limits count the /64 network of that address, not the address: a single line has 2^64 of them.
+    Logs and records keep the whole address.
+  - The token requests of the tenant console's own sessions no longer count for the limit. They all came from the host
+    itself, so past 300 a minute sessions could not be renewed.
+  - A session ends only when the authorization server refuses its refresh token. Any failure of a renewal used to end
+    it, so a slow database signed out everybody whose token ran out just then. Now the session goes on with its token
+    while that lasts; after that its calls answer 503 `BFF_RENEWAL_UNAVAILABLE` with `Retry-After`, and `/bff/session`
+    503, until the renewal works again. The token endpoint does not carry out a renewal that it could not answer within
+    8 seconds: the session asks again with the same refresh token, which would be used up and count as stolen.
+  - The host renews 8 sessions per processor at a time and 32 at most, where it was 64: when everybody comes back at
+    once, a host with little processor time had none of 64 ready in time. A renewal takes less than half of the
+    processor time, too: the host no longer computes a BCrypt hash of
+    `brix.identity-provider.tenant-console.client-secret` for each one. That secret may be longer than 72 bytes now;
+    nobody could sign in with a longer one.
+  - At most half of the host's request threads wait for an answer of the host itself at a time. When many staff came
+    back at once, all threads could wait for renewals that no thread was left to carry out.
+  - A logout revokes the refresh token also when `brix.identity-provider.tenant-console.client-secret` has a `+` or a
+    `%`, which the BFF did not encode there as RFC 6749 §2.3.1 says (`event=identity.bff.revoke_failed`).
 - **The address in an audit record is never looked up as a name.** `RequestMetadataMasking.maskAddress` took
   `999.1.1.1` for an address, which the JDK asks the DNS server for, so whoever sent such an `X-Forwarded-For` made the
   audited call wait for that server. It now takes strict addresses only.

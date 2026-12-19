@@ -26,6 +26,17 @@ final class Browser {
     final Map<String, String> cookies = new LinkedHashMap<>();
     final Map<String, String> setCookieLines = new LinkedHashMap<>();
     final List<String> received = new ArrayList<>();
+    /** Where the proxy of the host's on this machine says the browser is; it keeps its cookies when that changes. */
+    String address;
+
+    Browser() {
+        this(null);
+    }
+
+    /** A browser at that address, behind a proxy of the host's on this machine. */
+    Browser(String address) {
+        this.address = address;
+    }
 
     Response get(String url, String... headers) {
         return send(HttpRequest.newBuilder(URI.create(url)).GET(), headers);
@@ -51,6 +62,9 @@ final class Browser {
     private Response send(HttpRequest.Builder builder, String... headers) {
         for (int i = 0; i < headers.length; i += 2) {
             builder.header(headers[i], headers[i + 1]);
+        }
+        if (address != null) {
+            builder.header("X-Forwarded-For", address);
         }
         if (!cookies.isEmpty()) {
             builder.header("Cookie", cookies.entrySet().stream()

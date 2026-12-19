@@ -1,28 +1,50 @@
 package io.infra.adapter.identity.provider.bff;
 
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
+import org.springframework.security.oauth2.jwt.JwtException;
 
 /**
  * Renews a session's access token with its refresh token before it expires. Concurrent
  * requests of one session refresh once: the second request waits and uses the result, so a
  * rotated refresh token is never presented twice.
  *
+ * <p>Only the authorization server's word ends a session: it takes the refresh token no more
+ * ({@code invalid_grant}), or its answer is not for this login. When it cannot be asked for
+ * now, the session goes on with its access token while that lasts, and cannot be used after
+ * that until the token endpoint answers again; it is asked again after a pause, so that the
+ * requests that waited for the answer do not wait again one after the other (standard-link
+ * plan point 45c-5, D290).</p>
+ *
  * @since 3.2.0
  */
 public final class BffTokenRefresher {
 
+    /** How long nobody asks again after the token endpoint could not answer. */
+    static final Duration PAUSE = Duration.ofSeconds(5);
+
     private static final Logger audit = LoggerFactory.getLogger("brix.identity.audit");
-    private static final int STRIPES = 64;
+    /**
+     * So many sessions are renewed at a time. When everybody comes back at once, more than the host can finish before
+     * the BFF gives up would all be too late, be asked for again and be too late again, and nobody would get back in.
+     * A container without a limit sees all processors of its machine, however few are free for it: 32 at most, then.
+     */
+    private static final int STRIPES = Math.min(32, 8 * Runtime.getRuntime().availableProcessors());
 
     private final BffSessionStore sessions;
     private final BffTokenClient tokens;
     private final Clock clock;
     private final Object[] locks = new Object[STRIPES];
+    /** Until when the sessions of a lock do not ask again, guarded by that lock. */
+    private final Instant[] pauses = new Instant[STRIPES];
 
     public BffTokenRefresher(BffSessionStore sessions, BffTokenClient tokens, Clock clock) {
         this.sessions = Objects.requireNonNull(sessions, "sessions must not be null");
@@ -34,14 +56,25 @@ public final class BffTokenRefresher {
     }
 
     /**
-     * Returns the session with a usable access token, or empty when the session has ended or
-     * cannot be renewed; the caller then treats the request as unauthenticated.
+     * Returns the session with a usable access token, or empty when the session has ended; the
+     * caller then treats the request as unauthenticated.
+     *
+     * @throws RenewalUnavailableException when the access token has run out and cannot be renewed for now
      */
     public Optional<BffSession> currentTokens(String sessionId, BffSession session) {
         if (!session.accessTokenStaleAt(clock.instant())) {
             return Optional.of(session);
         }
-        synchronized (locks[Math.floorMod(sessionId.hashCode(), STRIPES)]) {
+        try {
+            return tokens.asking(() -> renewed(sessionId));
+        } catch (BffTokenClient.ProcessBusyException e) {
+            return whileItLasts(session);
+        }
+    }
+
+    private Optional<BffSession> renewed(String sessionId) {
+        int stripe = Math.floorMod(sessionId.hashCode(), STRIPES);
+        synchronized (locks[stripe]) {
             Optional<BffSession> latest = sessions.find(sessionId);
             if (latest.isEmpty() || !latest.get().accessTokenStaleAt(clock.instant())) {
                 return latest;
@@ -51,6 +84,9 @@ public final class BffTokenRefresher {
                 sessions.delete(sessionId);
                 return Optional.empty();
             }
+            if (pauses[stripe] != null && clock.instant().isBefore(pauses[stripe])) {
+                return whileItLasts(stale);
+            }
             try {
                 BffTokenClient.TokenSet refreshed = tokens.refresh(stale);
                 BffSession renewed = stale.withTokens(refreshed.accessToken(), refreshed.accessTokenExpiresAt(),
@@ -58,11 +94,38 @@ public final class BffTokenRefresher {
                 sessions.save(sessionId, renewed);
                 return Optional.of(renewed);
             } catch (RuntimeException e) {
-                audit.info("event=identity.bff.refresh_failed identity={} error={}",
-                        stale.subject(), e.getClass().getSimpleName());
-                sessions.delete(sessionId);
-                return Optional.empty();
+                if (endsTheSession(e)) {
+                    audit.info("event=identity.bff.refresh_failed identity={} error={}",
+                            stale.subject(), e.getClass().getSimpleName());
+                    sessions.delete(sessionId);
+                    return Optional.empty();
+                }
+                pauses[stripe] = clock.instant().plus(PAUSE);
+                audit.warn("event=identity.bff.refresh_unavailable error={}", e.toString());
+                return whileItLasts(stale);
             }
+        }
+    }
+
+    private static boolean endsTheSession(RuntimeException e) {
+        return e instanceof JwtException || e instanceof OAuth2AuthorizationException refused
+                && OAuth2ErrorCodes.INVALID_GRANT.equals(refused.getError().getErrorCode());
+    }
+
+    private Optional<BffSession> whileItLasts(BffSession stale) {
+        if (clock.instant().getEpochSecond() >= stale.accessTokenExpiresAt()) {
+            throw new RenewalUnavailableException();
+        }
+        return Optional.of(stale);
+    }
+
+    /** The session lives, but its access token has run out and the token endpoint cannot answer for now. */
+    public static final class RenewalUnavailableException extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        RenewalUnavailableException() {
+            super("The session cannot be renewed for now", null, false, false);
         }
     }
 }

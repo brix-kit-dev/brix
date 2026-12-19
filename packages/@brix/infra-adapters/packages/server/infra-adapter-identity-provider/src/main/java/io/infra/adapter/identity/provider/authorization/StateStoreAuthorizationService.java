@@ -14,6 +14,8 @@ import java.util.function.Supplier;
 
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.core.OAuth2Token;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
@@ -27,6 +29,7 @@ import org.springframework.security.oauth2.server.authorization.client.Registere
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.infra.adapter.identity.provider.support.AnswerBy;
 import io.infra.adapter.identity.provider.support.EncryptedStateStore;
 import io.infra.adapter.identity.provider.support.LoginSessionRevocations;
 import io.infra.adapter.identity.provider.support.Secrets;
@@ -38,7 +41,9 @@ import io.infra.adapter.identity.provider.support.Secrets;
  *
  * <p>A record is found by its ID or by the SHA-256 of one of its token values; the lookup
  * only succeeds when the record still holds that exact token. Records expire with their
- * longest-lived token.</p>
+ * longest-lived token. A record is written after the lookup entries of its tokens: when the
+ * store fails on the way, or the BFF waits for the new tokens no longer ({@link AnswerBy}), the
+ * tokens that the record held before still work.</p>
  *
  * <p>Refresh tokens rotate on every use. A rotated-out refresh token that is presented again
  * means the token family leaked: the whole authorization is removed and its login session is
@@ -81,13 +86,16 @@ public final class StateStoreAuthorizationService implements OAuth2Authorization
     public void save(OAuth2Authorization authorization) {
         StoredAuthorization stored = StoredAuthorization.from(authorization);
         Duration ttl = stored.timeToLive(clock.get());
-        store.put(RECORD + stored.id(), stored, ttl);
         for (StoredToken token : stored.tokens()) {
             Duration tokenTtl = token.expiresAt() == null ? ttl
                     : max(Duration.between(clock.get(), Instant.ofEpochSecond(token.expiresAt())), MIN_TTL);
             // Entries of rotated-out tokens stay until they expire, so a replay is recognized.
             store.put(TOKEN_INDEX + Secrets.sha256(token.value()), new TokenIndex(token.kind(), stored.id()), tokenTtl);
         }
+        if (AnswerBy.passed()) {
+            throw new OAuth2AuthenticationException(OAuth2ErrorCodes.TEMPORARILY_UNAVAILABLE);
+        }
+        store.put(RECORD + stored.id(), stored, ttl);
     }
 
     @Override

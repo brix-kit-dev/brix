@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 import io.infra.adapter.identity.provider.IdentityProviderProperties;
+import io.infra.adapter.identity.provider.support.CallerSource;
 import io.infra.adapter.identity.provider.support.Secrets;
 import io.infra.adapter.identity.provider.support.SourceRateLimiter;
 import io.runtime.sdk.capability.IdentityAccountCapability;
@@ -96,7 +97,7 @@ public class HostedSetupController {
         if (token == null || token.isEmpty() || token.length() > MAX_TOKEN_LENGTH) {
             return reply(HttpStatus.BAD_REQUEST, STEP_INVALID, "setup_invalid");
         }
-        if (!starts.tryAcquire("setup|" + request.getRemoteAddr())) {
+        if (!starts.tryAcquire("setup|" + CallerSource.of(request))) {
             return reply(HttpStatus.TOO_MANY_REQUESTS, STEP_START, "too_many_attempts");
         }
         Optional<CredentialSetupRecord> found = identities.findCredentialSetup(token);

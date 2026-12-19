@@ -9,9 +9,13 @@ import java.util.Base64;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.Semaphore;
 import java.util.function.Supplier;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.http.converter.FormHttpMessageConverter;
@@ -45,6 +49,7 @@ import org.springframework.web.client.RestClient;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
 
+import io.infra.adapter.identity.provider.support.AnswerBy;
 import io.infra.adapter.identity.provider.support.Secrets;
 
 /**
@@ -54,14 +59,22 @@ import io.infra.adapter.identity.provider.support.Secrets;
  * signature, algorithm, issuer, audience, lifetime and nonce ({@code BRX-RS-SECURITY-004}).
  *
  * <p>Token requests go to this process's own token endpoint over the loopback interface, so
- * the standard protocol path also runs in embedded mode.</p>
+ * the standard protocol path also runs in embedded mode. A request that asks this process keeps
+ * its thread until the answer is there, and the answer needs one of the same threads. Were all
+ * of them to ask at once, as when many staff come back after an outage of the network, nobody
+ * would be left to answer. So only some of the threads may ask at a time, and the other requests
+ * are refused at once (standard-link plan point 45c-5, D290).</p>
  *
  * @since 3.2.0
  */
 public final class BffTokenClient {
 
     static final String CALLBACK_PATH = "/bff/callback";
+    private static final Logger audit = LoggerFactory.getLogger("brix.identity.audit");
     private static final Set<String> AAL2_OR_STRONGER = Set.of("brix:aal2", "brix:aal2-phr");
+    private static final Duration WAIT = Duration.ofSeconds(10);
+    /** When new tokens have to be ready: the rest of the wait is for storing them and for the way back. */
+    private static final Duration TOKENS_WITHIN = Duration.ofSeconds(8);
 
     private final String issuer;
     private final String clientId;
@@ -70,18 +83,30 @@ public final class BffTokenClient {
     private final JWKSource<SecurityContext> jwkSource;
     private final RestClient restClient;
     private final RestClient apiClient;
+    private final Semaphore asking;
     private volatile Registration registration;
 
+    /**
+     * Creates the client.
+     *
+     * @param issuer the issuer, which is the console's origin
+     * @param clientId the client's ID
+     * @param clientSecret the client's secret
+     * @param internalBaseUrl where this process answers
+     * @param jwkSource the keys of the ID tokens
+     * @param maxAsking how many requests may ask this process at once, fewer than it has threads
+     */
     public BffTokenClient(String issuer, String clientId, String clientSecret, Supplier<String> internalBaseUrl,
-                          JWKSource<SecurityContext> jwkSource) {
+                          JWKSource<SecurityContext> jwkSource, int maxAsking) {
         this.issuer = Objects.requireNonNull(issuer, "issuer must not be null");
         this.clientId = Objects.requireNonNull(clientId, "clientId must not be null");
         this.clientSecret = Objects.requireNonNull(clientSecret, "clientSecret must not be null");
         this.internalBaseUrl = Objects.requireNonNull(internalBaseUrl, "internalBaseUrl must not be null");
         this.jwkSource = Objects.requireNonNull(jwkSource, "jwkSource must not be null");
+        this.asking = new Semaphore(maxAsking);
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(2));
-        requestFactory.setReadTimeout(Duration.ofSeconds(10));
+        requestFactory.setReadTimeout(WAIT);
         this.restClient = RestClient.builder()
                 .requestFactory(requestFactory)
                 .configureMessageConverters(converters -> converters
@@ -90,6 +115,33 @@ public final class BffTokenClient {
                 .defaultStatusHandler(new OAuth2ErrorResponseErrorHandler())
                 .build();
         this.apiClient = RestClient.builder().requestFactory(requestFactory).build();
+    }
+
+    /**
+     * Runs a call that this process answers itself, with whatever the request waits for before it.
+     *
+     * @throws ProcessBusyException when as many requests as may ask do so already
+     */
+    <T> T asking(Supplier<T> call) {
+        if (!asking.tryAcquire()) {
+            audit.warn("event=identity.bff.busy");
+            throw new ProcessBusyException();
+        }
+        try {
+            return call.get();
+        } finally {
+            asking.release();
+        }
+    }
+
+    /** As many requests as may wait for an answer of this process do so already. */
+    static final class ProcessBusyException extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        ProcessBusyException() {
+            super("Too many requests wait for an answer of this process", null, false, false);
+        }
     }
 
     public String redirectUri() {
@@ -131,8 +183,9 @@ public final class BffTokenClient {
                 .build();
         RestClientAuthorizationCodeTokenResponseClient client = new RestClientAuthorizationCodeTokenResponseClient();
         client.setRestClient(restClient);
-        OAuth2AccessTokenResponse tokens = client.getTokenResponse(new OAuth2AuthorizationCodeGrantRequest(
-                registration().client(), new OAuth2AuthorizationExchange(request, response)));
+        OAuth2AccessTokenResponse tokens = asking(() -> client.getTokenResponse(
+                new OAuth2AuthorizationCodeGrantRequest(registration().client(),
+                        new OAuth2AuthorizationExchange(request, response))));
         Jwt idToken = validateIdToken(tokens);
         if (!Secrets.matches(pending.nonce(), idToken.getClaimAsString(OidcParameterNames.NONCE))) {
             throw new JwtException("ID token nonce does not match the login");
@@ -140,10 +193,15 @@ public final class BffTokenClient {
         return new TokenSet(tokens, idToken);
     }
 
-    /** Refreshes the session's tokens; the new ID token must name the same subject and login session. */
+    /**
+     * Refreshes the session's tokens; the new ID token must name the same subject and login
+     * session. The caller is {@link #asking} already, because others wait for this answer too.
+     */
     TokenSet refresh(BffSession session) {
         RestClientRefreshTokenTokenResponseClient client = new RestClientRefreshTokenTokenResponseClient();
         client.setRestClient(restClient);
+        client.addParametersConverter(request -> MultiValueMap.fromSingleValue(
+                Map.of(AnswerBy.PARAMETER, AnswerBy.within(TOKENS_WITHIN))));
         OAuth2AccessToken current = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER,
                 session.accessToken(), null, Instant.ofEpochSecond(session.accessTokenExpiresAt()));
         OAuth2AccessTokenResponse tokens = client.getTokenResponse(new OAuth2RefreshTokenGrantRequest(
@@ -161,12 +219,12 @@ public final class BffTokenClient {
      * requests do through the relay, and returns the JSON object it answers.
      */
     Map<String, Object> callApi(String path, String accessToken) {
-        return apiClient.get()
+        return asking(() -> apiClient.get()
                 .uri(internalBaseUrl.get() + path)
                 .headers(headers -> headers.setBearerAuth(accessToken))
                 .accept(MediaType.APPLICATION_JSON)
                 .retrieve()
-                .body(new ParameterizedTypeReference<Map<String, Object>>() {});
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
     }
 
     /** Revokes a refresh token (RFC 7009); the authorization server invalidates its access tokens too. */
@@ -174,14 +232,14 @@ public final class BffTokenClient {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add("token", refreshToken);
         form.add("token_type_hint", "refresh_token");
-        restClient.post()
+        asking(() -> restClient.post()
                 .uri(internalBaseUrl.get() + "/oauth2/revoke")
-                .headers(headers -> headers.setBasicAuth(clientId, clientSecret, StandardCharsets.UTF_8))
+                .header(HttpHeaders.AUTHORIZATION, Secrets.basicAuthorization(clientId, clientSecret))
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                 .accept(MediaType.APPLICATION_JSON)
                 .body(form)
                 .retrieve()
-                .toBodilessEntity();
+                .toBodilessEntity());
     }
 
     private Jwt validateIdToken(OAuth2AccessTokenResponse tokens) {

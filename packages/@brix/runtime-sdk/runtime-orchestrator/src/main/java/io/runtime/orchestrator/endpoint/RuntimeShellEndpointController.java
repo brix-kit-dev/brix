@@ -72,6 +72,8 @@ public class RuntimeShellEndpointController {
     private static final String TENANT_ROLE_TYPE_HEADER = "x-auth-tenant-role-type";
     private static final String TENANT_REF_HEADER = "x-auth-tenant-ref-id";
     private static final String ALLOWED_ACTION_HEADER = "x-auth-allowed-action";
+    /** Where the dispatcher reads {@link io.runtime.sdk.plugin.EndpointInvocation#callerAddress()} (point 45c-5). */
+    private static final String CALLER_ADDRESS_HEADER = "x-caller-address";
     private static final String COOKIE_HEADER = "cookie";
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(RuntimeShellEndpointController.class);
@@ -159,7 +161,7 @@ public class RuntimeShellEndpointController {
                 requestPath(request),
                 body,
                 queryParameters(request),
-                trustedInvocationHeaders(headers(request)),
+                trustedInvocationHeaders(headers(request), request.getRemoteAddr()),
                 traceId::set);
             if (result instanceof EndpointResponse response) {
                 return ResponseEntity.status(HttpStatusCode.valueOf(response.status())).body(response.body());
@@ -208,7 +210,8 @@ public class RuntimeShellEndpointController {
         return EndpointFailures.status(category);
     }
 
-    private Map<String, List<String>> trustedInvocationHeaders(Map<String, List<String>> requestHeaders) {
+    private Map<String, List<String>> trustedInvocationHeaders(Map<String, List<String>> requestHeaders,
+            String callerAddress) {
         Map<String, List<String>> result = new LinkedHashMap<>(requestHeaders);
         result.remove(ACTOR_HEADER);
         result.remove(TENANT_HEADER);
@@ -220,10 +223,12 @@ public class RuntimeShellEndpointController {
         result.remove(TENANT_ROLE_TYPE_HEADER);
         result.remove(TENANT_REF_HEADER);
         result.remove(ALLOWED_ACTION_HEADER);
+        result.remove(CALLER_ADDRESS_HEADER);
         // Browser cookies carry the BFF session ID (root BRX-RS-SECURITY-012); handlers get the
         // verified principal instead and never see session credentials.
         result.remove(COOKIE_HEADER);
 
+        nonBlank(callerAddress).ifPresent(address -> result.put(CALLER_ADDRESS_HEADER, List.of(address)));
         AuthCapability auth = authCapabilitySupplier.get();
         authenticatedActorId(auth).ifPresent(actorId -> result.put(ACTOR_HEADER, List.of(actorId)));
         authenticatedTenantId(auth).ifPresent(tenantId -> result.put(TENANT_HEADER, List.of(tenantId)));

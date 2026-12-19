@@ -39,7 +39,7 @@ public final class PlatformTotpLoginHandler
             var result = authFlow.mfaVerify(new MfaVerifyCommand(
                     request.mfaChallengeToken(),
                     request.totpCode(),
-                    PlatformOperationalInvocationSupport.clientIp(invocation)));
+                    invocation.callerAddress().orElse(null)));
             return PlatformAuthLoginResponseMapper.toResponse(result);
         } catch (AuthFlowException e) {
             throw PlatformEndpointErrors.authFlow(e);

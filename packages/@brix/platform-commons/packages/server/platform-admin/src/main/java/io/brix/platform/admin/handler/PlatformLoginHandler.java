@@ -39,7 +39,7 @@ public final class PlatformLoginHandler
             var result = authFlow.loginPlatformAdmin(new LoginCommand(
                     request.loginId(),
                     request.password(),
-                    PlatformOperationalInvocationSupport.clientIp(invocation)));
+                    invocation.callerAddress().orElse(null)));
             return PlatformAuthLoginResponseMapper.toResponse(result);
         } catch (AuthFlowException e) {
             throw PlatformEndpointErrors.authFlow(e);

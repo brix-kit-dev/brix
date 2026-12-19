@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -111,6 +112,8 @@ class TestCapabilities {
 
         private static final JsonMapper JSON = JsonMapper.builder().build();
         final Map<String, Entry> entries = new ConcurrentHashMap<>();
+        /** The keys whose values the store does not take for now. */
+        volatile Predicate<String> failing = key -> false;
 
         record Entry(String json, Instant expiresAt) {
         }
@@ -132,6 +135,9 @@ class TestCapabilities {
 
         @Override
         public void put(String key, Object value, Duration ttl) {
+            if (failing.test(key)) {
+                throw new IllegalStateException("The store does not answer for now");
+            }
             entries.put(key, new Entry(JSON.writeValueAsString(value), Instant.now().plus(ttl)));
         }
 
@@ -344,6 +350,8 @@ class TestCapabilities {
 
         final Set<String> usedCodes = ConcurrentHashMap.newKeySet();
         volatile String status = "ACTIVE";
+        /** The Owner cannot read an identity for now, as when its database does not answer. */
+        volatile boolean unavailable;
         /** The FIRST_OWNER invitee being set up through the hosted setup page. */
         volatile String inviteeStatus = "PENDING_SETUP";
         volatile String inviteePasswordHash;
@@ -365,6 +373,9 @@ class TestCapabilities {
 
         @Override
         public Optional<IdentityRecord> findIdentityById(Long id) {
+            if (unavailable) {
+                throw new IllegalStateException("The identity cannot be read for now");
+            }
             if (Long.valueOf(STAFF_ID).equals(id)) {
                 return Optional.of(new IdentityRecord(STAFF_ID, STAFF_EMAIL, "staff", "h:" + STAFF_PASSWORD,
                         status, false, 3L));

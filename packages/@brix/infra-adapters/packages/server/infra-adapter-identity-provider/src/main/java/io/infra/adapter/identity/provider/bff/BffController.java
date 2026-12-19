@@ -17,10 +17,12 @@ import jakarta.servlet.http.HttpSession;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -218,6 +220,14 @@ public class BffController {
                 Map.of("prompt", "none", HostedLoginSessionFilter.CONTEXT_PARAMETER, target))
                 .getAuthorizationRequestUri();
         return ResponseEntity.ok(Map.of("redirect", redirect));
+    }
+
+    /** The session is alive, but its access token has run out and cannot be renewed for now. */
+    @ExceptionHandler(BffTokenRefresher.RenewalUnavailableException.class)
+    ResponseEntity<Map<String, Object>> renewalUnavailable() {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(BffTokenRefresher.PAUSE.toSeconds()))
+                .body(Map.of("error", "temporarily_unavailable"));
     }
 
     @GetMapping(path = "/session", produces = MediaType.APPLICATION_JSON_VALUE)

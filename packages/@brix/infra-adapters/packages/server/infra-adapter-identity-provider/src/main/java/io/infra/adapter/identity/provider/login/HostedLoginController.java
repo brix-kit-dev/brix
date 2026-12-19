@@ -38,6 +38,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 
 import io.infra.adapter.identity.provider.IdentityProviderProperties;
 import io.infra.adapter.identity.provider.authorization.HostedLoginAuthentication;
+import io.infra.adapter.identity.provider.support.CallerSource;
 import io.infra.adapter.identity.provider.support.EncryptedStateStore;
 import io.infra.adapter.identity.provider.support.LoginSessionRevocations;
 import io.infra.adapter.identity.provider.support.Secrets;
@@ -162,7 +163,7 @@ public class HostedLoginController {
         if (token == null || token.isEmpty() || token.length() > MAX_TOKEN_LENGTH) {
             return reply(HttpStatus.BAD_REQUEST, STEP_INVITATION_INVALID, "invitation_invalid");
         }
-        if (!invitationLookups.tryAcquire("invitation|" + request.getRemoteAddr())) {
+        if (!invitationLookups.tryAcquire("invitation|" + CallerSource.of(request))) {
             return reply(HttpStatus.TOO_MANY_REQUESTS, STEP_INVITATION_INVALID, "too_many_attempts");
         }
         Optional<FirstOwnerInvitationRecord> found = tenants.findPendingFirstOwnerInvitation(token);
@@ -430,7 +431,7 @@ public class HostedLoginController {
     }
 
     private static String throttleKey(LoginTransaction tx, HttpServletRequest request) {
-        return Secrets.sha256(tx.identifier()) + "|" + request.getRemoteAddr();
+        return Secrets.sha256(tx.identifier()) + "|" + CallerSource.of(request);
     }
 
     /** The saved authorization request to continue, or the console when there is none. */

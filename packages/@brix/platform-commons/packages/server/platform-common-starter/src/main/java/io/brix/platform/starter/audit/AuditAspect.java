@@ -109,7 +109,7 @@ public class AuditAspect {
         String httpMethod = request.getMethod();
         String path = request.getRequestURI();
         String userId = request.getHeader(USER_ID_HEADER);
-        String clientIp = getClientIp(request);
+        String clientIp = request.getRemoteAddr();
         String methodName = getMethodName(joinPoint);
 
         // Execution status
@@ -146,35 +146,6 @@ public class AuditAspect {
             requestId = UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         }
         return requestId;
-    }
-    
-    /**
-     * Get client IP address
-     * 
-     * @param request HTTP request
-     * @return IP address
-     */
-    private String getClientIp(HttpServletRequest request) {
-        // Check proxy headers in priority order
-        String[] headers = {
-            "X-Forwarded-For",
-            "X-Real-IP",
-            "Proxy-Client-IP",
-            "WL-Proxy-Client-IP"
-        };
-
-        for (String header : headers) {
-            String ip = request.getHeader(header);
-            if (ip != null && !ip.isEmpty() && !"unknown".equalsIgnoreCase(ip)) {
-                // X-Forwarded-For may contain multiple IPs, take the first one
-                if (ip.contains(",")) {
-                    ip = ip.split(",")[0].trim();
-                }
-                return ip;
-            }
-        }
-        
-        return request.getRemoteAddr();
     }
     
     /**

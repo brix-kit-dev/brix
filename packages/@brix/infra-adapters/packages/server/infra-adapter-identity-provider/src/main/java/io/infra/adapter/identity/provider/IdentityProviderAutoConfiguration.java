@@ -64,6 +64,7 @@ import com.nimbusds.jose.proc.SecurityContext;
 import io.infra.adapter.identity.provider.authorization.ActorTokenGenerator;
 import io.infra.adapter.identity.provider.authorization.AuthorizationEntryPoint;
 import io.infra.adapter.identity.provider.authorization.ClientPolicyValidator;
+import io.infra.adapter.identity.provider.authorization.ClientSecretHash;
 import io.infra.adapter.identity.provider.authorization.HostedLoginSessionFilter;
 import io.infra.adapter.identity.provider.authorization.StateStoreAuthorizationService;
 import io.infra.adapter.identity.provider.bff.BffController;
@@ -122,6 +123,7 @@ public class IdentityProviderAutoConfiguration {
 
     private static final Clock CLOCK = Clock.systemUTC();
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final ClientSecretHash CLIENT_SECRETS = new ClientSecretHash();
 
     @Bean
     TenantConsoleClient identityProviderTenantConsoleClient(IdentityProviderProperties properties) {
@@ -142,7 +144,7 @@ public class IdentityProviderAutoConfiguration {
         String issuer = properties.requireIssuerOrigin();
         RegisteredClient tenantConsole = RegisteredClient.withId(TENANT_CONSOLE)
                 .clientId(client.clientId())
-                .clientSecret("{noop}" + client.clientSecret())
+                .clientSecret(CLIENT_SECRETS.encode(client.clientSecret()))
                 .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
                 .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
                 .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
@@ -244,11 +246,13 @@ public class IdentityProviderAutoConfiguration {
      */
     @Bean
     ProtocolLimits identityProviderRateLimit(IdentityProviderProperties properties,
+                                             TenantConsoleClient client,
                                              LoginSessionRevocations revocations,
                                              ContextSwitchIntents switchIntents,
                                              TenantAccessCapability tenants) {
         return new ProtocolLimits(
-                new ProtocolRateLimitFilter(properties.getLogin().getMaxRequestsPerSourcePerMinute()),
+                new ProtocolRateLimitFilter(properties.getLogin().getMaxRequestsPerSourcePerMinute(),
+                        Secrets.basicAuthorization(client.clientId(), client.clientSecret())),
                 new HostedLoginSessionFilter(revocations, switchIntents, tenants,
                         properties.getSession().getAbsoluteTimeout(), CLOCK));
     }
@@ -270,6 +274,7 @@ public class IdentityProviderAutoConfiguration {
                         .authorizationService(authorizations)
                         .tokenGenerator(tokens)
                         .authorizationServerSettings(settings)
+                        .clientAuthentication(client -> client.authenticationProviders(CLIENT_SECRETS.install()))
                         .authorizationEndpoint(endpoint -> endpoint.authenticationProviders(clientPolicy.install()))
                         .oidc(Customizer.withDefaults()))
                 .authorizeHttpRequests(authorize -> authorize.anyRequest().authenticated())
@@ -374,8 +379,10 @@ public class IdentityProviderAutoConfiguration {
     @Bean
     BffTokenClient identityProviderBffTokens(IdentityProviderProperties properties, TenantConsoleClient client,
                                              JWKSource<SecurityContext> jwkSource, Environment environment) {
+        // Half of the threads that answer requests, which are 200 unless the host sets another number.
+        int threads = environment.getProperty("server.tomcat.threads.max", Integer.class, 200);
         return new BffTokenClient(properties.requireIssuerOrigin(), client.clientId(), client.clientSecret(),
-                internalBaseUrl(properties, environment), jwkSource);
+                internalBaseUrl(properties, environment), jwkSource, Math.max(1, threads / 2));
     }
 
     @Bean

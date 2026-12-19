@@ -91,7 +91,7 @@ services:
   app:
     build: .
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080" # for a proxy on this machine, see "Behind a Proxy"
     environment:
       - SPRING_PROFILES_ACTIVE=prod
       - DATABASE_URL=jdbc:postgresql://db:5432/brix
@@ -405,6 +405,52 @@ Caddy and HAProxy do, holds a slow caller at little cost, and the host gets the 
 
 Keep the management port off the network that callers reach.
 
+### Behind a Proxy
+
+The host limits requests and failed logins per caller, and login records and audits name the caller. It goes by the
+address that connected. Behind a proxy that is the proxy's for everybody: then one caller can use up the limit of all,
+and five wrong passwords keep everybody out of that account at the hosted login. So name your proxies, which have the
+host read the caller's address from the header they send:
+
+```yaml
+brix:
+  runtime-shell:
+    trusted-proxies: 10.1.2.10, 10.1.3.0/24   # IP addresses, or ranges of them
+```
+
+- The default is empty: the host takes nobody's word. When a call that came through no named proxy has an
+  `X-Forwarded-For`, the host logs `event=request.forwarded_for_ignored` once, with the address it came from. If that is
+  your proxy, add it.
+- Name the proxies, never the network your callers are on: whoever the host trusts can be any caller it likes. With
+  several proxies in a row, name each of them; the caller is the last address in `X-Forwarded-For` that is none of them.
+- Caddy and the nginx ingress controller drop what a proxy in front of them wrote, so that all its callers count as one,
+  until you name that proxy to them. For Caddy that is `trusted_proxies`. The ingress controller needs two settings,
+  `use-forwarded-headers: "true"` and the proxy's address in `proxy-real-ip-cidr`: without the second it trusts
+  everybody, and every caller chooses its address.
+- Each proxy writes `X-Forwarded-For` itself, with the address it got the call from at the end. A proxy that passes
+  the header on as it came lets every caller choose its address. The proxy your callers connect to writes
+  `X-Forwarded-Proto` too, and the others pass that on: the host takes the scheme the caller used from it. nginx:
+  `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` and `proxy_set_header X-Forwarded-Proto $scheme;`.
+  Caddy does both by default. HAProxy: `option forwardfor` and
+  `http-request set-header X-Forwarded-Proto https if { ssl_fc }`.
+- A proxy that writes a port behind the address makes its callers count as one; the host logs
+  `event=request.forwarded_for_unreadable` once.
+- With `https` as the scheme, the login pages send `Strict-Transport-Security`: for a year browsers then use nothing but
+  HTTPS for the host's name and every name below it.
+- For a host in a container, a proxy on the same machine has the address of the container network's gateway. So has
+  every other program there and, where Docker publishes the port on IPv6 too, everybody who comes in that way. Publish
+  the port as `127.0.0.1:8080:8080`, so that only that machine reaches it; with a Docker older than 28.0.0 machines on
+  the same network segment can, too.
+- On Kubernetes name the addresses of the ingress controller's pods. Where other pods share that range, keep them from
+  the host with a network policy.
+- A host that sets Spring Boot's own settings for this, `server.forward-headers-strategy` other than `none` or
+  `server.tomcat.remoteip.*-header`, does not start: they trust every private address, or everybody.
+
+The limits per caller count everybody who shares one address, and over IPv6 everybody in one /64 network, which a single
+line has to itself. Where all staff of a site reach the host that way, raise the limit of 300 requests a minute on the
+login pages and the identity protocol (`brix.identity-provider.login.max-requests-per-source-per-minute`): one login
+takes about 10.
+
 ### Environment Variables
 
 | Variable | Description | Required |
@@ -586,6 +632,7 @@ logging:
 
 - [ ] **HTTPS only** - Configure TLS termination
 - [ ] **Whole requests** - The proxy receives a body before it passes the request on ([A Slow Caller](#a-slow-caller))
+- [ ] **Callers' addresses** - The host names its proxies, and only they reach its port ([Behind a Proxy](#behind-a-proxy))
 - [ ] **Secrets management** - Use Kubernetes Secrets or Vault
 - [ ] **Network policies** - Restrict pod-to-pod communication
 - [ ] **Image scanning** - Scan for vulnerabilities

@@ -64,6 +64,24 @@ class RuntimeShellEndpointControllerTest {
     }
 
     @Test
+    void theCallersAddressIsTheHostsWordAndNotTheCallers() throws Exception {
+        // Standard-link plan §11.1, point 45c-5, D290.
+        CapturingDispatcher dispatcher = new CapturingDispatcher();
+        RuntimeShellEndpointController controller = new RuntimeShellEndpointController(
+            dispatcher,
+            () -> new TestAuthCapability(null, null));
+        HttpServletRequest request = request(Map.of("X-Caller-Address", List.of("192.0.2.1")));
+        when(request.getRemoteAddr()).thenReturn("203.0.113.9");
+
+        controller.dispatch(request);
+        assertEquals(List.of("203.0.113.9"), dispatcher.headers.get("x-caller-address"));
+
+        when(request.getRemoteAddr()).thenReturn(null);
+        controller.dispatch(request);
+        assertFalse(dispatcher.headers.containsKey("x-caller-address"));
+    }
+
+    @Test
     void dispatchNeverPassesBrowserCookiesToHandlers() throws Exception {
         CapturingDispatcher dispatcher = new CapturingDispatcher();
         RuntimeShellEndpointController controller = new RuntimeShellEndpointController(

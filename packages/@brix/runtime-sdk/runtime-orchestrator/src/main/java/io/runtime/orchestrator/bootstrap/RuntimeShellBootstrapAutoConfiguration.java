@@ -500,7 +500,8 @@ public class RuntimeShellBootstrapAutoConfiguration {
 
     /**
      * Sets Tomcat up for the time the host waits for a body (standard-link plan §11.1, points 2a and 2b, D281 and
-     * D282), when the host runs on Tomcat, as Spring Boot's web starter has it do.
+     * D282) and for the proxies whose word the host takes for a caller's address (point 45c-5, D290), when the host runs
+     * on Tomcat, as Spring Boot's web starter has it do.
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(name = {"org.apache.coyote.http11.AbstractHttp11Protocol",
@@ -518,6 +519,19 @@ public class RuntimeShellBootstrapAutoConfiguration {
         @ConditionalOnMissingBean(name = "runtimeShellTomcatBodyWaits")
         TomcatBodyWaits runtimeShellTomcatBodyWaits(RuntimeShellBootstrapProperties properties) {
             return new TomcatBodyWaits(properties.getRequestBodyTimeout());
+        }
+
+        /**
+         * Has Tomcat take the word of the host's own proxies for a caller's address, and of nobody else.
+         *
+         * @param properties the host's settings
+         * @param environment the host's environment
+         * @return the customizer
+         */
+        @Bean
+        @ConditionalOnMissingBean(name = "runtimeShellTrustedProxies")
+        TrustedProxies runtimeShellTrustedProxies(RuntimeShellBootstrapProperties properties, Environment environment) {
+            return new TrustedProxies(properties.getTrustedProxies(), environment);
         }
     }
 

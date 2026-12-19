@@ -1,10 +1,13 @@
 package io.infra.adapter.identity.provider.support;
 
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Base64;
+
+import org.springframework.http.HttpHeaders;
 
 /**
  * Random values and digests for the identity protocol surface.
@@ -33,6 +36,12 @@ public final class Secrets {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 is not available", e);
         }
+    }
+
+    /** The {@code Authorization} of an OAuth client, which form-encodes its ID and secret first (RFC 6749 §2.3.1). */
+    public static String basicAuthorization(String clientId, String clientSecret) {
+        return "Basic " + HttpHeaders.encodeBasicAuth(URLEncoder.encode(clientId, StandardCharsets.UTF_8),
+                URLEncoder.encode(clientSecret, StandardCharsets.UTF_8), StandardCharsets.UTF_8);
     }
 
     /** Constant-time comparison; {@code null} never matches. */

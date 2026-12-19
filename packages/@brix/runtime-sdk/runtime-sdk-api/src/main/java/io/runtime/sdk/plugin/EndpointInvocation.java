@@ -49,6 +49,9 @@ import java.util.Set;
  *        BRX-RS-MANIFEST-022; since 3.3.0)
  * @param idempotency the key of this call, on an endpoint whose results the runtime replays (root BRX-RS-MANIFEST-022;
  *        standard-link plan point 10a; since 3.3.0)
+ * @param callerAddress the IP address the call came from, as the host judged it: the one that a proxy the host trusts
+ *        named, or else the address that connected. No header of the call is asked for it otherwise. It is personal
+ *        data: a handler that records it masks it in logs (since 3.4.0)
  * @param <I> request body type
  * @author Runtime SDK Team
  * @since 3.0.10
@@ -68,7 +71,8 @@ public record EndpointInvocation<I>(
         Instant deadline,
         AccessDecision access,
         CancellationSignal cancellation,
-        Optional<IdempotencyContext> idempotency) {
+        Optional<IdempotencyContext> idempotency,
+        Optional<String> callerAddress) {
 
     /**
      * Creates an immutable endpoint invocation.
@@ -88,6 +92,7 @@ public record EndpointInvocation<I>(
         access = access != null ? access : AccessDecision.none();
         cancellation = cancellation != null ? cancellation : CancellationSignal.none();
         idempotency = idempotency != null ? idempotency : Optional.empty();
+        callerAddress = callerAddress != null ? callerAddress : Optional.empty();
     }
 
     /**
@@ -109,7 +114,7 @@ public record EndpointInvocation<I>(
             AccessDecision access,
             CancellationSignal cancellation) {
         this(body, pathVariables, queryParameters, headers, tenantId, actorId, identityEmail, tokenRole, tokenType,
-            allowedActions, traceId, deadline, access, cancellation, Optional.empty());
+            allowedActions, traceId, deadline, access, cancellation, Optional.empty(), Optional.empty());
     }
 
     /**
@@ -142,7 +147,8 @@ public record EndpointInvocation<I>(
      */
     public <B> EndpointInvocation<B> withBody(B typed) {
         return new EndpointInvocation<>(typed, pathVariables, queryParameters, headers, tenantId, actorId,
-            identityEmail, tokenRole, tokenType, allowedActions, traceId, deadline, access, cancellation, idempotency);
+            identityEmail, tokenRole, tokenType, allowedActions, traceId, deadline, access, cancellation, idempotency,
+            callerAddress);
     }
 
     /**
