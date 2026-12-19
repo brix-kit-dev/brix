@@ -11,7 +11,8 @@ internalContracts:
   provides:
     - contractId: brix.internal.platform.auth-flow
       contractType: io.runtime.sdk.capability.AuthFlowCapability
-      contractVersion: 1.0.0
+      # 2.0.0 (standard-link plan point 45c-3, D288): the second step's command names the caller's address.
+      contractVersion: 2.0.0
       providerId: platform-auth-flow.internal.auth-flow
       owner: platform-commons
   requires: []

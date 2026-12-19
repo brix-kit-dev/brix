@@ -459,13 +459,15 @@ class TestCapabilities {
         }
 
         @Override
-        public LoginFailureRecord recordFailedLogin(Long identityId, int maxAttempts, int lockMinutes,
-                                                    String clientIp) {
+        public PlatformLoginDecision decidePlatformLogin(Long identityId, boolean matched, int maxAttempts,
+                                                         int lockMinutes, String clientIp) {
             throw new AssertionError("the hosted login counts its own failures, not the platform login's");
         }
 
         @Override
-        public void recordSuccessfulLogin(Long identityId, String clientIp) {
+        public PlatformLoginDecision completePlatformLogin(Long identityId, String code, int maxAttempts,
+                                                           int lockMinutes, String clientIp) {
+            throw new AssertionError("the hosted login checks the code itself");
         }
 
         @Override

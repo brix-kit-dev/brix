@@ -29,7 +29,6 @@ import io.brix.platform.identity.security.SecretHashing;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.IdentityAccountCapability;
 import io.runtime.sdk.capability.IdentityAccountCapability.IdentityRecord;
-import io.runtime.sdk.capability.IdentityAccountCapability.LoginFailureRecord;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformAdminRecord;
 import io.runtime.sdk.capability.SecretEncryptionCapability;
 import io.runtime.sdk.capability.TotpCapability;
@@ -266,11 +265,7 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
         }
         return unitOfWork.required(() -> {
             Identity identity = identityRepository.findById(identityId).orElse(null);
-            if (identity == null || identity.getStatus() != IdentityStatus.ACTIVE || !hasBoundTotp(identity)) {
-                return false;
-            }
-            String secret = secretEncryptionCapability.get().decryptSecret(identity.getMfaSecretEncrypted());
-            OptionalLong step = totpCapability.get().matchTimeStep(secret, code);
+            OptionalLong step = identity == null ? OptionalLong.empty() : matchingTimeStep(identity, code);
             if (step.isEmpty()) {
                 return false;
             }
@@ -278,10 +273,29 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
             boolean accepted = identityRepository.acceptTotpStep(
                     identityId, step.getAsLong(), OffsetDateTime.now()) == 1;
             if (!accepted) {
-                log.warn("[PlatformIdentity] TOTP code reuse rejected for identity={}", identityId);
+                codeReused(identityId);
             }
             return accepted;
         });
+    }
+
+    /** The time step that the code is right for, if the identity is active and has a second factor. */
+    private OptionalLong matchingTimeStep(Identity identity, String code) {
+        if (identity.getStatus() != IdentityStatus.ACTIVE || !hasBoundTotp(identity)) {
+            return OptionalLong.empty();
+        }
+        return totpCapability.get().matchTimeStep(
+                secretEncryptionCapability.get().decryptSecret(identity.getMfaSecretEncrypted()), code);
+    }
+
+    /** Whether the identity still has the second factor that a code was checked against. */
+    private static boolean hasSecondFactorOf(Identity checked, Identity identity) {
+        return identity.getStatus() == IdentityStatus.ACTIVE && hasBoundTotp(identity)
+                && identity.getMfaSecretEncrypted().equals(checked.getMfaSecretEncrypted());
+    }
+
+    private static void codeReused(Long identityId) {
+        log.warn("[PlatformIdentity] TOTP code reuse rejected for identity={}", identityId);
     }
 
     private static boolean hasBoundTotp(Identity identity) {
@@ -311,7 +325,7 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
         int affected = unitOfWork.required(() -> identityRepository.updatePasswordHash(
                 identityId, newPasswordHash, OffsetDateTime.now()));
         if (affected == 0) {
-            throw new IllegalArgumentException("Identity not found: id=" + identityId);
+            throw identityNotFound(identityId);
         }
         log.info("[PlatformIdentity] password hash updated for identity={} (rows={})",
                 identityId, affected);
@@ -325,7 +339,7 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
         int affected = unitOfWork.required(() -> identityRepository.incrementTokenVersion(
                 identityId, OffsetDateTime.now()));
         if (affected == 0) {
-            throw new IllegalArgumentException("Identity not found: id=" + identityId);
+            throw identityNotFound(identityId);
         }
         log.info("[PlatformIdentity] token_version incremented for identity={}", identityId);
     }
@@ -334,42 +348,85 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
     public long getTokenVersion(Long identityId) {
         return unitOfWork.readOnly(() -> identityRepository.findById(identityId)
                 .map(Identity::getTokenVersion)
-                .orElseThrow(() -> new IllegalArgumentException("Identity not found: id=" + identityId)));
+                .orElseThrow(() -> identityNotFound(identityId)));
     }
 
     @Override
-    public LoginFailureRecord recordFailedLogin(
-            Long identityId, int maxAttempts, int lockMinutes, String clientIp) {
+    public PlatformLoginDecision decidePlatformLogin(
+            Long identityId, boolean matched, int maxAttempts, int lockMinutes, String clientIp) {
         if (identityId == null) {
             throw new IllegalArgumentException("identityId is required");
         }
         return unitOfWork.required(() -> {
-            Identity identity = identityRepository.findById(identityId)
-                    .orElseThrow(() -> new IllegalArgumentException("Identity not found: id=" + identityId));
-            boolean wasLocked = identity.isPlatformLoginLocked();
-            identity.recordFailedLogin(maxAttempts, lockMinutes);
-            boolean isLocked = identity.isPlatformLoginLocked();
-            identityRepository.save(identity);
-            if (isLocked && !wasLocked) {
-                auditFacts.ifPresent(facts -> facts.record(PlatformAuditActions.IDENTITY_LOCKED, identity.getId(), "IDENTITY",
-                        String.valueOf(identity.getId()), IdentityAuditFacts.REASON_LOGIN_FAILURES, clientIp));
+            Identity identity = lockedIdentity(identityId);
+            if (identity.isPlatformLoginLocked()) {
+                return PlatformLoginDecision.LOCKED;
             }
-            Instant lockedUntil = identity.getLockedUntil() != null ? identity.getLockedUntil().toInstant() : null;
-            return new LoginFailureRecord(identity.getFailedLoginCount(), isLocked, lockedUntil);
+            return matched ? PlatformLoginDecision.PASSED : failed(identity, maxAttempts, lockMinutes, clientIp);
         });
     }
 
+    /**
+     * The code is checked before the row is locked, like the password: the key of the secret may be in a remote service,
+     * and whoever keeps trying a locked login must not queue up for the row. What the check cannot know is decided
+     * under the lock, in one transaction: a failure that commits between the right code and the new count would
+     * otherwise be forgotten. Both units of work are opened here: in one that has read the identity already, the lock
+     * would show it as it was then.
+     */
     @Override
-    public void recordSuccessfulLogin(Long identityId, String clientIp) {
+    public PlatformLoginDecision completePlatformLogin(
+            Long identityId, String code, int maxAttempts, int lockMinutes, String clientIp) {
         if (identityId == null) {
             throw new IllegalArgumentException("identityId is required");
         }
-        unitOfWork.required(() -> {
-            Identity identity = identityRepository.findById(identityId)
-                    .orElseThrow(() -> new IllegalArgumentException("Identity not found: id=" + identityId));
+        if (totpCapability.isEmpty() || secretEncryptionCapability.isEmpty()) {
+            log.error("[PlatformIdentity] nobody can complete the platform login, this host cannot check codes:"
+                    + " TotpCapability={} SecretEncryptionCapability={}",
+                    totpCapability.isPresent(), secretEncryptionCapability.isPresent());
+            return PlatformLoginDecision.UNAVAILABLE;
+        }
+        Identity checked = unitOfWork.readOnly(() -> identityRepository.findById(identityId)
+                .orElseThrow(() -> identityNotFound(identityId)));
+        if (checked.isPlatformLoginLocked()) {
+            return PlatformLoginDecision.LOCKED;
+        }
+        OptionalLong step = matchingTimeStep(checked, code);
+        return unitOfWork.required(() -> {
+            Identity identity = lockedIdentity(identityId);
+            if (identity.isPlatformLoginLocked()) {
+                return PlatformLoginDecision.LOCKED;
+            }
+            if (step.isEmpty() || !hasSecondFactorOf(checked, identity)) {
+                return failed(identity, maxAttempts, lockMinutes, clientIp);
+            }
+            if (!identity.useTotpStep(step.getAsLong())) {
+                codeReused(identityId);
+                return failed(identity, maxAttempts, lockMinutes, clientIp);
+            }
             identity.recordSuccessfulLogin(clientIp);
-            return identityRepository.save(identity);
+            identityRepository.save(identity);
+            return PlatformLoginDecision.PASSED;
         });
+    }
+
+    /** Counts a failed platform login; the one that locks it is audited. */
+    private PlatformLoginDecision failed(Identity identity, int maxAttempts, int lockMinutes, String clientIp) {
+        identity.recordFailedLogin(maxAttempts, lockMinutes);
+        identityRepository.save(identity);
+        if (identity.isPlatformLoginLocked()) {
+            auditFacts.ifPresent(facts -> facts.record(PlatformAuditActions.IDENTITY_LOCKED, identity.getId(), "IDENTITY",
+                    String.valueOf(identity.getId()), IdentityAuditFacts.REASON_LOGIN_FAILURES, clientIp));
+        }
+        return PlatformLoginDecision.FAILED;
+    }
+
+    /** The identity, its row locked until the unit of work ends. */
+    private Identity lockedIdentity(Long identityId) {
+        return identityRepository.findByIdForUpdate(identityId).orElseThrow(() -> identityNotFound(identityId));
+    }
+
+    private static IllegalArgumentException identityNotFound(Long identityId) {
+        return new IllegalArgumentException("Identity not found: id=" + identityId);
     }
 
     @Override

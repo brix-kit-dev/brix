@@ -179,7 +179,8 @@ public class Identity {
     private OffsetDateTime lastLoginAt;
 
     /**
-     * Failed logins at the platform console's own login since the last successful one.
+     * Failed logins at the platform console's own login, by a wrong password or a wrong code, since the last one that
+     * got through both of its steps.
      *
      * <p>At the configured threshold (default: 5) that login is locked for a while via {@link #lockedUntil};
      * once the lock has run out, the count starts anew.
@@ -192,9 +193,9 @@ public class Identity {
     /**
      * Until when the platform console's own login is locked after too many failures.
      *
-     * <p>NULL means it is not locked. If {@code now() < lockedUntil}, that login MUST be refused before the password
-     * is verified, to prevent timing attacks. The lock is not a status of the identity: the other entries do not
-     * look at it (root {@code BRX-RS-SECURITY-014}).
+     * <p>NULL means it is not locked. If {@code now() < lockedUntil}, that login MUST be refused, whether the password
+     * or code was right or not. The lock is not a status of the identity: the other entries do not look at it (root
+     * {@code BRX-RS-SECURITY-014}).
      *
      * @since 3.2.0 (V015)
      */
@@ -373,7 +374,7 @@ public class Identity {
     }
 
     /**
-     * Records a successful platform login with IP tracking and clears the failures before it.
+     * Records a platform login that got through both steps, with IP tracking, and clears the failures before it.
      *
      * @param ipAddress the remote IP address of the client (may be null)
      * @since 3.2.0
@@ -425,6 +426,22 @@ public class Identity {
         if (this.failedLoginCount >= maxAttempts) {
             this.lockedUntil = OffsetDateTime.now().plusMinutes(lockMinutes);
         }
+    }
+
+    /**
+     * Uses up the time step of a TOTP code (RFC 6238 §5.2): a code works once, and none before it does any more. The
+     * identity's row must be locked, or two uses of one code both find it unused.
+     *
+     * @param step matched RFC 6238 time step
+     * @return whether the step is later than the last one used
+     * @since 3.3.0
+     */
+    public boolean useTotpStep(long step) {
+        if (mfaLastUsedStep != null && step <= mfaLastUsedStep) {
+            return false;
+        }
+        this.mfaLastUsedStep = step;
+        return true;
     }
 
     /**

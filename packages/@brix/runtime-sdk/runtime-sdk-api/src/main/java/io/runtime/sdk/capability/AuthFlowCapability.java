@@ -177,7 +177,8 @@ public interface AuthFlowCapability {
      * MFA 二次验证（A1 — 登录第二步，当 {@link LoginStatus#MFA_REQUIRED} 时调用）。
      *
      * <p>客户端持 MFA 挑战令牌（{@code challengeToken}）+ OTP 码调用本接口。
-     * 验证通过后颁发正式 Access Token。</p>
+     * 验证通过后颁发正式 Access Token。错码和错密码一样算一次登录失败，
+     * 失败太多时这两步都被拒绝（{@link AuthFlowException#CODE_ACCOUNT_LOCKED}）。</p>
      *
      * @param command MFA 验证命令
      * @return 最终登录结果（必为 {@link LoginStatus#COMPLETE}）
@@ -239,8 +240,9 @@ public interface AuthFlowCapability {
      *
      * @param challengeToken 登录第一步颁发的短命挑战令牌
      * @param otpCode        6 位 TOTP / HOTP 验证码
+     * @param clientIp       客户端 IP（可为 {@code null}，用于审计 / 风控）
      */
-    record MfaVerifyCommand(String challengeToken, String otpCode) {}
+    record MfaVerifyCommand(String challengeToken, String otpCode, String clientIp) {}
 
     // ========== 结果 ==========
 

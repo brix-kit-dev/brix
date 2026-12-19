@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -27,8 +28,10 @@ import io.runtime.orchestrator.operational.OperationalModuleIdentity;
 import io.runtime.orchestrator.operational.RuntimeOperationalView;
 import io.runtime.sdk.capability.AuthFlowCapability;
 import io.runtime.sdk.capability.AuthFlowCapability.AuthFlowException;
+import io.runtime.sdk.capability.AuthFlowCapability.LoginCommand;
 import io.runtime.sdk.capability.AuthFlowCapability.LoginResult;
 import io.runtime.sdk.capability.AuthFlowCapability.LoginStatus;
+import io.runtime.sdk.capability.AuthFlowCapability.MfaVerifyCommand;
 import io.runtime.sdk.plugin.EndpointHandlingException;
 import io.runtime.sdk.plugin.EndpointInvocation;
 
@@ -63,6 +66,8 @@ class PlatformAuthLoginHandlerTest {
                 new PlatformLoginRequest("admin@example.com", "Password!2026"),
                 Optional.empty()));
 
+        verify(authFlow).loginPlatformAdmin(
+                new LoginCommand("admin@example.com", "Password!2026", "203.0.113.10"));
         assertEquals("MFA_REQUIRED", response.status());
         assertEquals("challenge-token", response.mfaChallengeToken());
         assertEquals(0L, response.expiresIn());
@@ -91,6 +96,7 @@ class PlatformAuthLoginHandlerTest {
                 new PlatformTotpLoginRequest("challenge-token", "123456"),
                 Optional.empty()));
 
+        verify(authFlow).mfaVerify(new MfaVerifyCommand("challenge-token", "123456", "203.0.113.10"));
         assertEquals("COMPLETE", response.status());
         assertEquals("access-token", response.accessToken());
         assertEquals("refresh-token", response.refreshToken());
@@ -112,6 +118,38 @@ class PlatformAuthLoginHandlerTest {
 
         assertEquals(401, ex.status());
         assertEquals(AuthFlowException.CODE_INVALID_CREDENTIALS, ex.errorCode());
+    }
+
+    @Test
+    void bothStepsAnswer423WhileFailuresLockTheLogin() {
+        AuthFlowException locked = new AuthFlowException(AuthFlowException.CODE_ACCOUNT_LOCKED, "Too many failed logins");
+        when(authFlow.loginPlatformAdmin(any())).thenThrow(locked);
+        when(authFlow.mfaVerify(any())).thenThrow(locked);
+
+        List<EndpointHandlingException> answers = List.of(
+                assertThrows(EndpointHandlingException.class, () -> loginHandler.handle(invocation(
+                        new PlatformLoginRequest("admin@example.com", "Password!2026"), Optional.empty()))),
+                assertThrows(EndpointHandlingException.class, () -> totpHandler.handle(invocation(
+                        new PlatformTotpLoginRequest("challenge-token", "123456"), Optional.empty()))));
+
+        for (EndpointHandlingException answer : answers) {
+            assertEquals(423, answer.status());
+            assertEquals(AuthFlowException.CODE_ACCOUNT_LOCKED, answer.errorCode());
+        }
+    }
+
+    @Test
+    void aHostThatCannotCheckCodesAnswers503() {
+        when(authFlow.mfaVerify(any())).thenThrow(new AuthFlowException(
+                AuthFlowException.CODE_CAPABILITY_UNAVAILABLE,
+                "MFA/TOTP verification capability is unavailable."));
+
+        EndpointHandlingException answer = assertThrows(EndpointHandlingException.class,
+                () -> totpHandler.handle(invocation(
+                        new PlatformTotpLoginRequest("challenge-token", "123456"), Optional.empty())));
+
+        assertEquals(503, answer.status());
+        assertEquals(AuthFlowException.CODE_CAPABILITY_UNAVAILABLE, answer.errorCode());
     }
 
     @Test

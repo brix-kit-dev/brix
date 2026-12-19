@@ -920,6 +920,18 @@ All notable changes to Brix Framework are documented here.
   - The setting `platform.security.jwt.token-version`, which gave every identity token the same version, with
     `JwtProperties.getTokenVersion()` and `setTokenVersion(int)`. A host that still sets it can drop it; it has no
     effect.
+- **Recording a platform login without deciding it** (standard-link plan point 45c-3, D288; see Fixed), without a
+  deprecation as well, under the same exemption.
+  - `IdentityAccountCapability.recordFailedLogin(Long, int, int, String)` and `LoginFailureRecord`:
+    `decidePlatformLogin(Long, boolean, int, int, String)`, which is new, takes whether the password was right, counts
+    it if it was wrong and says what to answer, `PASSED`, `FAILED` or `LOCKED`.
+  - `IdentityAccountCapability.recordSuccessfulLogin(Long, String)`: `completePlatformLogin(Long, String, int, int,
+    String)`, which is new, checks the code of the second step, uses it up and decides the attempt the same way;
+    `PASSED` clears the count of failures and records the login, and `UNAVAILABLE` says that the host cannot check
+    codes. `verifyTotp` stays for the logins that count for themselves.
+  - The constructor `AuthFlowCapability.MfaVerifyCommand(String, String)`: the command names the caller's address as its
+    third component, as `LoginCommand` does; it may be `null`. The internal contract `brix.internal.platform.auth-flow`,
+    whose type this is, is 2.0.0 and platform-admin requires `>=2.0.0 <3.0.0`.
 
 ### 🐛 Fixed
 
@@ -1220,6 +1232,30 @@ All notable changes to Brix Framework are documented here.
     has an end counts as one of the platform login.
   - The audit action `IDENTITY_LOCKED` keeps its name and now says that the platform console's login was locked; in the
     records of earlier versions the whole identity was.
+
+- **A wrong code counts as a failed platform login, and attempts sent together get no more tries** (root
+  BRX-RS-SECURITY-014, BRX-RS-DATA-030, identity-auth BRX-IA-ABUSE-001; standard-link plan point 45c-3, D288). The
+  platform console's own login has two steps, the password and the code of the authenticator app, and five failures lock
+  it for 15 minutes (`brix.platform.auth.lockout`). Wrong codes did not count, and the right password cleared the count,
+  so whoever knew an administrator's password could try codes without an end. Now both steps share one count, and only a
+  login that gets through both of them clears it.
+  - Attempts of one identity are decided one after the other. Each used to ask for the lock before its password was
+    checked and to count after that, so all that arrived together were tried, and failures at the same moment counted as
+    one. What comes after the lock is now answered 423 `AUTH_ACCOUNT_LOCKED`, whether its password or code was right or
+    not, and a code is not used up by it.
+  - Counting a failure or recording a login no longer undoes what another request changes in the identity meanwhile, a
+    password, a token version or the last code used: both wrote back the whole row as they had read it.
+  - The right password of somebody who is no active platform administrator counts as a failed login there. The answer is
+    401 `AUTH_INVALID_CREDENTIALS` as before.
+  - The second step logs what it refuses, and the address of the last login (`last_login_ip`) is the one it came from;
+    the second step used to empty it.
+  - A host without `TotpCapability` or `SecretEncryptionCapability` answers the second step 503
+    `AUTH_CAPABILITY_UNAVAILABLE` and logs which of them is missing. It used to call every code wrong.
+  - A host of an earlier version that still runs beside one of this version does neither, and the right password there
+    clears the count: all this holds once the last such host has stopped.
+- **The address in an audit record is never looked up as a name.** `RequestMetadataMasking.maskAddress` took
+  `999.1.1.1` for an address, which the JDK asks the DNS server for, so whoever sent such an `X-Forwarded-For` made the
+  audited call wait for that server. It now takes strict addresses only.
 
 ---
 

@@ -34,7 +34,7 @@ class PlatformAuthFlowOperationalDescriptorTest {
         var contract = descriptor.providedContracts().get(0);
         assertEquals("brix.internal.platform.auth-flow", contract.contractId());
         assertEquals(AuthFlowCapability.class.getName(), contract.contractType());
-        assertEquals("1.0.0", contract.contractVersion());
+        assertEquals("2.0.0", contract.contractVersion());
         assertEquals("platform-commons", contract.owner());
     }
 

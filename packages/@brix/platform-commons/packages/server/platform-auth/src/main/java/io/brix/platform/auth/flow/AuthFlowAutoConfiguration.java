@@ -111,6 +111,7 @@ public class AuthFlowAutoConfiguration {
      * @param identityAccountCapability the identity owner's capability
      * @param jwtIssuerCapability the token issuer
      * @param jwtValidatorProvider the challenge validator, if the Host has one
+     * @param lockoutProperties how many failures lock the platform login, and for how long
      * @return the verification
      */
     @Bean
@@ -118,8 +119,9 @@ public class AuthFlowAutoConfiguration {
     public MfaLoginSupport platformAdminMfaVerification(
             IdentityAccountCapability identityAccountCapability,
             JwtIssuerCapability jwtIssuerCapability,
-            ObjectProvider<JwtValidator> jwtValidatorProvider) {
+            ObjectProvider<JwtValidator> jwtValidatorProvider,
+            PlatformLoginLockoutProperties lockoutProperties) {
         return new PlatformAdminMfaVerification(identityAccountCapability, jwtIssuerCapability,
-                jwtValidatorProvider::getIfAvailable);
+                jwtValidatorProvider::getIfAvailable, lockoutProperties);
     }
 }

@@ -17,7 +17,9 @@ package io.brix.platform.identity.repository;
 
 import io.brix.platform.identity.entity.Identity;
 import io.brix.platform.identity.enums.IdentityStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -45,6 +47,17 @@ import java.util.Optional;
  * @see Identity
  */
 public interface IdentityRepository extends JpaRepository<Identity, Long> {
+
+    /**
+     * Finds an identity and locks its row for the rest of the transaction: what is decided from it and written back
+     * neither misses nor undoes a change that commits meanwhile. Must be the transaction's first read of the identity.
+     *
+     * @param id the identity ID
+     * @return the identity as it is once the row is locked, or empty if not found
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT i FROM PlatformIdentityIdentity i WHERE i.id = :id")
+    Optional<Identity> findByIdForUpdate(@Param("id") Long id);
 
     /**
      * Finds an identity by email address.

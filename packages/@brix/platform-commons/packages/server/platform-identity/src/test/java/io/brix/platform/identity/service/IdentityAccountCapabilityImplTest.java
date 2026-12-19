@@ -2,6 +2,7 @@ package io.brix.platform.identity.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -12,6 +13,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -27,8 +29,8 @@ import io.brix.platform.identity.enums.PlatformAdminRole;
 import io.brix.platform.identity.enums.PlatformAdminStatus;
 import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformAdminRepository;
-import io.runtime.sdk.capability.IdentityAccountCapability.LoginFailureRecord;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformAdminRecord;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformLoginDecision;
 import io.runtime.sdk.capability.SecretEncryptionCapability;
 import io.runtime.sdk.capability.TotpCapability;
 
@@ -61,11 +63,16 @@ class IdentityAccountCapabilityImplTest {
         return identity;
     }
 
-    /** A capability whose second factor takes the code 123456 of {@link #staff()}. */
+    private void stored(Identity identity) {
+        when(identityRepository.findById(identity.getId())).thenReturn(Optional.of(identity));
+        when(identityRepository.findByIdForUpdate(identity.getId())).thenReturn(Optional.of(identity));
+    }
+
+    /** A capability whose second factor takes the code 123456 of {@link #staff()}, of the time step 42. */
     private IdentityAccountCapabilityImpl capabilityThatAcceptsItsCode(Identity identity) {
         TotpCapability totp = mock(TotpCapability.class);
         SecretEncryptionCapability encryption = mock(SecretEncryptionCapability.class);
-        when(identityRepository.findById(7L)).thenReturn(Optional.of(identity));
+        stored(identity);
         when(encryption.decryptSecret("v1.iv.ciphertext")).thenReturn("SECRET");
         when(totp.matchTimeStep("SECRET", "123456")).thenReturn(OptionalLong.of(42L));
         when(identityRepository.acceptTotpStep(eq(7L), eq(42L), any())).thenReturn(1);
@@ -110,10 +117,11 @@ class IdentityAccountCapabilityImplTest {
         identity.setTokenVersion(4L);
         IdentityAccountCapabilityImpl withTotp = capabilityThatAcceptsItsCode(identity);
 
-        for (int attempt = 1; attempt < 5; attempt++) {
-            assertFalse(withTotp.recordFailedLogin(7L, 5, 15, "203.0.113.9").locked());
+        for (int attempt = 1; attempt <= 5; attempt++) {
+            assertEquals(Optional.empty(), withTotp.platformLoginLockedUntil(7L));
+            assertEquals(PlatformLoginDecision.FAILED, withTotp.decidePlatformLogin(7L, false, 5, 15, "203.0.113.9"));
         }
-        assertTrue(withTotp.recordFailedLogin(7L, 5, 15, "203.0.113.9").locked());
+        assertTrue(withTotp.platformLoginLockedUntil(7L).isPresent());
 
         assertEquals("ACTIVE", withTotp.findIdentityById(7L).orElseThrow().status(), "the other entries go by the status");
         assertEquals(4L, withTotp.getTokenVersion(7L), "the tokens of the other entries stay valid");
@@ -135,31 +143,31 @@ class IdentityAccountCapabilityImplTest {
         assertEquals("ACTIVE", withTotp.findIdentityById(7L).orElseThrow().status());
         assertTrue(withTotp.verifyTotp(7L, "123456"));
         assertTrue(withTotp.platformLoginLockedUntil(7L).isPresent());
+        assertEquals(PlatformLoginDecision.LOCKED, withTotp.completePlatformLogin(7L, "123456", 5, 15, "203.0.113.9"));
 
         identity.setLockedUntil(OffsetDateTime.now().minusSeconds(1));
         assertEquals("ACTIVE", withTotp.findIdentityById(7L).orElseThrow().status());
         assertEquals(Optional.empty(), withTotp.platformLoginLockedUntil(7L));
 
-        assertEquals(1, withTotp.recordFailedLogin(7L, 5, 15, "203.0.113.9").failedLoginCount());
+        assertEquals(PlatformLoginDecision.FAILED, withTotp.decidePlatformLogin(7L, false, 5, 15, "203.0.113.9"));
+        assertEquals(1, identity.getFailedLoginCount());
         assertEquals("ACTIVE", withTotp.findIdentityById(7L).orElseThrow().status(), "the lock goes with its end");
     }
 
     /** Without its end, the status that the earlier version wrote would lock the account in every entry for good. */
     @Test
     void aSuccessfulPlatformLoginTakesAwayALockOfAnEarlierVersionWithItsStatus() {
-        for (OffsetDateTime end : List.of(OffsetDateTime.now().minusSeconds(1), OffsetDateTime.now().plusMinutes(15))) {
-            Identity identity = staff();
-            identity.setStatus(IdentityStatus.LOCKED);
-            identity.setFailedLoginCount(5);
-            identity.setLockedUntil(end);
-            when(identityRepository.findById(7L)).thenReturn(Optional.of(identity));
+        Identity identity = staff();
+        identity.setStatus(IdentityStatus.LOCKED);
+        identity.setFailedLoginCount(5);
+        identity.setLockedUntil(OffsetDateTime.now().minusSeconds(1));
+        IdentityAccountCapabilityImpl withTotp = capabilityThatAcceptsItsCode(identity);
 
-            capability.recordSuccessfulLogin(7L, "203.0.113.9");
+        assertEquals(PlatformLoginDecision.PASSED, withTotp.completePlatformLogin(7L, "123456", 5, 15, "203.0.113.9"));
 
-            assertEquals(Optional.empty(), capability.platformLoginLockedUntil(7L));
-            assertEquals(0, identity.getFailedLoginCount());
-            assertEquals("ACTIVE", capability.findIdentityById(7L).orElseThrow().status());
-        }
+        assertEquals(Optional.empty(), withTotp.platformLoginLockedUntil(7L));
+        assertEquals(0, identity.getFailedLoginCount());
+        assertEquals("ACTIVE", withTotp.findIdentityById(7L).orElseThrow().status());
     }
 
     /** Nobody but an operator locks an account without an end, so nothing but an operator releases it. */
@@ -173,8 +181,10 @@ class IdentityAccountCapabilityImplTest {
         assertFalse(withTotp.verifyTotp(7L, "123456"));
 
         identity.setFailedLoginCount(4);
-        withTotp.recordFailedLogin(7L, 5, 15, "203.0.113.9"); // a login that was already on its way
-        assertEquals("LOCKED", withTotp.findIdentityById(7L).orElseThrow().status(), "it gives the lock no end");
+        // Two logins that were already on their way.
+        withTotp.decidePlatformLogin(7L, false, 5, 15, "203.0.113.9");
+        assertEquals(PlatformLoginDecision.FAILED, withTotp.completePlatformLogin(7L, "123456", 5, 15, "203.0.113.9"));
+        assertEquals("LOCKED", withTotp.findIdentityById(7L).orElseThrow().status(), "they give the lock no end");
     }
 
     @Test
@@ -186,26 +196,110 @@ class IdentityAccountCapabilityImplTest {
         identity.setId(1L);
         identity.setStatus(IdentityStatus.ACTIVE);
         identity.setFailedLoginCount(4);
-        when(identityRepository.findById(1L)).thenReturn(Optional.of(identity));
+        stored(identity);
         assertEquals(Optional.empty(), audited.platformLoginLockedUntil(1L));
         assertEquals(Optional.empty(), audited.platformLoginLockedUntil(404L));
 
-        LoginFailureRecord fifth = audited.recordFailedLogin(1L, 5, 15, "203.0.113.9");
+        assertEquals(PlatformLoginDecision.FAILED, audited.decidePlatformLogin(1L, false, 5, 15, "203.0.113.9"));
 
-        assertTrue(fifth.locked());
-        assertEquals(5, fifth.failedLoginCount());
-        assertEquals(Optional.of(fifth.lockedUntil()), audited.platformLoginLockedUntil(1L));
-        audited.recordFailedLogin(1L, 5, 15, "203.0.113.9"); // a login that was already on its way
+        Instant end = audited.platformLoginLockedUntil(1L).orElseThrow();
+        for (boolean matched : List.of(false, true)) { // two attempts that were already on their way
+            assertEquals(PlatformLoginDecision.LOCKED, audited.decidePlatformLogin(1L, matched, 5, 15, "203.0.113.9"));
+        }
+        assertEquals(5, identity.getFailedLoginCount(), "what comes after the lock does not count");
+        assertEquals(end, audited.platformLoginLockedUntil(1L).orElseThrow(), "nor does it make the lock longer");
         assertEquals(List.of("IDENTITY_LOCKED"), audit.actions(), "one record when the lock starts");
+        assertEquals("203.0.113.0/24", audit.facts().get(0).sourceIp());
 
         identity.setLockedUntil(OffsetDateTime.now().minusSeconds(1));
         assertEquals(Optional.empty(), audited.platformLoginLockedUntil(1L));
 
-        LoginFailureRecord next = audited.recordFailedLogin(1L, 5, 15, "203.0.113.9");
+        assertEquals(PlatformLoginDecision.FAILED, audited.decidePlatformLogin(1L, false, 5, 15, "203.0.113.9"));
 
-        assertFalse(next.locked(), "one more failure does not lock the login again");
-        assertEquals(1, next.failedLoginCount());
-        assertEquals(Optional.empty(), audited.platformLoginLockedUntil(1L));
+        assertEquals(1, identity.getFailedLoginCount());
+        assertEquals(Optional.empty(), audited.platformLoginLockedUntil(1L), "one more failure does not lock it again");
+    }
+
+    /** Else whoever knows the password could try codes without an end: the password between them would clear the count. */
+    @Test
+    void onlyALoginThatGotThroughBothStepsStartsTheCountAnew() {
+        Identity identity = staff();
+        identity.setFailedLoginCount(4);
+        IdentityAccountCapabilityImpl withTotp = capabilityThatAcceptsItsCode(identity);
+
+        assertEquals(PlatformLoginDecision.PASSED, withTotp.decidePlatformLogin(7L, true, 5, 15, "203.0.113.9"));
+        assertEquals(4, identity.getFailedLoginCount());
+
+        assertEquals(PlatformLoginDecision.PASSED, withTotp.completePlatformLogin(7L, "123456", 5, 15, "203.0.113.9"));
+        assertEquals(0, identity.getFailedLoginCount());
+        assertEquals("203.0.113.9", identity.getLastLoginIp());
+    }
+
+    @Test
+    void aWrongOrUsedCodeCountsLikeAWrongPassword() {
+        Identity identity = staff();
+        identity.setFailedLoginCount(2);
+        identity.setMfaLastUsedStep(42L);
+        IdentityAccountCapabilityImpl withTotp = capabilityThatAcceptsItsCode(identity);
+
+        for (String code : List.of("654321", "123456")) { // a wrong one, and one that another login has used up
+            assertEquals(PlatformLoginDecision.FAILED, withTotp.completePlatformLogin(7L, code, 5, 15, "203.0.113.9"));
+        }
+        assertEquals(4, identity.getFailedLoginCount());
+
+        assertEquals(PlatformLoginDecision.FAILED, withTotp.decidePlatformLogin(7L, false, 5, 15, "203.0.113.9"));
+        assertTrue(withTotp.platformLoginLockedUntil(7L).isPresent());
+    }
+
+    /** Nor does it lock the row: whoever keeps trying a locked login would hold up every other use of the database. */
+    @Test
+    void whileThePlatformLoginIsLockedACodeIsNotUsedUp() {
+        Identity identity = staff();
+        identity.setFailedLoginCount(5);
+        identity.setLockedUntil(OffsetDateTime.now().plusMinutes(15));
+        IdentityAccountCapabilityImpl withTotp = capabilityThatAcceptsItsCode(identity);
+
+        assertEquals(PlatformLoginDecision.LOCKED, withTotp.completePlatformLogin(7L, "123456", 5, 15, "203.0.113.9"));
+
+        assertNull(identity.getMfaLastUsedStep());
+        assertEquals(5, identity.getFailedLoginCount());
+        assertEquals(List.of("readOnly"), unitOfWork.modes());
+        verify(identityRepository, never()).findByIdForUpdate(any());
+    }
+
+    /** The host chooses how secrets are encrypted: with the key in a remote service, the row must not wait for it. */
+    @Test
+    void theSecretIsDecryptedBeforeTheRowIsLocked() {
+        Identity identity = staff();
+        stored(identity);
+        TotpCapability totp = mock(TotpCapability.class);
+        when(totp.matchTimeStep("SECRET", "123456")).thenReturn(OptionalLong.of(42L));
+        SecretEncryptionCapability encryption = mock(SecretEncryptionCapability.class);
+        when(encryption.decryptSecret("v1.iv.ciphertext")).thenAnswer(call -> {
+            verify(identityRepository, never()).findByIdForUpdate(any());
+            return "SECRET";
+        });
+        IdentityAccountCapabilityImpl withTotp = new IdentityAccountCapabilityImpl(identityRepository,
+                platformAdminRepository, Optional.empty(), unitOfWork, Optional.of(totp), Optional.of(encryption));
+
+        assertEquals(PlatformLoginDecision.PASSED, withTotp.completePlatformLogin(7L, "123456", 5, 15, "203.0.113.9"));
+
+        verify(identityRepository).findByIdForUpdate(7L);
+        assertEquals(42L, identity.getMfaLastUsedStep());
+    }
+
+    @Test
+    void aHostThatCannotCheckCodesCountsNoFailedLogin() {
+        IdentityAccountCapabilityImpl withoutEncryption = new IdentityAccountCapabilityImpl(identityRepository,
+                platformAdminRepository, Optional.empty(), unitOfWork,
+                Optional.of(mock(TotpCapability.class)), Optional.empty());
+
+        for (IdentityAccountCapabilityImpl host : List.of(capability, withoutEncryption)) {
+            assertEquals(PlatformLoginDecision.UNAVAILABLE,
+                    host.completePlatformLogin(7L, "123456", 5, 15, "203.0.113.9"));
+        }
+
+        assertEquals(List.of(), unitOfWork.modes());
     }
 
     @Test
@@ -220,17 +314,6 @@ class IdentityAccountCapabilityImplTest {
 
         assertEquals(true, record.isPresent());
         assertEquals(2L, record.orElseThrow().adminId());
-    }
-
-    @Test
-    void successfulLoginClearsFailureStateThroughIdentityOwner() {
-        Identity identity = mock(Identity.class);
-        when(identityRepository.findById(1L)).thenReturn(Optional.of(identity));
-
-        capability.recordSuccessfulLogin(1L, "127.0.0.1");
-
-        verify(identity).recordSuccessfulLogin("127.0.0.1");
-        verify(identityRepository).save(identity);
     }
 
     @Test

@@ -27,6 +27,7 @@ import io.runtime.sdk.capability.AuthFlowCapability.AuthFlowException;
 import io.runtime.sdk.capability.IdentityAccountCapability;
 import io.runtime.sdk.capability.IdentityAccountCapability.IdentityRecord;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformAdminRecord;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformLoginDecision;
 import io.runtime.sdk.capability.TenantAccessCapability;
 import io.runtime.sdk.capability.TenantAccessCapability.TenantMembershipRecord;
 import io.runtime.sdk.capability.TenantAccessCapability.TenantPrincipalRecord;
@@ -271,19 +272,28 @@ public class AuthFlowCapabilityImpl implements AuthFlowCapability {
 
     @Override
     public LoginResult loginPlatformAdmin(LoginCommand command) {
-                IdentityRecord identity = authenticateIdentity(command, true);
-        PlatformAdminRecord admin = identityAccountCapability.findActivePlatformAdmin(identity.id())
-                .orElseThrow(() -> {
-                    log.warn("[AuthFlow] platform login rejected — identity is not an active platform admin: {}",
-                            identity.id());
-                    return new AuthFlowException(
-                            AuthFlowException.CODE_INVALID_CREDENTIALS,
-                            "Invalid credentials");
-                });
-
-        log.info("[AuthFlow] platform admin login: identity={}, role={}",
-                identity.id(), admin.adminRole());
-        return buildPlatformAdminLoginResult(identity, admin);
+        IdentityRecord identity = namedIdentity(command);
+        // Spares the password check, which is slow on purpose. What counts is the owner's decision after it.
+        if (identityAccountCapability.platformLoginLockedUntil(identity.id()).isPresent()) {
+            throw platformLoginLocked(identity.id());
+        }
+        requireActive(identity, command);
+        boolean passwordMatches = passwordMatches(command, identity);
+        // Whoever is no platform administrator fails here with the right password, too, and is told nothing else.
+        Optional<PlatformAdminRecord> admin = identityAccountCapability.findActivePlatformAdmin(identity.id());
+        PlatformLoginDecision decision = identityAccountCapability.decidePlatformLogin(
+                identity.id(), passwordMatches && admin.isPresent(),
+                lockoutProperties.getMaxFailedAttempts(), lockoutProperties.getLockMinutes(), command.clientIp());
+        if (decision == PlatformLoginDecision.LOCKED) {
+            throw platformLoginLocked(identity.id());
+        }
+        if (decision != PlatformLoginDecision.PASSED || admin.isEmpty()) {
+            log.warn("[AuthFlow] platform login failed — {}: identity={}",
+                    passwordMatches ? "not an active platform admin" : "wrong password", identity.id());
+            throw invalidCredentials();
+        }
+        log.info("[AuthFlow] platform admin login: identity={}, role={}", identity.id(), admin.get().adminRole());
+        return buildPlatformAdminLoginResult(identity, admin.get());
     }
 
     @Override
@@ -683,78 +693,66 @@ public class AuthFlowCapabilityImpl implements AuthFlowCapability {
                 /* mfaRequired */ false);
     }
 
-    private IdentityRecord authenticateIdentity(LoginCommand command) {
-        return authenticateIdentity(command, false);
-    }
-
     /**
-     * Validates the login command and verifies the identity password.
+     * The active identity that a login names and whose password it gives. Failures here are not counted, and the lock of
+     * the platform console's own login does not matter; {@link #loginPlatformAdmin(LoginCommand)} sees to both itself.
      *
      * @param command login command
-     * @param platformLogin whether this is the platform console's own login, whose failures are counted and lock it
-     *                      for a while; the other logins neither count them nor look at that lock
-     * @return active identity whose password matched the supplied credential
+     * @return active identity whose password matched
      * @throws AuthFlowException when credentials are invalid or the identity is not active
      */
-    private IdentityRecord authenticateIdentity(LoginCommand command, boolean platformLogin) {
+    private IdentityRecord authenticateIdentity(LoginCommand command) {
+        IdentityRecord identity = namedIdentity(command);
+        requireActive(identity, command);
+        if (!passwordMatches(command, identity)) {
+            log.warn("[AuthFlow] login failed — wrong password: {}", redactedLoginId(command.loginId()));
+            throw invalidCredentials();
+        }
+        return identity;
+    }
+
+    private IdentityRecord namedIdentity(LoginCommand command) {
         if (command == null || command.loginId() == null || command.loginId().isBlank()) {
             throw new AuthFlowException(
                     AuthFlowException.CODE_INVALID_CREDENTIALS, "loginId is required");
         }
-        String loginId = command.loginId();
-        String safeLoginId = redactedLoginId(loginId);
-
-        IdentityRecord identity = identityAccountCapability.findIdentityByEmail(loginId)
-                .orElse(null);
-        if (identity == null) {
-            log.warn("[AuthFlow] login failed — identity not found: {}", safeLoginId);
-            throw new AuthFlowException(
-                    AuthFlowException.CODE_INVALID_CREDENTIALS, "Invalid credentials");
-        }
-
+        IdentityRecord identity = identityAccountCapability.findIdentityByEmail(command.loginId())
+                .orElseThrow(() -> {
+                    log.warn("[AuthFlow] login failed — identity not found: {}", redactedLoginId(command.loginId()));
+                    return invalidCredentials();
+                });
         if (IDENTITY_STATUS_PENDING_SETUP.equals(identity.status())) {
-            log.warn("[AuthFlow] login failed — identity pending setup: {}", safeLoginId);
+            log.warn("[AuthFlow] login failed — identity pending setup: {}", redactedLoginId(command.loginId()));
             throw new AuthFlowException(
                     AuthFlowException.CODE_PENDING_SETUP,
                     "Account setup is pending. Use the dedicated setup flow.");
         }
+        return identity;
+    }
 
-        if (platformLogin && identityAccountCapability.platformLoginLockedUntil(identity.id()).isPresent()) {
-            log.warn("[AuthFlow] platform login refused — locked after failed logins: {}", safeLoginId);
-            throw platformLoginLocked();
-        }
-
+    private static void requireActive(IdentityRecord identity, LoginCommand command) {
         if (!IDENTITY_STATUS_ACTIVE.equals(identity.status())) {
             log.warn("[AuthFlow] login failed — identity not active: {} (status={})",
-                    safeLoginId, identity.status());
+                    redactedLoginId(command.loginId()), identity.status());
             throw new AuthFlowException(
                     AuthFlowException.CODE_ACCOUNT_DISABLED,
                     "Account is disabled. Please contact the administrator.");
         }
+    }
 
-        if (command.password() == null || identity.passwordHash() == null
-                || !passwordCapability.verify(command.password(), identity.passwordHash())) {
-            log.warn("[AuthFlow] login failed — wrong password: {}", safeLoginId);
-            if (platformLogin) {
-                identityAccountCapability.recordFailedLogin(identity.id(),
-                        lockoutProperties.getMaxFailedAttempts(),
-                        lockoutProperties.getLockMinutes(),
-                        command.clientIp());
-            }
-            throw new AuthFlowException(
-                    AuthFlowException.CODE_INVALID_CREDENTIALS, "Invalid credentials");
-        }
+    private boolean passwordMatches(LoginCommand command, IdentityRecord identity) {
+        return command.password() != null && identity.passwordHash() != null
+                && passwordCapability.verify(command.password(), identity.passwordHash());
+    }
 
-        if (platformLogin) {
-            identityAccountCapability.recordSuccessfulLogin(identity.id(), command.clientIp());
-            identity = identityAccountCapability.findIdentityById(identity.id()).orElse(identity);
-        }
-
-        return identity;
+    private static AuthFlowException invalidCredentials() {
+        return new AuthFlowException(
+                AuthFlowException.CODE_INVALID_CREDENTIALS, "Invalid credentials");
     }
 
     /** The refusal of both steps of the platform login while too many failures lock it. */
-    static AuthFlowException platformLoginLocked() {
+    static AuthFlowException platformLoginLocked(Long identityId) {
+        log.warn("[AuthFlow] platform login refused — locked after failed logins: identity={}", identityId);
         return new AuthFlowException(
                 AuthFlowException.CODE_ACCOUNT_LOCKED,
                 "Too many failed logins. Please try again later.");

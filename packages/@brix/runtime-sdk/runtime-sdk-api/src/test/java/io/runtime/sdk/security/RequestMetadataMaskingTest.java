@@ -7,7 +7,11 @@
 package io.runtime.sdk.security;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
@@ -38,7 +42,20 @@ class RequestMetadataMaskingTest {
         assertNull(RequestMetadataMasking.maskAddress("localhost"));
         assertNull(RequestMetadataMasking.maskAddress("example.com"));
         assertNull(RequestMetadataMasking.maskAddress("999.1.1.1"));
+        assertNull(RequestMetadataMasking.maskAddress("01.2.3.4"));
         assertNull(RequestMetadataMasking.maskAddress("203.0.113.77, 10.0.0.1"));
+    }
+
+    /** The JDK looks the first five up as names, and reads the others as addresses that nobody would expect. */
+    @Test
+    void onlyAStrictLiteralAddressGoesToTheJdk() {
+        for (String other : List.of("999.1.1.1", "256.0.0.1", ".:1", "localhost", "a.b", "1.2.3", "1", "01.2.3.4", "")) {
+            assertFalse(RequestMetadataMasking.isLiteral(other), other);
+        }
+        for (String literal : List.of("0.0.0.0", "203.0.113.77", "255.255.255.255", "::1", "2001:db8::1",
+                "::ffff:198.51.100.9")) {
+            assertTrue(RequestMetadataMasking.isLiteral(literal), literal);
+        }
     }
 
     @Test

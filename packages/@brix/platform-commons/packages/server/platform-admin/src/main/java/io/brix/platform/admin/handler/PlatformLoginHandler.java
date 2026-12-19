@@ -39,7 +39,7 @@ public final class PlatformLoginHandler
             var result = authFlow.loginPlatformAdmin(new LoginCommand(
                     request.loginId(),
                     request.password(),
-                    clientIp(invocation)));
+                    PlatformOperationalInvocationSupport.clientIp(invocation)));
             return PlatformAuthLoginResponseMapper.toResponse(result);
         } catch (AuthFlowException e) {
             throw PlatformEndpointErrors.authFlow(e);
@@ -75,17 +75,5 @@ public final class PlatformLoginHandler
     private static String string(Map<?, ?> map, String field) {
         Object value = map.get(field);
         return value == null ? null : String.valueOf(value);
-    }
-
-    private static String clientIp(EndpointInvocation<?> invocation) {
-        return invocation.headers().getOrDefault("x-forwarded-for", java.util.List.of()).stream()
-            .filter(value -> value != null && !value.isBlank())
-            .map(value -> value.split(",", 2)[0].trim())
-            .filter(value -> !value.isBlank())
-            .findFirst()
-            .orElseGet(() -> invocation.headers().getOrDefault("x-real-ip", java.util.List.of()).stream()
-                .filter(value -> value != null && !value.isBlank())
-                .findFirst()
-                .orElse(null));
     }
 }

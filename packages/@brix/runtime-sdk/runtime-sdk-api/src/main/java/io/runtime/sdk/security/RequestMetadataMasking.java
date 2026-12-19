@@ -34,8 +34,9 @@ public final class RequestMetadataMasking {
     /** Longest user agent an audit record keeps. */
     public static final int USER_AGENT_MAX_LENGTH = 256;
 
-    private static final Pattern IPV4 = Pattern.compile("\\d{1,3}(\\.\\d{1,3}){3}");
-    private static final Pattern IPV6 = Pattern.compile("[0-9A-Fa-f:.]{2,45}");
+    private static final String OCTET = "(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)";
+    private static final Pattern IPV4 = Pattern.compile(OCTET + "(?:\\." + OCTET + "){3}");
+    private static final Pattern IPV6 = Pattern.compile("[0-9A-Fa-f:][0-9A-Fa-f:.]{1,44}");
     private static final Pattern CONTROL = Pattern.compile("\\p{Cntrl}");
 
     private RequestMetadataMasking() {
@@ -59,8 +60,7 @@ public final class RequestMetadataMasking {
         if (zone >= 0) {
             literal = literal.substring(0, zone);
         }
-        boolean v4 = IPV4.matcher(literal).matches();
-        if (!v4 && !(literal.indexOf(':') >= 0 && IPV6.matcher(literal).matches())) {
+        if (!isLiteral(literal)) {
             return null;
         }
         InetAddress parsed;
@@ -80,6 +80,14 @@ public final class RequestMetadataMasking {
                 ((bytes[4] & 0xff) << 8) | (bytes[5] & 0xff));
         }
         return null;
+    }
+
+    /**
+     * Whether {@link InetAddress#getByName(String)} parses the text as an address or refuses it. Anything else, such as
+     * {@code 999.1.1.1}, it would look up as a name, which can take long, at the choice of whoever sent the text.
+     */
+    static boolean isLiteral(String text) {
+        return IPV4.matcher(text).matches() || text.indexOf(':') >= 0 && IPV6.matcher(text).matches();
     }
 
     /**

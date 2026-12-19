@@ -60,8 +60,10 @@ class PlatformAdminOperationalDescriptorTest {
             .anyMatch(contract -> "brix.internal.platform.identity-administration".equals(contract.contractId())
                 && "io.brix.platform.identity.internal.PlatformIdentityAdministration"
                     .equals(contract.contractType())));
+        // Standard-link plan point 45c-3, D288: contract 2.0.0 gave the second step's command the caller's address.
         assertTrue(descriptor.requiredContracts().stream()
-            .anyMatch(contract -> "brix.internal.platform.auth-flow".equals(contract.contractId())));
+            .anyMatch(contract -> "brix.internal.platform.auth-flow".equals(contract.contractId())
+                && ">=2.0.0 <3.0.0".equals(contract.versionRange())));
         // super-admin §5, §6 and multi-tenant T-3: the audit query and the audit of platform-admin's writes.
         assertTrue(descriptor.requiredContracts().stream()
             .anyMatch(contract -> "brix.internal.platform.audit".equals(contract.contractId())

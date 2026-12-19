@@ -4,14 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -30,6 +28,7 @@ import io.runtime.sdk.capability.AuthFlowCapability.MfaVerifyCommand;
 import io.runtime.sdk.capability.IdentityAccountCapability;
 import io.runtime.sdk.capability.IdentityAccountCapability.IdentityRecord;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformAdminRecord;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformLoginDecision;
 import io.runtime.sdk.capability.JwtIssuerCapability;
 
 /**
@@ -39,23 +38,24 @@ import io.runtime.sdk.capability.JwtIssuerCapability;
 class PlatformAdminMfaVerificationTest {
 
     private static final String ROLE = "PLATFORM_SUPER_ADMIN";
+    private static final String ADDRESS = "203.0.113.9";
 
     private final IdentityAccountCapability identities = mock(IdentityAccountCapability.class);
     private final JwtValidator jwtValidator = mock(JwtValidator.class);
     private final JwtIssuerCapability issuer = mock(JwtIssuerCapability.class);
     private final PlatformAdminMfaVerification verification =
-            new PlatformAdminMfaVerification(identities, issuer, () -> jwtValidator);
+            new PlatformAdminMfaVerification(identities, issuer, () -> jwtValidator, lockout());
 
     @Test
     void aValidChallengeAndCodeIssueThePlatformToken() throws Exception {
         when(jwtValidator.validate("challenge")).thenReturn(challenge());
         when(identities.findIdentityById(1L)).thenReturn(Optional.of(activeIdentity()));
         when(identities.findActivePlatformAdmin(1L)).thenReturn(Optional.of(admin(true)));
-        when(identities.verifyTotp(1L, "123456")).thenReturn(true);
+        when(identities.completePlatformLogin(1L, "123456", 3, 10, ADDRESS)).thenReturn(PlatformLoginDecision.PASSED);
         when(issuer.issuePlatformAdminToken(any())).thenReturn("access-token");
         when(issuer.getAccessTokenExpirationSeconds()).thenReturn(3600L);
 
-        var result = verification.verify(new MfaVerifyCommand("challenge", "123456"));
+        var result = verification.verify(new MfaVerifyCommand("challenge", "123456", ADDRESS));
 
         assertEquals(LoginStatus.COMPLETE, result.status());
         assertEquals("access-token", result.accessToken());
@@ -68,7 +68,6 @@ class PlatformAdminMfaVerificationTest {
         verify(issuer).issuePlatformAdminToken(request.capture());
         assertEquals(List.of(2L, 1L, 7L), List.of(request.getValue().adminId(), request.getValue().identityId(),
                 request.getValue().tokenVersion()));
-        verify(identities).recordSuccessfulLogin(1L, null);
     }
 
     @Test
@@ -77,10 +76,10 @@ class PlatformAdminMfaVerificationTest {
                 "expired", JwtValidationException.Reason.EXPIRED));
 
         AuthFlowException failure = assertThrows(AuthFlowException.class,
-                () -> verification.verify(new MfaVerifyCommand("expired", "123456")));
+                () -> verification.verify(new MfaVerifyCommand("expired", "123456", ADDRESS)));
 
         assertEquals(AuthFlowException.CODE_MFA_REQUIRED, failure.getErrorCode());
-        verify(identities, never()).verifyTotp(any(), anyString());
+        noCodeIsChecked();
         verify(issuer, never()).issuePlatformAdminToken(any());
     }
 
@@ -91,26 +90,26 @@ class PlatformAdminMfaVerificationTest {
         when(identities.findActivePlatformAdmin(1L)).thenReturn(Optional.of(admin(false)));
 
         AuthFlowException failure = assertThrows(AuthFlowException.class,
-                () -> verification.verify(new MfaVerifyCommand("challenge", "123456")));
+                () -> verification.verify(new MfaVerifyCommand("challenge", "123456", ADDRESS)));
 
         assertEquals(AuthFlowException.CODE_MFA_SETUP_REQUIRED, failure.getErrorCode());
-        verify(identities, never()).verifyTotp(any(), anyString());
+        noCodeIsChecked();
         verify(issuer, never()).issuePlatformAdminToken(any());
     }
 
+    /** Root BRX-RS-SECURITY-014: else whoever knows the password could try codes without an end. */
     @Test
-    void aWrongOrReusedCodeIsRefusedByTheIdentityOwner() throws Exception {
+    void aWrongOrReusedCodeIsAFailedPlatformLogin() throws Exception {
         when(jwtValidator.validate("challenge")).thenReturn(challenge());
         when(identities.findIdentityById(1L)).thenReturn(Optional.of(activeIdentity()));
         when(identities.findActivePlatformAdmin(1L)).thenReturn(Optional.of(admin(true)));
-        when(identities.verifyTotp(eq(1L), anyString())).thenReturn(false);
+        when(identities.completePlatformLogin(1L, "123456", 3, 10, ADDRESS)).thenReturn(PlatformLoginDecision.FAILED);
 
         AuthFlowException failure = assertThrows(AuthFlowException.class,
-                () -> verification.verify(new MfaVerifyCommand("challenge", "123456")));
+                () -> verification.verify(new MfaVerifyCommand("challenge", "123456", ADDRESS)));
 
         assertEquals(AuthFlowException.CODE_MFA_REQUIRED, failure.getErrorCode());
         verify(issuer, never()).issuePlatformAdminToken(any());
-        verify(identities, never()).recordSuccessfulLogin(any(), any());
     }
 
     @Test
@@ -118,13 +117,29 @@ class PlatformAdminMfaVerificationTest {
         when(jwtValidator.validate("challenge")).thenReturn(challenge());
         when(identities.findIdentityById(1L)).thenReturn(Optional.of(activeIdentity()));
         when(identities.findActivePlatformAdmin(1L)).thenReturn(Optional.of(admin(true)));
-        when(identities.platformLoginLockedUntil(1L)).thenReturn(Optional.of(Instant.now().plusSeconds(600)));
+        when(identities.completePlatformLogin(1L, "123456", 3, 10, ADDRESS)).thenReturn(PlatformLoginDecision.LOCKED);
 
         AuthFlowException failure = assertThrows(AuthFlowException.class,
-                () -> verification.verify(new MfaVerifyCommand("challenge", "123456")));
+                () -> verification.verify(new MfaVerifyCommand("challenge", "123456", ADDRESS)));
 
         assertEquals(AuthFlowException.CODE_ACCOUNT_LOCKED, failure.getErrorCode());
-        verify(identities, never()).verifyTotp(any(), anyString());
+        assertEquals("Too many failed logins. Please try again later.", failure.getMessage());
+        verify(issuer, never()).issuePlatformAdminToken(any());
+    }
+
+    /** Else everybody's right code would be called wrong, and nobody would look for the fault in the host. */
+    @Test
+    void aHostThatCannotCheckCodesSaysSo() throws Exception {
+        when(jwtValidator.validate("challenge")).thenReturn(challenge());
+        when(identities.findIdentityById(1L)).thenReturn(Optional.of(activeIdentity()));
+        when(identities.findActivePlatformAdmin(1L)).thenReturn(Optional.of(admin(true)));
+        when(identities.completePlatformLogin(1L, "123456", 3, 10, ADDRESS))
+                .thenReturn(PlatformLoginDecision.UNAVAILABLE);
+
+        AuthFlowException failure = assertThrows(AuthFlowException.class,
+                () -> verification.verify(new MfaVerifyCommand("challenge", "123456", ADDRESS)));
+
+        assertEquals(AuthFlowException.CODE_CAPABILITY_UNAVAILABLE, failure.getErrorCode());
         verify(issuer, never()).issuePlatformAdminToken(any());
     }
 
@@ -137,10 +152,10 @@ class PlatformAdminMfaVerificationTest {
         when(identities.findActivePlatformAdmin(1L)).thenReturn(Optional.of(admin(true)));
 
         AuthFlowException failure = assertThrows(AuthFlowException.class,
-                () -> verification.verify(new MfaVerifyCommand("challenge", "123456")));
+                () -> verification.verify(new MfaVerifyCommand("challenge", "123456", ADDRESS)));
 
         assertEquals(AuthFlowException.CODE_MFA_REQUIRED, failure.getErrorCode());
-        verify(identities, never()).verifyTotp(any(), anyString());
+        noCodeIsChecked();
     }
 
     @Test
@@ -150,17 +165,18 @@ class PlatformAdminMfaVerificationTest {
                 1L, "admin@example.invalid", "Admin", null, "DISABLED", false, 7L)));
 
         AuthFlowException failure = assertThrows(AuthFlowException.class,
-                () -> verification.verify(new MfaVerifyCommand("challenge", "123456")));
+                () -> verification.verify(new MfaVerifyCommand("challenge", "123456", ADDRESS)));
 
         assertEquals(AuthFlowException.CODE_INVALID_CREDENTIALS, failure.getErrorCode());
     }
 
     @Test
     void withoutAChallengeValidatorVerificationIsUnavailable() {
-        PlatformAdminMfaVerification withoutValidator = new PlatformAdminMfaVerification(identities, issuer, () -> null);
+        PlatformAdminMfaVerification withoutValidator =
+                new PlatformAdminMfaVerification(identities, issuer, () -> null, lockout());
 
         AuthFlowException failure = assertThrows(AuthFlowException.class,
-                () -> withoutValidator.verify(new MfaVerifyCommand("challenge", "123456")));
+                () -> withoutValidator.verify(new MfaVerifyCommand("challenge", "123456", ADDRESS)));
 
         assertEquals(AuthFlowException.CODE_CAPABILITY_UNAVAILABLE, failure.getErrorCode());
     }
@@ -168,10 +184,21 @@ class PlatformAdminMfaVerificationTest {
     @Test
     void aCodeThatIsNotSixDigitsIsRefusedBeforeAnything() {
         AuthFlowException failure = assertThrows(AuthFlowException.class,
-                () -> verification.verify(new MfaVerifyCommand("challenge", "12ab56")));
+                () -> verification.verify(new MfaVerifyCommand("challenge", "12ab56", ADDRESS)));
 
         assertEquals(AuthFlowException.CODE_MFA_REQUIRED, failure.getErrorCode());
         verify(identities, never()).findIdentityById(any());
+    }
+
+    private void noCodeIsChecked() {
+        verify(identities, never()).completePlatformLogin(any(), any(), anyInt(), anyInt(), any());
+    }
+
+    private static PlatformLoginLockoutProperties lockout() {
+        PlatformLoginLockoutProperties lockout = new PlatformLoginLockoutProperties();
+        lockout.setMaxFailedAttempts(3);
+        lockout.setLockMinutes(10);
+        return lockout;
     }
 
     private static AuthenticatedUser challenge() {

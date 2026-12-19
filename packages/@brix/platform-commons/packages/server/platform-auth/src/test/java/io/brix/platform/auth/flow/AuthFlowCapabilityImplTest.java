@@ -3,6 +3,7 @@ package io.brix.platform.auth.flow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -24,6 +25,7 @@ import io.runtime.sdk.capability.AuthFlowCapability.MfaVerifyCommand;
 import io.runtime.sdk.capability.IdentityAccountCapability;
 import io.runtime.sdk.capability.IdentityAccountCapability.IdentityRecord;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformAdminRecord;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformLoginDecision;
 import io.runtime.sdk.capability.TenantAccessCapability;
 import io.runtime.sdk.capability.JwtIssuerCapability;
 import io.runtime.sdk.capability.PasswordCapability;
@@ -111,9 +113,9 @@ class AuthFlowCapabilityImplTest {
 
             assertEquals(AuthFlowException.CODE_ACCOUNT_DISABLED, ex.getErrorCode(), status);
             verify(passwordCapability, never()).verify(any(), any());
-            verify(identityAccountCapability, never()).recordSuccessfulLogin(any(), any());
+            verify(identityAccountCapability, never()).completePlatformLogin(any(), any(), anyInt(), anyInt(), any());
             verify(identityAccountCapability, never())
-                    .recordFailedLogin(any(), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt(), any());
+                    .decidePlatformLogin(any(), anyBoolean(), anyInt(), anyInt(), any());
         }
     }
 
@@ -143,6 +145,8 @@ class AuthFlowCapabilityImplTest {
         when(identityAccountCapability.findActivePlatformAdmin(1L))
                 .thenReturn(java.util.Optional.of(new PlatformAdminRecord(
                         2L, 1L, "PLATFORM_SUPER_ADMIN", true)));
+        when(identityAccountCapability.decidePlatformLogin(1L, true, 5, 15, "127.0.0.1"))
+                .thenReturn(PlatformLoginDecision.PASSED);
         when(jwtIssuerCapability.issuePlatformMfaChallengeToken(any()))
                 .thenReturn("mfa-challenge");
         when(jwtIssuerCapability.getIdentityTokenExpirationSeconds()).thenReturn(300L);
@@ -152,11 +156,76 @@ class AuthFlowCapabilityImplTest {
 
         assertEquals(LoginStatus.MFA_REQUIRED, result.status());
         assertEquals("mfa-challenge", result.identityToken());
+        ArgumentCaptor<JwtIssuerCapability.PlatformMfaChallengeTokenRequest> request =
+                ArgumentCaptor.forClass(JwtIssuerCapability.PlatformMfaChallengeTokenRequest.class);
+        verify(jwtIssuerCapability).issuePlatformMfaChallengeToken(request.capture());
+        assertEquals(7L, request.getValue().tokenVersion(), "the version that went with the password");
         verify(jwtIssuerCapability, never()).issuePlatformAdminToken(any());
+        // Root BRX-RS-SECURITY-014: whoever knows the password could else try codes without an end.
+        verify(identityAccountCapability, never()).completePlatformLogin(any(), any(), anyInt(), anyInt(), any());
+    }
+
+    /** Attempts sent together may have locked the login after this one asked; its answer must not tell of the password. */
+    @Test
+    void aPasswordCheckedWhileOthersLockedThePlatformLoginIsRefusedTheSameWhetherItIsRight() {
+        for (boolean right : java.util.List.of(true, false)) {
+            IdentityAccountCapability identityAccountCapability = mock(IdentityAccountCapability.class);
+            PasswordCapability passwordCapability = mock(PasswordCapability.class);
+            JwtIssuerCapability jwtIssuerCapability = mock(JwtIssuerCapability.class);
+            AuthFlowCapabilityImpl authFlow = new AuthFlowCapabilityImpl(
+                    identityAccountCapability,
+                    mock(TenantAccessCapability.class),
+                    passwordCapability,
+                    jwtIssuerCapability,
+                    null);
+            when(identityAccountCapability.findIdentityByEmail("admin@example.invalid"))
+                    .thenReturn(java.util.Optional.of(new IdentityRecord(
+                            1L, "admin@example.invalid", "Admin", "hash", "ACTIVE", false, 7L)));
+            when(passwordCapability.verify("password", "hash")).thenReturn(right);
+            when(identityAccountCapability.findActivePlatformAdmin(1L))
+                    .thenReturn(java.util.Optional.of(new PlatformAdminRecord(2L, 1L, "PLATFORM_SUPER_ADMIN", true)));
+            when(identityAccountCapability.decidePlatformLogin(1L, right, 5, 15, "127.0.0.1"))
+                    .thenReturn(PlatformLoginDecision.LOCKED);
+
+            AuthFlowException ex = assertThrows(AuthFlowException.class,
+                    () -> authFlow.loginPlatformAdmin(
+                            new LoginCommand("admin@example.invalid", "password", "127.0.0.1")));
+
+            assertEquals(AuthFlowException.CODE_ACCOUNT_LOCKED, ex.getErrorCode());
+            assertEquals("Too many failed logins. Please try again later.", ex.getMessage());
+            verify(jwtIssuerCapability, never()).issuePlatformMfaChallengeToken(any());
+        }
+    }
+
+    /** Otherwise the count would tell whether the password of somebody who may not enter here is right. */
+    @Test
+    void theRightPasswordOfSomebodyWhoIsNoPlatformAdministratorIsAFailedLogin() {
+        IdentityAccountCapability identityAccountCapability = mock(IdentityAccountCapability.class);
+        PasswordCapability passwordCapability = mock(PasswordCapability.class);
+        AuthFlowCapabilityImpl authFlow = new AuthFlowCapabilityImpl(
+                identityAccountCapability,
+                mock(TenantAccessCapability.class),
+                passwordCapability,
+                mock(JwtIssuerCapability.class),
+                null);
+        when(identityAccountCapability.findIdentityByEmail("staff@example.invalid"))
+                .thenReturn(java.util.Optional.of(new IdentityRecord(
+                        1L, "staff@example.invalid", "Staff", "hash", "ACTIVE", false, 7L)));
+        when(passwordCapability.verify("password", "hash")).thenReturn(true);
+        when(identityAccountCapability.findActivePlatformAdmin(1L)).thenReturn(java.util.Optional.empty());
+        when(identityAccountCapability.decidePlatformLogin(1L, false, 5, 15, "127.0.0.1"))
+                .thenReturn(PlatformLoginDecision.FAILED);
+
+        AuthFlowException ex = assertThrows(AuthFlowException.class,
+                () -> authFlow.loginPlatformAdmin(
+                        new LoginCommand("staff@example.invalid", "password", "127.0.0.1")));
+
+        assertEquals(AuthFlowException.CODE_INVALID_CREDENTIALS, ex.getErrorCode());
+        verify(identityAccountCapability).decidePlatformLogin(1L, false, 5, 15, "127.0.0.1");
     }
 
     @Test
-    void wrongPlatformPasswordRecordsFailedLoginAttempt() {
+    void wrongPlatformPasswordIsAFailedLogin() {
         IdentityAccountCapability identityAccountCapability = mock(IdentityAccountCapability.class);
         TenantAccessCapability tenantAccessCapability = mock(TenantAccessCapability.class);
         PasswordCapability passwordCapability = mock(PasswordCapability.class);
@@ -178,13 +247,17 @@ class AuthFlowCapabilityImplTest {
                         false,
                         7L)));
         when(passwordCapability.verify("wrong", "hash")).thenReturn(false);
+        when(identityAccountCapability.findActivePlatformAdmin(1L))
+                .thenReturn(java.util.Optional.of(new PlatformAdminRecord(2L, 1L, "PLATFORM_SUPER_ADMIN", true)));
+        when(identityAccountCapability.decidePlatformLogin(1L, false, 5, 15, "127.0.0.1"))
+                .thenReturn(PlatformLoginDecision.FAILED);
 
         AuthFlowException ex = assertThrows(AuthFlowException.class,
                 () -> authFlow.loginPlatformAdmin(
                         new LoginCommand("admin@example.invalid", "wrong", "127.0.0.1")));
 
         assertEquals(AuthFlowException.CODE_INVALID_CREDENTIALS, ex.getErrorCode());
-        verify(identityAccountCapability).recordFailedLogin(1L, 5, 15, "127.0.0.1");
+        verify(identityAccountCapability).decidePlatformLogin(1L, false, 5, 15, "127.0.0.1");
         verify(jwtIssuerCapability, never()).issuePlatformMfaChallengeToken(any());
     }
 
@@ -258,7 +331,8 @@ class AuthFlowCapabilityImplTest {
 
         assertEquals(AuthFlowException.CODE_ACCOUNT_LOCKED, ex.getErrorCode());
         verify(passwordCapability, never()).verify(any(), any());
-        verify(identityAccountCapability, never()).recordFailedLogin(any(), anyInt(), anyInt(), any());
+        verify(identityAccountCapability, never())
+                .decidePlatformLogin(any(), anyBoolean(), anyInt(), anyInt(), any());
     }
 
     /** Root BRX-RS-SECURITY-014: the lock of the platform login says nothing about the other logins. */
@@ -296,8 +370,9 @@ class AuthFlowCapabilityImplTest {
         assertEquals(AuthFlowException.CODE_INVALID_CREDENTIALS, wrong.getErrorCode());
         assertEquals("identity-token", result.identityToken());
         verify(identityAccountCapability, never()).platformLoginLockedUntil(any());
-        verify(identityAccountCapability, never()).recordFailedLogin(any(), anyInt(), anyInt(), any());
-        verify(identityAccountCapability, never()).recordSuccessfulLogin(any(), any());
+        verify(identityAccountCapability, never())
+                .decidePlatformLogin(any(), anyBoolean(), anyInt(), anyInt(), any());
+        verify(identityAccountCapability, never()).completePlatformLogin(any(), any(), anyInt(), anyInt(), any());
     }
 
         @Test
@@ -315,7 +390,7 @@ class AuthFlowCapabilityImplTest {
                                 null,
                                 null,
                                 () -> mfaLoginSupport);
-                MfaVerifyCommand command = new MfaVerifyCommand("challenge", "123456");
+                MfaVerifyCommand command = new MfaVerifyCommand("challenge", "123456", "127.0.0.1");
                 LoginResult expected = new LoginResult(
                                 LoginStatus.COMPLETE,
                                 "access",
@@ -350,7 +425,7 @@ class AuthFlowCapabilityImplTest {
                                 null);
 
                 AuthFlowException ex = assertThrows(AuthFlowException.class,
-                                () -> authFlow.mfaVerify(new MfaVerifyCommand("challenge", "123456")));
+                                () -> authFlow.mfaVerify(new MfaVerifyCommand("challenge", "123456", "127.0.0.1")));
 
                 assertEquals(AuthFlowException.CODE_CAPABILITY_UNAVAILABLE, ex.getErrorCode());
         }

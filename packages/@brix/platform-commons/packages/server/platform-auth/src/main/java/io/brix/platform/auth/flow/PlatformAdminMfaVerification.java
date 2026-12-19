@@ -4,6 +4,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import io.brix.platform.auth.PlatformPermissions;
 import io.brix.platform.auth.context.AuthenticatedUser;
 import io.brix.platform.auth.enums.TokenRole;
@@ -17,6 +20,7 @@ import io.runtime.sdk.capability.AuthFlowCapability.MfaVerifyCommand;
 import io.runtime.sdk.capability.IdentityAccountCapability;
 import io.runtime.sdk.capability.IdentityAccountCapability.IdentityRecord;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformAdminRecord;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformLoginDecision;
 import io.runtime.sdk.capability.JwtIssuerCapability;
 
 /**
@@ -28,8 +32,14 @@ import io.runtime.sdk.capability.JwtIssuerCapability;
  * there, where the TOTP secret stays (identity-auth BRX-IA-CRED-003) and a code is accepted at most once (RFC 6238
  * §5.2). platform-identity therefore no longer implements a platform-auth interface (root BRX-RS-LIFE-010,
  * MESSAGE-001; standard-link plan L3.2).</p>
+ *
+ * <p>A wrong code is a failed platform login like a wrong password: the owner counts both together and decides what each
+ * attempt is answered (root BRX-RS-SECURITY-014; standard-link plan, convergence list, point 45c-3, D288). Only a login
+ * that gets through here starts the count anew.</p>
  */
 public final class PlatformAdminMfaVerification implements MfaLoginSupport {
+
+    private static final Logger log = LoggerFactory.getLogger(PlatformAdminMfaVerification.class);
 
     private static final String PLATFORM_SCOPE = "PLATFORM";
     private static final String ACTIVE = "ACTIVE";
@@ -37,6 +47,7 @@ public final class PlatformAdminMfaVerification implements MfaLoginSupport {
     private final IdentityAccountCapability identities;
     private final JwtIssuerCapability issuer;
     private final Supplier<JwtValidator> validator;
+    private final PlatformLoginLockoutProperties lockout;
 
     /**
      * Creates the verification.
@@ -45,14 +56,17 @@ public final class PlatformAdminMfaVerification implements MfaLoginSupport {
      * @param issuer the token issuer
      * @param validator the challenge validator, which the servlet adapter provides; absent, every verification
      *     fails as unavailable
+     * @param lockout how many failures lock the platform login, and for how long
      */
     public PlatformAdminMfaVerification(
             IdentityAccountCapability identities,
             JwtIssuerCapability issuer,
-            Supplier<JwtValidator> validator) {
+            Supplier<JwtValidator> validator,
+            PlatformLoginLockoutProperties lockout) {
         this.identities = Objects.requireNonNull(identities, "identities must not be null");
         this.issuer = Objects.requireNonNull(issuer, "issuer must not be null");
         this.validator = Objects.requireNonNull(validator, "validator must not be null");
+        this.lockout = Objects.requireNonNull(lockout, "lockout must not be null");
     }
 
     @Override
@@ -77,10 +91,16 @@ public final class PlatformAdminMfaVerification implements MfaLoginSupport {
                     AuthFlowException.CODE_MFA_SETUP_REQUIRED,
                     "Platform administrator MFA setup is required.");
         }
-        if (identities.platformLoginLockedUntil(identityId).isPresent()) {
-            throw AuthFlowCapabilityImpl.platformLoginLocked();
+        PlatformLoginDecision decision = identities.completePlatformLogin(identityId, command.otpCode(),
+                lockout.getMaxFailedAttempts(), lockout.getLockMinutes(), command.clientIp());
+        if (decision == PlatformLoginDecision.LOCKED) {
+            throw AuthFlowCapabilityImpl.platformLoginLocked(identityId);
         }
-        if (!identities.verifyTotp(identityId, command.otpCode())) {
+        if (decision == PlatformLoginDecision.UNAVAILABLE) {
+            throw capabilityUnavailable();
+        }
+        if (decision != PlatformLoginDecision.PASSED) {
+            log.warn("[AuthFlow] platform login failed — wrong or used code: identity={}", identityId);
             throw invalidMfa();
         }
 
@@ -94,7 +114,7 @@ public final class PlatformAdminMfaVerification implements MfaLoginSupport {
                 adminRole,
                 permissions,
                 identity.tokenVersion()));
-        identities.recordSuccessfulLogin(identityId, null);
+        log.info("[AuthFlow] platform admin login complete: identity={}", identityId);
 
         return new LoginResult(
                 LoginStatus.COMPLETE,
