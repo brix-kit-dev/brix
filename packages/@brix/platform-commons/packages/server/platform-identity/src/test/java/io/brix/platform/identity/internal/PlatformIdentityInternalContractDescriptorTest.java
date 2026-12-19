@@ -32,6 +32,7 @@ class PlatformIdentityInternalContractDescriptorTest {
         assertTrue(manifest.contains("providerId: platform-identity.internal.bootstrap-administration"));
         assertTrue(manifest.contains("contractId: " + PlatformIdentityAdministration.CONTRACT_ID));
         assertTrue(manifest.contains("contractType: " + PlatformIdentityAdministration.class.getName()));
+        assertTrue(manifest.contains("contractVersion: " + PlatformIdentityAdministration.CONTRACT_VERSION));
         assertTrue(manifest.contains("providerId: platform-identity.internal.identity-administration"));
         assertTrue(manifest.contains("owner: platform-identity"));
     }

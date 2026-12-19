@@ -68,11 +68,6 @@ public class TotpCapabilityImpl implements TotpCapability {
     }
 
     @Override
-    public boolean validateCode(String secret, String code) {
-        return matchTimeStep(secret, code).isPresent();
-    }
-
-    @Override
     public OptionalLong matchTimeStep(String secret, String code) {
         if (code == null || !code.matches("\\d{" + properties.getTotpDigits() + "}")) {
             return OptionalLong.empty();

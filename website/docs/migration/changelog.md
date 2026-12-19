@@ -932,6 +932,10 @@ All notable changes to Brix Framework are documented here.
   - The constructor `AuthFlowCapability.MfaVerifyCommand(String, String)`: the command names the caller's address as its
     third component, as `LoginCommand` does; it may be `null`. The internal contract `brix.internal.platform.auth-flow`,
     whose type this is, is 2.0.0 and platform-admin requires `>=2.0.0 <3.0.0`.
+- **Checking a code without its time step** (standard-link plan point 45c-4, D289; see Fixed), without a deprecation as
+  well, under the same exemption. `TotpCapability.validateCode(String, String)`: `matchTimeStep(String, String)` checks
+  the code and returns the time step it belongs to, which whoever accepts the code records, so that it works once. An
+  implementation of the interface has to provide it now; it was a default method that took every code for wrong.
 
 ### 🐛 Fixed
 
@@ -1253,6 +1257,19 @@ All notable changes to Brix Framework are documented here.
     `AUTH_CAPABILITY_UNAVAILABLE` and logs which of them is missing. It used to call every code wrong.
   - A host of an earlier version that still runs beside one of this version does neither, and the right password there
     clears the count: all this holds once the last such host has stopped.
+- **Of several requests with one setup link, one finishes the setup** (super-admin BRX-SA-SETUP-003, root
+  BRX-RS-DATA-030; standard-link plan point 45c-4, D289). The first platform administrator sets a password and an
+  authenticator app through a link that works once. Two requests that finished the setup at the same moment were both
+  told that they had, and the password of the later one stayed. One that started the enrollment again while another
+  finished the setup wrote the identity back as it had read it, pending and without a password: the link was used up and
+  Bootstrap closed by then, so nobody could sign in to the platform any more, and no endpoint could mend it. Requests
+  with one link now wait for each other, and those after the one that finished the setup change nothing.
+  - `POST /api/platform/auth/setup/totp/init` answers them, and a request whose link is missing, wrong or has run out,
+    400 with the new code `platform-admin.setup_link_invalid`. It answered 500 `platform.unknown`, with the failure's
+    stack in the log.
+  - The code that finished the setup does not sign in afterwards as well (RFC 6238 §5.2).
+  - A host of an earlier version that still runs beside one of this version does not wait: set the first administrator
+    up once the last such host has stopped.
 - **The address in an audit record is never looked up as a name.** `RequestMetadataMasking.maskAddress` took
   `999.1.1.1` for an address, which the JDK asks the DNS server for, so whoever sent such an `X-Forwarded-For` made the
   audited call wait for that server. It now takes strict addresses only.

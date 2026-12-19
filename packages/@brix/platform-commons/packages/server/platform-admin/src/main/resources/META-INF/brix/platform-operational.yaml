@@ -23,7 +23,8 @@ internalContracts:
       privilegeAllowlistRef: platform-admin.bootstrap-administration
     - contractId: brix.internal.platform.identity-administration
       contractType: io.brix.platform.identity.internal.PlatformIdentityAdministration
-      versionRange: ">=1.0.0 <2.0.0"
+      # 1.1.0 (standard-link plan point 45c-4, D289): a setup link that does not work is refused with its own exception.
+      versionRange: ">=1.1.0 <2.0.0"
       required: true
       privilegeAllowlistRef: platform-admin.identity-administration
     - contractId: brix.internal.platform.auth-flow

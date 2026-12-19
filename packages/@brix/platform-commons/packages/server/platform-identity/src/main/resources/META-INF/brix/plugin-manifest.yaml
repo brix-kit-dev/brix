@@ -62,7 +62,8 @@ internalContracts:
         - createFirstAdmin
     - contractId: brix.internal.platform.identity-administration
       contractType: io.brix.platform.identity.internal.PlatformIdentityAdministration
-      contractVersion: 1.0.0
+      # 1.1.0 (standard-link plan point 45c-4, D289): a setup link that does not work is refused with its own exception.
+      contractVersion: 1.1.0
       providerId: platform-identity.internal.identity-administration
       owner: platform-identity
 data:

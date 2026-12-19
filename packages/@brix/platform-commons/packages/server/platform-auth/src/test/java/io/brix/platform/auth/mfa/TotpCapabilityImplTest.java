@@ -1,8 +1,6 @@
 package io.brix.platform.auth.mfa;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -39,9 +37,12 @@ class TotpCapabilityImplTest {
         TotpCapabilityImpl totp = new TotpCapabilityImpl(
                 properties, Clock.fixed(Instant.ofEpochSecond(59), ZoneOffset.UTC), new SecureRandom());
 
-        assertTrue(totp.validateCode("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "287082"));
-        assertFalse(totp.validateCode("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "94287082"));
-        assertFalse(totp.validateCode("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "abcdef"));
+        // A made-up TOTP secret for the test.
+        String secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"; // gitleaks:allow
+
+        assertEquals(OptionalLong.of(1L), totp.matchTimeStep(secret, "287082"));
+        assertEquals(OptionalLong.empty(), totp.matchTimeStep(secret, "94287082"));
+        assertEquals(OptionalLong.empty(), totp.matchTimeStep(secret, "abcdef"));
     }
 
     @Test
@@ -55,7 +56,6 @@ class TotpCapabilityImplTest {
         String secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"; // gitleaks:allow
 
         assertEquals(OptionalLong.of(1L), totp.matchTimeStep(secret, "287082"));
-        assertTrue(totp.validateCode(secret, "287082"));
         assertEquals(OptionalLong.empty(), totp.matchTimeStep(secret, "000000"));
         assertEquals(OptionalLong.empty(), totp.matchTimeStep(secret, null));
     }

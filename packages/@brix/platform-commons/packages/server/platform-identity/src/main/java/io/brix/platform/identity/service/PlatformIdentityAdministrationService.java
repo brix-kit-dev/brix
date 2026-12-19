@@ -9,6 +9,7 @@ package io.brix.platform.identity.service;
 import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -28,6 +29,7 @@ import io.brix.platform.identity.internal.PlatformIdentityAdministration;
 import io.brix.platform.identity.internal.PlatformPageRequest;
 import io.brix.platform.identity.internal.PlatformPageView;
 import io.brix.platform.identity.internal.PlatformSetupCompletionView;
+import io.brix.platform.identity.internal.SetupLinkRefusedException;
 import io.brix.platform.identity.internal.SetupTokenView;
 import io.brix.platform.identity.internal.SetupTotpChallengeView;
 import io.brix.platform.identity.repository.IdentityRepository;
@@ -78,7 +80,7 @@ public class PlatformIdentityAdministrationService implements PlatformIdentityAd
 
     @Override
     public SetupTokenView validateSetupToken(String setupToken) {
-        SetupToken token = requireUsableToken(setupToken);
+        SetupToken token = requireUsableToken(setupToken, false);
         Identity identity = requireIdentity(token.getIdentityId());
         return new SetupTokenView(
                 true,
@@ -91,7 +93,7 @@ public class PlatformIdentityAdministrationService implements PlatformIdentityAd
 
     @Override
     public SetupTotpChallengeView initTotp(String setupToken) {
-        SetupToken token = requireUsableToken(setupToken);
+        SetupToken token = requireUsableToken(setupToken, true);
         Identity identity = requireIdentity(token.getIdentityId());
         TotpCapability totp = totpCapability.orElseThrow(
                 () -> new IllegalStateException("TotpCapability is required"));
@@ -107,7 +109,7 @@ public class PlatformIdentityAdministrationService implements PlatformIdentityAd
 
     @Override
     public PlatformSetupCompletionView completeSetup(CompletePlatformSetupCommand command) {
-        SetupToken token = requireUsableToken(command.setupToken());
+        SetupToken token = requireUsableToken(command.setupToken(), true);
         Identity identity = requireIdentity(token.getIdentityId());
         if (!challengeId(command.setupToken(), identity.getId()).equals(command.challengeId())) {
             throw new IllegalArgumentException("setup challenge is invalid");
@@ -127,8 +129,8 @@ public class PlatformIdentityAdministrationService implements PlatformIdentityAd
         if (encryptedSecret == null || encryptedSecret.isBlank()) {
             throw new IllegalStateException("TOTP enrollment has not been initialized");
         }
-        String secret = encryption.decryptSecret(encryptedSecret);
-        if (!totp.validateCode(secret, command.totpCode())) {
+        OptionalLong step = totp.matchTimeStep(encryption.decryptSecret(encryptedSecret), command.totpCode());
+        if (step.isEmpty()) {
             throw new IllegalArgumentException("TOTP code is invalid");
         }
 
@@ -138,6 +140,8 @@ public class PlatformIdentityAdministrationService implements PlatformIdentityAd
         identity.setStatus(IdentityStatus.ACTIVE);
         identity.setMfaEnabled(true);
         identity.setMfaBoundAt(OffsetDateTime.now());
+        // RFC 6238 §5.2: the code that completed the setup cannot also sign in.
+        identity.setMfaLastUsedStep(step.getAsLong());
         identity.setTokenVersion(identity.getTokenVersion() + 1);
         identity.clearFailedLogins();
         identityRepository.save(identity);
@@ -193,14 +197,22 @@ public class PlatformIdentityAdministrationService implements PlatformIdentityAd
                 : platformAdminRepository.findPlatformAdminPageByStatusAndTerm(status, term, pageable);
     }
 
-    private SetupToken requireUsableToken(String setupToken) {
+    /**
+     * The token of a setup link that still works. Whoever goes on to write locks its row first and reads the identity
+     * after that: of several requests with one link, each finds what the one before it left, and none comes after the
+     * one that finished.
+     */
+    private SetupToken requireUsableToken(String setupToken, boolean forUpdate) {
         if (setupToken == null || setupToken.isBlank()) {
-            throw new IllegalArgumentException("setup token is required");
+            throw new SetupLinkRefusedException("setup token is required");
         }
-        SetupToken token = setupTokenRepository.findByTokenHash(SecretHashing.sha256Base64Url(setupToken))
-                .orElseThrow(() -> new IllegalArgumentException("setup token is invalid"));
+        String hash = SecretHashing.sha256Base64Url(setupToken);
+        SetupToken token = (forUpdate
+                ? setupTokenRepository.findByTokenHashForUpdate(hash)
+                : setupTokenRepository.findByTokenHash(hash))
+                .orElseThrow(() -> new SetupLinkRefusedException("setup token is invalid"));
         if (!isSupportedPurpose(token.getPurpose()) || !token.isUsable(OffsetDateTime.now())) {
-            throw new IllegalArgumentException("setup token is invalid");
+            throw new SetupLinkRefusedException("setup token is invalid");
         }
         return token;
     }
@@ -217,7 +229,7 @@ public class PlatformIdentityAdministrationService implements PlatformIdentityAd
         Identity identity = identityRepository.findById(identityId)
                 .orElseThrow(() -> new IllegalArgumentException("identity is missing"));
         if (identity.getStatus() != IdentityStatus.PENDING_SETUP) {
-            throw new IllegalArgumentException("identity is not pending setup");
+            throw new SetupLinkRefusedException("identity is not pending setup");
         }
         return identity;
     }

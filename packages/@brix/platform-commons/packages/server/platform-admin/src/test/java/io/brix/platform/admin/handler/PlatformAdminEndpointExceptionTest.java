@@ -27,6 +27,7 @@ import io.runtime.sdk.error.ErrorCategory;
  * {@code PLATFORM_BOOTSTRAP_INVALID_REQUEST} 400 and {@code PLATFORM_AUDIT_WRITE_FAILED} 503. What the bootstrap owner
  * refuses is its own code since contract 3.0.0, so {@code platform-admin.bootstrap_not_ready} is gone and
  * {@code platform-admin.bootstrap_request_invalid} is left for a body that is no JSON object (39g, D269).
+ * {@code platform-admin.setup_link_invalid} answers what used to be {@code platform.unknown}, 500 (D289).
  */
 class PlatformAdminEndpointExceptionTest {
 
@@ -36,6 +37,7 @@ class PlatformAdminEndpointExceptionTest {
         expected.put("platform-admin.audit_query_invalid", ErrorCategory.INVALID);
         expected.put("platform-admin.audit_write_failed", ErrorCategory.UNAVAILABLE);
         expected.put("platform-admin.bootstrap_request_invalid", ErrorCategory.INVALID);
+        expected.put("platform-admin.setup_link_invalid", ErrorCategory.INVALID);
 
         Map<String, ErrorCategory> declared = Arrays.stream(PlatformAdminEndpointException.Code.values())
             .collect(Collectors.toMap(PlatformAdminEndpointException.Code::wireCode,

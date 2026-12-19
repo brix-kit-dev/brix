@@ -17,6 +17,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.OffsetDateTime;
 import java.util.Optional;
+import java.util.OptionalLong;
 
 import org.junit.jupiter.api.Test;
 
@@ -26,6 +27,7 @@ import io.brix.platform.identity.entity.SetupToken;
 import io.brix.platform.identity.enums.IdentityStatus;
 import io.brix.platform.identity.enums.PlatformAdminRole;
 import io.brix.platform.identity.internal.CompletePlatformSetupCommand;
+import io.brix.platform.identity.internal.SetupLinkRefusedException;
 import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformAdminRepository;
 import io.brix.platform.identity.repository.SetupTokenRepository;
@@ -59,13 +61,15 @@ class PlatformIdentityAdministrationSetupServiceTest {
         Identity identity = pendingIdentity(77L);
         when(setupTokenRepository.findByTokenHash(SecretHashing.sha256Base64Url(rawToken)))
             .thenReturn(Optional.of(token));
+        when(setupTokenRepository.findByTokenHashForUpdate(SecretHashing.sha256Base64Url(rawToken)))
+            .thenReturn(Optional.of(token));
         when(identityRepository.findById(77L)).thenReturn(Optional.of(identity));
 
         var service = service();
 
-        assertThrows(IllegalArgumentException.class, () -> service.validateSetupToken(rawToken));
-        assertThrows(IllegalArgumentException.class, () -> service.initTotp(rawToken));
-        assertThrows(IllegalArgumentException.class, () -> service.completeSetup(new CompletePlatformSetupCommand(
+        assertThrows(SetupLinkRefusedException.class, () -> service.validateSetupToken(rawToken));
+        assertThrows(SetupLinkRefusedException.class, () -> service.initTotp(rawToken));
+        assertThrows(SetupLinkRefusedException.class, () -> service.completeSetup(new CompletePlatformSetupCommand(
             rawToken, "challenge", "Password!2026", "123456")));
         assertEquals(IdentityStatus.PENDING_SETUP, identity.getStatus());
         assertNull(token.getUsedAt());
@@ -85,7 +89,7 @@ class PlatformIdentityAdministrationSetupServiceTest {
         Identity identity = pendingIdentity(88L);
         identity.setFailedLoginCount(5);
         identity.setLockedUntil(OffsetDateTime.now().plusMinutes(15));
-        when(setupTokenRepository.findByTokenHash(SecretHashing.sha256Base64Url(rawToken)))
+        when(setupTokenRepository.findByTokenHashForUpdate(SecretHashing.sha256Base64Url(rawToken)))
             .thenReturn(Optional.of(token));
         when(identityRepository.findById(88L)).thenReturn(Optional.of(identity));
         when(platformAdminRepository.findByIdentityId(88L))
@@ -93,7 +97,7 @@ class PlatformIdentityAdministrationSetupServiceTest {
         when(totpCapability.generateSecret()).thenReturn("totp-secret");
         when(encryptionCapability.encryptSecret("totp-secret")).thenReturn("encrypted-secret");
         when(encryptionCapability.decryptSecret("encrypted-secret")).thenReturn("totp-secret");
-        when(totpCapability.validateCode("totp-secret", "123456")).thenReturn(true);
+        when(totpCapability.matchTimeStep("totp-secret", "123456")).thenReturn(OptionalLong.of(42));
         when(passwordCapability.hash("Password!2026")).thenReturn("password-hash");
 
         var service = service();
@@ -103,7 +107,40 @@ class PlatformIdentityAdministrationSetupServiceTest {
         assertEquals(IdentityStatus.ACTIVE, identity.getStatus());
         assertFalse(identity.isPlatformLoginLocked(), "the failures with the old credentials are over");
         assertEquals(0, identity.getFailedLoginCount());
+        assertFalse(identity.useTotpStep(42), "the code that completed the setup works no second time");
         verify(bootstrapCompletionListener, times(1)).completeIfEligible(88L);
+    }
+
+    /** The caller answers these as an expected failure, whatever else an enrollment may fail with as a fault (D289). */
+    @Test
+    void aLinkThatDoesNotWorkIsRefusedAsSuch() {
+        SetupToken used = setupToken(99L, SetupTokenPurposes.INITIAL_SETUP);
+        used.setUsedAt(OffsetDateTime.now());
+        SetupToken runOut = setupToken(99L, SetupTokenPurposes.INITIAL_SETUP);
+        runOut.setExpiresAt(OffsetDateTime.now().minusSeconds(1));
+        SetupToken works = setupToken(99L, SetupTokenPurposes.INITIAL_SETUP);
+        linkTo("used", used);
+        linkTo("run-out", runOut);
+        linkTo("works", works);
+        Identity identity = pendingIdentity(99L);
+        when(identityRepository.findById(99L)).thenReturn(Optional.of(identity));
+        when(totpCapability.generateSecret()).thenReturn("totp-secret");
+        when(encryptionCapability.encryptSecret("totp-secret")).thenThrow(new IllegalArgumentException("no such key"));
+        var service = service();
+
+        for (String link : new String[] {null, " ", "unknown", "used", "run-out"}) {
+            assertThrows(SetupLinkRefusedException.class, () -> service.initTotp(link), link);
+        }
+        assertEquals(IllegalArgumentException.class,
+            assertThrows(IllegalArgumentException.class, () -> service.initTotp("works")).getClass());
+        identity.setStatus(IdentityStatus.ACTIVE);
+        assertThrows(SetupLinkRefusedException.class, () -> service.initTotp("works"));
+        verify(identityRepository, never()).save(any());
+    }
+
+    private void linkTo(String link, SetupToken token) {
+        when(setupTokenRepository.findByTokenHashForUpdate(SecretHashing.sha256Base64Url(link)))
+            .thenReturn(Optional.of(token));
     }
 
     private PlatformIdentityAdministrationService service() {

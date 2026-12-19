@@ -5,6 +5,7 @@
  */
 package io.brix.platform.identity.service;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.sql.Connection;
@@ -12,7 +13,13 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import org.flywaydb.core.Flyway;
@@ -71,8 +78,43 @@ final class IdentityPostgres {
         }
     }
 
+    /**
+     * What these calls answer, in the order in which they arrived. The meeting is arranged, not hoped for: the identity's
+     * row is held until each call waits for a lock, for that row or for one that a call before it holds.
+     */
+    <T> List<T> together(long identity, List<Callable<T>> calls) throws Exception {
+        return meeting("SELECT id FROM sys_identity WHERE id = " + identity + " FOR UPDATE", calls);
+    }
+
+    /** What the call answers when somebody else's change of the same identity is under way, which commits before it. */
+    <T> T whileItChanges(long identity, String change, Callable<T> call) throws Exception {
+        return meeting("UPDATE sys_identity SET " + change + " WHERE id = " + identity, List.of(call)).get(0);
+    }
+
+    private <T> List<T> meeting(String first, List<Callable<T>> calls) throws Exception {
+        ExecutorService callers = Executors.newFixedThreadPool(calls.size());
+        List<Future<T>> answers = new ArrayList<>();
+        try (Connection held = connect(); Statement statement = held.createStatement()) {
+            held.setAutoCommit(false);
+            statement.execute(first);
+            for (Callable<T> call : calls) {
+                answers.add(callers.submit(call));
+                awaitSessionsWaitingForALock(answers.size());
+            }
+            held.commit();
+        } finally {
+            callers.shutdown();
+            assertTrue(callers.awaitTermination(2 * LIMIT_SECONDS, TimeUnit.SECONDS), "a call never ended");
+        }
+        List<T> given = new ArrayList<>();
+        for (Future<T> answer : answers) {
+            given.add(answer.get());
+        }
+        return given;
+    }
+
     /** Returns once PostgreSQL shows this many sessions of the database waiting for a lock. */
-    void awaitSessionsWaitingForALock(int sessions) throws Exception {
+    private void awaitSessionsWaitingForALock(int sessions) throws Exception {
         long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(LIMIT_SECONDS / 2);
         int waiting = -1;
         // A connection of its own without a transaction: each statement then sees the sessions as they are now.

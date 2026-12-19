@@ -16,6 +16,7 @@ import java.util.ServiceLoader;
 import org.junit.jupiter.api.Test;
 
 import io.brix.platform.identity.internal.PlatformBootstrapAdministration;
+import io.brix.platform.identity.internal.PlatformIdentityAdministration;
 import io.brix.platform.tenant.internal.TenantAdministration;
 import io.runtime.orchestrator.internalcontract.BrixRange;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptorLoader;
@@ -56,10 +57,12 @@ class PlatformAdminOperationalDescriptorTest {
         assertEquals(">=3.0.0 <4.0.0", bootstrapContract.versionRange());
         assertTrue(BrixRange.contains(PlatformBootstrapAdministration.CONTRACT_VERSION,
                 bootstrapContract.versionRange()));
+        // Standard-link plan point 45c-4, D289: contract 1.1.0 refuses a setup link with an exception of its own.
         assertTrue(descriptor.requiredContracts().stream()
             .anyMatch(contract -> "brix.internal.platform.identity-administration".equals(contract.contractId())
-                && "io.brix.platform.identity.internal.PlatformIdentityAdministration"
-                    .equals(contract.contractType())));
+                && "io.brix.platform.identity.internal.PlatformIdentityAdministration".equals(contract.contractType())
+                && ">=1.1.0 <2.0.0".equals(contract.versionRange())
+                && BrixRange.contains(PlatformIdentityAdministration.CONTRACT_VERSION, contract.versionRange())));
         // Standard-link plan point 45c-3, D288: contract 2.0.0 gave the second step's command the caller's address.
         assertTrue(descriptor.requiredContracts().stream()
             .anyMatch(contract -> "brix.internal.platform.auth-flow".equals(contract.contractId())

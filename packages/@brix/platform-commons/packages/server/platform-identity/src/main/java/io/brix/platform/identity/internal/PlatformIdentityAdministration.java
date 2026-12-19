@@ -14,14 +14,15 @@ public interface PlatformIdentityAdministration {
     /** Stable contract identifier declared in Runtime descriptors. */
     String CONTRACT_ID = "brix.internal.platform.identity-administration";
 
-    /** Contract version for Runtime Shell 3.0.10 Phase 5. */
-    String CONTRACT_VERSION = "1.0.0";
+    /** Contract version; 1.1.0 refuses a setup link with {@link SetupLinkRefusedException}. */
+    String CONTRACT_VERSION = "1.1.0";
 
     /**
      * Validates a setup token without consuming it.
      *
      * @param setupToken raw setup token
      * @return validation view
+     * @throws SetupLinkRefusedException when the link does not work, or no longer does
      */
     SetupTokenView validateSetupToken(String setupToken);
 
@@ -30,6 +31,7 @@ public interface PlatformIdentityAdministration {
      *
      * @param setupToken raw setup token
      * @return TOTP challenge view
+     * @throws SetupLinkRefusedException when the link does not work, or no longer does
      */
     SetupTotpChallengeView initTotp(String setupToken);
 
@@ -38,6 +40,7 @@ public interface PlatformIdentityAdministration {
      *
      * @param command setup completion command
      * @return completion view
+     * @throws SetupLinkRefusedException when the link does not work, or no longer does
      */
     PlatformSetupCompletionView completeSetup(CompletePlatformSetupCommand command);
 

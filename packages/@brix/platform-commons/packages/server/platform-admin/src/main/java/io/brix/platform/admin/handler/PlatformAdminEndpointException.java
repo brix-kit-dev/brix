@@ -17,7 +17,8 @@ import io.runtime.sdk.error.ErrorCode;
  * lowercase, and its category gives it the status the old code had; the changelog lists the old names (standard-link
  * queue item 39, 39d, D263). The tenant owner's failures are its own {@code TenantAdministrationException}s (39c), and
  * the bootstrap owner's its own {@code PlatformBootstrapAdministrationException}s (39g, D269); the old platform login,
- * TOTP login and setup endpoints still go through {@link PlatformEndpointErrors} (D262).
+ * TOTP login and setup endpoints still go through {@link PlatformEndpointErrors} (D262), but for the start of the
+ * setup, which used to answer 500 (D289).
  */
 final class PlatformAdminEndpointException extends BrixException {
 
@@ -40,7 +41,9 @@ final class PlatformAdminEndpointException extends BrixException {
          * The bootstrap session request's body is not a JSON object. The runtime does not check the request of this
          * untyped handler against its schema. What the bootstrap owner refuses is its own code (39g, D269).
          */
-        BOOTSTRAP_REQUEST_INVALID("platform-admin.bootstrap_request_invalid", ErrorCategory.INVALID);
+        BOOTSTRAP_REQUEST_INVALID("platform-admin.bootstrap_request_invalid", ErrorCategory.INVALID),
+        /** The setup link that starts the enrollment of an authenticator app is missing, wrong, run out or used up. */
+        SETUP_LINK_INVALID("platform-admin.setup_link_invalid", ErrorCategory.INVALID);
 
         private final String wireCode;
         private final ErrorCategory category;
