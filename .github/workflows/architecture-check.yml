@@ -59,7 +59,7 @@ on:
       - 'pom.xml'
       - 'pnpm-lock.yaml'
   push:
-    branches: [main, develop]
+    branches: [main, develop, 'ci-proof/**']
 
 # Cancel superseded pull request runs to keep the queue short. A push runs to the end, so each push to main has a
 # result of its own (standard-link plan queue item 16, 16b).

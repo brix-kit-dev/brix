@@ -27,7 +27,7 @@ on:
       - '**/package.json'
       - '**/vitest.config.*'
   push:
-    branches: [main, develop]
+    branches: [main, develop, 'ci-proof/**']
   workflow_dispatch:
 
 concurrency:
