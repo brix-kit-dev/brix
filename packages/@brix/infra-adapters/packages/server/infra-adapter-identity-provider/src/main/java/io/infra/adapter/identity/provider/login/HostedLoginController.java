@@ -25,10 +25,6 @@ import org.springframework.security.core.context.SecurityContextHolderStrategy;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfToken;
-import org.springframework.security.web.savedrequest.DefaultSavedRequest;
-import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
-import org.springframework.security.web.savedrequest.RequestCache;
-import org.springframework.security.web.savedrequest.SavedRequest;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -41,6 +37,7 @@ import io.infra.adapter.identity.provider.IdentityProviderProperties;
 import io.infra.adapter.identity.provider.authorization.HostedLoginAuthentication;
 import io.infra.adapter.identity.provider.support.CallerSource;
 import io.infra.adapter.identity.provider.support.EncryptedStateStore;
+import io.infra.adapter.identity.provider.support.LoginCookie;
 import io.infra.adapter.identity.provider.support.LoginSessionRevocations;
 import io.infra.adapter.identity.provider.support.Secrets;
 import io.infra.adapter.identity.provider.support.SourceRateLimiter;
@@ -66,9 +63,10 @@ import io.runtime.sdk.capability.TenantAccessCapability.TenantMembershipRecord;
  * with several, the page chooses with one-time selection tickets (multi-tenant 5.1 §9.3); the
  * stable contextId never reaches the page before tokens exist.</p>
  *
- * <p>The login session cookie is the only client state; no token is returned here
- * ({@code BRX-IA-FLOW-003}). After the last step the browser continues the saved authorization
- * request, which returns a code to the BFF.</p>
+ * <p>Cookies are the only client state; no token is returned here ({@code BRX-IA-FLOW-003}). The
+ * login session begins with the right password or with an invitation link. What a login needs before
+ * that, its browser keeps ({@link LoginCookie}), so that callers nobody knows take no memory. After
+ * the last step the browser continues the authorization request, which returns a code to the BFF.</p>
  *
  * <p>A FIRST_OWNER invitation link opens the same steps for the invited email
  * ({@code BRX-IA-ONBOARD-002}); after both factors the tenant Owner's acceptance entry accepts the
@@ -109,6 +107,7 @@ public class HostedLoginController {
     private final String issuer;
     private final SourceRateLimiter failures;
     private final SourceRateLimiter codeFailures;
+    private final SourceRateLimiter logins;
     private final SourceRateLimiter selections;
     private final SourceRateLimiter invitationLookups;
     private final SelectionTickets tickets;
@@ -116,7 +115,6 @@ public class HostedLoginController {
     private final Clock clock;
     private final SecurityContextRepository contexts = new HttpSessionSecurityContextRepository();
     private final SecurityContextHolderStrategy contextHolder = SecurityContextHolder.getContextHolderStrategy();
-    private final RequestCache requestCache = new HttpSessionRequestCache();
     private volatile String timingHash;
 
     public HostedLoginController(IdentityAccountCapability identities, PasswordCapability passwords,
@@ -133,6 +131,8 @@ public class HostedLoginController {
                 properties.getLogin().requireThrottleWindow(), clock);
         this.codeFailures = new SourceRateLimiter(properties.getLogin().getMaxCodeFailuresPerIdentity(),
                 properties.getLogin().requireThrottleWindow(), clock);
+        // Every right password begins a session, also without a code, and any request that has its cookie keeps it.
+        this.logins = new SourceRateLimiter(20, properties.getLogin().requireThrottleWindow(), clock);
         // §9.3 (3): selection is throttled per identity against probing other contexts.
         this.selections = new SourceRateLimiter(10, properties.getLogin().requireThrottleWindow(), clock);
         this.invitationLookups = new SourceRateLimiter(20, properties.getLogin().requireThrottleWindow(), clock);
@@ -164,7 +164,8 @@ public class HostedLoginController {
      * asked for. Acceptance itself happens after both factors, in the tenant Owner.
      */
     @PostMapping("/invitation")
-    public ResponseEntity<LoginStep> invitation(@RequestBody InvitationRequest body, HttpServletRequest request) {
+    public ResponseEntity<LoginStep> invitation(@RequestBody InvitationRequest body, HttpServletRequest request,
+                                                HttpServletResponse response) {
         String token = body == null || body.token() == null ? null : body.token().trim();
         if (token == null || token.isEmpty() || token.length() > MAX_TOKEN_LENGTH) {
             return reply(HttpStatus.BAD_REQUEST, STEP_INVITATION_INVALID, "invitation_invalid");
@@ -178,35 +179,42 @@ public class HostedLoginController {
             audit.info("event=identity.invitation.invalid source={}", request.getRemoteAddr());
             return reply(HttpStatus.NOT_FOUND, STEP_INVITATION_INVALID, "invitation_invalid");
         }
+        // Opening a link begins a session, so nobody opens one any number of times, wherever they come from.
+        if (!invitationLookups.tryAcquire("link|" + Secrets.sha256(token))) {
+            return reply(HttpStatus.TOO_MANY_REQUESTS, STEP_INVITATION_INVALID, "too_many_attempts");
+        }
         FirstOwnerInvitationRecord invitation = found.get();
         InvitationSummary summary = new InvitationSummary(invitation.tenantName(), identifier);
         Optional<IdentityRecord> identity = identities.findIdentityByEmail(identifier);
-        HttpSession session = request.getSession();
+        LoginCookie.IDENTIFIER.clear(response);
         if (identity.isEmpty() || PENDING_SETUP.equals(identity.get().status())) {
             // The invitee sets the account up first; completing that setup sends the link anew.
-            session.removeAttribute(TRANSACTION);
+            endTransaction(request);
             return ResponseEntity.ok(new LoginStep(STEP_INVITATION_SETUP_REQUIRED, null, null, null, null, summary));
         }
-        session.setAttribute(TRANSACTION, new LoginTransaction(identifier, identity.get().id(), clock.instant(),
-                STEP_PASSWORD, new LoginTransaction.Invitation(token, invitation.tenantId(), invitation.tenantName())));
+        request.getSession().setAttribute(TRANSACTION, new LoginTransaction(identifier, identity.get().id(),
+                clock.instant(), STEP_PASSWORD,
+                new LoginTransaction.Invitation(token, invitation.tenantId(), invitation.tenantName())));
         audit.info("event=identity.invitation.opened identity={} tenant={}", identity.get().id(), invitation.tenantId());
         return ResponseEntity.ok(new LoginStep(STEP_PASSWORD, null, null, null, null, summary));
     }
 
+    /** Takes any identifier for now: whether there is such an account only shows with the password. */
     @PostMapping("/identify")
-    public ResponseEntity<LoginStep> identify(@RequestBody IdentifyRequest body, HttpServletRequest request) {
+    public ResponseEntity<LoginStep> identify(@RequestBody IdentifyRequest body, HttpServletRequest request,
+                                              HttpServletResponse response) {
         String identifier = normalize(body == null ? null : body.identifier());
         if (identifier == null) {
             return reply(HttpStatus.BAD_REQUEST, STEP_IDENTIFY, "invalid_identifier");
         }
-        Long identityId = identities.findIdentityByEmail(identifier).map(IdentityRecord::id).orElse(null);
-        request.getSession().setAttribute(TRANSACTION,
-                new LoginTransaction(identifier, identityId, clock.instant(), STEP_PASSWORD));
+        endTransaction(request);
+        LoginCookie.IDENTIFIER.write(response, identifier, properties.getLogin().getTransactionTimeout());
         return reply(HttpStatus.OK, STEP_PASSWORD, null);
     }
 
     @PostMapping("/password")
-    public ResponseEntity<LoginStep> password(@RequestBody PasswordRequest body, HttpServletRequest request) {
+    public ResponseEntity<LoginStep> password(@RequestBody PasswordRequest body, HttpServletRequest request,
+                                              HttpServletResponse response) {
         Optional<LoginTransaction> found = transaction(request).filter(tx -> STEP_PASSWORD.equals(tx.step()));
         if (found.isEmpty()) {
             return reply(HttpStatus.CONFLICT, currentStep(request), "step_expired");
@@ -217,22 +225,33 @@ public class HostedLoginController {
             return reply(HttpStatus.TOO_MANY_REQUESTS, STEP_PASSWORD, "too_many_attempts");
         }
         String password = body == null ? null : body.password();
-        Optional<IdentityRecord> signedIn = place.get().judge(() -> signIn(tx, password), Optional::isEmpty);
-        if (signedIn.isEmpty()) {
+        Attempt attempt = place.get().judge(() -> attempt(tx.identifier(), password), tried -> !tried.right());
+        IdentityRecord identity = attempt.identity();
+        if (!attempt.right()) {
             audit.info("event=identity.login.failed step=password identity={} source={}",
-                    tx.identityId(), request.getRemoteAddr());
+                    identity == null ? null : identity.id(), request.getRemoteAddr());
             return reply(HttpStatus.UNAUTHORIZED, STEP_PASSWORD, "invalid_credentials");
         }
-        IdentityRecord identity = signedIn.get();
-        if (identity.passwordMustChange()) {
-            tx.step(STEP_PASSWORD_CHANGE_REQUIRED);
-        } else if (!identities.isTotpEnabled(identity.id())) {
-            tx.step(STEP_MFA_SETUP_REQUIRED);
-        } else {
-            tx.step(STEP_TOTP);
+        String identityKey = String.valueOf(identity.id());
+        if (!logins.tryAcquire(identityKey)) {
+            return reply(HttpStatus.TOO_MANY_REQUESTS, STEP_PASSWORD, "too_many_attempts");
         }
-        request.getSession().setAttribute(TRANSACTION, tx);
-        return reply(HttpStatus.OK, tx.step(), null);
+        if (logins.isExhausted(identityKey)) {
+            // Nobody signs in that often: a program does, or somebody who has the password and no code.
+            audit.warn("event=identity.login.logins_exhausted identity={} source={}", identity.id(), request.getRemoteAddr());
+        }
+        String step;
+        if (identity.passwordMustChange()) {
+            step = STEP_PASSWORD_CHANGE_REQUIRED;
+        } else if (!identities.isTotpEnabled(identity.id())) {
+            step = STEP_MFA_SETUP_REQUIRED;
+        } else {
+            step = STEP_TOTP;
+        }
+        LoginCookie.IDENTIFIER.clear(response);
+        request.getSession().setAttribute(TRANSACTION,
+                new LoginTransaction(tx.identifier(), identity.id(), tx.startedAt(), step, tx.invitation()));
+        return reply(HttpStatus.OK, step, null);
     }
 
     @PostMapping("/totp")
@@ -389,31 +408,29 @@ public class HostedLoginController {
 
     /** Starts over with another identifier. */
     @PostMapping("/restart")
-    public LoginStep restart(HttpServletRequest request) {
-        HttpSession session = request.getSession(false);
-        if (session != null) {
-            session.removeAttribute(TRANSACTION);
-        }
+    public LoginStep restart(HttpServletRequest request, HttpServletResponse response) {
+        endTransaction(request);
+        LoginCookie.IDENTIFIER.clear(response);
         return new LoginStep(STEP_IDENTIFY, null, null, null, null);
     }
 
     /** Ends the login session of the identity protocol surface. */
     @PostMapping("/sign-out")
-    public LoginStep signOut(HttpServletRequest request) {
+    public LoginStep signOut(HttpServletRequest request, HttpServletResponse response) {
         HttpSession session = request.getSession(false);
         if (session != null) {
             session.invalidate();
         }
+        LoginCookie.IDENTIFIER.clear(response);
+        LoginCookie.REQUEST.clear(response);
         contextHolder.clearContext();
         return new LoginStep(STEP_IDENTIFY, null, null, null, null);
     }
 
-    /** The identity of this login when that is its password and it may sign in. */
-    private Optional<IdentityRecord> signIn(LoginTransaction tx, String password) {
-        IdentityRecord identity = tx.identityId() == null ? null
-                : identities.findIdentityById(tx.identityId()).orElse(null);
-        return passwordMatches(identity, password) && ACTIVE.equals(identity.status())
-                ? Optional.of(identity) : Optional.empty();
+    /** The identity with that identifier, if there is one, and whether that is its password and it may sign in. */
+    private Attempt attempt(String identifier, String password) {
+        IdentityRecord identity = identities.findIdentityByEmail(identifier).orElse(null);
+        return new Attempt(identity, passwordMatches(identity, password) && ACTIVE.equals(identity.status()));
     }
 
     private boolean passwordMatches(IdentityRecord identity, String password) {
@@ -437,16 +454,24 @@ public class HostedLoginController {
         return hash;
     }
 
+    /** The login that this request belongs to: the session's or, before the password, the one its browser keeps. */
     private Optional<LoginTransaction> transaction(HttpServletRequest request) {
         HttpSession session = request.getSession(false);
-        if (session == null || !(session.getAttribute(TRANSACTION) instanceof LoginTransaction tx)) {
-            return Optional.empty();
-        }
-        if (tx.startedAt().plus(properties.getLogin().getTransactionTimeout()).isBefore(clock.instant())) {
+        if (session != null && session.getAttribute(TRANSACTION) instanceof LoginTransaction tx) {
+            if (!tx.startedAt().plus(properties.getLogin().getTransactionTimeout()).isBefore(clock.instant())) {
+                return Optional.of(tx);
+            }
             session.removeAttribute(TRANSACTION);
-            return Optional.empty();
         }
-        return Optional.of(tx);
+        return LoginCookie.IDENTIFIER.read(request).map(HostedLoginController::normalize)
+                .map(identifier -> new LoginTransaction(identifier, null, clock.instant(), STEP_PASSWORD));
+    }
+
+    private static void endTransaction(HttpServletRequest request) {
+        HttpSession session = request.getSession(false);
+        if (session != null) {
+            session.removeAttribute(TRANSACTION);
+        }
     }
 
     private String currentStep(HttpServletRequest request) {
@@ -457,16 +482,14 @@ public class HostedLoginController {
         return Secrets.sha256(tx.identifier()) + "|" + CallerSource.of(request);
     }
 
-    /** The saved authorization request to continue, or the console when there is none. */
+    /** The authorization request to continue, or the console when there is none. */
     private String continueUrl(HttpServletRequest request, HttpServletResponse response) {
-        SavedRequest saved = requestCache.getRequest(request, response);
-        if (saved instanceof DefaultSavedRequest savedRequest
-                && AUTHORIZE_PATH.equals(savedRequest.getRequestURI())
-                && savedRequest.getQueryString() != null) {
-            requestCache.removeRequest(request, response);
-            return issuer + AUTHORIZE_PATH + "?" + savedRequest.getQueryString();
+        Optional<String> query = LoginCookie.REQUEST.read(request);
+        if (query.isEmpty()) {
+            return issuer + properties.getTenantConsole().getAppPath();
         }
-        return issuer + properties.getTenantConsole().getAppPath();
+        LoginCookie.REQUEST.clear(response);
+        return issuer + AUTHORIZE_PATH + "?" + query.get();
     }
 
     private static String csrf(HttpServletRequest request) {
@@ -492,6 +515,9 @@ public class HostedLoginController {
 
     private static InvitationSummary summary(LoginTransaction tx) {
         return tx.invitation() == null ? null : new InvitationSummary(tx.invitation().tenantName(), tx.identifier());
+    }
+
+    private record Attempt(IdentityRecord identity, boolean right) {
     }
 
     /** One step of the hosted login as seen by the page. */

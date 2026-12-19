@@ -1,6 +1,7 @@
 package io.infra.adapter.identity.provider.authorization;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.Optional;
@@ -13,6 +14,8 @@ import org.springframework.security.oauth2.server.authorization.authentication.O
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import io.infra.adapter.identity.provider.support.LoginCookie;
+
 /**
  * Where an authorization request without a login session goes. Normally to the hosted login.
  * With {@code prompt=none} (a silent context switch, identity-auth {@code BRX-IA-FLOW-004}) no
@@ -22,20 +25,31 @@ import org.springframework.web.util.UriComponentsBuilder;
  * <p>The error only goes to a redirect URI the authorization server has already validated for
  * this request; otherwise the answer is a plain 400, never an unvalidated redirect.</p>
  *
+ * <p>The browser keeps the query of the request, which the login continues with
+ * ({@link LoginCookie#REQUEST}); the host keeps nothing of it.</p>
+ *
  * @since 3.2.0
  */
 public final class AuthorizationEntryPoint implements AuthenticationEntryPoint {
 
-    private final AuthenticationEntryPoint login;
+    /** A cookie holds no more than 4 KB; the query of the BFF has about 300 characters. */
+    private static final int MAX_QUERY_LENGTH = 2048;
 
-    public AuthorizationEntryPoint(AuthenticationEntryPoint login) {
+    private final AuthenticationEntryPoint login;
+    private final Duration loginTimeout;
+
+    public AuthorizationEntryPoint(AuthenticationEntryPoint login, Duration loginTimeout) {
         this.login = Objects.requireNonNull(login, "login must not be null");
+        this.loginTimeout = Objects.requireNonNull(loginTimeout, "loginTimeout must not be null");
     }
 
     @Override
     public void commence(HttpServletRequest request, HttpServletResponse response, AuthenticationException exception)
             throws IOException, jakarta.servlet.ServletException {
         if (!promptNone(request)) {
+            if (HostedLoginSessionFilter.isAuthorizationRequest(request)) {
+                keep(request, response);
+            }
             login.commence(request, response, exception);
             return;
         }
@@ -51,6 +65,16 @@ public final class AuthorizationEntryPoint implements AuthenticationEntryPoint {
             return;
         }
         response.sendError(HttpServletResponse.SC_BAD_REQUEST);
+    }
+
+    /** One that cannot be kept still ends what the login continued with before. */
+    private void keep(HttpServletRequest request, HttpServletResponse response) {
+        String query = "GET".equals(request.getMethod()) ? request.getQueryString() : null;
+        if (query != null && query.length() <= MAX_QUERY_LENGTH) {
+            LoginCookie.REQUEST.write(response, query, loginTimeout);
+        } else {
+            LoginCookie.REQUEST.clear(response);
+        }
     }
 
     private static boolean promptNone(HttpServletRequest request) {

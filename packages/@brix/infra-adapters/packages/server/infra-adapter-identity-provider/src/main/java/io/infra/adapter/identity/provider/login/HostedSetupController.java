@@ -105,6 +105,10 @@ public class HostedSetupController {
             audit.info("event=identity.setup.invalid source={}", request.getRemoteAddr());
             return reply(HttpStatus.NOT_FOUND, STEP_INVALID, "setup_invalid");
         }
+        // Opening a link begins a session, so nobody opens one any number of times, wherever they come from.
+        if (!starts.tryAcquire("link|" + Secrets.sha256(token))) {
+            return reply(HttpStatus.TOO_MANY_REQUESTS, STEP_START, "too_many_attempts");
+        }
         CredentialSetupRecord setup = found.get();
         request.getSession().setAttribute(SETUP, new SetupTransaction(token, setup.identityId(), setup.email(),
                 setup.purpose(), clock.instant(), STEP_PASSWORD));

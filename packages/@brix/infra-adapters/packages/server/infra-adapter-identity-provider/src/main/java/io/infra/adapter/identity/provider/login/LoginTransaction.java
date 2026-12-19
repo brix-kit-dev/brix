@@ -7,9 +7,11 @@ import java.time.Instant;
 import io.infra.adapter.identity.provider.support.Secrets;
 
 /**
- * Progress of one hosted login in the login session. It names the identity only after the
- * identifier step, and the identity may be absent: an unknown account goes through the same
- * steps and fails at the password step (identity-auth {@code BRX-IA-FLOW-001}, IA-7).
+ * Progress of one hosted login. The login session holds it once the password was right or an
+ * invitation link was opened. Before that there is only the identifier that the browser keeps
+ * ({@link io.infra.adapter.identity.provider.support.LoginCookie}), and no identity: an unknown
+ * account goes through the same steps and fails at the password step (identity-auth
+ * {@code BRX-IA-FLOW-001}, IA-7).
  *
  * <p>After the second factor it keeps when and how the identity authenticated, so choosing
  * one of several tenants does not change the authentication event.</p>

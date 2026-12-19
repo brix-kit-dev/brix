@@ -1315,6 +1315,16 @@ All notable changes to Brix Framework are documented here.
     got five more codes to try from every further address.
   - A host whose `brix.identity-provider.login.throttle-window` is shorter than a minute does not start. A number without
     a unit means milliseconds, and such a window limited nothing.
+- **Callers who have not signed in take none of a host's memory** (root BRX-RS-SECURITY-001; standard-link plan point
+  45c-7, D292). Every login that somebody began opened a session, with a copy of the whole authorization request in it,
+  and the host kept any number of them for 30 minutes, so that a few dozen callers could stop it. A session now begins
+  with the right password, or with the link of an invitation or an account setup. What a login needs before that, its
+  browser keeps in cookies that only this host gets: the query of the authorization request, 2 KB at most, the
+  identifier, and the CSRF token, which the page still gets in an answer and sends back as `X-CSRF-TOKEN`. The page does
+  not change. When somebody changes the account on it, they go on without a reload, which the host refused before.
+  - Within 15 minutes the password of one account begins at most 20 logins (`event=identity.login.logins_exhausted`), and
+    one link opens at most 20 times, wherever the callers come from: neither needs a code yet, and whoever begins a
+    session can keep it.
 - **The address in an audit record is never looked up as a name.** `RequestMetadataMasking.maskAddress` took
   `999.1.1.1` for an address, which the JDK asks the DNS server for, so whoever sent such an `X-Forwarded-For` made the
   audited call wait for that server. It now takes strict addresses only.

@@ -123,7 +123,7 @@ public final class HostedLoginSessionFilter extends OncePerRequestFilter {
                 membership.get().tenantId());
     }
 
-    private static boolean isAuthorizationRequest(HttpServletRequest request) {
+    static boolean isAuthorizationRequest(HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
         return AUTHORIZATION_ENDPOINT.equals(path);
     }

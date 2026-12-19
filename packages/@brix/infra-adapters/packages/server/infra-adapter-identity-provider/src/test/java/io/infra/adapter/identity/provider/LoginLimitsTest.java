@@ -2,9 +2,12 @@ package io.infra.adapter.identity.provider;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -47,6 +50,7 @@ class LoginLimitsTest {
     /** The doubles take any code 1xxxxx for right, once. */
     private static final AtomicInteger RIGHT_CODES = new AtomicInteger(180_000);
     private static final String WRONG_CODE = "000000";
+    private static final String IDENTIFIER = "__Host-brix-idp-identifier";
 
     @DynamicPropertySource
     static void provider(DynamicPropertyRegistry registry) {
@@ -106,6 +110,22 @@ class LoginLimitsTest {
         assertThat(password(browser, "a guess")).isEqualTo(429);
         browser.address = "198.51.100.10";
         assertThat(password(browser, "a guess")).isEqualTo(401);
+    }
+
+    /** The browser keeps the identifier, so a caller can write it as they like. */
+    @Test
+    void anIdentifierThatACallerWroteIntoTheCookieHasNoTriesOfItsOwn() {
+        String email = nobody();
+        Browser browser = atThePassword(nextAddress(), email);
+        for (int attempt = 1; attempt <= TRIES; attempt++) {
+            browser.cookies.put(IDENTIFIER, base64(attempt % 2 == 0 ? email : " " + email.toUpperCase(Locale.ROOT)));
+            assertThat(password(browser, "a guess")).isEqualTo(401);
+        }
+        assertThat(password(browser, "a guess")).isEqualTo(429);
+        for (String nonsense : List.of("%%%", base64("no address"), base64("a@" + "b".repeat(3000)))) {
+            browser.cookies.put(IDENTIFIER, nonsense);
+            assertThat(password(browser, "a guess")).as(nonsense).isEqualTo(409);
+        }
     }
 
     @Test
@@ -255,6 +275,10 @@ class LoginLimitsTest {
                 throw new IllegalStateException(e);
             }
         };
+    }
+
+    private static String base64(String value) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(value.getBytes(StandardCharsets.UTF_8));
     }
 
     private static String nextAddress() {

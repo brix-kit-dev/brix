@@ -115,11 +115,11 @@ class IdentityProviderFlowTest {
         Browser.Response toLogin = browser.get(start.location(), "Accept", "text/html");
         assertThat(toLogin.status()).isEqualTo(302);
         assertThat(toLogin.location()).isEqualTo(ISSUER + "/auth/login");
-        assertThat(browser.setCookieLines.get(IdentityProviderAutoConfiguration.LOGIN_SESSION_COOKIE))
-                .contains("Secure").contains("HttpOnly").containsIgnoringCase("SameSite=Lax");
 
         String continueUrl = completeHostedLogin(browser, TestCapabilities.STAFF_EMAIL, TestCapabilities.STAFF_PASSWORD);
         assertThat(continueUrl).isEqualTo(start.location());
+        assertThat(browser.setCookieLines.get(IdentityProviderAutoConfiguration.LOGIN_SESSION_COOKIE))
+                .contains("Secure").contains("HttpOnly").containsIgnoringCase("SameSite=Lax");
 
         Browser.Response code = browser.get(continueUrl, "Accept", "text/html");
         assertThat(code.status()).isEqualTo(302);
@@ -186,9 +186,12 @@ class IdentityProviderFlowTest {
         String knownCsrf = startHostedLogin(known);
         String unknownCsrf = startHostedLogin(unknown);
 
+        identities.unavailable = true;
         Browser.Response knownIdentify = identify(known, knownCsrf, TestCapabilities.STAFF_EMAIL);
         Browser.Response unknownIdentify = identify(unknown, unknownCsrf, "nobody@example.test");
-        assertThat(unknownIdentify.status()).isEqualTo(knownIdentify.status()).isEqualTo(200);
+        identities.unavailable = false;
+        assertThat(unknownIdentify.status()).as("nobody looks the account up yet")
+                .isEqualTo(knownIdentify.status()).isEqualTo(200);
         assertThat(unknownIdentify.body()).isEqualTo(knownIdentify.body());
 
         int before = passwords.verifications.get();

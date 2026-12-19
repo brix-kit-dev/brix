@@ -50,8 +50,8 @@ import org.springframework.security.oauth2.server.authorization.token.OAuth2Toke
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
-import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
@@ -280,8 +280,11 @@ public class IdentityProviderAutoConfiguration {
                 .authorizeHttpRequests(authorize -> authorize.anyRequest().authenticated())
                 .exceptionHandling(exceptions -> exceptions.defaultAuthenticationEntryPointFor(
                         new AuthorizationEntryPoint(
-                                new LoginUrlAuthenticationEntryPoint(properties.requireIssuerOrigin() + "/auth/login")),
+                                new LoginUrlAuthenticationEntryPoint(properties.requireIssuerOrigin() + "/auth/login"),
+                                properties.getLogin().getTransactionTimeout()),
                         new MediaTypeRequestMatcher(MediaType.TEXT_HTML)))
+                // It would open a session for every caller; the entry point lets the browser keep the query.
+                .requestCache(AbstractHttpConfigurer::disable)
                 .headers(IdentityProviderAutoConfiguration::protocolHeaders)
                 .addFilterBefore(limits.filter(), SecurityContextHolderFilter.class)
                 .addFilterAfter(limits.loginSession(), SecurityContextHolderFilter.class);
@@ -295,9 +298,10 @@ public class IdentityProviderAutoConfiguration {
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/auth/**", "/bff/**").permitAll()
                         .anyRequest().denyAll())
-                // The BFF checks its own per-session CSRF token; hosted login uses the login session's.
+                // The BFF checks its own per-session CSRF token. The hosted login's is in a cookie of its own:
+                // it is needed before the caller has a session.
                 .csrf(csrf -> csrf
-                        .csrfTokenRepository(new HttpSessionCsrfTokenRepository())
+                        .csrfTokenRepository(hostedLoginCsrfTokens())
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
                         .ignoringRequestMatchers("/bff/**"))
                 .headers(IdentityProviderAutoConfiguration::protocolHeaders)
@@ -407,6 +411,16 @@ public class IdentityProviderAutoConfiguration {
         registration.setOrder(-110);
         registration.setName("bffSessionRelayFilter");
         return registration;
+    }
+
+    /** The page gets the token in an answer and sends it back in a header, which no other site can. */
+    private static CookieCsrfTokenRepository hostedLoginCsrfTokens() {
+        CookieCsrfTokenRepository tokens = new CookieCsrfTokenRepository();
+        tokens.setCookieName("__Host-brix-idp-csrf");
+        tokens.setCookiePath("/");
+        tokens.setHeaderName("X-CSRF-TOKEN");
+        tokens.setCookieCustomizer(cookie -> cookie.secure(true).sameSite("Strict"));
+        return tokens;
     }
 
     static void protocolHeaders(HeadersConfigurer<HttpSecurity> headers) {

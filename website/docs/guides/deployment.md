@@ -465,8 +465,10 @@ Only who knows the password is asked for a code. So when the host logs `event=id
 is the address the last code came from; when it is not the person's, keep it out at your proxy. Brix has no page yet
 that changes a password.
 
-In the same time one caller opens at most 20 account setup links and 20 invitations, and one person chooses a tenant at
-most 10 times. Each host counts for itself, in memory.
+In the same time one caller opens at most 20 account setup links and 20 invitations, all callers together open one link
+at most 20 times, and one person chooses a tenant at most 10 times. All callers together begin at most 20 logins with
+the right password of one account. When they have, the host logs `event=identity.login.logins_exhausted`: a program signs
+in with that account, or, again, somebody else knows the password. Each host counts for itself, in memory.
 
 ### Environment Variables
 
