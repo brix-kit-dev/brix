@@ -77,6 +77,9 @@ public final class PlatformAdminMfaVerification implements MfaLoginSupport {
                     AuthFlowException.CODE_MFA_SETUP_REQUIRED,
                     "Platform administrator MFA setup is required.");
         }
+        if (identities.platformLoginLockedUntil(identityId).isPresent()) {
+            throw AuthFlowCapabilityImpl.platformLoginLocked();
+        }
         if (!identities.verifyTotp(identityId, command.otpCode())) {
             throw invalidMfa();
         }

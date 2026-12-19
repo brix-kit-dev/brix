@@ -119,9 +119,9 @@ public class Identity {
     private String passwordHash;
 
     /**
-     * Account status.
+     * Account status as stored, which is what a query compares; see {@link #getStatus()} for the one that counts.
      *
-    * @see IdentityStatus
+     * @see IdentityStatus
      */
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 32)
@@ -179,11 +179,10 @@ public class Identity {
     private OffsetDateTime lastLoginAt;
 
     /**
-     * Consecutive failed login attempt count.
+     * Failed logins at the platform console's own login since the last successful one.
      *
-     * <p>Incremented on every failed password verification. Reset to 0 on successful login.
-     * When this value reaches the configured threshold (default: 5), the account is locked
-     * for a temporary period via {@link #lockedUntil}.
+     * <p>At the configured threshold (default: 5) that login is locked for a while via {@link #lockedUntil};
+     * once the lock has run out, the count starts anew.
      *
      * @since 3.2.0 (V015)
      */
@@ -191,10 +190,11 @@ public class Identity {
     private int failedLoginCount = 0;
 
     /**
-     * Temporary account lockout deadline.
+     * Until when the platform console's own login is locked after too many failures.
      *
-     * <p>NULL means the account is not locked. If {@code now() < lockedUntil},
-     * the login attempt MUST be rejected before password verification to prevent timing attacks.
+     * <p>NULL means it is not locked. If {@code now() < lockedUntil}, that login MUST be refused before the password
+     * is verified, to prevent timing attacks. The lock is not a status of the identity: the other entries do not
+     * look at it (root {@code BRX-RS-SECURITY-014}).
      *
      * @since 3.2.0 (V015)
      */
@@ -298,7 +298,7 @@ public class Identity {
      * @return true if status is ACTIVE
      */
     public boolean isActive() {
-        return status == IdentityStatus.ACTIVE;
+        return getStatus() == IdentityStatus.ACTIVE;
     }
 
     /**
@@ -373,7 +373,7 @@ public class Identity {
     }
 
     /**
-     * Records a successful login with IP tracking and resets the failure counter.
+     * Records a successful platform login with IP tracking and clears the failures before it.
      *
      * @param ipAddress the remote IP address of the client (may be null)
      * @since 3.2.0
@@ -381,36 +381,49 @@ public class Identity {
     public void recordSuccessfulLogin(String ipAddress) {
         this.lastLoginAt = OffsetDateTime.now();
         this.lastLoginIp = ipAddress;
-        this.failedLoginCount = 0;
-        this.lockedUntil = null;
-        if (this.status == IdentityStatus.LOCKED) {
-            this.status = IdentityStatus.ACTIVE;
-        }
+        clearFailedLogins();
     }
 
     /**
-     * Returns {@code true} if the account is currently locked out.
+     * Starts the count of failed platform logins anew and ends their lock: after a successful login, and when a setup
+     * gives the identity new credentials, which the failures with the old ones do not concern.
      *
-     * <p>A null {@code lockedUntil} always returns {@code false}.
-     *
-     * @since 3.2.0
+     * @since 3.3.0
      */
-    public boolean isLockedOut() {
+    public void clearFailedLogins() {
+        this.status = getStatus();
+        this.failedLoginCount = 0;
+        this.lockedUntil = null;
+    }
+
+    /**
+     * Returns {@code true} while the platform login is locked after too many failures.
+     *
+     * @since 3.3.0
+     */
+    public boolean isPlatformLoginLocked() {
         return lockedUntil != null && OffsetDateTime.now().isBefore(lockedUntil);
     }
 
     /**
-     * Increments the failed-login counter and locks the account when the threshold is reached.
+     * Counts a failed platform login and locks that login when the threshold is reached. The status stays as it is.
      *
-     * @param maxAttempts  number of failures before lockout (e.g. 5)
-     * @param lockMinutes  how long to lock the account in minutes (e.g. 15)
+     * @param maxAttempts  number of failures before the lock (e.g. 5)
+     * @param lockMinutes  how long the lock lasts in minutes (e.g. 15)
      * @since 3.2.0
      */
     public void recordFailedLogin(int maxAttempts, int lockMinutes) {
+        if (getStatus() == IdentityStatus.LOCKED) {
+            // An operator's lock, which has no end: a login that was already on its way must not give it one.
+            return;
+        }
+        if (lockedUntil != null && !isPlatformLoginLocked()) {
+            // The last lock has run out: these failures are over.
+            clearFailedLogins();
+        }
         this.failedLoginCount++;
         if (this.failedLoginCount >= maxAttempts) {
             this.lockedUntil = OffsetDateTime.now().plusMinutes(lockMinutes);
-            this.status = IdentityStatus.LOCKED;
         }
     }
 
@@ -466,8 +479,19 @@ public class Identity {
         this.passwordHash = passwordHash;
     }
 
+    /**
+     * Returns the status of the account.
+     *
+     * <p>Versions before 3.3.0 also set {@link IdentityStatus#LOCKED} when the platform login failed too often. A host of
+     * such a version may run beside this one while an upgrade rolls out, or take over again when it is undone, and
+     * nothing here releases that lock. A lock with an end is therefore read as what it is: a lock of the platform login
+     * alone ({@link #isPlatformLoginLocked()}) on an active account. Once no such host is left, this reading goes, with a
+     * migration that makes these accounts {@code ACTIVE}.</p>
+     *
+     * @return the status that counts in every entry
+     */
     public IdentityStatus getStatus() {
-        return status;
+        return status == IdentityStatus.LOCKED && lockedUntil != null ? IdentityStatus.ACTIVE : status;
     }
 
     public void setStatus(IdentityStatus status) {

@@ -51,7 +51,7 @@ public final class IdentityAuditFacts {
     /** Stable reason: the first formal platform super administrator completed setup and closed the bootstrap. */
     public static final String REASON_BOOTSTRAP_COMPLETED = "bootstrap-completed";
 
-    /** Stable reason: repeated platform login failures locked the identity. */
+    /** Stable reason: repeated platform login failures locked that login for the identity. */
     public static final String REASON_LOGIN_FAILURES = "login-failures-exceeded";
 
     private static final String MDC_TRACE_ID = "traceId";

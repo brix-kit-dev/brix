@@ -33,7 +33,11 @@ public enum IdentityStatus {
     /** Account is fully activated and may authenticate through its permitted flows. */
     ACTIVE,
 
-    /** Account is temporarily locked by security policy. */
+    /**
+     * Account is locked as a whole, in every entry. Failed logins do not set it: they lock only the entry where they
+     * happened (root {@code BRX-RS-SECURITY-014}). Nothing sets it today; versions before 3.3.0 did, see
+     * {@link io.brix.platform.identity.entity.Identity#getStatus()}.
+     */
     LOCKED,
 
     /** Account is permanently disabled until an administrator re-enables it. */

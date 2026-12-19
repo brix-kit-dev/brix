@@ -139,6 +139,7 @@ public class PlatformIdentityAdministrationService implements PlatformIdentityAd
         identity.setMfaEnabled(true);
         identity.setMfaBoundAt(OffsetDateTime.now());
         identity.setTokenVersion(identity.getTokenVersion() + 1);
+        identity.clearFailedLogins();
         identityRepository.save(identity);
         admin.ifPresent(platformAdmin -> {
             platformAdmin.setMfaEnabled(true);

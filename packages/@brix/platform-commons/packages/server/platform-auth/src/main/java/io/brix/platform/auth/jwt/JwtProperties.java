@@ -69,13 +69,6 @@ public class JwtProperties {
      */
     private long identityTokenExpirationSeconds = 300L;
 
-    /**
-     * Token version claim ({@code tv}) for future format migrations.
-     *
-     * @since 3.2.0
-     */
-    private int tokenVersion = 2;
-
     // ========== Getters and Setters ==========
 
     public boolean isEnabled() {
@@ -140,13 +133,5 @@ public class JwtProperties {
 
     public void setIdentityTokenExpirationSeconds(long identityTokenExpirationSeconds) {
         this.identityTokenExpirationSeconds = identityTokenExpirationSeconds;
-    }
-
-    public int getTokenVersion() {
-        return tokenVersion;
-    }
-
-    public void setTokenVersion(int tokenVersion) {
-        this.tokenVersion = tokenVersion;
     }
 }

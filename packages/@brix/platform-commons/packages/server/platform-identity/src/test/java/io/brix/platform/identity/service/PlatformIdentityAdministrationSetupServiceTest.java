@@ -6,6 +6,7 @@
 package io.brix.platform.identity.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -82,6 +83,8 @@ class PlatformIdentityAdministrationSetupServiceTest {
         SetupToken token = setupToken(88L, SetupTokenPurposes.INITIAL_SETUP);
         token.setTokenHash(SecretHashing.sha256Base64Url(rawToken));
         Identity identity = pendingIdentity(88L);
+        identity.setFailedLoginCount(5);
+        identity.setLockedUntil(OffsetDateTime.now().plusMinutes(15));
         when(setupTokenRepository.findByTokenHash(SecretHashing.sha256Base64Url(rawToken)))
             .thenReturn(Optional.of(token));
         when(identityRepository.findById(88L)).thenReturn(Optional.of(identity));
@@ -98,6 +101,8 @@ class PlatformIdentityAdministrationSetupServiceTest {
         service.completeSetup(new CompletePlatformSetupCommand(rawToken, challenge, "Password!2026", "123456"));
 
         assertEquals(IdentityStatus.ACTIVE, identity.getStatus());
+        assertFalse(identity.isPlatformLoginLocked(), "the failures with the old credentials are over");
+        assertEquals(0, identity.getFailedLoginCount());
         verify(bootstrapCompletionListener, times(1)).completeIfEligible(88L);
     }
 

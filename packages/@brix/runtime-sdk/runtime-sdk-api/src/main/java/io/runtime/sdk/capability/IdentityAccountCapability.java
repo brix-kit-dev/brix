@@ -32,12 +32,40 @@ public interface IdentityAccountCapability {
 
     long getTokenVersion(Long identityId);
 
+    /**
+     * Counts a failed login at the platform console's own login. The {@code maxAttempts}-th failure since the last
+     * successful one locks that login for {@code lockMinutes}; once the lock has run out, the count starts anew.
+     *
+     * <p>Only that login is locked, see {@link #platformLoginLockedUntil(Long)}. The identity keeps its status and
+     * its token version, so whoever fails there keeps nobody out of the other entries and ends no session (root
+     * {@code BRX-RS-SECURITY-014}).</p>
+     *
+     * @param identityId identity ID
+     * @param maxAttempts failures that lock the platform login
+     * @param lockMinutes how long the lock lasts
+     * @param clientIp source address for the audit record, may be {@code null}
+     * @return the count and the lock after this failure
+     */
     LoginFailureRecord recordFailedLogin(
             Long identityId, int maxAttempts, int lockMinutes, String clientIp);
 
+    /**
+     * Records a login at the platform console's own login: its count of failures starts anew, without a lock.
+     *
+     * @param identityId identity ID
+     * @param clientIp source address, may be {@code null}
+     */
     void recordSuccessfulLogin(Long identityId, String clientIp);
 
-    boolean unlockExpiredLoginLock(Long identityId, Instant now);
+    /**
+     * Until when failed logins keep the identity out of the platform console's own login. The other entries do not
+     * ask: a lock applies only to the entry where the failures happened (root {@code BRX-RS-SECURITY-014}).
+     *
+     * @param identityId identity ID
+     * @return the end of the lock, or empty when that login is not locked now
+     * @since 3.3.0
+     */
+    Optional<Instant> platformLoginLockedUntil(Long identityId);
 
     Optional<PlatformAdminRecord> findActivePlatformAdmin(Long identityId);
 
@@ -203,7 +231,14 @@ public interface IdentityAccountCapability {
         }
     }
 
-    record LoginFailureRecord(int failedLoginCount, boolean locked, java.time.Instant lockedUntil) {
+    /**
+     * The platform login's failures of an identity.
+     *
+     * @param failedLoginCount failures since the last successful login, or since the last lock ran out
+     * @param locked whether the platform login is locked now
+     * @param lockedUntil the end of the lock, {@code null} without one
+     */
+    record LoginFailureRecord(int failedLoginCount, boolean locked, Instant lockedUntil) {
     }
 
     record PlatformAdminRecord(Long adminId, Long identityId, String adminRole, boolean mfaEnabled) {

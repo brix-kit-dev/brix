@@ -22,7 +22,6 @@ import org.springframework.security.oauth2.server.authorization.token.OAuth2Refr
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenGenerator;
 
-import io.infra.adapter.identity.provider.support.IdentityStates;
 import io.infra.adapter.identity.provider.support.LoginSessionRevocations;
 import io.runtime.sdk.capability.IdentityAccountCapability;
 import io.runtime.sdk.capability.IdentityAccountCapability.IdentityRecord;
@@ -51,6 +50,7 @@ import tools.jackson.databind.json.JsonMapper;
 public final class ActorTokenGenerator implements OAuth2TokenGenerator<OAuth2Token> {
 
     static final OAuth2TokenType ID_TOKEN = new OAuth2TokenType(OidcParameterNames.ID_TOKEN);
+    private static final String IDENTITY_ACTIVE = "ACTIVE";
     private static final String MEMBERSHIP_ACTIVE = "ACTIVE";
 
     private final JwtIssuerCapability issuer;
@@ -123,7 +123,7 @@ public final class ActorTokenGenerator implements OAuth2TokenGenerator<OAuth2Tok
 
     private IdentityRecord activeIdentity(HostedLoginAuthentication principal) {
         return identities.findIdentityById(principal.getIdentityId())
-                .filter(identity -> IdentityStates.maySignIn(identity.status()))
+                .filter(identity -> IDENTITY_ACTIVE.equals(identity.status()))
                 .orElseThrow(() -> invalidGrant("The identity is no longer active"));
     }
 

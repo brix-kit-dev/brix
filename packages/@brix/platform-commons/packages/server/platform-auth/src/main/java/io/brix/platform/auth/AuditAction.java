@@ -119,7 +119,10 @@ public final class AuditAction {
     /** A platform identity was disabled by a security lifecycle transition. */
     public static final String IDENTITY_DISABLED = "IDENTITY_DISABLED";
 
-    /** A platform identity was locked after repeated failed login attempts. */
+    /**
+     * Repeated failed logins locked the platform console's own login for an identity. In the records of versions before
+     * 3.3.0 they locked the identity as a whole.
+     */
     public static final String IDENTITY_LOCKED = "IDENTITY_LOCKED";
 
     // ===== Tenant =====

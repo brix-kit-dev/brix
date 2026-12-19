@@ -10,7 +10,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -91,7 +90,6 @@ class IdentityProviderFlowTest {
         tenants.active = true;
         tenants.invitationAccepted = false;
         identities.status = "ACTIVE";
-        identities.lockedUntil = null;
         identities.inviteeStatus = "PENDING_SETUP";
         identities.inviteePasswordHash = null;
         identities.inviteeEnrolled = false;
@@ -219,40 +217,7 @@ class IdentityProviderFlowTest {
     }
 
     @Test
-    void aLockSetByAnotherEntryDoesNotKeepStaffOut() {
-        identities.status = "LOCKED";
-        identities.lockedUntil = Instant.now().plusSeconds(600);
-
-        Browser browser = loggedIn();
-        assertThat(identities.status).as("the lock stays in place for the entry that set it").isEqualTo("LOCKED");
-
-        String sessionId = browser.cookies.get(BffCookies.SESSION);
-        sessions.save(sessionId, expire(sessions.find(sessionId).orElseThrow()));
-        assertThat(apiClaims(browser.get(ISSUER + "/api/test/whoami"))).as("tokens are still renewed")
-                .containsEntry("sub", String.valueOf(TestCapabilities.STAFF_ID));
-    }
-
-    @Test
-    void anExpiredLockIsClearedOnlyAfterBothFactors() {
-        identities.status = "LOCKED";
-        identities.lockedUntil = Instant.now().minusSeconds(60);
-        Browser browser = new Browser();
-        String csrf = startHostedLogin(browser);
-        identify(browser, csrf, TestCapabilities.STAFF_EMAIL);
-
-        assertThat(password(browser, csrf, "not the password").status()).isEqualTo(401);
-        assertThat(password(browser, csrf, TestCapabilities.STAFF_PASSWORD).json().get("step").asString())
-                .isEqualTo("totp");
-        assertThat(identities.status).as("nothing changes before the second factor").isEqualTo("LOCKED");
-
-        Browser.Response done = browser.post(ISSUER + "/auth/api/totp",
-                "{\"code\":\"" + CODES.incrementAndGet() + "\"}", "X-CSRF-TOKEN", csrf);
-        assertThat(done.json().get("step").asString()).isEqualTo("done");
-        assertThat(identities.status).isEqualTo("ACTIVE");
-    }
-
-    @Test
-    void identitiesThatAreDisabledOrNotSetUpNeitherSignInNorRenewTokens() {
+    void onlyActiveIdentitiesSignInAndRenewTokens() {
         Browser browser = loggedIn();
         String sessionId = browser.cookies.get(BffCookies.SESSION);
         identities.status = "DISABLED";
@@ -260,7 +225,7 @@ class IdentityProviderFlowTest {
         assertThat(apiClaims(browser.get(ISSUER + "/api/test/whoami"))).isEmpty();
         assertThat(sessions.find(sessionId)).isEmpty();
 
-        for (String status : new String[] {"DISABLED", "PENDING_SETUP"}) {
+        for (String status : new String[] {"DISABLED", "PENDING_SETUP", "LOCKED"}) {
             identities.status = status;
             Browser other = new Browser();
             String csrf = startHostedLogin(other);
@@ -648,6 +613,9 @@ class IdentityProviderFlowTest {
         Map<String, Object> claims = (Map<String, Object>) acceptance.get("claims");
         assertThat(claims).containsEntry("aud", "brix-identity")
                 .containsEntry("sub", String.valueOf(TestCapabilities.OWNER_ID));
+        assertThat(((Number) claims.get("tv")).longValue())
+                .as("the version of this identity: its Owner refuses a token with an older one")
+                .isEqualTo(TestCapabilities.OWNER_TOKEN_VERSION);
         assertThat(claims.get("allowed_actions").toString()).contains("first_owner_accept");
 
         Browser.Response start = browser.get(ISSUER + "/bff/login");

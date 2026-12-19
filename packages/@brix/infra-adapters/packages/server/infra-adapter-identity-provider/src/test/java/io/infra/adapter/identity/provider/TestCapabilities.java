@@ -58,6 +58,8 @@ class TestCapabilities {
     static final String FOREIGN_CONTEXT = context("ctx-foreign");
     /** An active identity without tenants that accepts the FIRST_OWNER invitation of tenant 45. */
     static final long OWNER_ID = 24L;
+    /** The owner has changed the password three times: its tokens name a version that no other identity has. */
+    static final long OWNER_TOKEN_VERSION = 4L;
     static final String OWNER_EMAIL = "owner@clinic.test";
     static final long NEW_TENANT_ID = 45L;
     static final String NEW_TENANT_CONTEXT = context("ctx-new-owner");
@@ -301,6 +303,7 @@ class TestCapabilities {
             claims.put("aud", "brix-identity");
             claims.put("token_type", "identity");
             claims.put("email", request.email());
+            claims.put("tv", request.tokenVersion());
             claims.put("allowed_actions", List.of("select_context", "register_tenant", "first_owner_accept"));
             return sign(claims).value();
         }
@@ -336,15 +339,11 @@ class TestCapabilities {
         }
     }
 
-    /**
-     * One staff identity with a bound TOTP factor; each code works once. Tests set its status and,
-     * for {@code LOCKED}, when the temporary lock of another entry ends.
-     */
+    /** One staff identity with a bound TOTP factor; each code works once. Tests set its status. */
     static final class FakeIdentities implements IdentityAccountCapability {
 
         final Set<String> usedCodes = ConcurrentHashMap.newKeySet();
         volatile String status = "ACTIVE";
-        volatile Instant lockedUntil;
         /** The FIRST_OWNER invitee being set up through the hosted setup page. */
         volatile String inviteeStatus = "PENDING_SETUP";
         volatile String inviteePasswordHash;
@@ -376,7 +375,7 @@ class TestCapabilities {
             }
             if (Long.valueOf(OWNER_ID).equals(id)) {
                 return Optional.of(new IdentityRecord(OWNER_ID, OWNER_EMAIL, "owner", "h:" + STAFF_PASSWORD,
-                        "ACTIVE", false, 1L));
+                        "ACTIVE", false, OWNER_TOKEN_VERSION));
             }
             if (Long.valueOf(INVITEE_ID).equals(id)) {
                 return Optional.of(new IdentityRecord(INVITEE_ID, INVITEE_EMAIL, "invitee", inviteePasswordHash,
@@ -437,10 +436,11 @@ class TestCapabilities {
             return CredentialSetupOutcome.COMPLETED;
         }
 
+        /** Like the identity Owner, for an active identity only: any code {@code 1xxxxx} is valid once. */
         @Override
         public boolean verifyTotp(Long identityId, String code) {
-            // Any code "1xxxxx" is valid once; tests use a fresh code per login.
-            return isTotpEnabled(identityId) && code != null && code.matches("1\\d{5}") && usedCodes.add(code);
+            return findIdentityById(identityId).filter(identity -> "ACTIVE".equals(identity.status())).isPresent()
+                    && code != null && code.matches("1\\d{5}") && usedCodes.add(code);
         }
 
         @Override
@@ -461,23 +461,16 @@ class TestCapabilities {
         @Override
         public LoginFailureRecord recordFailedLogin(Long identityId, int maxAttempts, int lockMinutes,
                                                     String clientIp) {
-            throw new AssertionError("hosted login must not use the global account lock");
+            throw new AssertionError("the hosted login counts its own failures, not the platform login's");
         }
 
         @Override
         public void recordSuccessfulLogin(Long identityId, String clientIp) {
         }
 
-        /** Like the identity Owner: only a lock that has run out is cleared. */
         @Override
-        public boolean unlockExpiredLoginLock(Long identityId, Instant now) {
-            if (!Long.valueOf(STAFF_ID).equals(identityId) || !"LOCKED".equals(status) || lockedUntil == null
-                    || now.isBefore(lockedUntil)) {
-                return false;
-            }
-            status = "ACTIVE";
-            lockedUntil = null;
-            return true;
+        public Optional<Instant> platformLoginLockedUntil(Long identityId) {
+            throw new AssertionError("the platform login's lock is none of the hosted login's business");
         }
 
         @Override

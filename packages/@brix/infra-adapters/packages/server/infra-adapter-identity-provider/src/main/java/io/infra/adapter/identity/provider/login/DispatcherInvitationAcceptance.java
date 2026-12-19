@@ -67,7 +67,7 @@ public final class DispatcherInvitationAcceptance implements InvitationAcceptanc
     @Override
     public Outcome accept(IdentityRecord identity, String invitationToken) {
         String identityToken = issuer.issueIdentityToken(
-                new IdentityTokenRequest(identity.id(), identity.email(), identity.username()));
+                new IdentityTokenRequest(identity.id(), identity.email(), identity.username(), identity.tokenVersion()));
         try {
             Map<String, Object> accepted = client.post()
                     .uri(internalBaseUrl.get() + path)

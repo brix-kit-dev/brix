@@ -345,7 +345,7 @@ public interface AuthFlowCapability {
         public static final String CODE_INVALID_CREDENTIALS = "AUTH_INVALID_CREDENTIALS";
         /** 错误码常量：账户被禁用 / 状态非 ACTIVE。 */
         public static final String CODE_ACCOUNT_DISABLED = "AUTH_ACCOUNT_DISABLED";
-        /** 错误码常量：账户因连续失败被临时锁定。 */
+        /** 错误码常量：平台登录因连续失败被临时锁定；账户本身和别的登录入口不受影响。 */
         public static final String CODE_ACCOUNT_LOCKED = "AUTH_ACCOUNT_LOCKED";
         /** 错误码常量：身份存在但尚未完成 setup，不能走标准登录。 */
         public static final String CODE_PENDING_SETUP = "AUTH_PENDING_SETUP";

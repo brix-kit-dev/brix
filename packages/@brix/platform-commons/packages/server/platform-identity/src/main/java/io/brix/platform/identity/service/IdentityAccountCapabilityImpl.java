@@ -199,6 +199,7 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
             // RFC 6238 §5.2: the code that completed the setup cannot also sign in.
             identity.setMfaLastUsedStep(step.getAsLong());
             identity.setTokenVersion(identity.getTokenVersion() + 1);
+            identity.clearFailedLogins();
             identityRepository.save(identity);
             SetupToken token = found.get().token();
             token.setUsedAt(now);
@@ -345,12 +346,9 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
         return unitOfWork.required(() -> {
             Identity identity = identityRepository.findById(identityId)
                     .orElseThrow(() -> new IllegalArgumentException("Identity not found: id=" + identityId));
-            boolean wasLocked = identity.getStatus() == IdentityStatus.LOCKED;
+            boolean wasLocked = identity.isPlatformLoginLocked();
             identity.recordFailedLogin(maxAttempts, lockMinutes);
-            boolean isLocked = identity.getStatus() == IdentityStatus.LOCKED;
-            if (isLocked && !wasLocked) {
-                identity.setTokenVersion(identity.getTokenVersion() + 1);
-            }
+            boolean isLocked = identity.isPlatformLoginLocked();
             identityRepository.save(identity);
             if (isLocked && !wasLocked) {
                 auditFacts.ifPresent(facts -> facts.record(PlatformAuditActions.IDENTITY_LOCKED, identity.getId(), "IDENTITY",
@@ -375,25 +373,13 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
     }
 
     @Override
-    public boolean unlockExpiredLoginLock(Long identityId, Instant now) {
+    public Optional<Instant> platformLoginLockedUntil(Long identityId) {
         if (identityId == null) {
             throw new IllegalArgumentException("identityId is required");
         }
-        return unitOfWork.required(() -> {
-            Identity identity = identityRepository.findById(identityId)
-                    .orElseThrow(() -> new IllegalArgumentException("Identity not found: id=" + identityId));
-            if (identity.getStatus() != IdentityStatus.LOCKED
-                    || identity.getLockedUntil() == null
-                    || now == null
-                    || now.isBefore(identity.getLockedUntil().toInstant())) {
-                return false;
-            }
-            identity.setStatus(IdentityStatus.ACTIVE);
-            identity.setFailedLoginCount(0);
-            identity.setLockedUntil(null);
-            identityRepository.save(identity);
-            return true;
-        });
+        return unitOfWork.readOnly(() -> identityRepository.findById(identityId)
+                .filter(Identity::isPlatformLoginLocked)
+                .map(identity -> identity.getLockedUntil().toInstant()));
     }
 
     @Override

@@ -9,7 +9,6 @@
  */
 package io.brix.platform.auth.flow;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -76,8 +75,7 @@ public class AuthFlowCapabilityImpl implements AuthFlowCapability {
     private static final Logger log = LoggerFactory.getLogger(AuthFlowCapabilityImpl.class);
 
     private static final String IDENTITY_STATUS_ACTIVE = "ACTIVE";
-        private static final String IDENTITY_STATUS_PENDING_SETUP = "PENDING_SETUP";
-        private static final String IDENTITY_STATUS_LOCKED = "LOCKED";
+    private static final String IDENTITY_STATUS_PENDING_SETUP = "PENDING_SETUP";
     private static final String ROLE_TYPE_ACTOR = "actor";
     private static final String ROLE_TYPE_SUBJECT = "subject";
 
@@ -196,7 +194,8 @@ public class AuthFlowCapabilityImpl implements AuthFlowCapability {
         String identityTokenJti = UUID.randomUUID().toString();
         String identityToken = jwtIssuerCapability.issueIdentityToken(
                 new JwtIssuerCapability.IdentityTokenRequest(
-                        identity.id(), identity.email(), identity.username(), identityTokenJti));
+                        identity.id(), identity.email(), identity.username(), identity.tokenVersion(),
+                        identityTokenJti));
         List<TenantOption> tenantOptions = buildTenantOptions(
                 memberships, principalships, identity.id(), identityTokenJti);
         log.info("[AuthFlow] SELECT_TENANT: identity={}, tenants={}", identity.id(), total);
@@ -228,7 +227,8 @@ public class AuthFlowCapabilityImpl implements AuthFlowCapability {
             String identityTokenJti = UUID.randomUUID().toString();
             String identityToken = jwtIssuerCapability.issueIdentityToken(
                     new JwtIssuerCapability.IdentityTokenRequest(
-                            identity.id(), identity.email(), identity.username(), identityTokenJti));
+                            identity.id(), identity.email(), identity.username(), identity.tokenVersion(),
+                            identityTokenJti));
             return new LoginResult(
                     LoginStatus.SELECT_TENANT,
                     null, null, 0L, identityToken,
@@ -245,7 +245,8 @@ public class AuthFlowCapabilityImpl implements AuthFlowCapability {
         String identityTokenJti = UUID.randomUUID().toString();
         String identityToken = jwtIssuerCapability.issueIdentityToken(
                 new JwtIssuerCapability.IdentityTokenRequest(
-                        identity.id(), identity.email(), identity.username(), identityTokenJti));
+                        identity.id(), identity.email(), identity.username(), identity.tokenVersion(),
+                        identityTokenJti));
         return new LoginResult(
                 LoginStatus.SELECT_TENANT,
                 null, null, 0L, identityToken,
@@ -415,7 +416,7 @@ public class AuthFlowCapabilityImpl implements AuthFlowCapability {
         // Return a SELECT_TENANT flow token so the client can re-select tenant.
         String identityToken = jwtIssuerCapability.issueIdentityToken(
                 new JwtIssuerCapability.IdentityTokenRequest(
-                        identity.id(), identity.email(), identity.username()));
+                        identity.id(), identity.email(), identity.username(), identity.tokenVersion()));
         return new LoginResult(
                 LoginStatus.SELECT_TENANT,
                 null, rotated.newTokenId(),
@@ -508,7 +509,7 @@ public class AuthFlowCapabilityImpl implements AuthFlowCapability {
                     identity.id());
             String pwdChangeToken = jwtIssuerCapability.issueIdentityToken(
                     new JwtIssuerCapability.IdentityTokenRequest(
-                            identity.id(), identity.email(), identity.username()));
+                            identity.id(), identity.email(), identity.username(), identity.tokenVersion()));
             return new LoginResult(
                     LoginStatus.PASSWORD_MUST_CHANGE,
                     null, null,
@@ -581,7 +582,7 @@ public class AuthFlowCapabilityImpl implements AuthFlowCapability {
                     identity.id());
             String pwdChangeToken = jwtIssuerCapability.issueIdentityToken(
                     new JwtIssuerCapability.IdentityTokenRequest(
-                            identity.id(), identity.email(), identity.username()));
+                            identity.id(), identity.email(), identity.username(), identity.tokenVersion()));
             return new LoginResult(
                     LoginStatus.PASSWORD_MUST_CHANGE,
                     null, null,
@@ -630,7 +631,7 @@ public class AuthFlowCapabilityImpl implements AuthFlowCapability {
                     identity.id());
             String pwdChangeToken = jwtIssuerCapability.issueIdentityToken(
                     new JwtIssuerCapability.IdentityTokenRequest(
-                            identity.id(), identity.email(), identity.username()));
+                            identity.id(), identity.email(), identity.username(), identity.tokenVersion()));
             return new LoginResult(
                     LoginStatus.PASSWORD_MUST_CHANGE,
                     null, null,
@@ -682,18 +683,20 @@ public class AuthFlowCapabilityImpl implements AuthFlowCapability {
                 /* mfaRequired */ false);
     }
 
+    private IdentityRecord authenticateIdentity(LoginCommand command) {
+        return authenticateIdentity(command, false);
+    }
+
     /**
      * Validates the login command and verifies the identity password.
      *
      * @param command login command
+     * @param platformLogin whether this is the platform console's own login, whose failures are counted and lock it
+     *                      for a while; the other logins neither count them nor look at that lock
      * @return active identity whose password matched the supplied credential
      * @throws AuthFlowException when credentials are invalid or the identity is not active
      */
-        private IdentityRecord authenticateIdentity(LoginCommand command) {
-                return authenticateIdentity(command, false);
-        }
-
-        private IdentityRecord authenticateIdentity(LoginCommand command, boolean trackPlatformLoginFailures) {
+    private IdentityRecord authenticateIdentity(LoginCommand command, boolean platformLogin) {
         if (command == null || command.loginId() == null || command.loginId().isBlank()) {
             throw new AuthFlowException(
                     AuthFlowException.CODE_INVALID_CREDENTIALS, "loginId is required");
@@ -716,17 +719,9 @@ public class AuthFlowCapabilityImpl implements AuthFlowCapability {
                     "Account setup is pending. Use the dedicated setup flow.");
         }
 
-        if (IDENTITY_STATUS_LOCKED.equals(identity.status())) {
-                        if (identityAccountCapability.unlockExpiredLoginLock(identity.id(), Instant.now())) {
-                                identity = identityAccountCapability.findIdentityById(identity.id()).orElse(identity);
-                        }
-                }
-
-                if (IDENTITY_STATUS_LOCKED.equals(identity.status())) {
-            log.warn("[AuthFlow] login failed — identity locked: {}", safeLoginId);
-            throw new AuthFlowException(
-                    AuthFlowException.CODE_ACCOUNT_LOCKED,
-                    "Account is locked. Please contact the administrator.");
+        if (platformLogin && identityAccountCapability.platformLoginLockedUntil(identity.id()).isPresent()) {
+            log.warn("[AuthFlow] platform login refused — locked after failed logins: {}", safeLoginId);
+            throw platformLoginLocked();
         }
 
         if (!IDENTITY_STATUS_ACTIVE.equals(identity.status())) {
@@ -740,22 +735,29 @@ public class AuthFlowCapabilityImpl implements AuthFlowCapability {
         if (command.password() == null || identity.passwordHash() == null
                 || !passwordCapability.verify(command.password(), identity.passwordHash())) {
             log.warn("[AuthFlow] login failed — wrong password: {}", safeLoginId);
-                        if (trackPlatformLoginFailures) {
-                                identityAccountCapability.recordFailedLogin(identity.id(),
-                                                lockoutProperties.getMaxFailedAttempts(),
-                                                lockoutProperties.getLockMinutes(),
-                                                command.clientIp());
-                        }
+            if (platformLogin) {
+                identityAccountCapability.recordFailedLogin(identity.id(),
+                        lockoutProperties.getMaxFailedAttempts(),
+                        lockoutProperties.getLockMinutes(),
+                        command.clientIp());
+            }
             throw new AuthFlowException(
                     AuthFlowException.CODE_INVALID_CREDENTIALS, "Invalid credentials");
         }
 
-                if (trackPlatformLoginFailures) {
-                        identityAccountCapability.recordSuccessfulLogin(identity.id(), command.clientIp());
-                        identity = identityAccountCapability.findIdentityById(identity.id()).orElse(identity);
-                }
+        if (platformLogin) {
+            identityAccountCapability.recordSuccessfulLogin(identity.id(), command.clientIp());
+            identity = identityAccountCapability.findIdentityById(identity.id()).orElse(identity);
+        }
 
         return identity;
+    }
+
+    /** The refusal of both steps of the platform login while too many failures lock it. */
+    static AuthFlowException platformLoginLocked() {
+        return new AuthFlowException(
+                AuthFlowException.CODE_ACCOUNT_LOCKED,
+                "Too many failed logins. Please try again later.");
     }
 
     static String redactedLoginId(String loginId) {

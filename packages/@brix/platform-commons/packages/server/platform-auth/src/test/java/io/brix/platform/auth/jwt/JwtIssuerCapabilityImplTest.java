@@ -144,11 +144,34 @@ class JwtIssuerCapabilityImplTest {
         JwtIssuerCapabilityImpl issuer = new JwtIssuerCapabilityImpl(properties, objectMapper);
 
         AuthenticatedUser user = new JwtValidator(properties).validate(issuer.issueIdentityToken(
-                new IdentityTokenRequest(21L, "owner@example.invalid", "owner")));
+                new IdentityTokenRequest(21L, "owner@example.invalid", "owner", 1L)));
 
         assertEquals("21", user.getUserId());
         assertEquals(TokenType.IDENTITY, user.getTokenType());
         assertTrue(user.getAllowedActions().contains("first_owner_accept"));
+    }
+
+    @Test
+    void identityTokensAreAcceptedForAnIdentityOfAnyTokenVersionUntilItRises(@TempDir Path tempDir) throws Exception {
+        JwtProperties properties = new JwtProperties();
+        TestKeys keys = writeKeys(tempDir);
+        properties.setPrivateKeyPath(keys.privateKeyPath().toUri().toString());
+        properties.setPublicKeyPath(keys.publicKeyPath().toUri().toString());
+        JwtIssuerCapabilityImpl issuer = new JwtIssuerCapabilityImpl(properties, objectMapper);
+        IdentityAccountCapability identities = org.mockito.Mockito.mock(IdentityAccountCapability.class);
+        org.mockito.Mockito.when(identities.getTokenVersion(21L)).thenReturn(3L);
+        JwtValidator validator = new JwtValidator(properties, identities, null);
+
+        String token = issuer.issueIdentityToken(
+                new IdentityTokenRequest(21L, "owner@example.invalid", "owner", 3L));
+
+        AuthenticatedUser user = validator.validate(token);
+        assertEquals("21", user.getUserId());
+        assertEquals(3L, user.getTokenVersion());
+
+        org.mockito.Mockito.when(identities.getTokenVersion(21L)).thenReturn(4L);
+        assertThrows(JwtValidator.JwtValidationException.class, () -> validator.validate(token),
+                "a new password ends the identity tokens issued before it");
     }
 
     @Test

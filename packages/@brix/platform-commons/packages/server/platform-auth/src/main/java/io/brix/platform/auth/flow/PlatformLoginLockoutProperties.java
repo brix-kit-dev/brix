@@ -3,7 +3,8 @@ package io.brix.platform.auth.flow;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * Configuration for platform-admin password failure lockout.
+ * When failed logins lock the platform console's own login for an identity, and for how long. The identity's other
+ * entries are not locked (root {@code BRX-RS-SECURITY-014}).
  */
 @ConfigurationProperties(prefix = "brix.platform.auth.lockout")
 public class PlatformLoginLockoutProperties {

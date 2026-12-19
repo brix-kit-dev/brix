@@ -161,6 +161,8 @@ class IdentityAccountCredentialSetupTest {
     @Test
     void completingActivatesTheIdentityConsumesTheTokenAndTellsTheTenantOwner() {
         identity.setMfaSecretEncrypted("encrypted");
+        identity.setFailedLoginCount(5);
+        identity.setLockedUntil(OffsetDateTime.now().plusMinutes(15));
         when(encryption.decryptSecret("encrypted")).thenReturn("SECRET");
         when(totp.matchTimeStep("SECRET", "123456")).thenReturn(OptionalLong.of(5_000L));
 
@@ -171,6 +173,8 @@ class IdentityAccountCredentialSetupTest {
         assertTrue(identity.isMfaEnabled());
         assertTrue(identity.isEmailVerified());
         assertEquals(5_000L, identity.getMfaLastUsedStep(), "the setup code cannot sign in again");
+        assertFalse(identity.isPlatformLoginLocked(), "the failures with the old credentials are over");
+        assertEquals(0, identity.getFailedLoginCount());
         assertTrue(token.getUsedAt() != null);
         verify(setupTokenRepository).save(token);
         assertEquals(List.of(new FirstOwnerInviteeSetupCompletedEvent(IDENTITY_ID)), setupFacts(),

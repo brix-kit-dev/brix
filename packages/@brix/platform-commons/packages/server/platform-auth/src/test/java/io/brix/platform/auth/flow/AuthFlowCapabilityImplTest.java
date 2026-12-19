@@ -3,16 +3,18 @@ package io.brix.platform.auth.flow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Method;
+import java.time.Instant;
 import java.util.Arrays;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import io.runtime.sdk.capability.AuthFlowCapability.AuthFlowException;
 import io.runtime.sdk.capability.AuthFlowCapability.LoginCommand;
@@ -86,6 +88,33 @@ class AuthFlowCapabilityImplTest {
 
         assertEquals(AuthFlowException.CODE_PENDING_SETUP, ex.getErrorCode());
         verify(passwordCapability, never()).verify(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void thePlatformLoginRefusesAnAccountThatIsNotActiveBeforeThePasswordIsChecked() {
+        for (String status : java.util.List.of("DISABLED", "LOCKED")) {
+            IdentityAccountCapability identityAccountCapability = mock(IdentityAccountCapability.class);
+            PasswordCapability passwordCapability = mock(PasswordCapability.class);
+            AuthFlowCapabilityImpl authFlow = new AuthFlowCapabilityImpl(
+                    identityAccountCapability,
+                    mock(TenantAccessCapability.class),
+                    passwordCapability,
+                    mock(JwtIssuerCapability.class),
+                    null);
+            when(identityAccountCapability.findIdentityByEmail("admin@example.invalid"))
+                    .thenReturn(java.util.Optional.of(new IdentityRecord(
+                            1L, "admin@example.invalid", "Admin", "hash", status, false, 7L)));
+
+            AuthFlowException ex = assertThrows(AuthFlowException.class,
+                    () -> authFlow.loginPlatformAdmin(
+                            new LoginCommand("admin@example.invalid", "password", "127.0.0.1")));
+
+            assertEquals(AuthFlowException.CODE_ACCOUNT_DISABLED, ex.getErrorCode(), status);
+            verify(passwordCapability, never()).verify(any(), any());
+            verify(identityAccountCapability, never()).recordSuccessfulLogin(any(), any());
+            verify(identityAccountCapability, never())
+                    .recordFailedLogin(any(), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt(), any());
+        }
     }
 
     @Test
@@ -191,11 +220,15 @@ class AuthFlowCapabilityImplTest {
         assertEquals(LoginStatus.SELECT_TENANT, result.status());
         assertEquals("identity-token", result.identityToken());
         assertEquals(java.util.List.of(), result.tenantOptions());
+        ArgumentCaptor<JwtIssuerCapability.IdentityTokenRequest> request =
+                ArgumentCaptor.forClass(JwtIssuerCapability.IdentityTokenRequest.class);
+        verify(jwtIssuerCapability).issueIdentityToken(request.capture());
+        assertEquals(7L, request.getValue().tokenVersion(), "the version of the identity the token is for");
         verify(jwtIssuerCapability, never()).issueActorAccessToken(any());
     }
 
     @Test
-    void lockedPlatformIdentityReturnsLockedWithoutPasswordVerification() {
+    void aLockedPlatformLoginIsRefusedBeforeThePasswordIsChecked() {
         IdentityAccountCapability identityAccountCapability = mock(IdentityAccountCapability.class);
         TenantAccessCapability tenantAccessCapability = mock(TenantAccessCapability.class);
         PasswordCapability passwordCapability = mock(PasswordCapability.class);
@@ -213,10 +246,11 @@ class AuthFlowCapabilityImplTest {
                         "admin@example.invalid",
                         "Admin",
                         "hash",
-                        "LOCKED",
+                        "ACTIVE",
                         false,
                         7L)));
-        when(identityAccountCapability.unlockExpiredLoginLock(eq(1L), any())).thenReturn(false);
+        when(identityAccountCapability.platformLoginLockedUntil(1L))
+                .thenReturn(java.util.Optional.of(Instant.now().plusSeconds(600)));
 
         AuthFlowException ex = assertThrows(AuthFlowException.class,
                 () -> authFlow.loginPlatformAdmin(
@@ -224,6 +258,46 @@ class AuthFlowCapabilityImplTest {
 
         assertEquals(AuthFlowException.CODE_ACCOUNT_LOCKED, ex.getErrorCode());
         verify(passwordCapability, never()).verify(any(), any());
+        verify(identityAccountCapability, never()).recordFailedLogin(any(), anyInt(), anyInt(), any());
+    }
+
+    /** Root BRX-RS-SECURITY-014: the lock of the platform login says nothing about the other logins. */
+    @Test
+    void theOtherLoginsNeitherAskForTheLockOfThePlatformLoginNorCountTheirFailuresThere() {
+        IdentityAccountCapability identityAccountCapability = mock(IdentityAccountCapability.class);
+        TenantAccessCapability tenantAccessCapability = mock(TenantAccessCapability.class);
+        PasswordCapability passwordCapability = mock(PasswordCapability.class);
+        JwtIssuerCapability jwtIssuerCapability = mock(JwtIssuerCapability.class);
+        AuthFlowCapabilityImpl authFlow = new AuthFlowCapabilityImpl(
+                identityAccountCapability,
+                tenantAccessCapability,
+                passwordCapability,
+                jwtIssuerCapability,
+                null);
+
+        when(identityAccountCapability.findIdentityByEmail("owner@example.invalid"))
+                .thenReturn(java.util.Optional.of(new IdentityRecord(
+                        1L,
+                        "owner@example.invalid",
+                        "Owner",
+                        "hash",
+                        "ACTIVE",
+                        false,
+                        7L)));
+        when(passwordCapability.verify("password", "hash")).thenReturn(true);
+        when(tenantAccessCapability.getActiveMemberships(1L)).thenReturn(java.util.List.of());
+        when(jwtIssuerCapability.issueIdentityToken(any())).thenReturn("identity-token");
+
+        AuthFlowException wrong = assertThrows(AuthFlowException.class,
+                () -> authFlow.loginActor(new LoginCommand("owner@example.invalid", "wrong", "127.0.0.1")));
+        LoginResult result = authFlow.loginActor(
+                new LoginCommand("owner@example.invalid", "password", "127.0.0.1"));
+
+        assertEquals(AuthFlowException.CODE_INVALID_CREDENTIALS, wrong.getErrorCode());
+        assertEquals("identity-token", result.identityToken());
+        verify(identityAccountCapability, never()).platformLoginLockedUntil(any());
+        verify(identityAccountCapability, never()).recordFailedLogin(any(), anyInt(), anyInt(), any());
+        verify(identityAccountCapability, never()).recordSuccessfulLogin(any(), any());
     }
 
         @Test

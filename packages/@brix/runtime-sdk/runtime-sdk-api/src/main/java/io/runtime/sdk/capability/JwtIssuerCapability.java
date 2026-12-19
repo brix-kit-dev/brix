@@ -364,18 +364,21 @@ public interface JwtIssuerCapability {
     /**
      * Identity Token 签发请求（多租户选择阶段使用）。
      *
-     * @param identityId 全局身份 ID
-     * @param email      用户邮箱
-     * @param username   用户名
+     * @param identityId   全局身份 ID
+     * @param email        用户邮箱
+     * @param username     用户名
+     * @param tokenVersion 该身份自己的令牌版本号（A3，写入 {@code tv} claim；小于身份当前的版本则令牌失效）
+     * @param jti          令牌 ID（写入 {@code jti} claim，可为 {@code null}）
      */
     record IdentityTokenRequest(
             Long identityId,
             String email,
             String username,
+            long tokenVersion,
             String jti
     ) {
-        public IdentityTokenRequest(Long identityId, String email, String username) {
-            this(identityId, email, username, null);
+        public IdentityTokenRequest(Long identityId, String email, String username, long tokenVersion) {
+            this(identityId, email, username, tokenVersion, null);
         }
     }
 

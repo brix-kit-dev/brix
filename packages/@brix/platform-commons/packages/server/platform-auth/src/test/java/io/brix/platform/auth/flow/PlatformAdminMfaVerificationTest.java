@@ -11,6 +11,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -110,6 +111,21 @@ class PlatformAdminMfaVerificationTest {
         assertEquals(AuthFlowException.CODE_MFA_REQUIRED, failure.getErrorCode());
         verify(issuer, never()).issuePlatformAdminToken(any());
         verify(identities, never()).recordSuccessfulLogin(any(), any());
+    }
+
+    @Test
+    void whileFailuresLockThePlatformLoginItsSecondStepIsRefusedToo() throws Exception {
+        when(jwtValidator.validate("challenge")).thenReturn(challenge());
+        when(identities.findIdentityById(1L)).thenReturn(Optional.of(activeIdentity()));
+        when(identities.findActivePlatformAdmin(1L)).thenReturn(Optional.of(admin(true)));
+        when(identities.platformLoginLockedUntil(1L)).thenReturn(Optional.of(Instant.now().plusSeconds(600)));
+
+        AuthFlowException failure = assertThrows(AuthFlowException.class,
+                () -> verification.verify(new MfaVerifyCommand("challenge", "123456")));
+
+        assertEquals(AuthFlowException.CODE_ACCOUNT_LOCKED, failure.getErrorCode());
+        verify(identities, never()).verifyTotp(any(), anyString());
+        verify(issuer, never()).issuePlatformAdminToken(any());
     }
 
     @Test

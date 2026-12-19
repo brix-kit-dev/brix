@@ -76,7 +76,6 @@ import io.runtime.sdk.capability.JwtIssuerCapability;
  *   <li>{@code issuer} / {@code audience} — standard JWT claims</li>
  *   <li>{@code access-token-expiration-seconds} (default {@code 3600})</li>
  *   <li>{@code identity-token-expiration-seconds} (default {@code 300})</li>
- *   <li>{@code token-version} (default {@code 2})</li>
  * </ul>
  *
  * @since 3.2.0
@@ -251,10 +250,9 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
 
     @Override
     public String issueIdentityToken(IdentityTokenRequest request) {
-        // Identity token is a short-lived challenge token; no per-user tv validation.
         Map<String, Object> claims = buildBaseClaims(
                 String.valueOf(request.identityId()), request.username(), request.email(),
-                properties.getTokenVersion(), JwtIssuerCapability.AUDIENCE_IDENTITY, request.jti());
+                request.tokenVersion(), JwtIssuerCapability.AUDIENCE_IDENTITY, request.jti());
         claims.put(CLAIM_TOKEN_TYPE, TOKEN_TYPE_IDENTITY);
         claims.put(CLAIM_SCOPE, TOKEN_TYPE_IDENTITY);
         claims.put(CLAIM_ALLOWED_ACTIONS, IDENTITY_TOKEN_ACTIONS);
