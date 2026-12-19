@@ -4,6 +4,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Fixed-window counters per key, kept in this process and bounded in size.
@@ -11,6 +14,10 @@ import java.util.Map;
  * <p>Used for the request limit of the identity protocol surface and for failed-login
  * throttling per account and source (root {@code BRX-RS-SECURITY-014}); neither locks the
  * identity for other entries or sources.</p>
+ *
+ * <p>An attempt takes its place before it is judged, and only a wrong one keeps it. If wrong
+ * attempts were counted after they are judged, all that arrive together would get through
+ * (standard-link plan point 45c-6, D291).</p>
  *
  * @since 3.2.0
  */
@@ -42,18 +49,23 @@ public final class SourceRateLimiter {
     }
 
     /** Counts one event; returns {@code false} when the key already used up its window. */
-    public synchronized boolean tryAcquire(String key) {
+    public boolean tryAcquire(String key) {
+        return take(key).isPresent();
+    }
+
+    /** Takes a place for an attempt that is still to be judged; empty when the key already used up its window. */
+    public synchronized Optional<Place> take(String key) {
         long now = clock.millis();
         long[] window = windows.get(key);
         if (window == null || now - window[0] >= windowMillis) {
-            windows.put(key, new long[] {now, 1});
-            return true;
+            window = new long[] {now, 0};
+            windows.put(key, window);
         }
         if (window[1] >= limit) {
-            return false;
+            return Optional.empty();
         }
         window[1]++;
-        return true;
+        return Optional.of(new Place(window));
     }
 
     /** Returns whether the key has used up its window, without counting. */
@@ -64,5 +76,43 @@ public final class SourceRateLimiter {
 
     public synchronized void reset(String key) {
         windows.remove(key);
+    }
+
+    /** The place of one attempt, in the window it arrived in. */
+    public final class Place {
+
+        private final long[] window;
+        private boolean held = true;
+
+        private Place(long[] window) {
+            this.window = window;
+        }
+
+        /**
+         * Judges the attempt. A wrong one keeps its place; one that was right, or that the host
+         * failed to judge, gives it back.
+         */
+        public <T> T judge(Supplier<T> judgement, Predicate<? super T> wrong) {
+            boolean counts = false;
+            try {
+                T verdict = judgement.get();
+                counts = wrong.test(verdict);
+                return verdict;
+            } finally {
+                if (!counts) {
+                    giveBack();
+                }
+            }
+        }
+
+        /** Does nothing when the place is given back already. */
+        public void giveBack() {
+            synchronized (SourceRateLimiter.this) {
+                if (held) {
+                    held = false;
+                    window[1]--;
+                }
+            }
+        }
     }
 }

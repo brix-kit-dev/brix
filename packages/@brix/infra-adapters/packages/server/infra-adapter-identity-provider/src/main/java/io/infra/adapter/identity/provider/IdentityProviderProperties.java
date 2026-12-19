@@ -179,6 +179,8 @@ public class IdentityProviderProperties {
         /** A credential setup may take longer: the invitee may first install an authenticator app. */
         private Duration setupTimeout = Duration.ofMinutes(30);
         private int maxFailuresPerAccountAndSource = 5;
+        /** Wrong codes for one identity from all sources together: whoever is asked for a code knows the password. */
+        private int maxCodeFailuresPerIdentity = 10;
         private int maxRequestsPerSourcePerMinute = 300;
         private Duration throttleWindow = Duration.ofMinutes(15);
 
@@ -206,6 +208,14 @@ public class IdentityProviderProperties {
             this.maxFailuresPerAccountAndSource = maxFailuresPerAccountAndSource;
         }
 
+        public int getMaxCodeFailuresPerIdentity() {
+            return maxCodeFailuresPerIdentity;
+        }
+
+        public void setMaxCodeFailuresPerIdentity(int maxCodeFailuresPerIdentity) {
+            this.maxCodeFailuresPerIdentity = maxCodeFailuresPerIdentity;
+        }
+
         public int getMaxRequestsPerSourcePerMinute() {
             return maxRequestsPerSourcePerMinute;
         }
@@ -215,6 +225,18 @@ public class IdentityProviderProperties {
         }
 
         public Duration getThrottleWindow() {
+            return throttleWindow;
+        }
+
+        /**
+         * Returns the window, or fails when it is shorter than a minute: written without a unit it means
+         * milliseconds, and the limits would let every attempt through.
+         */
+        public Duration requireThrottleWindow() {
+            if (throttleWindow == null || throttleWindow.compareTo(Duration.ofMinutes(1)) < 0) {
+                throw new IllegalStateException("brix.identity-provider.login.throttle-window must be at least a "
+                        + "minute, with its unit such as 15m, but is " + throttleWindow);
+            }
             return throttleWindow;
         }
 

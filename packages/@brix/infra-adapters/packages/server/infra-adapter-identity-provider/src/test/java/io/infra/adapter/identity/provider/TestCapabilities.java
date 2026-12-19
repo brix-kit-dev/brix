@@ -352,6 +352,8 @@ class TestCapabilities {
         volatile String status = "ACTIVE";
         /** The Owner cannot read an identity for now, as when its database does not answer. */
         volatile boolean unavailable;
+        /** Runs before a code is judged. */
+        volatile Runnable beforeCode = () -> { };
         /** The FIRST_OWNER invitee being set up through the hosted setup page. */
         volatile String inviteeStatus = "PENDING_SETUP";
         volatile String inviteePasswordHash;
@@ -436,6 +438,7 @@ class TestCapabilities {
         /** A code {@code 1xxxxx} of the enrolled secret completes the setup once. */
         @Override
         public CredentialSetupOutcome completeCredentialSetup(String setupToken, String passwordHash, String totpCode) {
+            beforeCode.run();
             if (findCredentialSetup(setupToken).isEmpty()) {
                 return CredentialSetupOutcome.INVALID_TOKEN;
             }
@@ -450,6 +453,7 @@ class TestCapabilities {
         /** Like the identity Owner, for an active identity only: any code {@code 1xxxxx} is valid once. */
         @Override
         public boolean verifyTotp(Long identityId, String code) {
+            beforeCode.run();
             return findIdentityById(identityId).filter(identity -> "ACTIVE".equals(identity.status())).isPresent()
                     && code != null && code.matches("1\\d{5}") && usedCodes.add(code);
         }
@@ -496,6 +500,8 @@ class TestCapabilities {
     static final class FakePasswords implements PasswordCapability {
 
         final AtomicInteger verifications = new AtomicInteger();
+        /** Runs before a password is judged. */
+        volatile Runnable beforeVerification = () -> { };
 
         @Override
         public String hash(String rawPassword) {
@@ -505,6 +511,7 @@ class TestCapabilities {
         @Override
         public boolean verify(String rawPassword, String encodedPassword) {
             verifications.incrementAndGet();
+            beforeVerification.run();
             return encodedPassword != null && encodedPassword.equals("h:" + rawPassword);
         }
     }

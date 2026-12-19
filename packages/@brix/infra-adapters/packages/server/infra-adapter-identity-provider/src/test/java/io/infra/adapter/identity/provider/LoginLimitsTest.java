@@ -2,25 +2,51 @@ package io.infra.adapter.identity.provider;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntSupplier;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /**
- * Whom the limits per caller count a request for (root {@code BRX-RS-SECURITY-011}, {@code BRX-RS-SECURITY-014};
- * standard-link plan §11.1, point 45c-5, D290): a single line has an IPv6 network of 2^64 addresses, and whoever goes
- * from one to the next is still one caller.
+ * What the limits of the hosted login count, and for whom (root {@code BRX-RS-SECURITY-011},
+ * {@code BRX-RS-SECURITY-014}, identity-auth {@code BRX-IA-ABUSE-001}; standard-link plan §11.1). A single line has an
+ * IPv6 network of 2^64 addresses, and whoever goes from one to the next is still one caller (45c-5, D290). Attempts that
+ * arrive together get no more tries than attempts one after the other, and whoever knows the password gets no more codes
+ * to try by coming from elsewhere (45c-6, D291).
  */
 @SpringBootTest(classes = IdentityProviderFlowTest.TestApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT)
+@ExtendWith(OutputCaptureExtension.class)
 class LoginLimitsTest {
 
     private static final int PORT = IdentityProviderFlowTest.freePort();
     private static final String ISSUER = "http://localhost:" + PORT;
-    private static final int REQUESTS = 100;
+    private static final int REQUESTS = 200;
+    private static final int TRIES = 5;
+    private static final int CODES_OF_AN_IDENTITY = 10;
+    private static final int TOGETHER = 20;
+    private static final AtomicInteger ADDRESSES = new AtomicInteger();
+    /** The doubles take any code 1xxxxx for right, once. */
+    private static final AtomicInteger RIGHT_CODES = new AtomicInteger(180_000);
+    private static final String WRONG_CODE = "000000";
 
     @DynamicPropertySource
     static void provider(DynamicPropertyRegistry registry) {
@@ -32,6 +58,20 @@ class LoginLimitsTest {
         registry.add("server.forward-headers-strategy", () -> "native");
     }
 
+    @Autowired
+    TestCapabilities.FakeIdentities identities;
+
+    @Autowired
+    TestCapabilities.FakePasswords passwords;
+
+    @AfterEach
+    void open() {
+        identities.beforeCode = () -> { };
+        identities.inviteeStatus = "PENDING_SETUP";
+        identities.inviteePasswordHash = null;
+        passwords.beforeVerification = () -> { };
+    }
+
     @Test
     void requests() {
         Browser browser = new Browser();
@@ -40,9 +80,8 @@ class LoginLimitsTest {
 
     @Test
     void wrongPasswords() {
-        Browser browser = new Browser("2001:db8:2:1::1");
-        assertThat(step(browser, "identify", "identifier", "nobody@example.test")).isEqualTo(200);
-        assertOneCaller(browser, "2001:db8:2:1", 5, () -> step(browser, "password", "password", "a guess"), 401);
+        Browser browser = atThePassword("2001:db8:2:1::1", nobody());
+        assertOneCaller(browser, "2001:db8:2:1", TRIES, () -> password(browser, "a guess"), 401);
     }
 
     @Test
@@ -59,15 +98,120 @@ class LoginLimitsTest {
 
     @Test
     void anIpv4AddressIsOneCallerHoweverAProxyWritesIt() {
-        Browser browser = new Browser("203.0.113.9");
-        assertThat(step(browser, "identify", "identifier", "nobody@example.test")).isEqualTo(200);
-        for (int attempt = 1; attempt <= 5; attempt++) {
-            browser.address = attempt % 2 == 0 ? "203.0.113.9" : "::ffff:203.0.113.9";
-            assertThat(step(browser, "password", "password", "a guess")).isEqualTo(401);
+        Browser browser = atThePassword("198.51.100.9", nobody());
+        for (int attempt = 1; attempt <= TRIES; attempt++) {
+            browser.address = attempt % 2 == 0 ? "198.51.100.9" : "::ffff:198.51.100.9";
+            assertThat(password(browser, "a guess")).isEqualTo(401);
         }
-        assertThat(step(browser, "password", "password", "a guess")).isEqualTo(429);
-        browser.address = "203.0.113.10";
-        assertThat(step(browser, "password", "password", "a guess")).isEqualTo(401);
+        assertThat(password(browser, "a guess")).isEqualTo(429);
+        browser.address = "198.51.100.10";
+        assertThat(password(browser, "a guess")).isEqualTo(401);
+    }
+
+    @Test
+    void passwordsThatArriveTogetherGetNoMoreTries() throws Exception {
+        Browser browser = atThePassword(nextAddress(), nobody());
+        AtomicInteger judged = new AtomicInteger();
+        passwords.beforeVerification = gate(judged);
+
+        assertTriesTogether(TRIES, List.of(() -> password(browser, "a guess")));
+        assertThat(judged).hasValue(TRIES);
+    }
+
+    @Test
+    void codesThatArriveTogetherGetNoMoreTries() throws Exception {
+        Browser browser = atTheCode(nextAddress(), TestCapabilities.STAFF_EMAIL);
+        AtomicInteger judged = new AtomicInteger();
+        identities.beforeCode = gate(judged);
+
+        assertTriesTogether(TRIES, List.of(() -> code(browser, WRONG_CODE)));
+        assertThat(judged).hasValue(TRIES);
+    }
+
+    @Test
+    void codesThatArriveTogetherFromSeveralCallersGetNoMoreTries() throws Exception {
+        identities.inviteePasswordHash = "h:" + TestCapabilities.STAFF_PASSWORD;
+        identities.inviteeStatus = "ACTIVE";
+        List<Callable<Integer>> callers = new ArrayList<>();
+        for (int caller = 0; caller < TOGETHER / TRIES; caller++) {
+            Browser browser = atTheCode(nextAddress(), TestCapabilities.INVITEE_EMAIL);
+            callers.add(() -> code(browser, WRONG_CODE));
+        }
+        AtomicInteger judged = new AtomicInteger();
+        identities.beforeCode = gate(judged);
+
+        assertTriesTogether(CODES_OF_AN_IDENTITY, callers);
+        assertThat(judged).hasValue(CODES_OF_AN_IDENTITY);
+    }
+
+    @Test
+    void codesOfASetupLinkThatArriveTogetherGetNoMoreTries() throws Exception {
+        Browser browser = new Browser(nextAddress());
+        assertThat(step(browser, "setup/start", "token", TestCapabilities.SETUP_TOKEN)).isEqualTo(200);
+        assertThat(step(browser, "setup/password", "password", "violet kettle harbour")).isEqualTo(200);
+        AtomicInteger judged = new AtomicInteger();
+        identities.beforeCode = gate(judged);
+
+        assertTriesTogether(TRIES, List.of(() -> step(browser, "setup/complete", "code", WRONG_CODE)));
+        assertThat(judged).hasValue(TRIES);
+    }
+
+    @Test
+    void wrongPasswordsAndWrongCodesOfACallerCountTogether() {
+        Browser browser = atThePassword(nextAddress(), TestCapabilities.STAFF_EMAIL);
+        for (int attempt = 1; attempt < TRIES; attempt++) {
+            assertThat(password(browser, "a guess")).isEqualTo(401);
+        }
+        assertThat(password(browser, TestCapabilities.STAFF_PASSWORD)).isEqualTo(200);
+        assertThat(code(browser, WRONG_CODE)).isEqualTo(401);
+        assertThat(code(browser, rightCode())).isEqualTo(429);
+    }
+
+    @Test
+    void wrongCodesCountForTheIdentityFromWhereverTheyCome(CapturedOutput output) {
+        for (int elsewhere = 0; elsewhere < CODES_OF_AN_IDENTITY / TRIES; elsewhere++) {
+            assertThat(code(atTheCode(nextAddress(), TestCapabilities.MULTI_EMAIL), rightCode()))
+                    .as("the person signs in, and that gives nobody else new tries").isEqualTo(200);
+            Browser browser = atTheCode(nextAddress(), TestCapabilities.MULTI_EMAIL);
+            for (int attempt = 0; attempt < TRIES; attempt++) {
+                assertThat(code(browser, WRONG_CODE)).isEqualTo(401);
+            }
+            assertThat(code(browser, WRONG_CODE)).isEqualTo(429);
+        }
+        Browser next = atTheCode(nextAddress(), TestCapabilities.MULTI_EMAIL);
+        assertThat(code(next, rightCode())).as("also a right code has to wait").isEqualTo(429);
+        assertThat(output)
+                .containsOnlyOnce("event=identity.login.codes_exhausted identity=" + TestCapabilities.MULTI_ID + " ");
+
+        Browser colleague = atTheCode(nextAddress(), TestCapabilities.OWNER_EMAIL);
+        assertThat(code(colleague, rightCode())).as("another identity").isEqualTo(200);
+    }
+
+    @Test
+    void aRightAttemptAndOneTheHostCouldNotJudgeDoNotCount() {
+        String address = nextAddress();
+        for (int login = 0; login <= CODES_OF_AN_IDENTITY; login++) {
+            assertThat(code(atTheCode(address, TestCapabilities.OWNER_EMAIL), rightCode())).as("login " + login).isEqualTo(200);
+        }
+        Browser browser = atTheCode(address, TestCapabilities.OWNER_EMAIL);
+        identities.beforeCode = () -> {
+            throw new IllegalStateException("the identities cannot be read for now");
+        };
+        for (int attempt = 0; attempt <= CODES_OF_AN_IDENTITY; attempt++) {
+            assertThat(code(browser, rightCode())).isEqualTo(500);
+        }
+        open();
+        assertThat(code(browser, rightCode())).isEqualTo(200);
+    }
+
+    /** A number without a unit means milliseconds: no two attempts would be in one window. */
+    @Test
+    void aHostWhoseWindowLimitsNothingDoesNotStart() {
+        new WebApplicationContextRunner().withUserConfiguration(IdentityProviderFlowTest.TestApplication.class)
+                .withPropertyValues("brix.identity-provider.enabled=true", "brix.identity-provider.issuer=" + ISSUER,
+                        "brix.identity-provider.login.throttle-window=30")
+                .run(host -> assertThat(host).getFailure().rootCause()
+                        .hasMessageContaining("brix.identity-provider.login.throttle-window").hasMessageContaining("PT0.03S"));
     }
 
     /** A network has the tries of one caller, whichever of its addresses they come from, and the next one has its own. */
@@ -82,9 +226,75 @@ class LoginLimitsTest {
         assertThat(attempt.getAsInt()).as("another network").isEqualTo(answer);
     }
 
+    /** Each caller sends as many attempts as the others, {@link #TOGETHER} in all; only so many of them are judged. */
+    private static void assertTriesTogether(int tries, List<Callable<Integer>> callers) throws Exception {
+        List<Callable<Integer>> attempts = new ArrayList<>();
+        callers.forEach(attempt -> attempts.addAll(Collections.nCopies(TOGETHER / callers.size(), attempt)));
+        ExecutorService threads = Executors.newFixedThreadPool(TOGETHER);
+        try {
+            List<Integer> answers = new ArrayList<>();
+            for (Future<Integer> answer : threads.invokeAll(attempts, 20, TimeUnit.SECONDS)) {
+                answers.add(answer.get());
+            }
+            assertThat(Collections.frequency(answers, 401)).isEqualTo(tries);
+            assertThat(Collections.frequency(answers, 429)).isEqualTo(TOGETHER - tries);
+        } finally {
+            threads.shutdownNow();
+        }
+    }
+
+    /** Lets the attempts that get through wait for each other, for two seconds at most when fewer do. */
+    private static Runnable gate(AtomicInteger judged) {
+        CountDownLatch all = new CountDownLatch(TOGETHER);
+        return () -> {
+            judged.incrementAndGet();
+            all.countDown();
+            try {
+                all.await(2, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        };
+    }
+
+    private static String nextAddress() {
+        return "203.0.113." + ADDRESSES.incrementAndGet();
+    }
+
+    private static String nobody() {
+        return "nobody-" + System.nanoTime() + "@example.test";
+    }
+
+    private static String rightCode() {
+        return String.valueOf(RIGHT_CODES.incrementAndGet());
+    }
+
+    private static Browser atThePassword(String address, String email) {
+        Browser browser = new Browser(address);
+        browser.get(browser.get(ISSUER + "/bff/login").location(), "Accept", "text/html");
+        assertThat(step(browser, "identify", "identifier", email)).isEqualTo(200);
+        return browser;
+    }
+
+    private static Browser atTheCode(String address, String email) {
+        Browser browser = atThePassword(address, email);
+        assertThat(password(browser, TestCapabilities.STAFF_PASSWORD)).isEqualTo(200);
+        return browser;
+    }
+
+    private static int password(Browser browser, String password) {
+        return step(browser, "password", "password", password);
+    }
+
+    private static int code(Browser browser, String code) {
+        return step(browser, "totp", "code", code);
+    }
+
     private static int step(Browser browser, String step, String name, String value) {
-        String csrf = browser.get(ISSUER + "/auth/api/state").json().get("csrfToken").asString();
+        if (browser.csrf == null) {
+            browser.csrf = browser.get(ISSUER + "/auth/api/state").json().get("csrfToken").asString();
+        }
         return browser.post(ISSUER + "/auth/api/" + step, "{\"" + name + "\":\"" + value + "\"}",
-                "X-CSRF-TOKEN", csrf).status();
+                "X-CSRF-TOKEN", browser.csrf).status();
     }
 }

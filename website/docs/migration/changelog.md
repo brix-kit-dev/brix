@@ -1305,6 +1305,16 @@ All notable changes to Brix Framework are documented here.
     back at once, all threads could wait for renewals that no thread was left to carry out.
   - A logout revokes the refresh token also when `brix.identity-provider.tenant-console.client-secret` has a `+` or a
     `%`, which the BFF did not encode there as RFC 6749 §2.3.1 says (`event=identity.bff.revoke_failed`).
+- **Nobody gets more tries at the hosted login than its limits say** (root BRX-RS-SECURITY-014, identity-auth
+  BRX-IA-ABUSE-001; standard-link plan point 45c-6, D291). The host looked whether an account's failures had reached the
+  limit, judged the password or the code, and then counted it if it was wrong: of many attempts sent together, all were
+  past the look before the first one counted. An attempt takes its place first now, and gives it back when it was right
+  or when the host could not judge it. The codes on the account setup page count the same way.
+  - Wrong codes count for the account as well, wherever they come from: 10 within 15 minutes, unless
+    `brix.identity-provider.login.max-code-failures-per-identity`, which is new, says otherwise. Whoever knew a password
+    got five more codes to try from every further address.
+  - A host whose `brix.identity-provider.login.throttle-window` is shorter than a minute does not start. A number without
+    a unit means milliseconds, and such a window limited nothing.
 - **The address in an audit record is never looked up as a name.** `RequestMetadataMasking.maskAddress` took
   `999.1.1.1` for an address, which the JDK asks the DNS server for, so whoever sent such an `X-Forwarded-For` made the
   audited call wait for that server. It now takes strict addresses only.

@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -57,9 +58,10 @@ import io.runtime.sdk.capability.TenantAccessCapability.TenantMembershipRecord;
  *
  * <p>Responses never reveal whether an account exists (IA-7): an unknown identifier passes the
  * identifier step like a known one and fails the password step with the same error after the
- * same password-hash work. Failed attempts are throttled per account and source only
- * (root {@code BRX-RS-SECURITY-014}); they never lock the identity elsewhere, and the lock that
- * failures set on the platform console's login does not keep staff out here. Staff always need
+ * same password-hash work. Failed attempts are throttled per account and source, and wrong codes
+ * also per identity, wherever they come from: only who knows the password is asked for one (root
+ * {@code BRX-RS-SECURITY-014}). They never lock the identity elsewhere, and the lock that failures
+ * set on the platform console's login does not keep staff out here. Staff always need
  * the second factor ({@code BRX-IA-MFA-002}). One Actor context is selected automatically;
  * with several, the page chooses with one-time selection tickets (multi-tenant 5.1 §9.3); the
  * stable contextId never reaches the page before tokens exist.</p>
@@ -97,6 +99,7 @@ public class HostedLoginController {
     static final String STEP_INVITATION_SETUP_REQUIRED = "invitation-setup-required";
     private static final String PENDING_SETUP = "PENDING_SETUP";
     private static final int MAX_TOKEN_LENGTH = 512;
+    private static final Predicate<Boolean> WRONG = right -> !right;
 
     private final IdentityAccountCapability identities;
     private final PasswordCapability passwords;
@@ -105,6 +108,7 @@ public class HostedLoginController {
     private final IdentityProviderProperties properties;
     private final String issuer;
     private final SourceRateLimiter failures;
+    private final SourceRateLimiter codeFailures;
     private final SourceRateLimiter selections;
     private final SourceRateLimiter invitationLookups;
     private final SelectionTickets tickets;
@@ -126,10 +130,12 @@ public class HostedLoginController {
         this.properties = Objects.requireNonNull(properties, "properties must not be null");
         this.issuer = properties.requireIssuerOrigin();
         this.failures = new SourceRateLimiter(properties.getLogin().getMaxFailuresPerAccountAndSource(),
-                properties.getLogin().getThrottleWindow(), clock);
+                properties.getLogin().requireThrottleWindow(), clock);
+        this.codeFailures = new SourceRateLimiter(properties.getLogin().getMaxCodeFailuresPerIdentity(),
+                properties.getLogin().requireThrottleWindow(), clock);
         // §9.3 (3): selection is throttled per identity against probing other contexts.
-        this.selections = new SourceRateLimiter(10, properties.getLogin().getThrottleWindow(), clock);
-        this.invitationLookups = new SourceRateLimiter(20, properties.getLogin().getThrottleWindow(), clock);
+        this.selections = new SourceRateLimiter(10, properties.getLogin().requireThrottleWindow(), clock);
+        this.invitationLookups = new SourceRateLimiter(20, properties.getLogin().requireThrottleWindow(), clock);
         this.tickets = new SelectionTickets(store, clock);
         this.revocations = Objects.requireNonNull(revocations, "revocations must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
@@ -206,19 +212,18 @@ public class HostedLoginController {
             return reply(HttpStatus.CONFLICT, currentStep(request), "step_expired");
         }
         LoginTransaction tx = found.get();
-        String throttleKey = throttleKey(tx, request);
-        if (failures.isExhausted(throttleKey)) {
+        Optional<SourceRateLimiter.Place> place = failures.take(throttleKey(tx, request));
+        if (place.isEmpty()) {
             return reply(HttpStatus.TOO_MANY_REQUESTS, STEP_PASSWORD, "too_many_attempts");
         }
         String password = body == null ? null : body.password();
-        IdentityRecord identity = tx.identityId() == null ? null
-                : identities.findIdentityById(tx.identityId()).orElse(null);
-        if (!passwordMatches(identity, password) || !ACTIVE.equals(identity.status())) {
-            failures.tryAcquire(throttleKey);
+        Optional<IdentityRecord> signedIn = place.get().judge(() -> signIn(tx, password), Optional::isEmpty);
+        if (signedIn.isEmpty()) {
             audit.info("event=identity.login.failed step=password identity={} source={}",
                     tx.identityId(), request.getRemoteAddr());
             return reply(HttpStatus.UNAUTHORIZED, STEP_PASSWORD, "invalid_credentials");
         }
+        IdentityRecord identity = signedIn.get();
         if (identity.passwordMustChange()) {
             tx.step(STEP_PASSWORD_CHANGE_REQUIRED);
         } else if (!identities.isTotpEnabled(identity.id())) {
@@ -239,14 +244,24 @@ public class HostedLoginController {
         }
         LoginTransaction tx = found.get();
         String throttleKey = throttleKey(tx, request);
-        if (failures.isExhausted(throttleKey)) {
+        String identityKey = String.valueOf(tx.identityId());
+        Optional<SourceRateLimiter.Place> place = failures.take(throttleKey);
+        Optional<SourceRateLimiter.Place> ofIdentity = place.flatMap(taken -> codeFailures.take(identityKey));
+        if (ofIdentity.isEmpty()) {
+            place.ifPresent(SourceRateLimiter.Place::giveBack);
             return reply(HttpStatus.TOO_MANY_REQUESTS, STEP_TOTP, "too_many_attempts");
         }
         String code = body == null || body.code() == null ? null : body.code().trim();
-        if (code == null || !identities.verifyTotp(tx.identityId(), code)) {
-            failures.tryAcquire(throttleKey);
+        boolean right = place.get().judge(() -> ofIdentity.get().judge(
+                () -> code != null && identities.verifyTotp(tx.identityId(), code), WRONG), WRONG);
+        if (!right) {
             audit.info("event=identity.login.failed step=totp identity={} source={}",
                     tx.identityId(), request.getRemoteAddr());
+            if (codeFailures.isExhausted(identityKey)) {
+                // Somebody who knows the password guesses codes; until M2 tells the person, the operator sees it here.
+                audit.warn("event=identity.login.codes_exhausted identity={} source={}",
+                        tx.identityId(), request.getRemoteAddr());
+            }
             return reply(HttpStatus.UNAUTHORIZED, STEP_TOTP, "invalid_code");
         }
         failures.reset(throttleKey);
@@ -391,6 +406,14 @@ public class HostedLoginController {
         }
         contextHolder.clearContext();
         return new LoginStep(STEP_IDENTIFY, null, null, null, null);
+    }
+
+    /** The identity of this login when that is its password and it may sign in. */
+    private Optional<IdentityRecord> signIn(LoginTransaction tx, String password) {
+        IdentityRecord identity = tx.identityId() == null ? null
+                : identities.findIdentityById(tx.identityId()).orElse(null);
+        return passwordMatches(identity, password) && ACTIVE.equals(identity.status())
+                ? Optional.of(identity) : Optional.empty();
     }
 
     private boolean passwordMatches(IdentityRecord identity, String password) {

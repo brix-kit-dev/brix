@@ -5,6 +5,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,7 +26,9 @@ final class Browser {
     private final HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
     final Map<String, String> cookies = new LinkedHashMap<>();
     final Map<String, String> setCookieLines = new LinkedHashMap<>();
-    final List<String> received = new ArrayList<>();
+    final List<String> received = Collections.synchronizedList(new ArrayList<>());
+    /** The CSRF token of the hosted login, for tests that keep it with the browser. */
+    String csrf;
     /** Where the proxy of the host's on this machine says the browser is; it keeps its cookies when that changes. */
     String address;
 

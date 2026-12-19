@@ -73,9 +73,9 @@ public class HostedSetupController {
         this.passwords = Objects.requireNonNull(passwords, "passwords must not be null");
         this.properties = Objects.requireNonNull(properties, "properties must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
-        this.starts = new SourceRateLimiter(20, properties.getLogin().getThrottleWindow(), clock);
+        this.starts = new SourceRateLimiter(20, properties.getLogin().requireThrottleWindow(), clock);
         this.codes = new SourceRateLimiter(properties.getLogin().getMaxFailuresPerAccountAndSource(),
-                properties.getLogin().getThrottleWindow(), clock);
+                properties.getLogin().requireThrottleWindow(), clock);
     }
 
     /** Current step and the CSRF token the page sends with every step. */
@@ -153,12 +153,15 @@ public class HostedSetupController {
         }
         SetupTransaction tx = found.get();
         String throttleKey = Secrets.sha256(tx.token());
-        if (codes.isExhausted(throttleKey)) {
+        Optional<SourceRateLimiter.Place> place = codes.take(throttleKey);
+        if (place.isEmpty()) {
             return reply(HttpStatus.TOO_MANY_REQUESTS, STEP_TOTP, "too_many_attempts");
         }
         String code = body == null || body.code() == null ? "" : body.code().replaceAll("\\s+", "");
-        CredentialSetupOutcome outcome = code.length() > 8 ? CredentialSetupOutcome.INVALID_CODE
-                : identities.completeCredentialSetup(tx.token(), tx.passwordHash(), code);
+        CredentialSetupOutcome outcome = place.get().judge(
+                () -> code.length() > 8 ? CredentialSetupOutcome.INVALID_CODE
+                        : identities.completeCredentialSetup(tx.token(), tx.passwordHash(), code),
+                CredentialSetupOutcome.INVALID_CODE::equals);
         switch (outcome) {
             case COMPLETED -> {
                 codes.reset(throttleKey);
@@ -167,7 +170,6 @@ public class HostedSetupController {
                 return ResponseEntity.ok(new SetupStep(STEP_DONE, null, null, tx.email(), null, tx.purpose()));
             }
             case INVALID_CODE -> {
-                codes.tryAcquire(throttleKey);
                 audit.info("event=identity.setup.failed step=totp identity={} source={}",
                         tx.identityId(), request.getRemoteAddr());
                 return reply(HttpStatus.UNAUTHORIZED, STEP_TOTP, "invalid_code");

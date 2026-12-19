@@ -451,6 +451,23 @@ line has to itself. Where all staff of a site reach the host that way, raise the
 login pages and the identity protocol (`brix.identity-provider.login.max-requests-per-source-per-minute`): one login
 takes about 10.
 
+The hosted login also limits failures. They count for 15 minutes from the first attempt; to change that, set
+`brix.identity-provider.login.throttle-window` with its unit, such as `30m`. A host with less than a minute does not
+start.
+
+| Setting under `brix.identity-provider.login` | Default | What it limits |
+|---|---|---|
+| `max-failures-per-account-and-source` | 5 | Wrong passwords and codes of one caller for one account. Other callers can still sign in to it. Also the wrong codes for one account setup link. |
+| `max-code-failures-per-identity` | 10 | Wrong codes for one account from all callers together. Then nobody signs in to that account on the hosted login until the time is over. |
+
+Only who knows the password is asked for a code. So when the host logs `event=identity.login.codes_exhausted` (logger
+`brix.identity.audit`), either the person's phone shows the wrong time, or somebody else knows the password. `source=`
+is the address the last code came from; when it is not the person's, keep it out at your proxy. Brix has no page yet
+that changes a password.
+
+In the same time one caller opens at most 20 account setup links and 20 invitations, and one person chooses a tenant at
+most 10 times. Each host counts for itself, in memory.
+
 ### Environment Variables
 
 | Variable | Description | Required |
