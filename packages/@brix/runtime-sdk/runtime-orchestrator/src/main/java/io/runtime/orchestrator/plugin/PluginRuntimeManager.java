@@ -888,6 +888,21 @@ public final class PluginRuntimeManager {
         return created;
     }
 
+    /** Every declared endpoint needs its handler bound in {@code configure} (root BRX-RS-MANIFEST-026, BOOT-005). */
+    private static void requireBoundEndpoints(ManagedPlugin plugin, DefaultPluginBootstrapContext bootstrap) {
+        Set<String> bound = new LinkedHashSet<>(bootstrap.endpoints().keySet());
+        bound.addAll(bootstrap.endpointHandlerFactories().keySet());
+        List<String> unbound = plugin.descriptor.endpointDeclarations().values().stream()
+            .filter(endpoint -> !bound.contains(endpoint.id()))
+            .map(PluginRuntimeDescriptor.EndpointDeclaration::handlerId)
+            .sorted()
+            .toList();
+        if (!unbound.isEmpty()) {
+            throw new PluginRuntimeException("Plugin '" + plugin.id()
+                + "' binds no handler factory for its endpoint(s) " + unbound);
+        }
+    }
+
     /**
      * Every manifest subscription needs its handler factory bound in {@code configure} (root
      * BRX-RS-MANIFEST-013); an unbound one would leave its events waiting in the publisher's outbox.
@@ -957,6 +972,7 @@ public final class PluginRuntimeManager {
         try {
             DefaultPluginBootstrapContext bootstrapContext = new DefaultPluginBootstrapContext(plugin.descriptor);
             plugin.provider.configure(bootstrapContext);
+            requireBoundEndpoints(plugin, bootstrapContext);
             requireBoundEventSubscriptions(plugin, bootstrapContext.eventHandlerFactories().keySet());
             requireBoundCommandHandlers(plugin, bootstrapContext);
             requireBoundTasks(plugin, bootstrapContext);

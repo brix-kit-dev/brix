@@ -37,12 +37,12 @@ import java.util.Set;
 
 /**
  * A plugin is declared by one file, {@value #ACTIVE_MANIFEST} in the artifact that publishes its {@code BrixPlugin}
- * provider (root BRX-RS-MANIFEST-001, MANIFEST-003).
+ * provider (root BRX-RS-MANIFEST-001, MANIFEST-003, MANIFEST-011).
  *
  * <p>The rule looks at the files next to the classes it is given: {@code target/classes} of a module, or the JAR the
  * classes come from. It refuses an artifact with a plugin manifest at another place, in JSON or in YAML, and an artifact
- * that publishes a provider without its manifest. The runtime reads that one file only, and a host with a manifest at
- * another place on its class path does not start.</p>
+ * with a provider or a manifest but not both. The runtime reads that one file only, and a host with a manifest at
+ * another place on its class path, or with one whose artifact publishes no plugin, does not start.</p>
  *
  * @author Brix Architecture Team
  * @since 3.0.10
@@ -73,7 +73,7 @@ public final class PluginManifestResourceRule {
     public static ArchRule rule() {
         return all(artifacts()).should(declareTheirPluginInOnePlace())
             .because("a plugin has one declaration, the one the runtime reads "
-                + "(root BRX-RS-MANIFEST-001, MANIFEST-003)");
+                + "(root BRX-RS-MANIFEST-001, MANIFEST-003, MANIFEST-011)");
     }
 
     private static ClassesTransformer<Artifact> artifacts() {
@@ -98,9 +98,15 @@ public final class PluginManifestResourceRule {
                         events.add(violated(artifact, "Plugin manifest at another place: " + artifact.root() + place));
                     }
                 }
-                if (artifact.holds(PLUGIN_PROVIDER) && !artifact.holds(ACTIVE_MANIFEST)) {
+                boolean provider = artifact.holds(PLUGIN_PROVIDER);
+                boolean manifest = artifact.holds(ACTIVE_MANIFEST);
+                if (provider && !manifest) {
                     events.add(violated(artifact,
                         "BrixPlugin provider without " + ACTIVE_MANIFEST + ": " + artifact.root()));
+                }
+                if (manifest && !provider) {
+                    events.add(violated(artifact,
+                        "Plugin manifest without " + PLUGIN_PROVIDER + ": " + artifact.root()));
                 }
             }
         };

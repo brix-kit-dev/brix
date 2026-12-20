@@ -453,9 +453,10 @@ codes, and handlers written before 3.3.0.
 The handler is created by the factory that `configure` binds under the endpoint's `handlerId`, as shown in
 [The plugin class](#the-plugin-class). Bind a factory for every handler ID the manifest declares, and for nothing
 else:
-- the runtime refuses a binding to an ID the manifest does not declare;
-- it does not start a plugin that leaves an event subscription or a provided command without a factory;
-- it never publishes an endpoint that has no factory.
+- the runtime refuses a binding to an ID the manifest does not declare; an endpoint is bound by its `handlerId`, not by
+  its `endpointId`;
+- it does not start a plugin that leaves one of its endpoints, event subscriptions, commands, queries or tasks without a
+  factory.
 
 ## Persistence
 
@@ -750,7 +751,8 @@ full.
 `META-INF/brix/plugin-manifest.yaml`, in the plugin-server artifact, is the one place where the plugin is declared.
 There is no `module-manifest.yaml`, no `plugin-manifest.json`, and no Java configuration
 (`@Configuration`, `@ComponentScan`, `@EntityScan` or auto-configuration). A host with a plugin manifest at another
-place on its class path does not start.
+place on its class path does not start, nor does one with the manifest of a plugin-server artifact that publishes no
+`BrixPlugin`.
 
 Here is the rest of the `sample-orders` manifest: everything but the `endpoints`, `events` and `data` sections shown
 above.

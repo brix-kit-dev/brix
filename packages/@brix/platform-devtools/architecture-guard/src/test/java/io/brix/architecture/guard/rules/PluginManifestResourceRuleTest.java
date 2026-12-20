@@ -88,6 +88,17 @@ class PluginManifestResourceRuleTest {
         }
     }
 
+    @Test
+    @DisplayName("A manifest whose artifact publishes no plugin fails (root BRX-RS-MANIFEST-011)")
+    void refusesAManifestWithoutItsProvider() throws IOException {
+        write(directory.resolve("server"), MANIFEST);
+
+        AssertionError refused = assertThrows(AssertionError.class, () -> check(directory.resolve("server")));
+
+        assertTrue(refused.getMessage().contains("Plugin manifest without " + PROVIDER), refused.getMessage());
+        assertTrue(refused.getMessage().contains("server/"), refused.getMessage());
+    }
+
     private static void check(Path artifact) throws IOException {
         if (Files.isDirectory(artifact)) {
             PluginManifestResourceRule.rule().check(new ClassFileImporter().importPath(artifact));

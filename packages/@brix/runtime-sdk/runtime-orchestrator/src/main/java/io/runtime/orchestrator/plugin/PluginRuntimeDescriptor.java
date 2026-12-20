@@ -169,16 +169,15 @@ public final class PluginRuntimeDescriptor {
     }
 
     /**
-     * Returns the endpoint a handler id serves: the endpoint whose route names that {@code handlerId}, or the
-     * endpoint of that id when no route names it (root BRX-RS-MANIFEST-011 binds endpoints by handler id).
+     * Returns the endpoint a manifest endpoint handler id serves. Code binds by handler id only (root
+     * BRX-RS-MANIFEST-017).
      *
-     * @param handlerId handler id, or endpoint id
-     * @return the endpoint id
+     * @param handlerId endpoint handler id
+     * @return the id of the endpoint that names it
      */
     public String requireEndpointOfHandler(String handlerId) {
-        String endpointId = endpointIdsByHandler.getOrDefault(handlerId, handlerId);
-        requireDeclared("endpoint", endpointId, endpoints.keySet());
-        return endpointId;
+        requireDeclared("endpoint handler", handlerId, endpointIdsByHandler.keySet());
+        return endpointIdsByHandler.get(handlerId);
     }
 
     /**

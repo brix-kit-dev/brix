@@ -505,9 +505,10 @@ public final class ReservationPlugin implements BrixPlugin {
 ```
 
 `server/resources/META-INF/services/io.runtime.sdk.plugin.BrixPlugin` contains the single line
-`com.example.reservation.server.ReservationPlugin`. Bind a factory for every handler ID the manifest declares: the
-runtime refuses a binding to an undeclared ID, does not start a plugin whose event subscription has no factory, and
-never publishes an endpoint without one.
+`com.example.reservation.server.ReservationPlugin`. Without that file nothing runs the plugin: the module's
+`ArchitectureTest` fails, and a host with the module on its class path does not start. Bind a factory for every handler
+ID the manifest declares: the runtime refuses a binding to an undeclared ID, and does not start a plugin that leaves a
+declared one without a factory.
 
 ## Part 3: Frontend Development
 

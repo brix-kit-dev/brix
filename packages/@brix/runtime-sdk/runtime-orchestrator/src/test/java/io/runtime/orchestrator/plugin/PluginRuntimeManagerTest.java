@@ -936,6 +936,30 @@ class PluginRuntimeManagerTest {
     }
 
     @Test
+    void anEndpointWithoutItsHandlerFactoryStopsThePlugin() {
+        // Root BRX-RS-MANIFEST-026, BOOT-005, GOVERNANCE-021: a declared endpoint nobody serves would answer 404.
+        RecordingPlugin plugin = new RecordingPlugin();
+        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(java.time.Duration.ofSeconds(30));
+        PluginRuntimeManager manager = new PluginRuntimeManager(
+            () -> List.of(plugin),
+            candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
+                .endpoint(tenantList("tenants.list-handler"))
+                .permission("tenant:admin:read", List.of())
+                .build()),
+            new DefaultCapabilityRegistry(),
+            List.of("plugin-a"),
+            dispatcher);
+
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+
+        assertEquals("Plugin 'plugin-a' binds no handler factory for its endpoint(s) [tenants.list-handler]",
+            refused.getMessage());
+        assertFalse(plugin.started, "the plugin is refused before it starts");
+        assertFalse(manager.ready());
+        assertTrue(dispatcher.routes().isEmpty());
+    }
+
+    @Test
     void invalidTenantGrantStopsStartupBeforePluginStartAndPublication() {
         RecordingPlugin plugin = new RecordingPlugin();
         plugin.endpointId = "tenant.list";

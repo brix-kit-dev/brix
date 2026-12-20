@@ -172,8 +172,9 @@ the rules.
 Each plugin declares its metadata and requirements in one YAML file,
 `META-INF/brix/plugin-manifest.yaml`, packaged in its plugin-server artifact. There is no JSON manifest and no
 `module-manifest.yaml`: a host with a plugin manifest at another place on its class path does not start. The manifest
-is the only source of these facts: the code binds handlers to the IDs it declares, and the runtime refuses a binding to
-an ID the manifest does not declare.
+is the only source of these facts, and the code matches it both ways: the runtime refuses a binding to an ID the
+manifest does not declare, and does not start a plugin that leaves a declared handler without its factory. A host does
+not start either with the manifest of a plugin-server artifact that publishes no `BrixPlugin`.
 
 ```yaml title="sample-orders-server: META-INF/brix/plugin-manifest.yaml (excerpt)"
 apiVersion: brix.io/v1

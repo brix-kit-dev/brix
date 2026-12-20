@@ -39,7 +39,7 @@ public interface PluginBootstrapContext {
     /**
      * Binds a manifest-declared endpoint to the factory of its handler.
      *
-     * @param handlerId the endpoint's {@code handlerId} (or, when it declares none, its {@code endpointId})
+     * @param handlerId the endpoint's handler id from the YAML manifest
      * @param factory creates the endpoint handler
      * @throws UnsupportedOperationException when this context binds no handler factories
      * @since 3.3.0

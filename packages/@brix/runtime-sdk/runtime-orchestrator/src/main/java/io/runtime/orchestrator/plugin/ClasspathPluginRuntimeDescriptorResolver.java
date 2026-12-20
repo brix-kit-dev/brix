@@ -44,7 +44,7 @@ import io.runtime.sdk.plugin.BrixPlugin;
  *
  * <p>The one file that declares a plugin is {@value PluginManifestValidator#ACTIVE_MANIFEST_RESOURCE} in the artifact
  * that publishes its provider (root BRX-RS-MANIFEST-001, MANIFEST-003), checked against the manifest's JSON Schema when
- * it is read. {@link ServiceLoaderPluginDiscovery} refuses a manifest at any other place.</p>
+ * it is read. {@link ServiceLoaderPluginDiscovery} refuses a manifest at any other place, and one without its plugin.</p>
  *
  * @author Runtime SDK Team
  * @since 3.0.10
@@ -80,7 +80,7 @@ public final class ClasspathPluginRuntimeDescriptorResolver
      */
     @Override
     public Optional<PluginRuntimeDescriptor> resolve(BrixPlugin plugin) {
-        List<URL> manifests = sameArtifactManifests(codeSource(plugin));
+        List<URL> manifests = sameArtifactManifests(plugin);
         if (manifests.size() > 1) {
             throw new PluginRuntimeException("Plugin provider " + plugin.getClass().getName()
                 + " has multiple " + PluginManifestValidator.ACTIVE_MANIFEST_RESOURCE + " resources");
@@ -88,10 +88,10 @@ public final class ClasspathPluginRuntimeDescriptorResolver
         return manifests.stream().findFirst().map(this::loadActiveDescriptor);
     }
 
-    private List<URL> sameArtifactManifests(URL codeSource) {
+    private List<URL> sameArtifactManifests(BrixPlugin plugin) {
         try {
             return Collections.list(classLoader.getResources(PluginManifestValidator.ACTIVE_MANIFEST_RESOURCE)).stream()
-                .filter(manifestUrl -> belongsToCodeSource(manifestUrl, codeSource))
+                .filter(manifest -> isManifestOf(manifest, plugin))
                 .toList();
         } catch (IOException e) {
             throw new PluginRuntimeException("Failed to scan classpath for "
@@ -99,7 +99,18 @@ public final class ClasspathPluginRuntimeDescriptorResolver
         }
     }
 
-    private URL codeSource(BrixPlugin plugin) {
+    /**
+     * Returns whether a manifest is in the artifact that publishes a plugin (root BRX-RS-MANIFEST-012).
+     *
+     * @param manifest where the manifest is on the class path
+     * @param plugin discovered plugin provider
+     * @return true when the manifest is this plugin's
+     */
+    static boolean isManifestOf(URL manifest, BrixPlugin plugin) {
+        return belongsToCodeSource(manifest, codeSource(plugin));
+    }
+
+    private static URL codeSource(BrixPlugin plugin) {
         CodeSource source = plugin.getClass().getProtectionDomain().getCodeSource();
         if (source == null || source.getLocation() == null) {
             throw new PluginRuntimeException("Plugin provider " + plugin.getClass().getName()
@@ -108,7 +119,7 @@ public final class ClasspathPluginRuntimeDescriptorResolver
         return source.getLocation();
     }
 
-    private boolean belongsToCodeSource(URL manifestUrl, URL codeSource) {
+    private static boolean belongsToCodeSource(URL manifestUrl, URL codeSource) {
         String manifest = manifestUrl.toExternalForm();
         String source = codeSource.toExternalForm();
         if (manifest.startsWith("jar:")) {

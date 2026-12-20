@@ -381,8 +381,8 @@ public class PluginProfile {
 
     /**
      * One declaration: no plugin manifest at another place of the module than
-     * {@code META-INF/brix/plugin-manifest.yaml}, in JSON or in YAML, and no {@code BrixPlugin} provider without it
-     * (root BRX-RS-MANIFEST-001, MANIFEST-003)
+     * {@code META-INF/brix/plugin-manifest.yaml}, in JSON or in YAML, no {@code BrixPlugin} provider without it, and no
+     * such manifest without its provider (root BRX-RS-MANIFEST-001, MANIFEST-003, MANIFEST-011)
      */
     @ArchTest
     static final ArchRule onePluginManifest = PluginManifestResourceRule.rule();

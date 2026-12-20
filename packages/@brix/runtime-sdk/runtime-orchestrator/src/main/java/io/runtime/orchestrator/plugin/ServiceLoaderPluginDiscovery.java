@@ -16,6 +16,7 @@
 package io.runtime.orchestrator.plugin;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -24,6 +25,7 @@ import java.util.Objects;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 
+import io.runtime.manifest.loader.PluginManifestLoader;
 import io.runtime.manifest.validation.PluginManifestValidator;
 import io.runtime.sdk.plugin.BrixPlugin;
 
@@ -38,7 +40,8 @@ import io.runtime.sdk.plugin.BrixPlugin;
  *
  * <p>A plugin is declared by one file, {@value PluginManifestValidator#ACTIVE_MANIFEST_RESOURCE} (root
  * BRX-RS-MANIFEST-001, MANIFEST-003). A manifest at another place, in JSON or in YAML, is a second declaration or that
- * of a plugin nobody runs, and nothing reads it: a host with one on its class path does not start.</p>
+ * of a plugin nobody runs, and nothing reads it: a host with one on its class path does not start. Neither does a host
+ * with the manifest of a {@code plugin-server} artifact that publishes no provider (MANIFEST-011).</p>
  *
  * @author Runtime SDK Team
  * @since 3.0.10
@@ -51,6 +54,10 @@ public final class ServiceLoaderPluginDiscovery {
         "META-INF/plugin-manifest.yml",
         "META-INF/brix/plugin-manifest.json",
         "META-INF/brix/plugin-manifest.yml");
+
+    private static final String PROVIDERS = "META-INF/services/" + BrixPlugin.class.getName();
+
+    private static final String PLUGIN_SERVER = "plugin-server";
 
     private final ClassLoader classLoader;
 
@@ -74,11 +81,18 @@ public final class ServiceLoaderPluginDiscovery {
      * Finds all {@link BrixPlugin} providers visible to the configured class loader.
      *
      * @return discovered plugin providers in ServiceLoader order
-     * @throws PluginRuntimeException if provider metadata or construction fails, or an artifact on the class path has a
-     *     plugin manifest at another place than {@value PluginManifestValidator#ACTIVE_MANIFEST_RESOURCE}
+     * @throws PluginRuntimeException if provider metadata or construction fails, an artifact on the class path has a
+     *     plugin manifest at another place than {@value PluginManifestValidator#ACTIVE_MANIFEST_RESOURCE}, or a
+     *     {@code plugin-server} artifact has its manifest but publishes no provider
      */
     public List<BrixPlugin> discover() {
         refuseManifestsAtOtherPlaces();
+        List<BrixPlugin> plugins = providers();
+        refuseManifestsWithoutTheirPlugin(plugins);
+        return plugins;
+    }
+
+    private List<BrixPlugin> providers() {
         try {
             ServiceLoader<BrixPlugin> loader = ServiceLoader.load(BrixPlugin.class, classLoader);
             List<BrixPlugin> plugins = new ArrayList<>();
@@ -94,16 +108,46 @@ public final class ServiceLoaderPluginDiscovery {
     private void refuseManifestsAtOtherPlaces() {
         List<URL> found = new ArrayList<>();
         for (String place : OTHER_MANIFEST_PLACES) {
-            try {
-                found.addAll(Collections.list(classLoader.getResources(place)));
-            } catch (IOException e) {
-                throw new PluginRuntimeException("Failed to scan classpath for " + place, e);
-            }
+            found.addAll(onClassPath(place));
         }
         if (!found.isEmpty()) {
             throw new PluginRuntimeException("A plugin is declared in "
                 + PluginManifestValidator.ACTIVE_MANIFEST_RESOURCE + " and nowhere else, but the class path holds "
                 + found + "; remove each file, or the artifact it came with");
+        }
+    }
+
+    /**
+     * Without its plugin nothing serves what a manifest declares, while its migrations still run. The manifest of a
+     * plugin without a server, such as a UI-only one, needs no provider (root BRX-RS-MANIFEST-010).
+     */
+    private void refuseManifestsWithoutTheirPlugin(List<BrixPlugin> plugins) {
+        List<URL> found = onClassPath(PluginManifestValidator.ACTIVE_MANIFEST_RESOURCE).stream()
+            .filter(manifest -> plugins.stream()
+                .noneMatch(plugin -> ClasspathPluginRuntimeDescriptorResolver.isManifestOf(manifest, plugin)))
+            .filter(ServiceLoaderPluginDiscovery::declaresAServer)
+            .toList();
+        if (!found.isEmpty()) {
+            throw new PluginRuntimeException("The class path holds the manifest of a " + PLUGIN_SERVER
+                + " artifact that publishes no BrixPlugin: " + found + "; name the plugin's class in the artifact's "
+                + PROVIDERS + ", or remove the artifact");
+        }
+    }
+
+    private static boolean declaresAServer(URL manifest) {
+        try (InputStream content = manifest.openStream()) {
+            return new PluginManifestLoader().load(content).getModules().stream()
+                .anyMatch(module -> PLUGIN_SERVER.equals(module.getModuleKind()));
+        } catch (IOException e) {
+            throw new PluginRuntimeException("Failed to read plugin manifest " + manifest, e);
+        }
+    }
+
+    private List<URL> onClassPath(String resource) {
+        try {
+            return Collections.list(classLoader.getResources(resource));
+        } catch (IOException e) {
+            throw new PluginRuntimeException("Failed to scan classpath for " + resource, e);
         }
     }
 }

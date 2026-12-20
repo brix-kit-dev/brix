@@ -17,6 +17,7 @@ package io.runtime.orchestrator.plugin;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -58,6 +59,20 @@ class DefaultPluginBootstrapContextTest {
             () -> context.bindEndpoint("tenant.list", request -> "ok"), "one binding per endpoint");
         assertThrows(PluginRuntimeException.class,
             () -> context.bindEndpointHandlerFactory("tenant.detail-handler", pluginContext -> request -> "ok"));
+    }
+
+    @Test
+    void anEndpointFactoryIsNotBoundUnderTheEndpointsOwnId() {
+        // Root BRX-RS-MANIFEST-017: code binds by the handler id the manifest names, and by nothing else.
+        DefaultPluginBootstrapContext context = new DefaultPluginBootstrapContext(
+            tenantList("tenant.list-handler"));
+
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class,
+            () -> context.bindEndpointHandlerFactory("tenant.list", pluginContext -> request -> "ok"));
+
+        assertTrue(refused.getMessage().endsWith("attempted to bind undeclared endpoint handler 'tenant.list'"),
+            refused.getMessage());
+        assertTrue(context.endpointHandlerFactories().isEmpty());
     }
 
     private static PluginRuntimeDescriptor tenantList(String handlerId) {

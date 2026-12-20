@@ -315,6 +315,18 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A plugin's manifest and its code match both ways** (root BRX-RS-MANIFEST-003, MANIFEST-011, MANIFEST-017,
+  MANIFEST-026). The runtime had let three mismatches pass:
+  - A manifest that lists a `plugin-server` module, in an artifact that publishes no `BrixPlugin`: its migrations ran,
+    and nothing served what it declares. A host with one on its class path does not start, and the failure names the
+    file; the Architecture Guard's plugin profile fails the module's build. Name the plugin's class in
+    `META-INF/services/io.runtime.sdk.plugin.BrixPlugin`. The manifest of a plugin without a server, such as a UI-only
+    one, needs no provider.
+  - An endpoint for which `configure` binds no handler factory: its path answered 404. The plugin does not start, as
+    with an event subscription, a command, a query or a task without its factory, and neither does a host that requires
+    it.
+  - A handler factory bound under the endpoint's `endpointId`. `bindEndpointHandlerFactory` takes the `handlerId` that
+    the manifest names.
 - **A plugin's event bus is only its own, and a host has none.** The host's direct bus is gone (see Removed). A
   plugin that requires `EventBusCapability` is satisfied only by its own Owner bus, which the persistence adapter
   gives every owner whose manifest declares it: the startup checks no longer count one in the capability registry,
