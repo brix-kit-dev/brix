@@ -431,9 +431,8 @@ for the next bytes and by its asynchronous timeout, and one that goes on asynchr
 container closes its connection when its body has not all been read.
 
 A Spring controller answers 413 with `PLATFORM-V-002` through the platform's `GlobalExceptionHandler`, which the common
-starter adds unless `brix.service.registration-enabled` is `false`, whether it takes the body with `@RequestBody` or
-reads the stream itself; without that handler Spring answers 400 for a body taken with `@RequestBody`, and 413 for one
-the controller reads itself. Forms and multipart bodies can be read before any access check, whether or not the call
+starter adds to every web host, whether it takes the body with `@RequestBody` or reads the stream itself; without that
+handler Spring answers 400 for a body taken with `@RequestBody`, and 413 for one the controller reads itself. Forms and multipart bodies can be read before any access check, whether or not the call
 would be refused: Spring's filter reads forms sent with `PUT`, `PATCH` or `DELETE` and answers 413 or 408, without an
 error code, for one that is longer than the limit or late; the servlet container reads forms sent with `POST` and
 multipart bodies itself as soon as anything asks for a parameter or a part, up to

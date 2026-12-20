@@ -76,10 +76,6 @@ The Host selects capabilities through Maven dependencies:
             <groupId>io.brix.platform</groupId>
             <artifactId>platform-auth</artifactId>
         </dependency>
-        <dependency>
-            <groupId>io.brix.platform</groupId>
-            <artifactId>platform-gateway</artifactId>
-        </dependency>
         
         <!-- Plugins -->
         <dependency>

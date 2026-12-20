@@ -71,7 +71,7 @@ Brix implements the **Runtime Shell Architecture** (v1.0.0), enabling you to bui
 |---------|-------------|-------|
 | `@brix-sdk/runtime-sdk-api-web` | Runtime capability contracts and orchestration | 2A/2B |
 | `@brix-sdk/infra-adapters` | Infrastructure adapter implementations (Kafka, Redis, etc.) | 2C |
-| `@brix-sdk/platform-commons` | Platform capabilities (Auth, Gateway, Observability) | 2C |
+| `@brix-sdk/platform-commons` | Platform capabilities (Auth, Tenants, Audit, Observability) | 2C |
 | `@brix-sdk/platform-devtools` | Architecture guard, scaffolding, and build tools | Tools |
 
 ## Quick Start

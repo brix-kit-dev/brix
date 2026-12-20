@@ -21,13 +21,12 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 
-import io.brix.platform.starter.config.PlatformApiProperties;
 import io.brix.platform.starter.config.ServiceProperties;
 
 /**
  * Platform Core Auto-Configuration
  * 
- * <p>Auto-configures platform core beans including service properties and API configuration.</p>
+ * <p>Binds {@link ServiceProperties}, which other auto-configurations of the starter read.</p>
  * 
  * <p>This configuration class serves as the base configuration that other auto-configurations depend on.</p>
  * 
@@ -36,20 +35,13 @@ import io.brix.platform.starter.config.ServiceProperties;
  *   <li>brix.platform.enabled=true (default)</li>
  * </ul>
  * 
- * <p>Enabled Configuration Properties:</p>
- * <ul>
- *   <li>ServiceProperties: Service base configuration</li>
- *   <li>PlatformApiProperties: API version configuration</li>
- * </ul>
- * 
  * @author Brix Platform Authors Team
  * @since v2.1
  * @see ServiceProperties
- * @see PlatformApiProperties
  */
 @AutoConfiguration
 @ConditionalOnProperty(prefix = "brix.platform", name = "enabled", havingValue = "true", matchIfMissing = true)
-@EnableConfigurationProperties({ServiceProperties.class, PlatformApiProperties.class})
+@EnableConfigurationProperties(ServiceProperties.class)
 public class PlatformCoreAutoConfiguration {
     
     private static final Logger log = LoggerFactory.getLogger(PlatformCoreAutoConfiguration.class);
@@ -57,8 +49,7 @@ public class PlatformCoreAutoConfiguration {
     /**
      * Platform core auto-configuration loaded
      * 
-     * <p>ServiceProperties and PlatformApiProperties are automatically registered via @EnableConfigurationProperties.
-     * No need to manually create @Bean methods. This avoids bean duplicate definition issues.</p>
+     * <p>ServiceProperties is registered by @EnableConfigurationProperties, not by a @Bean method.</p>
      */
     public PlatformCoreAutoConfiguration() {
         log.info("[PlatformCoreAutoConfiguration] Platform core auto-configuration loaded");

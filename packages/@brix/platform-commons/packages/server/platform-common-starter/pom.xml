@@ -8,9 +8,6 @@
   Layer 3 能力实现层 - platform-commons/packages/server/
   
   提供能力：
-  - 服务注册：向基座注册服务元信息（包括路由清单）
-  - 心跳维护：定时向基座发送心跳
-  - 路由扫描：自动扫描组装的插件暴露的 REST 端点
   - 自动配置：CORS/Jackson/Flyway 等公共配置
   - 全局异常处理
   - 审计切面
@@ -44,13 +41,10 @@
 
     <name>Platform Common Starter</name>
     <description>
-        v3.0 平台公共 Starter - 仅供 Service 使用
+        v3.0 平台公共 Starter - 仅供 Host 使用
         
         提供能力：
-        • 服务注册（向基座注册，包含路由清单）
-        • 心跳维护（定时向基座发送心跳）
-        • 路由扫描（扫描插件的 @RestController）
-        • 自动配置（Redis/Kafka/CORS/Jackson）
+        • 自动配置（CORS/Jackson/Flyway）
         • 全局异常处理
         • 审计切面
     </description>
@@ -196,14 +190,6 @@
             <artifactId>datasource-proxy</artifactId>
             <version>1.11.1</version>
             <optional>true</optional>
-        </dependency>
-
-        <!-- =====================================================
-             HTTP 客户端（用于向基座注册）
-             ===================================================== -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-webflux</artifactId>
         </dependency>
 
         <!-- =====================================================

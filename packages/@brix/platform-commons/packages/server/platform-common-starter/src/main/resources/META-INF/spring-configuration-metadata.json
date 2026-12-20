@@ -5,10 +5,6 @@
       "description": "Brix service configuration"
     },
     {
-      "name": "brix.service.route-scan",
-      "description": "Route scanning configuration"
-    },
-    {
       "name": "brix.cors",
       "description": "CORS configuration"
     },
@@ -21,58 +17,12 @@
     {
       "name": "brix.service.name",
       "type": "java.lang.String",
-      "description": "Service name used during host registration. Recommended format: brix-service-{domain}"
+      "description": "The host's name: the client that outbound calls name, and the Flyway schema when none is set"
     },
     {
       "name": "brix.service.base-url",
       "type": "java.lang.String",
-      "description": "Host gateway base URL used for service registration and heartbeat requests"
-    },
-    {
-      "name": "brix.service.heartbeat-interval",
-      "type": "java.time.Duration",
-      "description": "Heartbeat interval. Default is 30 seconds",
-      "defaultValue": "30s"
-    },
-    {
-      "name": "brix.service.registration-enabled",
-      "type": "java.lang.Boolean",
-      "description": "Whether service registration is enabled. Enabled by default",
-      "defaultValue": true
-    },
-    {
-      "name": "brix.service.registration-retry-count",
-      "type": "java.lang.Integer",
-      "description": "Maximum retry count when service registration fails",
-      "defaultValue": 3
-    },
-    {
-      "name": "brix.service.registration-retry-interval",
-      "type": "java.time.Duration",
-      "description": "Delay before retrying a failed service registration",
-      "defaultValue": "5s"
-    },
-    {
-      "name": "brix.service.route-scan.enabled",
-      "type": "java.lang.Boolean",
-      "description": "Whether route scanning is enabled. Enabled by default",
-      "defaultValue": true
-    },
-    {
-      "name": "brix.service.route-scan.base-packages",
-      "type": "java.util.Set<java.lang.String>",
-      "description": "Base packages to scan. If unspecified, the default plugin package space is scanned"
-    },
-    {
-      "name": "brix.service.route-scan.exclude-patterns",
-      "type": "java.util.Set<java.lang.String>",
-      "description": "Excluded path patterns. Matching routes are not registered"
-    },
-    {
-      "name": "brix.service.route-scan.include-actuator",
-      "type": "java.lang.Boolean",
-      "description": "Whether actuator endpoints are included. Disabled by default",
-      "defaultValue": false
+      "description": "Outbound calls whose address begins with this one carry the API key and secret"
     },
     {
       "name": "brix.cors.enabled",

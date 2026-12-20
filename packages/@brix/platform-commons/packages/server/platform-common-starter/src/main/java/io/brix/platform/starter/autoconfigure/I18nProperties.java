@@ -26,8 +26,7 @@ import java.util.Locale;
 /**
  * Configuration properties for the Brix i18n / MessageSource auto-configuration.
  *
- * <p>Controls how plugin resource bundles are discovered and how the composite
- * {@link org.springframework.context.MessageSource} is assembled.</p>
+ * <p>Names the resource bundles of the host's {@link org.springframework.context.MessageSource}.</p>
  *
  * <h3>YAML Example</h3>
  * <pre>{@code
@@ -43,18 +42,6 @@ import java.util.Locale;
  *     additional-base-names:
  *       - messages/custom/messages      # project-specific overrides
  * }</pre>
- *
- * <h3>Plugin Convention</h3>
- * <p>Each plugin can provide its own messages by placing resource bundles at:</p>
- * <pre>{@code
- * src/main/resources/
- *   messages/{plugin-id}/messages.properties          # default (English)
- *   messages/{plugin-id}/messages_zh_CN.properties    # Chinese
- *   messages/{plugin-id}/messages_ja_JP.properties    # Japanese
- * }</pre>
- *
- * <p>Plugin bundles are auto-discovered by scanning {@code META-INF/plugin-manifest.json}
- * and registering {@code messages/{pluginId}/messages} as base names.</p>
  *
  * @author Brix Platform Team
  * @version 3.1.0
@@ -94,8 +81,7 @@ public class I18nProperties {
     private int cacheSeconds = -1;
 
     /**
-     * Explicit base names for message resource bundles (in addition to auto-discovered
-     * plugin bundles). These are resolved relative to the classpath.
+     * Base names of message resource bundles, resolved relative to the classpath.
      *
      * <p>Example:</p>
      * <pre>{@code
@@ -107,8 +93,7 @@ public class I18nProperties {
     private List<String> baseNames = new ArrayList<>();
 
     /**
-     * Additional base names appended after auto-discovered plugin bundles.
-     * Useful for project-specific overrides that should take lowest priority.
+     * Additional base names, looked up after {@code base-names}.
      */
     private List<String> additionalBaseNames = new ArrayList<>();
 

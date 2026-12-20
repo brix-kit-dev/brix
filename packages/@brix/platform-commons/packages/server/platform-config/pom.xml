@@ -36,6 +36,26 @@
     <name>Platform Config</name>
     <description>开源框架 - 配置中心</description>
 
+    <properties>
+        <spring-cloud.version>2025.1.3</spring-cloud.version>
+    </properties>
+
+    <!--
+      Only this module uses Spring Cloud. Its BOM also manages Resilience4j, so in the parent it would replace the
+      version that runtime-orchestrator brings to the other platform modules.
+    -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework.cloud</groupId>
+                <artifactId>spring-cloud-dependencies</artifactId>
+                <version>${spring-cloud.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
     <dependencies>
         <!-- Spring Boot -->
         <dependency>

@@ -29,8 +29,7 @@
     └── server/                  # 服务端能力实现（Java, 本 pom.xml 统一管理）
         ├── platform-parent/         # 统一依赖管理 BOM（可供外部项目继承）
         ├── platform-common/         # 公共 Entity/DTO/Exception
-        ├── platform-common-starter/ # 服务注册/心跳/路由扫描/自动配置
-        ├── platform-gateway/        # API 网关（路由、限流、熔断）
+        ├── platform-common-starter/ # Host 的自动配置
         ├── platform-auth/           # 基础认证 Core（JWT 验证、权限注解、领域类型）
         ├── platform-auth-servlet/   # 认证 Servlet 绑定（SecurityContextFilter）
         ├── platform-auth-reactive/  # 认证 Reactive 绑定（OAuth2 WebFlux）
@@ -60,15 +59,11 @@
         <!--
         =============================================
         Spring Version (all modules MUST use the same version)
-        Spring Cloud 2025.1.x supports Spring Boot 4.0.x and 4.1.x
+        platform-config's Spring Cloud 2025.1.x supports Spring Boot 4.0.x and 4.1.x
         Aligned with brix root POM spring-boot.version=4.1.1
         =============================================
         -->
         <spring-boot.version>4.1.1</spring-boot.version>
-        <spring-cloud.version>2025.1.3</spring-cloud.version>
-        
-        <!-- 韧性 -->
-        <resilience4j.version>2.4.0</resilience4j.version>
         
         <!-- JWT 认证 -->
         <jjwt.version>0.13.0</jjwt.version>
@@ -107,7 +102,6 @@
         <module>packages/server/platform-tenant-api</module>
         <module>packages/server/platform-tenant</module>
         <!-- 平台能力模块 -->
-        <module>packages/server/platform-gateway</module>
         <!-- 平台角色码、权限码的版本化契约（超管 §4；标准链路收尾单向门队列第 4 项，D116） -->
         <module>packages/server/platform-auth-api</module>
         <module>packages/server/platform-auth</module>
@@ -130,15 +124,6 @@
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-dependencies</artifactId>
                 <version>${spring-boot.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
-            
-            <!-- ========== Spring Cloud BOM ========== -->
-            <dependency>
-                <groupId>org.springframework.cloud</groupId>
-                <artifactId>spring-cloud-dependencies</artifactId>
-                <version>${spring-cloud.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -172,11 +157,6 @@
             <dependency>
                 <groupId>io.brix.platform</groupId>
                 <artifactId>platform-tenant-api</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>io.brix.platform</groupId>
-                <artifactId>platform-gateway</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <!-- The stable platform role and permission IDs (super-admin §4); operational modules name them from here -->
@@ -224,33 +204,6 @@
                 <groupId>io.brix.platform</groupId>
                 <artifactId>platform-admin</artifactId>
                 <version>${project.version}</version>
-            </dependency>
-            
-            <!-- ========== Resilience4j ========== -->
-            <dependency>
-                <groupId>io.github.resilience4j</groupId>
-                <artifactId>resilience4j-spring-boot4</artifactId>
-                <version>${resilience4j.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>io.github.resilience4j</groupId>
-                <artifactId>resilience4j-reactor</artifactId>
-                <version>${resilience4j.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>io.github.resilience4j</groupId>
-                <artifactId>resilience4j-ratelimiter</artifactId>
-                <version>${resilience4j.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>io.github.resilience4j</groupId>
-                <artifactId>resilience4j-circuitbreaker</artifactId>
-                <version>${resilience4j.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>io.github.resilience4j</groupId>
-                <artifactId>resilience4j-bulkhead</artifactId>
-                <version>${resilience4j.version}</version>
             </dependency>
             
             <!-- ========== JWT 认证 ========== -->

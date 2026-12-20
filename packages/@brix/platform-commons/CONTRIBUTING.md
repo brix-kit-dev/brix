@@ -31,7 +31,7 @@ pnpm test
 
 ### Repository Responsibility
 
-Platform Commons belongs to Layer 2C, the Capability Implementation Layer. It provides reusable platform capabilities that Hosts can assemble, such as authentication, gateway integration, observability, navigation, state, and configuration support.
+Platform Commons belongs to Layer 2C, the Capability Implementation Layer. It provides reusable platform capabilities that Hosts can assemble, such as authentication, observability, navigation, state, and configuration support.
 
 ### Runtime Shell Rules
 

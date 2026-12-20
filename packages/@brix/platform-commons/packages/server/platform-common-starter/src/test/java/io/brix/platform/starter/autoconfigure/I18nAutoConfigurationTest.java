@@ -3,44 +3,28 @@
  */
 package io.brix.platform.starter.autoconfigure;
 
-import io.brix.platform.starter.registration.PluginManifest;
-import io.brix.platform.starter.registration.PluginManifestScanner;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.context.MessageSource;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver;
 
-import java.util.Collections;
-import java.util.List;
 import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 /**
  * Tests for {@link I18nAutoConfiguration}.
  *
- * <p>Validates that the auto-configuration correctly assembles a composite
- * {@link MessageSource} from explicit base names, auto-discovered plugin bundles,
- * and additional base names.</p>
+ * <p>Validates that the auto-configuration assembles the {@link MessageSource} from the base names
+ * and the additional base names of the host's settings.</p>
  */
 class I18nAutoConfigurationTest {
 
-    private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
-            .withConfiguration(AutoConfigurations.of(I18nAutoConfiguration.class))
-            .withBean(PluginManifestScanner.class, () -> {
-                PluginManifestScanner scanner = mock(PluginManifestScanner.class);
-                PluginManifest casePlugin = new PluginManifest();
-                casePlugin.setName("case");
-                PluginManifest bookingPlugin = new PluginManifest();
-                bookingPlugin.setName("booking");
-                when(scanner.scanManifests()).thenReturn(List.of(casePlugin, bookingPlugin));
-                return scanner;
-            });
+    private final WebApplicationContextRunner contextRunner = new WebApplicationContextRunner()
+            .withConfiguration(AutoConfigurations.of(I18nAutoConfiguration.class));
 
     @Test
     void autoConfigurationRegistersMessageSource() {
@@ -98,17 +82,13 @@ class I18nAutoConfigurationTest {
     }
 
     @Test
-    void noPluginsStillCreatesMessageSource() {
-        new ApplicationContextRunner()
-                .withConfiguration(AutoConfigurations.of(I18nAutoConfiguration.class))
-                .withBean(PluginManifestScanner.class, () -> {
-                    PluginManifestScanner scanner = mock(PluginManifestScanner.class);
-                    when(scanner.scanManifests()).thenReturn(Collections.emptyList());
-                    return scanner;
-                })
-                .run(context -> {
-                    assertThat(context).hasSingleBean(MessageSource.class);
-                });
+    void theHostsBaseNamesComeBeforeItsAdditionalOnes() {
+        contextRunner
+                .withPropertyValues("brix.i18n.base-names=messages/platform/messages",
+                        "brix.i18n.additional-base-names=messages/custom/messages")
+                .run(context -> assertThat(
+                        context.getBean("messageSource", ResourceBundleMessageSource.class).getBasenameSet())
+                        .containsExactly("messages/platform/messages", "messages/custom/messages"));
     }
 
     @Test

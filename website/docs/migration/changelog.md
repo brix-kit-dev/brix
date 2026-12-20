@@ -843,6 +843,23 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The registration with a "plugin engine", and the module `platform-gateway`** (root BRX-RS-MANIFEST-001,
+  MANIFEST-021). At each start the common starter scanned the host for plugins' Spring controllers and JSON manifests
+  and posted what it found to `/api/plugin-engine/register` at `brix.service.base-url`, or at port 80 of the host's own
+  machine when no address was set; once accepted, it sent a heartbeat every 30 seconds. The service is no part of Brix,
+  and no host had the gateway that was to route by its records. Plugins and their endpoints are known only to the
+  runtime.
+  - Gone are the module `platform-gateway`; the starter's package `io.brix.platform.starter.registration`,
+    `ServiceRegistrationAutoConfiguration` and `PlatformApiProperties`; every `brix.api.*` setting; and
+    `brix.service.heartbeat-interval`, `registration-enabled`, `registration-retry-count`,
+    `registration-retry-interval`, `api-base-path` and `route-scan.*`. `brix.service.name`, `base-url`, `api-key` and
+    `api-secret` stay for the starter's interceptors.
+  - The starter scans no package any more. `WebControllerAutoConfiguration` names the beans that only the scan had
+    found: `GlobalExceptionHandler`, which every web host now has whatever its settings say, and the starter's three
+    aspects.
+  - `I18nAutoConfiguration` adds no message bundle by a plugin's name; `brix.i18n.base-names` names them.
+  - A host no longer gets Spring WebFlux, its `WebClient` and Reactor Netty through the starter. One that uses them
+    depends on `spring-boot-starter-webflux` itself.
 - **The plugin registry endpoint `/api/plugins`** (root BRX-RS-MANIFEST-021, SECURITY-001; frontend
   BRX-FE-ROUTE-001). Every web host published it beside the HTTP dispatcher, without an access policy, to tell a front
   end which plugins exist. No front end asked: a web host takes its routes from its composition.

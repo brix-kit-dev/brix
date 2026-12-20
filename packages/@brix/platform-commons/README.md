@@ -7,7 +7,7 @@
 
 ## Architecture Position
 
-Platform Commons is part of Layer 2C in the Brix Runtime Shell architecture. It provides platform-level shared capability implementations such as authentication, gateway support, observability, configuration, navigation, and internationalization.
+Platform Commons is part of Layer 2C in the Brix Runtime Shell architecture. It provides platform-level shared capability implementations such as authentication, observability, configuration, navigation, and internationalization.
 
 ```text
 Layer 3: Host Assembly Layer                 <- imports these modules for composition
@@ -50,7 +50,6 @@ packages/
     ©À©¤©¤ platform-common/
     ©À©¤©¤ platform-common-starter/
     ©À©¤©¤ platform-config/
-    ©À©¤©¤ platform-gateway/
     ©À©¤©¤ platform-observability/
     ©¸©¤©¤ platform-parent/
 ```
@@ -73,7 +72,6 @@ packages/
 |--------|-------------|------------------------|
 | Starter | `io.brix.platform:platform-common-starter` | Spring Boot auto-configuration entry point |
 | Auth | `io.brix.platform:platform-auth` | authentication and authorization support |
-| Gateway | `io.brix.platform:platform-gateway` | API gateway, routing, resilience, and policy integration |
 | Observability | `io.brix.platform:platform-observability` | tracing, metrics, and logging support |
 | Config | `io.brix.platform:platform-config` | configuration loading and related platform concerns |
 
