@@ -21,10 +21,9 @@ import java.io.Serial;
  * Thrown when an operation requires a valid tenant context but none is available.
  *
  * <p>This typically occurs when a request reaches a tenant-scoped endpoint
- * without a resolvable tenant ID (missing JWT {@code tid} claim, no
- * {@code X-Tenant-ID} header, etc.). It maps to HTTP 403 (Forbidden)
- * because the request is structurally valid but cannot proceed without
- * tenant context.</p>
+ * without a tenant, such as with a JWT that has no {@code tid} claim. It maps
+ * to HTTP 403 (Forbidden) because the request is structurally valid but cannot
+ * proceed without tenant context.</p>
  *
  * <h3>Architecture Position</h3>
  * <ul>

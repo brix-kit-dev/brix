@@ -12,7 +12,6 @@
   - 全局异常处理
   - 审计切面
   - 熔断降级（Resilience）
-  - 多租户上下文
   
   【已迁移】
   - Kafka 相关 → infra-adapter-kafka

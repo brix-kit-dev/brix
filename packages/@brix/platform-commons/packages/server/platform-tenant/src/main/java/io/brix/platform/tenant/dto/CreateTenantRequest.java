@@ -41,7 +41,6 @@ import java.util.Objects;
  * <p>The tenant code is used in URLs and external integrations:
  * <ul>
  *   <li>Subdomain: {@code acme.platform.com}</li>
- *   <li>API header: {@code X-Tenant-ID: acme}</li>
  *   <li>Database queries: {@code WHERE tenant_code = 'acme'}</li>
  * </ul>
  *

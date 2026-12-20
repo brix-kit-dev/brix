@@ -28,7 +28,7 @@
  * 2. Manage request/response interceptor chain
  * 3. Provide retry mechanism with exponential backoff
  * 4. Support response caching
- * 5. Automatically inject auth tokens and tenant context
+ * 5. Automatically inject auth tokens
  *
  * Architectural Constraints:
  * - This is the ONLY place where fetch/XMLHttpRequest is called
@@ -132,12 +132,6 @@ export interface HttpCapabilityImplOptions {
   authTokenProvider?: () => string | null | Promise<string | null>;
 
   /**
-   * Tenant ID provider
-   * �⻧ ID �ṩ��
-   */
-  tenantIdProvider?: () => string | null;
-
-  /**
    * CSRF token provider for BFF sessions (root BRX-RS-SECURITY-012, frontend BRX-FE-AUTH-003).
    * When it returns a token, state-changing requests (POST, PUT, PATCH, DELETE) carry it in
    * {@link HttpCapabilityImplOptions.csrfHeaderName}; safe methods never do.
@@ -169,7 +163,6 @@ export interface HttpCapabilityImplOptions {
  * - Automatic retry with exponential backoff
  * - Response caching
  * - Auth token injection
- * - Tenant context propagation
  *
  * ������ʵ��˵����
  * 1. ����ԭ�� fetch API ʵ�֣������������� HTTP ��
@@ -246,11 +239,6 @@ export class HttpCapabilityImpl implements HttpCapability {
    */
   private readonly authTokenProvider?: () => string | null | Promise<string | null>;
 
-  /**
-   * Tenant ID provider
-   */
-  private readonly tenantIdProvider?: () => string | null;
-
   private readonly csrfTokenProvider?: () => string | null;
 
   private readonly csrfHeaderName: string;
@@ -272,7 +260,6 @@ export class HttpCapabilityImpl implements HttpCapability {
     };
     this.enableLogging = options.enableLogging ?? false;
     this.authTokenProvider = options.authTokenProvider;
-    this.tenantIdProvider = options.tenantIdProvider;
     this.csrfTokenProvider = options.csrfTokenProvider;
     this.csrfHeaderName = options.csrfHeaderName ?? 'X-Brix-CSRF';
 
@@ -542,7 +529,7 @@ export class HttpCapabilityImpl implements HttpCapability {
     const method = config.method ?? 'GET';
     const timeout = config.timeout ?? this.defaultTimeout;
 
-    // Build headers with auth and tenant context
+    // Build headers with auth
     const headers = await this.buildHeaders(config.headers, method);
 
     // Log request if enabled
@@ -679,12 +666,11 @@ export class HttpCapabilityImpl implements HttpCapability {
   }
 
   /**
-   * Build request headers with auth and tenant context
+   * Build request headers with auth
    *
    * ������ͷ������
    * 1. �ϲ�Ĭ��ͷ���Զ���ͷ
    * 2. ע�� Authorization ͷ������� token provider��
-   * 3. ע�� X-Tenant-ID ͷ������� tenant provider��
    *
    * @param customHeaders - Custom headers
    * @returns Merged headers
@@ -703,14 +689,6 @@ export class HttpCapabilityImpl implements HttpCapability {
       const token = await this.authTokenProvider();
       if (token && !headers.Authorization) {
         headers['Authorization'] = `Bearer ${token}`;
-      }
-    }
-
-    // Inject tenant ID
-    if (this.tenantIdProvider) {
-      const tenantId = this.tenantIdProvider();
-      if (tenantId) {
-        headers['X-Tenant-ID'] = tenantId;
       }
     }
 

@@ -3,4 +3,3 @@
 # configuration through ConfigCapability. ConfigViaCapabilityRule.noSpringValue lets these through and nothing else;
 # the list only shrinks.
 io.brix.platform.tenant.config.TenantAutoConfiguration#workerId
-io.brix.platform.tenant.config.TenantAutoConfiguration#tenantCapability

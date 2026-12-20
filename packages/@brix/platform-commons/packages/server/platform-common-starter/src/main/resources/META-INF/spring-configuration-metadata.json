@@ -17,12 +17,7 @@
     {
       "name": "brix.service.name",
       "type": "java.lang.String",
-      "description": "The host's name: the client that outbound calls name, and the Flyway schema when none is set"
-    },
-    {
-      "name": "brix.service.base-url",
-      "type": "java.lang.String",
-      "description": "Outbound calls whose address begins with this one carry the API key and secret"
+      "description": "The host's name: the schema Flyway uses when none is set"
     },
     {
       "name": "brix.cors.enabled",

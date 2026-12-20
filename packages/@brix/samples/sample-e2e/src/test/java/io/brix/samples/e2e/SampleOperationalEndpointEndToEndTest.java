@@ -401,10 +401,9 @@ class SampleOperationalEndpointEndToEndTest {
     @Test
     void aFormThatAFilterReadsComesNoSlowerThanTheHostWaitsForIt() throws Exception {
         // Standard-link plan §11.1, point 2b, D282: Tomcat reads a form sent with POST itself as soon as anything asks
-        // for a parameter, as the platform's filter for the tenant header does for every request without the header,
-        // before any access check. The code before limited only each wait for the next bytes, so a caller who need not
-        // have signed in kept a request thread as long as it liked: this form, a byte every 250 ms, was read for 10 s
-        // and answered 200, and the host logged nothing.
+        // for a parameter, as a filter of the host's own may before any access check. The code before limited only each
+        // wait for the next bytes, so a caller who need not have signed in kept a request thread as long as it liked:
+        // this form, a byte every 250 ms, was read for 10 s and answered 200, and the host logged nothing.
         byte[] form = ("tenantId=42&pad=" + "x".repeat(24)).getBytes(StandardCharsets.US_ASCII);
         ListAppender<ILoggingEvent> logged = bodyTimeouts();
 
@@ -444,8 +443,7 @@ class SampleOperationalEndpointEndToEndTest {
         assertTrue(slow.closedMillis() >= 0 && slow.closedMillis() < 8_000, slow.toString());
         assertEquals(1, bodyTimeouts(logged, path(SampleHost.TENANT, orderId)).size(), slow.toString());
 
-        // One that a filter reads for the request's parameters first, as the platform's filter for the tenant header
-        // does for every request without the header, Tomcat refuses 400 instead.
+        // One that a filter reads for the request's parameters first, Tomcat refuses 400 instead.
         ListAppender<ILoggingEvent> again = bodyTimeouts();
         Raw read = call("POST", FORMS, MULTIPART, "Content-Length: " + parts.length, parts, parts.length,
             Duration.ofMillis(150));
@@ -831,9 +829,9 @@ class SampleOperationalEndpointEndToEndTest {
     }
 
     /**
-     * Asks for a parameter of every request to {@code /sample-forms/}, before the host's limits on a body, as the
-     * platform's filter for the tenant header does for every request without the header, and answers it itself with
-     * the parameter's value: Tomcat reads a form sent with {@code POST} for it (standard-link plan §11.1, point 2b).
+     * Asks for a parameter of every request to {@code /sample-forms/}, before the host's limits on a body, as a filter
+     * of the host's own may, and answers it itself with the parameter's value: Tomcat reads a form sent with
+     * {@code POST} for it (standard-link plan §11.1, point 2b).
      */
     @Configuration(proxyBeanMethods = false)
     static class FormReader {

@@ -30,7 +30,6 @@ import org.springframework.context.annotation.Bean;
 
 import tools.jackson.databind.ObjectMapper;
 
-import io.brix.platform.tenant.TenantCapabilityImpl;
 import io.brix.platform.tenant.core.IdGenerator;
 import io.brix.platform.tenant.core.SnowflakeIdGenerator;
 import io.brix.platform.tenant.repository.BizUserProfileRepository;
@@ -50,8 +49,6 @@ import io.brix.platform.tenant.service.TenantQuotaServiceImpl;
 import io.brix.platform.tenant.service.TenantAccessCapabilityImpl;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
-import io.runtime.sdk.capability.AuthCapability;
-import io.runtime.sdk.capability.TenantCapability;
 import io.runtime.sdk.capability.NotificationCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.TenantAccessCapability;
@@ -146,27 +143,6 @@ public class TenantAutoConfiguration {
     public IdGenerator idGenerator() {
         log.info("Initializing SnowflakeIdGenerator: workerId={}", workerId);
         return new SnowflakeIdGenerator(workerId);
-    }
-
-    /**
-     * Creates the TenantCapability bean (SDK contract implementation).
-     *
-     * <p>Bridges the Runtime SDK {@link TenantCapability} contract to the
-     * platform-tenant infrastructure via {@link TenantCapabilityImpl}, which
-     * delegates to {@link io.brix.platform.common.tenant.TenantContext} ThreadLocal.</p>
-     *
-     * <p>Services should inject {@code TenantCapability} instead of calling
-     * {@code TenantContext} directly, to comply with the capability contract model.</p>
-     *
-     * @return configured TenantCapability implementation
-     */
-    @Bean
-    @ConditionalOnMissingBean(TenantCapability.class)
-    public TenantCapability tenantCapability(
-            @Value("${brix.tenant.default-id:default}") String defaultTenantId,
-            ObjectProvider<AuthCapability> authProvider) {
-        log.info("Registering TenantCapabilityImpl: defaultTenantId={}", defaultTenantId);
-        return new TenantCapabilityImpl(defaultTenantId, authProvider.getIfUnique());
     }
 
 

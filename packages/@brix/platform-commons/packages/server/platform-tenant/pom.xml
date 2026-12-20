@@ -5,51 +5,10 @@
     <modelVersion>4.0.0</modelVersion>
 
     <!--
-    ============================================================================
-    Platform Tenant - Multi-Tenancy Core Module
-    ============================================================================
-    
-    【Module Description / 模块说明】
-    This module provides the core multi-tenancy infrastructure for Brix Platform,
-    implementing row-level tenant isolation with comprehensive security features.
-    
-    【Architecture Layer / 架构层次】
-    Layer 2C: Implementation Layer (能力实现层)
-    - Belongs to platform-commons, provides tenant isolation capabilities
-    - Implements tenant context, entity base classes, and data validation
-    
-    【Key Features / 核心功能】
-    - TenantContext: Thread-local tenant context management
-    - TenantOwnedEntity: Base class for tenant-scoped entities with ownership
-    - ID Generation: Snowflake-based distributed ID generator
-    - Reference Validation: Cross-tenant reference integrity checks
-    - SQL Guard: Runtime SQL inspection for tenant isolation enforcement
-    
-    【Design Constraints / 设计约束】
-    1. All business tables MUST include tenant_id column
-    2. All queries MUST include tenant filter conditions
-    3. Cross-tenant access MUST be explicitly annotated
-    4. Audit logging for all sensitive operations
-    
-    【Package Structure / 包结构】
-    io.brix.platform.tenant
-    ├── core/           → Core utilities (IdGenerator, TenantWhitelist)
-    ├── enums/          → Frozen enums (TenantStatus, MemberType, etc.)
-    ├── entity/         → JPA entities with tenant ownership
-    ├── repository/     → Spring Data JPA repositories
-    ├── service/        → Tenant provisioning services
-    ├── validation/     → Reference consistency validators
-    ├── resolver/       → Tenant resolution strategies (JWT, Header, etc.)
-    ├── interceptor/    → MyBatis interceptors for auto-filtering
-    ├── filter/         → Servlet filters for context initialization
-    ├── decorator/      → Task decorators for async propagation
-    ├── exception/      → Tenant-specific exceptions
-    └── config/         → Auto-configuration classes
-    
-    【Version History / 版本历史】
-    - v3.2.0: Initial multi-tenant MVP implementation
-    
-    ============================================================================
+    platform-tenant: the platform's directory of tenants, an L1 plugin (multi-tenant blueprint, BRX-TENANT-OWNER-001
+    and -002). It alone owns the tenants, their members and principals, the invitations and the quotas. Its entries are
+    declared in META-INF/brix/plugin-manifest.yaml. The tenant of a call is the one the runtime verified; this module
+    takes none from a request.
     -->
 
     <parent>
@@ -116,7 +75,7 @@
 
         <!--
         ========== Internal Dependencies ==========
-        Platform common utilities (TenantContext is in platform-common)
+        Platform common utilities (exceptions)
         -->
         <dependency>
             <groupId>io.brix.platform</groupId>
@@ -124,7 +83,7 @@
             <version>${project.version}</version>
         </dependency>
 
-        <!-- Runtime SDK Capability Contract (TenantCapability interface) -->
+        <!-- Runtime SDK: the capability contracts this plugin takes and provides -->
         <dependency>
             <groupId>io.brix</groupId>
             <artifactId>runtime-sdk-api</artifactId>

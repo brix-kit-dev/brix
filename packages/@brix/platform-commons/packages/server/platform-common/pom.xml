@@ -13,15 +13,9 @@
 
     <artifactId>platform-common</artifactId>
     <name>platform-common</name>
-    <description>Brix 平台通用能力模块（包含 TenantContext、OutboxWriter、公共异常等）</description>
+    <description>Brix 平台通用能力模块（公共异常、响应和分页 DTO、JSON 工具等）</description>
 
     <dependencies>
-        <!-- Spring Boot Web -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-webmvc</artifactId>
-        </dependency>
-        
         <!-- Spring Boot Validation -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

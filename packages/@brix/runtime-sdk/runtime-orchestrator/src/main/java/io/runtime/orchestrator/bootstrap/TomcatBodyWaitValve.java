@@ -30,11 +30,11 @@ import io.runtime.orchestrator.endpoint.RequestBodyLimitFilter;
 /**
  * Limits how long Tomcat's own reads of the body of a request wait in all (standard-link plan §11.1, point 2b, D282).
  * Tomcat reads a form sent with {@code POST} itself as soon as anything asks for a parameter of the request, such as
- * the platform's filter for the tenant header, Spring Security or the identity provider's form endpoints, and a
- * multipart body as soon as anything asks for a part, as Spring's {@code DispatcherServlet} does before it looks for a
- * controller. Those reads do not go through the request that {@link RequestBodyLimitFilter} hands on, and each of them
- * waited for the next bytes as long as Tomcat waits once: a caller that sent such a body a byte at a time, who need not
- * have signed in, kept one of the host's request threads as long as it liked.
+ * Spring Security or the identity provider's form endpoints, and a multipart body as soon as anything asks for a part,
+ * as Spring's {@code DispatcherServlet} does before it looks for a controller. Those reads do not go through the
+ * request that {@link RequestBodyLimitFilter} hands on, and each of them waited for the next bytes as long as Tomcat
+ * waits once: a caller that sent such a body a byte at a time, who need not have signed in, kept one of the host's
+ * request threads as long as it liked.
  *
  * <p>The valve counts how long the reads of a request's body wait, whoever makes them, through every dispatch of the
  * request. Once that reaches the host's time and the body has not all come, the next read fails with a
@@ -51,8 +51,8 @@ import io.runtime.orchestrator.endpoint.RequestBodyLimitFilter;
  *
  * <p>When a wait for the body ended, the valve's or Tomcat's own, the valve logs {@code event=request.body_timeout}
  * once for the request after its dispatch, unless the filter has logged it
- * ({@link RequestBodyLimitFilter#TIMEOUT_LOGGED}): a form read before the filter, as for the tenant header, would
- * otherwise leave no line of the host's own.</p>
+ * ({@link RequestBodyLimitFilter#TIMEOUT_LOGGED}): a form read before the filter would otherwise leave no line of the
+ * host's own.</p>
  *
  * <p>While the valve is on a request, Tomcat's buffer of its body is the valve's. Tomcat's own form login, which puts
  * a saved body back into that buffer after the login, takes it for its own and fails; the host does not use it.</p>

@@ -169,7 +169,6 @@ export interface TenantBranding {
  * ```typescript
  * const tenant = context.getCapability<TenantCapability>(TenantCapabilityType);
  * const tenantId = tenant.getCurrentTenantId();
- * const items = await http.get(`/bookings?tenantId=${tenantId}`);
  * ```
  *
  * @since 3.2.0

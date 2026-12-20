@@ -425,8 +425,9 @@ A refused call gets one of these whatever its request, and its body has no `viol
 learns nothing about the fields an entry takes. A client signs in first; then it is told what its request breaks. An
 anonymous entry checks no caller, only the tenant context, so a request that breaks its schema gets
 `endpoint.invalid_request` as before. A body of another content type than JSON, YAML among them, is answered 415
-Unsupported Media Type by the host, once the call has passed the access checks too; forms and multipart bodies that
-are too long can be answered before them ([Host settings](#host-settings-and-meters)).
+Unsupported Media Type by the host, once the call has passed the access checks too; multipart bodies, and forms sent
+with `PUT`, `PATCH` or `DELETE`, that are too long can be answered before them
+([Host settings](#host-settings-and-meters)).
 
 ## Traces
 
@@ -483,17 +484,19 @@ container closes its connection when its body has not all been read.
 
 A Spring controller answers 413 with `PLATFORM-V-002` through the platform's `GlobalExceptionHandler`, which the common
 starter adds to every web host, whether it takes the body with `@RequestBody` or reads the stream itself; without that
-handler Spring answers 400 for a body taken with `@RequestBody`, and 413 for one the controller reads itself. Forms and multipart bodies can be read before any access check, whether or not the call
-would be refused: Spring's filter reads forms sent with `PUT`, `PATCH` or `DELETE` and answers 413 or 408, without an
-error code, for one that is longer than the limit or late; the servlet container reads forms sent with `POST` and
-multipart bodies itself as soon as anything asks for a parameter or a part, up to
-`server.tomcat.max-http-form-post-size` and the `spring.servlet.multipart` limits. The platform's filter for the tenant
-header asks for a parameter of every request without the header, and Spring's `DispatcherServlet` for the parts of
-every multipart body before it looks for a controller. The host waits for those bodies no longer than for any other:
-once the time is up, Tomcat answers a multipart body 408 itself, through the host's error page, when it read it for
-the parts, and 400 when it read it for a parameter, as for the tenant header; it closes the connection of a form
-without an answer, as it does when its own wait for the next bytes ends. A controller that then asks for the parts or
-the parameters fails with the same end of the wait, which the platform's handler logs as a warning, not as an error,
+handler Spring answers 400 for a body taken with `@RequestBody`, and 413 for one the controller reads itself.
+
+Two kinds of bodies are read before any access check, whether or not the call would be refused: Spring's filter reads
+forms sent with `PUT`, `PATCH` or `DELETE` and answers 413 or 408, without an error code, for one that is longer than
+the limit or late, and Spring's `DispatcherServlet` asks for the parts of every multipart body before it looks for a
+controller. The servlet container reads those parts itself, up to the `spring.servlet.multipart` limits. It reads a form
+sent with `POST` too, up to `server.tomcat.max-http-form-post-size`, but only once something asks for a parameter. The
+runtime does not ask a form for one, so an endpoint refuses a caller without waiting for the form it announced; a
+filter of your own that asks for a parameter takes that away. The host waits for those bodies no longer than for any
+other: once the time is up, Tomcat answers a multipart body 408 itself, through the host's error page, when it read it
+for the parts, and 400 when it read it for a parameter; it closes the connection of a form without an answer, as it
+does when its own wait for the next bytes ends. A controller that then asks for the parts or the parameters fails with
+the same end of the wait, which the platform's handler logs as a warning, not as an error,
 unless Tomcat's parser of multipart bodies dropped it, as it does when the wait ends in the headers of a part, such as
 for a body sent a byte at a time: the handler then still logs an error. The host logs `event=request.body_timeout`
 once for each request whose body it stopped waiting for on the request's own thread; a call that went on

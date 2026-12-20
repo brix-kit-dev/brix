@@ -224,7 +224,6 @@ export interface TenantFeature {
  * ```typescript
  * const tenantCap = context.getCapability<TenantCapability>(TenantCapabilityType);
  * const tenantId = tenantCap.getCurrentTenantId();
- * const items = await http.get(`/bookings?tenantId=${tenantId}`);
  * ```
  *
  * @since 3.1.0

@@ -18,7 +18,7 @@ package io.brix.platform.starter.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * What the starter's interceptors for outbound calls and its Flyway customization read about the host.
+ * What the starter's Flyway customization reads about the host.
  *
  * <pre>
  * brix:
@@ -32,14 +32,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "brix.service")
 public class ServiceProperties {
 
-    /** The host's name: what outbound calls name as their client, and the schema Flyway uses when none is set. */
+    /** The host's name: the schema Flyway uses when none is set. */
     private String name;
-
-    /** Outbound calls whose address begins with this one carry {@link #apiKey} and {@link #apiSecret}. */
-    private String baseUrl;
-
-    private String apiKey;
-    private String apiSecret;
 
     public String getName() {
         return name;
@@ -47,29 +41,5 @@ public class ServiceProperties {
 
     public void setName(String name) {
         this.name = name;
-    }
-
-    public String getBaseUrl() {
-        return baseUrl;
-    }
-
-    public void setBaseUrl(String baseUrl) {
-        this.baseUrl = baseUrl;
-    }
-
-    public String getApiKey() {
-        return apiKey;
-    }
-
-    public void setApiKey(String apiKey) {
-        this.apiKey = apiKey;
-    }
-
-    public String getApiSecret() {
-        return apiSecret;
-    }
-
-    public void setApiSecret(String apiSecret) {
-        this.apiSecret = apiSecret;
     }
 }

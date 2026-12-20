@@ -1,5 +1,4 @@
 io.brix.platform.starter.autoconfigure.PlatformCoreAutoConfiguration
-io.brix.platform.starter.autoconfigure.WebMvcAutoConfiguration
 io.brix.platform.starter.autoconfigure.FlywayAutoConfiguration
 io.brix.platform.starter.autoconfigure.WebControllerAutoConfiguration
 io.brix.platform.starter.autoconfigure.JacksonAutoConfig

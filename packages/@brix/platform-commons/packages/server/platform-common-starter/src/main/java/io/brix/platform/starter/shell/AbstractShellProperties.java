@@ -64,8 +64,7 @@ public abstract class AbstractShellProperties {
     /**
      * Tenant ID, used in multi-tenant scenarios
      * 
-     * <p>Default value "default" indicates single-tenant mode.
-     * Can be dynamically switched at runtime via TenantContext.</p>
+     * <p>Default value "default" indicates single-tenant mode.</p>
      */
     private String tenantId = "default";
 

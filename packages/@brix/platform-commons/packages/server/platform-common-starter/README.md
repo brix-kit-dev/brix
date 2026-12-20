@@ -10,7 +10,6 @@ depend on it: they work against the Runtime SDK only.
 | `WebControllerAutoConfiguration` | `GlobalExceptionHandler`, the one error answer (`ApiResponse`) of the host's Spring MVC controllers and the HTTP Dispatcher; a log line per call; the `@Auditable` and `@CircuitProtected` aspects | `brix.audit.enabled`, `brix.audit.enhanced.enabled`, `brix.resilience.enabled` (`true`); none for the error answers |
 | `CorsAutoConfiguration` | A CORS filter; other origins get nothing unless `brix.cors.allowed-origins` or `allowed-origin-patterns` names them | `brix.cors.enabled` (`true`) |
 | `JacksonAutoConfig` | The host's JSON mapper | |
-| `WebMvcAutoConfiguration` | A filter for the tenant, user and trace headers, and interceptors for outbound calls | `brix.web.enabled` (`true`) |
 | `FlywayAutoConfiguration` | A Flyway customization and a check for equal versions | `spring.flyway.enabled` (`true`) |
 | `I18nAutoConfiguration` | A `MessageSource` over the bundles that `brix.i18n.base-names` and `additional-base-names` name | `brix.i18n.enabled` (`true`) |
 | `OpenApiAutoConfiguration` | The OpenAPI document of the host's Spring MVC controllers | `brix.openapi.enabled` (`true`) |
