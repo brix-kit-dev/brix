@@ -166,15 +166,16 @@ class OrderServiceTest {
 
 ### How do I handle database migrations?
 
-Use `FlywayCapability` or `LiquibaseCapability`:
+Put Flyway scripts for the plugin's business tables in its server module and name their folder in the manifest:
 
-```java
-@Autowired
-private FlywayCapability flyway;
-
-// Migrations are auto-discovered in:
-// src/main/resources/db/migration/V1__Initial.sql
+```yaml
+data:
+  storageId: my_plugin
+  migrationLocation: db/migration/my-plugin
 ```
+
+The runtime runs them before the plugin starts; see
+[Migrations](./guides/backend-development.md#migrations).
 
 ---
 
@@ -324,19 +325,16 @@ import { useState } from '@brix/shared-runtime-web';
 
 ### "Capability not found" error
 
-1. Check if the adapter is registered
-2. Verify the capability interface is correct
-3. Ensure autowiring is enabled
+1. Check that the plugin's manifest lists the capability under `capabilities.required` or `capabilities.optional`.
+2. Check that the host has an adapter for it. A plugin whose required capability is missing does not start.
+3. Take the capability from the `PluginContext` that each handler factory receives:
 
 ```java
-// Check registration
-@Autowired(required = false)
-private MyCapability myCapability;
-
-if (myCapability == null) {
-    throw new IllegalStateException("MyCapability adapter not registered");
-}
+bootstrap.bindEndpointHandlerFactory("order.place",
+    context -> new PlaceOrderHandler(context.require(PersistenceCapability.class)));
 ```
+
+The runtime puts nothing into a plugin's class by itself: an `@Autowired` member stays empty.
 
 ### Plugin events not received
 

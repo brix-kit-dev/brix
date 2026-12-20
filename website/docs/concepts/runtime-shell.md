@@ -69,7 +69,7 @@ bootstrap.bindEndpointHandlerFactory(PLACE_ORDER, context -> new PlaceOrder(
 
 ### 2. Host Assembly
 
-The Host decides which implementations to inject:
+The Host decides which implementations there are:
 
 ```yaml
 # Standalone Host (production): no event bus of its own; events go through
@@ -87,7 +87,7 @@ brix:
 
 ### 3. Runtime Resolution
 
-At runtime, the actual implementations are injected:
+At runtime, the plugin asks for a capability and gets the Host's implementation:
 
 ```mermaid
 sequenceDiagram

@@ -27,7 +27,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -99,7 +98,6 @@ public final class PluginRuntimeManager {
     private final CapabilityRegistry capabilityRegistry;
     private final Set<String> requiredPluginIds;
     private final PluginEndpointDispatcher endpointDispatcher;
-    private final Consumer<BrixPlugin> pluginInitializer;
     private final Supplier<List<InternalContractProvider>> internalProviderDiscovery;
     private final InternalContractBinder internalContracts;
     private final OwnerPersistenceProvider ownerPersistence;
@@ -145,36 +143,7 @@ public final class PluginRuntimeManager {
             CapabilityRegistry capabilityRegistry,
             Collection<String> requiredPluginIds,
             PluginEndpointDispatcher endpointDispatcher) {
-        this(discovery, descriptorResolver, capabilityRegistry, requiredPluginIds, endpointDispatcher, plugin -> {
-        });
-    }
-
-    /**
-     * Creates a runtime manager.
-     *
-     * @param discovery plugin discovery supplier
-     * @param descriptorResolver descriptor resolver
-     * @param capabilityRegistry capability registry
-     * @param requiredPluginIds composition-required plugin ids
-     * @param endpointDispatcher Runtime Shell endpoint dispatcher
-     * @param pluginInitializer Runtime-owned provider initializer
-     */
-    public PluginRuntimeManager(
-            Supplier<List<BrixPlugin>> discovery,
-            PluginRuntimeDescriptorResolver descriptorResolver,
-            CapabilityRegistry capabilityRegistry,
-            Collection<String> requiredPluginIds,
-            PluginEndpointDispatcher endpointDispatcher,
-            Consumer<BrixPlugin> pluginInitializer) {
-        this(
-            discovery,
-            descriptorResolver,
-            capabilityRegistry,
-            requiredPluginIds,
-            endpointDispatcher,
-            pluginInitializer,
-            List::of,
-            null);
+        this(discovery, descriptorResolver, capabilityRegistry, requiredPluginIds, endpointDispatcher, List::of, null);
     }
 
     /**
@@ -185,7 +154,6 @@ public final class PluginRuntimeManager {
      * @param capabilityRegistry capability registry
      * @param requiredPluginIds composition-required plugin ids
      * @param endpointDispatcher Runtime Shell endpoint dispatcher
-     * @param pluginInitializer Runtime-owned provider initializer
      * @param internalProviderDiscovery internal contract provider discovery
      * @param internalContracts internal contract binder
      */
@@ -195,7 +163,6 @@ public final class PluginRuntimeManager {
             CapabilityRegistry capabilityRegistry,
             Collection<String> requiredPluginIds,
             PluginEndpointDispatcher endpointDispatcher,
-            Consumer<BrixPlugin> pluginInitializer,
             Supplier<List<InternalContractProvider>> internalProviderDiscovery,
             InternalContractBinder internalContracts) {
         this(
@@ -204,7 +171,6 @@ public final class PluginRuntimeManager {
             capabilityRegistry,
             requiredPluginIds,
             endpointDispatcher,
-            pluginInitializer,
             internalProviderDiscovery,
             internalContracts,
             OwnerPersistenceProvider.none());
@@ -218,7 +184,6 @@ public final class PluginRuntimeManager {
      * @param capabilityRegistry capability registry
      * @param requiredPluginIds composition-required plugin ids
      * @param endpointDispatcher Runtime Shell endpoint dispatcher
-     * @param pluginInitializer Runtime-owned provider initializer
      * @param internalProviderDiscovery internal contract provider discovery
      * @param internalContracts internal contract binder
      * @param ownerPersistence source of owner-scoped persistence capabilities
@@ -229,11 +194,10 @@ public final class PluginRuntimeManager {
             CapabilityRegistry capabilityRegistry,
             Collection<String> requiredPluginIds,
             PluginEndpointDispatcher endpointDispatcher,
-            Consumer<BrixPlugin> pluginInitializer,
             Supplier<List<InternalContractProvider>> internalProviderDiscovery,
             InternalContractBinder internalContracts,
             OwnerPersistenceProvider ownerPersistence) {
-        this(discovery, descriptorResolver, capabilityRegistry, requiredPluginIds, endpointDispatcher, pluginInitializer,
+        this(discovery, descriptorResolver, capabilityRegistry, requiredPluginIds, endpointDispatcher,
             internalProviderDiscovery, internalContracts, ownerPersistence, QueryRuntime.unconfigured());
     }
 
@@ -245,7 +209,6 @@ public final class PluginRuntimeManager {
      * @param capabilityRegistry capability registry
      * @param requiredPluginIds composition-required plugin ids
      * @param endpointDispatcher Runtime Shell endpoint dispatcher
-     * @param pluginInitializer Runtime-owned provider initializer
      * @param internalProviderDiscovery internal contract provider discovery
      * @param internalContracts internal contract binder
      * @param ownerPersistence source of owner-scoped persistence capabilities
@@ -257,12 +220,11 @@ public final class PluginRuntimeManager {
             CapabilityRegistry capabilityRegistry,
             Collection<String> requiredPluginIds,
             PluginEndpointDispatcher endpointDispatcher,
-            Consumer<BrixPlugin> pluginInitializer,
             Supplier<List<InternalContractProvider>> internalProviderDiscovery,
             InternalContractBinder internalContracts,
             OwnerPersistenceProvider ownerPersistence,
             QueryRuntime queries) {
-        this(discovery, descriptorResolver, capabilityRegistry, requiredPluginIds, endpointDispatcher, pluginInitializer,
+        this(discovery, descriptorResolver, capabilityRegistry, requiredPluginIds, endpointDispatcher,
             internalProviderDiscovery, internalContracts, ownerPersistence, queries, TaskPolicies.Limits.defaults());
     }
 
@@ -274,7 +236,6 @@ public final class PluginRuntimeManager {
      * @param capabilityRegistry capability registry
      * @param requiredPluginIds composition-required plugin ids
      * @param endpointDispatcher Runtime Shell endpoint dispatcher
-     * @param pluginInitializer Runtime-owned provider initializer
      * @param internalProviderDiscovery internal contract provider discovery
      * @param internalContracts internal contract binder
      * @param ownerPersistence source of owner-scoped persistence capabilities
@@ -287,13 +248,12 @@ public final class PluginRuntimeManager {
             CapabilityRegistry capabilityRegistry,
             Collection<String> requiredPluginIds,
             PluginEndpointDispatcher endpointDispatcher,
-            Consumer<BrixPlugin> pluginInitializer,
             Supplier<List<InternalContractProvider>> internalProviderDiscovery,
             InternalContractBinder internalContracts,
             OwnerPersistenceProvider ownerPersistence,
             QueryRuntime queries,
             TaskPolicies.Limits taskLimits) {
-        this(discovery, descriptorResolver, capabilityRegistry, requiredPluginIds, endpointDispatcher, pluginInitializer,
+        this(discovery, descriptorResolver, capabilityRegistry, requiredPluginIds, endpointDispatcher,
             internalProviderDiscovery, internalContracts, ownerPersistence, queries, taskLimits,
             ExternalHttpRuntime.none());
     }
@@ -306,7 +266,6 @@ public final class PluginRuntimeManager {
      * @param capabilityRegistry capability registry
      * @param requiredPluginIds composition-required plugin ids
      * @param endpointDispatcher Runtime Shell endpoint dispatcher
-     * @param pluginInitializer Runtime-owned provider initializer
      * @param internalProviderDiscovery internal contract provider discovery
      * @param internalContracts internal contract binder
      * @param ownerPersistence source of owner-scoped persistence capabilities
@@ -320,7 +279,6 @@ public final class PluginRuntimeManager {
             CapabilityRegistry capabilityRegistry,
             Collection<String> requiredPluginIds,
             PluginEndpointDispatcher endpointDispatcher,
-            Consumer<BrixPlugin> pluginInitializer,
             Supplier<List<InternalContractProvider>> internalProviderDiscovery,
             InternalContractBinder internalContracts,
             OwnerPersistenceProvider ownerPersistence,
@@ -332,7 +290,6 @@ public final class PluginRuntimeManager {
         this.capabilityRegistry = Objects.requireNonNull(capabilityRegistry, "capabilityRegistry must not be null");
         this.requiredPluginIds = normalize(requiredPluginIds);
         this.endpointDispatcher = Objects.requireNonNull(endpointDispatcher, "endpointDispatcher must not be null");
-        this.pluginInitializer = Objects.requireNonNull(pluginInitializer, "pluginInitializer must not be null");
         this.internalProviderDiscovery = Objects.requireNonNull(
             internalProviderDiscovery,
             "internalProviderDiscovery must not be null");
@@ -960,7 +917,6 @@ public final class PluginRuntimeManager {
     private void resolveDiscoveredPlugins(List<BrixPlugin> discovered) {
         for (BrixPlugin plugin : discovered) {
             Objects.requireNonNull(plugin, "Discovered plugin must not be null");
-            pluginInitializer.accept(plugin);
             PluginRuntimeDescriptor descriptor = descriptorResolver.resolve(plugin)
                 .orElseThrow(() -> new PluginRuntimeException("BrixPlugin provider "
                     + plugin.getClass().getName()

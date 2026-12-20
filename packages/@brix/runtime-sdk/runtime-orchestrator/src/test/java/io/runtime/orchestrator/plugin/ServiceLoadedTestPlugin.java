@@ -15,15 +15,31 @@
  */
 package io.runtime.orchestrator.plugin;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
+
 import io.runtime.sdk.plugin.BrixHealth;
 import io.runtime.sdk.plugin.BrixPlugin;
 import io.runtime.sdk.plugin.PluginBootstrapContext;
 import io.runtime.sdk.plugin.PluginContext;
 
 /**
- * Public test provider discovered through Java ServiceLoader.
+ * Public test provider discovered through Java ServiceLoader. It asks Spring for a bean that every host has, which the
+ * runtime must not give it.
  */
 public final class ServiceLoadedTestPlugin implements BrixPlugin {
+
+    private static volatile Environment fromSpring;
+
+    @Autowired(required = false)
+    void takeFromSpring(Environment hostBean) {
+        fromSpring = hostBean;
+    }
+
+    /** What Spring put into a plugin of this class. */
+    public static Environment fromSpring() {
+        return fromSpring;
+    }
 
     @Override
     public void configure(PluginBootstrapContext bootstrap) {

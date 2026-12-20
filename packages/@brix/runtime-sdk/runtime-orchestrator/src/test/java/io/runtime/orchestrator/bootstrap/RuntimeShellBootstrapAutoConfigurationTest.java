@@ -8,6 +8,7 @@ package io.runtime.orchestrator.bootstrap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -36,6 +37,7 @@ import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.Ordered;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.DelegatingServletInputStream;
@@ -43,12 +45,16 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.util.unit.DataSize;
 
+import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.PluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.RequestBodyLimitFilter;
 import io.runtime.orchestrator.endpoint.RuntimeShellEndpointController;
+import io.runtime.orchestrator.plugin.PluginRuntimeManager;
+import io.runtime.orchestrator.plugin.ServiceLoadedTestPlugin;
 import io.runtime.sdk.capability.AuthCapability;
 import io.runtime.sdk.capability.DataScope;
+import io.runtime.sdk.capability.registry.CapabilityRegistry;
 
 class RuntimeShellBootstrapAutoConfigurationTest {
 
@@ -63,6 +69,21 @@ class RuntimeShellBootstrapAutoConfigurationTest {
         controller.dispatch(request());
 
         assertEquals(List.of("1001"), dispatcher.headers.get("x-actor-id"));
+    }
+
+    @Test
+    void springPutsNoneOfTheHostsBeansIntoAPlugin() {
+        // Root BRX-RS-MANIFEST-016 and MANIFEST-019: a plugin gets what its manifest names, from its context.
+        try (AnnotationConfigApplicationContext host = new AnnotationConfigApplicationContext()) {
+            host.registerBean(CapabilityRegistry.class, () -> new DefaultCapabilityRegistry());
+            host.registerBean(RuntimeShellFatalAction.class, () -> failure -> { });
+            host.register(RuntimeShellBootstrapAutoConfiguration.class);
+            host.refresh();
+
+            assertEquals(List.of("service-loaded-test"), host.getBean(PluginRuntimeManager.class).prepare().stream()
+                .map(plugin -> plugin.identity().pluginId()).toList());
+        }
+        assertNull(ServiceLoadedTestPlugin.fromSpring());
     }
 
     @Test

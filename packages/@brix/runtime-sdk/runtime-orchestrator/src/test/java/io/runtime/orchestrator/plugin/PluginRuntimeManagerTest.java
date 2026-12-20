@@ -199,8 +199,6 @@ class PluginRuntimeManagerTest {
             registry,
             List.of(pluginId),
             PluginEndpointDispatcher.none(),
-            ignored -> {
-            },
             List::of,
             null,
             owners,
@@ -346,8 +344,6 @@ class PluginRuntimeManagerTest {
             registry,
             List.of("plugin-a"),
             PluginEndpointDispatcher.none(),
-            ignored -> {
-            },
             List::of,
             new InternalContractBinder(registry, registry, getClass().getClassLoader()),
             persistence);
@@ -997,8 +993,6 @@ class PluginRuntimeManagerTest {
             registry,
             List.of("plugin-a"),
             PluginEndpointDispatcher.none(),
-            ignored -> {
-            },
             () -> List.of(ownerCapabilityProvider()),
             binder);
 
@@ -1076,8 +1070,6 @@ class PluginRuntimeManagerTest {
             registry,
             List.of("plugin-a"),
             PluginEndpointDispatcher.none(),
-            ignored -> {
-            },
             () -> List.of(provider),
             binder,
             persistence);
@@ -1276,8 +1268,6 @@ class PluginRuntimeManagerTest {
             registry,
             List.of("plugin-x"),
             PluginEndpointDispatcher.none(),
-            ignored -> {
-            },
             List::of,
             new InternalContractBinder(registry, registry, PluginRuntimeManagerTest.class.getClassLoader()),
             io.runtime.orchestrator.persistence.OwnerPersistenceProvider.none(),
@@ -1384,8 +1374,6 @@ class PluginRuntimeManagerTest {
             registry,
             requiredPlugins,
             PluginEndpointDispatcher.none(),
-            ignored -> {
-            },
             List::of,
             null,
             ownerBuses(descriptors.values()));

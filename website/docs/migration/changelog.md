@@ -843,6 +843,11 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **Host beans injected into a plugin** (root BRX-RS-MANIFEST-016, MANIFEST-019). Before it read a plugin's manifest,
+  the runtime passed the plugin to the host's Spring container, which filled its `@Autowired`, `@Value` and `@Resource`
+  members. Such a member now stays empty. A plugin names the capabilities it needs in its manifest and takes them from
+  its `PluginContext`; see [Backend Development](../guides/backend-development.md). `PluginRuntimeManager`'s
+  constructors no longer take a `pluginInitializer`.
 - **The registration with a "plugin engine", and the module `platform-gateway`** (root BRX-RS-MANIFEST-001,
   MANIFEST-021). At each start the common starter scanned the host for plugins' Spring controllers and JSON manifests
   and posted what it found to `/api/plugin-engine/register` at `brix.service.base-url`, or at port 80 of the host's own

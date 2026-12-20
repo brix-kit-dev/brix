@@ -16,7 +16,6 @@
 package io.runtime.orchestrator.bootstrap;
 
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.config.AutowireCapableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -149,7 +148,6 @@ public class RuntimeShellBootstrapAutoConfiguration {
      * @param descriptorResolver classpath descriptor resolver
      * @param capabilityRegistry optional capability registry
      * @param internalContracts internal contract binder
-     * @param beanFactory Spring bean factory used only to initialize ServiceLoader providers
      * @param properties bootstrap properties
      * @param queryRuntime the typed queries of this host
      * @param tasks {@code brix.tasks.*}, whose limits a plugin's tasks are checked against at startup
@@ -167,7 +165,6 @@ public class RuntimeShellBootstrapAutoConfiguration {
             PluginEndpointDispatcher endpointDispatcher,
             ObjectProvider<InternalContractBinder> internalContracts,
             ObjectProvider<OwnerPersistenceProvider> ownerPersistence,
-            AutowireCapableBeanFactory beanFactory,
             RuntimeShellBootstrapProperties properties,
             QueryRuntime queryRuntime,
             ObjectProvider<TaskProperties> tasks,
@@ -181,7 +178,6 @@ public class RuntimeShellBootstrapAutoConfiguration {
             registry,
             properties.getRequiredPlugins(),
             endpointDispatcher,
-            beanFactory::autowireBean,
             () -> new ServiceLoaderInternalContractProviderDiscovery(
                 Thread.currentThread().getContextClassLoader()).discover().stream()
                 .map(ServiceLoaderInternalContractProviderDiscovery

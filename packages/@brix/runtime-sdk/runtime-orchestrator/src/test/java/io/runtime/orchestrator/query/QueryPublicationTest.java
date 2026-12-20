@@ -112,8 +112,6 @@ class QueryPublicationTest {
             new DefaultCapabilityRegistry(),
             required,
             dispatcher,
-            plugin -> {
-            },
             List::of,
             null,
             OwnerPersistenceProvider.none(),
