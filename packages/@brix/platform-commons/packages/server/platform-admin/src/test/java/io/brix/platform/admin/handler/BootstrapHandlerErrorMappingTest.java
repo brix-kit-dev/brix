@@ -7,7 +7,6 @@
 package io.brix.platform.admin.handler;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -17,7 +16,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -38,15 +36,15 @@ import io.brix.platform.identity.internal.PlatformBootstrapAdministrationExcepti
 import io.runtime.orchestrator.operational.OperationalContext;
 import io.runtime.orchestrator.operational.OperationalModuleIdentity;
 import io.runtime.orchestrator.operational.RuntimeOperationalView;
-import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.plugin.EndpointInvocation;
 
 /**
  * The two bootstrap handlers pass the bootstrap owner's refusals on as it raised them, so the runtime answers each
  * code with its category's status, and no longer guess a status from an exception's type: an
  * {@code IllegalArgumentException} or {@code IllegalStateException} is no refusal but a fault, 500 (contract 3.0.0;
- * standard-link queue item 39, 39g, D269). The session handler's one refusal of its own is a body that is no JSON
- * object; what the runtime refuses before them is an invariant (39d, D263).
+ * standard-link queue item 39, 39g, D269). Both are typed: the runtime has checked their requests against their
+ * schemas before them (convergence list point 45k-1, {@code PlatformAdminTypedEntriesTest}), and what it refuses before
+ * them is an invariant (39d, D263).
  */
 class BootstrapHandlerErrorMappingTest {
 
@@ -60,45 +58,12 @@ class BootstrapHandlerErrorMappingTest {
                 .thenReturn(new BootstrapSessionView("BOOTSTRAP_SETUP", "bootstrap-token", 300));
 
         var response = new OpenBootstrapSessionHandler(context)
-                .handle(invocation(new BootstrapSessionRequest("setup-code"), Map.of(), Optional.empty()));
+                .handle(invocation(new BootstrapSessionRequest("setup-code"), Map.of(), Optional.empty()))
+                .toCompletableFuture().join();
 
         assertEquals("BOOTSTRAP_SETUP", response.tokenType());
         assertEquals("bootstrap-token", response.accessToken());
         assertEquals(300, response.expiresIn());
-    }
-
-    @Test
-    void openSessionReadsTheSetupCodeOfAnUntypedBody() {
-        // The runtime hands this untyped handler the JSON object as it read it.
-        when(bootstrapAdministration.openSession(any()))
-                .thenReturn(new BootstrapSessionView("BOOTSTRAP_SETUP", "bootstrap-token", 300));
-
-        new OpenBootstrapSessionHandler(context).handle(untyped(Map.of("setupCode", "setup-code")));
-
-        verify(bootstrapAdministration).openSession(argThat(command -> "setup-code".equals(command.setupCode())));
-    }
-
-    @ParameterizedTest
-    @MethodSource("objectsWithoutASetupCode")
-    void openSessionLeavesAMissingSetupCodeToTheOwner(Map<String, Object> body) {
-        // A missing or blank code is the owner's refusal of a wrong one, never a failure of the handler (39g, D269).
-        when(bootstrapAdministration.openSession(any())).thenThrow(new PlatformBootstrapAdministrationException(
-                PlatformBootstrapAdministrationException.Code.BOOTSTRAP_SETUP_CODE_INVALID));
-
-        PlatformBootstrapAdministrationException ex = assertThrows(PlatformBootstrapAdministrationException.class,
-                () -> new OpenBootstrapSessionHandler(context).handle(untyped(body)));
-
-        assertEquals("platform-identity.bootstrap_setup_code_invalid", ex.getMessage());
-        Object presented = body.get("setupCode");
-        verify(bootstrapAdministration).openSession(argThat(command -> presented == null
-                ? command.setupCode() == null
-                : presented.equals(command.setupCode())));
-    }
-
-    static Stream<Map<String, Object>> objectsWithoutASetupCode() {
-        Map<String, Object> nullCode = new HashMap<>();
-        nullCode.put("setupCode", null);
-        return Stream.of(Map.of(), nullCode, Map.of("setupCode", ""), Map.of("setupCode", "   "));
     }
 
     @ParameterizedTest
@@ -126,33 +91,6 @@ class BootstrapHandlerErrorMappingTest {
                         .handle(invocation(new BootstrapSessionRequest("setup-code"), Map.of(), Optional.empty())));
 
         assertSame(fault, ex);
-    }
-
-    @ParameterizedTest
-    @MethodSource("bodiesThatAreNoObject")
-    void openSessionRefusesABodyThatIsNoJsonObject(Object body) {
-        PlatformAdminEndpointException ex = assertThrows(
-                PlatformAdminEndpointException.class,
-                () -> new OpenBootstrapSessionHandler(context).handle(untyped(body)));
-
-        assertEquals("platform-admin.bootstrap_request_invalid", ex.errorCode().wireCode());
-        assertEquals(ErrorCategory.INVALID, ex.errorCode().category());
-        assertNull(ex.getCause());
-        verify(bootstrapAdministration, never()).openSession(any());
-    }
-
-    static Stream<Object> bodiesThatAreNoObject() {
-        return Stream.of(List.of("setup-code"), "setup-code", 42);
-    }
-
-    @Test
-    void openSessionRefusesAMissingBody() {
-        PlatformAdminEndpointException ex = assertThrows(
-                PlatformAdminEndpointException.class,
-                () -> new OpenBootstrapSessionHandler(context).handle(untyped(null)));
-
-        assertEquals("platform-admin.bootstrap_request_invalid", ex.errorCode().wireCode());
-        verify(bootstrapAdministration, never()).openSession(any());
     }
 
     @Test
@@ -265,12 +203,6 @@ class BootstrapHandlerErrorMappingTest {
                         Optional.of("session-jti"))));
 
         verify(bootstrapAdministration, never()).createFirstAdmin(any());
-    }
-
-    @SuppressWarnings("unchecked")
-    private static EndpointInvocation<BootstrapSessionRequest> untyped(Object body) {
-        return (EndpointInvocation<BootstrapSessionRequest>) (EndpointInvocation<?>) invocation(
-                body, Map.of(), Optional.empty());
     }
 
     private static <T> EndpointInvocation<T> invocation(

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/platform-setup-validate-response/1.0.0",
+  "title": "The setup link works: whom it sets up, and until when",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["valid", "identityId", "email", "username", "purpose", "expiresAt"],
+  "properties": {
+    "valid": { "type": "boolean" },
+    "identityId": { "type": "string", "minLength": 1 },
+    "email": { "type": "string", "x-brix-classification": "personal" },
+    "username": { "type": "string", "x-brix-classification": "personal" },
+    "purpose": { "type": "string", "minLength": 1 },
+    "expiresAt": { "type": "string", "format": "date-time" }
+  }
+}

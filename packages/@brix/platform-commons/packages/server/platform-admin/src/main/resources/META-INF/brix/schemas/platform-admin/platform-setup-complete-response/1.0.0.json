@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/platform-setup-complete-response/1.0.0",
+  "title": "The setup is complete",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["activated"],
+  "properties": {
+    "activated": { "type": "boolean" }
+  }
+}

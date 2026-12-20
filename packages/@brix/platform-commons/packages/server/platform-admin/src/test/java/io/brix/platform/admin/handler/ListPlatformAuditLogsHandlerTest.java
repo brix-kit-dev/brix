@@ -45,7 +45,9 @@ import io.runtime.sdk.plugin.EndpointInvocation;
 
 /**
  * The console's audit query goes to the platform audit owner and comes back in the fields and page
- * format the console already shows (super-admin §6; platform audit design §14).
+ * format the console already shows (super-admin §6; platform audit design §14). The runtime has checked the query
+ * against its schema before the handler, which {@code PlatformAdminTypedEntriesTest} shows (convergence list point
+ * 45k-1); what is left here is what the schema cannot say.
  */
 class ListPlatformAuditLogsHandlerTest {
 
@@ -56,10 +58,8 @@ class ListPlatformAuditLogsHandlerTest {
     void theConsolesFiltersBecomeTheOwnersQuery() {
         when(audit.query(any())).thenReturn(new PlatformAuditPage(List.of(), 0, 1, 50));
 
-        handler.handle(invocation(Map.of(
-            "page", List.of("1"), "size", List.of("50"), "sort", List.of("createdAt,desc"),
-            "action", List.of("TENANT_CREATED"), "actorIdentityId", List.of("1001"), "result", List.of("FAILURE"),
-            "fromTime", List.of("2026-10-27T00:00:00Z"), "toTime", List.of("2026-10-29T00:00:00+09:00"))));
+        handler.handle(invocation(new PlatformAuditListRequest(1, 50, "createdAt,desc", "TENANT_CREATED", 1001L,
+            "FAILURE", "2026-10-27T00:00:00Z", "2026-10-29T00:00:00+09:00")));
 
         ArgumentCaptor<PlatformAuditQuery> query = ArgumentCaptor.forClass(PlatformAuditQuery.class);
         verify(audit).query(query.capture());
@@ -71,11 +71,20 @@ class ListPlatformAuditLogsHandlerTest {
     void withoutFiltersTheNewestTwentyRecordsOfEitherResultAreAskedFor() {
         when(audit.query(any())).thenReturn(new PlatformAuditPage(List.of(), 0, 0, 20));
 
-        handler.handle(invocation(Map.of()));
+        handler.handle(invocation(new PlatformAuditListRequest(null, null, null, null, null, null, null, null)));
 
         ArgumentCaptor<PlatformAuditQuery> query = ArgumentCaptor.forClass(PlatformAuditQuery.class);
         verify(audit).query(query.capture());
         assertEquals(new PlatformAuditQuery(0, 20, null, null, null, null, null), query.getValue());
+    }
+
+    @Test
+    void aBlankActionFiltersNothingAndAPageAbove200IsAnsweredWith200Records() {
+        when(audit.query(any())).thenReturn(new PlatformAuditPage(List.of(), 0, 0, 200));
+
+        handler.handle(invocation(new PlatformAuditListRequest(null, 5000, null, " ", null, "SUCCESS", null, null)));
+
+        verify(audit).query(new PlatformAuditQuery(0, 200, null, null, null, null, true));
     }
 
     @Test
@@ -89,7 +98,8 @@ class ListPlatformAuditLogsHandlerTest {
             "0af7651916cd43dd8448eb211c80319c", null, null, "platform-audit", Instant.parse("2026-10-28T07:22:00Z"));
         when(audit.query(any())).thenReturn(new PlatformAuditPage(List.of(discovery, refused), 45, 2, 20));
 
-        PlatformPageDto<PlatformAuditLogDto> page = handler.handle(invocation(Map.of("page", List.of("2"))));
+        PlatformPageDto<PlatformAuditLogDto> page = handler.handle(invocation(
+            new PlatformAuditListRequest(2, null, null, null, null, null, null, null))).toCompletableFuture().join();
 
         assertEquals(3, page.totalPages());
         assertFalse(page.first());
@@ -110,17 +120,19 @@ class ListPlatformAuditLogsHandlerTest {
     }
 
     @Test
-    void queriesTheOwnerCannotAnswerAreRefusedWithAStableCode() {
-        for (Map<String, List<String>> parameters : List.of(
-                Map.of("tenantId", List.of("42")),
-                Map.of("result", List.of("MAYBE")),
-                Map.of("fromTime", List.of("yesterday")),
-                Map.of("fromTime", List.of("2026-10-29T00:00:00Z"), "toTime", List.of("2026-10-28T00:00:00Z")),
-                Map.of("size", List.of("0")),
-                Map.<String, List<String>>of("actorIdentityId", List.of("someone")))) {
+    void timesThatCannotBeReadAndRangesThatDoNotEndAfterTheyStartAreRefusedWithAStableCode() {
+        // The schema refuses a tenant filter, an unknown result, a size of 0 and an actor that is no number before the
+        // handler (PlatformAdminTypedEntriesTest); a time and a range are the handler's and the owner's to judge.
+        for (PlatformAuditListRequest request : List.of(
+                times("yesterday", null),
+                times(null, ""),
+                times("2026-10-29", null),
+                times("2026-10-29T00:00:00", null),
+                times("2026-10-29T00:00:00Z", "2026-10-28T00:00:00Z"),
+                times("2026-10-29T00:00:00Z", "2026-10-29T09:00:00+09:00"))) {
             // Standard-link queue item 39, 39d, D263: the code declares its category, which gives the 400 it had.
             PlatformAdminEndpointException refused = assertThrows(PlatformAdminEndpointException.class,
-                () -> handler.handle(invocation(parameters)), parameters.toString());
+                () -> handler.handle(invocation(request)), request.toString());
             assertEquals("platform-admin.audit_query_invalid", refused.errorCode().wireCode());
             assertEquals(ErrorCategory.INVALID, refused.errorCode().category());
         }
@@ -131,17 +143,21 @@ class ListPlatformAuditLogsHandlerTest {
     void aTenantContextIsAnInvariantCheckedBeforeTheOwnerIsAsked() {
         // The runtime answers 403 endpoint.tenant_context_forbidden before the handler (standard-link queue item 39,
         // 39d, D263; PlatformAdminEndpointAuthorizationTest).
-        EndpointInvocation<Void> withTenant = new EndpointInvocation<>(
-            null, Map.of(), Map.of(), Map.of(), Optional.of("910001"), Optional.of("1001"), Optional.empty(),
-            Instant.now().plusSeconds(30));
+        EndpointInvocation<PlatformAuditListRequest> withTenant = new EndpointInvocation<>(
+            times(null, null), Map.of(), Map.of(), Map.of(), Optional.of("910001"), Optional.of("1001"),
+            Optional.empty(), Instant.now().plusSeconds(30));
 
         assertThrows(IllegalStateException.class, () -> handler.handle(withTenant));
         verifyNoInteractions(audit);
     }
 
-    private static EndpointInvocation<Void> invocation(Map<String, List<String>> queryParameters) {
+    private static PlatformAuditListRequest times(String fromTime, String toTime) {
+        return new PlatformAuditListRequest(null, null, null, null, null, null, fromTime, toTime);
+    }
+
+    private static EndpointInvocation<PlatformAuditListRequest> invocation(PlatformAuditListRequest request) {
         return new EndpointInvocation<>(
-            null, Map.of(), queryParameters, Map.of(), Optional.empty(), Optional.of("1001"), Optional.empty(),
+            request, Map.of(), Map.of(), Map.of(), Optional.empty(), Optional.of("1001"), Optional.empty(),
             Instant.now().plusSeconds(30));
     }
 }

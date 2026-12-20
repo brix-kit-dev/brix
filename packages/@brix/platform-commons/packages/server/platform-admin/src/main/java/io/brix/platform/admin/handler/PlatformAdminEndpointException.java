@@ -17,8 +17,9 @@ import io.runtime.sdk.error.ErrorCode;
  * lowercase, and its category gives it the status the old code had; the changelog lists the old names (standard-link
  * queue item 39, 39d, D263). The tenant owner's failures are its own {@code TenantAdministrationException}s (39c), and
  * the bootstrap owner's its own {@code PlatformBootstrapAdministrationException}s (39g, D269); the old platform login,
- * TOTP login and setup endpoints still go through {@link PlatformEndpointErrors} (D262), but for the start of the
- * setup, which used to answer 500 (D289).
+ * TOTP login and setup endpoints still go through {@link PlatformEndpointErrors} (D262), but for the check of a setup
+ * link and the start of the enrollment, which used to answer 500 (D289, convergence list point 45k-1). A request that
+ * breaks its schema never reaches a handler: the runtime answers it {@code endpoint.invalid_request} (45k-1).
  */
 final class PlatformAdminEndpointException extends BrixException {
 
@@ -28,8 +29,8 @@ final class PlatformAdminEndpointException extends BrixException {
     enum Code implements ErrorCode {
 
         /**
-         * The console's audit query asks what the platform audit cannot answer: a tenant filter, a parameter it cannot
-         * read, or a query its owner refuses.
+         * The console's audit query names a time that cannot be read, or a range that does not end after it starts,
+         * which the platform audit refuses.
          */
         AUDIT_QUERY_INVALID("platform-admin.audit_query_invalid", ErrorCategory.INVALID),
         /**
@@ -37,12 +38,7 @@ final class PlatformAdminEndpointException extends BrixException {
          * stays; the same call again, under its key, gets the owner's result without a second write and records it.
          */
         AUDIT_WRITE_FAILED("platform-admin.audit_write_failed", ErrorCategory.UNAVAILABLE),
-        /**
-         * The bootstrap session request's body is not a JSON object. The runtime does not check the request of this
-         * untyped handler against its schema. What the bootstrap owner refuses is its own code (39g, D269).
-         */
-        BOOTSTRAP_REQUEST_INVALID("platform-admin.bootstrap_request_invalid", ErrorCategory.INVALID),
-        /** The setup link that starts the enrollment of an authenticator app is missing, wrong, run out or used up. */
+        /** A setup link is wrong, run out or used up: at its check, or when an authenticator's enrollment starts. */
         SETUP_LINK_INVALID("platform-admin.setup_link_invalid", ErrorCategory.INVALID);
 
         private final String wireCode;

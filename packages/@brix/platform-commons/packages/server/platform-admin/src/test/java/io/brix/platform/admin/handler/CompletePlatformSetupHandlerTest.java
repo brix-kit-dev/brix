@@ -9,6 +9,7 @@ package io.brix.platform.admin.handler;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -40,29 +41,36 @@ class CompletePlatformSetupHandlerTest {
 
         var response = handler.handle(invocation(
                 new PlatformSetupCompleteRequest("setup-token", "challenge", "Password!2026", "123456"),
-                Optional.empty()));
+                Optional.empty())).toCompletableFuture().join();
 
         assertEquals(true, response.activated());
     }
 
     @Test
-    void missingBodyMapsToStableBadRequest() {
+    void aLinkTheOwnerRefusesIsStillTheOldBadRequest() {
+        // The loser of two completions of one link is told so (EX-2026-002 until identity-auth M1 slice 4).
+        when(identityAdministration.completeSetup(any()))
+                .thenThrow(new IllegalArgumentException("setup token is used"));
+
         EndpointHandlingException ex = assertThrows(
                 EndpointHandlingException.class,
-                () -> handler.handle(invocation(null, Optional.empty())));
+                () -> handler.handle(invocation(
+                        new PlatformSetupCompleteRequest("setup-token", "challenge", "Password!2026", "123456"),
+                        Optional.empty())));
 
         assertEquals(400, ex.status());
         assertEquals("PLATFORM_SETUP_INVALID_REQUEST", ex.errorCode());
     }
 
     @Test
-    void tenantContextMapsToStableBadRequest() {
-        EndpointHandlingException ex = assertThrows(
-                EndpointHandlingException.class,
-                () -> handler.handle(invocation(null, Optional.of("tenant-a"))));
+    void aTenantContextIsAnInvariantCheckedBeforeTheOwnerIsAsked() {
+        // The runtime answers 403 endpoint.tenant_context_forbidden before the handler, so the handler's own code for
+        // it is gone; a request its schema refuses does not reach the handler either (convergence list point 45k-1).
+        assertThrows(IllegalStateException.class, () -> handler.handle(invocation(
+                new PlatformSetupCompleteRequest("setup-token", "challenge", "Password!2026", "123456"),
+                Optional.of("tenant-a"))));
 
-        assertEquals(400, ex.status());
-        assertEquals("PLATFORM_SETUP_TENANT_CONTEXT_FORBIDDEN", ex.errorCode());
+        verifyNoInteractions(identityAdministration);
     }
 
     @Test

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/platform-login-totp-request/1.0.0",
+  "title": "A platform administrator's second login step: the code of the authenticator app",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["mfaChallengeToken", "totpCode"],
+  "properties": {
+    "mfaChallengeToken": { "type": "string", "minLength": 1, "pattern": "\\S", "x-brix-classification": "credential" },
+    "totpCode": {
+      "type": "string",
+      "minLength": 6,
+      "maxLength": 6,
+      "pattern": "^[0-9]{6}$",
+      "x-brix-classification": "credential"
+    }
+  }
+}

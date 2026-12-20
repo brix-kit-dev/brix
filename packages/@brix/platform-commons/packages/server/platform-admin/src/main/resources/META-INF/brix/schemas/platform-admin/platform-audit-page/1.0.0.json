@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/platform-audit-page/1.0.0",
+  "title": "A page of platform audit records, newest first, as GET /api/platform/audit-logs answers",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["content", "page", "size", "totalElements", "totalPages", "first", "last"],
+  "properties": {
+    "content": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {"$ref": "brix://schemas/platform-admin/platform-audit-log/1.0.0"}
+    },
+    "page": { "type": "integer", "minimum": 0 },
+    "size": { "type": "integer", "minimum": 1, "maximum": 200 },
+    "totalElements": { "type": "integer", "minimum": 0 },
+    "totalPages": { "type": "integer", "minimum": 0 },
+    "first": { "type": "boolean" },
+    "last": { "type": "boolean" }
+  }
+}

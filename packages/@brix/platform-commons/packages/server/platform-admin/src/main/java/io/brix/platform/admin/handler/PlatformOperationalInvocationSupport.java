@@ -6,8 +6,6 @@
  */
 package io.brix.platform.admin.handler;
 
-import java.util.Map;
-
 import io.runtime.sdk.plugin.EndpointInvocation;
 
 final class PlatformOperationalInvocationSupport {
@@ -66,14 +64,6 @@ final class PlatformOperationalInvocationSupport {
         return "platform-identity:" + platformActorId;
     }
 
-    static String optionalString(Object body, String field) {
-        if (body instanceof Map<?, ?> map) {
-            Object value = map.get(field);
-            return value == null ? null : String.valueOf(value);
-        }
-        return null;
-    }
-
     static String requiredBearerToken(EndpointInvocation<?> invocation) {
         return invocation.headers().getOrDefault("authorization", java.util.List.of()).stream()
             .filter(value -> value != null && value.regionMatches(true, 0, "Bearer ", 0, 7))
@@ -81,12 +71,5 @@ final class PlatformOperationalInvocationSupport {
             .filter(value -> !value.isBlank())
             .findFirst()
             .orElseThrow(() -> new IllegalArgumentException("bearer token is required"));
-    }
-
-    static String requiredQueryParameter(EndpointInvocation<?> invocation, String name) {
-        return invocation.queryParameters().getOrDefault(name, java.util.List.of()).stream()
-            .filter(value -> value != null && !value.isBlank())
-            .findFirst()
-            .orElseThrow(() -> new IllegalArgumentException(name + " is required"));
     }
 }

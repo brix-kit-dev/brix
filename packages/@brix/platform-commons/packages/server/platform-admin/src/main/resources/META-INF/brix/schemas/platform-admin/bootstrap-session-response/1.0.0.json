@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/bootstrap-session-response/1.0.0",
+  "title": "A bootstrap session: its token, which the first administrator's creation takes",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tokenType", "accessToken", "expiresIn"],
+  "properties": {
+    "tokenType": { "const": "BOOTSTRAP_SETUP" },
+    "accessToken": { "type": "string", "minLength": 1, "x-brix-classification": "credential" },
+    "expiresIn": { "type": "integer", "minimum": 1, "description": "Seconds the session lasts" }
+  }
+}

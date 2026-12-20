@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/platform-audit-log/1.0.0",
+  "title": "A platform audit record, as the platform console lists them; members it has no value for are left out",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "action", "result"],
+  "properties": {
+    "id": { "type": "string", "minLength": 1 },
+    "actorIdentityId": { "type": "string", "minLength": 1 },
+    "actorUsername": { "type": "string", "x-brix-classification": "personal" },
+    "action": { "type": "string", "minLength": 1 },
+    "targetType": { "type": "string" },
+    "targetId": { "type": "string" },
+    "tenantId": { "type": "string", "description": "The tenants the record concerns, comma-separated" },
+    "ip": { "type": "string", "x-brix-classification": "personal" },
+    "userAgent": { "type": "string", "x-brix-classification": "personal" },
+    "result": { "type": "string", "enum": ["SUCCESS", "FAILURE"] },
+    "reason": { "type": "string" },
+    "requestId": { "type": "string" },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "errorCode": { "type": "string" },
+    "executionIdentity": { "type": "string" },
+    "writer": { "type": "string" }
+  }
+}

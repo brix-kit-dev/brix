@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/bootstrap-status/1.0.0",
+  "title": "Whether the platform's bootstrap is open",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["open", "setupCodeExpiresAt", "completedAt"],
+  "properties": {
+    "open": { "type": "boolean" },
+    "setupCodeExpiresAt": { "type": ["string", "null"], "format": "date-time" },
+    "completedAt": { "type": ["string", "null"], "format": "date-time" }
+  }
+}

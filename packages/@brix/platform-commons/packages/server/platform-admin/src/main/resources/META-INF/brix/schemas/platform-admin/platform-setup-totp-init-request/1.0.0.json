@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/platform-setup-totp-init-request/1.0.0",
+  "title": "Start the enrollment of an authenticator app for a setup link",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["token"],
+  "properties": {
+    "token": { "type": "string", "minLength": 1, "pattern": "\\S", "x-brix-classification": "credential" }
+  }
+}

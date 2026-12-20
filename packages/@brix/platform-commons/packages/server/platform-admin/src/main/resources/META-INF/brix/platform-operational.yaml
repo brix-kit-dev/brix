@@ -53,8 +53,10 @@ endpoints:
       transport: http
       method: GET
       path: /api/platform/bootstrap/status
+      # Every endpoint of this module is typed: the runtime checks the request against its schema before the handler,
+      # here a query without any parameter, and the answer against the response schema (convergence list point 45k-1).
       request:
-        schemaRef: brix://schemas/empty/1.0.0
+        schemaRef: brix://schemas/platform-admin/bootstrap-status-request/1.0.0
       response:
         schemaRef: brix://schemas/platform-admin/bootstrap-status/1.0.0
       handlerId: platform.bootstrap.status
@@ -127,8 +129,10 @@ endpoints:
       transport: http
       method: GET
       path: /api/platform/auth/setup/validate
+      # The query names the setup link's token, which the identity owner checks; a link that does not work is the
+      # caller's mistake, 400 platform-admin.setup_link_invalid (convergence list point 45k-1).
       request:
-        schemaRef: brix://schemas/empty/1.0.0
+        schemaRef: brix://schemas/platform-admin/platform-setup-validate-request/1.0.0
       response:
         schemaRef: brix://schemas/platform-admin/platform-setup-validate-response/1.0.0
       handlerId: platform.auth.setup.validate
@@ -286,7 +290,7 @@ endpoints:
       method: GET
       path: /api/platform/license/quota
       request:
-        schemaRef: brix://schemas/empty/1.0.0
+        schemaRef: brix://schemas/platform-admin/installation-quota-request/1.0.0
       response:
         schemaRef: brix://schemas/platform-admin/installation-quota/1.0.0
       handlerId: platform.license.quota
@@ -419,9 +423,9 @@ endpoints:
       path: /api/platform/tenants/{tenantId}/first-owner-invitations/{invitationId}
       request:
         schemaRef: brix://schemas/platform-admin/revoke-first-owner-invitation-request/1.0.0
-      # A revoke has nothing to answer with (standard-link plan D94). The descriptor names a response schema all the same.
+      # A revoke has nothing to answer with (standard-link plan D94): its response schema says so.
       response:
-        schemaRef: brix://schemas/empty/1.0.0
+        schemaRef: brix://schemas/platform-admin/no-content/1.0.0
         status: 204
       handlerId: platform.tenants.first-owner-invitations.revoke
       authentication:
@@ -447,8 +451,11 @@ endpoints:
       transport: http
       method: GET
       path: /api/platform/audit-logs
+      # The runtime checks the query against the request schema before the handler: a tenant filter, a sort order other
+      # than newest first, a page, size, result or identity the schema does not allow, an empty integer or a repeated
+      # parameter are answered 400 endpoint.invalid_request (convergence list point 45k-1).
       request:
-        schemaRef: brix://schemas/empty/1.0.0
+        schemaRef: brix://schemas/platform-admin/platform-audit-list-request/1.0.0
       response:
         schemaRef: brix://schemas/platform-admin/platform-audit-page/1.0.0
       handlerId: platform.audit-logs.list

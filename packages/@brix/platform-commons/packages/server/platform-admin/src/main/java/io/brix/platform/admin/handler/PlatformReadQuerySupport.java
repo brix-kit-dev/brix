@@ -6,15 +6,11 @@
  */
 package io.brix.platform.admin.handler;
 
-import java.util.List;
-
 import io.brix.platform.tenant.internal.PlatformPageRequest;
-import io.runtime.sdk.plugin.EndpointInvocation;
 
 /**
- * Reads the platform console's list queries. The tenant and administrator lists take typed requests that the runtime
- * has checked against their schemas before the handler (standard-link queue item 39, 39i, D271); the audit list still
- * reads its query parameters here and answers what it cannot read itself.
+ * Reads the platform console's tenant and administrator list queries, typed requests that the runtime has checked
+ * against their schemas before the handler (standard-link queue item 39, 39i, D271).
  */
 final class PlatformReadQuerySupport {
 
@@ -71,25 +67,6 @@ final class PlatformReadQuerySupport {
             order.descending(),
             status,
             query == null || query.isBlank() ? null : query);
-    }
-
-    static int intQuery(EndpointInvocation<?> invocation, String name, int defaultValue) {
-        String value = firstQuery(invocation, name, null);
-        if (value == null) {
-            return defaultValue;
-        }
-        try {
-            return Integer.parseInt(value);
-        } catch (NumberFormatException ex) {
-            throw new IllegalArgumentException(name + " is invalid", ex);
-        }
-    }
-
-    static String firstQuery(EndpointInvocation<?> invocation, String name, String defaultValue) {
-        return invocation.queryParameters().getOrDefault(name, List.of()).stream()
-            .filter(value -> value != null && !value.isBlank())
-            .findFirst()
-            .orElse(defaultValue);
     }
 
     private static SortSpec sortSpec(String value) {

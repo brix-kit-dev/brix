@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/platform-login-request/1.0.0",
+  "title": "A platform administrator's first login step",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["loginId", "password"],
+  "properties": {
+    "loginId": { "type": "string", "minLength": 1, "pattern": "\\S", "x-brix-classification": "personal" },
+    "password": { "type": "string", "minLength": 1, "pattern": "\\S", "x-brix-classification": "credential" }
+  }
+}

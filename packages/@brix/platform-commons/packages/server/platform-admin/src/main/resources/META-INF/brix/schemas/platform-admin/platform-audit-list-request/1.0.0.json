@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/platform-audit-list-request/1.0.0",
+  "title": "The query of GET /api/platform/audit-logs",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "page": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647,
+      "description": "The page, from 0; 0 when left out"
+    },
+    "size": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647,
+      "description": "Records a page; 20 when left out, and a size above 200 is answered as 200"
+    },
+    "sort": {
+      "type": "string",
+      "enum": ["createdAt", "createdAt,desc", "createdAt,DESC"],
+      "description": "Records come newest first, the one order the platform audit gives"
+    },
+    "action": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "The action a record names; a blank one filters nothing"
+    },
+    "actorIdentityId": { "type": "integer", "minimum": 1, "description": "The identity that acted" },
+    "result": { "type": "string", "enum": ["SUCCESS", "FAILURE"] },
+    "fromTime": {
+      "type": "string",
+      "format": "date-time",
+      "maxLength": 64,
+      "description": "Records from this time on: an ISO-8601 date and time with an offset"
+    },
+    "toTime": {
+      "type": "string",
+      "format": "date-time",
+      "maxLength": 64,
+      "description": "Records before this time, which comes after fromTime: an ISO-8601 date and time with an offset"
+    }
+  }
+}

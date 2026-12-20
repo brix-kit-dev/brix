@@ -6,7 +6,8 @@
  */
 package io.brix.platform.admin.handler;
 
-import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 
 import io.brix.platform.admin.dto.PlatformLoginRequest;
 import io.brix.platform.admin.dto.PlatformLoginResponse;
@@ -14,12 +15,18 @@ import io.runtime.orchestrator.operational.OperationalContext;
 import io.runtime.sdk.capability.AuthFlowCapability;
 import io.runtime.sdk.capability.AuthFlowCapability.AuthFlowException;
 import io.runtime.sdk.capability.AuthFlowCapability.LoginCommand;
-import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
+import io.runtime.sdk.plugin.TypedEndpointHandler;
 
-/** Handler for platform administrator login. */
-public final class PlatformLoginHandler
-        implements EndpointHandler<EndpointInvocation<PlatformLoginRequest>, PlatformLoginResponse> {
+/**
+ * The first step of a platform administrator's login, until identity-auth M1 slice 4 deletes it.
+ *
+ * <p>The runtime has checked the request against {@code platform-admin/platform-login-request} before the handler, so
+ * it names a login id and a password, and checks the answer against {@code platform-admin/platform-login-response}
+ * (convergence list point 45k-1). The login owner's refusals still choose their status through
+ * {@link PlatformEndpointErrors} (EX-2026-002, D262). The runtime refuses a tenant context before the handler.</p>
+ */
+public final class PlatformLoginHandler implements TypedEndpointHandler<PlatformLoginRequest, PlatformLoginResponse> {
 
     private final AuthFlowCapability authFlow;
 
@@ -28,52 +35,21 @@ public final class PlatformLoginHandler
     }
 
     @Override
-    public PlatformLoginResponse handle(EndpointInvocation<PlatformLoginRequest> invocation) {
-        invocation.tenantId().ifPresent(tenant -> {
-            throw PlatformEndpointErrors.badRequest(
-                    "PLATFORM_AUTH_TENANT_CONTEXT_FORBIDDEN",
-                    new IllegalArgumentException("platform auth endpoints forbid tenant context"));
-        });
+    public CompletionStage<PlatformLoginResponse> handle(EndpointInvocation<PlatformLoginRequest> invocation) {
+        if (invocation.tenantId().isPresent()) {
+            throw new IllegalStateException("The runtime handed a platform login a tenant context, which it forbids");
+        }
+        PlatformLoginRequest request = invocation.body();
         try {
-            PlatformLoginRequest request = request(invocation.body());
             var result = authFlow.loginPlatformAdmin(new LoginCommand(
                     request.loginId(),
                     request.password(),
                     invocation.callerAddress().orElse(null)));
-            return PlatformAuthLoginResponseMapper.toResponse(result);
+            return CompletableFuture.completedFuture(PlatformAuthLoginResponseMapper.toResponse(result));
         } catch (AuthFlowException e) {
             throw PlatformEndpointErrors.authFlow(e);
         } catch (IllegalArgumentException e) {
             throw PlatformEndpointErrors.badRequest("PLATFORM_AUTH_INVALID_REQUEST", e);
         }
-    }
-
-    private static PlatformLoginRequest request(Object body) {
-        if (body instanceof PlatformLoginRequest typed) {
-            validate(typed.loginId(), typed.password());
-            return typed;
-        }
-        if (body instanceof Map<?, ?> map) {
-            PlatformLoginRequest request = new PlatformLoginRequest(
-                    string(map, "loginId"),
-                    string(map, "password"));
-            validate(request.loginId(), request.password());
-            return request;
-        }
-        throw new IllegalArgumentException("platform login request body is required");
-    }
-
-    private static void validate(String loginId, String password) {
-        if (loginId == null || loginId.isBlank()) {
-            throw new IllegalArgumentException("loginId must not be blank");
-        }
-        if (password == null || password.isBlank()) {
-            throw new IllegalArgumentException("password must not be blank");
-        }
-    }
-
-    private static String string(Map<?, ?> map, String field) {
-        Object value = map.get(field);
-        return value == null ? null : String.valueOf(value);
     }
 }

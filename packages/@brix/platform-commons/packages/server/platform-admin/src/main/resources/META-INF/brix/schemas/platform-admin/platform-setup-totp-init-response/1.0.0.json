@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/platform-setup-totp-init-response/1.0.0",
+  "title": "The enrollment of an authenticator app has started",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["challengeId", "otpauthUri"],
+  "properties": {
+    "challengeId": { "type": "string", "minLength": 1 },
+    "otpauthUri": {
+      "type": "string",
+      "minLength": 1,
+      "x-brix-classification": "secret",
+      "description": "Holds the new second factor's secret, for the authenticator app"
+    }
+  }
+}

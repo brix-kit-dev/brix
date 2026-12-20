@@ -30,7 +30,7 @@ import io.runtime.sdk.plugin.EndpointInvocation;
 
 class InitPlatformSetupTotpHandlerTest {
 
-    private static final Map<String, String> LINK = Map.of("token", "setup-token");
+    private static final PlatformSetupTotpInitRequest LINK = new PlatformSetupTotpInitRequest("setup-token");
 
     private final PlatformIdentityAdministration owner = mock(PlatformIdentityAdministration.class);
     private InitPlatformSetupTotpHandler handler;
@@ -46,7 +46,7 @@ class InitPlatformSetupTotpHandlerTest {
     void theOwnersChallengeIsTheAnswer() {
         when(owner.initTotp("setup-token")).thenReturn(new SetupTotpChallengeView("challenge", "otpauth://totp/Brix"));
 
-        var response = handler.handle(invocation(LINK));
+        var response = handler.handle(invocation(LINK)).toCompletableFuture().join();
 
         assertEquals("challenge", response.challengeId());
         assertEquals("otpauth://totp/Brix", response.otpauthUri());
@@ -65,17 +65,6 @@ class InitPlatformSetupTotpHandlerTest {
         assertSame(refused, failure.getCause());
     }
 
-    /** The runtime checks no request of an untyped handler: one without a link is refused as one with a wrong link. */
-    @Test
-    void aRequestThatNamesNoLinkIsRefusedAlike() {
-        when(owner.initTotp(null)).thenThrow(new SetupLinkRefusedException("setup token is required"));
-
-        for (Object body : new Object[] {null, List.of("setup-token"), "setup-token", Map.of()}) {
-            assertSame(PlatformAdminEndpointException.Code.SETUP_LINK_INVALID,
-                assertThrows(PlatformAdminEndpointException.class, () -> handler.handle(invocation(body))).code());
-        }
-    }
-
     /** A host that cannot enroll an authenticator app is a fault, which the runtime answers 500 and logs. */
     @Test
     void anythingElseIsAFault() {
@@ -87,11 +76,9 @@ class InitPlatformSetupTotpHandlerTest {
         }
     }
 
-    /** The runtime hands the body on as it read it: no typed request, but what the JSON held. */
-    @SuppressWarnings("unchecked")
-    private static EndpointInvocation<PlatformSetupTotpInitRequest> invocation(Object body) {
-        return (EndpointInvocation<PlatformSetupTotpInitRequest>) (EndpointInvocation<?>) new EndpointInvocation<>(body,
-            Map.of(), Map.of(), Map.of(), Optional.empty(), Optional.empty(), Optional.of("trace-1"),
-            Instant.now().plusSeconds(30));
+    /** The request the runtime has checked against its schema: a request without a link never reaches the handler. */
+    private static EndpointInvocation<PlatformSetupTotpInitRequest> invocation(PlatformSetupTotpInitRequest body) {
+        return new EndpointInvocation<>(body, Map.of(), Map.of(), Map.of(), Optional.empty(), Optional.empty(),
+            Optional.of("trace-1"), Instant.now().plusSeconds(30));
     }
 }

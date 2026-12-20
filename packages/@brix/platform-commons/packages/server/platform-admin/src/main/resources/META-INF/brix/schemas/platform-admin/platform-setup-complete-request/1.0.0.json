@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/platform-setup-complete-request/1.0.0",
+  "title": "Complete a platform administrator's setup: the password and the first code",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["token", "challengeId", "password", "totpCode"],
+  "properties": {
+    "token": { "type": "string", "minLength": 1, "pattern": "\\S", "x-brix-classification": "credential" },
+    "challengeId": { "type": "string", "minLength": 1, "pattern": "\\S" },
+    "password": { "type": "string", "minLength": 1, "pattern": "\\S", "x-brix-classification": "credential" },
+    "totpCode": {
+      "type": "string",
+      "minLength": 6,
+      "maxLength": 6,
+      "pattern": "^[0-9]{6}$",
+      "x-brix-classification": "credential"
+    }
+  }
+}

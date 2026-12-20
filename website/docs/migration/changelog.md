@@ -315,6 +315,34 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **Every endpoint of `platform-admin` has its request and its answer checked against their schemas** (standard-link
+  plan §11.1, point 45k-1). Nine of its seventeen endpoints read their requests themselves, and fourteen of the schemas
+  its manifest named did not exist: the bootstrap status and session, the platform login and its second step, the old
+  setup's check of a link, the start of its enrollment and its completion, the installation quota and the platform
+  audit list. Their handlers are typed now: the runtime checks each request before the handler and each answer after
+  it, as for every other endpoint, and every schema is there.
+  - A request that breaks its schema is answered 400 `endpoint.invalid_request` with its violations. It was
+    `PLATFORM_AUTH_INVALID_REQUEST` at the login, `PLATFORM_SETUP_INVALID_REQUEST` at the setup,
+    `platform-identity.bootstrap_setup_code_invalid` for a bootstrap session without a setup code,
+    `platform-admin.bootstrap_request_invalid` for one whose body is no JSON object, and
+    `platform-admin.audit_query_invalid` for an audit query with a tenant filter, a result other than `SUCCESS` or
+    `FAILURE`, a size below 1 or an actor that is no number. A member or a parameter that the schema does not know is
+    refused too, and so are a code of six characters that are not all digits, an audit query sorted otherwise than
+    newest first and a parameter given twice.
+  - Some requests the handlers took or answered otherwise are refused the same way, 400 `endpoint.invalid_request`. A
+    value of another type, such as a number where the schema has a text, was read as its text. An empty parameter of
+    the audit list, such as `page=` or `result=`, counted as left out, and an empty `tenantId=` was not refused; an
+    empty `action=` still filters nothing, and an empty time is `platform-admin.audit_query_invalid`. The setup's check
+    without a link was 500 `platform.unknown`, the start of its enrollment without a link
+    `platform-admin.setup_link_invalid`. A bootstrap session without a setup code was 409
+    `platform-identity.bootstrap_closed` or `platform-identity.bootstrap_disabled` once the bootstrap was closed or
+    switched off: the request is checked before the bootstrap is.
+  - The old setup's check of a link that is wrong, run out or used up is answered 400
+    `platform-admin.setup_link_invalid`, as the start of the enrollment is. It was 500 `platform.unknown`.
+  - `platform-admin.bootstrap_request_invalid`, `PLATFORM_AUTH_TENANT_CONTEXT_FORBIDDEN` and
+    `PLATFORM_SETUP_TENANT_CONTEXT_FORBIDDEN` are gone. No caller could get the last two: the runtime refuses a tenant
+    context before these handlers, 403 `endpoint.tenant_context_forbidden`. `platform-admin.audit_query_invalid` is
+    left for a time the handler cannot read and a range that does not end after it starts.
 - **What Spring refuses keeps its status, is answered in JSON and costs the log one line** (standard-link plan §11.1,
   point 45j-4). The platform's `GlobalExceptionHandler` had a method for each refusal it knew of and took any other for
   a failure of the host's. One it did not know is that of an `Accept` header that no answer fits: each such request of

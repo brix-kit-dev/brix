@@ -19,6 +19,8 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.stream.Collectors;
 
 import io.brix.platform.admin.dto.PlatformAuditLogDto;
@@ -27,24 +29,27 @@ import io.brix.platform.audit.internal.PlatformAuditAdministration;
 import io.brix.platform.audit.internal.PlatformAuditEntryView;
 import io.brix.platform.audit.internal.PlatformAuditPage;
 import io.brix.platform.audit.internal.PlatformAuditQuery;
+import io.brix.platform.audit.internal.PlatformAuditRejectedException;
 import io.runtime.orchestrator.operational.OperationalContext;
-import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
+import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * The platform console's audit query (super-admin §6: {@code GET /api/platform/audit-logs},
  * {@code platform:audit:read}).
  *
- * <p>The handler turns the console's parameters into the platform audit owner's restricted query and
- * maps the page back to the fields the console shows. Records are always newest first, so
- * {@code sort} is not interpreted; the owner cannot filter by tenant, so {@code tenantId} is refused.
- * The actor is shown by identity id only (platform audit design §14.2 D8).</p>
+ * <p>The runtime has checked the query against {@code platform-admin/platform-audit-list-request} before the handler:
+ * it filters by nothing the platform audit cannot answer, such as a tenant, and asks for no order but newest first
+ * (convergence list point 45k-1). The handler turns it into the platform audit owner's restricted query and maps the
+ * page back to the fields the console shows, which the runtime checks against
+ * {@code platform-admin/platform-audit-page}. The actor is shown by identity id only (platform audit design §14.2
+ * D8).</p>
  *
- * <p>A query the owner cannot answer is {@code platform-admin.audit_query_invalid}, 400 by its category (standard-link
- * queue item 39, 39d, D263).</p>
+ * <p>A time the handler cannot read, or a range that does not end after it starts, is
+ * {@code platform-admin.audit_query_invalid}, 400 by its category (standard-link queue item 39, 39d, D263).</p>
  */
 public final class ListPlatformAuditLogsHandler
-        implements EndpointHandler<EndpointInvocation<Void>, PlatformPageDto<PlatformAuditLogDto>> {
+        implements TypedEndpointHandler<PlatformAuditListRequest, PlatformPageDto<PlatformAuditLogDto>> {
 
     private static final int DEFAULT_SIZE = 20;
 
@@ -59,53 +64,37 @@ public final class ListPlatformAuditLogsHandler
     }
 
     @Override
-    public PlatformPageDto<PlatformAuditLogDto> handle(EndpointInvocation<Void> invocation) {
+    public CompletionStage<PlatformPageDto<PlatformAuditLogDto>> handle(
+            EndpointInvocation<PlatformAuditListRequest> invocation) {
         PlatformOperationalInvocationSupport.requirePlatformActorId(invocation);
-        PlatformAuditPage page = audit.query(query(invocation));
+        PlatformAuditPage page = audit.query(query(invocation.body()));
         int totalPages = (int) Math.ceil((double) page.totalElements() / page.size());
-        return new PlatformPageDto<>(
+        return CompletableFuture.completedFuture(new PlatformPageDto<>(
             page.entries().stream().map(ListPlatformAuditLogsHandler::toDto).toList(),
             page.page(),
             page.size(),
             page.totalElements(),
             totalPages,
             page.page() == 0,
-            page.page() >= totalPages - 1);
+            page.page() >= totalPages - 1));
     }
 
-    private static PlatformAuditQuery query(EndpointInvocation<?> invocation) {
-        if (PlatformReadQuerySupport.firstQuery(invocation, "tenantId", null) != null) {
-            // The platform audit cannot be filtered by tenant.
-            throw new PlatformAdminEndpointException(PlatformAdminEndpointException.Code.AUDIT_QUERY_INVALID);
-        }
+    private static PlatformAuditQuery query(PlatformAuditListRequest request) {
+        Instant from = instant(request.fromTime());
+        Instant to = instant(request.toTime());
         try {
             return new PlatformAuditQuery(
-                PlatformReadQuerySupport.intQuery(invocation, "page", 0),
-                Math.min(PlatformAuditQuery.MAX_SIZE, PlatformReadQuerySupport.intQuery(invocation, "size", DEFAULT_SIZE)),
-                PlatformReadQuerySupport.firstQuery(invocation, "action", null),
-                actor(PlatformReadQuerySupport.firstQuery(invocation, "actorIdentityId", null)),
-                instant(PlatformReadQuerySupport.firstQuery(invocation, "fromTime", null)),
-                instant(PlatformReadQuerySupport.firstQuery(invocation, "toTime", null)),
-                result(PlatformReadQuerySupport.firstQuery(invocation, "result", null)));
-        } catch (IllegalArgumentException rejected) {
-            // Includes PlatformAuditRejectedException, the owner's refusal of a query it cannot answer.
+                request.page() == null ? 0 : request.page(),
+                request.size() == null ? DEFAULT_SIZE : Math.min(PlatformAuditQuery.MAX_SIZE, request.size()),
+                request.action() == null || request.action().isBlank() ? null : request.action(),
+                request.actorIdentityId(),
+                from,
+                to,
+                request.result() == null ? null : "SUCCESS".equals(request.result()));
+        } catch (PlatformAuditRejectedException rejected) {
+            // The owner's refusal of a query it cannot answer: here a range that does not end after it starts.
             throw new PlatformAdminEndpointException(PlatformAdminEndpointException.Code.AUDIT_QUERY_INVALID, rejected);
         }
-    }
-
-    private static Long actor(String value) {
-        return value == null ? null : Long.valueOf(value);
-    }
-
-    private static Boolean result(String value) {
-        if (value == null) {
-            return null;
-        }
-        return switch (value) {
-            case "SUCCESS" -> true;
-            case "FAILURE" -> false;
-            default -> throw new IllegalArgumentException("result must be SUCCESS or FAILURE");
-        };
     }
 
     private static Instant instant(String value) {
@@ -117,8 +106,9 @@ public final class ListPlatformAuditLogsHandler
         } catch (DateTimeParseException notAnInstant) {
             try {
                 return OffsetDateTime.parse(value).toInstant();
-            } catch (DateTimeParseException invalid) {
-                throw new IllegalArgumentException("times must be ISO-8601 with an offset", invalid);
+            } catch (DateTimeParseException unreadable) {
+                throw new PlatformAdminEndpointException(
+                    PlatformAdminEndpointException.Code.AUDIT_QUERY_INVALID, unreadable);
             }
         }
     }

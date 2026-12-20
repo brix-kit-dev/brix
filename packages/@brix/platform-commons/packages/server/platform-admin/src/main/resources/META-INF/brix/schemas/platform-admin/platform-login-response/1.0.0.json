@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/platform-login-response/1.0.0",
+  "title": "Where a platform administrator's login stands; members it has no value for are left out",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status", "expiresIn", "permissions"],
+  "properties": {
+    "status": { "type": "string", "enum": ["COMPLETE", "SELECT_TENANT", "PASSWORD_MUST_CHANGE", "MFA_REQUIRED"] },
+    "accessToken": { "type": "string", "minLength": 1, "x-brix-classification": "credential" },
+    "refreshToken": { "type": "string", "minLength": 1, "x-brix-classification": "credential" },
+    "expiresIn": { "type": "integer", "minimum": 0, "description": "Seconds the access token lasts; 0 without one" },
+    "platformRole": { "type": "string" },
+    "permissions": { "type": "array", "items": { "type": "string" } },
+    "identityId": { "type": "string", "minLength": 1 },
+    "email": { "type": "string", "x-brix-classification": "personal" },
+    "displayName": { "type": "string", "x-brix-classification": "personal" },
+    "mustChangePassword": { "type": "boolean" },
+    "mfaChallengeToken": { "type": "string", "minLength": 1, "x-brix-classification": "credential" }
+  }
+}

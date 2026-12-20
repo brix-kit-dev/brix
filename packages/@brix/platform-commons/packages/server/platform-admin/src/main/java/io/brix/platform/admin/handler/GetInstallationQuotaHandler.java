@@ -6,18 +6,25 @@
  */
 package io.brix.platform.admin.handler;
 
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+
 import io.brix.platform.admin.dto.InstallationQuotaDto;
 import io.brix.platform.tenant.internal.InstallationQuotaView;
 import io.brix.platform.tenant.internal.TenantAdministration;
 import io.runtime.orchestrator.operational.OperationalContext;
-import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
+import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
- * Operational handler for the installation quota read endpoint.
+ * Reads the installation's tenant quota for the platform console (super-admin §6:
+ * {@code GET /api/platform/license/quota}, {@code platform:tenant:read}).
+ *
+ * <p>The runtime has checked the request against {@code platform-admin/installation-quota-request}, which allows no
+ * parameter, and checks the answer against {@code platform-admin/installation-quota} (convergence list point
+ * 45k-1).</p>
  */
-public final class GetInstallationQuotaHandler
-        implements EndpointHandler<EndpointInvocation<Void>, InstallationQuotaDto> {
+public final class GetInstallationQuotaHandler implements TypedEndpointHandler<Void, InstallationQuotaDto> {
 
     private final TenantAdministration tenantAdministration;
 
@@ -26,10 +33,10 @@ public final class GetInstallationQuotaHandler
     }
 
     @Override
-    public InstallationQuotaDto handle(EndpointInvocation<Void> invocation) {
+    public CompletionStage<InstallationQuotaDto> handle(EndpointInvocation<Void> invocation) {
         PlatformOperationalInvocationSupport.requirePlatformActorId(invocation);
         InstallationQuotaView quota = tenantAdministration.installationQuota();
-        return new InstallationQuotaDto(
+        return CompletableFuture.completedFuture(new InstallationQuotaDto(
             quota.installationId(),
             quota.quota(),
             quota.used(),
@@ -37,6 +44,6 @@ public final class GetInstallationQuotaHandler
             quota.expiresAt(),
             quota.canCreateTenant(),
             quota.refusalReason(),
-            quota.updatedAt());
+            quota.updatedAt()));
     }
 }

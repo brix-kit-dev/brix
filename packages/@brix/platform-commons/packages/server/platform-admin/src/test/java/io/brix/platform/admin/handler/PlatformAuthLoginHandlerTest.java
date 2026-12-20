@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -66,7 +67,7 @@ class PlatformAuthLoginHandlerTest {
 
         var response = loginHandler.handle(invocation(
                 new PlatformLoginRequest("admin@example.com", "Password!2026"),
-                Optional.empty()));
+                Optional.empty())).toCompletableFuture().join();
 
         verify(authFlow).loginPlatformAdmin(
                 new LoginCommand("admin@example.com", "Password!2026", "203.0.113.10"));
@@ -96,7 +97,7 @@ class PlatformAuthLoginHandlerTest {
 
         var response = totpHandler.handle(invocation(
                 new PlatformTotpLoginRequest("challenge-token", "123456"),
-                Optional.empty()));
+                Optional.empty())).toCompletableFuture().join();
 
         verify(authFlow).mfaVerify(new MfaVerifyCommand("challenge-token", "123456", "203.0.113.10"));
         assertEquals("COMPLETE", response.status());
@@ -155,15 +156,15 @@ class PlatformAuthLoginHandlerTest {
     }
 
     @Test
-    void tenantContextIsRejectedBeforeAuthFlow() {
-        EndpointHandlingException ex = assertThrows(
-                EndpointHandlingException.class,
-                () -> loginHandler.handle(invocation(
-                        new PlatformLoginRequest("admin@example.com", "Password!2026"),
-                        Optional.of("tenant-a"))));
+    void aTenantContextIsAnInvariantCheckedBeforeTheLoginOwnerIsAsked() {
+        // The runtime answers 403 endpoint.tenant_context_forbidden before the handler, so the handlers' own code for
+        // it is gone (PlatformAdminEndpointAuthorizationTest; convergence list point 45k-1).
+        assertThrows(IllegalStateException.class, () -> loginHandler.handle(invocation(
+                new PlatformLoginRequest("admin@example.com", "Password!2026"), Optional.of("tenant-a"))));
+        assertThrows(IllegalStateException.class, () -> totpHandler.handle(invocation(
+                new PlatformTotpLoginRequest("challenge-token", "123456"), Optional.of("tenant-a"))));
 
-        assertEquals(400, ex.status());
-        assertEquals("PLATFORM_AUTH_TENANT_CONTEXT_FORBIDDEN", ex.errorCode());
+        verifyNoInteractions(authFlow);
     }
 
     /** A call from 203.0.113.10, as the runtime judged it, whose caller writes another address (point 45c-5, D290). */

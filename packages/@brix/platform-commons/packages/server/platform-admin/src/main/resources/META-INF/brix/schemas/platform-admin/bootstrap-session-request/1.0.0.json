@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/bootstrap-session-request/1.0.0",
+  "title": "Open a bootstrap session with the installation's setup code",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["setupCode"],
+  "properties": {
+    "setupCode": { "type": "string", "minLength": 1, "pattern": "\\S", "x-brix-classification": "credential" }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/no-content/1.0.0",
+  "title": "Nothing: the endpoint answers 204 without a body",
+  "type": "null"
+}

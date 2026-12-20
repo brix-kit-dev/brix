@@ -80,7 +80,7 @@ class PlatformAdminReadOperationalHandlerTest {
             updatedAt));
         GetInstallationQuotaHandler handler = new GetInstallationQuotaHandler(context);
 
-        var response = handler.handle(invocation(Map.of()));
+        var response = handler.handle(invocation(Map.of())).toCompletableFuture().join();
 
         assertEquals("default", response.installationId());
         assertEquals(3, response.quota());

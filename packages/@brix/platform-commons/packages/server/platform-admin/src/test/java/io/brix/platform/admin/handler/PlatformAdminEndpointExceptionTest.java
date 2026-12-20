@@ -23,11 +23,12 @@ import io.runtime.sdk.error.ErrorCategory;
 
 /**
  * platform-admin's own failures (standard-link queue item 39, 39d, D263): each code declares its category, so the
- * runtime answers with the category's status, the status the old code had: {@code PLATFORM_AUDIT_QUERY_INVALID} and
- * {@code PLATFORM_BOOTSTRAP_INVALID_REQUEST} 400 and {@code PLATFORM_AUDIT_WRITE_FAILED} 503. What the bootstrap owner
- * refuses is its own code since contract 3.0.0, so {@code platform-admin.bootstrap_not_ready} is gone and
- * {@code platform-admin.bootstrap_request_invalid} is left for a body that is no JSON object (39g, D269).
- * {@code platform-admin.setup_link_invalid} answers what used to be {@code platform.unknown}, 500 (D289).
+ * runtime answers with the category's status, the status the old code had: {@code PLATFORM_AUDIT_QUERY_INVALID} 400
+ * and {@code PLATFORM_AUDIT_WRITE_FAILED} 503. What the bootstrap owner refuses is its own code since contract 3.0.0
+ * (39g, D269). Since every handler of the module is typed, the runtime refuses a request that breaks its schema before
+ * the handler, so the code for a bootstrap session request that is no JSON object is gone (convergence list point
+ * 45k-1). {@code platform-admin.setup_link_invalid} answers what used to be {@code platform.unknown}, 500 (D289,
+ * 45k-1).
  */
 class PlatformAdminEndpointExceptionTest {
 
@@ -36,7 +37,6 @@ class PlatformAdminEndpointExceptionTest {
         Map<String, ErrorCategory> expected = new LinkedHashMap<>();
         expected.put("platform-admin.audit_query_invalid", ErrorCategory.INVALID);
         expected.put("platform-admin.audit_write_failed", ErrorCategory.UNAVAILABLE);
-        expected.put("platform-admin.bootstrap_request_invalid", ErrorCategory.INVALID);
         expected.put("platform-admin.setup_link_invalid", ErrorCategory.INVALID);
 
         Map<String, ErrorCategory> declared = Arrays.stream(PlatformAdminEndpointException.Code.values())

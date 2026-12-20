@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/platform-setup-validate-request/1.0.0",
+  "title": "The query of GET /api/platform/auth/setup/validate: the setup link's token",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["token"],
+  "properties": {
+    "token": { "type": "string", "minLength": 1, "pattern": "\\S", "x-brix-classification": "credential" }
+  }
+}

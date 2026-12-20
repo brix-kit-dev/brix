@@ -6,19 +6,29 @@
  */
 package io.brix.platform.admin.handler;
 
-import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 
 import io.brix.platform.admin.dto.PlatformSetupTotpInitRequest;
 import io.brix.platform.admin.dto.PlatformSetupTotpInitResponse;
 import io.brix.platform.identity.internal.PlatformIdentityAdministration;
 import io.brix.platform.identity.internal.SetupLinkRefusedException;
 import io.runtime.orchestrator.operational.OperationalContext;
-import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
+import io.runtime.sdk.plugin.TypedEndpointHandler;
 
-/** Handler for initializing setup-time TOTP enrollment. */
+/**
+ * Starts the enrollment of an authenticator app for a platform setup link: the platform's old setup, which the hosted
+ * setup page replaces and identity-auth M1 slice 4 deletes.
+ *
+ * <p>The runtime has checked the request against {@code platform-admin/platform-setup-totp-init-request} before the
+ * handler, so it names the link's token, and checks the answer against
+ * {@code platform-admin/platform-setup-totp-init-response} (convergence list point 45k-1). A link that is wrong, run
+ * out or used up is {@code platform-admin.setup_link_invalid}, 400 (D289). The runtime refuses a tenant context before
+ * the handler.</p>
+ */
 public final class InitPlatformSetupTotpHandler
-        implements EndpointHandler<EndpointInvocation<PlatformSetupTotpInitRequest>, PlatformSetupTotpInitResponse> {
+        implements TypedEndpointHandler<PlatformSetupTotpInitRequest, PlatformSetupTotpInitResponse> {
 
     private final PlatformIdentityAdministration identityAdministration;
 
@@ -27,29 +37,17 @@ public final class InitPlatformSetupTotpHandler
     }
 
     @Override
-    public PlatformSetupTotpInitResponse handle(EndpointInvocation<PlatformSetupTotpInitRequest> invocation) {
-        invocation.tenantId().ifPresent(tenant -> {
-            throw new IllegalArgumentException("setup endpoints forbid tenant context");
-        });
-        PlatformSetupTotpInitRequest request = request(invocation.body());
+    public CompletionStage<PlatformSetupTotpInitResponse> handle(
+            EndpointInvocation<PlatformSetupTotpInitRequest> invocation) {
+        if (invocation.tenantId().isPresent()) {
+            throw new IllegalStateException("The runtime handed a setup entry a tenant context, which it forbids");
+        }
         try {
-            var challenge = identityAdministration.initTotp(request.setupToken());
-            return new PlatformSetupTotpInitResponse(challenge.challengeId(), challenge.otpauthUri());
+            var challenge = identityAdministration.initTotp(invocation.body().setupToken());
+            return CompletableFuture.completedFuture(
+                    new PlatformSetupTotpInitResponse(challenge.challengeId(), challenge.otpauthUri()));
         } catch (SetupLinkRefusedException refused) {
-            throw new PlatformAdminEndpointException(
-                    PlatformAdminEndpointException.Code.SETUP_LINK_INVALID, refused);
+            throw new PlatformAdminEndpointException(PlatformAdminEndpointException.Code.SETUP_LINK_INVALID, refused);
         }
-    }
-
-    private static PlatformSetupTotpInitRequest request(Object body) {
-        if (body instanceof PlatformSetupTotpInitRequest typed) {
-            return typed;
-        }
-        if (body instanceof Map<?, ?> map) {
-            Object value = map.get("token");
-            return new PlatformSetupTotpInitRequest(value == null ? null : String.valueOf(value));
-        }
-        // The runtime does not check an untyped handler's request; one without an object names no link.
-        return new PlatformSetupTotpInitRequest(null);
     }
 }
