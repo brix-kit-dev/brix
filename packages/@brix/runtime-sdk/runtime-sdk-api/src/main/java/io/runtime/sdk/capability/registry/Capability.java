@@ -111,13 +111,4 @@ public @interface Capability {
      * @return whether required
      */
     boolean required() default false;
-
-    /**
-     * Capability aliases
-     * 
-     * <p>Capability instance can be retrieved via aliases.</p>
-     * 
-     * @return alias array
-     */
-    String[] aliases() default {};
 }

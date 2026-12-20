@@ -315,6 +315,16 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A capability has one name: the full name of its contract's type** (root BRX-RS-CAP-005). Under
+  `capabilities.required` and `capabilities.optional` a manifest names `io.runtime.sdk.capability.PersistenceCapability`,
+  or a platform module's contract the same way. The runtime also took the simple name, the `name` an adapter gives its
+  implementation, and any of that implementation's aliases, so one capability could be declared under several names and
+  whether a plugin started depended on the host's adapters. A manifest with such a name does not load: the failure names
+  the entry, and `plugin-manifest.schema.json` gives the form. `PluginRuntimeDescriptor.isRequiredCapability` and
+  `isOptionalCapability` take only the capability's type.
+- **The capability registry holds a capability under its own contract only.** A host with an `AuthCapability` also
+  registered it as the deprecated `AuthContextCapability`, which it extends. Ask the registry, or a `PluginContext`, for
+  `AuthCapability`.
 - **A plugin's manifest and its code match both ways** (root BRX-RS-MANIFEST-003, MANIFEST-011, MANIFEST-017,
   MANIFEST-026). The runtime had let three mismatches pass:
   - A manifest that lists a `plugin-server` module, in an artifact that publishes no `BrixPlugin`: its migrations ran,
@@ -855,6 +865,12 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **Capability aliases** (root BRX-RS-CAP-005): `@Capability(aliases = …)`, `CapabilityDescriptor.getAliases()` and its
+  builder's `aliases(…)`; `DefaultCapabilityRegistry.getByAlias` and `registerFromAnnotation`, which nothing called. An
+  adapter deletes the member; a capability is found by its contract's type.
+- **The older ways to the signed-in user in platform-auth**, which nothing called: `SecurityContextHolder`'s static
+  `getContext`, `setContext` and `clearContext`, and `SimpleAuthContextCapability.getAuthenticatedUser`. Code reads the
+  user from `AuthCapability`, or from its handler's invocation.
 - **The 3.0.0 module model and the older event dispatcher** (root BRX-RS-MANIFEST-003, MANIFEST-020). Beside its
   plugins a host kept a module registry, a module lifecycle manager and a `RuntimeContext`, for modules written as
   `LifecycleCapability` beans. Nothing ever started those modules, and the only one a host had was the fallback

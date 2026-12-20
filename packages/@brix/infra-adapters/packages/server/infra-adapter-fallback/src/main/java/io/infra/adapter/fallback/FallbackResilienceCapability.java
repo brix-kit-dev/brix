@@ -51,8 +51,7 @@ import io.runtime.sdk.capability.registry.CapabilityLevel;
     type = ResilienceCapability.class,
     name = "fallback-resilience",
     description = "Pass-through fallback resilience implementation - no real resilience protection",
-    level = CapabilityLevel.EXPERIMENTAL,
-    aliases = {"fallbackResilience"}
+    level = CapabilityLevel.EXPERIMENTAL
 )
 public class FallbackResilienceCapability implements ResilienceCapability {
 

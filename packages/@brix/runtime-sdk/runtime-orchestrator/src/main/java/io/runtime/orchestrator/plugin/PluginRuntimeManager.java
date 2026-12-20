@@ -60,7 +60,6 @@ import io.runtime.sdk.capability.CommandCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.ExternalHttpCapability;
 import io.runtime.sdk.capability.QueryCapability;
-import io.runtime.sdk.capability.registry.CapabilityDescriptor;
 import io.runtime.sdk.capability.registry.CapabilityRegistry;
 import io.runtime.sdk.event.EventReliability;
 import io.runtime.sdk.internalcontract.InternalContractProvider;
@@ -1017,21 +1016,38 @@ public final class PluginRuntimeManager {
 
     private void validateRequiredCapabilities(ManagedPlugin plugin) {
         List<String> missing = new ArrayList<>();
-        for (String declaration : plugin.descriptor.requiredCapabilities()) {
-            boolean available = declaresPersistence(declaration)
-                ? ownerPersistence.forOwner(plugin.id()).isPresent()
-                : declaresEvents(declaration) ? ownerPersistence.eventBusFor(plugin.id()).isPresent()
-                : declaresQueries(declaration) ? queries.configured()
-                : declaresCommands(declaration) ? ownerPersistence.commandBusFor(plugin.id()).isPresent()
-                : declaresExternalHttp(declaration) || capabilityAvailable(declaration);
-            if (!available) {
-                missing.add(declaration);
+        for (String capabilityId : plugin.descriptor.requiredCapabilities()) {
+            if (!gives(plugin, capabilityId)) {
+                missing.add(capabilityId);
             }
         }
         if (!missing.isEmpty()) {
             throw new PluginRuntimeException("Plugin '" + plugin.id()
                 + "' is missing required capabilities: " + missing);
         }
+    }
+
+    /**
+     * Whether this Host gives the plugin the capability its manifest names by the full name of the contract's type
+     * (root BRX-RS-CAP-005). Persistence, the event bus and commands are the plugin's own, from the Host's persistence
+     * adapter, and the Host has no event bus of its own (standard-link plan L4.6, D249, D259); queries need the Host's
+     * settings; every plugin has its own external calls (L8.1); the rest comes from the registry.
+     */
+    private boolean gives(ManagedPlugin plugin, String capabilityId) {
+        if (PersistenceCapability.class.getName().equals(capabilityId)) {
+            return ownerPersistence.forOwner(plugin.id()).isPresent();
+        }
+        if (EventBusCapability.class.getName().equals(capabilityId)) {
+            return ownerPersistence.eventBusFor(plugin.id()).isPresent();
+        }
+        if (CommandCapability.class.getName().equals(capabilityId)) {
+            return ownerPersistence.commandBusFor(plugin.id()).isPresent();
+        }
+        if (QueryCapability.class.getName().equals(capabilityId)) {
+            return queries.configured();
+        }
+        return ExternalHttpCapability.class.getName().equals(capabilityId)
+            || capabilityRegistry.getRegisteredTypes().stream().anyMatch(type -> type.getName().equals(capabilityId));
     }
 
     private void validateReliableEventDeclarations(ManagedPlugin plugin) {
@@ -1047,7 +1063,7 @@ public final class PluginRuntimeManager {
                 throw new PluginRuntimeException("Plugin '" + plugin.id()
                     + "' publishes CRITICAL/STANDARD events without data.storageId/data.outbox");
             }
-            if (!plugin.descriptor.isRequiredCapability(EventBusCapability.class, capabilityRegistry)) {
+            if (!plugin.descriptor.isRequiredCapability(EventBusCapability.class)) {
                 throw new PluginRuntimeException("Plugin '" + plugin.id()
                     + "' publishes CRITICAL/STANDARD events without required EventBusCapability declaration");
             }
@@ -1404,47 +1420,16 @@ public final class PluginRuntimeManager {
                     e);
             }
         }
-        if (plugin.descriptor.isRequiredCapability(PersistenceCapability.class, capabilityRegistry)
-                || plugin.descriptor.isOptionalCapability(PersistenceCapability.class, capabilityRegistry)) {
+        if (plugin.descriptor.isRequiredCapability(PersistenceCapability.class)
+                || plugin.descriptor.isOptionalCapability(PersistenceCapability.class)) {
             types.add(PersistenceCapability.class);
         }
         // A contract publishes what it changed through the plugin's own event bus, as its handlers do (D125).
-        if (plugin.descriptor.isRequiredCapability(EventBusCapability.class, capabilityRegistry)
-                || plugin.descriptor.isOptionalCapability(EventBusCapability.class, capabilityRegistry)) {
+        if (plugin.descriptor.isRequiredCapability(EventBusCapability.class)
+                || plugin.descriptor.isOptionalCapability(EventBusCapability.class)) {
             types.add(EventBusCapability.class);
         }
         return Set.copyOf(types);
-    }
-
-    private static boolean declaresQueries(String declaration) {
-        return QueryCapability.class.getName().equals(declaration)
-            || QueryCapability.class.getSimpleName().equals(declaration);
-    }
-
-    /** Like persistence, the command capability is the owner's own: its outbox bus (standard-link plan L4.6). */
-    private static boolean declaresCommands(String declaration) {
-        return CommandCapability.class.getName().equals(declaration)
-            || CommandCapability.class.getSimpleName().equals(declaration);
-    }
-
-    /**
-     * A plugin's only event bus is its own Owner bus, which the Host's persistence adapter gives every owner that
-     * declares it; the Host has none of its own (standard-link plan D249, D259).
-     */
-    private static boolean declaresEvents(String declaration) {
-        return EventBusCapability.class.getName().equals(declaration)
-            || EventBusCapability.class.getSimpleName().equals(declaration);
-    }
-
-    /** The runtime provides every plugin its own external calls (standard-link plan L8.1). */
-    private static boolean declaresExternalHttp(String declaration) {
-        return ExternalHttpCapability.class.getName().equals(declaration)
-            || ExternalHttpCapability.class.getSimpleName().equals(declaration);
-    }
-
-    private static boolean declaresPersistence(String declaration) {
-        return PersistenceCapability.class.getName().equals(declaration)
-            || PersistenceCapability.class.getSimpleName().equals(declaration);
     }
 
     private static URL codeSource(Class<?> providerType) {
@@ -1453,20 +1438,6 @@ public final class PluginRuntimeManager {
             throw new PluginRuntimeException("Provider has no code source: " + providerType.getName());
         }
         return source.getLocation();
-    }
-
-    private boolean capabilityAvailable(String declaration) {
-        for (Class<?> type : capabilityRegistry.getRegisteredTypes()) {
-            if (declaration.equals(type.getName()) || declaration.equals(type.getSimpleName())) {
-                return true;
-            }
-        }
-        for (CapabilityDescriptor descriptor : capabilityRegistry.getAllDescriptors()) {
-            if (declaration.equals(descriptor.getName()) || descriptor.getAliases().contains(declaration)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private BrixHealth pluginHealth(ManagedPlugin plugin) {

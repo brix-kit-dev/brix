@@ -34,7 +34,7 @@ class PluginManifestLoaderTest {
         assertThat(manifest.pluginId()).isEqualTo("sample-plugin");
         assertThat(manifest.getCapabilities().getRequired())
             .extracting("id")
-            .containsExactly("AuthCapability");
+            .containsExactly("io.runtime.sdk.capability.AuthCapability");
     }
 
     @Test
@@ -140,7 +140,7 @@ class PluginManifestLoaderTest {
         assertThatThrownBy(() -> loader.loadFromString(subscriberManifest()
                 .replace("io.runtime.sdk.capability.PersistenceCapability", "io.runtime.sdk.capability.CacheCapability")))
             .isInstanceOf(ManifestValidationException.class)
-            .hasMessageContaining("must require PersistenceCapability");
+            .hasMessageContaining("must require io.runtime.sdk.capability.PersistenceCapability");
     }
 
     @Test
@@ -393,7 +393,7 @@ class PluginManifestLoaderTest {
         assertThatThrownBy(() -> loader.loadFromString(replayedEndpointManifest().replace(
                 "    - id: io.runtime.sdk.capability.PersistenceCapability\n      version: \">=3.2.0 <4.0.0\"\n", "")))
             .isInstanceOf(ManifestValidationException.class)
-            .hasMessageContaining("must require PersistenceCapability");
+            .hasMessageContaining("must require io.runtime.sdk.capability.PersistenceCapability");
     }
 
     @Test
@@ -419,7 +419,7 @@ class PluginManifestLoaderTest {
         assertThatThrownBy(() -> loader.loadFromString(owner))
             .isInstanceOf(ManifestValidationException.class)
             .hasMessageContaining("An owner of replayable writes needs data.storageId")
-            .hasMessageContaining("must require PersistenceCapability");
+            .hasMessageContaining("must require io.runtime.sdk.capability.PersistenceCapability");
     }
 
     @Test
@@ -473,7 +473,7 @@ class PluginManifestLoaderTest {
               provides: []
             capabilities:
               required:
-                - id: AuthCapability
+                - id: io.runtime.sdk.capability.AuthCapability
                   version: ">=3.0.10 <4.0.0"
               optional: []
             queries:

@@ -83,8 +83,7 @@ import io.runtime.sdk.capability.registry.CapabilityLevel;
     description = "Production-grade ConfigStoreCapability backed by Spring Environment — "
         + "supports env vars, system properties, YAML, profiles, and cloud config",
     level = CapabilityLevel.STANDARD,
-    priority = 100,
-    aliases = {"springConfigStore", "environmentConfigStore"}
+    priority = 100
 )
 public class SpringEnvironmentConfigStoreCapability implements ConfigStoreCapability {
 

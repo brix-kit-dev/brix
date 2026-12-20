@@ -154,7 +154,7 @@ public final class DefaultPluginContext implements PluginContext {
     @Override
     public <C> C require(Class<C> capabilityType) {
         Objects.requireNonNull(capabilityType, "capabilityType must not be null");
-        if (!descriptor.isRequiredCapability(capabilityType, capabilityRegistry)) {
+        if (!descriptor.isRequiredCapability(capabilityType)) {
             throw new PluginRuntimeException("Plugin '" + descriptor.identity().pluginId()
                 + "' requested undeclared required capability " + capabilityType.getName());
         }
@@ -190,7 +190,7 @@ public final class DefaultPluginContext implements PluginContext {
     @Override
     public <C> Optional<C> find(Class<C> capabilityType) {
         Objects.requireNonNull(capabilityType, "capabilityType must not be null");
-        if (!descriptor.isOptionalCapability(capabilityType, capabilityRegistry)) {
+        if (!descriptor.isOptionalCapability(capabilityType)) {
             throw new PluginRuntimeException("Plugin '" + descriptor.identity().pluginId()
                 + "' requested undeclared optional capability " + capabilityType.getName());
         }

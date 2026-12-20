@@ -64,8 +64,7 @@ import io.runtime.sdk.capability.registry.CapabilityLevel;
     type = AuthContextCapability.class,
     name = "delegated-auth-context",
     description = "OAuth 2.0 Token Introspection based delegated authentication",
-    level = CapabilityLevel.STANDARD,
-    aliases = {"delegatedAuth"}
+    level = CapabilityLevel.STANDARD
 )
 public class DelegatedAuthContextCapability implements AuthContextCapability {
 

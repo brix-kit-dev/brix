@@ -85,8 +85,7 @@ import java.net.http.HttpClient;
     type = HttpCapability.class,
     name = "fallback-http",
     description = "Fallback HTTP capability implementation, based on JDK HttpClient, automatically enabled when no other HTTP adapters are available",
-    level = CapabilityLevel.FALLBACK,
-    aliases = {"fallbackHttp", "defaultHttp"}
+    level = CapabilityLevel.FALLBACK
 )
 public class FallbackHttpCapability extends AbstractJdkHttpCapability {
 

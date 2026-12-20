@@ -67,8 +67,7 @@ import io.runtime.sdk.capability.registry.CapabilityLevel;
     type = AuthContextCapability.class,
     name = "fallback-auth-context",
     description = "Anonymous access fallback implementation, allows all permissions. FOR DEVELOPMENT ONLY.",
-    level = CapabilityLevel.EXPERIMENTAL,
-    aliases = {"fallbackAuth"}
+    level = CapabilityLevel.EXPERIMENTAL
 )
 public class FallbackAuthContextCapability implements AuthContextCapability {
 

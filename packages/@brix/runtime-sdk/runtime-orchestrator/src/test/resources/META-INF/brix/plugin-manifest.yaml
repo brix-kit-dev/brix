@@ -19,10 +19,10 @@ endpoints:
   provides: []
 capabilities:
   required:
-    - id: TestCapability
+    - id: io.example.capability.TestCapability
       version: ">=3.0.10 <4.0.0"
   optional:
-    - id: OptionalCapability
+    - id: io.example.capability.OptionalCapability
       version: ">=3.0.10 <4.0.0"
 queries:
   provides: []

@@ -28,9 +28,11 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Modifier;
+import java.security.Principal;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -41,9 +43,12 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.context.support.GenericApplicationContext;
 
 import io.runtime.orchestrator.endpoint.RuntimeShellEndpointController;
+import io.runtime.sdk.capability.AuthCapability;
+import io.runtime.sdk.capability.DataScope;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.ObservabilityCapability;
 import io.runtime.sdk.capability.StateStoreCapability;
+import io.runtime.sdk.capability.registry.Capability;
 import io.runtime.sdk.capability.registry.CapabilityRegistry;
 import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.IntegrationEvent;
@@ -61,6 +66,16 @@ class CapabilityAutoConfigurationTest {
             assertEquals(List.of("capabilityRegistry"), Arrays.stream(host.getBeanDefinitionNames())
                 .filter(name -> configuration.equals(host.getBeanDefinition(name).getFactoryBeanName()))
                 .toList());
+        }
+    }
+
+    @Test
+    void aCapabilityIsRegisteredUnderItsOwnContractOnly() {
+        // One id for a capability (root BRX-RS-CAP-005): the contract that AuthCapability extends, its deprecated
+        // older name, is no second one (D299).
+        try (AnnotationConfigApplicationContext host =
+                new AnnotationConfigApplicationContext(HostAuth.class, CapabilityAutoConfiguration.class)) {
+            assertEquals(Set.of(AuthCapability.class), host.getBean(CapabilityRegistry.class).getRegisteredTypes());
         }
     }
 
@@ -145,6 +160,31 @@ class CapabilityAutoConfigurationTest {
             assertTrue(refused.getMessage().contains("brix.capability.required names "
                 + EventBusCapability.class.getName() + ", but the Host has no event bus of its own"), refused.getMessage());
             assertTrue(refused.getMessage().contains("remove it from brix.capability.required"), refused.getMessage());
+        }
+    }
+
+    /** The Host's auth, registered as an adapter's is: a bean whose class carries the annotation. */
+    @Capability(type = AuthCapability.class)
+    static class HostAuth implements AuthCapability {
+        @Override
+        public Principal getCurrentPrincipal() {
+            return null;
+        }
+
+        @Override
+        public boolean hasPermission(String permission) {
+            return false;
+        }
+
+        @Override
+        @SuppressWarnings("removal")
+        public boolean hasRole(String role) {
+            return false;
+        }
+
+        @Override
+        public Set<DataScope> getAuthorizedScopes() {
+            return Set.of();
         }
     }
 

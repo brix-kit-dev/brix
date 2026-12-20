@@ -161,7 +161,6 @@ public final class ManifestEntityPackages implements BeanDefinitionRegistryPostP
 
     private static boolean declares(List<PluginManifest.CapabilityRef> references) {
         return references != null && references.stream().filter(Objects::nonNull).map(PluginManifest.CapabilityRef::getId)
-            .anyMatch(id -> PersistenceCapability.class.getName().equals(id)
-                || PersistenceCapability.class.getSimpleName().equals(id));
+            .anyMatch(PersistenceCapability.class.getName()::equals);
     }
 }

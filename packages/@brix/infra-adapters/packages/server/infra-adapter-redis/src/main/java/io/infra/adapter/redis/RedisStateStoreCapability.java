@@ -60,8 +60,7 @@ import java.util.concurrent.TimeUnit;
     type = StateStoreCapability.class,
     name = "redis-state-store",
     description = "Redis-based state store capability implementation",
-    level = CapabilityLevel.CORE,
-    aliases = {"stateStore", "redisStateStore"}
+    level = CapabilityLevel.CORE
 )
 public class RedisStateStoreCapability implements StateStoreCapability {
 

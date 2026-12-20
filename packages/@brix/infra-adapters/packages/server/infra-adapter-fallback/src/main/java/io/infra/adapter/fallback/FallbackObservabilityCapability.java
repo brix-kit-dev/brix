@@ -41,8 +41,7 @@ import io.runtime.sdk.capability.registry.CapabilityLevel;
     type = ObservabilityCapability.class,
     name = "fallback-observability",
     description = "SLF4J-based fallback observability implementation",
-    level = CapabilityLevel.EXPERIMENTAL,
-    aliases = {"fallbackObservability"}
+    level = CapabilityLevel.EXPERIMENTAL
 )
 public class FallbackObservabilityCapability implements ObservabilityCapability {
 

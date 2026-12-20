@@ -16,7 +16,6 @@
 package io.runtime.sdk.capability.registry;
 
 import java.util.Objects;
-import java.util.Set;
 
 /**
  * Capability Descriptor
@@ -34,7 +33,6 @@ public final class CapabilityDescriptor {
     private final CapabilityLevel level;
     private final int priority;
     private final boolean required;
-    private final Set<String> aliases;
     private final String implementationClass;
     private final String providerModule;
 
@@ -45,7 +43,6 @@ public final class CapabilityDescriptor {
         this.level = builder.level != null ? builder.level : CapabilityLevel.STANDARD;
         this.priority = builder.priority;
         this.required = builder.required;
-        this.aliases = builder.aliases != null ? Set.copyOf(builder.aliases) : Set.of();
         this.implementationClass = builder.implementationClass;
         this.providerModule = builder.providerModule;
     }
@@ -107,15 +104,6 @@ public final class CapabilityDescriptor {
     }
 
     /**
-     * Get aliases
-     * 
-     * @return alias set
-     */
-    public Set<String> getAliases() {
-        return aliases;
-    }
-
-    /**
      * Get implementation class name
      * 
      * @return fully qualified implementation class name
@@ -161,7 +149,6 @@ public final class CapabilityDescriptor {
                 .level(annotation.level())
                 .priority(annotation.priority())
                 .required(annotation.required())
-                .aliases(Set.of(annotation.aliases()))
                 .implementationClass(implementationClass.getName())
                 .build();
     }
@@ -198,7 +185,6 @@ public final class CapabilityDescriptor {
         private CapabilityLevel level;
         private int priority;
         private boolean required;
-        private Set<String> aliases;
         private String implementationClass;
         private String providerModule;
 
@@ -228,11 +214,6 @@ public final class CapabilityDescriptor {
 
         public Builder required(boolean required) {
             this.required = required;
-            return this;
-        }
-
-        public Builder aliases(Set<String> aliases) {
-            this.aliases = aliases;
             return this;
         }
 

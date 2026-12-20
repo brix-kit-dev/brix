@@ -29,8 +29,6 @@ import java.util.stream.Collectors;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
-import io.runtime.sdk.capability.registry.CapabilityDescriptor;
-import io.runtime.sdk.capability.registry.CapabilityRegistry;
 import io.runtime.sdk.event.EventReliability;
 import io.runtime.sdk.plugin.PluginIdentity;
 
@@ -138,25 +136,24 @@ public final class PluginRuntimeDescriptor {
     }
 
     /**
-     * Returns whether the requested capability type is declared as required.
+     * Returns whether the manifest declares the capability as required. A capability has one id on every host, the
+     * full name of its contract's type (root BRX-RS-CAP-005).
      *
      * @param capabilityType capability contract type
-     * @param registry capability registry used for descriptor aliases
-     * @return true when manifest declarations match the capability type
+     * @return true when the manifest declares the type's full name
      */
-    public boolean isRequiredCapability(Class<?> capabilityType, CapabilityRegistry registry) {
-        return matches(requiredCapabilities, capabilityType, registry);
+    public boolean isRequiredCapability(Class<?> capabilityType) {
+        return requiredCapabilities.contains(capabilityType.getName());
     }
 
     /**
-     * Returns whether the requested capability type is declared as optional.
+     * Returns whether the manifest declares the capability as optional, by the full name of its contract's type.
      *
      * @param capabilityType capability contract type
-     * @param registry capability registry used for descriptor aliases
-     * @return true when manifest declarations match the capability type
+     * @return true when the manifest declares the type's full name
      */
-    public boolean isOptionalCapability(Class<?> capabilityType, CapabilityRegistry registry) {
-        return matches(optionalCapabilities, capabilityType, registry);
+    public boolean isOptionalCapability(Class<?> capabilityType) {
+        return optionalCapabilities.contains(capabilityType.getName());
     }
 
     /**
@@ -325,26 +322,6 @@ public final class PluginRuntimeDescriptor {
         requireDeclared("managed task", id, providedTasks.keySet());
     }
 
-    private boolean matches(Set<String> declarations, Class<?> capabilityType, CapabilityRegistry registry) {
-        if (capabilityType == null) {
-            return false;
-        }
-        if (declarations.contains(capabilityType.getName()) || declarations.contains(capabilityType.getSimpleName())) {
-            return true;
-        }
-        if (registry == null) {
-            return false;
-        }
-        return registry.getDescriptor(capabilityType)
-            .map(descriptor -> matchesDescriptor(declarations, descriptor))
-            .orElse(false);
-    }
-
-    private static boolean matchesDescriptor(Set<String> declarations, CapabilityDescriptor descriptor) {
-        return declarations.contains(descriptor.getName())
-            || declarations.stream().anyMatch(descriptor.getAliases()::contains);
-    }
-
     private void requireDeclared(String kind, String id, Set<String> declarations) {
         if (id == null || id.isBlank()) {
             throw new PluginRuntimeException("Plugin '" + identity.pluginId()
@@ -405,7 +382,7 @@ public final class PluginRuntimeDescriptor {
         /**
          * Adds required capability declarations.
          *
-         * @param declarations manifest capability names
+         * @param declarations the full names of the capability contracts' types
          * @return this builder
          */
         public Builder requiredCapabilities(Collection<String> declarations) {
@@ -416,7 +393,7 @@ public final class PluginRuntimeDescriptor {
         /**
          * Adds optional capability declarations.
          *
-         * @param declarations manifest capability names
+         * @param declarations the full names of the capability contracts' types
          * @return this builder
          */
         public Builder optionalCapabilities(Collection<String> declarations) {

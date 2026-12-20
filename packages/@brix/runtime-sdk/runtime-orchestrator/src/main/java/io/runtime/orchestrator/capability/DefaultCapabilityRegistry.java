@@ -59,10 +59,8 @@ import io.runtime.sdk.internalcontract.RuntimeModuleIdentity;
  * <ul>
  *   <li><b>Type-safe Registration</b>: Generic registration and retrieval based on {@code Class<T>} as key</li>
  *   <li><b>Capability Descriptors</b>: Manages capability metadata via {@link CapabilityDescriptor}</li>
- *   <li><b>Alias Support</b>: A capability can be looked up through multiple aliases</li>
  *   <li><b>Freeze Mechanism</b>: Freezes registry after startup to prevent runtime tampering</li>
  *   <li><b>Required Capability Validation</b>: Validates all required capabilities are registered at startup</li>
- *   <li><b>Annotation-driven Registration</b>: Supports auto-registration from {@link Capability @Capability} annotation</li>
  * </ul>
  *
  * <h2>Thread Safety</h2>
@@ -80,9 +78,6 @@ import io.runtime.sdk.internalcontract.RuntimeModuleIdentity;
  * // Register capabilities
  * registry.register(LockCapability.class, redisLock);
  * registry.register(StateStoreCapability.class, redisStateStore);
- *
- * // Register from annotation
- * registry.registerFromAnnotation(fallbackAuthContext);
  *
  * // Validate and freeze
  * registry.validateRequired(LockCapability.class, StateStoreCapability.class);
@@ -104,11 +99,8 @@ public class DefaultCapabilityRegistry implements CapabilityRegistry {
     /** Capability instance storage: interface type -> implementation instance */
     private final Map<Class<?>, Object> capabilities = new ConcurrentHashMap<>();
 
-    /** Capability descriptor storage: interface type -> descriptor (containing name, level, aliases metadata) */
+    /** Capability descriptor storage: interface type -> descriptor (containing name and level) */
     private final Map<Class<?>, CapabilityDescriptor> descriptors = new ConcurrentHashMap<>();
-
-    /** Capability alias mapping: alias string -> primary interface type (allows lookup by alias) */
-    private final Map<String, Class<?>> aliases = new ConcurrentHashMap<>();
 
     /**
      * Isolated L2B internal-contract namespace.
@@ -225,8 +217,7 @@ public class DefaultCapabilityRegistry implements CapabilityRegistry {
     /**
      * Registers capability instance (with descriptor).
      *
-     * <p>If same type is already registered, new instance overwrites old one with warning log.
-     * Aliases in descriptor are automatically registered to alias mapping table.</p>
+     * <p>If same type is already registered, new instance overwrites old one with warning log.</p>
      *
      * @param capabilityType capability interface type
      * @param instance capability implementation instance
@@ -250,11 +241,6 @@ public class DefaultCapabilityRegistry implements CapabilityRegistry {
 
         if (descriptor != null) {
             descriptors.put(capabilityType, descriptor);
-            // Register alias mappings, allowing capability lookup by alias
-            for (String alias : descriptor.getAliases()) {
-                aliases.put(alias, capabilityType);
-                log.debug("Registered capability alias: {} -> {}", alias, capabilityType.getSimpleName());
-            }
         }
 
         log.info("Registered capability: {} -> {} ({})",
@@ -441,49 +427,6 @@ public class DefaultCapabilityRegistry implements CapabilityRegistry {
     }
 
     /**
-     * Gets capability instance by alias.
-     *
-     * <p>Alias mappings are automatically established during registration via {@link CapabilityDescriptor#getAliases()}.
-     * Useful for scenarios requiring lookup by string identifier.</p>
-     *
-     * @param alias capability alias
-     * @param <T> capability type parameter
-     * @return Optional wrapper of capability instance
-     */
-    @SuppressWarnings("unchecked")
-    public <T> Optional<T> getByAlias(String alias) {
-        Class<?> type = aliases.get(alias);
-        if (type == null) {
-            return Optional.empty();
-        }
-        return (Optional<T>) get(type);
-    }
-
-    /**
-     * Auto-registers from instance with {@link Capability @Capability} annotation.
-     *
-     * <p>Infers capability type and descriptor info from annotation, simplifying registration.
-     * Works with Spring's auto-discovery mechanism.</p>
-     *
-     * @param instance instance with @Capability annotation
-     * @throws IllegalArgumentException when instance has no @Capability annotation
-     */
-    public void registerFromAnnotation(Object instance) {
-        Class<?> clazz = instance.getClass();
-        Capability annotation = clazz.getAnnotation(Capability.class);
-
-        if (annotation == null) {
-            throw new IllegalArgumentException("Instance has no @Capability annotation: " + clazz.getName());
-        }
-
-        CapabilityDescriptor descriptor = CapabilityDescriptor.fromAnnotation(annotation, clazz);
-
-        @SuppressWarnings("unchecked")
-        Class<Object> capabilityType = (Class<Object>) descriptor.getType();
-        register(capabilityType, instance, descriptor);
-    }
-
-    /**
      * Clears all registered capabilities (for testing only).
      *
      * @throws IllegalStateException when registry is frozen
@@ -492,7 +435,6 @@ public class DefaultCapabilityRegistry implements CapabilityRegistry {
         checkNotFrozen();
         capabilities.clear();
         descriptors.clear();
-        aliases.clear();
         log.debug("Capability registry cleared");
     }
 

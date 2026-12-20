@@ -56,6 +56,8 @@ public final class PluginManifestValidator {
     /** The units of work a task can declare (root BRX-RS-DATA-028). */
     private static final Set<String> TASK_TRANSACTIONS = Set.of("required", "read-only", "none");
 
+    private static final String PERSISTENCE = "io.runtime.sdk.capability.PersistenceCapability";
+
     private static final Pattern PLUGIN_ID_PATTERN = Pattern.compile("^[a-z][a-z0-9-]*$");
     private static final Pattern QUERY_TYPE_PATTERN = Pattern.compile("^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$");
     private static final Pattern STORAGE_ID_PATTERN = Pattern.compile("^[a-z][a-z0-9_]{0,30}$");
@@ -141,9 +143,7 @@ public final class PluginManifestValidator {
     }
 
     private boolean requires(PluginManifest manifest, String capability) {
-        String simpleName = capability.substring(capability.lastIndexOf('.') + 1);
-        return capabilities(manifest, true).stream()
-            .anyMatch(ref -> ref != null && (capability.equals(ref.getId()) || simpleName.equals(ref.getId())));
+        return capabilities(manifest, true).stream().anyMatch(ref -> ref != null && capability.equals(ref.getId()));
     }
 
     private List<PluginManifest.CapabilityRef> capabilities(PluginManifest manifest, boolean required) {
@@ -271,9 +271,8 @@ public final class PluginManifestValidator {
     }
 
     private boolean declares(PluginManifest manifest, String capability) {
-        String simpleName = capability.substring(capability.lastIndexOf('.') + 1);
         return java.util.stream.Stream.concat(capabilities(manifest, true).stream(), capabilities(manifest, false).stream())
-            .anyMatch(ref -> ref != null && (capability.equals(ref.getId()) || simpleName.equals(ref.getId())));
+            .anyMatch(ref -> ref != null && capability.equals(ref.getId()));
     }
 
     /**
@@ -358,8 +357,8 @@ public final class PluginManifestValidator {
             if (data == null || !hasText(data.getInbox())) {
                 result.addError("data.inbox", "Command providers must declare data.inbox");
             }
-            if (!requires(manifest, "io.runtime.sdk.capability.PersistenceCapability")) {
-                result.addError("capabilities.required", "Command providers must require PersistenceCapability");
+            if (!requires(manifest, PERSISTENCE)) {
+                result.addError("capabilities.required", "Command providers must require " + PERSISTENCE);
             }
         }
         if (!consumes.isEmpty() && (data == null || !hasText(data.getOutbox()))) {
@@ -406,9 +405,9 @@ public final class PluginManifestValidator {
             }
             inUnitOfWork |= !"none".equals(transaction);
         }
-        if (inUnitOfWork && !requires(manifest, "io.runtime.sdk.capability.PersistenceCapability")) {
+        if (inUnitOfWork && !requires(manifest, PERSISTENCE)) {
             result.addError("capabilities.required", "A task runs in the plugin's unit of work and needs "
-                + "PersistenceCapability; a task that touches no data declares transaction: none");
+                + PERSISTENCE + "; a task that touches no data declares transaction: none");
         }
     }
 
@@ -477,9 +476,9 @@ public final class PluginManifestValidator {
             result.addError("data.inbox", "Event subscribers that keep a persistent inbox must declare data.inbox");
         }
         // Root BRX-RS-MESSAGE-025: the inbox record and the handler's effects share the Owner's transaction.
-        if (keepsInbox && !requires(manifest, "io.runtime.sdk.capability.PersistenceCapability")) {
+        if (keepsInbox && !requires(manifest, PERSISTENCE)) {
             result.addError("capabilities.required",
-                "Event subscribers that keep a persistent inbox must require PersistenceCapability");
+                "Event subscribers that keep a persistent inbox must require " + PERSISTENCE);
         }
         if (!subscribes.isEmpty() && !hasText(manifest.getData() != null ? manifest.getData().getStorageId() : null)) {
             result.addError("data.storageId", "Event subscribers must declare data.storageId");
@@ -541,9 +540,9 @@ public final class PluginManifestValidator {
         if (manifest.getData() == null || !hasText(manifest.getData().getStorageId())) {
             result.addError("data.storageId", "Endpoints whose results are replayed need data.storageId");
         }
-        if (!requires(manifest, "io.runtime.sdk.capability.PersistenceCapability")) {
+        if (!requires(manifest, PERSISTENCE)) {
             result.addError("capabilities.required",
-                "Endpoints whose results are replayed must require PersistenceCapability");
+                "Endpoints whose results are replayed must require " + PERSISTENCE);
         }
     }
 
@@ -656,8 +655,8 @@ public final class PluginManifestValidator {
         if (manifest.getData() == null || !hasText(manifest.getData().getStorageId())) {
             result.addError("data.storageId", "An owner of replayable writes needs data.storageId");
         }
-        if (!requires(manifest, "io.runtime.sdk.capability.PersistenceCapability")) {
-            result.addError("capabilities.required", "An owner of replayable writes must require PersistenceCapability");
+        if (!requires(manifest, PERSISTENCE)) {
+            result.addError("capabilities.required", "An owner of replayable writes must require " + PERSISTENCE);
         }
     }
 

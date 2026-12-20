@@ -15,9 +15,7 @@
  */
 package io.runtime.orchestrator.autoconfigure;
 
-import java.util.ArrayDeque;
 import java.util.Arrays;
-import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -225,62 +223,6 @@ public class CapabilityAutoConfiguration {
                 Class<Object> capabilityType = (Class<Object>) descriptor.getType();
                 registry.register(capabilityType, bean, descriptor);
                 log.debug("Registered capability: {} -> {}", typeName, bean.getClass().getSimpleName());
-
-                // Honor SDK alias semantics: when a capability contract extends another
-                // capability contract in the io.runtime.sdk.capability package (e.g.
-                // AuthCapability extends AuthContextCapability), also register the bean
-                // under each such super-interface so that lookups by the legacy/aliased
-                // contract type succeed. Per SDK javadoc, aliased contracts are
-                // "fully equivalent at runtime, no forced migration required".
-                registerCapabilityAliasSuperInterfaces(registry, capabilityType, bean, disabledCapabilities);
-            }
-        }
-    }
-
-    /**
-     * Registers the given capability bean under any of its super-interfaces that are
-     * themselves capability contracts (interfaces declared under
-     * {@code io.runtime.sdk.capability}). The registration is idempotent — existing
-     * registrations are preserved.
-     *
-     * <p>Walks the full super-interface graph (transitively) so that multi-level
-     * alias chains are honored.</p>
-     *
-     * @param registry             the capability registry being populated
-     * @param capabilityType       the primary contract type the bean was registered under
-     * @param bean                 the capability instance
-     * @param disabledCapabilities set of disabled capability type names (skipped)
-     */
-    private void registerCapabilityAliasSuperInterfaces(DefaultCapabilityRegistry registry,
-                                                        Class<?> capabilityType,
-                                                        Object bean,
-                                                        Set<String> disabledCapabilities) {
-        Set<Class<?>> visited = new HashSet<>();
-        Deque<Class<?>> stack = new ArrayDeque<>();
-        for (Class<?> directParent : capabilityType.getInterfaces()) {
-            stack.push(directParent);
-        }
-        while (!stack.isEmpty()) {
-            Class<?> parent = stack.pop();
-            if (!visited.add(parent)) {
-                continue;
-            }
-            // Only treat interfaces in the SDK capability contract package as aliases.
-            if (parent.isInterface()
-                    && parent.getName().startsWith("io.runtime.sdk.capability.")
-                    && !disabledCapabilities.contains(parent.getName())
-                    && !registry.isAvailable(parent)) {
-                @SuppressWarnings({"unchecked", "rawtypes"})
-                boolean registered = registry.registerIfAbsent((Class) parent, bean);
-                if (registered) {
-                    log.debug("Registered capability alias: {} -> {} (alias of {})",
-                            parent.getSimpleName(),
-                            bean.getClass().getSimpleName(),
-                            capabilityType.getSimpleName());
-                }
-            }
-            for (Class<?> grandParent : parent.getInterfaces()) {
-                stack.push(grandParent);
             }
         }
     }

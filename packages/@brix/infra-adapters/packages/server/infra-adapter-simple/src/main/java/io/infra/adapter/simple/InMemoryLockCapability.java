@@ -60,8 +60,7 @@ import io.runtime.sdk.capability.registry.CapabilityLevel;
     type = LockCapability.class,
     name = "in-memory-lock",
     description = "In-memory distributed lock implementation based on ReentrantLock",
-    level = CapabilityLevel.STANDARD,
-    aliases = {"simpleLock", "inMemoryLock"}
+    level = CapabilityLevel.STANDARD
 )
 public class InMemoryLockCapability implements LockCapability {
 

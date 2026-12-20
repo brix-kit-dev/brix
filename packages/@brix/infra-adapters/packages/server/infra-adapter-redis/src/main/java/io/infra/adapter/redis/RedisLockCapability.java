@@ -62,8 +62,7 @@ import io.runtime.sdk.capability.registry.CapabilityLevel;
     type = LockCapability.class,
     name = "redis-distributed-lock",
     description = "Redis-based distributed lock capability implementation",
-    level = CapabilityLevel.CORE,
-    aliases = {"lock", "redisLock"}
+    level = CapabilityLevel.CORE
 )
 public class RedisLockCapability implements LockCapability {
 

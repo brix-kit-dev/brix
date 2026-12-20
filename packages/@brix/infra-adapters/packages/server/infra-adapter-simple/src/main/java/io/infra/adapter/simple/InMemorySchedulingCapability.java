@@ -64,8 +64,7 @@ import io.runtime.sdk.capability.registry.CapabilityLevel;
     type = SchedulingCapability.class,
     name = "in-memory-scheduling",
     description = "In-memory scheduling implementation based on ScheduledExecutorService",
-    level = CapabilityLevel.STANDARD,
-    aliases = {"simpleScheduling", "inMemoryScheduling"}
+    level = CapabilityLevel.STANDARD
 )
 public class InMemorySchedulingCapability implements SchedulingCapability, AutoCloseable {
 

@@ -63,8 +63,7 @@ import java.net.http.HttpClient;
     type = HttpCapability.class,
     name = "jdk-http",
     description = "JDK HttpClient-based HTTP capability implementation, zero external dependencies, suitable for development and simplified deployment scenarios",
-    level = CapabilityLevel.STANDARD,
-    aliases = {"jdkHttp", "simpleHttp"}
+    level = CapabilityLevel.STANDARD
 )
 public class JdkHttpCapability extends AbstractJdkHttpCapability {
 

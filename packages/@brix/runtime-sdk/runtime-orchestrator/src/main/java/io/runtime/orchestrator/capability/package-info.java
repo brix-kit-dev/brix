@@ -23,7 +23,7 @@
  * <h2>Core Components</h2>
  * <ul>
  *   <li>{@link io.runtime.orchestrator.capability.DefaultCapabilityRegistry}
- *       - Default capability registry implementation, supporting type-safe registration, aliases, freeze mechanism</li>
+ *       - Default capability registry implementation, supporting type-safe registration and a freeze mechanism</li>
  * </ul>
  *
  * <h2>Architecture Position</h2>

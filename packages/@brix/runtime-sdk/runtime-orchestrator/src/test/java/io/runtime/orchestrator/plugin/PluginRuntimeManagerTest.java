@@ -59,6 +59,7 @@ import io.runtime.sdk.capability.CommandCapability;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.QueryCapability;
+import io.runtime.sdk.capability.registry.CapabilityDescriptor;
 import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.EventReliability;
 import io.runtime.sdk.event.IntegrationEvent;
@@ -132,7 +133,7 @@ class PluginRuntimeManagerTest {
         PluginRuntimeManager manager = manager(
             List.of(plugin),
             Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
-                .requiredCapabilities(List.of(TestCapability.class.getSimpleName()))
+                .requiredCapabilities(List.of(TestCapability.class.getName()))
                 .build()),
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
@@ -145,10 +146,11 @@ class PluginRuntimeManagerTest {
     @Test
     void aRequiredCapabilityIsMissingUnlessTheHostGivesItToThatPlugin() {
         // Root BRX-RS-CAP-005, BRX-RS-DATA-026: persistence, the event bus and commands are each plugin's own, queries
-        // need the host's settings, the rest comes from the registry. A manifest names a contract either way.
+        // need the host's settings, the rest comes from the registry. A capability has one id on every host, the full
+        // name of its contract's type: under its simple name or the provider's own name it is missing (D299).
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         registry.register(TestCapability.class, new TestCapability() {
-        });
+        }, CapabilityDescriptor.builder(TestCapability.class).name("test-capability").build());
         OwnerPersistenceProvider pluginAsOwn = new OwnerPersistenceProvider() {
             @Override
             public Optional<PersistenceCapability> forOwner(String ownerModuleId) {
@@ -175,18 +177,23 @@ class PluginRuntimeManagerTest {
 
         for (Class<?> capability : List.of(PersistenceCapability.class, EventBusCapability.class,
                 CommandCapability.class, QueryCapability.class, TestCapability.class)) {
-            for (String name : List.of(capability.getName(), capability.getSimpleName())) {
-                PluginRuntimeManager given = requiring("plugin-a", name, registry, pluginAsOwn, queries);
-                given.start();
-                assertTrue(given.ready(), name);
+            PluginRuntimeManager given = requiring("plugin-a", capability.getName(), registry, pluginAsOwn, queries);
+            given.start();
+            assertTrue(given.ready(), capability.getName());
 
-                PluginRuntimeException refused = assertThrows(PluginRuntimeException.class,
-                    requiring("plugin-b", name, new DefaultCapabilityRegistry(), pluginAsOwn,
-                        QueryRuntime.unconfigured())::start, name);
-                assertTrue(refused.getMessage().contains("is missing required capabilities: [" + name + "]"),
-                    refused.getMessage());
-            }
+            assertMissing(capability.getName(), requiring("plugin-b", capability.getName(),
+                new DefaultCapabilityRegistry(), pluginAsOwn, QueryRuntime.unconfigured()));
         }
+        for (String anotherName : List.of("PersistenceCapability", "EventBusCapability", "CommandCapability",
+                "QueryCapability", "ExternalHttpCapability", "TestCapability", "test-capability")) {
+            assertMissing(anotherName, requiring("plugin-a", anotherName, registry, pluginAsOwn, queries));
+        }
+    }
+
+    private static void assertMissing(String capability, PluginRuntimeManager manager) {
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start, capability);
+        assertTrue(refused.getMessage().contains("is missing required capabilities: [" + capability + "]"),
+            refused.getMessage());
     }
 
     private static PluginRuntimeManager requiring(String pluginId, String capability,
@@ -825,7 +832,7 @@ class PluginRuntimeManagerTest {
         PluginRuntimeManager manager = manager(
             List.of(plugin),
             Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
-                .requiredCapabilities(List.of(TestCapability.class.getSimpleName()))
+                .requiredCapabilities(List.of(TestCapability.class.getName()))
                 .build()),
             registry,
             List.of("plugin-a"));
@@ -1423,9 +1430,8 @@ class PluginRuntimeManagerTest {
     }
 
     private static boolean declaresEventBus(PluginRuntimeDescriptor descriptor) {
-        Set<String> names = Set.of(EventBusCapability.class.getName(), EventBusCapability.class.getSimpleName());
-        return descriptor.requiredCapabilities().stream().anyMatch(names::contains)
-            || descriptor.optionalCapabilities().stream().anyMatch(names::contains);
+        return descriptor.requiredCapabilities().contains(EventBusCapability.class.getName())
+            || descriptor.optionalCapabilities().contains(EventBusCapability.class.getName());
     }
 
     private static PluginRuntimeDescriptor.ProvidedInternalContract runnableContract() {

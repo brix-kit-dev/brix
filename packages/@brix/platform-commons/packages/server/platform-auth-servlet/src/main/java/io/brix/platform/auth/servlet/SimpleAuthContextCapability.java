@@ -17,7 +17,6 @@ package io.brix.platform.auth.servlet;
 
 import java.security.Principal;
 import java.util.Collections;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -31,8 +30,7 @@ import io.runtime.sdk.capability.registry.Capability;
 import io.runtime.sdk.capability.registry.CapabilityLevel;
 
 /**
- * Simple AuthContextCapability adapter that bridges
- * {@link SecurityContextHolder} to {@link AuthCapability}.
+ * The Host's {@link AuthCapability}, read from {@link SecurityContextHolder}.
  *
  * <p>This adapter implements the {@link AuthCapability} contract (Layer 2A)
  * by delegating to the thread-local {@link SecurityContextHolder} populated
@@ -56,10 +54,8 @@ import io.runtime.sdk.capability.registry.CapabilityLevel;
     type = AuthCapability.class,
     name = "simple-auth-context",
     description = "Servlet-based AuthCapability bridging SecurityContextFilter → SecurityContextHolder. "
-        + "Production-grade implementation backed by JWT validation in platform-auth-servlet (Layer 2C). "
-        + "Also satisfies the legacy AuthContextCapability contract via super-interface registration.",
-    level = CapabilityLevel.CORE,
-    aliases = {"simpleAuth", "servletAuth", "AuthContextCapability"}
+        + "Production-grade implementation backed by JWT validation in platform-auth-servlet (Layer 2C).",
+    level = CapabilityLevel.CORE
 )
 public class SimpleAuthContextCapability implements AuthCapability {
 
@@ -116,21 +112,6 @@ public class SimpleAuthContextCapability implements AuthCapability {
         return securityContextHolder.getCurrentUser()
                 .map(AuthenticatedUser::getTenantId)
                 .orElse(null);
-    }
-
-    /**
-     * Returns the raw {@link AuthenticatedUser} from the security context.
-     *
-     * <p>Provides access to Phase 2 dual-track fields (tokenType, tokenRole,
-     * memberId, principalId, etc.) that are not part of the standard
-     * {@link AuthCapability} contract. Use sparingly — prefer the capability
-     * contract methods for cross-module code.</p>
-     *
-     * @return the authenticated user, or empty if not authenticated
-     * @since 3.2.0
-     */
-    public Optional<AuthenticatedUser> getAuthenticatedUser() {
-        return securityContextHolder.getCurrentUser();
     }
 
     // ==================== Inner Classes ====================

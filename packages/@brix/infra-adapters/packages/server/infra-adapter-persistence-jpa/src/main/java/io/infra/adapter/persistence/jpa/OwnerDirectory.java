@@ -389,7 +389,7 @@ final class OwnerDirectory {
             }
             return references.stream()
                 .map(PluginManifest.CapabilityRef::getId)
-                .anyMatch(id -> capability.getName().equals(id) || capability.getSimpleName().equals(id));
+                .anyMatch(capability.getName()::equals);
         }
     }
 }

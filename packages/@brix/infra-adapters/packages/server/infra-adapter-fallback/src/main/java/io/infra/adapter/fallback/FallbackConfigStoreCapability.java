@@ -42,8 +42,7 @@ import io.runtime.sdk.capability.registry.CapabilityLevel;
     type = ConfigStoreCapability.class,
     name = "fallback-config-store",
     description = "Fallback config store implementation based on system properties and environment variables",
-    level = CapabilityLevel.EXPERIMENTAL,
-    aliases = {"fallbackConfig"}
+    level = CapabilityLevel.EXPERIMENTAL
 )
 public class FallbackConfigStoreCapability implements ConfigStoreCapability {
 

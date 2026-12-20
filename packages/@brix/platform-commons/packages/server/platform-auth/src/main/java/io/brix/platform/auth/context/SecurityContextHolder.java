@@ -107,29 +107,4 @@ public class SecurityContextHolder {
     public void clear() {
         CONTEXT.remove();
     }
-
-    /**
-     * Static method: get current context (backwards compatible)
-     *
-     * @return Authenticated user, may be null
-     */
-    public static AuthenticatedUser getContext() {
-        return CONTEXT.get();
-    }
-
-    /**
-     * Static method: set current context (backwards compatible)
-     *
-     * @param user Authenticated user
-     */
-    public static void setContext(AuthenticatedUser user) {
-        CONTEXT.set(user);
-    }
-
-    /**
-     * Static method: clear context (backwards compatible)
-     */
-    public static void clearContext() {
-        CONTEXT.remove();
-    }
 }

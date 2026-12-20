@@ -62,8 +62,7 @@ import io.runtime.sdk.capability.registry.CapabilityLevel;
     type = DatabaseCapability.class,
     name = "hikari-database",
     description = "HikariCP-based database capability implementation with PostgreSQL/Kingbase multi-vendor support",
-    level = CapabilityLevel.STANDARD,
-    aliases = {"database", "databaseCapability"}
+    level = CapabilityLevel.STANDARD
 )
 public class HikariDatabaseCapability implements DatabaseCapability {
 

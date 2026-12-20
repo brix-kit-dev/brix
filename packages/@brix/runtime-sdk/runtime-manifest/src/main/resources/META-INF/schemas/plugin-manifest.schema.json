@@ -316,7 +316,11 @@
       "additionalProperties": false,
       "required": ["id", "version"],
       "properties": {
-        "id": { "type": "string", "minLength": 1 },
+        "id": {
+          "type": "string",
+          "description": "The full name of the capability contract's Java type, its one id on every host (root BRX-RS-CAP-005).",
+          "pattern": "^(?:[a-z][a-z0-9_]*\\.)+[A-Z][A-Za-z0-9_$]*$"
+        },
         "version": { "$ref": "#/definitions/range" }
       }
     },

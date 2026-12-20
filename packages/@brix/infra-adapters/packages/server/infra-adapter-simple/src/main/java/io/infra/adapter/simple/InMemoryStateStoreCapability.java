@@ -73,8 +73,7 @@ import io.runtime.sdk.capability.registry.CapabilityLevel;
     type = StateStoreCapability.class,
     name = "in-memory-state-store",
     description = "In-memory state store implementation based on Caffeine cache",
-    level = CapabilityLevel.STANDARD,
-    aliases = {"simpleStateStore", "inMemoryStateStore"}
+    level = CapabilityLevel.STANDARD
 )
 public class InMemoryStateStoreCapability implements StateStoreCapability {
 

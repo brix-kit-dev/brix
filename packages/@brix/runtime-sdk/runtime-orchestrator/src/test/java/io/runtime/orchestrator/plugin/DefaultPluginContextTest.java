@@ -39,6 +39,7 @@ import io.runtime.sdk.capability.CommandCapability;
 import io.runtime.sdk.capability.CommandSubmission;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
+import io.runtime.sdk.capability.registry.CapabilityDescriptor;
 import io.runtime.sdk.command.CommandRequest;
 import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.IntegrationEvent;
@@ -53,12 +54,32 @@ class DefaultPluginContextTest {
         registry.register(TestCapability.class, capability);
         DefaultPluginContext context = new DefaultPluginContext(
             PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
-                .requiredCapabilities(List.of(TestCapability.class.getSimpleName()))
+                .requiredCapabilities(List.of(TestCapability.class.getName()))
                 .build(),
             registry);
 
         assertSame(capability, context.require(TestCapability.class));
         assertThrows(PluginRuntimeException.class, () -> context.find(TestCapability.class));
+    }
+
+    @Test
+    void aCapabilityDeclaredUnderAnotherNameIsNotDeclared() {
+        // Root BRX-RS-CAP-005: a capability has one id on every host, the full name of its contract's type (D299).
+        DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
+        registry.register(TestCapability.class, new TestCapability() {
+        }, CapabilityDescriptor.builder(TestCapability.class).name("test-capability").build());
+
+        for (String name : List.of(TestCapability.class.getSimpleName(), "test-capability")) {
+            DefaultPluginContext context = new DefaultPluginContext(
+                PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
+                    .requiredCapabilities(List.of(name))
+                    .optionalCapabilities(List.of(name))
+                    .build(),
+                registry);
+
+            assertThrows(PluginRuntimeException.class, () -> context.require(TestCapability.class), name);
+            assertThrows(PluginRuntimeException.class, () -> context.find(TestCapability.class), name);
+        }
     }
 
     @Test
@@ -111,7 +132,7 @@ class DefaultPluginContextTest {
     void optionalPersistenceMayBeAbsent() {
         DefaultPluginContext context = new DefaultPluginContext(
             PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
-                .optionalCapabilities(List.of(PersistenceCapability.class.getSimpleName()))
+                .optionalCapabilities(List.of(PersistenceCapability.class.getName()))
                 .build(),
             new DefaultCapabilityRegistry(),
             OwnerPersistenceProvider.none());

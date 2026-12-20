@@ -325,7 +325,8 @@ import { useState } from '@brix/shared-runtime-web';
 
 ### "Capability not found" error
 
-1. Check that the plugin's manifest lists the capability under `capabilities.required` or `capabilities.optional`.
+1. Check that the plugin's manifest lists the capability under `capabilities.required` or `capabilities.optional`, by
+   the full name of its interface, such as `io.runtime.sdk.capability.PersistenceCapability`.
 2. Check that the host has an adapter for it. A plugin whose required capability is missing does not start.
 3. Take the capability from the `PluginContext` that each handler factory receives:
 

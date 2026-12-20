@@ -92,8 +92,7 @@ import java.util.function.Supplier;
     type = ObservabilityCapability.class,
     name = "otel-observability",
     description = "OpenTelemetry-based observability capability implementation",
-    level = CapabilityLevel.CORE,
-    aliases = {"observability", "otelObservability"}
+    level = CapabilityLevel.CORE
 )
 public class OTelObservabilityCapability implements ObservabilityCapability, AutoCloseable {
     

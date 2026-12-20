@@ -71,8 +71,7 @@ import io.runtime.sdk.capability.registry.CapabilityLevel;
     type = FileStorageCapability.class,
     name = "minio-file-storage",
     description = "MinIO (S3-compatible) file storage capability implementation",
-    level = CapabilityLevel.STANDARD,
-    aliases = {"fileStorage", "minioFileStorage"}
+    level = CapabilityLevel.STANDARD
 )
 public class MinioFileStorageCapability implements FileStorageCapability {
 

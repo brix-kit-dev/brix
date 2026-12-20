@@ -68,8 +68,7 @@ import io.runtime.sdk.capability.registry.CapabilityLevel;
     type = AuthFlowCapability.class,
     name = "platform-auth-flow",
     description = "Platform-managed multi-tenant authentication flow capability.",
-    level = CapabilityLevel.CORE,
-    aliases = {"authFlow", "AuthFlowCapability"}
+    level = CapabilityLevel.CORE
 )
 public class AuthFlowCapabilityImpl implements AuthFlowCapability {
 

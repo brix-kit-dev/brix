@@ -301,6 +301,17 @@ class PluginManifestVectorsTest {
         return tests.stream();
     }
 
+    /**
+     * A capability has one id on every host, the full name of its contract's type (root BRX-RS-CAP-005): its simple
+     * name, a name of the provider's own or a package does not load.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"PersistenceCapability", "persistence", "event-bus", "io.runtime.sdk.capability"})
+    void aCapabilityIsNamedByTheFullNameOfItsType(String name) {
+        assertRefused(with("capabilities.required[0]", "id", JsonNodeFactory.instance.stringNode(name)),
+            "capabilities.required[0].id");
+    }
+
     /** Every section the schema requires is there, even when it declares nothing (root BRX-RS-MANIFEST-001). */
     @ParameterizedTest
     @ValueSource(strings = {"apiVersion", "kind", "metadata", "runtime", "modules", "endpoints", "capabilities",

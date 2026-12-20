@@ -109,8 +109,7 @@ import io.runtime.sdk.capability.registry.CapabilityLevel;
     description = "Production-grade ResilienceCapability backed by Resilience4j — "
         + "circuit breaker, rate limiter, and bulkhead",
     level = CapabilityLevel.STANDARD,
-    priority = 100,
-    aliases = {"resilience4jResilience", "r4jResilience"}
+    priority = 100
 )
 public class Resilience4jResilienceCapability implements ResilienceCapability {
 

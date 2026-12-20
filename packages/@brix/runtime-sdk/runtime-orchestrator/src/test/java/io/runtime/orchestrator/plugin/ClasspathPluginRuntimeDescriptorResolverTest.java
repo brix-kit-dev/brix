@@ -56,8 +56,8 @@ class ClasspathPluginRuntimeDescriptorResolverTest {
 
         assertTrue(descriptor.isPresent());
         assertEquals("service-loaded-test", descriptor.get().identity().pluginId());
-        assertTrue(descriptor.get().requiredCapabilities().contains("TestCapability"));
-        assertTrue(descriptor.get().optionalCapabilities().contains("OptionalCapability"));
+        assertTrue(descriptor.get().requiredCapabilities().contains("io.example.capability.TestCapability"));
+        assertTrue(descriptor.get().optionalCapabilities().contains("io.example.capability.OptionalCapability"));
     }
 
     @Test
@@ -117,8 +117,8 @@ class ClasspathPluginRuntimeDescriptorResolverTest {
             data:
               storageId: service_loaded_test
               inbox: service_loaded_test_inbox
-            """).replace("    - id: TestCapability\n      version: \">=3.0.10 <4.0.0\"\n",
-            "    - id: TestCapability\n      version: \">=3.0.10 <4.0.0\"\n"
+            """).replace("    - id: io.example.capability.TestCapability\n      version: \">=3.0.10 <4.0.0\"\n",
+            "    - id: io.example.capability.TestCapability\n      version: \">=3.0.10 <4.0.0\"\n"
                 + "    - id: io.runtime.sdk.capability.PersistenceCapability\n      version: \">=3.2.0 <4.0.0\"\n");
         assertTrue(owner.contains("reserve-stock/1.2.0"), owner);
         assertTrue(owner.contains("- id: io.runtime.sdk.capability.PersistenceCapability\n"), owner);
