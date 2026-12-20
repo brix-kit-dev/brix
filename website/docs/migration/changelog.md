@@ -315,13 +315,23 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
-- **The host looks for no tenant in a request's headers or parameters** (root BRX-RS-MANIFEST-022). A filter of
+- **The host no longer reads a caller's form to look for a tenant in it** (root BRX-RS-MANIFEST-022). A filter of
   `platform-common-starter` took one from the header `X-Tenant-Id`, or else from a parameter `tenantId`, and kept it,
   `default` when there was neither, where only code that nothing called read it. The tenant of a call comes from the
   caller's verified session, as before. But to look for the parameter the servlet container read the form of every
   caller before any access check, and waited for it up to `brix.runtime-shell.request-body-timeout`. An endpoint now
-  refuses a caller without a token at once, whatever form it announces. Spring still reads multipart bodies and forms
-  sent with `PUT`, `PATCH` or `DELETE` first, see [Host settings](../guides/endpoints.md#host-settings-and-meters).
+  answers a caller without a token at once, whatever form it announces, and then drops the form as it drops any body
+  that was not read. Spring still reads multipart bodies and forms sent with `PUT`, `PATCH` or `DELETE` first, see
+  [Host settings](../guides/endpoints.md#host-settings-and-meters).
+- **A query or a multipart body that cannot be read is refused where it is first needed** (root BRX-RS-MANIFEST-022).
+  With that filter Tomcat answered such a request itself, 400 or 413 through the host's error page, before anything
+  else of the host saw it. An endpoint now answers a query that cannot be read, such as `?a=%zz`, 400 with
+  `endpoint.invalid_request` and one violation, path `$`, rule `query`, and only once the call has passed its access
+  checks. The platform's `GlobalExceptionHandler` answers a multipart body 413 with `PLATFORM-V-002` when it is longer
+  than the `spring.servlet.multipart` limits and 400 with `PLATFORM-V-001` when it is broken. It answers the same way
+  when a Spring controller asks for a parameter that cannot be read, and logs a warning for each. When it is the host
+  that cannot keep the parts, because its disk is full for example, the answer is 500 and the log has the error. An
+  entry that asks for no parameter answers as if the query were in order.
 - **Every version and every version range in a manifest is read by one rule, Brix Range v1** (root BRX-RS-CAP-007 to
   CAP-010). A version is `<major>.<minor>.<patch>` with an optional prerelease label. A range is an exact version, or a
   lower and an upper bound with one space between them, such as `>=1.2.0 <2.0.0`. The manifest schemas, their checks
@@ -803,12 +813,10 @@ All notable changes to Brix Framework are documented here.
   for the parts, as Spring does, and 400 when it read it for a parameter, and closes the connection of a form without an
   answer. A controller that then asks for the parts or the parameters fails with the same end of the wait, which the
   platform's `GlobalExceptionHandler` logs as a warning, no longer as an error with its stack, also when Tomcat's own
-  wait for the next bytes ended first; it still logs an error when Tomcat's parser of multipart bodies dropped the end
-  of the wait, as it does when the wait ends in the headers of a part, such as for a body sent a byte at a time. The
-  host logs `event=request.body_timeout` once for each request whose body it stopped waiting for on the request's own
-  thread, these included; a call that went on asynchronously and reads its body late gets only the handler's warning. A
-  large upload over a slow link has to come within that time as well, unless the proxy in front of the host receives it
-  whole first, or the host sets the time longer.
+  wait for the next bytes ended first. The host logs `event=request.body_timeout` once for each request whose body it
+  stopped waiting for on the request's own thread, these included; a call that went on asynchronously and reads its
+  body late gets only the handler's warning. A large upload over a slow link has to come within that time as well,
+  unless the proxy in front of the host receives it whole first, or the host sets the time longer.
   - The answer to a call that did not read all of its body ends once the host has dropped the rest, and the connection
     is closed after it.
   - An endpoint's call that names no `Content-Type` and whose body cannot be read, as when Tomcat refuses its chunks
@@ -970,19 +978,24 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
-- **The tenant and user a request names itself, and the headers for outbound calls**, which nothing used (root
-  BRX-RS-MANIFEST-022, SECURITY-006). A handler reads the tenant the runtime verified from its invocation,
-  `request.tenantId()`.
+- **The tenant and user a request names itself, and the headers for outbound calls** (root BRX-RS-MANIFEST-022,
+  SECURITY-006). Nothing used them but `AuthFlowCapability.loginSubject`, which nothing calls. A handler reads the
+  tenant and the caller the runtime verified from its invocation, such as `request.tenantId()`.
   - In `platform-common-starter` the package `io.brix.platform.starter.header` (`TenantHeaderFilter`,
     `TenantContextHolder`, `PlatformHeaders`, `TraceHeaderInterceptor`, `ApiKeyAuthInterceptor`,
-    `PlatformHeadersInterceptor`) and `WebMvcAutoConfiguration`. Nothing reads the settings `brix.web.enabled`,
+    `PlatformHeadersInterceptor`), `WebMvcAutoConfiguration` with its beans `tenantHeaderFilter`,
+    `traceHeaderInterceptor`, `apiKeyAuthInterceptor`, `platformHeadersInterceptor` and `platformClientInterceptors`,
+    and `baseUrl`, `apiKey` and `apiSecret` of `ServiceProperties`. Nothing reads the settings `brix.web.enabled`,
     `brix.web.tenant.enabled`, `brix.service.base-url`, `brix.service.api-key` and `brix.service.api-secret` any more:
     delete them.
   - In `platform-common` the package `io.brix.platform.common.tenant` (`TenantContext`, `TenantInfo`, `TenantFilter`)
     and the dependency on `spring-boot-starter-webmvc`, which only the filter needed. A module that took Spring MVC
     from there declares it itself.
   - In `platform-tenant` `TenantCapabilityImpl` and the setting `brix.tenant.default-id`. A host's server has no
-    `TenantCapability` any more: nothing ever set its current tenant, so it threw or said there was none.
+    `TenantCapability` any more. Nothing ever set its current tenant, so it threw or said there was none; what it did
+    know, who the caller is, code reads from `AuthCapability.getCurrentPrincipal()`, an `AuthenticatedPrincipal`:
+    `getUserId()`, `getTokenRole()`, `getTenantRoleType()` and `getTenantRefId()`. `AuthFlowCapability.loginSubject`,
+    which asked it for the tenant, fails with `AUTH_CAPABILITY_UNAVAILABLE`, no longer `AUTH_NO_TENANT_ASSOCIATION`.
   - In `@brix-sdk/infra-adapter-http-web` the option `tenantIdProvider`, which sent the header `X-Tenant-ID`.
 - **The setting `brix.runtime-shell.runtime-version`** (root BRX-RS-HOST-017). Delete it: the host reads the version
   from the runtime it carries. `OperationalModuleRuntimeManager`'s constructor takes no version any more.

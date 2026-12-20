@@ -403,7 +403,7 @@ The runtime's own answers:
 
 | Code | Status | When |
 |---|---|---|
-| `endpoint.invalid_request` | 400 | The request breaks its schema, has a number too long written out, or its body is not JSON text. The body lists `violations`, each a `path` and a `rule`, never a value; a body that is not JSON text has one, path `$`, rule `json`. |
+| `endpoint.invalid_request` | 400 | The request breaks its schema, has a number too long written out, its body is not JSON text, or its query cannot be read, such as `?a=%zz`. The body lists `violations`, each a `path` and a `rule`, never a value; a body that is not JSON text has one, path `$`, rule `json`, and a query that cannot be read one, path `$`, rule `query`. |
 | `endpoint.request_too_large` | 413 | The body is longer than the host takes, 1 MiB unless it sets another limit. Keep large content in `FileStorageCapability` and send its path. |
 | `endpoint.request_timeout` | 408 | The body did not arrive in the time the host waits for it, 30 s in all unless it sets another time. The handler did not run; the call may be sent again. |
 | `endpoint.rejected` | 503 | The endpoint already runs as many calls as the host allows |
@@ -426,7 +426,7 @@ learns nothing about the fields an entry takes. A client signs in first; then it
 anonymous entry checks no caller, only the tenant context, so a request that breaks its schema gets
 `endpoint.invalid_request` as before. A body of another content type than JSON, YAML among them, is answered 415
 Unsupported Media Type by the host, once the call has passed the access checks too; multipart bodies, and forms sent
-with `PUT`, `PATCH` or `DELETE`, that are too long can be answered before them
+with `PUT`, `PATCH` or `DELETE`, that are too long or cannot be read can be answered before them
 ([Host settings](#host-settings-and-meters)).
 
 ## Traces
@@ -496,13 +496,18 @@ filter of your own that asks for a parameter takes that away. The host waits for
 other: once the time is up, Tomcat answers a multipart body 408 itself, through the host's error page, when it read it
 for the parts, and 400 when it read it for a parameter; it closes the connection of a form without an answer, as it
 does when its own wait for the next bytes ends. A controller that then asks for the parts or the parameters fails with
-the same end of the wait, which the platform's handler logs as a warning, not as an error,
-unless Tomcat's parser of multipart bodies dropped it, as it does when the wait ends in the headers of a part, such as
-for a body sent a byte at a time: the handler then still logs an error. The host logs `event=request.body_timeout`
-once for each request whose body it stopped waiting for on the request's own thread; a call that went on
-asynchronously and reads its body late fails the same way, and only the platform's handler logs it, as a body not
-readable. The management port has no limits. A gateway in front of the host has a limit of its own, 1 MiB in nginx:
-raise both together, and have it receive the whole body before it passes a request on, as
+the same end of the wait, which the platform's handler logs as a warning, not as an error. The host logs
+`event=request.body_timeout` once for each request whose body it stopped waiting for on the request's own thread; a
+call that went on asynchronously and reads its body late fails the same way, and only the platform's handler logs it,
+as a request not readable.
+
+The platform's handler answers a multipart body 413 with `PLATFORM-V-002` when it is longer than the limits, and 400
+with `PLATFORM-V-001` when it is broken. It answers a controller's call the same way when the controller asks for a
+parameter and the query or the form is broken. It logs a warning for each. When it is the host that cannot keep the
+parts, because its disk is full for example, the answer is 500 and the log has the error.
+
+The management port has no limits. A gateway in front of the host has a limit of its own, 1 MiB in nginx: raise both
+together, and have it receive the whole body before it passes a request on, as
 [A Slow Caller](deployment.md#a-slow-caller) says.
 
 | Meter | What |

@@ -36,6 +36,7 @@ import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -75,6 +76,19 @@ public class RuntimeShellEndpointController {
     /** Where the dispatcher reads {@link io.runtime.sdk.plugin.EndpointInvocation#callerAddress()} (point 45c-5). */
     private static final String CALLER_ADDRESS_HEADER = "x-caller-address";
     private static final String COOKIE_HEADER = "cookie";
+
+    /** The body of a call whose query cannot be read: it fails as a body that is not JSON text does. */
+    private static final EndpointRequestBody UNREADABLE_QUERY = new EndpointRequestBody() {
+        @Override
+        public Object value() {
+            throw new EndpointRequestInvalidException(List.of(Map.of("path", "$", "rule", "query")));
+        }
+
+        @Override
+        public JsonNode exact() {
+            return null;
+        }
+    };
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(RuntimeShellEndpointController.class);
 
@@ -155,12 +169,20 @@ public class RuntimeShellEndpointController {
         // Root BRX-RS-MANIFEST-022 (3.4.0); standard-link plan queue item 10, Q10b, D130: the body is read by the
         // dispatcher, after the access checks. A typed endpoint still reads its text with every decimal digit (D123).
         EndpointRequestBody body = new ServletRequestBody(request, json);
+        Map<String, List<String>> query = Map.of();
+        try {
+            query = queryParameters(request);
+        } catch (IllegalStateException unreadable) {
+            // Servlet 6.1: the container cannot read the parameters, such as those of "?a=%zz". The caller is told once
+            // the call has passed its access checks, as about a body (standard-link plan §11.1, point 45i).
+            body = UNREADABLE_QUERY;
+        }
         try {
             Object result = dispatcher.invoke(
                 request.getMethod(),
                 requestPath(request),
                 body,
-                queryParameters(request),
+                query,
                 trustedInvocationHeaders(headers(request), request.getRemoteAddr()),
                 traceId::set);
             if (result instanceof EndpointResponse response) {

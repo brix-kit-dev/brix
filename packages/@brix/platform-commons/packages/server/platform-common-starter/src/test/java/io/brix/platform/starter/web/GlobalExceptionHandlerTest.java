@@ -13,11 +13,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.ByteArrayInputStream;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.SocketException;
+import java.nio.charset.MalformedInputException;
 import java.time.Duration;
 import java.util.Map;
 
+import com.jayway.jsonpath.JsonPath;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletException;
@@ -25,6 +29,9 @@ import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
+import org.apache.catalina.connector.ClientAbortException;
+import org.apache.tomcat.util.http.InvalidParameterException;
+import org.apache.tomcat.util.http.fileupload.FileUploadException;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -40,6 +47,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.server.ResponseStatusException;
 
 class GlobalExceptionHandlerTest {
@@ -170,6 +179,47 @@ class GlobalExceptionHandlerTest {
         // Any other failure of a controller is still an internal one.
         mvc.perform(post("/broken").contentType(MediaType.TEXT_PLAIN).content("a"))
             .andExpect(status().isInternalServerError()).andExpect(jsonPath("$.code").value("PLATFORM-S-001"));
+    }
+
+    @Test
+    void aRequestThatSpringOrTomcatCannotReadIsNoFailureOfTheHosts() throws Exception {
+        // Standard-link plan §11.1, point 45i: Tomcat answered such a request itself as long as a filter of the host's
+        // asked for a parameter before Spring did. Without that filter it was answered 500, with a stack trace.
+        String broken = "400 PLATFORM-V-001";
+        String hosts = "500 PLATFORM-S-001";
+        Map<Exception, String> answers = Map.ofEntries(
+            Map.entry(new MultipartException("parts", new FileUploadException("no boundary")), broken),
+            Map.entry(new MultipartException("parts", new ClientAbortException(new SocketException("reset"))), broken),
+            Map.entry(new MultipartException("parts", new Late()), "408 PLATFORM-V-003"),
+            Map.entry(new MaxUploadSizeExceededException(1), "413 PLATFORM-V-002"),
+            Map.entry(new InvalidParameterException("=x"), broken),
+            Map.entry(new InvalidParameterException("a=%ff", new MalformedInputException(1)), broken),
+            Map.entry(new InvalidParameterException(new Late()), "408 PLATFORM-V-003"),
+            Map.entry(new InvalidParameterException("a form that is too long", 413), "413 PLATFORM-V-002"),
+            // What broke is the host: its directory for uploads is gone, its disk is full, or its code.
+            Map.entry(new MultipartException("parts", new IOException("no upload location")), hosts),
+            Map.entry(new MultipartException("parts", new FileNotFoundException("no permission")), hosts),
+            Map.entry(new InvalidParameterException(new IOException("no upload location")), hosts),
+            Map.entry(new MultipartException("parts", new NullPointerException()), hosts),
+            Map.entry(new IllegalStateException("a failure of the controller's own"), hosts));
+        for (Map.Entry<Exception, String> answer : answers.entrySet()) {
+            var response = MockMvcBuilders.standaloneSetup(new Failing(answer.getKey()))
+                .setControllerAdvice(new GlobalExceptionHandler()).build()
+                .perform(post("/failing")).andReturn().getResponse();
+
+            String code = JsonPath.read(response.getContentAsString(), "$.code");
+            assertEquals(answer.getValue(), response.getStatus() + " " + code, answer.getKey().toString());
+        }
+    }
+
+    /** A controller whose request Spring or Tomcat fails to read. */
+    @RestController
+    private record Failing(Exception failure) {
+
+        @PostMapping("/failing")
+        Map<String, Object> read() throws Exception {
+            throw failure;
+        }
     }
 
     record Identify(String identifier) {

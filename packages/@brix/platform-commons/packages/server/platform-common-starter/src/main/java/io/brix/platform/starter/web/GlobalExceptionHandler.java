@@ -16,9 +16,12 @@
 package io.brix.platform.starter.web;
 
 import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+import org.apache.coyote.BadRequestException;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -38,6 +41,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.server.ResponseStatusException;
@@ -66,6 +70,7 @@ import jakarta.servlet.http.HttpServletRequest;
  *   <li>HttpRequestMethodNotSupportedException - HTTP method not supported</li>
  *   <li>HttpMediaTypeNotSupportedException - Media type not supported</li>
  *   <li>HttpMessageNotReadableException - Request body too long, too late or not what its content type says</li>
+ *   <li>MultipartException, InvalidParameterException - Multipart body or parameters that cannot be read</li>
  *   <li>NoHandlerFoundException - Resource not found</li>
  *   <li>Exception - Fallback handling for unknown exceptions; a body longer than the host takes that a controller
  *   read itself is answered as above</li>
@@ -398,7 +403,47 @@ public class GlobalExceptionHandler {
             HttpMessageNotReadableException ex, HttpServletRequest request) {
 
         HttpStatusCode refused = refusedBody(ex);
-        return unreadableBody(refused != null ? refused : HttpStatus.BAD_REQUEST, request);
+        return unreadable(refused != null ? refused : HttpStatus.BAD_REQUEST, request);
+    }
+
+    /**
+     * Handle a multipart body, or the parameters of a query or a form, that could not be read. Spring reads a multipart
+     * body before it looks for a controller, and Tomcat the parameters when a controller asks for the first one. The
+     * caller is told 408 when the body did not arrive in time, 413 when it is too long and 400 when it is broken
+     * (standard-link plan §11.1, point 45i). When it is the host that broke, the fallback answers.
+     *
+     * @param ex Spring's failure to read the parts, or Tomcat's to read the parameters
+     * @param request HTTP request
+     * @return Error response
+     */
+    @ExceptionHandler({MultipartException.class, InvalidParameterException.class})
+    public ResponseEntity<ApiResponse<Void>> handleUnreadableRequest(Exception ex, HttpServletRequest request) {
+
+        HttpStatusCode refused = refusedBody(ex);
+        if (refused == null && ex instanceof ErrorResponse tooLong) {
+            refused = tooLong.getStatusCode();
+        }
+        if (refused == null && requestIsBroken(ex)) {
+            refused = ex instanceof InvalidParameterException parameters
+                ? HttpStatusCode.valueOf(parameters.getErrorCode()) : HttpStatus.BAD_REQUEST;
+        }
+        return refused != null ? unreadable(refused, request) : handleException(ex, request);
+    }
+
+    /**
+     * Whether it is the request that broke. Tomcat fails then with a type of its own, also when the caller's connection
+     * is gone, or the JDK fails with characters that it cannot decode. Anything else, such as a full disk or a missing
+     * directory for uploads, is a failure of the host's.
+     */
+    private static boolean requestIsBroken(Throwable failure) {
+        Throwable cause = failure;
+        for (int depth = 0; depth < 32; depth++) {
+            if (cause instanceof BadRequestException || cause.getCause() == null) {
+                break;
+            }
+            cause = cause.getCause();
+        }
+        return cause instanceof CharacterCodingException || cause.getClass().getName().startsWith("org.apache.");
     }
 
     /**
@@ -419,9 +464,9 @@ public class GlobalExceptionHandler {
         return null;
     }
 
-    private static ResponseEntity<ApiResponse<Void>> unreadableBody(HttpStatusCode status, HttpServletRequest request) {
+    private static ResponseEntity<ApiResponse<Void>> unreadable(HttpStatusCode status, HttpServletRequest request) {
         PlatformErrorCode errorCode = responseStatusErrorCode(status.value());
-        log.warn("[GlobalExceptionHandler] Request body not readable: status={}, code={}, path={}",
+        log.warn("[GlobalExceptionHandler] Request not readable: status={}, code={}, path={}",
             status.value(), errorCode.getCode(), request.getRequestURI());
 
         ApiResponse<Void> response = ApiResponse.failure(
@@ -491,7 +536,7 @@ public class GlobalExceptionHandler {
         // A controller that reads the body itself gets the refusal of a body too long or too late as it is.
         HttpStatusCode refused = refusedBody(ex);
         if (refused != null) {
-            return unreadableBody(refused, request);
+            return unreadable(refused, request);
         }
 
         log.error("[GlobalExceptionHandler] Unknown exception, path: {}", 

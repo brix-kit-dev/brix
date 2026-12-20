@@ -256,6 +256,28 @@ class SampleOperationalEndpointEndToEndTest {
     }
 
     @Test
+    void aQueryTheHostCannotReadIsRefusedAsABodyItCannotRead() throws Exception {
+        // Standard-link plan §11.1, point 45i: Tomcat fails the first that asks for the parameters of such a request,
+        // the runtime's controller, which answered 500.
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        String orderId = placedOrder();
+        byte[] change = "{\"delta\": 1}".getBytes(StandardCharsets.UTF_8);
+        String target = path(SampleHost.TENANT, orderId) + "?a=%zz";
+        String lines = "Connection: close\r\nContent-Length: " + change.length + "\r\nIdempotency-Key: " + key()
+            + "\r\n";
+
+        Raw refused = call("POST", target, "application/json", lines + ANONYMOUS, change, change.length, Duration.ZERO);
+        Raw invalid = call("POST", target, "application/json", lines + OPERATOR, change, change.length, Duration.ZERO);
+
+        assertEquals(401, refused.status(), refused.toString());
+        assertEquals(400, invalid.status(), invalid.toString());
+        JsonNode body = JSON.readTree(invalid.body());
+        assertEquals("endpoint.invalid_request", body.get("errorCode").asString(), invalid.toString());
+        assertEquals("query", body.get("violations").get(0).get("rule").asString(), invalid.toString());
+        assertEquals(3, quantity(jdbc, orderId));
+    }
+
+    @Test
     void aBodyLongerThanTheHostTakesIsRefused() throws Exception {
         // Standard-link plan §11.1, hardening item 6, D280: 1 MiB, as this host sets no other limit.
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);

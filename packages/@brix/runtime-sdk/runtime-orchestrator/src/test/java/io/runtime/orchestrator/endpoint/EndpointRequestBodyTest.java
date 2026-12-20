@@ -49,6 +49,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -323,6 +324,37 @@ class EndpointRequestBodyTest {
         assertEquals(0, handled.get());
         String invalid = "400 " + EndpointRequestInvalidException.CODE;
         assertEquals(List.of(invalid, invalid, invalid, invalid, invalid, invalid), spans);
+    }
+
+    @Test
+    void aQueryThatCannotBeReadIsAnInvalidRequestOnceTheCallPassedItsChecks() throws Exception {
+        // Standard-link plan §11.1, point 45i: the servlet container fails the first that asks for the parameters of
+        // such a request (Servlet 6.1). That was a filter of the host's; now that none asks for them it is the
+        // controller, which took it for a failure of the runtime's own: 500, whoever called.
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", GUARDED) {
+            @Override
+            public Map<String, String[]> getParameterMap() {
+                throw new IllegalStateException("the container cannot read the parameters");
+            }
+        };
+
+        ResponseEntity<Object> refused = controller(null).dispatch(request);
+        ResponseEntity<Object> invalid = controller(platformAdmin(Set.of(PERMISSION))).dispatch(request);
+        request.setRequestURI(TYPED);
+        ResponseEntity<Object> typed = controller(null).dispatch(request);
+
+        assertEquals(401, refused.getStatusCode().value());
+        for (ResponseEntity<Object> answer : List.of(invalid, typed)) {
+            assertEquals(400, answer.getStatusCode().value());
+            Map<?, ?> body = (Map<?, ?>) answer.getBody();
+            assertEquals(EndpointRequestInvalidException.CODE, body.get("errorCode"));
+            assertEquals(List.of(Map.of("path", "$", "rule", "query")), body.get("violations"));
+        }
+        request.setRequestURI("/api/test/nothing");
+        assertEquals(404, assertThrows(ResponseStatusException.class, () -> controller(null).dispatch(request))
+            .getStatusCode().value());
+        assertEquals(0, handled.get());
+        assertEquals(List.of("denied", "invalid", "invalid"), outcomes);
     }
 
     /** A request to {@code path} whose body fails every read, as Tomcat fails a body in chunks it refuses. */
