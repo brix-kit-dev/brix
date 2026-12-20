@@ -17,390 +17,57 @@ package io.brix.platform.starter.web;
 
 import java.io.IOException;
 import java.nio.charset.CharacterCodingException;
-import java.util.Map;
-import java.util.stream.Collectors;
 
 import org.apache.coyote.BadRequestException;
 import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
-import org.springframework.core.Ordered;
-import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.validation.BindException;
-import org.springframework.validation.FieldError;
 import org.springframework.web.ErrorResponse;
-import org.springframework.web.HttpMediaTypeNotSupportedException;
-import org.springframework.web.HttpRequestMethodNotSupportedException;
-import org.springframework.web.bind.MethodArgumentNotValidException;
-import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MultipartException;
-import org.springframework.web.servlet.NoHandlerFoundException;
-import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.server.ResponseStatusException;
 
 import io.brix.platform.common.dto.ApiResponse;
-import io.brix.platform.common.exception.MissingRequiredCapabilityException;
 import io.brix.platform.common.exception.PlatformErrorCode;
-import io.brix.platform.common.exception.PlatformException;
-import io.brix.platform.common.exception.TenantRequiredException;
 import jakarta.servlet.http.HttpServletRequest;
 
 /**
- * v2.1 Global Exception Handler
- * 
- * <p>Uniformly handles all exceptions thrown from controllers, returns standard ApiResponse format</p>
- * 
- * <p>Exception types handled:</p>
- * <ul>
- *   <li>PlatformException - Platform business exception</li>
- *   <li>MissingRequiredCapabilityException - Required capability unavailable (R10.3)</li>
- *   <li>TenantRequiredException - Missing tenant context (R10.3)</li>
- *   <li>MethodArgumentNotValidException - Parameter validation exception</li>
- *   <li>BindException - Parameter binding exception</li>
- *   <li>MissingServletRequestParameterException - Missing request parameter</li>
- *   <li>MethodArgumentTypeMismatchException - Parameter type mismatch</li>
- *   <li>HttpRequestMethodNotSupportedException - HTTP method not supported</li>
- *   <li>HttpMediaTypeNotSupportedException - Media type not supported</li>
- *   <li>HttpMessageNotReadableException - Request body too long, too late or not what its content type says</li>
- *   <li>MultipartException, InvalidParameterException - Multipart body or parameters that cannot be read</li>
- *   <li>NoHandlerFoundException - Resource not found</li>
- *   <li>Exception - Fallback handling for unknown exceptions; a body longer than the host takes that a controller
- *   read itself is answered as above</li>
- * </ul>
- * 
+ * Answers what a Spring MVC controller of the host throws, the runtime's HTTP Dispatcher among them, and what Spring
+ * refuses before or after it: as {@link ApiResponse} in JSON, whatever the caller's {@code Accept} header says.
+ *
+ * <p>What is wrong with the request is answered 4xx and costs the log one line. Anything else is a failure of the
+ * host's: 5xx, and the log has its trace.</p>
+ *
  * @author Brix Platform Authors Team
  * @since v2.1
  */
 @RestControllerAdvice
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-// IMPORTANT: This is a catch-all fallback advice. It MUST run with the lowest
-// precedence so that domain-specific @RestControllerAdvice beans are consulted
-// first. With HIGHEST_PRECEDENCE, this advice's @ExceptionHandler(Exception.class)
-// handler would short-circuit specific advices (Spring resolves matching handlers
-// advice-by-advice in @Order, not by exception specificity across advices),
-// causing domain exceptions to surface as 500 "Unknown exception" instead of
-// their intended HTTP status (e.g. 401 invalid credentials, 403 forbidden).
-@Order(Ordered.LOWEST_PRECEDENCE)
 public class GlobalExceptionHandler {
     
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
     
     /**
-     * Handle platform business exception
-     * 
-     * @param ex Platform exception
-     * @param request HTTP request
-     * @return Error response
-     */
-    @ExceptionHandler(PlatformException.class)
-    public ResponseEntity<ApiResponse<Void>> handlePlatformException(
-            PlatformException ex, HttpServletRequest request) {
-        
-        log.warn("[GlobalExceptionHandler] Business exception: {} - {}, path: {}", 
-            ex.getErrorCode().getCode(), ex.getMessage(), request.getRequestURI());
-        
-        // Determine HTTP status code based on error code
-        HttpStatus status = HttpStatus.valueOf(ex.getErrorCode().getHttpStatus());
-        
-        ApiResponse<Void> response = ApiResponse.failure(
-            ex.getErrorCode(),
-            ex.getMessage()
-        );
-        
-        return ResponseEntity.status(status).body(response);
-    }
-    
-    /**
-     * Handle missing required capability exception (R10.3 / R2.7).
-     *
-     * <p>Thrown when a required Runtime Shell capability is not registered.
-     * Returns 503 (Service Unavailable) because the platform cannot fulfil
-     * the request without the missing capability.</p>
-     *
-     * @param ex Missing capability exception
-     * @param request HTTP request
-     * @return 503 error response
-     * @since 3.2.0
-     */
-    @ExceptionHandler(MissingRequiredCapabilityException.class)
-    public ResponseEntity<ApiResponse<Void>> handleMissingCapabilityException(
-            MissingRequiredCapabilityException ex, HttpServletRequest request) {
-        
-        log.error("[GlobalExceptionHandler] Missing required capability: {}, path: {}",
-            ex.getCapabilityName(), request.getRequestURI());
-        
-        ApiResponse<Void> response = ApiResponse.failure(
-            PlatformErrorCode.CAPABILITY_UNAVAILABLE,
-            ex.getMessage()
-        );
-        
-        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(response);
-    }
-    
-    /**
-     * Handle tenant context required exception (R10.3 / R16).
-     *
-     * <p>Thrown when a tenant-scoped operation is attempted without a
-     * resolvable tenant context. Returns 403 (Forbidden) to signal
-     * that the request structure is valid but tenant identification
-     * is missing.</p>
-     *
-     * @param ex Tenant required exception
-     * @param request HTTP request
-     * @return 403 error response
-     * @since 3.2.0
-     */
-    @ExceptionHandler(TenantRequiredException.class)
-    public ResponseEntity<ApiResponse<Void>> handleTenantRequiredException(
-            TenantRequiredException ex, HttpServletRequest request) {
-        
-        log.warn("[GlobalExceptionHandler] Tenant context required, path: {}",
-            request.getRequestURI());
-        
-        ApiResponse<Void> response = ApiResponse.failure(
-            PlatformErrorCode.TENANT_REQUIRED,
-            ex.getMessage()
-        );
-        
-        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(response);
-    }
-    
-    /**
-     * Handle parameter validation exception (triggered by @Valid annotation)
-     * 
-     * @param ex Parameter validation exception
-     * @param request HTTP request
-     * @return Error response
-     */
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ApiResponse<Void>> handleValidationException(
-            MethodArgumentNotValidException ex, HttpServletRequest request) {
-        
-        // Collect all validation errors
-        Map<String, String> errors = ex.getBindingResult().getFieldErrors()
-            .stream()
-            .collect(Collectors.toMap(
-                FieldError::getField,
-                error -> error.getDefaultMessage() != null ? error.getDefaultMessage() : "Validation failed",
-                (existing, replacement) -> existing
-            ));
-        
-        log.warn("[GlobalExceptionHandler] Parameter validation failed: {}, path: {}", 
-            errors, request.getRequestURI());
-        
-        // Concatenate error info into message
-        String errorMessage = "Parameter validation failed: " + errors.entrySet().stream()
-            .map(e -> e.getKey() + " - " + e.getValue())
-            .collect(Collectors.joining("; "));
-        
-        ApiResponse<Void> response = ApiResponse.failure(
-            PlatformErrorCode.INVALID_PARAMETER,
-            errorMessage
-        );
-        
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
-    }
-    
-    /**
-     * Handle parameter binding exception (form submission)
-     * 
-     * @param ex Binding exception
-     * @param request HTTP request
-     * @return Error response
-     */
-    @ExceptionHandler(BindException.class)
-    public ResponseEntity<ApiResponse<Void>> handleBindException(
-            BindException ex, HttpServletRequest request) {
-        
-        Map<String, String> errors = ex.getFieldErrors()
-            .stream()
-            .collect(Collectors.toMap(
-                FieldError::getField,
-                error -> error.getDefaultMessage() != null ? error.getDefaultMessage() : "Binding failed",
-                (existing, replacement) -> existing
-            ));
-        
-        log.warn("[GlobalExceptionHandler] Parameter binding failed: {}, path: {}", 
-            errors, request.getRequestURI());
-        
-        // Concatenate error info into message
-        String errorMessage = "Parameter binding failed: " + errors.entrySet().stream()
-            .map(e -> e.getKey() + " - " + e.getValue())
-            .collect(Collectors.joining("; "));
-        
-        ApiResponse<Void> response = ApiResponse.failure(
-            PlatformErrorCode.INVALID_PARAMETER,
-            errorMessage
-        );
-        
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
-    }
-    
-    /**
-     * Handle missing request parameter exception
-     * 
-     * @param ex Missing parameter exception
-     * @param request HTTP request
-     * @return Error response
-     */
-    @ExceptionHandler(MissingServletRequestParameterException.class)
-    public ResponseEntity<ApiResponse<Void>> handleMissingParameterException(
-            MissingServletRequestParameterException ex, HttpServletRequest request) {
-        
-        String message = String.format("Missing required parameter: %s (type: %s)", 
-            ex.getParameterName(), ex.getParameterType());
-        
-        log.warn("[GlobalExceptionHandler] {}, path: {}", message, request.getRequestURI());
-        
-        ApiResponse<Void> response = ApiResponse.failure(
-            PlatformErrorCode.INVALID_PARAMETER,
-            message
-        );
-        
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
-    }
-    
-    /**
-     * Handle parameter type mismatch exception
-     * 
-     * @param ex Type mismatch exception
-     * @param request HTTP request
-     * @return Error response
-     */
-    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-    public ResponseEntity<ApiResponse<Void>> handleTypeMismatchException(
-            MethodArgumentTypeMismatchException ex, HttpServletRequest request) {
-        
-        String message = String.format("Parameter type mismatch: %s (expected type: %s)", 
-            ex.getName(), 
-            ex.getRequiredType() != null ? ex.getRequiredType().getSimpleName() : "unknown");
-        
-        log.warn("[GlobalExceptionHandler] {}, path: {}", message, request.getRequestURI());
-        
-        ApiResponse<Void> response = ApiResponse.failure(
-            PlatformErrorCode.INVALID_PARAMETER,
-            message
-        );
-        
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
-    }
-    
-    /**
-     * Handle HTTP method not supported exception
-     * 
-     * @param ex Method not supported exception
-     * @param request HTTP request
-     * @return Error response
-     */
-    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
-    public ResponseEntity<ApiResponse<Void>> handleMethodNotSupportedException(
-            HttpRequestMethodNotSupportedException ex, HttpServletRequest request) {
-        
-        String message = String.format("HTTP method not supported: %s", ex.getMethod());
-        
-        log.warn("[GlobalExceptionHandler] {}, path: {}", message, request.getRequestURI());
-        
-        ApiResponse<Void> response = ApiResponse.failure(
-            PlatformErrorCode.INTERNAL_ERROR,
-            message
-        );
-        
-        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).body(response);
-    }
-    
-    /**
-     * Handle media type not supported exception
-     * 
-     * @param ex Media type not supported exception
-     * @param request HTTP request
-     * @return Error response
-     */
-    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
-    public ResponseEntity<ApiResponse<Void>> handleMediaTypeNotSupportedException(
-            HttpMediaTypeNotSupportedException ex, HttpServletRequest request) {
-        
-        String message = String.format("Media type not supported: %s", ex.getContentType());
-        
-        log.warn("[GlobalExceptionHandler] {}, path: {}", message, request.getRequestURI());
-        
-        ApiResponse<Void> response = ApiResponse.failure(
-            PlatformErrorCode.INTERNAL_ERROR,
-            message
-        );
-        
-        return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).body(response);
-    }
-    
-    /**
-     * Handle resource not found exception (controller mapping)
-     * 
-     * @param ex Not found exception
-     * @param request HTTP request
-     * @return Error response
-     */
-    @ExceptionHandler(NoHandlerFoundException.class)
-    public ResponseEntity<ApiResponse<Void>> handleNotFoundException(
-            NoHandlerFoundException ex, HttpServletRequest request) {
-        
-        String message = String.format("Resource not found: %s %s", 
-            ex.getHttpMethod(), ex.getRequestURL());
-        
-        log.warn("[GlobalExceptionHandler] {}", message);
-        
-        ApiResponse<Void> response = ApiResponse.failure(
-            PlatformErrorCode.RESOURCE_NOT_FOUND,
-            message
-        );
-        
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(response);
-    }
-
-    /**
-     * Handle static resource not found exception.
-     *
-     * <p>Thrown by Spring's static resource handler when a requested resource
-     * does not exist (e.g., plugin remoteEntry.js on a backend that doesn't
-     * serve frontend assets). Returns 404 instead of falling through to the
-     * catch-all 500 handler.</p>
-     *
-     * @param ex Static resource not found exception
-     * @param request HTTP request
-     * @return 404 error response
-     */
-    @ExceptionHandler(NoResourceFoundException.class)
-    public ResponseEntity<ApiResponse<Void>> handleNoResourceFoundException(
-            NoResourceFoundException ex, HttpServletRequest request) {
-        
-        log.debug("[GlobalExceptionHandler] Static resource not found: {}", 
-            request.getRequestURI());
-        
-        ApiResponse<Void> response = ApiResponse.failure(
-            PlatformErrorCode.RESOURCE_NOT_FOUND,
-            "Resource not found"
-        );
-        
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(response);
-    }
-
-    /**
      * Handle a request body that could not be read: one that is longer than the host takes (413), one that did not
-     * arrive in the time the host waits for it (408), or one that is not what its content type says (400).
+     * arrive in the time the host waits for it (408), or one that is not what its content type says (400). A parameter
+     * that is not of the type the controller takes is answered 400 too.
      *
-     * @param ex what the reading of the body failed with
+     * @param ex what the reading of the body or the parameter failed with
      * @param request HTTP request
      * @return Error response
      */
-    @ExceptionHandler(HttpMessageNotReadableException.class)
+    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
     public ResponseEntity<ApiResponse<Void>> handleHttpMessageNotReadableException(
-            HttpMessageNotReadableException ex, HttpServletRequest request) {
+            Exception ex, HttpServletRequest request) {
 
         HttpStatusCode refused = refusedBody(ex);
         return unreadable(refused != null ? refused : HttpStatus.BAD_REQUEST, ex, request);
@@ -478,41 +145,7 @@ public class GlobalExceptionHandler {
         // The type of what failed and not its message, which can have the caller's values in it.
         log.warn("[GlobalExceptionHandler] Request not readable: status={}, code={}, cause={}, path={}",
             status.value(), errorCode.getCode(), firstCause(failure).getClass().getName(), request.getRequestURI());
-
-        ApiResponse<Void> response = ApiResponse.failure(
-            errorCode,
-            errorCode.getMessage()
-        );
-
-        return ResponseEntity.status(status).body(response);
-    }
-
-    /**
-     * Handle framework exceptions that already carry a stable HTTP status.
-     *
-     * <p>Runtime Shell endpoint dispatch uses this path for unpublished routes.
-     * Preserve the 4xx/5xx status instead of letting the catch-all handler
-     * convert client-visible routing failures into PLATFORM-S-001.</p>
-     *
-     * @param ex status exception
-     * @param request HTTP request
-     * @return status-preserving error response
-     */
-    @ExceptionHandler(ResponseStatusException.class)
-    public ResponseEntity<ApiResponse<Void>> handleResponseStatusException(
-            ResponseStatusException ex, HttpServletRequest request) {
-
-        int statusCode = ex.getStatusCode().value();
-        PlatformErrorCode errorCode = responseStatusErrorCode(statusCode);
-        log.warn("[GlobalExceptionHandler] Response status exception: status={}, code={}, path={}",
-            statusCode, errorCode.getCode(), request.getRequestURI());
-
-        ApiResponse<Void> response = ApiResponse.failure(
-            errorCode,
-            errorCode.getMessage()
-        );
-
-        return ResponseEntity.status(ex.getStatusCode()).body(response);
+        return answer(status, HttpHeaders.EMPTY, errorCode, errorCode.getMessage());
     }
 
     private static PlatformErrorCode responseStatusErrorCode(int statusCode) {
@@ -533,8 +166,11 @@ public class GlobalExceptionHandler {
     }
     
     /**
-     * Fallback handler for unknown exceptions
-     * 
+     * Handle everything else. An exception that knows its status keeps it: one that a controller throws, as the HTTP
+     * Dispatcher does for a path that no plugin published, and each refusal of Spring's own, such as that of a method,
+     * a content type or an {@code Accept} header that nothing serves, or of a parameter that is missing (standard-link
+     * plan §11.1, point 45j-4).
+     *
      * @param ex Exception
      * @param request HTTP request
      * @return Error response
@@ -548,15 +184,35 @@ public class GlobalExceptionHandler {
         if (refused != null) {
             return unreadable(refused, ex, request);
         }
+        if (ex instanceof ErrorResponse known) {
+            return withItsStatus(known, ex, request);
+        }
 
         log.error("[GlobalExceptionHandler] Unknown exception, path: {}", 
             request.getRequestURI(), ex);
-        
-        ApiResponse<Void> response = ApiResponse.failure(
-            PlatformErrorCode.INTERNAL_ERROR,
-            "Internal server error, please try again later"
-        );
-        
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(response);
+        return answer(HttpStatus.INTERNAL_SERVER_ERROR, HttpHeaders.EMPTY, PlatformErrorCode.INTERNAL_ERROR,
+            "Internal server error, please try again later");
+    }
+
+    private static ResponseEntity<ApiResponse<Void>> withItsStatus(
+            ErrorResponse known, Exception ex, HttpServletRequest request) {
+        HttpStatusCode status = known.getStatusCode();
+        PlatformErrorCode errorCode = responseStatusErrorCode(status.value());
+        if (status.is5xxServerError()) {
+            log.error("[GlobalExceptionHandler] Request failed: status={}, code={}, path={}",
+                status.value(), errorCode.getCode(), request.getRequestURI(), ex);
+        } else {
+            log.warn("[GlobalExceptionHandler] Request refused: status={}, code={}, cause={}, path={}",
+                status.value(), errorCode.getCode(), ex.getClass().getName(), request.getRequestURI());
+        }
+        // Spring's words are for the caller, such as the name of a missing parameter; a controller's reason may not be.
+        String detail = ex instanceof ResponseStatusException ? null : known.getBody().getDetail();
+        return answer(status, known.getHeaders(), errorCode, detail != null ? detail : errorCode.getMessage());
+    }
+
+    private static ResponseEntity<ApiResponse<Void>> answer(
+            HttpStatusCode status, HttpHeaders headers, PlatformErrorCode errorCode, String message) {
+        return ResponseEntity.status(status).headers(headers).contentType(MediaType.APPLICATION_JSON)
+            .body(ApiResponse.failure(errorCode, message));
     }
 }

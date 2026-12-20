@@ -315,6 +315,19 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **What Spring refuses keeps its status, is answered in JSON and costs the log one line** (standard-link plan §11.1,
+  point 45j-4). The platform's `GlobalExceptionHandler` had a method for each refusal it knew of and took any other for
+  a failure of the host's. One it did not know is that of an `Accept` header that no answer fits: each such request of
+  any caller, signed in or not, left an error with its trace in the log, up to 133 lines, and was answered without a
+  body, 500 when the header could not be read. The handler now keeps the status and the headers of every exception that
+  knows them, Spring's `ErrorResponse`, and answers in JSON whatever the `Accept` header says. In a Spring controller a
+  part that is missing from a multipart body is now answered 400 too; it was 500.
+  - A method or a content type that nothing takes is answered 405 or 415 with `PLATFORM-V-001` and the header `Allow`
+    or `Accept`, which name what would be taken. The code was `PLATFORM-S-001`, that of an internal error.
+  - The message is Spring's, such as `Required parameter 'page' is not present.`, but for a parameter of the wrong
+    type and for a controller's own `ResponseStatusException`: those have the message of their code.
+  - A controller's `ResponseStatusException` of 500 and above is logged as an error with its trace; it was a warning
+    without one.
 - **The host no longer reads a caller's form to look for a tenant in it** (root BRX-RS-MANIFEST-022). A filter of
   `platform-common-starter` took one from the header `X-Tenant-Id`, or else from a parameter `tenantId`, and kept it,
   `default` when there was neither, where only code that nothing called read it. The tenant of a call comes from the
@@ -980,6 +993,12 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **Four exceptions of `platform-common` that nothing threw** (root BRX-RS-LAYER-008): `PlatformException`,
+  `MissingRequiredCapabilityException`, `TenantRequiredException` and `TenantNotFoundException` in
+  `io.brix.platform.common.exception`, with the code `TENANT_REQUIRED` (`TENANT-A-001`) of `PlatformErrorCode`. The
+  handler of a plugin throws a `BrixException` whose code declares its category, see
+  [Failures](../guides/endpoints.md#failures); a Spring controller of the host itself throws Spring's
+  `ResponseStatusException`.
 - **The interface document of a host and its Swagger UI** (root BRX-RS-LAYER-008, BRX-RS-MANIFEST-017).
   `platform-common-starter` brought springdoc into every web host, which answered `/v3/api-docs` and what belongs to
   it to everybody. `/swagger-ui.html` led to pages that the HTTP Dispatcher answers 404. The document described the

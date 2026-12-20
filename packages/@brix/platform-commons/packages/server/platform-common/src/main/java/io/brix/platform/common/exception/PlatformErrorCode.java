@@ -123,11 +123,7 @@ public enum PlatformErrorCode {
 
     // ========== CAPABILITY Runtime Capability Errors (CAPABILITY-*-*) ==========
     /** A required capability was not registered during startup. */
-    CAPABILITY_UNAVAILABLE("CAPABILITY-S-001", "Required capability is unavailable", 503),
-
-    // ========== TENANT Multi-Tenant Errors (TENANT-*-*) ==========
-    /** Request lacks a valid tenant context (missing or unresolvable tenant ID). */
-    TENANT_REQUIRED("TENANT-A-001", "Tenant context is required for this operation", 403);
+    CAPABILITY_UNAVAILABLE("CAPABILITY-S-001", "Required capability is unavailable", 503);
 
     private final String code;
     private final String message;

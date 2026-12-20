@@ -11,11 +11,6 @@
   - 自动配置：CORS/Jackson/Flyway 等公共配置
   - 全局异常处理
   
-  【已迁移】
-  - Kafka 相关 → infra-adapter-kafka
-  - Redis 相关 → infra-adapter-redis
-  - Outbox 相关 → infra-adapter-kafka
-  
   依赖关系：
   - 依赖 platform-common（Entity/DTO/Exception）
   - 被 brix-host-assembly 组装
@@ -83,43 +78,6 @@
             <artifactId>spring-boot-configuration-processor</artifactId>
             <optional>true</optional>
         </dependency>
-
-        <!-- =====================================================
-             Redis - 已迁移到 infra-adapter-redis
-             以下依赖仅用于编译时类型检查，运行时由 Host 层注入
-             如果完全不需要 Redis 相关代码，可删除此依赖
-             ===================================================== -->
-        <!-- 
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-data-redis</artifactId>
-            <optional>true</optional>
-        </dependency>
-        -->
-
-        <!-- =====================================================
-             Kafka - 已迁移到 infra-adapter-kafka
-             以下依赖仅用于编译时类型检查，运行时由 Host 层注入
-             如果完全不需要 Kafka 相关代码，可删除此依赖
-             ===================================================== -->
-        <!--
-        <dependency>
-            <groupId>org.springframework.kafka</groupId>
-            <artifactId>spring-kafka</artifactId>
-            <optional>true</optional>
-        </dependency>
-        -->
-
-        <!-- =====================================================
-             Spring Retry - 已迁移到 infra-adapter-kafka
-             ===================================================== -->
-        <!--
-        <dependency>
-            <groupId>org.springframework.retry</groupId>
-            <artifactId>spring-retry</artifactId>
-            <optional>true</optional>
-        </dependency>
-        -->
 
         <!-- =====================================================
              Flyway（数据库迁移，可选）

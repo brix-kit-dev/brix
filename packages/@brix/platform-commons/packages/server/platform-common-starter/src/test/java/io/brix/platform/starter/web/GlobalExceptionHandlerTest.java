@@ -8,7 +8,10 @@ package io.brix.platform.starter.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -19,9 +22,12 @@ import java.io.InputStream;
 import java.net.SocketException;
 import java.nio.charset.MalformedInputException;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -39,6 +45,7 @@ import org.apache.tomcat.util.http.fileupload.FileUploadException;
 import org.apache.tomcat.util.http.fileupload.impl.IOFileUploadException;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -46,15 +53,20 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.mock.http.MockHttpInputMessage;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.RequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.ErrorResponse;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.server.ResponseStatusException;
 
 class GlobalExceptionHandlerTest {
@@ -129,36 +141,55 @@ class GlobalExceptionHandlerTest {
             .andExpect(status().is(408)).andExpect(jsonPath("$.code").value("PLATFORM-V-003"));
         mvc.perform(post("/raw").contentType(MediaType.TEXT_PLAIN).content("a"))
             .andExpect(status().is(408)).andExpect(jsonPath("$.code").value("PLATFORM-V-003"));
-        // A controller's own refusal of a request it waited for too long has that code too; it was V-001.
-        var response = new GlobalExceptionHandler().handleResponseStatusException(
-            new ResponseStatusException(HttpStatus.REQUEST_TIMEOUT), new MockHttpServletRequest("POST", "/api/files"));
-        assertEquals(408, response.getStatusCode().value());
-        assertEquals("PLATFORM-V-003", response.getBody().getCode());
     }
 
     @Test
-    void responseStatusExceptionPreservesNotFoundInsteadOfInternalError() {
-        GlobalExceptionHandler handler = new GlobalExceptionHandler();
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/platform/admins");
+    void theStatusThatAControllerThrowsIsKeptAndItsReasonStaysInTheHost() throws Exception {
+        Map<HttpStatus, String> answers = Map.of(
+            // An unpublished path, as the HTTP Dispatcher refuses it.
+            HttpStatus.NOT_FOUND, "404 PLATFORM-B-001 WARN",
+            // Standard-link plan §11.1, hardening item 6, D280, and point 2a, D281: each has a code of its own.
+            HttpStatus.CONTENT_TOO_LARGE, "413 PLATFORM-V-002 WARN",
+            HttpStatus.REQUEST_TIMEOUT, "408 PLATFORM-V-003 WARN",
+            // Point 45j-4: the line in the log of a failure of the host's has its trace.
+            HttpStatus.SERVICE_UNAVAILABLE, "503 CAPABILITY-S-001 ERROR with its trace");
+        for (Map.Entry<HttpStatus, String> answer : answers.entrySet()) {
+            assertEquals(answer.getValue(), answer(
+                host(new Failing(new ResponseStatusException(answer.getKey(), "a reason"))), post("/failing")));
+        }
 
-        var response = handler.handleResponseStatusException(
-            new ResponseStatusException(HttpStatus.NOT_FOUND, "No published Runtime Shell endpoint"),
-            request);
-
-        assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
-        assertEquals("PLATFORM-B-001", response.getBody().getCode());
+        host(new Failing(new ResponseStatusException(HttpStatus.NOT_FOUND, "a reason"))).perform(post("/failing"))
+            .andExpect(jsonPath("$.message").value("Target resource not found"));
     }
 
     @Test
-    void aControllersOwnRefusalOfABodyTooLargeHasTheCodeForIt() {
-        // Standard-link plan §11.1, hardening item 6, D280, as a controller refuses a file that is too large: it was
-        // V-001.
-        var response = new GlobalExceptionHandler().handleResponseStatusException(
-            new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "The file is larger than the host takes"),
-            new MockHttpServletRequest("POST", "/api/files"));
+    void aRequestThatSpringRefusesKeepsItsStatusAndCostsTheLogOneLine() throws Exception {
+        // Standard-link plan §11.1, point 45j-4: an Accept header that no answer fits was a failure of the host's. On
+        // the enterprise host each such request of anybody's left up to 133 lines in the log and had no body.
+        MockMvc mvc = host(new Login());
+        Map<String, String> answers = new LinkedHashMap<>();
+        answers.put("a page", answer(mvc, get("/page?number=1")));
+        answers.put("a page as a picture", answer(mvc, get("/page?number=1").accept(MediaType.IMAGE_PNG)));
+        answers.put("an Accept header that is none", answer(mvc, get("/page?number=1").header("Accept", "foo")));
+        answers.put("no number", answer(mvc, get("/page")));
+        answers.put("a number that is none", answer(mvc, get("/page?number=one")));
+        answers.put("another method", answer(mvc, put("/identify")));
+        answers.put("another content type", answer(mvc, post("/raw-json").contentType("text/plain").content("a")));
 
-        assertEquals(413, response.getStatusCode().value());
-        assertEquals("PLATFORM-V-002", response.getBody().getCode());
+        Map<String, String> expected = new LinkedHashMap<>();
+        expected.put("a page", "200 no code, no line");
+        expected.put("a page as a picture", "406 PLATFORM-V-001 WARN");
+        expected.put("an Accept header that is none", "406 PLATFORM-V-001 WARN");
+        expected.put("no number", "400 PLATFORM-V-001 WARN");
+        expected.put("a number that is none", "400 PLATFORM-V-001 WARN");
+        expected.put("another method", "405 PLATFORM-V-001 WARN");
+        expected.put("another content type", "415 PLATFORM-V-001 WARN");
+        assertEquals(expected, answers);
+        // The caller learns what would be taken.
+        mvc.perform(get("/page")).andExpect(jsonPath("$.message").value("Required parameter 'number' is not present."));
+        mvc.perform(put("/identify")).andExpect(header().string(HttpHeaders.ALLOW, "POST"));
+        mvc.perform(post("/raw-json").contentType("text/plain").content("a"))
+            .andExpect(header().string(HttpHeaders.ACCEPT, "application/json"));
     }
 
     @Test
@@ -200,6 +231,7 @@ class GlobalExceptionHandlerTest {
             Map.entry(new MultipartException("parts", new ClientAbortException(new SocketException("reset"))), broken),
             Map.entry(new MultipartException("the head of a part", new IllegalArgumentException("name=x;y")), broken),
             Map.entry(new MultipartException("a controller that takes a file got no parts"), broken),
+            Map.entry(new MissingServletRequestPartException("file"), broken),
             Map.entry(new MultipartException("parts", new Late()), late),
             Map.entry(new MaxUploadSizeExceededException(1), tooLong),
             Map.entry(new InvalidParameterException("=x"), broken),
@@ -213,37 +245,56 @@ class GlobalExceptionHandlerTest {
             Map.entry(new InvalidParameterException(new IOException("no upload location")), hosts),
             Map.entry(new MultipartException("parts", new NullPointerException()), hosts),
             Map.entry(new IllegalStateException("a failure of the controller's own"), hosts));
-        Logger log = (Logger) LoggerFactory.getLogger(GlobalExceptionHandler.class);
+        for (Map.Entry<Exception, String> answer : answers.entrySet()) {
+            assertEquals(answer.getValue(), answer(host(new Failing(answer.getKey())), post("/failing")),
+                answer.getKey().toString());
+        }
+        // Spring takes a failure whose text has "request" and "big" in it for a body that is too long, so the line
+        // names what failed: an operator then sees the directory for uploads that cannot be written.
+        ListAppender<ILoggingEvent> lines = linesOf(() -> new GlobalExceptionHandler().handleUnreadableRequest(
+            new MaxUploadSizeExceededException(-1, new FileNotFoundException("/mnt/big/1.tmp (Permission denied)")),
+            new MockHttpServletRequest("POST", "/files")));
+        assertEquals("[GlobalExceptionHandler] Request not readable: status=413, code=PLATFORM-V-002, "
+            + "cause=java.io.FileNotFoundException, path=/files", lines.list.get(0).getFormattedMessage());
+    }
+
+    private static MockMvc host(Object controller) {
+        return MockMvcBuilders.standaloneSetup(controller).setControllerAdvice(new GlobalExceptionHandler()).build();
+    }
+
+    /** The status and the code that a request is answered with, and every warning and error it leaves in the log. */
+    private static String answer(MockMvc mvc, RequestBuilder request) throws Exception {
+        AtomicReference<MockHttpServletResponse> response = new AtomicReference<>();
+        ListAppender<ILoggingEvent> lines = linesOf(() -> response.set(mvc.perform(request).andReturn().getResponse()));
+
+        String body = response.get().getContentAsString();
+        String code = body.contains("\"code\"") ? JsonPath.read(body, "$.code") + " " : "no code, ";
+        String logged = lines.list.stream().filter(line -> line.getLevel().isGreaterOrEqual(Level.WARN))
+            .map(line -> line.getLevel() + (line.getThrowableProxy() == null ? "" : " with its trace"))
+            .collect(Collectors.joining(", "));
+        return response.get().getStatus() + " " + code + (logged.isEmpty() ? "no line" : logged);
+    }
+
+    /** What anything writes to the log meanwhile, Spring too. */
+    private static ListAppender<ILoggingEvent> linesOf(Work work) throws Exception {
+        Logger log = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
         ListAppender<ILoggingEvent> lines = new ListAppender<>();
         lines.start();
         log.addAppender(lines);
         try {
-            for (Map.Entry<Exception, String> answer : answers.entrySet()) {
-                lines.list.clear();
-                var response = MockMvcBuilders.standaloneSetup(new Failing(answer.getKey()))
-                    .setControllerAdvice(new GlobalExceptionHandler()).build()
-                    .perform(post("/failing")).andReturn().getResponse();
-
-                String code = JsonPath.read(response.getContentAsString(), "$.code");
-                String logged = lines.list.stream().map(line -> line.getLevel()
-                    + (line.getThrowableProxy() == null ? "" : " with its trace")).collect(Collectors.joining(", "));
-                assertEquals(answer.getValue(), response.getStatus() + " " + code + " " + logged,
-                    answer.getKey().toString());
-            }
-            // Spring takes a failure whose text has "request" and "big" in it for a body that is too long, so the line
-            // names what failed: an operator then sees the directory for uploads that cannot be written.
-            lines.list.clear();
-            new GlobalExceptionHandler().handleUnreadableRequest(
-                new MaxUploadSizeExceededException(-1, new FileNotFoundException("/mnt/big/1.tmp (Permission denied)")),
-                new MockHttpServletRequest("POST", "/files"));
-            assertEquals("[GlobalExceptionHandler] Request not readable: status=413, code=PLATFORM-V-002, "
-                + "cause=java.io.FileNotFoundException, path=/files", lines.list.get(0).getFormattedMessage());
+            work.run();
         } finally {
             log.detachAppender(lines);
         }
+        return lines;
     }
 
-    /** A controller whose request Spring or Tomcat fails to read. */
+    private interface Work {
+
+        void run() throws Exception;
+    }
+
+    /** A controller whose request fails. */
     @RestController
     private record Failing(Exception failure) {
 
@@ -263,6 +314,16 @@ class GlobalExceptionHandlerTest {
         @PostMapping("/identify")
         public Map<String, Object> identify(@RequestBody Identify body) {
             return Map.of("length", body.identifier().length());
+        }
+
+        @GetMapping("/page")
+        public Map<String, Object> page(@RequestParam("number") int number) {
+            return Map.of("number", number);
+        }
+
+        @PostMapping(path = "/raw-json", consumes = MediaType.APPLICATION_JSON_VALUE)
+        public Map<String, Object> rawJson() {
+            return Map.of();
         }
 
         @PostMapping("/raw")
