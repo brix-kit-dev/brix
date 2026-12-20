@@ -45,6 +45,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
 class EndpointReplayTest {
 
     private static final String PATH = "/api/test/things";
+    private static final String CREATE = "things:create";
     private static final Map<String, Object> LAMP = Map.of("name", "lamp", "size", 2);
 
     record CreateThing(String name, Integer size) {
@@ -161,7 +162,7 @@ class EndpointReplayTest {
     @Test
     void aCallWithoutAKeyNeverReachesItsUnitOfWork() {
         EndpointIdempotencyRefusedException refused = assertThrows(EndpointIdempotencyRefusedException.class,
-            () -> dispatcher().invoke("POST", PATH, LAMP, Map.of(), caller("u-1", null, null)));
+            () -> dispatcher().invoke("POST", PATH, LAMP, Map.of(), caller(null)));
 
         assertEquals(400, EndpointFailures.of(refused).status());
         assertEquals("endpoint.idempotency_key_required", refused.errorCode().wireCode());
@@ -197,7 +198,8 @@ class EndpointReplayTest {
 
         dispatcher.invoke("POST", PATH, LAMP, Map.of(), caller("u-2", "42", "k-1"));
         dispatcher.invoke("POST", PATH, LAMP, Map.of(), caller("u-1", "43", "k-1"));
-        dispatcher.invoke("POST", PATH, LAMP, Map.of(), caller("u-1", null, "k-1"));
+        dispatcher(route(contract(201), TestEndpointAccessPolicies.platform(CREATE)), Duration.ofSeconds(5)).invoke(
+            "POST", PATH, LAMP, Map.of(), withKey(TestEndpointAccessPolicies.platformCaller("u-1", CREATE), "k-1"));
 
         assertEquals(4, handled.size());
         assertTrue(records.committed.keySet().stream().anyMatch(key -> key.scope().equals("platform|u-1")),
@@ -206,7 +208,7 @@ class EndpointReplayTest {
 
     @Test
     void aCallerTooLongForTheScopeColumnIsKeptAsItsHash() {
-        dispatcher().invoke("POST", PATH, LAMP, Map.of(), caller("u".repeat(200), null, "k-1"));
+        dispatcher().invoke("POST", PATH, LAMP, Map.of(), caller("u".repeat(200), "42", "k-1"));
 
         String scope = records.committed.keySet().iterator().next().scope();
         assertTrue(scope.startsWith("sha256:") && scope.length() <= 128, scope);
@@ -230,7 +232,7 @@ class EndpointReplayTest {
     @Test
     void aCallWhoseHandlerAnswersAfterTheDeadlineKeepsNothingAndCanBeTriedAgain() {
         // Standard-link plan queue item 6 (D122): the key and the answer would have committed with the late work.
-        DefaultPluginEndpointDispatcher dispatcher = dispatcher(new EndpointContract("", "", 201, null, replay()),
+        DefaultPluginEndpointDispatcher dispatcher = dispatcher(contract(201),
             Duration.ofMillis(200));
         delay.set(Duration.ofMillis(300));
         assertThrows(EndpointDeadlineExceededException.class,
@@ -272,7 +274,7 @@ class EndpointReplayTest {
 
     @Test
     void anAnswerWithoutABodyIsReplayedWithoutOne() {
-        DefaultPluginEndpointDispatcher dispatcher = dispatcher(new EndpointContract("", "", 204, null, replay()));
+        DefaultPluginEndpointDispatcher dispatcher = dispatcher(contract(204));
         dispatcher.invoke("POST", PATH, LAMP, Map.of(), caller("k-1"));
 
         EndpointReplay.Replayed again = assertInstanceOf(EndpointReplay.Replayed.class,
@@ -305,14 +307,15 @@ class EndpointReplayTest {
             EndpointTracing.NOOP, metrics, () -> null);
 
         assertThrows(IllegalStateException.class, () -> dispatcher.replaceSnapshot(List.of(
-            route(new EndpointContract("", "", 201, null, replay())))));
+            route(contract(201)))));
     }
 
     @Test
     void theRetentionPolicyIsOneTheRuntimeKnows() {
-        assertEquals(Duration.ofHours(24), EndpointPolicies.retention(null));
         assertEquals(Duration.ofHours(24), EndpointPolicies.retention("idempotency-24h"));
-        assertThrows(IllegalArgumentException.class, () -> EndpointPolicies.retention("idempotency-forever"));
+        for (String unknown : new String[] {"idempotency-forever", "", null}) {
+            assertThrows(IllegalArgumentException.class, () -> EndpointPolicies.retention(unknown));
+        }
     }
 
     private static Map<String, List<String>> caller(String key) {
@@ -320,24 +323,25 @@ class EndpointReplayTest {
     }
 
     private static Map<String, List<String>> caller(String actor, String tenant, String key) {
-        Map<String, List<String>> headers = new HashMap<>();
-        headers.put("x-actor-id", List.of(actor));
-        headers.put("x-auth-permission", List.of("things:create"));
-        if (tenant != null) {
-            headers.put("x-tenant-id", List.of(tenant));
-        }
+        return withKey(TestEndpointAccessPolicies.tenantOwner(actor, tenant), key);
+    }
+
+    private static Map<String, List<String>> withKey(Map<String, List<String>> verified, String key) {
+        Map<String, List<String>> headers = new HashMap<>(verified);
         if (key != null) {
             headers.put("Idempotency-Key", List.of(key));
         }
         return headers;
     }
 
-    private static EndpointContract.Replay replay() {
-        return new EndpointContract.Replay("things.create.v1", Duration.ofHours(24));
+    /** The contract of an endpoint whose results are replayed. */
+    private static EndpointContract contract(int status) {
+        return new EndpointContract("", "", status, EndpointPolicies.TIMEOUT_DEFAULT,
+            new EndpointContract.Replay("things.create.v1", Duration.ofHours(24)));
     }
 
     private DefaultPluginEndpointDispatcher dispatcher() {
-        return dispatcher(new EndpointContract("", "", 201, null, replay()));
+        return dispatcher(contract(201));
     }
 
     private DefaultPluginEndpointDispatcher dispatcher(EndpointContract contract) {
@@ -345,16 +349,24 @@ class EndpointReplayTest {
     }
 
     private DefaultPluginEndpointDispatcher dispatcher(EndpointContract contract, Duration deadline) {
+        return dispatcher(route(contract), deadline);
+    }
+
+    private DefaultPluginEndpointDispatcher dispatcher(EndpointRoute route, Duration deadline) {
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(
             EndpointPolicies.Limits.defaults(deadline), unitOfWork, JsonMapper.builder().build(),
             EndpointTracing.NOOP, metrics, () -> records);
-        dispatcher.replaceSnapshot(List.of(route(contract)));
+        dispatcher.replaceSnapshot(List.of(route), TestEndpointAccessPolicies.ownerGrants(CREATE));
         return dispatcher;
     }
 
     private EndpointRoute route(EndpointContract contract) {
-        return new EndpointRoute("test-plugin", "test.endpoint.v1", "POST", PATH,
-            TestEndpointAccessPolicies.authenticated("things:create"), new CreateHandler(), contract);
+        return route(contract, TestEndpointAccessPolicies.tenantActor(CREATE));
+    }
+
+    private EndpointRoute route(EndpointContract contract, EndpointAccessPolicy access) {
+        return new EndpointRoute("test-plugin", "test.endpoint.v1", "POST", PATH, access, new CreateHandler(),
+            contract);
     }
 
     private static void pause(Duration duration) {

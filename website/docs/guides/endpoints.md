@@ -57,15 +57,20 @@ endpoints:
         permissions:
           - sample-orders:order:place
         decision: all
-        resourcePolicyRef: sample-orders-place
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: required
-        source: runtime
+        sourcePolicyRef: authenticated-tenant
       timeout:
         policyRef: endpoint-default
       idempotency:
         mode: required
+        retentionPolicyRef: idempotency-24h
 ```
+
+Every policy reference names a policy the runtime knows; the sections below list them. A name it does not know, a
+field you leave out and a field it has no use for stop the plugin at startup: the runtime never fills one in (root
+BRX-RS-MANIFEST-017, MANIFEST-018).
 
 - `response.status` is what a success answers with: `200` (the default), `201`, `202` or `204`.
 - Put the request and response schemas in your api artifact, under `META-INF/brix/schemas/`. For a `GET` the request
@@ -77,6 +82,42 @@ endpoints:
 - `idempotency.mode` is `required` for a write the caller may repeat safely ([Repeating a call](#repeating-a-call)),
   or `not-applicable`. A write that is `not-applicable` is idempotent by its business key, or creates a new resource
   each time. `optional` stops the plugin.
+
+## Who may call
+
+`authentication`, `authorization` and `tenantContext` say who may call the endpoint, on which data and in which tenant.
+
+`authentication.policyRef` names the token the endpoint takes. Each name belongs to one `mode`:
+
+| `mode` | `policyRef` | Who calls |
+|---|---|---|
+| `required` | `tenant-actor` | A tenant's staff |
+| `required` | `tenant-subject` | A tenant's end users |
+| `required` | `platform-token` | Platform administrators |
+| `required` | `identity-token` | Somebody who has just signed in and not chosen a tenant yet: no permission and no tenant |
+| `required` | `bootstrap-setup` | The bootstrap session of a fresh install ([Operational endpoints](#operational-endpoints)) |
+| `anonymous` | `approved-anonymous` | Whoever sends the request ([Endpoints open to everybody](#endpoints-open-to-everybody)) |
+| `setup-token` | `platform-setup-token` | The same, for the platform's old setup only |
+
+`authorization.resourcePolicyRef` names what decides on which data the caller may act:
+
+| `resourcePolicyRef` | Declared with | What decides |
+|---|---|---|
+| `granted-scope` | `permissions` and `decision`, which is `all` or `any` | The scope of the permissions the caller holds: the tenant's data or the caller's own. Your handler reads it from `access()` and applies it to its queries. |
+| `public-data` | `tenant-subject` or `approved-anonymous`, without `permissions` | Nothing: the owner shows this data to everybody. Never personal data. Staff use an endpoint that asks for a permission. |
+| `request-credential` | `identity-token`, `approved-anonymous` or `platform-setup-token`, without `permissions` | The credential the request itself carries, such as a one-time invitation token. Your handler checks it and acts on what it was issued for, nothing else. |
+
+`tenantContext.mode` is `required`, `optional` or `forbidden`. With the first two, `sourcePolicyRef` is
+`authenticated-tenant`: the tenant comes from the verified token. With `forbidden` there is no tenant, and
+`sourcePolicyRef` stays out. The one exception is an entry whose request resolves its tenant through a cross-tenant
+access the platform has registered. Only `platform-tenant`, which owns these, may declare one.
+
+### Endpoints open to everybody
+
+An endpoint whose `mode` is not `required` reaches its handler with whoever sends the request, so a manifest does not
+decide that alone. The platform keeps the list of the ones it has approved, `ApprovedOpenEndpoints` in
+`runtime-orchestrator` (root BRX-RS-SECURITY-001). The host compares each such endpoint with it, by module, id, method,
+path and mode, and does not start when one is not on it. Adding one is a security decision, and a change of that file.
 
 ## Routes
 
@@ -125,8 +166,8 @@ Idempotency-Key: 6f1c2a3e-order-1
   handler runs again.
 - A key belongs to the endpoint, the tenant and the caller. Other callers can use the same key and never meet.
 - The runtime keeps a key for at least 24 hours, and until the cleaning has removed it a later call still finds it.
-  `retentionPolicyRef` names how long: `idempotency-24h` is the default and the only name for now. Another name stops
-  the plugin at startup.
+  `retentionPolicyRef` names how long: `idempotency-24h` is the only name for now. The endpoint always names it, and one
+  that is `not-applicable` never does.
 
 | Code | Status | When |
 |---|---|---|
@@ -157,6 +198,7 @@ through an owner's internal contract (root BRX-RS-HOST-020), and both sides decl
 # platform-operational.yaml
 idempotency:
   mode: required
+  retentionPolicyRef: idempotency-24h
   writeContract: brix.internal.sample-orders.administration
 ```
 
@@ -200,6 +242,8 @@ authentication:
 authorization:
   permissions:
     - bootstrap:create-first-admin
+  decision: all
+  resourcePolicyRef: granted-scope
 tenantContext:
   mode: forbidden
 ```
@@ -207,9 +251,9 @@ tenantContext:
 - The host verifies the session's token before the handler and names the session by its `jti`: that is the handler's
   `actorId()`. The handler hands it to the data owner that opened the session, which checks that it is the session it
   opened last, unused and unexpired.
-- `bootstrap-setup` accepts the bootstrap session only, and every other policy refuses it, including an endpoint that
-  names no `policyRef`. An operational module may declare it under `/api/platform/bootstrap/` with
-  `tenantContext.mode: forbidden`; a plugin that declares it does not start.
+- `bootstrap-setup` accepts the bootstrap session only, and every other policy refuses it. An operational module may
+  declare it under `/api/platform/bootstrap/` with `tenantContext.mode: forbidden`; a plugin that declares it does not
+  start.
 - The session is the caller the keys belong to. `create-first-admin` replays its answer through the identity owner's
   contract: the same session and key get the first answer. The write spends the session, so another key under it
   writes nothing and is answered 400 `platform-identity.bootstrap_session_invalid`, and once the session has expired
@@ -225,10 +269,10 @@ tenantContext:
 | `interactive-read` | 10 seconds, for a read a person waits for |
 | `interactive-write` | 15 seconds, for a write a person waits for |
 
-The host's endpoint deadline also caps the other two. Another name stops the plugin at startup. At the deadline the
-runtime sets the call's cancellation signal, rolls the unit of work back and answers 504; your plugin's transaction
-ends then too, and so do its waits for a database connection. A handler that does its work synchronously and returns
-after the deadline gets the same: the runtime checks the deadline once more just before the commit.
+The host's endpoint deadline also caps the other two. At the deadline the runtime sets the call's cancellation signal,
+rolls the unit of work back and answers 504; your plugin's transaction ends then too, and so do its waits for a database
+connection. A handler that does its work synchronously and returns after the deadline gets the same: the runtime checks
+the deadline once more just before the commit.
 
 An operational module's handler runs in no unit of work. Its writes go through owners' internal contracts, each in the
 owner's own transaction, which ends at the deadline too. Its 504 therefore leaves the outcome open: a repeat with the

@@ -191,7 +191,8 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
                 route.pluginId(),
                 route.endpointId(),
                 route.method(),
-                route.path()))
+                route.path(),
+                route.accessPolicy().authentication()))
             .toList());
         List<PublishedRoute> published = normalized.stream()
             .map(route -> new PublishedRoute(route, EndpointPathTemplate.parse(route.path()),

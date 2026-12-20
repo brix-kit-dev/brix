@@ -107,7 +107,7 @@ final class EndpointAccessGuard {
     }
 
     private static void requirePermissions(EndpointRoute route, EndpointAccessPolicy policy, Set<String> granted) {
-        if (!policy.decision().satisfiedBy(policy.permissions(), granted)) {
+        if (!policy.permits(granted)) {
             throw deny(route, 403, EndpointAccessDeniedException.PERMISSION_DENIED,
                 "Permission denied");
         }

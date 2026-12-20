@@ -88,6 +88,7 @@ public final class HostBootstrapCoordinator {
                 .thenComparing(EndpointRouteDeclaration::path)
                 .thenComparing(EndpointRouteDeclaration::ownerId)
                 .thenComparing(EndpointRouteDeclaration::endpointId));
+            EndpointRouteValidator.validateOpenRoutes(declarations);
             EndpointRouteValidator.validate(List.copyOf(declarations));
             TenantGrantTable grants = plugins.preparedGrantTable();
             plugins.startPrepared();

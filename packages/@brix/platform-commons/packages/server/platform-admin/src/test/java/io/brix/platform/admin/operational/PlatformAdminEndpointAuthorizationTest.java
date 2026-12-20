@@ -24,10 +24,12 @@ import org.junit.jupiter.params.provider.MethodSource;
 import io.brix.platform.auth.PlatformPermissions;
 import io.brix.platform.auth.api.PermissionCode;
 import io.brix.platform.auth.api.RoleCode;
+import io.runtime.orchestrator.endpoint.ApprovedOpenEndpoints;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointAccessDeniedException;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
+import io.runtime.orchestrator.endpoint.EndpointRouteDeclaration;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptorLoader;
 import io.runtime.sdk.plugin.EndpointHandler;
@@ -117,6 +119,22 @@ class PlatformAdminEndpointAuthorizationTest {
         }
         assertEquals(List.of(), outside, "endpoint permissions outside PermissionCode");
         assertEquals(CATALOG_PERMISSIONS.size(), platformTokenEndpoints, "Platform Token endpoints checked");
+    }
+
+    /**
+     * Root BRX-RS-SECURITY-001, S-1; standard-link plan D300: the host does not start with an endpoint open to whoever
+     * calls it that the platform's list lacks. An entry of the list that no endpoint has left would approve one nobody
+     * looked at, so both are the same.
+     */
+    @Test
+    void itsOpenEndpointsAreTheOnesThePlatformApproved() {
+        Set<EndpointRouteDeclaration> open = descriptor.endpoints().values().stream()
+            .filter(endpoint -> !endpoint.accessPolicy().requiresVerifiedPrincipal())
+            .map(endpoint -> new EndpointRouteDeclaration(descriptor.identity().moduleId(), endpoint.endpointId(),
+                endpoint.method(), endpoint.path(), endpoint.accessPolicy().authentication()))
+            .collect(Collectors.toSet());
+
+        assertEquals(ApprovedOpenEndpoints.all(), open);
     }
 
     @Test

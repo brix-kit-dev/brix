@@ -163,6 +163,7 @@ class PluginManifestSchemaTest {
               "tasks": {"provides": []},
               "data": {
                 "storageId": "platform_tenant",
+                "migrationLocation": "db/migration/platform-tenant",
                 "outbox": "platform_tenant_outbox",
                 "inbox": "platform_tenant_inbox"
               }
@@ -212,9 +213,13 @@ class PluginManifestSchemaTest {
                     "request": {"schemaRef": "brix://schemas/app-booking/template-status-request/1.0.0"},
                     "response": {"schemaRef": "brix://schemas/app-booking/template-status-response/1.0.0"},
                     "handlerId": "app-booking.template.status.v1",
-                    "authentication": {"mode": "required"},
-                    "authorization": {"permissions": ["app-booking:template:read"]},
-                    "tenantContext": {"mode": "optional"},
+                    "authentication": {"mode": "required", "policyRef": "tenant-actor"},
+                    "authorization": {
+                      "permissions": ["app-booking:template:read"],
+                      "decision": "all",
+                      "resourcePolicyRef": "granted-scope"
+                    },
+                    "tenantContext": {"mode": "required", "sourcePolicyRef": "authenticated-tenant"},
                     "timeout": {"policyRef": "endpoint-default"},
                     "idempotency": {"mode": "not-applicable"}
                   }

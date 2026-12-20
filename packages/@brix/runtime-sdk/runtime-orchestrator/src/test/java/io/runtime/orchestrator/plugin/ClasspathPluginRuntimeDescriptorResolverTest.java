@@ -116,6 +116,7 @@ class ClasspathPluginRuntimeDescriptorResolverTest {
               consumes: []
             data:
               storageId: service_loaded_test
+              migrationLocation: db/migration/service-loaded-test
               inbox: service_loaded_test_inbox
             """).replace("    - id: io.example.capability.TestCapability\n      version: \">=3.0.10 <4.0.0\"\n",
             "    - id: io.example.capability.TestCapability\n      version: \">=3.0.10 <4.0.0\"\n"
@@ -243,9 +244,6 @@ class ClasspathPluginRuntimeDescriptorResolverTest {
         route.setIdempotency(java.util.Map.of("mode", "not-applicable"));
         assertEquals(null, ((io.runtime.orchestrator.endpoint.EndpointContract) contract.invoke(null, "plugin-x", route))
             .replay());
-        route.setIdempotency(java.util.Map.of("mode", "required"));
-        assertEquals(replay, ((io.runtime.orchestrator.endpoint.EndpointContract) contract.invoke(null, "plugin-x", route))
-            .replay());
         route.setIdempotency(java.util.Map.of("mode", "required", "retentionPolicyRef", "idempotency-24h"));
         assertEquals(replay, ((io.runtime.orchestrator.endpoint.EndpointContract) contract.invoke(null, "plugin-x", route))
             .replay());
@@ -264,7 +262,8 @@ class ClasspathPluginRuntimeDescriptorResolverTest {
         accessPolicy.setAccessible(true);
         io.runtime.manifest.model.PluginManifest.Route route = new io.runtime.manifest.model.PluginManifest.Route();
         route.setEndpointId("plugin-x.setup.v1");
-        route.setAuthorization(java.util.Map.of("permissions", java.util.List.of("bootstrap:create-first-admin")));
+        route.setAuthorization(java.util.Map.of("permissions", java.util.List.of("bootstrap:create-first-admin"),
+            "decision", "all", "resourcePolicyRef", "granted-scope"));
         route.setTenantContext(java.util.Map.of("mode", "forbidden"));
 
         route.setAuthentication(java.util.Map.of("mode", "required", "policyRef", "platform-token"));
@@ -276,6 +275,30 @@ class ClasspathPluginRuntimeDescriptorResolverTest {
             InvocationTargetException.class, () -> accessPolicy.invoke(null, "plugin-x", route));
         assertTrue(failure.getCause() instanceof PluginRuntimeException, String.valueOf(failure.getCause()));
         assertTrue(failure.getCause().getMessage().contains("only a platform operational module may declare"),
+            failure.getCause().getMessage());
+    }
+
+    @Test
+    void aRegisteredCrossTenantAccessIsItsOwners() throws Exception {
+        // Multi-tenant §6.4; standard-link plan D300.
+        Method accessPolicy = ClasspathPluginRuntimeDescriptorResolver.class.getDeclaredMethod(
+            "accessPolicy", String.class, io.runtime.manifest.model.PluginManifest.Route.class);
+        accessPolicy.setAccessible(true);
+        io.runtime.manifest.model.PluginManifest.Route route = new io.runtime.manifest.model.PluginManifest.Route();
+        route.setEndpointId("invitations.accept.v1");
+        route.setAuthentication(java.util.Map.of("mode", "required", "policyRef", "identity-token"));
+        route.setAuthorization(java.util.Map.of("resourcePolicyRef", "request-credential"));
+        route.setTenantContext(
+            java.util.Map.of("mode", "forbidden", "sourcePolicyRef", "first-owner-invitation-resolution"));
+
+        Object owners = accessPolicy.invoke(null, "platform-tenant", route);
+        assertEquals(Optional.of(
+                io.runtime.orchestrator.persistence.TenantAccessPolicy.FIRST_OWNER_INVITATION_RESOLUTION),
+            ((io.runtime.orchestrator.endpoint.EndpointAccessPolicy) owners).tenantSourcePolicy());
+        InvocationTargetException failure = org.junit.jupiter.api.Assertions.assertThrows(
+            InvocationTargetException.class, () -> accessPolicy.invoke(null, "plugin-x", route));
+        assertTrue(failure.getCause() instanceof PluginRuntimeException, String.valueOf(failure.getCause()));
+        assertTrue(failure.getCause().getMessage().contains("which only platform-tenant may declare"),
             failure.getCause().getMessage());
     }
 

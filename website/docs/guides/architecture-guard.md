@@ -195,7 +195,7 @@ events:
       eventType: PaymentCompleted
       schemaRange: ">=1.0.0 <2.0.0"
       handlerId: orders.payment-completed.v1
-      scopePolicyRef: orders-payment-tenant
+      scopePolicyRef: event-envelope
       publisherPolicyRef: payments-owner
       timeoutPolicyRef: event-standard
       concurrencyPolicyRef: partition-serial

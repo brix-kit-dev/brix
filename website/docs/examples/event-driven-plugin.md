@@ -124,14 +124,15 @@ endpoints:
         permissions:
           - sample-orders:order:place
         decision: all
-        resourcePolicyRef: sample-orders-place
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: required
-        source: runtime
+        sourcePolicyRef: authenticated-tenant
       timeout:
         policyRef: endpoint-default
       idempotency:
         mode: required
+        retentionPolicyRef: idempotency-24h
 events:
   publishes:
     - eventType: SampleOrderPlaced
@@ -241,7 +242,7 @@ events:
       eventType: SampleOrderPlaced
       schemaRange: ">=1.0.0 <2.0.0"
       handlerId: sample-shipping.prepare-shipment.v1
-      scopePolicyRef: sample-shipping-order-tenant
+      scopePolicyRef: event-envelope
       publisherPolicyRef: sample-orders-owner
       timeoutPolicyRef: event-standard
       concurrencyPolicyRef: partition-serial

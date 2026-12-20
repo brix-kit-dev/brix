@@ -23,6 +23,7 @@ capabilities:
 externalServices:
   - id: google-oauth-jwks
     baseUrlRef: google-oauth-jwks
+    authPolicyRef: none
     timeoutPolicyRef: external-default
     retryPolicyRef: external-idempotent-retry
     concurrencyPolicyRef: external-standard
@@ -40,7 +41,7 @@ externalServices:
 
   Under the `prod` and `production` profiles an address must be `https`. A path in the address is the prefix of
   every request path.
-- `authPolicyRef` is `none` (the default) in this release: the runtime adds no credentials.
+- `authPolicyRef` is `none` in this release: the runtime adds no credentials.
 
 | Policy | Meaning |
 |---|---|
@@ -49,7 +50,8 @@ externalServices:
 | `external-idempotent-retry` | A `GET`, `HEAD`, `PUT` or `DELETE` that gets no answer, or answers 502, 503 or 504, is sent again: up to 3 attempts, 100 ms apart and doubling, while the deadline allows. |
 | `external-standard` | Your plugin makes at most 16 calls to the service at once; one more fails at once. |
 
-Another name stops the plugin at startup, and so does an address that resolves to this host.
+A service names all its policies. Another name or a missing one stops the plugin at startup, and so does an address
+that resolves to this host.
 
 ## Making a call
 

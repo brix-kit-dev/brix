@@ -67,7 +67,7 @@ class EventSubscriptionGroupTest {
         await(group::isReady);
         // Kafka design §14 K22: the provided command is consumed like a subscription.
         String command = ConformanceWorld.SUBSCRIBER + ".command." + ConformanceWorld.COMMAND_HANDLER;
-        String fanout = ConformanceWorld.SUBSCRIBER + "." + ConformanceWorld.SETUP_HANDLER;
+        String fanout = ConformanceWorld.SETUP_SUBSCRIBER + "." + ConformanceWorld.SETUP_HANDLER;
         assertEquals(List.of("prepare [" + ConformanceWorld.SETUP_EVENT + ", " + ConformanceWorld.EVENT + "] ["
                 + SUBSCRIPTION + ", " + fanout + ", " + command + "]",
             "consume " + SUBSCRIPTION, "consume " + fanout, "consume " + command), broker.calls);

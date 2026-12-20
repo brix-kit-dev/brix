@@ -345,14 +345,19 @@ class JdbcOwnerEndpointIdempotencyTest {
                   handlerId: tickets.create.v1
                   authentication:
                     mode: required
+                    policyRef: tenant-actor
                   authorization:
                     permissions: [tickets-owner:ticket:create]
+                    decision: all
+                    resourcePolicyRef: granted-scope
                   tenantContext:
                     mode: required
+                    sourcePolicyRef: authenticated-tenant
                   timeout:
                     policyRef: endpoint-default
                   idempotency:
                     mode: required
+                    retentionPolicyRef: idempotency-24h
             capabilities:
               required:
                 - id: io.runtime.sdk.capability.PersistenceCapability
@@ -371,6 +376,7 @@ class JdbcOwnerEndpointIdempotencyTest {
               provides: []
             data:
               storageId: %s
+              migrationLocation: db/migration/tickets-owner
             """.formatted(storageId));
         return roots.resolve("owner").toUri().toURL();
     }

@@ -574,10 +574,10 @@ endpoints:
         permissions:
           - todo:read
         decision: all
-        resourcePolicyRef: todo-read
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: required
-        source: runtime
+        sourcePolicyRef: authenticated-tenant
       timeout:
         policyRef: endpoint-default
       idempotency:
@@ -598,10 +598,10 @@ endpoints:
         permissions:
           - todo:write
         decision: all
-        resourcePolicyRef: todo-write
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: required
-        source: runtime
+        sourcePolicyRef: authenticated-tenant
       timeout:
         policyRef: endpoint-default
       idempotency:
@@ -622,10 +622,10 @@ endpoints:
         permissions:
           - todo:write
         decision: all
-        resourcePolicyRef: todo-write
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: required
-        source: runtime
+        sourcePolicyRef: authenticated-tenant
       timeout:
         policyRef: endpoint-default
       # Completing twice changes nothing and publishes the event once.

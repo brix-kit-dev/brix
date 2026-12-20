@@ -17,34 +17,36 @@ package io.runtime.orchestrator.endpoint;
 
 import java.util.Collection;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 import io.runtime.orchestrator.persistence.TenantAccessPolicy;
 
 /**
- * Dispatcher security policy of one manifest-declared endpoint.
+ * Who may call one manifest-declared endpoint, on which data and in which tenant. The Dispatcher enforces it before the
+ * handler runs.
  *
- * <p>The policy is built only from the {@code authentication},
- * {@code authorization} and {@code tenantContext} sections of an endpoint
- * declaration. {@code authorization.permissions} is the only source of
- * permission IDs checked against the verified principal. Named references such
- * as {@code authorization.policyRef}/{@code resourcePolicyRef}, and the
- * {@code timeout} or {@code idempotency} policy references of the same
- * declaration, are never interpreted as permissions.</p>
+ * <p>The policy is built only from the {@code authentication}, {@code authorization} and {@code tenantContext} sections
+ * of the endpoint's declaration. Every reference in them names one of the policies below. A name the runtime does not
+ * know, a field that is left out and two policies that do not go together stop the module at startup; nothing stands in
+ * for them (root BRX-RS-MANIFEST-017, MANIFEST-018; standard-link plan D300).</p>
  *
- * <p>Step-up re-verification ({@code acr}/{@code max_age}, BRX-RS-SECURITY-015)
- * is not enforced by this Dispatcher yet, so a declaration that asks for it is
- * rejected instead of being published unchecked.</p>
+ * <p>{@code authorization.permissions} is the only source of permission IDs checked against the verified principal. An
+ * endpoint without permissions says why it needs none: its resource policy is {@link ResourcePolicy#PUBLIC_DATA} or
+ * {@link ResourcePolicy#REQUEST_CREDENTIAL}.</p>
+ *
+ * <p>This Dispatcher does not enforce step-up re-verification ({@code acr}/{@code max_age}, BRX-RS-SECURITY-015) yet,
+ * so a declaration has no field to ask for it.</p>
  *
  * @param authentication declared authentication mode
- * @param tokenPolicy token class accepted when authentication is required
+ * @param tokenPolicy the token the endpoint takes
  * @param permissions permission IDs the verified principal must hold
- * @param decision combination rule for {@code permissions}
- * @param authorizationPolicyRef named, non-permission authorization policy reference
+ * @param decision combination rule for {@code permissions}; empty when there are none
+ * @param resourcePolicy what decides on which data the caller may act
  * @param tenantContext declared tenant context mode
  * @param tenantSourcePolicy registered cross-tenant policy that supplies the tenant of an entry
  *        without a tenant context ({@code tenantContext.sourcePolicyRef}, multi-tenant §6.4)
@@ -55,27 +57,13 @@ public record EndpointAccessPolicy(
         AuthenticationMode authentication,
         TokenPolicy tokenPolicy,
         Set<String> permissions,
-        PermissionDecision decision,
-        String authorizationPolicyRef,
+        Optional<PermissionDecision> decision,
+        ResourcePolicy resourcePolicy,
         TenantContextMode tenantContext,
         Optional<TenantAccessPolicy> tenantSourcePolicy) {
 
-    /** The tenant source of an entry that requires a tenant context: the verified token. */
+    /** The tenant source of an entry with a tenant context: the verified token. */
     static final String AUTHENTICATED_TENANT = "authenticated-tenant";
-
-    /**
-     * Creates a policy whose tenant comes from the verified token, or that has none.
-     */
-    public EndpointAccessPolicy(
-            AuthenticationMode authentication,
-            TokenPolicy tokenPolicy,
-            Set<String> permissions,
-            PermissionDecision decision,
-            String authorizationPolicyRef,
-            TenantContextMode tenantContext) {
-        this(authentication, tokenPolicy, permissions, decision, authorizationPolicyRef, tenantContext,
-            Optional.empty());
-    }
 
     /**
      * Validates the policy and defensively copies the permission set.
@@ -91,35 +79,44 @@ public record EndpointAccessPolicy(
         }
         permissions = Set.copyOf(permissions);
         decision = Objects.requireNonNull(decision, "decision must not be null");
-        authorizationPolicyRef = authorizationPolicyRef == null ? "" : authorizationPolicyRef.trim();
+        resourcePolicy = Objects.requireNonNull(resourcePolicy, "resourcePolicy must not be null");
         tenantContext = Objects.requireNonNull(tenantContext, "tenantContext must not be null");
         tenantSourcePolicy = Objects.requireNonNull(tenantSourcePolicy, "tenantSourcePolicy must not be null");
-        if (tenantContext == TenantContextMode.REQUIRED && tenantSourcePolicy.isPresent()) {
-            throw new IllegalArgumentException("tenantContext.mode=required takes its tenant from the verified token; "
-                + "a cross-tenant policy cannot replace it");
-        }
-        if (authentication != AuthenticationMode.REQUIRED && tokenPolicy != TokenPolicy.ANY_VERIFIED) {
+        if (tokenPolicy.mode() != authentication) {
             throw new IllegalArgumentException("authentication.policyRef '" + tokenPolicy.value()
-                + "' requires authentication.mode=required");
+                + "' requires authentication.mode=" + tokenPolicy.mode().value());
         }
-        if (authentication != AuthenticationMode.REQUIRED && !permissions.isEmpty()) {
-            throw new IllegalArgumentException("authorization.permissions require authentication.mode=required");
+        if (decision.isPresent() == permissions.isEmpty()) {
+            throw new IllegalArgumentException(
+                "authorization.permissions and authorization.decision are declared together");
         }
-        if (authentication != AuthenticationMode.REQUIRED && tenantContext == TenantContextMode.REQUIRED) {
-            throw new IllegalArgumentException("tenantContext.mode=required requires authentication.mode=required");
+        if (permissions.isEmpty() == (resourcePolicy == ResourcePolicy.GRANTED_SCOPE)) {
+            throw new IllegalArgumentException("authorization.resourcePolicyRef '" + resourcePolicy.value() + "' "
+                + (permissions.isEmpty() ? "needs authorization.permissions"
+                    : "is for an endpoint without authorization.permissions"));
+        }
+        if (!resourcePolicy.goesWith(tokenPolicy)) {
+            throw new IllegalArgumentException("authorization.resourcePolicyRef '" + resourcePolicy.value()
+                + "' does not go with authentication.policyRef '" + tokenPolicy.value() + "'; it goes with "
+                + resourcePolicy.tokenPolicies());
         }
         if (tenantContext == TenantContextMode.REQUIRED && tokenPolicy.tenantTokenRole().isEmpty()) {
             throw new IllegalArgumentException("tenantContext.mode=required requires authentication.policyRef "
                 + "'tenant-actor' or 'tenant-subject'");
         }
-        if (tokenPolicy == TokenPolicy.BOOTSTRAP_SETUP && tenantContext != TenantContextMode.FORBIDDEN) {
-            // super-admin 4.0.1 BRX-SA-BOOT-004: a bootstrap session has no tenant context.
-            throw new IllegalArgumentException("authentication.policyRef 'bootstrap-setup' requires "
-                + "tenantContext.mode=forbidden");
+        if ((tokenPolicy == TokenPolicy.BOOTSTRAP_SETUP || tokenPolicy == TokenPolicy.IDENTITY_TOKEN)
+                && tenantContext != TenantContextMode.FORBIDDEN) {
+            // super-admin BRX-SA-BOOT-004, multi-tenant BRX-TENANT-ENTRY-005: neither caller has a tenant context.
+            throw new IllegalArgumentException("authentication.policyRef '" + tokenPolicy.value()
+                + "' requires tenantContext.mode=forbidden");
         }
-        if (permissions.isEmpty() && authorizationPolicyRef.isEmpty()) {
-            throw new IllegalArgumentException(
-                "authorization must declare permissions or a policyRef/resourcePolicyRef");
+        if (tenantSourcePolicy.isPresent() && tenantContext != TenantContextMode.FORBIDDEN) {
+            throw new IllegalArgumentException("tenantContext.mode=" + tenantContext.value()
+                + " takes its tenant from the verified token; a cross-tenant policy cannot replace it");
+        }
+        if (tenantSourcePolicy.filter(TenantAccessPolicy::keyBoundByRuntime).isPresent()) {
+            throw new IllegalArgumentException("tenantContext.sourcePolicyRef '" + tenantSourcePolicy.get().id()
+                + "' is not for endpoints: the runtime binds its key elsewhere (multi-tenant §6.4)");
         }
     }
 
@@ -131,30 +128,35 @@ public record EndpointAccessPolicy(
      * @param authorization {@code authorization} section
      * @param tenantContext {@code tenantContext} section
      * @return validated policy
-     * @throws IllegalArgumentException when a section is missing or declares an
-     *         unsupported value
+     * @throws IllegalArgumentException when a section or a field is missing or names
+     *         something the runtime does not know
      */
     public static EndpointAccessPolicy fromDeclaration(
             Map<String, ?> authentication,
             Map<String, ?> authorization,
             Map<String, ?> tenantContext) {
-        rejectStepUp(authentication, "authentication");
-        rejectStepUp(authorization, "authorization");
-        String resourcePolicyRef = text(authorization, "authorization", "resourcePolicyRef");
+        String decision = text(authorization, "authorization", "decision");
+        TenantContextMode tenantMode = TenantContextMode.fromValue(text(tenantContext, "tenantContext", "mode"));
         return new EndpointAccessPolicy(
             AuthenticationMode.fromValue(text(authentication, "authentication", "mode")),
             TokenPolicy.fromValue(text(authentication, "authentication", "policyRef")),
             permissions(authorization),
-            PermissionDecision.fromValue(text(authorization, "authorization", "decision")),
-            resourcePolicyRef.isEmpty()
-                ? text(authorization, "authorization", "policyRef")
-                : resourcePolicyRef,
-            TenantContextMode.fromValue(text(tenantContext, "tenantContext", "mode")),
-            tenantSourcePolicy(text(tenantContext, "tenantContext", "sourcePolicyRef")));
+            decision.isEmpty() ? Optional.empty() : Optional.of(PermissionDecision.fromValue(decision)),
+            ResourcePolicy.fromValue(text(authorization, "authorization", "resourcePolicyRef")),
+            tenantMode,
+            tenantSourcePolicy(tenantMode, text(tenantContext, "tenantContext", "sourcePolicyRef")));
     }
 
-    private static Optional<TenantAccessPolicy> tenantSourcePolicy(String reference) {
-        if (reference.isEmpty() || AUTHENTICATED_TENANT.equals(reference)) {
+    private static Optional<TenantAccessPolicy> tenantSourcePolicy(TenantContextMode mode, String reference) {
+        if (mode != TenantContextMode.FORBIDDEN) {
+            if (!AUTHENTICATED_TENANT.equals(reference)) {
+                throw new IllegalArgumentException("tenantContext.mode=" + mode.value() + " takes its tenant from the "
+                    + "verified token, so tenantContext.sourcePolicyRef is '" + AUTHENTICATED_TENANT + "', not '"
+                    + reference + "'");
+            }
+            return Optional.empty();
+        }
+        if (reference.isEmpty()) {
             return Optional.empty();
         }
         return Optional.of(TenantAccessPolicy.byId(reference).orElseThrow(() -> new IllegalArgumentException(
@@ -172,17 +174,14 @@ public record EndpointAccessPolicy(
         return authentication == AuthenticationMode.REQUIRED;
     }
 
-    private static void rejectStepUp(Map<String, ?> section, String sectionName) {
-        if (section == null) {
-            return;
-        }
-        for (String field : List.of("acr", "max_age", "maxAge")) {
-            if (section.containsKey(field)) {
-                throw new IllegalArgumentException(sectionName + "." + field
-                    + " declares step-up re-verification (BRX-RS-SECURITY-015), "
-                    + "which this Dispatcher does not enforce yet");
-            }
-        }
+    /**
+     * Returns whether a caller with these permissions may call the endpoint.
+     *
+     * @param granted permission IDs of the verified principal
+     * @return {@code true} when it holds what the endpoint declares, or the endpoint declares none
+     */
+    boolean permits(Set<String> granted) {
+        return decision.isEmpty() || decision.get().satisfiedBy(permissions, granted);
     }
 
     private static String text(Map<String, ?> section, String sectionName, String field) {
@@ -196,7 +195,7 @@ public record EndpointAccessPolicy(
         if (!(value instanceof CharSequence)) {
             throw new IllegalArgumentException(sectionName + "." + field + " must be a string");
         }
-        return value.toString().trim();
+        return value.toString();
     }
 
     private static Set<String> permissions(Map<String, ?> authorization) {
@@ -212,7 +211,7 @@ public record EndpointAccessPolicy(
             if (!(permission instanceof CharSequence) || permission.toString().isBlank()) {
                 throw new IllegalArgumentException("authorization.permissions must contain permission IDs");
             }
-            result.add(permission.toString().trim());
+            result.add(permission.toString());
         }
         return result;
     }
@@ -223,20 +222,14 @@ public record EndpointAccessPolicy(
     public enum AuthenticationMode {
         /** A Runtime-verified principal is required before the handler runs. */
         REQUIRED("required"),
-        /** Approved anonymous entry; no Runtime principal is required. */
+        /** An entry without a verified principal, which {@link ApprovedOpenEndpoints} must list. */
         ANONYMOUS("anonymous"),
         /**
          * Setup-token entry whose one-time token is verified by its Data Owner: the legacy platform setup of
-         * exemption EX-2026-002, whose endpoints identity-auth M1 slice 4 deletes.
+         * exemption EX-2026-002, whose endpoints identity-auth M1 slice 4 deletes. {@link ApprovedOpenEndpoints} lists
+         * them too, because the runtime verifies no caller here either.
          */
         SETUP_TOKEN("setup-token");
-
-        /**
-         * The mode a bootstrap entry declared before standard-link plan point 10b-7a: the runtime verifies the
-         * bootstrap session now, and the entry declares {@code required} with the {@code bootstrap-setup} token
-         * policy.
-         */
-        private static final String RETIRED_BOOTSTRAP_SETUP = "bootstrap-setup";
 
         private final String value;
 
@@ -262,54 +255,68 @@ public record EndpointAccessPolicy(
                     return mode;
                 }
             }
-            if (RETIRED_BOOTSTRAP_SETUP.equals(value)) {
-                throw new IllegalArgumentException("authentication.mode 'bootstrap-setup' is gone: the runtime "
-                    + "verifies the bootstrap session, so declare mode 'required' with policyRef 'bootstrap-setup'");
-            }
             throw new IllegalArgumentException("Unsupported authentication.mode '" + value + "'");
         }
     }
 
     /**
-     * Token class accepted by an endpoint, declared by
-     * {@code authentication.policyRef}.
+     * The token an endpoint takes, declared by {@code authentication.policyRef}. Each policy belongs to one
+     * {@link AuthenticationMode}.
      */
     public enum TokenPolicy {
-        /**
-         * No {@code policyRef}: any Runtime-verified principal is accepted, except a bootstrap session, which only
-         * {@link #BOOTSTRAP_SETUP} accepts.
-         */
-        ANY_VERIFIED(""),
+        /** None: the platform has approved the endpoint without a verified caller. */
+        APPROVED_ANONYMOUS("approved-anonymous", AuthenticationMode.ANONYMOUS),
+        /** A one-time setup token, which the runtime hands on and the identity owner verifies (EX-2026-002). */
+        PLATFORM_SETUP_TOKEN("platform-setup-token", AuthenticationMode.SETUP_TOKEN),
         /** Formal platform access token: role {@code platform-admin}, type {@code access}, scope {@code PLATFORM}. */
-        PLATFORM_TOKEN("platform-token"),
+        PLATFORM_TOKEN("platform-token", AuthenticationMode.REQUIRED),
         /** Tenant user access token: role and scope {@code actor} or {@code subject}, type {@code access}. */
-        AUTHENTICATED_USER("authenticated-user"),
+        AUTHENTICATED_USER("authenticated-user", AuthenticationMode.REQUIRED),
         /** Tenant management API: only actor access tokens (role and scope {@code actor}). */
-        TENANT_ACTOR("tenant-actor"),
+        TENANT_ACTOR("tenant-actor", AuthenticationMode.REQUIRED),
         /** Tenant end-user API: only subject access tokens (role and scope {@code subject}). */
-        TENANT_SUBJECT("tenant-subject"),
+        TENANT_SUBJECT("tenant-subject", AuthenticationMode.REQUIRED),
+        /**
+         * The identity a login transaction has just verified and that has chosen no tenant yet: the short-lived
+         * identity token, type and scope {@code identity}, which carries no role and no permission (multi-tenant
+         * BRX-TENANT-ENTRY-005).
+         */
+        IDENTITY_TOKEN("identity-token", AuthenticationMode.REQUIRED),
         /**
          * The bootstrap entries of a platform operational module (super-admin 4.0.1 §6, BRX-SA-BOOT-004): only the
          * short-lived bootstrap session, role {@code bootstrap}, type {@code BOOTSTRAP_SETUP}, scope
          * {@code BOOTSTRAP}. Its principal is the session (standard-link plan point 10b-7a, D96).
          */
-        BOOTSTRAP_SETUP("bootstrap-setup");
+        BOOTSTRAP_SETUP("bootstrap-setup", AuthenticationMode.REQUIRED);
 
         private static final String ACCESS_TOKEN = "access";
 
-        private final String value;
+        private static final String IDENTITY = "identity";
 
-        TokenPolicy(String value) {
+        private final String value;
+        private final AuthenticationMode mode;
+
+        TokenPolicy(String value, AuthenticationMode mode) {
             this.value = value;
+            this.mode = mode;
         }
 
         /**
          * Returns the manifest value.
          *
-         * @return manifest value; empty for {@link #ANY_VERIFIED}
+         * @return manifest value
          */
         public String value() {
             return value;
+        }
+
+        /**
+         * Returns the authentication mode the policy belongs to.
+         *
+         * @return the mode
+         */
+        public AuthenticationMode mode() {
+            return mode;
         }
 
         /**
@@ -318,15 +325,13 @@ public record EndpointAccessPolicy(
          * @param tokenRole verified token role, or {@code null}
          * @param tokenType verified token type, or {@code null}
          * @param tokenScope verified token scope, or {@code null}
-         * @return {@code true} when the token class matches
+         * @return {@code true} when the token class matches; a policy without a verified token matches none
          */
         public boolean accepts(String tokenRole, String tokenType, String tokenScope) {
-            boolean bootstrapSession = "bootstrap".equals(tokenRole)
-                || "BOOTSTRAP_SETUP".equals(tokenType)
-                || "BOOTSTRAP".equals(tokenScope);
             return switch (this) {
+                case APPROVED_ANONYMOUS, PLATFORM_SETUP_TOKEN -> false;
+                case IDENTITY_TOKEN -> IDENTITY.equals(tokenType) && IDENTITY.equals(tokenScope);
                 // super-admin 4.0.1 SA-7: a bootstrap session is valid only for the bootstrap entries.
-                case ANY_VERIFIED -> !bootstrapSession;
                 case BOOTSTRAP_SETUP -> "bootstrap".equals(tokenRole)
                     && "BOOTSTRAP_SETUP".equals(tokenType)
                     && "BOOTSTRAP".equals(tokenScope);
@@ -367,6 +372,65 @@ public record EndpointAccessPolicy(
     }
 
     /**
+     * What decides on which data the caller may act, declared by {@code authorization.resourcePolicyRef}. Each policy
+     * goes with the tokens it makes sense for.
+     */
+    public enum ResourcePolicy {
+        /**
+         * The scope of the permissions the caller holds. The Dispatcher hands it to the handler, and the resource owner
+         * applies it to its own queries: the tenant's data or the caller's own (multi-tenant BRX-TENANT-AUTHZ-006). A
+         * platform permission is not limited to a tenant's data.
+         */
+        GRANTED_SCOPE("granted-scope", TokenPolicy.PLATFORM_TOKEN, TokenPolicy.AUTHENTICATED_USER,
+            TokenPolicy.TENANT_ACTOR, TokenPolicy.TENANT_SUBJECT, TokenPolicy.BOOTSTRAP_SETUP),
+        /**
+         * Data its owner shows to everybody, never personal data. End users and anonymous callers read it without a
+         * permission; staff use a management endpoint that declares one (multi-tenant BRX-TENANT-AUTHZ-011).
+         */
+        PUBLIC_DATA("public-data", TokenPolicy.APPROVED_ANONYMOUS, TokenPolicy.TENANT_SUBJECT),
+        /**
+         * The credential the request itself carries, such as a password, a setup code or a one-time invitation token:
+         * the data owner checks it and acts on what it was issued for, nothing else.
+         */
+        REQUEST_CREDENTIAL("request-credential", TokenPolicy.APPROVED_ANONYMOUS, TokenPolicy.PLATFORM_SETUP_TOKEN,
+            TokenPolicy.IDENTITY_TOKEN);
+
+        private final String value;
+        private final Set<TokenPolicy> tokenPolicies;
+
+        ResourcePolicy(String value, TokenPolicy... tokenPolicies) {
+            this.value = value;
+            this.tokenPolicies = Set.of(tokenPolicies);
+        }
+
+        /**
+         * Returns the manifest value.
+         *
+         * @return manifest value
+         */
+        public String value() {
+            return value;
+        }
+
+        boolean goesWith(TokenPolicy tokenPolicy) {
+            return tokenPolicies.contains(tokenPolicy);
+        }
+
+        private Set<String> tokenPolicies() {
+            return tokenPolicies.stream().map(TokenPolicy::value).collect(Collectors.toCollection(TreeSet::new));
+        }
+
+        static ResourcePolicy fromValue(String value) {
+            for (ResourcePolicy policy : values()) {
+                if (policy.value.equals(value)) {
+                    return policy;
+                }
+            }
+            throw new IllegalArgumentException("Unsupported authorization.resourcePolicyRef '" + value + "'");
+        }
+    }
+
+    /**
      * Declared {@code authorization.decision}.
      */
     public enum PermissionDecision {
@@ -389,18 +453,12 @@ public record EndpointAccessPolicy(
          * @return {@code true} when the decision is satisfied
          */
         public boolean satisfiedBy(Set<String> required, Set<String> granted) {
-            if (required.isEmpty()) {
-                return true;
-            }
             return this == ALL
                 ? granted.containsAll(required)
                 : required.stream().anyMatch(granted::contains);
         }
 
         static PermissionDecision fromValue(String value) {
-            if (value.isEmpty()) {
-                return ALL;
-            }
             for (PermissionDecision decision : values()) {
                 if (decision.value.equals(value)) {
                     return decision;
@@ -425,6 +483,15 @@ public record EndpointAccessPolicy(
 
         TenantContextMode(String value) {
             this.value = value;
+        }
+
+        /**
+         * Returns the manifest value.
+         *
+         * @return manifest value
+         */
+        public String value() {
+            return value;
         }
 
         static TenantContextMode fromValue(String value) {

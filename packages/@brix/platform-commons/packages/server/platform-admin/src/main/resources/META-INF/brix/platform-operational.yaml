@@ -58,10 +58,13 @@ endpoints:
       response:
         schemaRef: brix://schemas/platform-admin/bootstrap-status/1.0.0
       handlerId: platform.bootstrap.status
+      # The runtime serves an endpoint without a verified caller only when the platform has approved it (root
+      # BRX-RS-SECURITY-001): its ApprovedOpenEndpoints lists this one and the six below that are not `required`.
       authentication:
         mode: anonymous
+        policyRef: approved-anonymous
       authorization:
-        policyRef: bootstrap:status
+        resourcePolicyRef: public-data
       tenantContext:
         mode: forbidden
       timeout:
@@ -79,8 +82,9 @@ endpoints:
       handlerId: platform.bootstrap.session
       authentication:
         mode: anonymous
+        policyRef: approved-anonymous
       authorization:
-        policyRef: bootstrap:session
+        resourcePolicyRef: request-credential
       tenantContext:
         mode: forbidden
       timeout:
@@ -106,6 +110,8 @@ endpoints:
       authorization:
         permissions:
           - bootstrap:create-first-admin
+        decision: all
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: forbidden
       timeout:
@@ -115,6 +121,7 @@ endpoints:
       # so a repeat of the same call gets the first answer, and anything else it asks is refused (D95).
       idempotency:
         mode: required
+        retentionPolicyRef: idempotency-24h
         writeContract: brix.internal.platform.bootstrap-administration
     - endpointId: platform.auth.setup.validate.v1
       transport: http
@@ -127,8 +134,9 @@ endpoints:
       handlerId: platform.auth.setup.validate
       authentication:
         mode: setup-token
+        policyRef: platform-setup-token
       authorization:
-        policyRef: setup:validate
+        resourcePolicyRef: request-credential
       tenantContext:
         mode: forbidden
       timeout:
@@ -146,8 +154,9 @@ endpoints:
       handlerId: platform.auth.setup.totp.init
       authentication:
         mode: setup-token
+        policyRef: platform-setup-token
       authorization:
-        policyRef: setup:totp-init
+        resourcePolicyRef: request-credential
       tenantContext:
         mode: forbidden
       timeout:
@@ -167,8 +176,9 @@ endpoints:
       handlerId: platform.auth.setup.complete
       authentication:
         mode: setup-token
+        policyRef: platform-setup-token
       authorization:
-        policyRef: setup:complete
+        resourcePolicyRef: request-credential
       tenantContext:
         mode: forbidden
       timeout:
@@ -188,8 +198,9 @@ endpoints:
       handlerId: platform.auth.login
       authentication:
         mode: anonymous
+        policyRef: approved-anonymous
       authorization:
-        policyRef: platform-auth:login
+        resourcePolicyRef: request-credential
       tenantContext:
         mode: forbidden
       timeout:
@@ -207,8 +218,9 @@ endpoints:
       handlerId: platform.auth.login.totp
       authentication:
         mode: anonymous
+        policyRef: approved-anonymous
       authorization:
-        policyRef: platform-auth:login-totp
+        resourcePolicyRef: request-credential
       tenantContext:
         mode: forbidden
       timeout:
@@ -235,6 +247,7 @@ endpoints:
         permissions:
           - platform:admin:read
         decision: all
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: forbidden
       timeout:
@@ -261,6 +274,7 @@ endpoints:
         permissions:
           - platform:tenant:read
         decision: all
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: forbidden
       timeout:
@@ -285,6 +299,7 @@ endpoints:
         permissions:
           - platform:tenant:read
         decision: all
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: forbidden
       timeout:
@@ -307,6 +322,7 @@ endpoints:
         permissions:
           - platform:tenant:create
         decision: all
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: forbidden
       timeout:
@@ -315,6 +331,7 @@ endpoints:
       # owner's table (root BRX-RS-MANIFEST-018, HOST-020; standard-link plan point 10b-3).
       idempotency:
         mode: required
+        retentionPolicyRef: idempotency-24h
         writeContract: brix.internal.tenant.administration
     - endpointId: platform.tenants.first-owner-invitations.create.v1
       transport: http
@@ -332,6 +349,7 @@ endpoints:
         permissions:
           - platform:tenant:first-owner-invite
         decision: all
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: forbidden
       timeout:
@@ -340,6 +358,7 @@ endpoints:
       # owner's table (root BRX-RS-MANIFEST-018, HOST-020; standard-link plan point 10b-4).
       idempotency:
         mode: required
+        retentionPolicyRef: idempotency-24h
         writeContract: brix.internal.tenant.administration
     - endpointId: platform.tenants.first-owner-invitations.current.v1
       transport: http
@@ -360,6 +379,7 @@ endpoints:
         permissions:
           - platform:tenant:first-owner-invite
         decision: all
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: forbidden
       timeout:
@@ -382,6 +402,7 @@ endpoints:
         permissions:
           - platform:tenant:first-owner-invite
         decision: all
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: forbidden
       timeout:
@@ -390,6 +411,7 @@ endpoints:
       # contract, in the tenant owner's table (root BRX-RS-MANIFEST-018, HOST-020; standard-link plan point 10b-5).
       idempotency:
         mode: required
+        retentionPolicyRef: idempotency-24h
         writeContract: brix.internal.tenant.administration
     - endpointId: platform.tenants.first-owner-invitations.revoke.v1
       transport: http
@@ -409,6 +431,7 @@ endpoints:
         permissions:
           - platform:tenant:first-owner-invite
         decision: all
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: forbidden
       timeout:
@@ -418,6 +441,7 @@ endpoints:
       # table (root BRX-RS-MANIFEST-018, HOST-020; standard-link plan point 10b-6).
       idempotency:
         mode: required
+        retentionPolicyRef: idempotency-24h
         writeContract: brix.internal.tenant.administration
     - endpointId: platform.audit-logs.list.v1
       transport: http
@@ -435,6 +459,7 @@ endpoints:
         permissions:
           - platform:audit:read
         decision: all
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: forbidden
       timeout:

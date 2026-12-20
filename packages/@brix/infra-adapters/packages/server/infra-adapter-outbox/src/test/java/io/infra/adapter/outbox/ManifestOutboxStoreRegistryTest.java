@@ -154,6 +154,7 @@ class ManifestOutboxStoreRegistryTest {
                   provides: []
                 data:
                   storageId: %s
+                  migrationLocation: db/migration/outbox-test
                   outbox: %s
                   inbox: %s_inbox
                 permissions: []

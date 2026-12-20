@@ -131,7 +131,7 @@ class EndpointExactNumbersTest {
             return Map.of();
         };
         DefaultPluginEndpointDispatcher dispatcher = dispatcher(new EndpointRoute("test-plugin", "test.legacy.v1",
-            "POST", PATH, TestEndpointAccessPolicies.anonymous("test-public"), legacy, EndpointContract.none()));
+            "POST", PATH, TestEndpointAccessPolicies.anonymous(), legacy, EndpointContract.none()));
         Object body = JSON.readValue("{\"amount\": 12345678901234567.89}", Object.class);
 
         dispatcher.invoke("POST", PATH, body, () -> {
@@ -173,7 +173,7 @@ class EndpointExactNumbersTest {
     @Test
     void aQueryParameterIsHeldToTheSameLength() {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher(new EndpointRoute("test-plugin", "test.payments.v1",
-            "GET", PATH, TestEndpointAccessPolicies.anonymous("test-public"), new Pay(),
+            "GET", PATH, TestEndpointAccessPolicies.anonymous(), new Pay(),
             new EndpointContract(PAYMENT, "", 200)));
 
         EndpointRequestInvalidException refused = assertTimeoutPreemptively(Duration.ofSeconds(10),
@@ -185,10 +185,7 @@ class EndpointExactNumbersTest {
 
     /** Calls as the runtime's controller does: the body as the host's mapper reads it, and its text read exactly. */
     private static Object post(DefaultPluginEndpointDispatcher dispatcher, String text, String key) {
-        Map<String, List<String>> headers = new HashMap<>();
-        headers.put("x-actor-id", List.of("u-1"));
-        headers.put("x-tenant-id", List.of("42"));
-        headers.put("x-auth-permission", List.of("payments:create"));
+        Map<String, List<String>> headers = new HashMap<>(TestEndpointAccessPolicies.tenantOwner("u-1", "42"));
         if (key != null) {
             headers.put("Idempotency-Key", List.of(key));
         }
@@ -202,14 +199,14 @@ class EndpointExactNumbersTest {
 
     private DefaultPluginEndpointDispatcher dispatcher() {
         return dispatcher(new EndpointRoute("test-plugin", "test.payments.v1", "POST", PATH,
-            TestEndpointAccessPolicies.authenticated("payments:create"), new Pay(),
+            TestEndpointAccessPolicies.tenantActor("payments:create"), new Pay(),
             new EndpointContract(PAYMENT, "", 201)));
     }
 
     private DefaultPluginEndpointDispatcher replaying() {
         return dispatcher(new EndpointRoute("test-plugin", "test.payments.v1", "POST", PATH,
-            TestEndpointAccessPolicies.authenticated("payments:create"), new Pay(),
-            new EndpointContract(PAYMENT, "", 201, null,
+            TestEndpointAccessPolicies.tenantActor("payments:create"), new Pay(),
+            new EndpointContract(PAYMENT, "", 201, EndpointPolicies.TIMEOUT_DEFAULT,
                 new EndpointContract.Replay("payments.create.v1", Duration.ofHours(24)))));
     }
 
@@ -217,7 +214,7 @@ class EndpointExactNumbersTest {
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(
             EndpointPolicies.Limits.defaults(Duration.ofSeconds(5)), EndpointInvocationBoundary.direct(), JSON,
             EndpointTracing.NOOP, EndpointMetrics.NOOP, () -> records);
-        dispatcher.replaceSnapshot(List.of(route));
+        dispatcher.replaceSnapshot(List.of(route), TestEndpointAccessPolicies.ownerGrants("payments:create"));
         return dispatcher;
     }
 

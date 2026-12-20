@@ -117,7 +117,7 @@ class FirstOwnerInviteeSetupCompletedHandlerTest {
         return new EventInvocation<>(
             new EventEnvelope<>("event-1", "FirstOwnerInviteeSetupCompleted", "1.0.0", Instant.now(), "platform-identity",
                 EventScope.PLATFORM, null, "correlation-1", null, traceparent, "5", event, EventReliability.CRITICAL),
-            new PublisherDecision("platform-identity", null), new TraceContext(traceparent, null),
+            new PublisherDecision("platform-identity", "platform-identity-owner"), new TraceContext(traceparent, null),
             Instant.now().plusSeconds(30), CancellationSignal.none(), 1);
     }
 }

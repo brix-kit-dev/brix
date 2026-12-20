@@ -17,8 +17,7 @@ import java.util.Set;
  * @param requestSchemaRef the request's {@code brix://schemas/...} reference, blank when none is declared
  * @param responseSchemaRef the response's {@code brix://schemas/...} reference, blank when none is declared
  * @param status the status a success answers with: 200, 201, 202 or 204
- * @param timeoutPolicyRef the deadline policy of {@link EndpointPolicies}; blank means
- *     {@value EndpointPolicies#TIMEOUT_DEFAULT}
+ * @param timeoutPolicyRef the deadline policy of {@link EndpointPolicies}
  * @param replay how the runtime replays the endpoint's results; {@code null} when it does not
  */
 public record EndpointContract(String requestSchemaRef, String responseSchemaRef, int status,
@@ -103,7 +102,7 @@ public record EndpointContract(String requestSchemaRef, String responseSchemaRef
      * @param requestSchemaRef the request's schema reference, blank when none is declared
      * @param responseSchemaRef the response's schema reference, blank when none is declared
      * @param status the status a success answers with
-     * @param timeoutPolicyRef the declared timeout policy, blank for the host's endpoint deadline
+     * @param timeoutPolicyRef the declared timeout policy
      */
     public EndpointContract(String requestSchemaRef, String responseSchemaRef, int status, String timeoutPolicyRef) {
         this(requestSchemaRef, responseSchemaRef, status, timeoutPolicyRef, null);
@@ -132,7 +131,7 @@ public record EndpointContract(String requestSchemaRef, String responseSchemaRef
     /**
      * Returns the contract of an endpoint that declares only its deadline.
      *
-     * @param timeoutPolicyRef the declared timeout policy, blank for the host's endpoint deadline
+     * @param timeoutPolicyRef the declared timeout policy
      * @return the contract
      */
     public static EndpointContract timeout(String timeoutPolicyRef) {

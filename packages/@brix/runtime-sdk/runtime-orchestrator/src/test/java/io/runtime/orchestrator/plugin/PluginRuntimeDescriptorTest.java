@@ -52,7 +52,7 @@ class PluginRuntimeDescriptorTest {
     static Stream<Record> declarations() {
         return Stream.of(
             new EndpointDeclaration("orders.list", "GET", "/api/v1/orders", "orders.list.v1",
-                TestEndpointAccessPolicies.authenticated("orders:read"), EndpointContract.none()),
+                TestEndpointAccessPolicies.tenantActor("orders:read"), EndpointContract.none()),
             new PermissionDeclaration("orders:read", List.of()),
             new EventPublication("OrderPlaced", "1.0.0", EventReliability.CRITICAL,
                 "brix://schemas/orders/order-placed/1.0.0"),

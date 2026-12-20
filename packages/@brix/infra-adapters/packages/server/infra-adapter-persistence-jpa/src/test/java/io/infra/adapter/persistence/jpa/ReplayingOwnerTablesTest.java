@@ -122,10 +122,14 @@ class ReplayingOwnerTablesTest {
                   handlerId: tickets.create.v1
                   authentication:
                     mode: required
+                    policyRef: tenant-actor
                   authorization:
                     permissions: [tickets-owner:ticket:create]
+                    decision: all
+                    resourcePolicyRef: granted-scope
                   tenantContext:
                     mode: required
+                    sourcePolicyRef: authenticated-tenant
                   timeout:
                     policyRef: endpoint-default
                   idempotency:
@@ -148,7 +152,9 @@ class ReplayingOwnerTablesTest {
               provides: []
             data:
               storageId: tickets
-            """.formatted(idempotency));
+              migrationLocation: db/migration/tickets-owner
+            """.formatted("required".equals(idempotency)
+                ? "required\n        retentionPolicyRef: idempotency-24h" : idempotency));
         return roots.resolve(idempotency).toUri().toURL();
     }
 }

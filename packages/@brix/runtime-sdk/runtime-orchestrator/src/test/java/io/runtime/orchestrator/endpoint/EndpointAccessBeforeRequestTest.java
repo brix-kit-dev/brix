@@ -255,20 +255,17 @@ class EndpointAccessBeforeRequestTest {
     private DefaultPluginEndpointDispatcher dispatcher() {
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5),
             EndpointInvocationBoundary.direct(), JSON);
-        EndpointAccessPolicy tenantPolicy = EndpointAccessPolicy.fromDeclaration(
-            Map.of("mode", "required", "policyRef", "tenant-actor"),
-            Map.of("permissions", List.of(TENANT_CREATE_THING)),
-            Map.of("mode", "required"));
         dispatcher.replaceSnapshot(List.of(
             new EndpointRoute("test-plugin", "test.things.create.v1", "POST", THINGS,
                 TestEndpointAccessPolicies.platform(CREATE_THING), new CreateHandler(),
                 new EndpointContract(CREATE, THING, 201)),
             new EndpointRoute("test-plugin", "test.things.list.v1", "GET", OWNER_THINGS,
                 TestEndpointAccessPolicies.platform(READ_THINGS), new ListHandler(), new EndpointContract(LIST, "", 200)),
-            new EndpointRoute("test-plugin", "test.tenant-things.create.v1", "POST", TENANT_THINGS, tenantPolicy,
-                new CreateHandler(), new EndpointContract(CREATE, THING, 201)),
+            new EndpointRoute("test-plugin", "test.tenant-things.create.v1", "POST", TENANT_THINGS,
+                TestEndpointAccessPolicies.tenantActor(TENANT_CREATE_THING), new CreateHandler(),
+                new EndpointContract(CREATE, THING, 201)),
             new EndpointRoute("test-plugin", "test.public-things.create.v1", "POST", PUBLIC_THINGS,
-                TestEndpointAccessPolicies.anonymous("test-public"), new CreateHandler(),
+                TestEndpointAccessPolicies.anonymous(), new CreateHandler(),
                 new EndpointContract(CREATE, THING, 201))),
             TenantGrantTable.build(List.of(new TenantGrantTable.PermissionDeclaration("test-plugin",
                 TENANT_CREATE_THING, List.of(new TenantGrantTable.Grant("MEMBER", "TENANT")))), List.of()));

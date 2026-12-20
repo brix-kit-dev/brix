@@ -24,8 +24,7 @@ final class PlatformTenantEndpointException extends BrixException {
     enum Code implements ErrorCode {
 
         /**
-         * The acceptance takes an actor access token, or an identity token allowed to accept the invitation; the
-         * caller presented neither.
+         * The identity token the caller presented does not allow to accept the invitation.
          */
         FIRST_OWNER_ACTOR_IDENTITY_REQUIRED(
             "platform-tenant.first_owner_actor_identity_required", ErrorCategory.DENIED);

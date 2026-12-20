@@ -40,6 +40,7 @@ endpoints:
         permissions:
           - sample-operations:order:adjust
         decision: all
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: forbidden
       timeout:
@@ -48,6 +49,7 @@ endpoints:
       # table (root BRX-RS-MANIFEST-018, HOST-020; idempotency design D79).
       idempotency:
         mode: required
+        retentionPolicyRef: idempotency-24h
         writeContract: brix.internal.sample-orders.administration
 tasks:
   provides: []

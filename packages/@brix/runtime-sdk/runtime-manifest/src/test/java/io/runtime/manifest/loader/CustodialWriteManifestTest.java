@@ -136,6 +136,7 @@ class CustodialWriteManifestTest {
             tasks:
               provides: []
             data:
+              migrationLocation: db/migration/platform-audit
             """ + (storageId == null ? "" : "  storageId: " + storageId + "\n") + registration;
     }
 }

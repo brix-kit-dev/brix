@@ -13,7 +13,7 @@ import java.util.Set;
 /**
  * The platform's deadline and isolation policies for HTTP endpoints (root BRX-RS-MANIFEST-018, MANIFEST-022,
  * RESILIENCE-001; standard-link plan L7.5, D60). An endpoint names its deadline in {@code timeout.policyRef}; a name
- * the runtime does not know stops the module at startup.
+ * the runtime does not know, or none, stops the module at startup (D300).
  * <ul>
  *   <li>{@value #TIMEOUT_DEFAULT}: the host's endpoint deadline, which also caps the other two;</li>
  *   <li>{@value #TIMEOUT_INTERACTIVE_READ}: a read a person waits for, 10 seconds unless the host sets another;</li>
@@ -21,9 +21,9 @@ import java.util.Set;
  * </ul>
  * <p>Each endpoint runs at most {@link Limits#concurrency()} calls at once, 64 unless the host sets another; one more
  * is answered 503 {@code endpoint.rejected} at once. Quotas per tenant or per caller belong to the entry gateway.</p>
- * <p>An endpoint whose results the runtime replays may name how long they are kept in
- * {@code idempotency.retentionPolicyRef}: {@value #RETENTION_DEFAULT}, the default and for now the only name (standard-link
- * plan point 10a, idempotency design D73). A name the runtime does not know stops the module at startup.</p>
+ * <p>An endpoint whose results the runtime replays names how long they are kept in
+ * {@code idempotency.retentionPolicyRef}: {@value #RETENTION_DAY}, for now the only name (standard-link plan point 10a;
+ * idempotency design D73, changed by D300). A name the runtime does not know, or none, stops the module at startup.</p>
  *
  * @author Runtime SDK Team
  * @since 3.3.0
@@ -40,7 +40,7 @@ public final class EndpointPolicies {
     public static final String TIMEOUT_INTERACTIVE_WRITE = "interactive-write";
 
     /** Keeps an endpoint's result for a day. */
-    public static final String RETENTION_DEFAULT = "idempotency-24h";
+    public static final String RETENTION_DAY = "idempotency-24h";
 
     private static final Duration RETENTION = Duration.ofHours(24);
 
@@ -53,31 +53,29 @@ public final class EndpointPolicies {
     /**
      * Checks a declared timeout policy.
      *
-     * @param policyRef the declared {@code timeout.policyRef}, blank for {@value #TIMEOUT_DEFAULT}
+     * @param policyRef the declared {@code timeout.policyRef}
      * @return the policy
      * @throws IllegalArgumentException when the runtime does not know it
      */
     public static String timeout(String policyRef) {
-        String policy = policyRef == null || policyRef.isBlank() ? TIMEOUT_DEFAULT : policyRef.trim();
-        if (!TIMEOUTS.contains(policy)) {
-            throw new IllegalArgumentException("unknown endpoint timeout policy '" + policy + "'; the runtime knows "
+        if (policyRef == null || !TIMEOUTS.contains(policyRef)) {
+            throw new IllegalArgumentException("unknown endpoint timeout policy '" + policyRef + "'; the runtime knows "
                 + TIMEOUT_DEFAULT + ", " + TIMEOUT_INTERACTIVE_READ + " and " + TIMEOUT_INTERACTIVE_WRITE);
         }
-        return policy;
+        return policyRef;
     }
 
     /**
      * Returns how long a declared retention policy keeps an endpoint's results.
      *
-     * @param policyRef the declared {@code idempotency.retentionPolicyRef}, blank for {@value #RETENTION_DEFAULT}
+     * @param policyRef the declared {@code idempotency.retentionPolicyRef}
      * @return how long
      * @throws IllegalArgumentException when the runtime does not know it
      */
     public static Duration retention(String policyRef) {
-        String policy = policyRef == null || policyRef.isBlank() ? RETENTION_DEFAULT : policyRef.trim();
-        if (!RETENTION_DEFAULT.equals(policy)) {
-            throw new IllegalArgumentException("unknown endpoint retention policy '" + policy + "'; the runtime knows "
-                + RETENTION_DEFAULT);
+        if (!RETENTION_DAY.equals(policyRef)) {
+            throw new IllegalArgumentException("unknown endpoint retention policy '" + policyRef
+                + "'; the runtime knows " + RETENTION_DAY);
         }
         return RETENTION;
     }

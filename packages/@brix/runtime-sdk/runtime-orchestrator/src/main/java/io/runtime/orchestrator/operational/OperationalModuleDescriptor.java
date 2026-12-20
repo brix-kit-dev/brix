@@ -173,8 +173,9 @@ public record OperationalModuleDescriptor(
      * Descriptor declaration for an operational HTTP endpoint.
      *
      * <p>Every authenticated {@code /api/platform/**} endpoint accepts only the
-     * formal platform token and must declare the concrete permission IDs that
-     * the Dispatcher authorizes.</p>
+     * formal platform token, or a bootstrap entry the bootstrap session. Both
+     * policies go with declared permission IDs only, which the Dispatcher
+     * authorizes.</p>
      *
      * @param endpointId stable endpoint identifier
      * @param method HTTP method
@@ -218,10 +219,6 @@ public record OperationalModuleDescriptor(
                 // super-admin 4.0.1 BRX-SA-BOOT-004: the session is good for the bootstrap entries only.
                 throw new IllegalArgumentException("Operational endpoint '" + endpointId + "' accepts the bootstrap "
                     + "session, so it must be under " + BOOTSTRAP_PATH + "**: " + path);
-            }
-            if (accessPolicy.requiresVerifiedPrincipal() && accessPolicy.permissions().isEmpty()) {
-                throw new IllegalArgumentException("Authenticated operational endpoint '" + endpointId
-                    + "' must declare authorization.permissions");
             }
             if (contract.replay() != null) {
                 requireReplayable(endpointId, method, accessPolicy, contract);

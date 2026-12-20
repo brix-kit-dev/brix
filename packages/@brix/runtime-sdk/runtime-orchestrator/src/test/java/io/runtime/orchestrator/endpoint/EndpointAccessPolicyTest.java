@@ -11,270 +11,296 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
+import io.runtime.orchestrator.endpoint.EndpointAccessPolicy.AuthenticationMode;
+import io.runtime.orchestrator.endpoint.EndpointAccessPolicy.PermissionDecision;
+import io.runtime.orchestrator.endpoint.EndpointAccessPolicy.ResourcePolicy;
+import io.runtime.orchestrator.endpoint.EndpointAccessPolicy.TenantContextMode;
+import io.runtime.orchestrator.endpoint.EndpointAccessPolicy.TokenPolicy;
 import io.runtime.orchestrator.persistence.TenantAccessPolicy;
 
+/**
+ * What an endpoint's declaration may say about its callers, and that nothing stands in for what it leaves out (root
+ * BRX-RS-MANIFEST-017, MANIFEST-018; standard-link plan D300).
+ */
 class EndpointAccessPolicyTest {
 
-    private static final Map<String, Object> PLATFORM_AUTHENTICATION =
-        Map.of("mode", "required", "policyRef", "platform-token");
-    private static final Map<String, Object> FORBIDDEN_TENANT = Map.of("mode", "forbidden");
+    private static final Map<String, Object> PLATFORM_TOKEN = required("platform-token");
+    private static final Map<String, Object> TENANT_ACTOR = required("tenant-actor");
+    private static final Map<String, Object> ANONYMOUS = Map.of("mode", "anonymous", "policyRef", "approved-anonymous");
+    private static final Map<String, Object> PERMISSION =
+        Map.of("permissions", List.of("example:order:read"), "decision", "all", "resourcePolicyRef", "granted-scope");
+    private static final Map<String, Object> PUBLIC_DATA = Map.of("resourcePolicyRef", "public-data");
+    private static final Map<String, Object> NO_TENANT = Map.of("mode", "forbidden");
+    private static final Map<String, Object> TOKENS_TENANT =
+        Map.of("mode", "required", "sourcePolicyRef", "authenticated-tenant");
 
     @Test
-    void parsesPermissionsSeparatelyFromNamedPolicyReferences() {
+    void aDeclarationIsTakenAsItStands() {
         EndpointAccessPolicy policy = EndpointAccessPolicy.fromDeclaration(
-            PLATFORM_AUTHENTICATION,
-            Map.of(
-                "permissions", List.of("platform:tenant:create", "platform:tenant:read"),
-                "decision", "any",
-                "policyRef", "tenant-directory",
-                "resourcePolicyRef", "tenant-directory-write"),
-            FORBIDDEN_TENANT);
+            PLATFORM_TOKEN,
+            Map.of("permissions", List.of("platform:tenant:create", "platform:tenant:read"), "decision", "any",
+                "resourcePolicyRef", "granted-scope"),
+            NO_TENANT);
 
-        assertEquals(EndpointAccessPolicy.AuthenticationMode.REQUIRED, policy.authentication());
-        assertEquals(EndpointAccessPolicy.TokenPolicy.PLATFORM_TOKEN, policy.tokenPolicy());
-        assertEquals(Set.of("platform:tenant:create", "platform:tenant:read"), policy.permissions());
-        assertEquals(EndpointAccessPolicy.PermissionDecision.ANY, policy.decision());
-        assertEquals("tenant-directory-write", policy.authorizationPolicyRef());
-        assertEquals(EndpointAccessPolicy.TenantContextMode.FORBIDDEN, policy.tenantContext());
+        assertEquals(new EndpointAccessPolicy(AuthenticationMode.REQUIRED, TokenPolicy.PLATFORM_TOKEN,
+            Set.of("platform:tenant:create", "platform:tenant:read"), Optional.of(PermissionDecision.ANY),
+            ResourcePolicy.GRANTED_SCOPE, TenantContextMode.FORBIDDEN, Optional.empty()), policy);
         assertTrue(policy.requiresVerifiedPrincipal());
+        assertTrue(policy.permits(Set.of("platform:tenant:read")));
+        assertFalse(policy.permits(Set.of("platform:admin:read")));
     }
 
     @Test
-    void policyRefIsNeverPromotedToPermission() {
-        EndpointAccessPolicy policy = EndpointAccessPolicy.fromDeclaration(
-            Map.of("mode", "anonymous"),
-            Map.of("policyRef", "platform:tenant:create"),
-            FORBIDDEN_TENANT);
+    void anEndpointWithoutPermissionsSaysWhyItNeedsNone() {
+        EndpointAccessPolicy policy = EndpointAccessPolicy.fromDeclaration(ANONYMOUS, PUBLIC_DATA, NO_TENANT);
 
-        assertTrue(policy.permissions().isEmpty());
-        assertEquals("platform:tenant:create", policy.authorizationPolicyRef());
-        assertEquals(EndpointAccessPolicy.TokenPolicy.ANY_VERIFIED, policy.tokenPolicy());
+        assertEquals(new EndpointAccessPolicy(AuthenticationMode.ANONYMOUS, TokenPolicy.APPROVED_ANONYMOUS, Set.of(),
+            Optional.empty(), ResourcePolicy.PUBLIC_DATA, TenantContextMode.FORBIDDEN, Optional.empty()), policy);
         assertFalse(policy.requiresVerifiedPrincipal());
+        assertTrue(policy.permits(Set.of()));
+    }
+
+    static Stream<Arguments> declarationsThatLeaveSomethingOut() {
+        return Stream.of(
+            Arguments.of("authentication.mode", Map.of("policyRef", "platform-token"), PERMISSION, NO_TENANT),
+            Arguments.of("authentication.mode", null, PERMISSION, NO_TENANT),
+            Arguments.of("authentication.policyRef", Map.of("mode", "required"), PERMISSION, NO_TENANT),
+            Arguments.of("authentication.policyRef", Map.of("mode", "anonymous"), PUBLIC_DATA, NO_TENANT),
+            Arguments.of("authentication.policyRef", Map.of("mode", "setup-token"),
+                Map.of("resourcePolicyRef", "request-credential"), NO_TENANT),
+            Arguments.of("authorization.decision", PLATFORM_TOKEN,
+                Map.of("permissions", List.of("p"), "resourcePolicyRef", "granted-scope"), NO_TENANT),
+            Arguments.of("authorization.permissions", PLATFORM_TOKEN,
+                Map.of("decision", "all", "resourcePolicyRef", "granted-scope"), NO_TENANT),
+            Arguments.of("authorization.permissions", PLATFORM_TOKEN, Map.of("resourcePolicyRef", "granted-scope"),
+                NO_TENANT),
+            Arguments.of("authorization.resourcePolicyRef", PLATFORM_TOKEN,
+                Map.of("permissions", List.of("p"), "decision", "all"), NO_TENANT),
+            Arguments.of("authorization.resourcePolicyRef", PLATFORM_TOKEN, null, NO_TENANT),
+            Arguments.of("tenantContext.mode", PLATFORM_TOKEN, PERMISSION, Map.of()),
+            Arguments.of("tenantContext.sourcePolicyRef", TENANT_ACTOR, PERMISSION, Map.of("mode", "required")),
+            Arguments.of("tenantContext.sourcePolicyRef", TENANT_ACTOR, PERMISSION, Map.of("mode", "optional")));
+    }
+
+    @ParameterizedTest(name = "{0}: {1} {2} {3}")
+    @MethodSource("declarationsThatLeaveSomethingOut")
+    void nothingStandsInForWhatADeclarationLeavesOut(String field, Map<String, Object> authentication,
+            Map<String, Object> authorization, Map<String, Object> tenantContext) {
+        assertRefused(field, authentication, authorization, tenantContext);
+    }
+
+    static Stream<Arguments> namesTheRuntimeDoesNotKnow() {
+        return Stream.of(
+            Arguments.of("authentication.mode 'requried'", Map.of("mode", "requried", "policyRef", "platform-token"),
+                PERMISSION, NO_TENANT),
+            Arguments.of("authentication.policyRef 'interactive-read'", required("interactive-read"), PERMISSION,
+                NO_TENANT),
+            Arguments.of("authentication.policyRef ' platform-token'", required(" platform-token"), PERMISSION,
+                NO_TENANT),
+            Arguments.of("authorization.decision 'most'", PLATFORM_TOKEN,
+                Map.of("permissions", List.of("p"), "decision", "most", "resourcePolicyRef", "granted-scope"),
+                NO_TENANT),
+            Arguments.of("authorization.resourcePolicyRef 'order-owner'", PLATFORM_TOKEN,
+                Map.of("permissions", List.of("p"), "decision", "all", "resourcePolicyRef", "order-owner"), NO_TENANT),
+            Arguments.of("tenantContext.mode 'shared'", PLATFORM_TOKEN, PERMISSION, Map.of("mode", "shared")),
+            Arguments.of("tenantContext.sourcePolicyRef 'any-tenant'", ANONYMOUS, PUBLIC_DATA,
+                Map.of("mode", "forbidden", "sourcePolicyRef", "any-tenant")),
+            Arguments.of("tenantContext.sourcePolicyRef 'authenticated-tenant'", ANONYMOUS, PUBLIC_DATA,
+                Map.of("mode", "forbidden", "sourcePolicyRef", "authenticated-tenant")),
+            Arguments.of("not 'first-owner-invitation-resolution'", TENANT_ACTOR, PERMISSION,
+                Map.of("mode", "required", "sourcePolicyRef", "first-owner-invitation-resolution")));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("namesTheRuntimeDoesNotKnow")
+    void aNameTheRuntimeDoesNotKnowIsRefused(String named, Map<String, Object> authentication,
+            Map<String, Object> authorization, Map<String, Object> tenantContext) {
+        assertRefused(named, authentication, authorization, tenantContext);
     }
 
     @Test
-    void decisionDefaultsToAll() {
-        EndpointAccessPolicy policy = EndpointAccessPolicy.fromDeclaration(
-            PLATFORM_AUTHENTICATION,
-            Map.of("permissions", List.of("platform:admin:read")),
-            FORBIDDEN_TENANT);
-
-        assertEquals(EndpointAccessPolicy.PermissionDecision.ALL, policy.decision());
-    }
-
-    @Test
-    void theLegacySetupTokenModeIsKnownButNotRuntimeAuthenticated() {
-        EndpointAccessPolicy policy = EndpointAccessPolicy.fromDeclaration(
-            Map.of("mode", "setup-token"),
-            Map.of("policyRef", "setup:validate"),
-            FORBIDDEN_TENANT);
-
-        assertFalse(policy.requiresVerifiedPrincipal());
-    }
-
-    @Test
-    void aBootstrapEntryIsAuthenticatedByTheRuntimeAndOnlyAcceptsTheBootstrapSession() {
-        // Standard-link plan point 10b-7a (D97, D98).
-        EndpointAccessPolicy policy = EndpointAccessPolicy.fromDeclaration(
-            Map.of("mode", "required", "policyRef", "bootstrap-setup"),
-            Map.of("permissions", List.of("bootstrap:create-first-admin")),
-            FORBIDDEN_TENANT);
-
-        assertTrue(policy.requiresVerifiedPrincipal());
-        assertEquals(EndpointAccessPolicy.TokenPolicy.BOOTSTRAP_SETUP, policy.tokenPolicy());
-        assertEquals(Set.of("bootstrap:create-first-admin"), policy.permissions());
-    }
-
-    @Test
-    void theRetiredBootstrapModeNamesItsReplacement() {
-        IllegalArgumentException rejected = assertThrows(IllegalArgumentException.class,
-            () -> EndpointAccessPolicy.fromDeclaration(
-                Map.of("mode", "bootstrap-setup"),
-                Map.of("policyRef", "bootstrap:create-first-admin"),
-                FORBIDDEN_TENANT));
-
-        assertTrue(rejected.getMessage().contains("policyRef 'bootstrap-setup'"), rejected.getMessage());
-    }
-
-    @Test
-    void theBootstrapSessionHasNoTenantContext() {
-        Map<String, Object> bootstrap = Map.of("mode", "required", "policyRef", "bootstrap-setup");
-        Map<String, Object> permission = Map.of("permissions", List.of("bootstrap:create-first-admin"));
-        assertRejected(bootstrap, permission, Map.of("mode", "optional"));
-        assertRejected(bootstrap, permission, Map.of("mode", "required"));
-        assertRejected(Map.of("mode", "anonymous", "policyRef", "bootstrap-setup"),
-            Map.of("policyRef", "bootstrap:create-first-admin"), FORBIDDEN_TENANT);
-    }
-
-    @Test
-    void rejectsMissingOrUnknownDeclarations() {
-        assertRejected(Map.of(), Map.of("policyRef", "x"), FORBIDDEN_TENANT);
-        assertRejected(null, Map.of("policyRef", "x"), FORBIDDEN_TENANT);
-        assertRejected(Map.of("mode", "requried"), Map.of("policyRef", "x"), FORBIDDEN_TENANT);
-        assertRejected(Map.of("mode", List.of("required")), Map.of("policyRef", "x"), FORBIDDEN_TENANT);
-        assertRejected(Map.of("mode", "required", "policyRef", "interactive-read"),
-            Map.of("permissions", List.of("p")), FORBIDDEN_TENANT);
-        assertRejected(PLATFORM_AUTHENTICATION, Map.of("permissions", List.of("p"), "decision", "most"),
-            FORBIDDEN_TENANT);
-        assertRejected(PLATFORM_AUTHENTICATION, Map.of("permissions", List.of("p")), Map.of());
-        assertRejected(PLATFORM_AUTHENTICATION, Map.of("permissions", List.of("p")), Map.of("mode", "shared"));
-    }
-
-    @Test
-    void rejectsMalformedPermissions() {
-        assertRejected(PLATFORM_AUTHENTICATION, Map.of("permissions", "platform:tenant:create"), FORBIDDEN_TENANT);
-        assertRejected(PLATFORM_AUTHENTICATION, Map.of("permissions", List.of(" ")), FORBIDDEN_TENANT);
-        assertRejected(PLATFORM_AUTHENTICATION, Map.of("permissions", List.of(7)), FORBIDDEN_TENANT);
-        assertRejected(PLATFORM_AUTHENTICATION, Map.of("decision", "all"), FORBIDDEN_TENANT);
-        assertRejected(PLATFORM_AUTHENTICATION, null, FORBIDDEN_TENANT);
-    }
-
-    @Test
-    void rejectsStepUpDeclarationsTheDispatcherCannotEnforceYet() {
-        assertRejected(Map.of("mode", "required", "policyRef", "platform-token", "acr", "brix:aal2-phr"),
-            Map.of("permissions", List.of("platform:admin:create")), FORBIDDEN_TENANT);
-        assertRejected(PLATFORM_AUTHENTICATION,
-            Map.of("permissions", List.of("platform:admin:create"), "max_age", "300"), FORBIDDEN_TENANT);
-        assertRejected(PLATFORM_AUTHENTICATION,
-            Map.of("permissions", List.of("platform:admin:create"), "maxAge", "PT5M"), FORBIDDEN_TENANT);
-    }
-
-    @Test
-    void rejectsPrincipalRequirementsOnEndpointsWithoutRuntimeAuthentication() {
-        assertRejected(Map.of("mode", "anonymous", "policyRef", "platform-token"),
-            Map.of("policyRef", "x"), FORBIDDEN_TENANT);
-        assertRejected(Map.of("mode", "anonymous"),
-            Map.of("permissions", List.of("platform:tenant:read")), FORBIDDEN_TENANT);
-        assertRejected(Map.of("mode", "setup-token"),
-            Map.of("permissions", List.of("platform:tenant:read")), FORBIDDEN_TENANT);
-        assertRejected(Map.of("mode", "anonymous"), Map.of("policyRef", "x"), Map.of("mode", "required"));
-    }
-
-    @Test
-    void tokenPoliciesAcceptOnlyTheirTokenClass() {
-        EndpointAccessPolicy.TokenPolicy platform = EndpointAccessPolicy.TokenPolicy.PLATFORM_TOKEN;
-        assertTrue(platform.accepts("platform-admin", "access", "PLATFORM"));
-        assertFalse(platform.accepts("platform-admin", "mfa_challenge", "PLATFORM"));
-        assertFalse(platform.accepts("platform-admin", "access", null));
-        assertFalse(platform.accepts("bootstrap", "BOOTSTRAP_SETUP", "BOOTSTRAP"));
-        assertFalse(platform.accepts("actor", "access", "actor"));
-        assertFalse(platform.accepts(null, null, null));
-
-        EndpointAccessPolicy.TokenPolicy user = EndpointAccessPolicy.TokenPolicy.AUTHENTICATED_USER;
-        assertTrue(user.accepts("actor", "access", "actor"));
-        assertTrue(user.accepts("subject", "access", "subject"));
-        assertFalse(user.accepts("actor", "access", "subject"));
-        assertFalse(user.accepts("actor", "identity", "identity"));
-        assertFalse(user.accepts("platform-admin", "access", "PLATFORM"));
-        assertFalse(user.accepts(null, "access", null));
-
-        assertTrue(EndpointAccessPolicy.TokenPolicy.ANY_VERIFIED.accepts(null, null, null));
-    }
-
-    @Test
-    void theBootstrapSessionIsAcceptedOnlyWhereTheBootstrapPolicyIsDeclared() {
-        // super-admin 4.0.1 SA-7; standard-link plan point 10b-7a (D97).
-        EndpointAccessPolicy.TokenPolicy bootstrap = EndpointAccessPolicy.TokenPolicy.BOOTSTRAP_SETUP;
-        assertTrue(bootstrap.accepts("bootstrap", "BOOTSTRAP_SETUP", "BOOTSTRAP"));
-        assertFalse(bootstrap.accepts("bootstrap", "access", "BOOTSTRAP"));
-        assertFalse(bootstrap.accepts("platform-admin", "BOOTSTRAP_SETUP", "BOOTSTRAP"));
-        assertFalse(bootstrap.accepts("bootstrap", "BOOTSTRAP_SETUP", "PLATFORM"));
-        assertFalse(bootstrap.accepts("platform-admin", "access", "PLATFORM"));
-        assertFalse(bootstrap.accepts("actor", "identity", "identity"));
-        assertFalse(bootstrap.accepts(null, null, null));
-        assertTrue(bootstrap.tenantTokenRole().isEmpty());
-
-        for (EndpointAccessPolicy.TokenPolicy other : EndpointAccessPolicy.TokenPolicy.values()) {
-            if (other == bootstrap) {
-                continue;
-            }
-            assertFalse(other.accepts("bootstrap", "BOOTSTRAP_SETUP", "BOOTSTRAP"), other.name());
+    void aFieldOfAnotherTypeIsRefused() {
+        assertRefused("authentication.mode must be a string", Map.of("mode", List.of("required")), PERMISSION,
+            NO_TENANT);
+        for (Object permissions : List.of("platform:tenant:create", List.of(" "), List.of(7))) {
+            assertRefused("authorization.permissions", PLATFORM_TOKEN,
+                Map.of("permissions", permissions, "decision", "all", "resourcePolicyRef", "granted-scope"), NO_TENANT);
         }
-        EndpointAccessPolicy.TokenPolicy any = EndpointAccessPolicy.TokenPolicy.ANY_VERIFIED;
-        assertFalse(any.accepts("bootstrap", null, null));
-        assertFalse(any.accepts(null, "BOOTSTRAP_SETUP", null));
-        assertFalse(any.accepts(null, null, "BOOTSTRAP"));
-        assertTrue(any.accepts("actor", "identity", "identity"));
-        assertTrue(any.accepts("platform-admin", "access", "PLATFORM"));
     }
 
     @Test
-    void tenantTokenPoliciesSeparateManagementAndEndUserApis() {
-        EndpointAccessPolicy.TokenPolicy actor = EndpointAccessPolicy.TokenPolicy.TENANT_ACTOR;
-        assertTrue(actor.accepts("actor", "access", "actor"));
-        assertFalse(actor.accepts("subject", "access", "subject"));
-        assertFalse(actor.accepts("actor", "identity", "identity"));
-        assertFalse(actor.accepts("actor", "access", "subject"));
-        assertFalse(actor.accepts("platform-admin", "access", "PLATFORM"));
-        assertEquals(java.util.Optional.of("actor"), actor.tenantTokenRole());
+    void eachTokenPolicyBelongsToOneAuthenticationMode() {
+        for (TokenPolicy token : TokenPolicy.values()) {
+            for (AuthenticationMode mode : AuthenticationMode.values()) {
+                if (mode != token.mode()) {
+                    assertRefused("'" + token.value() + "' requires authentication.mode=" + token.mode().value(),
+                        Map.of("mode", mode.value(), "policyRef", token.value()), PUBLIC_DATA, NO_TENANT);
+                }
+            }
+        }
+        assertEquals(Set.of(TokenPolicy.APPROVED_ANONYMOUS), policiesOf(AuthenticationMode.ANONYMOUS));
+        assertEquals(Set.of(TokenPolicy.PLATFORM_SETUP_TOKEN), policiesOf(AuthenticationMode.SETUP_TOKEN));
+    }
 
-        EndpointAccessPolicy.TokenPolicy subject = EndpointAccessPolicy.TokenPolicy.TENANT_SUBJECT;
-        assertTrue(subject.accepts("subject", "access", "subject"));
-        assertFalse(subject.accepts("actor", "access", "actor"));
-        assertFalse(subject.accepts(null, null, null));
-        assertEquals(java.util.Optional.of("subject"), subject.tenantTokenRole());
-
-        assertTrue(EndpointAccessPolicy.TokenPolicy.AUTHENTICATED_USER.tenantTokenRole().isEmpty());
-        assertTrue(EndpointAccessPolicy.TokenPolicy.PLATFORM_TOKEN.tenantTokenRole().isEmpty());
+    private static Set<TokenPolicy> policiesOf(AuthenticationMode mode) {
+        return Stream.of(TokenPolicy.values()).filter(policy -> policy.mode() == mode).collect(Collectors.toSet());
     }
 
     @Test
-    void requiredTenantContextNeedsATenantTokenPolicy() {
-        Map<String, Object> permission = Map.of("permissions", List.of("example:order:read"));
-        Map<String, Object> requiredTenant = Map.of("mode", "required");
-        assertRejected(Map.of("mode", "required", "policyRef", "authenticated-user"), permission, requiredTenant);
-        assertRejected(Map.of("mode", "required", "policyRef", "platform-token"), permission, requiredTenant);
-        assertRejected(Map.of("mode", "required"), permission, requiredTenant);
+    void aResourcePolicyGoesWithTheTokensItMakesSenseFor() {
+        // Multi-tenant BRX-TENANT-AUTHZ-011: staff and platform administrators never read without a permission.
+        Map<ResourcePolicy, Set<TokenPolicy>> accepted = new EnumMap<>(ResourcePolicy.class);
+        for (ResourcePolicy resource : ResourcePolicy.values()) {
+            accepted.put(resource, EnumSet.noneOf(TokenPolicy.class));
+            for (TokenPolicy token : TokenPolicy.values()) {
+                Map<String, Object> authorization = resource == ResourcePolicy.GRANTED_SCOPE ? PERMISSION
+                    : Map.of("resourcePolicyRef", resource.value());
+                try {
+                    EndpointAccessPolicy.fromDeclaration(
+                        Map.of("mode", token.mode().value(), "policyRef", token.value()), authorization, NO_TENANT);
+                    accepted.get(resource).add(token);
+                } catch (IllegalArgumentException refused) {
+                    assertTrue(refused.getMessage().contains("does not go with authentication.policyRef '"
+                        + token.value() + "'"), refused.getMessage());
+                }
+            }
+        }
 
-        EndpointAccessPolicy actor = EndpointAccessPolicy.fromDeclaration(
-            Map.of("mode", "required", "policyRef", "tenant-actor"), permission, requiredTenant);
-        EndpointAccessPolicy subject = EndpointAccessPolicy.fromDeclaration(
-            Map.of("mode", "required", "policyRef", "tenant-subject"), permission, requiredTenant);
-        assertEquals(EndpointAccessPolicy.TokenPolicy.TENANT_ACTOR, actor.tokenPolicy());
-        assertEquals(EndpointAccessPolicy.TokenPolicy.TENANT_SUBJECT, subject.tokenPolicy());
+        assertEquals(Map.of(
+            ResourcePolicy.GRANTED_SCOPE, Set.of(TokenPolicy.PLATFORM_TOKEN, TokenPolicy.AUTHENTICATED_USER,
+                TokenPolicy.TENANT_ACTOR, TokenPolicy.TENANT_SUBJECT, TokenPolicy.BOOTSTRAP_SETUP),
+            ResourcePolicy.PUBLIC_DATA, Set.of(TokenPolicy.APPROVED_ANONYMOUS, TokenPolicy.TENANT_SUBJECT),
+            ResourcePolicy.REQUEST_CREDENTIAL, Set.of(TokenPolicy.APPROVED_ANONYMOUS,
+                TokenPolicy.PLATFORM_SETUP_TOKEN, TokenPolicy.IDENTITY_TOKEN)), accepted);
     }
 
     @Test
-    void sourcePolicyRefNamesARegisteredCrossTenantPolicy() {
-        Map<String, Object> anonymous = Map.of("mode", "anonymous");
-        Map<String, Object> tokenEntry = Map.of("policyRef", "first-owner-invitation");
+    void permissionsGoWithTheGrantedScopeOnly() {
+        for (ResourcePolicy resource : List.of(ResourcePolicy.PUBLIC_DATA, ResourcePolicy.REQUEST_CREDENTIAL)) {
+            assertRefused("is for an endpoint without authorization.permissions", PLATFORM_TOKEN,
+                Map.of("permissions", List.of("p"), "decision", "all", "resourcePolicyRef", resource.value()),
+                NO_TENANT);
+        }
+    }
 
-        EndpointAccessPolicy resolution = EndpointAccessPolicy.fromDeclaration(anonymous, tokenEntry,
-            Map.of("mode", "forbidden", "sourcePolicyRef", "first-owner-invitation-resolution"));
-        EndpointAccessPolicy authenticatedTenant = EndpointAccessPolicy.fromDeclaration(
-            Map.of("mode", "required", "policyRef", "tenant-actor"),
-            Map.of("permissions", List.of("example:order:read")),
-            Map.of("mode", "required", "sourcePolicyRef", "authenticated-tenant"));
+    @Test
+    void aTenantContextComesWithATenantToken() {
+        for (String token : List.of("tenant-actor", "tenant-subject")) {
+            EndpointAccessPolicy policy =
+                EndpointAccessPolicy.fromDeclaration(required(token), PERMISSION, TOKENS_TENANT);
+            assertEquals(TenantContextMode.REQUIRED, policy.tenantContext());
+            assertEquals(Optional.empty(), policy.tenantSourcePolicy());
+        }
+        for (String token : List.of("authenticated-user", "platform-token", "bootstrap-setup")) {
+            assertRefused("tenantContext.mode=required", required(token), PERMISSION, TOKENS_TENANT);
+        }
+        assertRefused("tenantContext.mode=required", ANONYMOUS, PUBLIC_DATA, TOKENS_TENANT);
+    }
+
+    @Test
+    void aCallerWithoutATenantGetsNoneFromTheEndpoint() {
+        // Super-admin BRX-SA-BOOT-004, multi-tenant BRX-TENANT-ENTRY-005.
+        Map<String, Object> optional = Map.of("mode", "optional", "sourcePolicyRef", "authenticated-tenant");
+
+        assertRefused("'bootstrap-setup' requires tenantContext.mode=forbidden", required("bootstrap-setup"),
+            PERMISSION, optional);
+        assertRefused("'identity-token' requires tenantContext.mode=forbidden", required("identity-token"),
+            Map.of("resourcePolicyRef", "request-credential"), optional);
+    }
+
+    @Test
+    void anEndpointNamesOnlyTheCrossTenantAccessWhoseKeyComesWithTheRequest() {
+        // Multi-tenant §6.4.
+        Map<String, Object> credential = Map.of("resourcePolicyRef", "request-credential");
 
         assertEquals(Optional.of(TenantAccessPolicy.FIRST_OWNER_INVITATION_RESOLUTION),
-            resolution.tenantSourcePolicy());
-        assertEquals(Optional.empty(), authenticatedTenant.tenantSourcePolicy());
-        assertEquals(Optional.empty(),
-            EndpointAccessPolicy.fromDeclaration(anonymous, tokenEntry, FORBIDDEN_TENANT).tenantSourcePolicy());
+            EndpointAccessPolicy.fromDeclaration(required("identity-token"), credential,
+                crossTenant("first-owner-invitation-resolution")).tenantSourcePolicy());
+        for (TenantAccessPolicy policy : TenantAccessPolicy.values()) {
+            if (policy.keyBoundByRuntime()) {
+                assertRefused("'" + policy.id() + "' is not for endpoints", required("identity-token"), credential,
+                    crossTenant(policy.id()));
+            }
+        }
+    }
+
+    private static Map<String, Object> crossTenant(String policy) {
+        return Map.of("mode", "forbidden", "sourcePolicyRef", policy);
     }
 
     @Test
-    void rejectsUnregisteredSourcePoliciesAndPoliciesOnTenantEntries() {
-        assertRejected(Map.of("mode", "anonymous"), Map.of("policyRef", "first-owner-invitation"),
-            Map.of("mode", "forbidden", "sourcePolicyRef", "any-tenant"));
-        assertRejected(Map.of("mode", "required", "policyRef", "tenant-actor"),
-            Map.of("permissions", List.of("example:order:read")),
-            Map.of("mode", "required", "sourcePolicyRef", "first-owner-invitation-resolution"));
+    void aTokenIsAcceptedOnlyByThePoliciesMadeForIt() {
+        assertEquals(Set.of(TokenPolicy.PLATFORM_TOKEN), accepting("platform-admin", "access", "PLATFORM"));
+        assertEquals(Set.of(TokenPolicy.AUTHENTICATED_USER, TokenPolicy.TENANT_ACTOR),
+            accepting("actor", "access", "actor"));
+        assertEquals(Set.of(TokenPolicy.AUTHENTICATED_USER, TokenPolicy.TENANT_SUBJECT),
+            accepting("subject", "access", "subject"));
+        // The identity token a login issues carries no role.
+        assertEquals(Set.of(TokenPolicy.IDENTITY_TOKEN), accepting(null, "identity", "identity"));
+        // Super-admin SA-7; standard-link plan point 10b-7a (D97).
+        assertEquals(Set.of(TokenPolicy.BOOTSTRAP_SETUP), accepting("bootstrap", "BOOTSTRAP_SETUP", "BOOTSTRAP"));
     }
 
-    private static void assertRejected(
-            Map<String, ?> authentication,
-            Map<String, ?> authorization,
-            Map<String, ?> tenantContext) {
-        assertThrows(
-            IllegalArgumentException.class,
+    @Test
+    void aTokenWhoseClassIsNotWholeIsAcceptedByNone() {
+        for (List<String> token : List.of(
+                List.of("", "", ""),
+                List.of("platform-admin", "mfa_challenge", "PLATFORM"),
+                List.of("platform-admin", "access", ""),
+                List.of("platform-admin", "BOOTSTRAP_SETUP", "BOOTSTRAP"),
+                List.of("actor", "access", "subject"),
+                List.of("", "access", ""),
+                List.of("", "identity", ""),
+                List.of("", "", "identity"),
+                List.of("bootstrap", "access", "BOOTSTRAP"),
+                List.of("bootstrap", "BOOTSTRAP_SETUP", "PLATFORM"),
+                List.of("bootstrap", "", ""))) {
+            assertEquals(Set.of(), accepting(named(token.get(0)), named(token.get(1)), named(token.get(2))),
+                token.toString());
+        }
+    }
+
+    private static String named(String value) {
+        return value.isEmpty() ? null : value;
+    }
+
+    private static Set<TokenPolicy> accepting(String role, String type, String scope) {
+        return Stream.of(TokenPolicy.values()).filter(policy -> policy.accepts(role, type, scope))
+            .collect(Collectors.toSet());
+    }
+
+    @Test
+    void theTenantPoliciesSeparateManagementAndEndUserEndpoints() {
+        assertEquals(Optional.of("actor"), TokenPolicy.TENANT_ACTOR.tenantTokenRole());
+        assertEquals(Optional.of("subject"), TokenPolicy.TENANT_SUBJECT.tenantTokenRole());
+        for (TokenPolicy other : EnumSet.complementOf(
+                EnumSet.of(TokenPolicy.TENANT_ACTOR, TokenPolicy.TENANT_SUBJECT))) {
+            assertTrue(other.tenantTokenRole().isEmpty(), other.value());
+        }
+    }
+
+    private static Map<String, Object> required(String tokenPolicy) {
+        return Map.of("mode", "required", "policyRef", tokenPolicy);
+    }
+
+    private static void assertRefused(String reason, Map<String, Object> authentication,
+            Map<String, Object> authorization, Map<String, Object> tenantContext) {
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
             () -> EndpointAccessPolicy.fromDeclaration(authentication, authorization, tenantContext));
+        assertTrue(refused.getMessage().contains(reason), refused.getMessage());
     }
 }

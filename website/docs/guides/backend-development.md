@@ -368,16 +368,17 @@ endpoints:
         permissions:
           - sample-orders:order:place
         decision: all
-        resourcePolicyRef: sample-orders-place
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: required
-        source: runtime
+        sourcePolicyRef: authenticated-tenant
       timeout:
         policyRef: endpoint-default
       # The caller names a key in the Idempotency-Key header. A repeated call gets the first answer again and places no
       # second order.
       idempotency:
         mode: required
+        retentionPolicyRef: idempotency-24h
 ```
 
 | Field | Meaning |
@@ -388,9 +389,12 @@ endpoints:
 | `response.status` | What a success answers with: `200` (the default), `201`, `202` or `204` |
 | `handlerId` | The ID your plugin class binds a factory to |
 | `authentication` | `mode: required` with a `policyRef`: `tenant-actor` for tenant staff, `tenant-subject` for a tenant's end users, `platform-token` for platform administrators |
-| `authorization` | The permission IDs the caller needs (declared under `permissions`) and how they combine (`all` or `any`) |
-| `tenantContext` | `required`, `optional` or `forbidden`. With `required`, the runtime takes the tenant from the verified token. |
-| `timeout`, `idempotency` | The deadline policy, and `idempotency.mode`: `required` when the runtime replays the endpoint's results ([Repeating a call](./endpoints.md#repeating-a-call)), otherwise `not-applicable` |
+| `authorization` | The permission IDs the caller needs (declared under `permissions`), how they combine (`all` or `any`), and `resourcePolicyRef: granted-scope`: the caller acts on the data in the scope of those permissions |
+| `tenantContext` | `required`, `optional` or `forbidden`. With the first two, `sourcePolicyRef: authenticated-tenant`: the runtime takes the tenant from the verified token. |
+| `timeout`, `idempotency` | The deadline policy, and `idempotency.mode`: `required` with a `retentionPolicyRef` when the runtime replays the endpoint's results ([Repeating a call](./endpoints.md#repeating-a-call)), otherwise `not-applicable` |
+
+Every policy reference names a policy the runtime knows. [Who may call](./endpoints.md#who-may-call) lists them; a name it
+does not know and a field you leave out stop the plugin at startup.
 
 The runtime refuses the request before your handler runs when:
 - the caller is not signed in (401);

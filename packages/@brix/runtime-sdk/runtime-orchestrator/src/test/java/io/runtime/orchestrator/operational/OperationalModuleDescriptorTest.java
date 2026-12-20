@@ -14,9 +14,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointContract;
@@ -46,36 +51,50 @@ class OperationalModuleDescriptorTest {
     }
 
     @Test
-    void loaderRejectsAuthenticatedEndpointWithoutPlatformTokenPolicy(@TempDir Path directory) throws Exception {
+    void anAuthenticatedOperationalEndpointTakesThePlatformTokenOnly(@TempDir Path directory) {
         OperationalRuntimeException failure = assertThrows(
             OperationalRuntimeException.class,
             () -> load(directory, """
                   authentication:
                     mode: required
+                    policyRef: identity-token
                   authorization:
-                    permissions:
-                      - platform:runtime:read
+                    resourcePolicyRef: request-credential
                 """));
 
         assertEquals("operational.descriptor.invalid", failure.diagnosticCode());
-        assertTrue(failure.getMessage().contains("platform-token"));
+        assertTrue(failure.getMessage().contains("authentication.policyRef=platform-token"), failure.getMessage());
     }
 
-    @Test
-    void loaderRejectsAuthenticatedEndpointWhosePermissionHidesInPolicyRef(@TempDir Path directory)
-            throws Exception {
-        OperationalRuntimeException failure = assertThrows(
-            OperationalRuntimeException.class,
-            () -> load(directory, """
-                  authentication:
-                    mode: required
-                    policyRef: platform-token
-                  authorization:
-                    policyRef: platform:runtime:read
-                """));
+    static Stream<Arguments> accessSectionsOfAnotherShape() {
+        return Stream.of(
+            Arguments.of("authentication/policyRef", "a token policy is named", PLATFORM_ACCESS.replace(
+                "    policyRef: platform-token\n", "")),
+            Arguments.of("authentication/mode", "so is a mode", PLATFORM_ACCESS.replace("    mode: required\n", "")),
+            Arguments.of("authentication/acr", "a field the runtime does not enforce", PLATFORM_ACCESS.replace(
+                "    mode: required\n", "    mode: required\n    acr: brix:aal2-phr\n")),
+            Arguments.of("authentication/mode", "the retired mode", PLATFORM_ACCESS.replace(
+                "mode: required", "mode: bootstrap-setup")),
+            Arguments.of("authorization/policyRef", "a permission hidden in a field of its own",
+                PLATFORM_ACCESS.replace(
+                    "    decision: all\n", "    decision: all\n    policyRef: platform:runtime:write\n")),
+            Arguments.of("authorization/decision", "permissions without their decision", PLATFORM_ACCESS.replace(
+                "    decision: all\n", "")),
+            Arguments.of("authorization/resourcePolicyRef", "a resource policy is named", PLATFORM_ACCESS.replace(
+                "    resourcePolicyRef: granted-scope\n", "")));
+    }
+
+    /** Root BRX-RS-MANIFEST-017, MANIFEST-018; standard-link plan D300: the schema names the fields of each section. */
+    @ParameterizedTest(name = "{0}: {1}")
+    @MethodSource("accessSectionsOfAnotherShape")
+    void anAccessSectionHasItsOwnFieldsAndNoOther(String field, String why, String access, @TempDir Path directory) {
+        OperationalRuntimeException failure =
+            assertThrows(OperationalRuntimeException.class, () -> load(directory, access));
 
         assertEquals("operational.descriptor.invalid", failure.diagnosticCode());
-        assertTrue(failure.getMessage().contains("authorization.permissions"));
+        for (String name : field.split("/")) {
+            assertTrue(failure.getMessage().contains(name), failure.getMessage());
+        }
     }
 
     @Test
@@ -83,7 +102,8 @@ class OperationalModuleDescriptorTest {
         // super-admin 4.0.1 BRX-SA-BOOT-004; standard-link plan point 10b-7a (D97).
         EndpointAccessPolicy bootstrap = EndpointAccessPolicy.fromDeclaration(
             java.util.Map.of("mode", "required", "policyRef", "bootstrap-setup"),
-            java.util.Map.of("permissions", java.util.List.of("bootstrap:create-first-admin")),
+            java.util.Map.of("permissions", java.util.List.of("bootstrap:create-first-admin"), "decision", "all",
+                "resourcePolicyRef", "granted-scope"),
             java.util.Map.of("mode", "forbidden"));
         OperationalModuleDescriptor.EndpointDeclaration entry = new OperationalModuleDescriptor.EndpointDeclaration(
             "platform.bootstrap.create.v1", "POST", "/api/platform/bootstrap/create", "platform.bootstrap.create",
@@ -103,51 +123,21 @@ class OperationalModuleDescriptorTest {
                   authorization:
                     permissions:
                       - bootstrap:create-first-admin
+                    decision: all
+                    resourcePolicyRef: granted-scope
                 """));
         assertTrue(loaded.getMessage().contains("/api/platform/bootstrap/"), loaded.getMessage());
     }
 
     @Test
-    void loaderRejectsTheRetiredBootstrapModeAndNamesItsReplacement(@TempDir Path directory) throws Exception {
-        OperationalRuntimeException failure = assertThrows(
-            OperationalRuntimeException.class,
-            () -> load(directory, """
-                  authentication:
-                    mode: bootstrap-setup
-                  authorization:
-                    policyRef: bootstrap:create-first-admin
-                """));
+    void anAnonymousEndpointHasNoPermissions(@TempDir Path directory) throws Exception {
+        // Whether the host serves it is another question: ApprovedOpenEndpoints must list it.
+        EndpointAccessPolicy policy =
+            load(directory, ANONYMOUS_STATUS).endpoints().get("runtime.status.v1").accessPolicy();
 
-        assertEquals("operational.descriptor.invalid", failure.diagnosticCode());
-        assertTrue(failure.getMessage().contains("policyRef 'bootstrap-setup'"), failure.getMessage());
-    }
-
-    @Test
-    void loaderRejectsUnknownAuthenticationMode(@TempDir Path directory) throws Exception {
-        OperationalRuntimeException failure = assertThrows(
-            OperationalRuntimeException.class,
-            () -> load(directory, """
-                  authentication:
-                    mode: optional
-                  authorization:
-                    policyRef: runtime-status
-                """));
-
-        assertEquals("operational.descriptor.invalid", failure.diagnosticCode());
-    }
-
-    @Test
-    void loaderKeepsNamedPolicyOfAnonymousEndpointOutOfPermissions(@TempDir Path directory) throws Exception {
-        OperationalModuleDescriptor descriptor = load(directory, """
-              authentication:
-                mode: anonymous
-              authorization:
-                policyRef: runtime-status
-            """);
-
-        EndpointAccessPolicy policy = descriptor.endpoints().get("runtime.status.v1").accessPolicy();
+        assertEquals(EndpointAccessPolicy.TokenPolicy.APPROVED_ANONYMOUS, policy.tokenPolicy());
+        assertEquals(EndpointAccessPolicy.ResourcePolicy.PUBLIC_DATA, policy.resourcePolicy());
         assertTrue(policy.permissions().isEmpty());
-        assertEquals("runtime-status", policy.authorizationPolicyRef());
     }
 
     private static OperationalModuleDescriptor load(Path directory, String accessSections) throws Exception {
@@ -228,7 +218,7 @@ class OperationalModuleDescriptorTest {
     }
 
     @Test
-    void loaderReadsTheWriteContractAndTheDefaultRetention(@TempDir Path directory) throws Exception {
+    void loaderReadsTheWriteContractAndTheRetention(@TempDir Path directory) throws Exception {
         EndpointContract.Replay replay = loadRequired(directory, "POST", PLATFORM_ACCESS, "").endpoints()
             .get("runtime.status.v1").contract().replay();
 
@@ -238,13 +228,26 @@ class OperationalModuleDescriptorTest {
         assertTrue(replay.throughContract());
     }
 
-    @Test
-    void aRetentionPolicyTheRuntimeDoesNotKnowIsRefused(@TempDir Path directory) throws Exception {
+    @ParameterizedTest(name = "[{0}]")
+    @ValueSource(strings = {"", "        retentionPolicyRef: idempotency-forever\n"})
+    void aRetentionPolicyTheRuntimeDoesNotKnowIsRefusedAndNoneStandsInForOneLeftOut(String retention,
+            @TempDir Path directory) {
         OperationalRuntimeException failure = assertThrows(OperationalRuntimeException.class,
-            () -> loadRequired(directory, "POST", PLATFORM_ACCESS, "        retentionPolicyRef: idempotency-forever\n"));
+            () -> loadRequired(directory, "POST", PLATFORM_ACCESS, retention, "", "test.write"));
 
         assertEquals("operational.descriptor.invalid", failure.diagnosticCode());
         assertTrue(failure.getMessage().contains("unknown endpoint retention policy"), failure.getMessage());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"retentionPolicyRef: idempotency-24h", "writeContract: test.write"})
+    void anEndpointWithoutResultsToReplayDoesNotSayHowTheyAreKept(String field, @TempDir Path directory) {
+        OperationalRuntimeException failure = assertThrows(OperationalRuntimeException.class,
+            () -> load(directory, PLATFORM_ACCESS, "not-applicable\n        " + field));
+
+        assertEquals("operational.descriptor.invalid", failure.diagnosticCode());
+        assertTrue(failure.getMessage().contains("idempotency." + field.substring(0, field.indexOf(':'))),
+            failure.getMessage());
     }
 
     @Test
@@ -266,7 +269,7 @@ class OperationalModuleDescriptorTest {
     @Test
     void theWriteContractIsOneTheModuleRequires(@TempDir Path directory) throws Exception {
         IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
-            () -> loadRequired(directory, "POST", PLATFORM_ACCESS, "", "other.contract"));
+            () -> loadRequired(directory, "POST", PLATFORM_ACCESS, KEPT_A_DAY, "", "other.contract"));
 
         assertTrue(failure.getMessage().contains("not an internal contract the module requires"), failure.getMessage());
     }
@@ -300,16 +303,20 @@ class OperationalModuleDescriptorTest {
           authorization:
             permissions:
               - platform:runtime:read
+            decision: all
+            resourcePolicyRef: granted-scope
         """;
+
+    private static final String KEPT_A_DAY = "        retentionPolicyRef: idempotency-24h\n";
 
     private static OperationalModuleDescriptor loadRequired(Path directory, String method, String access, String extra)
             throws Exception {
-        return loadRequired(directory, method, access, extra, "test.write");
+        return loadRequired(directory, method, access, KEPT_A_DAY, extra, "test.write");
     }
 
     /** A module that requires {@code test.write}, with one endpoint that replays its results. */
-    private static OperationalModuleDescriptor loadRequired(Path directory, String method, String access, String extra,
-            String writeContract) throws Exception {
+    private static OperationalModuleDescriptor loadRequired(Path directory, String method, String access,
+            String retention, String extra, String writeContract) throws Exception {
         Path descriptor = directory.resolve("platform-operational.yaml");
         Files.writeString(descriptor, """
             apiVersion: brix.io/platform-operational/v1
@@ -351,7 +358,7 @@ class OperationalModuleDescriptorTest {
                   idempotency:
                     mode: required
                     writeContract: WRITE_CONTRACT
-            """.replace("WRITE_CONTRACT", writeContract) + extra + """
+            """.replace("WRITE_CONTRACT", writeContract) + retention + extra + """
             tasks:
               provides: []
             """);
@@ -407,8 +414,9 @@ class OperationalModuleDescriptorTest {
     private static final String ANONYMOUS_STATUS = """
           authentication:
             mode: anonymous
+            policyRef: approved-anonymous
           authorization:
-            policyRef: runtime-status
+            resourcePolicyRef: public-data
         """;
 
     @Test

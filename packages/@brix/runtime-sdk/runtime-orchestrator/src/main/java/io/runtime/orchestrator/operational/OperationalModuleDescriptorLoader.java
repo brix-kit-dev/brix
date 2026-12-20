@@ -160,7 +160,8 @@ public final class OperationalModuleDescriptorLoader {
 
     /**
      * Root BRX-RS-MANIFEST-018; idempotency design D72, D79: optional is not provided, and a required endpoint names the
-     * one internal contract it writes through, whose owner keeps the record.
+     * one internal contract it writes through, whose owner keeps the record, and how long the record is kept. An
+     * endpoint without results to replay names neither (standard-link plan D300).
      */
     private static EndpointContract.Replay replay(JsonNode endpoint) {
         JsonNode idempotency = endpoint.path("idempotency");
@@ -170,6 +171,12 @@ public final class OperationalModuleDescriptorLoader {
                 + "and keep the handler idempotent by its business key");
         }
         if (!"required".equals(mode)) {
+            for (String field : List.of("retentionPolicyRef", "writeContract")) {
+                if (idempotency.has(field)) {
+                    throw new IllegalArgumentException("idempotency." + field + " is about results the runtime "
+                        + "replays: declare idempotency.mode required, or no " + field);
+                }
+            }
             return null;
         }
         String writeContract = idempotency.path("writeContract").asString("");

@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import io.runtime.orchestrator.bootstrap.HostRuntimeOperationalView;
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
 import io.runtime.orchestrator.endpoint.EndpointContract;
+import io.runtime.orchestrator.endpoint.EndpointPolicies;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
 import io.runtime.orchestrator.persistence.RecordingPersistence;
@@ -250,7 +251,7 @@ class OperationalModuleRuntimeManagerTest {
             "runtime.status",
             TestEndpointAccessPolicies.platform("platform:runtime:read"),
             new EndpointContract("brix://schemas/test-endpoints/create-thing-request/1.0.0",
-                "brix://schemas/test-endpoints/thing/1.0.0", 201, null,
+                "brix://schemas/test-endpoints/thing/1.0.0", 201, EndpointPolicies.TIMEOUT_DEFAULT,
                 new EndpointContract.Replay("runtime.status", Duration.ofHours(24), "test.write", null)));
         var descriptor = new OperationalModuleDescriptor(
             new OperationalModuleIdentity("replaying-test", "3.2.0", "runtime-tests"),

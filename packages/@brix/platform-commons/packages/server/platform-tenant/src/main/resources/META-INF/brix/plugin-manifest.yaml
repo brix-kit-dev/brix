@@ -31,10 +31,13 @@ endpoints:
       response:
         schemaRef: brix://schemas/platform-tenant/first-owner-acceptance/1.0.0
       handlerId: platform-tenant.first-owner.accept.v1
+      # The identity the login transaction has just verified (BRX-TENANT-ENTRY-005). It holds no permission yet: the
+      # one-time invitation token it brings, which this owner checks, says what it may accept.
       authentication:
         mode: required
+        policyRef: identity-token
       authorization:
-        policyRef: tenant:first-owner:accept
+        resourcePolicyRef: request-credential
       tenantContext:
         mode: forbidden
         # The invitation token resolves the tenant (BRX-TENANT-ENTRY-005, multi-tenant §6.4).
@@ -45,6 +48,7 @@ endpoints:
       # through (root BRX-RS-MANIFEST-018; standard-link plan point 10b-1).
       idempotency:
         mode: required
+        retentionPolicyRef: idempotency-24h
     # The calling staff member's context and effective permissions for the BFF session
     # (multi-tenant 5.1 BRX-TENANT-AUTHZ-009); every staff role holds tenant:profile:read.
     - endpointId: platform-tenant.session.v1
@@ -63,10 +67,10 @@ endpoints:
         permissions:
           - tenant:profile:read
         decision: all
-        resourcePolicyRef: platform-tenant-session-read
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: required
-        source: runtime
+        sourcePolicyRef: authenticated-tenant
       timeout:
         policyRef: endpoint-default
       idempotency:
@@ -113,7 +117,7 @@ events:
       eventType: TenantFirstOwnerAccepted
       schemaRange: ">=1.0.0 <2.0.0"
       handlerId: tenant-first-owner-projection.v1
-      scopePolicyRef: tenant-first-owner-projection-scope
+      scopePolicyRef: event-envelope
       publisherPolicyRef: platform-tenant-owner
       timeoutPolicyRef: event-standard
       concurrencyPolicyRef: partition-serial

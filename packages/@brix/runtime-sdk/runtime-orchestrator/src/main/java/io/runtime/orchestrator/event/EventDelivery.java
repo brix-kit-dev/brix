@@ -401,7 +401,8 @@ public final class EventDelivery {
             payload,
             EventReliability.valueOf(message.reliability().toUpperCase(Locale.ROOT)));
         Instant now = clock.instant();
-        return new EventInvocation<>(envelope, new PublisherDecision(message.producerPluginId(), null),
+        return new EventInvocation<>(envelope,
+            new PublisherDecision(message.producerPluginId(), bound.subscription().publisherPolicyRef()),
             new TraceContext(traceparent, span.tracestate()), now.plus(deadline), () -> stopped || cancelled.get(),
             Math.max(1, message.attemptCount()));
     }

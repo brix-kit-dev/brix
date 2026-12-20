@@ -46,10 +46,10 @@ endpoints:
         permissions:
           - sample-shipping:shipment:read
         decision: all
-        resourcePolicyRef: sample-shipping-shipment-read
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: required
-        source: runtime
+        sourcePolicyRef: authenticated-tenant
       timeout:
         policyRef: endpoint-default
       idempotency:
@@ -72,10 +72,10 @@ endpoints:
         permissions:
           - sample-shipping:shipment:refuse
         decision: all
-        resourcePolicyRef: sample-shipping-shipment-refuse
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: required
-        source: runtime
+        sourcePolicyRef: authenticated-tenant
       timeout:
         policyRef: endpoint-default
       # A repeated refusal is harmless: the command's business key is the order id, so sample-orders cancels once.
@@ -98,10 +98,10 @@ endpoints:
         permissions:
           - sample-shipping:shipment:read
         decision: all
-        resourcePolicyRef: sample-shipping-shipment-read
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: required
-        source: runtime
+        sourcePolicyRef: authenticated-tenant
       timeout:
         policyRef: interactive-read
       idempotency:
@@ -149,7 +149,7 @@ events:
       schemaRange: ">=1.0.0 <2.0.0"
       handlerId: sample-shipping.prepare-shipment.v1
       # A TENANT event is handled in its own tenant.
-      scopePolicyRef: sample-shipping-order-tenant
+      scopePolicyRef: event-envelope
       # Only the plugin that declares SampleOrderPlaced may publish it.
       publisherPolicyRef: sample-orders-owner
       timeoutPolicyRef: event-standard
@@ -163,7 +163,7 @@ events:
       eventType: SampleOrderQuantityAdjusted
       schemaRange: ">=1.0.0 <2.0.0"
       handlerId: sample-shipping.follow-quantity.v1
-      scopePolicyRef: sample-shipping-order-tenant
+      scopePolicyRef: event-envelope
       publisherPolicyRef: sample-orders-owner
       timeoutPolicyRef: event-standard
       concurrencyPolicyRef: partition-serial

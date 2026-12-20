@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointContract;
+import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.TenantScope;
@@ -50,10 +51,8 @@ import io.runtime.sdk.query.QueryClient;
  */
 class QueryPublicationTest {
 
-    private static final Map<String, List<String>> TENANT_REQUEST = Map.of(
-        "x-actor-id", List.of("1001"),
-        "x-tenant-id", List.of("100"),
-        "x-auth-permission", List.of("test-consumer:thing:read"));
+    private static final Map<String, List<String>> TENANT_REQUEST =
+        TestEndpointAccessPolicies.tenantOwner("1001", "100");
 
     private final QueryFixtures.FindThingHandler handler = new QueryFixtures.FindThingHandler();
     private final QueryRuntime queries = QueryRuntime.of(new QueryGateway(settings(Duration.ofSeconds(2)),
@@ -129,9 +128,9 @@ class QueryPublicationTest {
             .requiredCapabilities(List.of(QueryCapability.class.getName()))
             .consumedQuery(consumed(true, QueryPolicies.RETRY_NONE))
             .endpoint(new PluginRuntimeDescriptor.EndpointDeclaration("things.get", "GET", "/api/things/{id}",
-                "things.get", TestEndpointAccessPolicies.authenticated("test-consumer:thing:read"),
+                "things.get", TestEndpointAccessPolicies.tenantActor("test-consumer:thing:read"),
                 EndpointContract.none()))
-            .permission("test-consumer:thing:read", List.of())
+            .permission("test-consumer:thing:read", List.of(new TenantGrantTable.Grant("OWNER", "TENANT")))
             .build();
     }
 

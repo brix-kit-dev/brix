@@ -48,16 +48,18 @@ endpoints:
         permissions:
           - sample-orders:order:place
         decision: all
-        resourcePolicyRef: sample-orders-place
+        # On the orders in the scope the caller's role is granted, which the runtime hands to the handler.
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: required
-        source: runtime
+        sourcePolicyRef: authenticated-tenant
       timeout:
         policyRef: endpoint-default
       # The caller names a key in the Idempotency-Key header. A repeated call gets the first answer again and places no
       # second order (root BRX-RS-MANIFEST-018; standard-link plan point 10a).
       idempotency:
         mode: required
+        retentionPolicyRef: idempotency-24h
     - endpointId: sample-orders.show.v1
       transport: http
       method: GET
@@ -74,10 +76,10 @@ endpoints:
         permissions:
           - sample-orders:order:read
         decision: all
-        resourcePolicyRef: sample-orders-read
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: required
-        source: runtime
+        sourcePolicyRef: authenticated-tenant
       timeout:
         policyRef: endpoint-default
       idempotency:

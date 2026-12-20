@@ -299,7 +299,8 @@ class PluginManifestLoaderTest {
         // Root BRX-RS-ERROR-014; standard-link plan L8.2.
         assertThatCode(() -> loader.loadFromString(externalManifest("google-oauth-jwks", "google-oauth-jwks")))
             .doesNotThrowAnyException();
-        for (String field : java.util.List.of("timeoutPolicyRef", "retryPolicyRef", "concurrencyPolicyRef")) {
+        for (String field : java.util.List.of("authPolicyRef", "timeoutPolicyRef", "retryPolicyRef",
+                "concurrencyPolicyRef")) {
             String without = java.util.Arrays.stream(externalManifest("keys", "keys").split("\n"))
                 .filter(line -> !line.trim().startsWith(field + ":"))
                 .reduce((a, b) -> a + "\n" + b).orElseThrow() + "\n";
@@ -321,6 +322,7 @@ class PluginManifestLoaderTest {
             externalServices:
               - id: ID
                 baseUrlRef: REF
+                authPolicyRef: none
                 timeoutPolicyRef: external-default
                 retryPolicyRef: external-no-retry
                 concurrencyPolicyRef: external-standard
@@ -345,6 +347,7 @@ class PluginManifestLoaderTest {
                   idempotencyPolicyRef: task-trigger
             data:
               storageId: sample_plugin
+              migrationLocation: db/migration/sample-plugin
             """.replace("data:\n", extra + "data:\n");
     }
 
@@ -387,13 +390,27 @@ class PluginManifestLoaderTest {
             .isInstanceOf(ManifestValidationException.class)
             .hasMessageContaining("authentication.mode required");
         assertThatThrownBy(() -> loader.loadFromString(replayedEndpointManifest().replace(
-                "data:\n  storageId: app_booking\n", "")))
+                "data:\n  storageId: app_booking\n  migrationLocation: db/migration/app-booking\n", "")))
             .isInstanceOf(ManifestValidationException.class)
             .hasMessageContaining("data.storageId");
         assertThatThrownBy(() -> loader.loadFromString(replayedEndpointManifest().replace(
                 "    - id: io.runtime.sdk.capability.PersistenceCapability\n      version: \">=3.2.0 <4.0.0\"\n", "")))
             .isInstanceOf(ManifestValidationException.class)
             .hasMessageContaining("must require io.runtime.sdk.capability.PersistenceCapability");
+    }
+
+    @Test
+    void anEndpointNamesHowLongItsResultsAreKeptWhenTheRuntimeReplaysThem() {
+        // Root BRX-RS-MANIFEST-017, MANIFEST-018: no retention is filled in, and none is declared for nothing.
+        assertThatThrownBy(() -> loader.loadFromString(replayedEndpointManifest().replace(
+                "        retentionPolicyRef: idempotency-24h\n", "")))
+            .isInstanceOf(ManifestValidationException.class)
+            .hasMessageContaining("[endpoints.provides[0].idempotency.retentionPolicyRef]");
+        assertThatThrownBy(() -> loader.loadFromString(templateEndpointManifest().replace(
+                "mode: not-applicable\n", "mode: not-applicable\n        retentionPolicyRef: idempotency-24h\n")))
+            .isInstanceOf(ManifestValidationException.class)
+            .hasMessageContaining("[endpoints.provides[0].idempotency.retentionPolicyRef]")
+            .hasMessageContaining("idempotency.mode required");
     }
 
     @Test
@@ -424,8 +441,9 @@ class PluginManifestLoaderTest {
 
     @Test
     void aManifestSaysWhetherItsOwnerKeepsEndpointResults() {
-        String notReplayed = replayedEndpointManifest().replace("idempotency:\n        mode: required",
-            "idempotency:\n        mode: not-applicable");
+        String notReplayed = replayedEndpointManifest().replace(
+            "idempotency:\n        mode: required\n        retentionPolicyRef: idempotency-24h\n",
+            "idempotency:\n        mode: not-applicable\n");
         assertThat(loader.loadFromString(replayedEndpointManifest()).keepsEndpointResults()).isTrue();
         assertThat(loader.loadFromString(notReplayed).keepsEndpointResults()).isFalse();
         assertThat(loader.loadFromString(notReplayed + REPLAYABLE_WRITE).keepsEndpointResults()).isTrue();
@@ -445,10 +463,10 @@ class PluginManifestLoaderTest {
     private String replayedEndpointManifest() {
         return templateEndpointManifest()
             .replace("method: GET", "method: POST")
-            .replace("mode: not-applicable", "mode: required")
+            .replace("mode: not-applicable", "mode: required\n        retentionPolicyRef: idempotency-24h")
             .replace("capabilities:\n  required:\n", "capabilities:\n  required:\n"
                 + "    - id: io.runtime.sdk.capability.PersistenceCapability\n      version: \">=3.2.0 <4.0.0\"\n")
-            + "data:\n  storageId: app_booking\n";
+            + "data:\n  storageId: app_booking\n  migrationLocation: db/migration/app-booking\n";
     }
 
     private String validManifest() {
@@ -503,6 +521,7 @@ class PluginManifestLoaderTest {
               subscribes: []
             data:
               storageId: platform_tenant
+              migrationLocation: db/migration/platform-tenant
               outbox: platform_tenant_outbox
               inbox: platform_tenant_inbox
             """);
@@ -521,7 +540,7 @@ class PluginManifestLoaderTest {
                   eventType: TenantFirstOwnerAccepted
                   schemaRange: ">=1.0.0 <2.0.0"
                   handlerId: tenant-first-owner-projection.v1
-                  scopePolicyRef: tenant-first-owner-projection-scope
+                  scopePolicyRef: event-envelope
                   publisherPolicyRef: platform-tenant-owner
                   timeoutPolicyRef: event-standard
                   concurrencyPolicyRef: partition-serial
@@ -529,6 +548,7 @@ class PluginManifestLoaderTest {
                   idempotencyPolicyRef: persistent-inbox
             data:
               storageId: platform_tenant
+              migrationLocation: db/migration/platform-tenant
               outbox: platform_tenant_outbox
               inbox: platform_tenant_inbox
             """);
@@ -599,10 +619,14 @@ class PluginManifestLoaderTest {
                   handlerId: app-booking.template.status.v1
                   authentication:
                     mode: required
+                    policyRef: tenant-actor
                   authorization:
                     permissions: [app-booking:template:read]
+                    decision: all
+                    resourcePolicyRef: granted-scope
                   tenantContext:
-                    mode: optional
+                    mode: required
+                    sourcePolicyRef: authenticated-tenant
                   timeout:
                     policyRef: endpoint-default
                   idempotency:

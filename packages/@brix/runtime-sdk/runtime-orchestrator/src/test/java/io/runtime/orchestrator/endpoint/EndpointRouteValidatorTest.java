@@ -8,29 +8,28 @@ package io.runtime.orchestrator.endpoint;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+
+import io.runtime.orchestrator.endpoint.EndpointAccessPolicy.AuthenticationMode;
 
 class EndpointRouteValidatorTest {
 
     @Test
     void acceptsDeterministicCrossKindCandidateSet() {
         assertDoesNotThrow(() -> EndpointRouteValidator.validate(List.of(
-            new EndpointRouteDeclaration("plugin-a", "plugin.read", "GET", "/api/plugins/{id}"),
-            new EndpointRouteDeclaration(
-                "platform-admin",
-                "platform.status",
-                "GET",
-                "/api/platform/status"))));
+            route("plugin-a", "plugin.read", "GET", "/api/plugins/{id}"),
+            route("platform-admin", "platform.status", "GET", "/api/platform/status"))));
     }
 
     @Test
     void rejectsEquivalentTemplatesBeforeHandlersExist() {
         List<EndpointRouteDeclaration> declarations = List.of(
-            new EndpointRouteDeclaration("plugin-a", "plugin.read", "GET", "/api/items/{id}"),
-            new EndpointRouteDeclaration("platform-admin", "platform.read", "get", "/api/items/{name}/"));
+            route("plugin-a", "plugin.read", "GET", "/api/items/{id}"),
+            route("platform-admin", "platform.read", "get", "/api/items/{name}/"));
 
         assertThrows(EndpointDispatchException.class, () -> EndpointRouteValidator.validate(declarations));
     }
@@ -40,8 +39,8 @@ class EndpointRouteValidatorTest {
         // Root BRX-RS-MANIFEST-023: normalization-equivalent forms are one route.
         for (String path : List.of("/api//items/{id}", "/API/Items/{key}", "/api/%69tems/{id}")) {
             List<EndpointRouteDeclaration> declarations = List.of(
-                new EndpointRouteDeclaration("plugin-a", "plugin.read", "GET", "/api/items/{id}"),
-                new EndpointRouteDeclaration("plugin-b", "plugin.other", "GET", path));
+                route("plugin-a", "plugin.read", "GET", "/api/items/{id}"),
+                route("plugin-b", "plugin.other", "GET", path));
             assertThrows(EndpointDispatchException.class, () -> EndpointRouteValidator.validate(declarations), path);
         }
     }
@@ -50,14 +49,14 @@ class EndpointRouteValidatorTest {
     void acceptsOverlappingTemplatesWhereALiteralDecides() {
         // The app-tenant pair: GET /api/v1/tenants/by-code/members goes to by-code.
         assertDoesNotThrow(() -> EndpointRouteValidator.validate(List.of(
-            new EndpointRouteDeclaration("app-tenant", "tenant.by-code", "GET", "/api/v1/tenants/by-code/{code}"),
-            new EndpointRouteDeclaration("app-tenant", "tenant.members", "GET", "/api/v1/tenants/{tenantId}/members"))));
+            route("app-tenant", "tenant.by-code", "GET", "/api/v1/tenants/by-code/{code}"),
+            route("app-tenant", "tenant.members", "GET", "/api/v1/tenants/{tenantId}/members"))));
     }
 
     @Test
     void rejectsMalformedTemplates() {
         assertThrows(EndpointDispatchException.class, () -> EndpointRouteValidator.validate(List.of(
-            new EndpointRouteDeclaration("plugin-a", "plugin.read", "GET", "/api/items/{id}.json"))));
+            route("plugin-a", "plugin.read", "GET", "/api/items/{id}.json"))));
     }
 
     @Test
@@ -65,7 +64,7 @@ class EndpointRouteValidatorTest {
         // Root BRX-RS-SECURITY-011: neither plugins nor operational modules take these.
         for (String path : List.of("/oauth2/token", "/.well-known/jwks.json", "/Auth/login", "/bff/session")) {
             assertThrows(EndpointDispatchException.class, () -> EndpointRouteValidator.validate(List.of(
-                new EndpointRouteDeclaration("plugin-a", "plugin.read", "GET", path))), path);
+                route("plugin-a", "plugin.read", "GET", path))), path);
         }
     }
 
@@ -73,8 +72,38 @@ class EndpointRouteValidatorTest {
     void rejectsPluginRoutesUnderTheOperationalNamespace() {
         // Root BRX-RS-LAYER-017: /api/platform/** belongs to platform operational modules.
         assertThrows(EndpointDispatchException.class, () -> EndpointRouteValidator.validatePluginRoutes(List.of(
-            new EndpointRouteDeclaration("plugin-a", "plugin.read", "GET", "/api//Platform/admins"))));
+            route("plugin-a", "plugin.read", "GET", "/api//Platform/admins"))));
         assertDoesNotThrow(() -> EndpointRouteValidator.validatePluginRoutes(List.of(
-            new EndpointRouteDeclaration("plugin-a", "plugin.read", "GET", "/api/platform-tools/admins"))));
+            route("plugin-a", "plugin.read", "GET", "/api/platform-tools/admins"))));
+    }
+
+    @Test
+    void anEndpointWithoutAVerifiedCallerIsServedOnlyAsThePlatformApprovedIt() {
+        // Root BRX-RS-SECURITY-001, S-1; standard-link plan D300.
+        String login = "platform.auth.login.v1";
+        String path = "/api/platform/auth/login";
+        assertTrue(ApprovedOpenEndpoints.all().contains(
+            new EndpointRouteDeclaration("platform-admin", login, "POST", path, AuthenticationMode.ANONYMOUS)));
+        assertDoesNotThrow(() -> EndpointRouteValidator.validateOpenRoutes(ApprovedOpenEndpoints.all()));
+        assertDoesNotThrow(() -> EndpointRouteValidator.validateOpenRoutes(List.of(
+            route("plugin-a", "plugin.read", "GET", "/api/items"))));
+
+        for (EndpointRouteDeclaration other : List.of(
+                new EndpointRouteDeclaration("plugin-a", login, "POST", path, AuthenticationMode.ANONYMOUS),
+                new EndpointRouteDeclaration("platform-admin", "platform.auth.login.v2", "POST", path,
+                    AuthenticationMode.ANONYMOUS),
+                new EndpointRouteDeclaration("platform-admin", login, "PUT", path, AuthenticationMode.ANONYMOUS),
+                new EndpointRouteDeclaration("platform-admin", login, "POST", path + "/{realm}",
+                    AuthenticationMode.ANONYMOUS),
+                new EndpointRouteDeclaration("platform-admin", login, "POST", path, AuthenticationMode.SETUP_TOKEN))) {
+            EndpointDispatchException refused = assertThrows(EndpointDispatchException.class,
+                () -> EndpointRouteValidator.validateOpenRoutes(List.of(other)), other.toString());
+            assertTrue(refused.getMessage().contains("authentication.mode=" + other.authentication().value()
+                + ", but it is not on the platform's list"), refused.getMessage());
+        }
+    }
+
+    private static EndpointRouteDeclaration route(String owner, String endpointId, String method, String path) {
+        return new EndpointRouteDeclaration(owner, endpointId, method, path, AuthenticationMode.REQUIRED);
     }
 }

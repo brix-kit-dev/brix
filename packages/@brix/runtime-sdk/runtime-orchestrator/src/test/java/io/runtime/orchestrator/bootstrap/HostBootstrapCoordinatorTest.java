@@ -15,16 +15,28 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
+import io.runtime.orchestrator.endpoint.EndpointContract;
+import io.runtime.orchestrator.endpoint.EndpointDispatchException;
+import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
+import io.runtime.orchestrator.operational.OperationalBootstrapContext;
+import io.runtime.orchestrator.operational.OperationalContext;
+import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
+import io.runtime.orchestrator.operational.OperationalModuleIdentity;
 import io.runtime.orchestrator.operational.OperationalModuleRuntimeManager;
+import io.runtime.orchestrator.operational.PlatformOperationalModule;
 import io.runtime.orchestrator.operational.ServiceLoaderOperationalModuleDiscovery;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
+import io.runtime.sdk.plugin.BrixHealth;
 
 class HostBootstrapCoordinatorTest {
 
@@ -102,7 +114,60 @@ class HostBootstrapCoordinatorTest {
         assertFalse(fixture.runtimeView.ready());
     }
 
+    @Test
+    void aHostThatWouldServeAnUnapprovedEndpointToAnybodyDoesNotStart() {
+        // Root BRX-RS-SECURITY-001, S-1; standard-link plan D300: a descriptor alone opens no endpoint.
+        OpenModule module = new OpenModule();
+        OperationalModuleDescriptor.EndpointDeclaration open = new OperationalModuleDescriptor.EndpointDeclaration(
+            "runtime.status.v1", "GET", "/api/platform/runtime/status", "runtime.status",
+            TestEndpointAccessPolicies.anonymous(), EndpointContract.none());
+        Fixture fixture = fixture(() -> List.of(new ServiceLoaderOperationalModuleDiscovery.DiscoveredOperationalModule(
+            module,
+            new OperationalModuleDescriptor(
+                new OperationalModuleIdentity("runtime-test-operational", "3.2.0", "runtime-tests"), ">=3.2.0 <4.0.0",
+                List.of(), List.of(), Set.of(), Map.of(open.endpointId(), open), Map.of()),
+            getClass().getProtectionDomain().getCodeSource().getLocation())));
+
+        EndpointDispatchException refused =
+            assertThrows(EndpointDispatchException.class, () -> fixture.coordinator.start());
+
+        assertTrue(refused.getMessage().contains("runtime.status.v1"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("not on the platform's list"), refused.getMessage());
+        assertFalse(module.started);
+        assertTrue(fixture.dispatcher.routes().isEmpty());
+    }
+
+    /** A module whose one endpoint the test opens to everybody. */
+    private static final class OpenModule implements PlatformOperationalModule {
+
+        private boolean started;
+
+        @Override
+        public void configure(OperationalBootstrapContext bootstrap) {
+            bootstrap.bindEndpointHandlerFactory("runtime.status", context -> request -> "ok");
+        }
+
+        @Override
+        public void onStart(OperationalContext context) {
+            started = true;
+        }
+
+        @Override
+        public void onStop() {
+        }
+
+        @Override
+        public BrixHealth health() {
+            return BrixHealth.up();
+        }
+    }
+
     private Fixture fixture() {
+        return fixture(new ServiceLoaderOperationalModuleDiscovery()::discover);
+    }
+
+    private Fixture fixture(
+            Supplier<List<ServiceLoaderOperationalModuleDiscovery.DiscoveredOperationalModule>> discovery) {
         DefaultPluginEndpointDispatcher dispatcher =
             new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
@@ -115,7 +180,7 @@ class HostBootstrapCoordinatorTest {
         HostRuntimeOperationalView runtimeView =
             new HostRuntimeOperationalView(List.of("runtime-test-operational"));
         OperationalModuleRuntimeManager operational = new OperationalModuleRuntimeManager(
-            new ServiceLoaderOperationalModuleDiscovery()::discover,
+            discovery,
             List::of,
             new InternalContractBinder(registry, registry, getClass().getClassLoader()),
             runtimeView,

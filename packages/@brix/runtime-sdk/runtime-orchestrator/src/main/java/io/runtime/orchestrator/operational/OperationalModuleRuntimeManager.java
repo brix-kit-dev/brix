@@ -167,7 +167,8 @@ public final class OperationalModuleRuntimeManager {
                     module.id(),
                     endpoint.endpointId(),
                     endpoint.method(),
-                    endpoint.path()));
+                    endpoint.path(),
+                    endpoint.accessPolicy().authentication()));
             }
         }
         return List.copyOf(declarations);

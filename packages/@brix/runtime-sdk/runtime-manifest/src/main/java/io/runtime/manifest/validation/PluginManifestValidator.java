@@ -509,13 +509,21 @@ public final class PluginManifestValidator {
             }
             // Root BRX-RS-MANIFEST-018: the runtime replays the results of a required endpoint (standard-link plan
             // point 10a); it does not provide optional (idempotency design D72).
-            Object idempotency = route.getIdempotency() == null ? null : route.getIdempotency().get("mode");
-            if ("optional".equals(idempotency)) {
+            Map<String, Object> idempotency = route.getIdempotency() == null ? Map.of() : route.getIdempotency();
+            if ("optional".equals(idempotency.get("mode"))) {
                 result.addError(prefix + ".idempotency.mode", "Endpoint idempotency optional is not provided; declare "
                     + "required, or not-applicable and keep the handler idempotent by its business key");
             }
+            // The endpoint says how long its results are kept, and only an endpoint with results says it (root
+            // BRX-RS-MANIFEST-017; standard-link plan D300).
+            String retention = prefix + ".idempotency.retentionPolicyRef";
             if (route.replaysResults()) {
+                requirePresent(result, retention,
+                    idempotency.get("retentionPolicyRef") instanceof String policyRef ? policyRef : null);
                 validateReplay(manifest, route, prefix + ".idempotency.mode", result);
+            } else if (idempotency.containsKey("retentionPolicyRef")) {
+                result.addError(retention, "Only results the runtime replays are kept: declare idempotency.mode "
+                    + "required, or no retentionPolicyRef");
             }
         }
     }

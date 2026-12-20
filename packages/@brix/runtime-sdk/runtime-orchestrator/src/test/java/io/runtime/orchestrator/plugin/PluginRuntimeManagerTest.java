@@ -40,6 +40,7 @@ import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointAccessDeniedException;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointDispatchException;
+import io.runtime.orchestrator.endpoint.EndpointPolicies;
 import io.runtime.orchestrator.endpoint.PluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
@@ -459,6 +460,31 @@ class PluginRuntimeManagerTest {
 
         PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
         assertTrue(refused.getMessage().contains("unknown concurrency policy 'ten-at-once'"), refused.getMessage());
+    }
+
+    @Test
+    void aScopePolicyTheRuntimeDoesNotKnowStopsThePluginBeforeItStarts() {
+        // Root BRX-RS-MANIFEST-026; standard-link plan D300. The second name is a registered cross-tenant access, whose
+        // key the runtime binds for the tenant owner's subscription to the finished setup and for nobody else.
+        for (String scope : List.of("member-projection-scope", "first-owner-invitee-setup-fanout")) {
+            RecordingPlugin plugin = new RecordingPlugin();
+            plugin.eventHandlers.put("projection.v1", context -> new AcceptedHandler());
+            PluginRuntimeManager manager = manager(
+                List.of(plugin),
+                Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
+                    .data("platform_tenant", "", "platform_tenant_inbox")
+                    .eventSubscription(new PluginRuntimeDescriptor.EventSubscription("projection",
+                        "TenantFirstOwnerAccepted", ">=1.0.0 <2.0.0", "projection.v1", "event-standard",
+                        PluginRuntimeDescriptor.EventSubscription.PERSISTENT_INBOX, scope, "event-standard",
+                        "partition-serial", "plugin-a-owner"))
+                    .build()),
+                new DefaultCapabilityRegistry(),
+                List.of("plugin-a"));
+
+            PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+            assertTrue(refused.getMessage().contains("unknown scope policy '" + scope + "'"), refused.getMessage());
+            assertFalse(plugin.started);
+        }
     }
 
     @Test
@@ -900,7 +926,7 @@ class PluginRuntimeManagerTest {
             () -> List.of(plugin),
             candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .endpoint(tenantList("tenant.list"))
-                .permission("tenant:admin:read", List.of())
+                .permission("tenant:admin:read", List.of(new TenantGrantTable.Grant("OWNER", "TENANT")))
                 .build()),
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"),
@@ -915,9 +941,8 @@ class PluginRuntimeManagerTest {
             EndpointAccessDeniedException.class,
             () -> dispatcher.invoke("GET", "/api/v1/tenants", null, Map.of(), Map.of()));
         assertEquals(401, denied.status());
-        assertEquals("ok", dispatcher.invoke("GET", "/api/v1/tenants", null, Map.of(), Map.of(
-            "x-actor-id", List.of("1001"),
-            "x-auth-permission", List.of("tenant:admin:read"))));
+        assertEquals("ok", dispatcher.invoke("GET", "/api/v1/tenants", null, Map.of(),
+            TestEndpointAccessPolicies.tenantOwner("1001", "42")));
     }
 
     @Test
@@ -929,7 +954,7 @@ class PluginRuntimeManagerTest {
             () -> List.of(plugin),
             candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .endpoint(tenantList("tenants.list-handler"))
-                .permission("tenant:admin:read", List.of())
+                .permission("tenant:admin:read", List.of(new TenantGrantTable.Grant("OWNER", "TENANT")))
                 .build()),
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"),
@@ -937,9 +962,8 @@ class PluginRuntimeManagerTest {
 
         manager.start();
 
-        assertEquals("ok", dispatcher.invoke("GET", "/api/v1/tenants", null, Map.of(), Map.of(
-            "x-actor-id", List.of("1001"),
-            "x-auth-permission", List.of("tenant:admin:read"))));
+        assertEquals("ok", dispatcher.invoke("GET", "/api/v1/tenants", null, Map.of(),
+            TestEndpointAccessPolicies.tenantOwner("1001", "42")));
     }
 
     @Test
@@ -1231,8 +1255,8 @@ class PluginRuntimeManagerTest {
         plugin.endpointId = "tenant.create";
         PluginRuntimeManager refused = manager(List.of(plugin), Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
             .endpoint(new PluginRuntimeDescriptor.EndpointDeclaration("tenant.create", "POST", "/api/v1/tenants",
-                "tenant.create", TestEndpointAccessPolicies.authenticated("tenant:admin:write"),
-                new EndpointContract("", "", 201, null,
+                "tenant.create", TestEndpointAccessPolicies.tenantActor("tenant:admin:write"),
+                new EndpointContract("", "", 201, EndpointPolicies.TIMEOUT_DEFAULT,
                     new EndpointContract.Replay("tenant.create", java.time.Duration.ofHours(24)))))
             .permission("tenant:admin:write", List.of())
             .build()), new DefaultCapabilityRegistry(), List.of("plugin-a"));
@@ -1242,14 +1266,33 @@ class PluginRuntimeManagerTest {
     }
 
     @Test
+    void aPluginCannotOpenAnEndpointThePlatformHasNotApproved() {
+        // Root BRX-RS-SECURITY-001, S-1; standard-link plan D300.
+        TypedPlugin plugin = new TypedPlugin();
+        PluginRuntimeManager refused = manager(List.of(plugin), Map.of(plugin,
+            PluginRuntimeDescriptor.builder("plugin-t", "1.0.0").endpoint(
+                new PluginRuntimeDescriptor.EndpointDeclaration("plugin-t.create.v1", "POST",
+                "/api/plugin-t/things", "plugin-t.create.v1", TestEndpointAccessPolicies.anonymous(),
+                new EndpointContract("brix://schemas/test-endpoints/create-thing-request/1.0.0",
+                    "brix://schemas/test-endpoints/thing/1.0.0", 201)))
+            .build()), new DefaultCapabilityRegistry(), List.of("plugin-t"));
+
+        EndpointDispatchException failure = assertThrows(EndpointDispatchException.class, refused::start);
+        assertTrue(failure.getMessage().contains("plugin-t.create.v1"), failure.getMessage());
+        assertTrue(failure.getMessage().contains("not on the platform's list"), failure.getMessage());
+    }
+
+    @Test
     void aPluginRouteUnderTheOperationalNamespaceStopsTheHost() {
         // Root BRX-RS-LAYER-017, MANIFEST-023; standard-link plan L7.4.
         TypedPlugin plugin = new TypedPlugin();
         PluginRuntimeManager refused = manager(List.of(plugin), Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-t", "1.0.0")
             .endpoint(new PluginRuntimeDescriptor.EndpointDeclaration("plugin-t.create.v1", "POST",
-                "/api/Platform/things", "plugin-t.create.v1", TestEndpointAccessPolicies.anonymous("plugin-t-public"),
+                "/api/Platform/things", "plugin-t.create.v1",
+                TestEndpointAccessPolicies.tenantActor("plugin-t:thing:create"),
                 new EndpointContract("brix://schemas/test-endpoints/create-thing-request/1.0.0",
                     "brix://schemas/test-endpoints/thing/1.0.0", 201)))
+            .permission("plugin-t:thing:create", List.of())
             .build()), new DefaultCapabilityRegistry(), List.of("plugin-t"));
 
         io.runtime.orchestrator.endpoint.EndpointDispatchException failure =
@@ -1294,7 +1337,7 @@ class PluginRuntimeManagerTest {
             candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-x", "1.0.0")
                 .requiredCapabilities(List.of(io.runtime.sdk.capability.ExternalHttpCapability.class.getName()))
                 .externalService(new io.runtime.orchestrator.external.ExternalServiceDeclaration(plugin.serviceId,
-                    plugin.serviceId, null, "external-default", "external-no-retry", "external-standard"))
+                    plugin.serviceId, "none", "external-default", "external-no-retry", "external-standard"))
                 .build()),
             registry,
             List.of("plugin-x"),
@@ -1349,17 +1392,20 @@ class PluginRuntimeManagerTest {
     private static PluginRuntimeDescriptor typedDescriptor(String requestSchemaRef) {
         return PluginRuntimeDescriptor.builder("plugin-t", "1.0.0")
             .endpoint(new PluginRuntimeDescriptor.EndpointDeclaration("plugin-t.create.v1", "POST",
-                "/api/plugin-t/things", "plugin-t.create.v1", TestEndpointAccessPolicies.anonymous("plugin-t-public"),
+                "/api/plugin-t/things", "plugin-t.create.v1",
+                TestEndpointAccessPolicies.tenantActor("plugin-t:thing:create"),
                 new EndpointContract(requestSchemaRef, "brix://schemas/test-endpoints/thing/1.0.0", 201)))
+            .permission("plugin-t:thing:create", List.of())
             .build();
     }
 
     private static PluginRuntimeDescriptor replayedDescriptor(String responseSchemaRef) {
         return PluginRuntimeDescriptor.builder("plugin-t", "1.0.0")
             .endpoint(new PluginRuntimeDescriptor.EndpointDeclaration("plugin-t.create.v1", "POST", "/api/test/things",
-                "plugin-t.create.v1", TestEndpointAccessPolicies.authenticated("plugin-t:thing:create"),
+                "plugin-t.create.v1", TestEndpointAccessPolicies.tenantActor("plugin-t:thing:create"),
                 new EndpointContract("brix://schemas/test-endpoints/create-thing-request/1.0.0", responseSchemaRef, 201,
-                    null, new EndpointContract.Replay("plugin-t.create.v1", java.time.Duration.ofHours(24)))))
+                    EndpointPolicies.TIMEOUT_DEFAULT,
+                    new EndpointContract.Replay("plugin-t.create.v1", java.time.Duration.ofHours(24)))))
             .permission("plugin-t:thing:create", List.of())
             .build();
     }
@@ -1367,7 +1413,7 @@ class PluginRuntimeManagerTest {
     /** An endpoint without schemas. */
     private static PluginRuntimeDescriptor.EndpointDeclaration tenantList(String handlerId) {
         return new PluginRuntimeDescriptor.EndpointDeclaration("tenant.list", "GET", "/api/v1/tenants", handlerId,
-            TestEndpointAccessPolicies.authenticated("tenant:admin:read"), EndpointContract.none());
+            TestEndpointAccessPolicies.tenantActor("tenant:admin:read"), EndpointContract.none());
     }
 
     /** A plugin whose one endpoint has a typed handler. */

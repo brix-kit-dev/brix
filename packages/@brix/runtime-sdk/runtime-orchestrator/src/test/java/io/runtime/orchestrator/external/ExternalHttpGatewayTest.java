@@ -222,8 +222,8 @@ class ExternalHttpGatewayTest {
     }
 
     private static ExternalServiceDeclaration declaration(String id, String baseUrlRef, String retry) {
-        return new ExternalServiceDeclaration(id, baseUrlRef, null, ExternalHttpPolicies.TIMEOUT_DEFAULT, retry,
-            ExternalHttpPolicies.CONCURRENCY_STANDARD);
+        return new ExternalServiceDeclaration(id, baseUrlRef, ExternalHttpPolicies.AUTH_NONE,
+            ExternalHttpPolicies.TIMEOUT_DEFAULT, retry, ExternalHttpPolicies.CONCURRENCY_STANDARD);
     }
 
     private static InetAddress address(int a, int b, int c, int d) {

@@ -51,6 +51,10 @@ class PlatformTenantEndpointContractTest {
 
     private static final String SCHEMAS = "brix://schemas/platform-tenant/";
     private static final String TENANT_PROFILE_READ = "tenant:profile:read";
+    /** What the host's token filter says about the identity token of a login transaction; it names no role. */
+    private static final Map<String, String> INVITEE = Map.of("x-actor-id", "900", "x-auth-token-type", "identity",
+        "x-auth-token-scope", "identity", "x-auth-allowed-action",
+        AcceptFirstOwnerInvitationHandler.FIRST_OWNER_ACCEPT_ACTION);
 
     @Test
     void theContractNamesTheWritesWhoseResultsTheRuntimeMayKeep() throws IOException {
@@ -94,8 +98,8 @@ class PlatformTenantEndpointContractTest {
             EndpointAccessPolicy.fromDeclaration(
                 Map.of("mode", "required", "policyRef", "tenant-actor"),
                 Map.of("permissions", List.of(TENANT_PROFILE_READ), "decision", "all",
-                    "resourcePolicyRef", "platform-tenant-session-read"),
-                Map.of("mode", "required", "source", "runtime")),
+                    "resourcePolicyRef", "granted-scope"),
+                Map.of("mode", "required", "sourcePolicyRef", "authenticated-tenant")),
             new TenantSessionHandler(),
             new EndpointContract(SCHEMAS + "tenant-session-request/1.0.0", SCHEMAS + "tenant-session/1.0.0", 200))),
             TenantGrantTable.build(List.of(new TenantGrantTable.PermissionDeclaration("platform-tenant",
@@ -127,15 +131,13 @@ class PlatformTenantEndpointContractTest {
         dispatcher.replaceSnapshot(List.of(new EndpointRoute("platform-tenant", "platform-tenant.first-owner.accept.v1",
             "POST", "/api/tenant/first-owner-invitations/accept",
             EndpointAccessPolicy.fromDeclaration(
-                Map.of("mode", "required"),
-                Map.of("policyRef", "tenant:first-owner:accept"),
+                Map.of("mode", "required", "policyRef", "identity-token"),
+                Map.of("resourcePolicyRef", "request-credential"),
                 Map.of("mode", "forbidden", "sourcePolicyRef", "first-owner-invitation-resolution")),
             new AcceptFirstOwnerInvitationHandler(() -> administration),
             new EndpointContract(SCHEMAS + "accept-first-owner-invitation-request/1.0.0",
                 SCHEMAS + "first-owner-acceptance/1.0.0", 200))));
-        Map<String, List<String>> invitee = headers(Map.of("x-actor-id", "900", "x-auth-token-role", "actor",
-            "x-auth-token-type", "identity", "x-auth-allowed-action",
-            AcceptFirstOwnerInvitationHandler.FIRST_OWNER_ACCEPT_ACTION));
+        Map<String, List<String>> invitee = headers(INVITEE);
 
         EndpointResponse answer = (EndpointResponse) dispatcher.invoke("POST",
             "/api/tenant/first-owner-invitations/accept", Map.of("invitationToken", "raw-invite-token"), Map.of(),
@@ -161,11 +163,21 @@ class PlatformTenantEndpointContractTest {
         TenantAdministration administration = mock(TenantAdministration.class);
         DefaultPluginEndpointDispatcher dispatcher = declared(PlatformTenantPlugin.ENDPOINT_FIRST_OWNER_ACCEPT,
             new AcceptFirstOwnerInvitationHandler(() -> administration));
-        Map<String, String> invitee = Map.of("x-actor-id", "900", "x-auth-token-role", "actor",
-            "x-auth-token-type", "identity", "x-auth-allowed-action",
-            AcceptFirstOwnerInvitationHandler.FIRST_OWNER_ACCEPT_ACTION);
+        Map<String, String> invitee = INVITEE;
         Map<String, Object> token = Map.of("invitationToken", "raw-invite-token");
 
+        // Standard-link plan D300: a signed-in actor, an administrator and a subject bring another token, even one that
+        // names the action, and an identity token is told by its type and its scope.
+        for (List<String> other : List.of(List.of("actor", "access", "actor"),
+                List.of("platform-admin", "access", "PLATFORM"), List.of("subject", "access", "subject"),
+                List.of("", "identity", "actor"), List.of("", "access", "identity"), List.of("", "", ""))) {
+            Map<String, String> another = new LinkedHashMap<>(invitee);
+            another.put("x-auth-token-role", other.get(0));
+            another.put("x-auth-token-type", other.get(1));
+            another.put("x-auth-token-scope", other.get(2));
+            assertRefused(EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED, 403,
+                () -> accept(dispatcher, token, another));
+        }
         Map<String, String> anonymous = new LinkedHashMap<>(invitee);
         anonymous.remove("x-actor-id");
         assertRefused(EndpointAccessDeniedException.AUTHENTICATION_REQUIRED, 401,

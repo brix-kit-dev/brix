@@ -117,8 +117,8 @@ class OTelEndpointTracingTest {
 
     private static EndpointRoute route() {
         return new EndpointRoute("sample-orders", "sample-orders.show.v1", "GET", "/api/sample-orders/orders/{orderId}",
-            EndpointAccessPolicy.fromDeclaration(Map.of("mode", "anonymous"), Map.of("policyRef", "sample-open"),
-                Map.of("mode", "forbidden")),
+            EndpointAccessPolicy.fromDeclaration(Map.of("mode", "anonymous", "policyRef", "approved-anonymous"),
+                Map.of("resourcePolicyRef", "public-data"), Map.of("mode", "forbidden")),
             (EndpointHandler<EndpointInvocation<Object>, Object>) invocation -> null);
     }
 }

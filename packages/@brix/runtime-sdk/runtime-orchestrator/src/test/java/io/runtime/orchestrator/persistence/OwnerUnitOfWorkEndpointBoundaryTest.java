@@ -64,7 +64,7 @@ class OwnerUnitOfWorkEndpointBoundaryTest {
             owner -> "owner-plugin".equals(owner) ? Optional.of(persistence) : Optional.empty());
 
         boundary.invoke(new EndpointRoute("other-plugin", "other.read", "GET", "/api/other",
-            TestEndpointAccessPolicies.authenticated("other:read"), invocation -> null), () -> null);
+            TestEndpointAccessPolicies.tenantActor("other:read"), invocation -> null), () -> null);
         assertTrue(persistence.modes().isEmpty());
     }
 
@@ -89,7 +89,7 @@ class OwnerUnitOfWorkEndpointBoundaryTest {
         boundary.invoke(route("GET"), () -> null);
         boundary.invoke(route("GET"), invocation(null), () -> null);
         boundary.invoke(route("GET"), invocation("not-a-tenant"), () -> null);
-        boundary.invoke(route("POST", TestEndpointAccessPolicies.anonymous("public-entry")), invocation("7"), () -> null);
+        boundary.invoke(route("POST", TestEndpointAccessPolicies.anonymous()), invocation("7"), () -> null);
 
         assertEquals(List.of(TenantScope.none(), TenantScope.none(), TenantScope.none(), TenantScope.none()),
             persistence.scopes());
@@ -101,22 +101,14 @@ class OwnerUnitOfWorkEndpointBoundaryTest {
         OwnerUnitOfWorkEndpointBoundary boundary =
             new OwnerUnitOfWorkEndpointBoundary(owner -> Optional.of(persistence));
 
-        boundary.invoke(route("POST", sourcePolicy("first-owner-invitation-resolution")), invocation("7"), () -> null);
+        boundary.invoke(route("POST", EndpointAccessPolicy.fromDeclaration(
+            Map.of("mode", "required", "policyRef", "identity-token"),
+            Map.of("resourcePolicyRef", "request-credential"),
+            Map.of("mode", "forbidden", "sourcePolicyRef", "first-owner-invitation-resolution"))), invocation(null),
+            () -> null);
 
         assertEquals(List.of(TenantScope.policy(TenantAccessPolicy.FIRST_OWNER_INVITATION_RESOLUTION, null)),
             persistence.scopes());
-    }
-
-    @Test
-    void policiesKeyedByTheRuntimeCannotBeBoundByAnEndpoint() {
-        RecordingPersistence persistence = new RecordingPersistence();
-        OwnerUnitOfWorkEndpointBoundary boundary =
-            new OwnerUnitOfWorkEndpointBoundary(owner -> Optional.of(persistence));
-
-        boundary.invoke(route("POST", sourcePolicy("login-tenant-discovery")), invocation(null), () -> null);
-        boundary.invoke(route("POST", sourcePolicy("first-owner-invitee-setup-fanout")), invocation(null), () -> null);
-
-        assertEquals(List.of(TenantScope.none(), TenantScope.none()), persistence.scopes());
     }
 
     @Test
@@ -171,18 +163,11 @@ class OwnerUnitOfWorkEndpointBoundaryTest {
     }
 
     private static EndpointRoute route(String method) {
-        return route(method, TestEndpointAccessPolicies.authenticated("owner:read"));
+        return route(method, TestEndpointAccessPolicies.tenantActor("owner:read"));
     }
 
     private static EndpointRoute route(String method, EndpointAccessPolicy policy) {
         return new EndpointRoute("owner-plugin", "owner.entry", method, "/api/owner", policy, invocation -> null);
-    }
-
-    private static EndpointAccessPolicy sourcePolicy(String sourcePolicyRef) {
-        return EndpointAccessPolicy.fromDeclaration(
-            Map.of("mode", "anonymous"),
-            Map.of("policyRef", "owner-token-entry"),
-            Map.of("mode", "forbidden", "sourcePolicyRef", sourcePolicyRef));
     }
 
     private static EndpointInvocation<Object> invocation(String tenantId) {

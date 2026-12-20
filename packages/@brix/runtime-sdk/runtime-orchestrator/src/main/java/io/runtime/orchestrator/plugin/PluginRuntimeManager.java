@@ -50,6 +50,7 @@ import io.runtime.orchestrator.event.PayloadSchemas;
 import io.runtime.orchestrator.internalcontract.BrixRange;
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
+import io.runtime.orchestrator.persistence.PolicyEventDeliveryScopes;
 import io.runtime.orchestrator.query.PublishedQuery;
 import io.runtime.orchestrator.query.QueryRuntime;
 import io.runtime.orchestrator.task.TaskPolicies;
@@ -309,6 +310,7 @@ public final class PluginRuntimeManager {
         prepare();
         List<EndpointRouteDeclaration> declarations = preparedRouteDeclarations();
         EndpointRouteValidator.validatePluginRoutes(declarations);
+        EndpointRouteValidator.validateOpenRoutes(declarations);
         EndpointRouteValidator.validate(declarations);
         TenantGrantTable grants = preparedGrantTable();
         startPrepared();
@@ -394,7 +396,8 @@ public final class PluginRuntimeManager {
                     plugin.id(),
                     endpoint.id(),
                     endpoint.method(),
-                    endpoint.path()));
+                    endpoint.path(),
+                    endpoint.accessPolicy().authentication()));
             }
         }
         return List.copyOf(declarations);
@@ -1241,6 +1244,11 @@ public final class PluginRuntimeManager {
         String where = "Plugin '" + plugin.id() + "' subscription '" + subscription.subscriptionId() + "'";
         requireEventName(where + " event type", subscription.eventType());
         requireEventName(where + " handler id", subscription.handlerId());
+        if (!EventPolicies.SCOPE.contains(subscription.scopePolicyRef())
+                && !PolicyEventDeliveryScopes.binds(plugin.id(), subscription)) {
+            throw new PluginRuntimeException(where + " names unknown scope policy '" + subscription.scopePolicyRef()
+                + "'; known: " + EventPolicies.SCOPE);
+        }
         if (!EventPolicies.RETRY.contains(subscription.retryPolicyRef())) {
             throw new PluginRuntimeException(where + " names unknown retry policy '" + subscription.retryPolicyRef()
                 + "'; known: " + EventPolicies.RETRY);

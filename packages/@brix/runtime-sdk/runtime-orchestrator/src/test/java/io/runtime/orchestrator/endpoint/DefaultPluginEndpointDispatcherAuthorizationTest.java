@@ -125,41 +125,31 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
     void decisionAllRequiresEveryPermissionAndDecisionAnyRequiresOne() {
         publish(EndpointAccessPolicy.fromDeclaration(
             Map.of("mode", "required", "policyRef", "platform-token"),
-            Map.of("permissions", List.of(TENANT_CREATE, TENANT_READ), "decision", "all"),
+            Map.of("permissions", List.of(TENANT_CREATE, TENANT_READ), "decision", "all", "resourcePolicyRef",
+                "granted-scope"),
             Map.of("mode", "forbidden")));
         assertDenied(403, EndpointAccessDeniedException.PERMISSION_DENIED, platformToken(TENANT_READ));
         assertEquals("handled", invoke(platformToken(TENANT_READ, TENANT_CREATE)));
 
         publish(EndpointAccessPolicy.fromDeclaration(
             Map.of("mode", "required", "policyRef", "platform-token"),
-            Map.of("permissions", List.of(TENANT_CREATE, TENANT_READ), "decision", "any"),
+            Map.of("permissions", List.of(TENANT_CREATE, TENANT_READ), "decision", "any", "resourcePolicyRef",
+                "granted-scope"),
             Map.of("mode", "forbidden")));
         assertEquals("handled", invoke(platformToken(TENANT_READ)));
         assertDenied(403, EndpointAccessDeniedException.PERMISSION_DENIED, platformToken("platform:admin:read"));
     }
 
     @Test
-    void namedAuthorizationPolicyRefIsNeverEnforcedAsPermission() {
-        publish(EndpointAccessPolicy.fromDeclaration(
-            Map.of("mode", "required", "policyRef", "platform-token"),
-            Map.of("permissions", List.of(TENANT_CREATE), "policyRef", TENANT_READ),
-            Map.of("mode", "forbidden")));
-        assertDenied(403, EndpointAccessDeniedException.PERMISSION_DENIED, platformToken(TENANT_READ));
-        assertEquals("handled", invoke(platformToken(TENANT_CREATE)));
-
-        publish(TestEndpointAccessPolicies.anonymous(TENANT_CREATE));
-        assertEquals("handled", invoke(Map.of()));
-    }
-
-    @Test
     void authenticatedUserPolicyAcceptsOnlyTenantUserAccessTokens() {
         publish(EndpointAccessPolicy.fromDeclaration(
             Map.of("mode", "required", "policyRef", "authenticated-user"),
-            Map.of("resourcePolicyRef", "app-read"),
-            Map.of("mode", "optional")));
+            Map.of("permissions", List.of(ORDER_READ, MY_ORDER_READ), "decision", "any", "resourcePolicyRef",
+                "granted-scope"),
+            Map.of("mode", "optional", "sourcePolicyRef", "authenticated-tenant")), grants());
 
-        assertEquals("handled", invoke(caller("2001", "42", "actor", "access", "actor")));
-        assertEquals("handled", invoke(caller("3001", "42", "subject", "access", "subject")));
+        assertEquals("handled", invoke(tenantCaller("42", "actor", "MEMBER", "77")));
+        assertEquals("handled", invoke(tenantCaller("42", "subject", "CUSTOMER", "9")));
         assertDenied(403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED,
             caller("1001", null, "platform-admin", "access", "PLATFORM"));
         assertDenied(403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED,
@@ -275,7 +265,7 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
 
     @Test
     void anonymousEndpointRunsWithoutPrincipalButStillForbidsTenantContext() {
-        publish(TestEndpointAccessPolicies.anonymous("platform-auth:login"));
+        publish(TestEndpointAccessPolicies.anonymous());
 
         assertEquals("handled", invoke(Map.of()));
         assertDenied(403, EndpointAccessDeniedException.TENANT_CONTEXT_FORBIDDEN,
@@ -285,7 +275,7 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
     @Test
     void theHandlerGetsTheCallersAddressAndNotTheHeaderThatCarriesIt() {
         // Root BRX-RS-SECURITY-001; standard-link plan §11.1, point 45c-5, D290.
-        publish(TestEndpointAccessPolicies.anonymous("platform-auth:login"));
+        publish(TestEndpointAccessPolicies.anonymous());
 
         assertEquals("handled", invoke(Map.of("x-caller-address", List.of("203.0.113.9"))));
         assertEquals("handled", invoke(Map.of()));
@@ -300,7 +290,7 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
         // super-admin 4.0.1 §6, SA-7; standard-link plan point 10b-7a (D96, D97, D98).
         publish(EndpointAccessPolicy.fromDeclaration(
             Map.of("mode", "required", "policyRef", "bootstrap-setup"),
-            Map.of("permissions", List.of(BOOTSTRAP_CREATE)),
+            Map.of("permissions", List.of(BOOTSTRAP_CREATE), "decision", "all", "resourcePolicyRef", "granted-scope"),
             Map.of("mode", "forbidden")));
 
         assertDenied(401, EndpointAccessDeniedException.AUTHENTICATION_REQUIRED, Map.of());
@@ -319,15 +309,22 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
     }
 
     @Test
-    void anEntryForAnyVerifiedCallerRefusesTheBootstrapSession() {
-        // The FIRST_OWNER acceptance declares no token policy: a bootstrap session must not reach its handler.
+    void anEntryForAnIdentityTakesNothingButTheIdentityToken() {
+        // Multi-tenant BRX-TENANT-ENTRY-005, the FIRST_OWNER acceptance; standard-link plan D300.
         publish(EndpointAccessPolicy.fromDeclaration(
-            Map.of("mode", "required"),
-            Map.of("policyRef", "tenant:first-owner:accept"),
+            Map.of("mode", "required", "policyRef", "identity-token"),
+            Map.of("resourcePolicyRef", "request-credential"),
             Map.of("mode", "forbidden")));
 
+        assertDenied(401, EndpointAccessDeniedException.AUTHENTICATION_REQUIRED, Map.of());
         assertDenied(403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED, bootstrapSession());
-        assertEquals("handled", invoke(caller("1001", null, "actor", "identity", "identity")));
+        assertDenied(403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED, platformToken());
+        assertDenied(403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED, tenantCaller("42", "actor", "OWNER", "1"));
+        assertDenied(403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED,
+            tenantCaller("42", "subject", "CUSTOMER", "9"));
+
+        assertEquals("handled", invoke(caller("1001", null, null, "identity", "identity")));
+        assertEquals(Optional.of("1001"), handler.invocations.get(0).actorId());
     }
 
     private static Map<String, List<String>> bootstrapSession() {
@@ -353,8 +350,8 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
     private static EndpointAccessPolicy tenantEndpoint(String tokenPolicy, String permission) {
         return EndpointAccessPolicy.fromDeclaration(
             Map.of("mode", "required", "policyRef", tokenPolicy),
-            Map.of("permissions", List.of(permission)),
-            Map.of("mode", "required"));
+            Map.of("permissions", List.of(permission), "decision", "all", "resourcePolicyRef", "granted-scope"),
+            Map.of("mode", "required", "sourcePolicyRef", "authenticated-tenant"));
     }
 
     private static TenantGrantTable grantsWithApproval() {

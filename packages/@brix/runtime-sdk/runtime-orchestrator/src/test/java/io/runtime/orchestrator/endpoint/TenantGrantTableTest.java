@@ -153,7 +153,7 @@ class TenantGrantTableTest {
             String permission) {
         return new EndpointPolicyDeclaration(owner, endpointId, EndpointAccessPolicy.fromDeclaration(
             Map.of("mode", "required", "policyRef", tokenPolicy),
-            Map.of("permissions", List.of(permission)),
-            Map.of("mode", "required")));
+            Map.of("permissions", List.of(permission), "decision", "all", "resourcePolicyRef", "granted-scope"),
+            Map.of("mode", "required", "sourcePolicyRef", "authenticated-tenant")));
     }
 }

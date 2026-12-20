@@ -67,7 +67,7 @@ class TenantFirstOwnerAcceptedProjectionHandlerTest {
             new EventEnvelope<>("event-1", TenantFirstOwnerAcceptedEvent.EVENT_TYPE, "1.0.0", Instant.now(),
                 "platform-tenant", EventScope.TENANT, "110", "correlation-1", null, traceparent, "110", payload,
                 EventReliability.CRITICAL),
-            new PublisherDecision("platform-tenant", null), new TraceContext(traceparent, null),
+            new PublisherDecision("platform-tenant", "platform-tenant-owner"), new TraceContext(traceparent, null),
             Instant.now().plusSeconds(30), CancellationSignal.none(), 1);
     }
 }

@@ -137,17 +137,69 @@
         "request": { "$ref": "#/$defs/schemaRef" },
         "response": { "$ref": "#/$defs/endpointResponse" },
         "handlerId": { "type": "string", "minLength": 1 },
-        "authentication": { "$ref": "#/$defs/policy" },
-        "authorization": { "$ref": "#/$defs/policy" },
-        "tenantContext": { "$ref": "#/$defs/policy" },
-        "timeout": { "$ref": "#/$defs/policy" },
-        "idempotency": { "$ref": "#/$defs/policy" }
+        "authentication": { "$ref": "#/$defs/authentication" },
+        "authorization": { "$ref": "#/$defs/authorization" },
+        "tenantContext": { "$ref": "#/$defs/tenantContext" },
+        "timeout": { "$ref": "#/$defs/timeout" },
+        "idempotency": { "$ref": "#/$defs/idempotency" }
       }
     },
-    "policy": {
+    "authentication": {
       "type": "object",
-      "minProperties": 1,
-      "additionalProperties": { "type": ["string", "boolean", "array"] }
+      "description": "Who may call the endpoint. The policy names the token it takes; an endpoint of any other mode than required must be on the platform's list.",
+      "additionalProperties": false,
+      "required": ["mode", "policyRef"],
+      "properties": {
+        "mode": { "enum": ["required", "anonymous", "setup-token"] },
+        "policyRef": { "type": "string", "minLength": 1 }
+      }
+    },
+    "authorization": {
+      "type": "object",
+      "description": "What the caller may do: the permissions it must hold, and the policy that decides on which data.",
+      "additionalProperties": false,
+      "required": ["resourcePolicyRef"],
+      "dependentRequired": {
+        "permissions": ["decision"],
+        "decision": ["permissions"]
+      },
+      "properties": {
+        "permissions": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "decision": { "enum": ["all", "any"] },
+        "resourcePolicyRef": { "type": "string", "minLength": 1 }
+      }
+    },
+    "tenantContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": { "enum": ["required", "optional", "forbidden"] },
+        "sourcePolicyRef": { "type": "string", "minLength": 1 }
+      }
+    },
+    "timeout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["policyRef"],
+      "properties": {
+        "policyRef": { "type": "string", "minLength": 1 }
+      }
+    },
+    "idempotency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": { "enum": ["required", "optional", "not-applicable"] },
+        "retentionPolicyRef": { "type": "string", "minLength": 1 },
+        "writeContract": { "type": "string", "minLength": 1 }
+      }
     },
     "task": {
       "type": "object",

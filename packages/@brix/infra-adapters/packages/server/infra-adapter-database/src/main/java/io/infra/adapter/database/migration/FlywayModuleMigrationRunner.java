@@ -195,7 +195,7 @@ public class FlywayModuleMigrationRunner {
                     manifest = loader.load(input);
                 }
                 PluginManifest.DataSection data = manifest.getData();
-                if (data == null || data.getStorageId() == null || data.getStorageId().isBlank()) {
+                if (data == null) {
                     continue;
                 }
                 String pluginId = manifest.getMetadata().getPluginId();
@@ -346,8 +346,7 @@ public class FlywayModuleMigrationRunner {
                     manifest = loader.load(input);
                 }
                 PluginManifest.DataSection data = manifest.getData();
-                if (data == null || data.getMigrationLocation() == null || data.getMigrationLocation().isBlank()
-                        || data.getStorageId() == null || data.getStorageId().isBlank()) {
+                if (data == null) {
                     continue;
                 }
                 String pluginId = manifest.getMetadata().getPluginId();

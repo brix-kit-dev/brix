@@ -7,7 +7,6 @@ package io.runtime.orchestrator.persistence;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.function.Supplier;
 
 import org.slf4j.Logger;
@@ -16,6 +15,7 @@ import org.slf4j.LoggerFactory;
 import io.runtime.orchestrator.event.EventDeliveryScope;
 import io.runtime.orchestrator.event.EventDeliveryScopes;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
+import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager.BoundEventHandler;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
 import io.runtime.sdk.error.BrixException;
@@ -25,11 +25,10 @@ import io.runtime.sdk.event.identity.FirstOwnerInviteeSetupCompletedEvent;
 /**
  * Delivery scopes of the registered cross-tenant policies (multi-tenant §6.4; P4 design §4.3, D16).
  *
- * <p>A PLATFORM event whose subscription names a registered policy is handled in that policy's scope.
- * For the post-setup resend, {@code first-owner-invitee-setup-fanout}, the access key is the e-mail of
- * the identity that completed setup, which the runtime takes from the identity owner when it delivers
- * that owner's committed fact; the handler cannot choose it. A policy whose key the runtime binds
- * elsewhere reaches no tenant data here. Every other delivery keeps its envelope's scope.</p>
+ * <p>There is one for events, the post-setup resend {@code first-owner-invitee-setup-fanout}. Its access key is the
+ * e-mail of the identity that completed setup, which the runtime takes from the identity owner when it delivers
+ * that owner's committed fact; the handler cannot choose it. Only the tenant owner's subscription to that fact may name
+ * the policy ({@link #binds}). Every other delivery keeps its envelope's scope.</p>
  *
  * <p>Each use of an audited policy is written to the platform audit before the subscriber commits (root
  * BRX-RS-DATA-047): when the record cannot be written the unit of work rolls back and the relay retries
@@ -37,6 +36,9 @@ import io.runtime.sdk.event.identity.FirstOwnerInviteeSetupCompletedEvent;
  * the inbox skips is not a use and is not recorded. The record carries the delivered fact's trace.</p>
  */
 public final class PolicyEventDeliveryScopes implements EventDeliveryScopes {
+
+    /** The identity owner's fact whose delivery binds the key of the post-setup resend. */
+    private static final String INVITEE_SETUP_COMPLETED = "FirstOwnerInviteeSetupCompleted";
 
     private static final String HANDLER_FAILED = "policy.handler_failed";
     private static final Logger audit = LoggerFactory.getLogger("brix.tenant.isolation.audit");
@@ -58,23 +60,34 @@ public final class PolicyEventDeliveryScopes implements EventDeliveryScopes {
         this.writer = Objects.requireNonNull(writer, "writer must not be null");
     }
 
+    /**
+     * Returns whether a subscription names the post-setup resend and may: its key is bound only when the identity
+     * owner's fact reaches the tenant owner. The host refuses a subscription that names it anywhere else (root
+     * BRX-RS-MANIFEST-026).
+     *
+     * @param pluginId the subscribing plugin
+     * @param subscription its subscription
+     * @return {@code true} for platform-tenant's subscription to {@code FirstOwnerInviteeSetupCompleted}
+     */
+    public static boolean binds(String pluginId, PluginRuntimeDescriptor.EventSubscription subscription) {
+        return TenantAccessPolicy.FIRST_OWNER_INVITEE_SETUP_FANOUT.id().equals(subscription.scopePolicyRef())
+            && TenantAccessPolicy.OWNER.equals(pluginId)
+            && INVITEE_SETUP_COMPLETED.equals(subscription.eventType());
+    }
+
     @Override
     public EventDeliveryScope scopeOf(BoundEventHandler bound, CanonicalOutboxMessage message, Object payload) {
-        Optional<TenantAccessPolicy> policy = TenantAccessPolicy.byId(bound.subscription().scopePolicyRef());
-        if (policy.isEmpty() || !"PLATFORM".equals(message.scope())) {
+        if (!binds(bound.pluginId(), bound.subscription()) || !"PLATFORM".equals(message.scope())) {
             return EventDeliveryScopes.envelope(message);
         }
-        if (policy.get() != TenantAccessPolicy.FIRST_OWNER_INVITEE_SETUP_FANOUT) {
-            TenantScope scope = policy.get().keyBoundByRuntime() ? TenantScope.none() : TenantScope.policy(policy.get(), null);
-            return () -> scope;
-        }
+        String policy = TenantAccessPolicy.FIRST_OWNER_INVITEE_SETUP_FANOUT.id();
         if (!(payload instanceof FirstOwnerInviteeSetupCompletedEvent setup)) {
             throw new IllegalStateException(bound.subscription().handlerId() + " of " + bound.pluginId() + " names "
-                + policy.get().id() + " but does not take FirstOwnerInviteeSetupCompleted");
+                + policy + " but does not take FirstOwnerInviteeSetupCompleted");
         }
         FirstOwnerInviteeIdentitySetupCapability identities = identitySetup.get();
         if (identities == null) {
-            throw new IllegalStateException("No identity owner can bind " + policy.get().id() + " for "
+            throw new IllegalStateException("No identity owner can bind " + policy + " for "
                 + bound.subscription().handlerId());
         }
         return new InviteeSetupFanout(setup.identityId(), identities.requireActiveIdentityEmail(setup.identityId()),

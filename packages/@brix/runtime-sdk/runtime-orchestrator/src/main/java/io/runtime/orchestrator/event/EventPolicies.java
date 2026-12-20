@@ -20,9 +20,15 @@ import java.util.regex.Pattern;
  *   <li>timeout {@value #STANDARD}: the Host's delivery deadline;</li>
  *   <li>concurrency {@value #PARTITION_SERIAL}: one delivery at a time per partition key, the only order the
  *       platform keeps (MESSAGE-027);</li>
+ *   <li>scope {@value #SCOPE_ENVELOPE}: the handler runs in the scope the event carries, its tenant, or no tenant's
+ *       data for a platform event;</li>
  *   <li>publisher {@code <pluginId>-owner}: the subscriber trusts the plugin that declares the event type, and the
  *       runtime checks that this is the plugin that does.</li>
  * </ul>
+ *
+ * <p>One subscription has a scope of its own: platform-tenant handles {@code FirstOwnerInviteeSetupCompleted} in the
+ * registered cross-tenant access {@code first-owner-invitee-setup-fanout}, whose key the runtime binds (multi-tenant
+ * §6.4). No other subscription can name it.</p>
  *
  * @author Runtime SDK Team
  * @since 3.3.0
@@ -34,6 +40,12 @@ public final class EventPolicies {
 
     /** Deliveries of one partition key, one at a time and in order. */
     public static final String PARTITION_SERIAL = "partition-serial";
+
+    /** The scope the event carries. */
+    public static final String SCOPE_ENVELOPE = "event-envelope";
+
+    /** Scope policies every subscription can name. */
+    public static final Set<String> SCOPE = Set.of(SCOPE_ENVELOPE);
 
     /** Retry policies a subscription can name. */
     public static final Set<String> RETRY = Set.of(STANDARD);

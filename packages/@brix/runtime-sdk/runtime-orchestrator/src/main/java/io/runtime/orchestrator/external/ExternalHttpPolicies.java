@@ -15,7 +15,7 @@ import java.util.Set;
  * plan L8.2, L8.4). A declared service names one of each; a name the runtime does not know stops the plugin at
  * startup.
  * <ul>
- *   <li>auth {@value #AUTH_NONE} (or blank): the runtime adds no credentials;</li>
+ *   <li>auth {@value #AUTH_NONE}: the runtime adds no credentials;</li>
  *   <li>timeout {@value #TIMEOUT_DEFAULT}: the host's external call timeout, 5 seconds unless the host sets another;
  *   a call made while handling another call also ends at that call's deadline;</li>
  *   <li>retry {@value #RETRY_NONE}, or {@value #RETRY_IDEMPOTENT}: a {@code GET}, {@code HEAD}, {@code PUT} or
@@ -53,7 +53,7 @@ public final class ExternalHttpPolicies {
     /**
      * Checks a declared service's policies.
      *
-     * @param authPolicyRef the declared auth policy, blank for {@value #AUTH_NONE}
+     * @param authPolicyRef the declared auth policy
      * @param timeoutPolicyRef the declared timeout policy
      * @param retryPolicyRef the declared retry policy
      * @param concurrencyPolicyRef the declared concurrency policy
@@ -61,10 +61,7 @@ public final class ExternalHttpPolicies {
      */
     public static void check(String authPolicyRef, String timeoutPolicyRef, String retryPolicyRef,
             String concurrencyPolicyRef) {
-        if (authPolicyRef != null && !authPolicyRef.isBlank() && !AUTH_NONE.equals(authPolicyRef)) {
-            throw new IllegalArgumentException("unknown external auth policy '" + authPolicyRef + "'; this release knows "
-                + AUTH_NONE + " only");
-        }
+        require(AUTH_NONE.equals(authPolicyRef), "auth", authPolicyRef, Set.of(AUTH_NONE));
         require(TIMEOUT_DEFAULT.equals(timeoutPolicyRef), "timeout", timeoutPolicyRef, Set.of(TIMEOUT_DEFAULT));
         require(RETRIES.contains(retryPolicyRef), "retry", retryPolicyRef, RETRIES);
         require(CONCURRENCY_STANDARD.equals(concurrencyPolicyRef), "concurrency", concurrencyPolicyRef,

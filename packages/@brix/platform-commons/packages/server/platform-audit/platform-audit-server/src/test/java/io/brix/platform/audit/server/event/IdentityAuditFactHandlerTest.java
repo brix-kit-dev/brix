@@ -131,7 +131,7 @@ class IdentityAuditFactHandlerTest {
             "IDENTITY:7",
             payload,
             EventReliability.CRITICAL);
-        return new EventInvocation<>(envelope, new PublisherDecision("platform-identity", null),
+        return new EventInvocation<>(envelope, new PublisherDecision("platform-identity", "platform-identity-owner"),
             new TraceContext(TRACEPARENT, null), OCCURRED_AT.plusSeconds(15), CancellationSignal.none(), 1);
     }
 }

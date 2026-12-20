@@ -118,7 +118,8 @@ class EndpointDeadlineCommitTest {
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(DEADLINE,
             new OwnerUnitOfWorkEndpointBoundary(host), JsonMapper.builder().build());
         EndpointAccessPolicy anonymous = EndpointAccessPolicy.fromDeclaration(
-            Map.of("mode", "anonymous"), Map.of("policyRef", "test-public"), Map.of("mode", "forbidden"));
+            Map.of("mode", "anonymous", "policyRef", "approved-anonymous"),
+            Map.of("resourcePolicyRef", "public-data"), Map.of("mode", "forbidden"));
         dispatcher.replaceSnapshot(List.of(new EndpointRoute(TenantTestEnvironment.OWNER, "test.globals.create.v1",
             "POST", PATH, anonymous, handler, EndpointContract.none())));
         return dispatcher;

@@ -25,12 +25,13 @@ import java.util.Objects;
  * event type under {@code events.publishes}.</p>
  *
  * @param producerPluginId the plugin that published the event
- * @param publisherPolicyRef the subscription's publisher policy, or {@code null} when it declares none
+ * @param publisherPolicyRef the subscription's publisher policy, {@code <pluginId>-owner}
  * @since 3.2.0
  */
 public record PublisherDecision(String producerPluginId, String publisherPolicyRef) {
 
     public PublisherDecision {
         Objects.requireNonNull(producerPluginId, "producerPluginId must not be null");
+        Objects.requireNonNull(publisherPolicyRef, "publisherPolicyRef must not be null");
     }
 }

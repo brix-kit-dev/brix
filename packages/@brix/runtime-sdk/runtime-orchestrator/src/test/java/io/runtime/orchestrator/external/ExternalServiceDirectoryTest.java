@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -47,6 +48,28 @@ class ExternalServiceDirectoryTest {
             assertThrows(IllegalArgumentException.class,
                 () -> ExternalServiceDirectory.of(Map.of("keys", url), false), url);
         }
+    }
+
+    @Test
+    void aServiceNamesEachOfItsPoliciesAndNoneStandsInForOneItLeavesOut() {
+        // Root BRX-RS-MANIFEST-018; standard-link plan D300.
+        List<String> policies = List.of("none", "external-default", "external-no-retry", "external-standard");
+        assertEquals("none", service(policies).authPolicyRef());
+        for (int place = 0; place < policies.size(); place++) {
+            for (String unknown : List.of("", "any")) {
+                List<String> named = new ArrayList<>(policies);
+                named.set(place, unknown);
+                IllegalArgumentException refused =
+                    assertThrows(IllegalArgumentException.class, () -> service(named), named.toString());
+                assertTrue(refused.getMessage().contains("policy '" + unknown + "'; the runtime knows"),
+                    refused.getMessage());
+            }
+        }
+    }
+
+    private static ExternalServiceDeclaration service(List<String> policies) {
+        return new ExternalServiceDeclaration("keys", "keys", policies.get(0), policies.get(1), policies.get(2),
+            policies.get(3));
     }
 
     @Test

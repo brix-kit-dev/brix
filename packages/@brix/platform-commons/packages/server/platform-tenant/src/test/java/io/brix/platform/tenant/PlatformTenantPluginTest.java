@@ -122,7 +122,7 @@ class PlatformTenantPluginTest {
                 .endpointHandlerFactories().get(PlatformTenantPlugin.ENDPOINT_FIRST_OWNER_ACCEPT).create(context);
         EndpointInvocation<AcceptFirstOwnerInvitationRequest> invitee = new EndpointInvocation<>(
             new AcceptFirstOwnerInvitationRequest("raw-invite-token"), Map.of(), Map.of(),
-            Map.of("x-auth-token-role", List.of("actor"), "x-auth-token-type", List.of("access")),
+            Map.of("x-auth-allowed-action", List.of("first_owner_accept")),
             Optional.empty(), Optional.of("900"), Optional.of("trace-1"), Instant.now().plusSeconds(30));
 
         IllegalStateException unbound = assertThrows(IllegalStateException.class, () -> handler.handle(invitee));

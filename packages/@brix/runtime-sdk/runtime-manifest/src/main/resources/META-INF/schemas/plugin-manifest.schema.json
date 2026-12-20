@@ -188,11 +188,11 @@
         "request": { "$ref": "#/definitions/schemaRef" },
         "response": { "$ref": "#/definitions/endpointResponse" },
         "handlerId": { "type": "string", "minLength": 1 },
-        "authentication": { "$ref": "#/definitions/policy" },
-        "authorization": { "$ref": "#/definitions/policy" },
-        "tenantContext": { "$ref": "#/definitions/policy" },
-        "timeout": { "$ref": "#/definitions/policy" },
-        "idempotency": { "$ref": "#/definitions/policy" }
+        "authentication": { "$ref": "#/definitions/authentication" },
+        "authorization": { "$ref": "#/definitions/authorization" },
+        "tenantContext": { "$ref": "#/definitions/tenantContext" },
+        "timeout": { "$ref": "#/definitions/timeout" },
+        "idempotency": { "$ref": "#/definitions/idempotency" }
       }
     },
     "queryProvider": {
@@ -327,7 +327,7 @@
     "externalService": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "baseUrlRef", "timeoutPolicyRef", "retryPolicyRef", "concurrencyPolicyRef"],
+      "required": ["id", "baseUrlRef", "authPolicyRef", "timeoutPolicyRef", "retryPolicyRef", "concurrencyPolicyRef"],
       "properties": {
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
         "baseUrlRef": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
@@ -340,11 +340,11 @@
     "dataSection": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["storageId"],
+      "required": ["storageId", "migrationLocation"],
       "properties": {
         "storageId": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,30}$" },
         "schema": { "type": "string" },
-        "migrationLocation": { "type": "string" },
+        "migrationLocation": { "type": "string", "minLength": 1 },
         "outbox": { "type": "string" },
         "inbox": { "type": "string" },
         "custodialWrites": {
@@ -460,10 +460,61 @@
         "schemaRef": { "type": "string", "minLength": 1 }
       }
     },
-    "policy": {
+    "authentication": {
       "type": "object",
-      "minProperties": 1,
-      "additionalProperties": { "type": ["string", "boolean", "array"] }
+      "description": "Who may call the endpoint. The policy names the token it takes; an anonymous endpoint must be on the platform's list.",
+      "additionalProperties": false,
+      "required": ["mode", "policyRef"],
+      "properties": {
+        "mode": { "enum": ["required", "anonymous"] },
+        "policyRef": { "type": "string", "minLength": 1 }
+      }
+    },
+    "authorization": {
+      "type": "object",
+      "description": "What the caller may do: the permissions it must hold, and the policy that decides on which data.",
+      "additionalProperties": false,
+      "required": ["resourcePolicyRef"],
+      "dependencies": {
+        "permissions": ["decision"],
+        "decision": ["permissions"]
+      },
+      "properties": {
+        "permissions": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "decision": { "enum": ["all", "any"] },
+        "resourcePolicyRef": { "type": "string", "minLength": 1 }
+      }
+    },
+    "tenantContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": { "enum": ["required", "optional", "forbidden"] },
+        "sourcePolicyRef": { "type": "string", "minLength": 1 }
+      }
+    },
+    "timeout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["policyRef"],
+      "properties": {
+        "policyRef": { "type": "string", "minLength": 1 }
+      }
+    },
+    "idempotency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": { "enum": ["required", "optional", "not-applicable"] },
+        "retentionPolicyRef": { "type": "string", "minLength": 1 }
+      }
     },
     "semver": {
       "type": "string",

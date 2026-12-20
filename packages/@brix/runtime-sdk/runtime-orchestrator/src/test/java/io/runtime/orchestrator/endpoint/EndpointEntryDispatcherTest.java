@@ -62,9 +62,9 @@ class EndpointEntryDispatcherTest {
         // app-tenant's pair: GET /api/v1/tenants/by-code/members used to match both and answer 404.
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
         dispatcher.replaceSnapshot(List.of(
-            route("tenant.by-code", "GET", "/api/v1/tenants/by-code/{code}", "",
+            route("tenant.by-code", "GET", "/api/v1/tenants/by-code/{code}", EndpointPolicies.TIMEOUT_DEFAULT,
                 invocation -> "by-code " + invocation.pathVariables().get("code")),
-            route("tenant.members", "GET", "/api/v1/tenants/{tenantId}/members", "",
+            route("tenant.members", "GET", "/api/v1/tenants/{tenantId}/members", EndpointPolicies.TIMEOUT_DEFAULT,
                 invocation -> "members of " + invocation.pathVariables().get("tenantId"))));
 
         assertEquals("by-code members", get(dispatcher, "/api/v1/tenants/by-code/members"));
@@ -86,7 +86,7 @@ class EndpointEntryDispatcherTest {
         dispatcher.replaceSnapshot(List.of(
             route("read", "GET", "/api/x/read/{name}", "interactive-read", record),
             route("write", "GET", "/api/x/write/{name}", "interactive-write", record),
-            route("default", "GET", "/api/x/default/{name}", "", record)));
+            route("default", "GET", "/api/x/default/{name}", EndpointPolicies.TIMEOUT_DEFAULT, record)));
 
         Instant before = Instant.now();
         get(dispatcher, "/api/x/read/read");
@@ -100,7 +100,7 @@ class EndpointEntryDispatcherTest {
     }
 
     @Test
-    void theHostCapsTheInteractivePoliciesAndAnUnknownPolicyIsRefused() {
+    void theHostCapsTheInteractivePoliciesAndAnUnknownOrMissingPolicyIsRefused() {
         EndpointPolicies.Limits capped = EndpointPolicies.Limits.defaults(Duration.ofSeconds(5));
 
         assertEquals(Duration.ofSeconds(5), capped.deadline(EndpointPolicies.TIMEOUT_INTERACTIVE_READ));
@@ -109,7 +109,9 @@ class EndpointEntryDispatcherTest {
         assertEquals(64, capped.concurrency());
         assertThrows(IllegalArgumentException.class, () -> new EndpointPolicies.Limits(Duration.ofSeconds(5),
             Duration.ofSeconds(6), Duration.ofSeconds(5), 64));
-        assertThrows(IllegalArgumentException.class, () -> new EndpointContract("", "", 200, "interactive-forever"));
+        for (String unknown : new String[] {"interactive-forever", "", null}) {
+            assertThrows(IllegalArgumentException.class, () -> new EndpointContract("", "", 200, unknown));
+        }
     }
 
     @Test
@@ -121,12 +123,12 @@ class EndpointEntryDispatcherTest {
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         dispatcher.replaceSnapshot(List.of(
-            route("slow", "GET", "/api/x/slow", "", invocation -> {
+            route("slow", "GET", "/api/x/slow", EndpointPolicies.TIMEOUT_DEFAULT, invocation -> {
                 entered.countDown();
                 await(release);
                 return "done";
             }),
-            route("other", "GET", "/api/x/other", "", invocation -> "other")));
+            route("other", "GET", "/api/x/other", EndpointPolicies.TIMEOUT_DEFAULT, invocation -> "other")));
 
         Future<Object> first = pool.submit(() -> get(dispatcher, "/api/x/slow"));
         assertTrue(entered.await(5, TimeUnit.SECONDS));
@@ -146,13 +148,14 @@ class EndpointEntryDispatcherTest {
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
         Map<String, Map<String, List<String>>> seen = new ConcurrentHashMap<>();
         dispatcher.replaceSnapshot(List.of(
-            route("plain", "GET", "/api/x/plain", "", invocation -> {
+            route("plain", "GET", "/api/x/plain", EndpointPolicies.TIMEOUT_DEFAULT, invocation -> {
                 seen.put("plain", invocation.headers());
                 return "ok";
             }),
             new EndpointRoute("platform-admin", "setup", "GET", "/api/platform/auth/setup/validate",
-                EndpointAccessPolicy.fromDeclaration(Map.of("mode", "setup-token"), Map.of("policyRef", "setup:validate"),
-                    Map.of("mode", "forbidden")),
+                EndpointAccessPolicy.fromDeclaration(
+                    Map.of("mode", "setup-token", "policyRef", "platform-setup-token"),
+                    Map.of("resourcePolicyRef", "request-credential"), Map.of("mode", "forbidden")),
                 (EndpointHandler<EndpointInvocation<Object>, Object>) invocation -> {
                     seen.put("setup", invocation.headers());
                     return "ok";
@@ -183,7 +186,8 @@ class EndpointEntryDispatcherTest {
         dispatcher.replaceSnapshot(List.of(new EndpointRoute("platform-admin", "bootstrap", "POST",
             "/api/platform/bootstrap/create-first-admin",
             EndpointAccessPolicy.fromDeclaration(Map.of("mode", "required", "policyRef", "bootstrap-setup"),
-                Map.of("permissions", List.of("bootstrap:create-first-admin")), Map.of("mode", "forbidden")),
+                Map.of("permissions", List.of("bootstrap:create-first-admin"), "decision", "all", "resourcePolicyRef",
+                    "granted-scope"), Map.of("mode", "forbidden")),
             (EndpointHandler<EndpointInvocation<Object>, Object>) invocation -> {
                 seen.put("bootstrap", invocation.headers());
                 callers.add(invocation.actorId());
@@ -210,12 +214,13 @@ class EndpointEntryDispatcherTest {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher(EndpointPolicies.Limits.defaults(Duration.ofSeconds(5)),
             tracing, EndpointMetrics.NOOP);
         List<String> inside = new CopyOnWriteArrayList<>();
-        dispatcher.replaceSnapshot(List.of(route("traced", "GET", "/api/x/traced", "", invocation -> {
-            inside.add(invocation.traceId().orElseThrow());
-            inside.add(MDC.get("traceparent"));
-            inside.add(RuntimeInvocations.current().orElseThrow().trace().orElseThrow().traceparent());
-            return "ok";
-        })));
+        dispatcher.replaceSnapshot(List.of(
+            route("traced", "GET", "/api/x/traced", EndpointPolicies.TIMEOUT_DEFAULT, invocation -> {
+                inside.add(invocation.traceId().orElseThrow());
+                inside.add(MDC.get("traceparent"));
+                inside.add(RuntimeInvocations.current().orElseThrow().trace().orElseThrow().traceparent());
+                return "ok";
+            })));
         AtomicReference<String> reported = new AtomicReference<>();
 
         dispatcher.invoke("GET", "/api/x/traced", null, Map.of(), Map.of(
@@ -249,13 +254,13 @@ class EndpointEntryDispatcherTest {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher(EndpointPolicies.Limits.defaults(Duration.ofSeconds(5)),
             tracing, metrics);
         dispatcher.replaceSnapshot(List.of(
-            route("missing", "GET", "/api/x/missing", "", invocation -> {
+            route("missing", "GET", "/api/x/missing", EndpointPolicies.TIMEOUT_DEFAULT, invocation -> {
                 throw new SampleFailure(ErrorCategory.NOT_FOUND);
             }),
-            route("broken", "GET", "/api/x/broken", "", invocation -> {
+            route("broken", "GET", "/api/x/broken", EndpointPolicies.TIMEOUT_DEFAULT, invocation -> {
                 throw new IllegalStateException("db-7.internal refused");
             }),
-            route("busy", "GET", "/api/x/busy", "", invocation -> {
+            route("busy", "GET", "/api/x/busy", EndpointPolicies.TIMEOUT_DEFAULT, invocation -> {
                 throw new SampleFailure(ErrorCategory.ABORTED);
             })));
 
@@ -278,7 +283,7 @@ class EndpointEntryDispatcherTest {
 
     private static EndpointRoute route(String endpointId, String method, String path, String timeoutPolicy,
             Function<EndpointInvocation<Object>, Object> handler) {
-        return new EndpointRoute("example", endpointId, method, path, TestEndpointAccessPolicies.anonymous("example:open"),
+        return new EndpointRoute("example", endpointId, method, path, TestEndpointAccessPolicies.anonymous(),
             (EndpointHandler<EndpointInvocation<Object>, Object>) handler::apply,
             EndpointContract.timeout(timeoutPolicy));
     }

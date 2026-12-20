@@ -169,7 +169,7 @@ events:
       eventType: PaymentCompleted
       schemaRange: ">=1.0.0 <2.0.0"
       handlerId: reservation.payment-completed.v1
-      scopePolicyRef: reservation-payment-tenant
+      scopePolicyRef: event-envelope            # in the event's own tenant
       publisherPolicyRef: payment-owner        # the plugin that declares PaymentCompleted
       timeoutPolicyRef: event-standard
       concurrencyPolicyRef: partition-serial
@@ -252,10 +252,10 @@ endpoints:
         permissions:
           - reservation:create
         decision: all
-        resourcePolicyRef: reservation-create
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: required
-        source: runtime
+        sourcePolicyRef: authenticated-tenant
       timeout:
         policyRef: endpoint-default
       idempotency:
@@ -933,10 +933,10 @@ endpoints:
         permissions:
           - reservation:create
         decision: all
-        resourcePolicyRef: reservation-create
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: required
-        source: runtime
+        sourcePolicyRef: authenticated-tenant
       timeout:
         policyRef: endpoint-default
       idempotency:
@@ -971,7 +971,7 @@ events:
       eventType: PaymentCompleted
       schemaRange: ">=1.0.0 <2.0.0"
       handlerId: reservation.payment-completed.v1
-      scopePolicyRef: reservation-payment-tenant
+      scopePolicyRef: event-envelope            # in the event's own tenant
       publisherPolicyRef: payment-owner
       timeoutPolicyRef: event-standard
       concurrencyPolicyRef: partition-serial

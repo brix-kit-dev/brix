@@ -36,6 +36,7 @@ import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointPolicies;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.orchestrator.external.ExternalServiceDeclaration;
+import io.runtime.orchestrator.persistence.TenantAccessPolicy;
 import io.runtime.sdk.event.EventReliability;
 import io.runtime.sdk.plugin.BrixPlugin;
 
@@ -238,11 +239,10 @@ public final class ClasspathPluginRuntimeDescriptorResolver
     }
 
     private static EndpointContract contract(String pluginId, PluginManifest.Route route) {
-        Object timeout = route.getTimeout().get("policyRef");
         try {
             return new EndpointContract(schemaRef(route.getRequest()),
                 schemaRef(route.getResponse()), status(route.getResponse()),
-                timeout instanceof String policy ? policy : null, replay(route));
+                (String) route.getTimeout().get("policyRef"), replay(route));
         } catch (IllegalArgumentException e) {
             throw new PluginRuntimeException("Plugin '" + pluginId + "' endpoint '" + route.getEndpointId()
                 + "' declares an invalid contract: " + e.getMessage(), e);
@@ -254,9 +254,8 @@ public final class ClasspathPluginRuntimeDescriptorResolver
         if (!route.replaysResults()) {
             return null;
         }
-        Object retention = route.getIdempotency().get("retentionPolicyRef");
         return new EndpointContract.Replay(route.getHandlerId(),
-            EndpointPolicies.retention(retention instanceof String policy ? policy : null));
+            EndpointPolicies.retention((String) route.getIdempotency().get("retentionPolicyRef")));
     }
 
     /** Root BRX-RS-MANIFEST-026; standard-link plan L8.2: a policy the runtime does not know stops the plugin. */
@@ -294,6 +293,12 @@ public final class ClasspathPluginRuntimeDescriptorResolver
             throw new PluginRuntimeException("Plugin '" + pluginId + "' endpoint '" + route.getEndpointId()
                 + "' declares authentication.policyRef 'bootstrap-setup', which only a platform operational module "
                 + "may declare");
+        }
+        if (policy.tenantSourcePolicy().isPresent() && !TenantAccessPolicy.OWNER.equals(pluginId)) {
+            // Multi-tenant §6.4: a registered cross-tenant access is its owner's.
+            throw new PluginRuntimeException("Plugin '" + pluginId + "' endpoint '" + route.getEndpointId()
+                + "' declares tenantContext.sourcePolicyRef '" + policy.tenantSourcePolicy().get().id()
+                + "', which only " + TenantAccessPolicy.OWNER + " may declare");
         }
         return policy;
     }

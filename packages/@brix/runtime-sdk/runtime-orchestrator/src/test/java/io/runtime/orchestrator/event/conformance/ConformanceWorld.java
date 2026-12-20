@@ -90,13 +90,15 @@ public final class ConformanceWorld {
     public static final String STOCK_REFUSED = "conformance.stock_refused";
 
     /**
-     * A PLATFORM fact the subscriber takes under the registered cross-tenant policy
-     * {@code first-owner-invitee-setup-fanout} (multi-tenant §6.4, P-3).
+     * A PLATFORM fact taken under the registered cross-tenant policy {@code first-owner-invitee-setup-fanout}
+     * (multi-tenant §6.4, P-3).
      */
     public static final String SETUP_EVENT = "FirstOwnerInviteeSetupCompleted";
+    /** The subscriber of {@link #SETUP_EVENT}: the tenant owner, the only plugin that may name the policy. */
+    public static final String SETUP_SUBSCRIBER = TenantAccessPolicy.OWNER;
     /** The plugin that publishes {@link #SETUP_EVENT}. */
     public static final String IDENTITY_PUBLISHER = "conformance-identity";
-    /** The subscriber's handler of {@link #SETUP_EVENT}. */
+    /** Its handler of {@link #SETUP_EVENT}. */
     public static final String SETUP_HANDLER = "invitee-setup-fanout.v1";
     /** The e-mail the identity source gives every invitee: the key of the policy scope. */
     public static final String INVITEE_EMAIL = "invitee@conformance.test";
@@ -262,7 +264,7 @@ public final class ConformanceWorld {
             ">=1.0.0 <2.0.0", SETUP_HANDLER, "event-standard", PluginRuntimeDescriptor.EventSubscription.PERSISTENT_INBOX,
             TenantAccessPolicy.FIRST_OWNER_INVITEE_SETUP_FANOUT.id(), "event-standard", "partition-serial",
             PUBLISHER + "-owner");
-        this.setupBound = new BoundEventHandler(SUBSCRIBER, setupSubscription, new InviteeSetupFanout(),
+        this.setupBound = new BoundEventHandler(SETUP_SUBSCRIBER, setupSubscription, new InviteeSetupFanout(),
             FirstOwnerInviteeSetupCompletedEvent.class);
         this.reliability = reliability;
     }
@@ -332,7 +334,8 @@ public final class ConformanceWorld {
      */
     public EventDelivery newDelivery(Duration deadline) {
         return new EventDelivery(subscribers(),
-            owner -> SUBSCRIBER.equals(owner) && subscription.persistentInbox() ? Optional.of(persistence) : Optional.empty(),
+            owner -> Set.of(SUBSCRIBER, SETUP_SUBSCRIBER).contains(owner) && subscription.persistentInbox()
+                ? Optional.of(persistence) : Optional.empty(),
             inboxStore, Clock.systemUTC(), deadline,
             new PolicyEventDeliveryScopes(() -> identities, () -> policyAudit), tracing)
             .deliveringCommandsWith(new CommandDelivery(commandProviders(),
@@ -750,7 +753,7 @@ public final class ConformanceWorld {
             @Override
             public List<DeclaredSubscriber> subscriptions() {
                 return List.of(new DeclaredSubscriber(SUBSCRIBER, subscription, bound),
-                    new DeclaredSubscriber(SUBSCRIBER, setupSubscription, setupBound));
+                    new DeclaredSubscriber(SETUP_SUBSCRIBER, setupSubscription, setupBound));
             }
 
             @Override

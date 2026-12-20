@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -139,7 +140,7 @@ class PolicyEventDeliveryScopesTest {
 
     @Test
     void subscriptionsWithoutARegisteredPolicyKeepTheEnvelopeScopeAndWriteNoRecord() {
-        subscribe("tenant-first-owner-projection-scope");
+        subscribe("event-envelope");
 
         transport().publish(setupCompleted("event-1"));
 
@@ -148,13 +149,15 @@ class PolicyEventDeliveryScopesTest {
     }
 
     @Test
-    void subscriptionsCannotChooseAKeyTheRuntimeMustBind() {
-        subscribe("login-tenant-discovery");
+    void theResendsKeyIsBoundForTheTenantOwnersSubscriptionToTheFinishedSetupOnly() {
+        // Multi-tenant §6.4; the host refuses any other subscription that names the policy (standard-link plan D300).
+        String fanout = "first-owner-invitee-setup-fanout";
 
-        transport().publish(setupCompleted("event-1"));
-
-        assertEquals(List.of(TenantScope.none()), handled);
-        assertEquals(List.of(), writer.records());
+        assertTrue(PolicyEventDeliveryScopes.binds(OWNER, subscription(EVENT_TYPE, fanout)));
+        assertFalse(PolicyEventDeliveryScopes.binds("app-tenant", subscription(EVENT_TYPE, fanout)));
+        assertFalse(PolicyEventDeliveryScopes.binds(OWNER, subscription("TenantFirstOwnerAccepted", fanout)));
+        assertFalse(PolicyEventDeliveryScopes.binds(OWNER, subscription(EVENT_TYPE, "login-tenant-discovery")));
+        assertFalse(PolicyEventDeliveryScopes.binds(OWNER, subscription(EVENT_TYPE, "event-envelope")));
     }
 
     @Test
@@ -176,16 +179,19 @@ class PolicyEventDeliveryScopesTest {
     }
 
     private void subscribe(String scopePolicyRef, Consumer<Object> behaviour) {
-        PluginRuntimeDescriptor.EventSubscription subscription = new PluginRuntimeDescriptor.EventSubscription(
-            "first-owner-invitee-setup", EVENT_TYPE, ">=1.0.0 <2.0.0", "first-owner-invitee-setup.v1",
-            "event-standard", "persistent-inbox", scopePolicyRef, "event-standard", "partition-serial",
-            "platform-identity-owner");
         EventHandler<FirstOwnerInviteeSetupCompletedEvent> handler = invocation -> {
             handled.add(TenantScopes.requested());
             behaviour.accept(invocation.event().payload());
             return CompletableFuture.completedFuture(null);
         };
-        bound = new BoundEventHandler(OWNER, subscription, handler, FirstOwnerInviteeSetupCompletedEvent.class);
+        bound = new BoundEventHandler(OWNER, subscription(EVENT_TYPE, scopePolicyRef), handler,
+            FirstOwnerInviteeSetupCompletedEvent.class);
+    }
+
+    private static PluginRuntimeDescriptor.EventSubscription subscription(String eventType, String scopePolicyRef) {
+        return new PluginRuntimeDescriptor.EventSubscription("first-owner-invitee-setup", eventType, ">=1.0.0 <2.0.0",
+            "first-owner-invitee-setup.v1", "event-standard", "persistent-inbox", scopePolicyRef, "event-standard",
+            "partition-serial", "platform-identity-owner");
     }
 
     private InProcessEventTransport transport() {

@@ -13,7 +13,6 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -227,21 +226,24 @@ class NotificationAtCommitTest {
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(
             EndpointPolicies.Limits.defaults(Duration.ofSeconds(5)), new OwnerUnitOfWorkEndpointBoundary(host),
             JsonMapper.builder().build(), EndpointTracing.NOOP, EndpointMetrics.NOOP, Answers::new);
-        EndpointAccessPolicy authenticated = EndpointAccessPolicy.fromDeclaration(
-            Map.of("mode", "required"), Map.of("permissions", List.of(PERMISSION)), Map.of("mode", "optional"));
+        EndpointAccessPolicy platform = EndpointAccessPolicy.fromDeclaration(
+            Map.of("mode", "required", "policyRef", "platform-token"),
+            Map.of("permissions", List.of(PERMISSION), "decision", "all", "resourcePolicyRef", "granted-scope"),
+            Map.of("mode", "forbidden"));
         dispatcher.replaceSnapshot(List.of(new EndpointRoute(TenantTestEnvironment.OWNER, "test.globals.create.v1",
-            "POST", PATH, authenticated, handler,
-            new EndpointContract("", "", 201, null, new EndpointContract.Replay("test.globals.create",
-                Duration.ofHours(24))))));
+            "POST", PATH, platform, handler, new EndpointContract("", "", 201, EndpointPolicies.TIMEOUT_DEFAULT,
+                new EndpointContract.Replay("test.globals.create", Duration.ofHours(24))))));
         return dispatcher;
     }
 
     private static Object post(DefaultPluginEndpointDispatcher dispatcher) {
-        Map<String, List<String>> headers = new HashMap<>();
-        headers.put("x-actor-id", List.of("u-1"));
-        headers.put("x-auth-permission", List.of(PERMISSION));
-        headers.put("Idempotency-Key", List.of("key-1"));
-        return dispatcher.invoke("POST", PATH, Map.of(), Map.of(), headers);
+        return dispatcher.invoke("POST", PATH, Map.of(), Map.of(), Map.of(
+            "x-actor-id", List.of("u-1"),
+            "x-auth-token-role", List.of("platform-admin"),
+            "x-auth-token-type", List.of("access"),
+            "x-auth-token-scope", List.of("PLATFORM"),
+            "x-auth-permission", List.of(PERMISSION),
+            "Idempotency-Key", List.of("key-1")));
     }
 
     /** Keeps the endpoint's answer by JDBC in the owner's unit of work, as the runtime's store does. */

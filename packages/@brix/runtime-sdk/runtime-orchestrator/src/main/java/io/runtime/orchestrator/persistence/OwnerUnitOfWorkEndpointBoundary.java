@@ -112,14 +112,8 @@ public final class OwnerUnitOfWorkEndpointBoundary implements EndpointInvocation
                 return TenantScope.none();
             }
         }
-        if (policy.tenantSourcePolicy().isPresent()) {
-            TenantAccessPolicy source = policy.tenantSourcePolicy().get();
-            if (source.keyBoundByRuntime()) {
-                // The endpoint cannot bind the key such a policy needs; refuse tenant data instead.
-                return TenantScope.none();
-            }
-            return TenantScope.policy(source, null);
-        }
-        return TenantScope.none();
+        return policy.tenantSourcePolicy()
+            .map(source -> TenantScope.policy(source, null))
+            .orElseGet(TenantScope::none);
     }
 }

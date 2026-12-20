@@ -186,7 +186,7 @@ class TypedEndpointDispatcherTest {
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofMillis(200),
             boundary, JsonMapper.builder().build());
         dispatcher.replaceSnapshot(List.of(new EndpointRoute("test-plugin", "test.endpoint.v1", "POST",
-            "/api/test/late", TestEndpointAccessPolicies.anonymous("test-public"), late, EndpointContract.none())));
+            "/api/test/late", TestEndpointAccessPolicies.anonymous(), late, EndpointContract.none())));
 
         assertThrows(EndpointDeadlineExceededException.class,
             () -> dispatcher.invoke("POST", "/api/test/late", Map.of(), Map.of(), Map.of()));
@@ -250,7 +250,7 @@ class TypedEndpointDispatcherTest {
     private static EndpointRoute route(String method, String path, TypedEndpointHandler<?, ?> handler,
             EndpointContract contract) {
         return new EndpointRoute("test-plugin", "test.endpoint.v1", method, path,
-            TestEndpointAccessPolicies.anonymous("test-public"), handler, contract);
+            TestEndpointAccessPolicies.anonymous(), handler, contract);
     }
 
     /** A unit of work that commits when the call returns and rolls back when it throws. */

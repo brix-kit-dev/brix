@@ -98,10 +98,14 @@ class PluginManifestVectorsTest {
               handlerId: sample-plugin.status.v1
               authentication:
                 mode: required
+                policyRef: tenant-actor
               authorization:
                 permissions: [sample-plugin:read]
+                decision: all
+                resourcePolicyRef: granted-scope
               tenantContext:
-                mode: optional
+                mode: required
+                sourcePolicyRef: authenticated-tenant
               timeout:
                 policyRef: endpoint-default
               idempotency:
@@ -160,7 +164,7 @@ class PluginManifestVectorsTest {
               eventType: OtherThingChanged
               schemaRange: ">=1.0.0 <2.0.0"
               handlerId: sample-plugin.other-thing-projection.v1
-              scopePolicyRef: other-thing-projection-scope
+              scopePolicyRef: event-envelope
               publisherPolicyRef: other-plugin-owner
               timeoutPolicyRef: event-standard
               concurrencyPolicyRef: partition-serial
@@ -187,11 +191,13 @@ class PluginManifestVectorsTest {
         externalServices:
           - id: keys
             baseUrlRef: keys
+            authPolicyRef: none
             timeoutPolicyRef: external-default
             retryPolicyRef: external-no-retry
             concurrencyPolicyRef: external-standard
         data:
           storageId: sample_plugin
+          migrationLocation: db/migration/sample-plugin
           outbox: sample_plugin_outbox
           inbox: sample_plugin_inbox
           custodialWrites:
@@ -310,6 +316,78 @@ class PluginManifestVectorsTest {
     void aCapabilityIsNamedByTheFullNameOfItsType(String name) {
         assertRefused(with("capabilities.required[0]", "id", JsonNodeFactory.instance.stringNode(name)),
             "capabilities.required[0].id");
+    }
+
+    /**
+     * Nothing stands in for a policy that is left out (root BRX-RS-MANIFEST-017, MANIFEST-018): an endpoint says who
+     * may call it, on what its permissions are decided, where its tenant comes from and how long it may take; an
+     * external service says how its calls are authenticated, and a Data Owner where its tables come from.
+     */
+    @ParameterizedTest(name = "{0}.{1}")
+    @CsvSource({
+        "endpoints.provides[0].authentication, mode",
+        "endpoints.provides[0].authentication, policyRef",
+        "endpoints.provides[0].authorization, resourcePolicyRef",
+        "endpoints.provides[0].tenantContext, mode",
+        "endpoints.provides[0].timeout, policyRef",
+        "endpoints.provides[0].idempotency, mode",
+        "externalServices[0], authPolicyRef",
+        "data, migrationLocation"})
+    void aPolicyThatIsLeftOutIsNotFilledIn(String section, String field) {
+        ObjectNode manifest = base();
+        ((ObjectNode) at(manifest, section)).remove(field);
+        assertRefused(yaml(manifest), section + "." + field);
+    }
+
+    /** Permissions come with how they are decided, and a decision with the permissions it is about. */
+    @ParameterizedTest
+    @ValueSource(strings = {"permissions", "decision"})
+    void permissionsAndTheirDecisionAreDeclaredTogether(String leftOut) {
+        ObjectNode manifest = base();
+        ((ObjectNode) at(manifest, "endpoints.provides[0].authorization")).remove(leftOut);
+        assertThatThrownBy(() -> loader.loadFromString(yaml(manifest)))
+            .isInstanceOf(ManifestValidationException.class)
+            .hasMessageContaining("endpoints.provides[0].authorization")
+            .hasMessageContaining("permissions=[decision]");
+    }
+
+    /** An empty reference names nothing (root BRX-RS-MANIFEST-018). */
+    @ParameterizedTest(name = "{0}.{1}")
+    @CsvSource({
+        "authentication, policyRef",
+        "authorization, resourcePolicyRef",
+        "tenantContext, sourcePolicyRef",
+        "timeout, policyRef"})
+    void anEmptyPolicyReferenceDoesNotLoad(String section, String field) {
+        String path = "endpoints.provides[0]." + section;
+        assertRefused(with(path, field, JsonNodeFactory.instance.stringNode("")), path + "." + field);
+    }
+
+    /**
+     * An endpoint's policy sections take their own fields only. The runtime would not act on any other, so it must not
+     * look declared: a second name of the resource policy, a tenant source in words, a step-up it does not enforce
+     * (root BRX-RS-SECURITY-015), a limit of the endpoint's own.
+     */
+    @ParameterizedTest(name = "{0}.{1}")
+    @CsvSource({
+        "authentication, acr",
+        "authentication, max_age",
+        "authorization, policyRef",
+        "tenantContext, source",
+        "timeout, seconds",
+        "idempotency, writeContract",
+        "idempotency, keySource"})
+    void anEndpointsPolicySectionsTakeOnlyTheirOwnFields(String section, String field) {
+        String path = "endpoints.provides[0]." + section;
+        assertRefused(with(path, field, JsonNodeFactory.instance.stringNode("sample-plugin.thing")),
+            path + "." + field);
+    }
+
+    /** Only a platform operational module has endpoints whose one-time token the Data Owner verifies (EX-2026-002). */
+    @Test
+    void aPluginDeclaresNoSetupTokenEndpoint() {
+        assertRefused(with("endpoints.provides[0].authentication", "mode",
+            JsonNodeFactory.instance.stringNode("setup-token")), "endpoints.provides[0].authentication.mode");
     }
 
     /** Every section the schema requires is there, even when it declares nothing (root BRX-RS-MANIFEST-001). */

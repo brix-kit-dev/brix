@@ -279,10 +279,10 @@ endpoints:
         permissions:
           - hello:greeting:read
         decision: all
-        resourcePolicyRef: hello-greet
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: required
-        source: runtime
+        sourcePolicyRef: authenticated-tenant
       timeout:
         policyRef: endpoint-default
       idempotency:

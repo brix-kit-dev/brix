@@ -376,6 +376,7 @@ class JdbcOwnerCommandIdempotencyTest {
               provides: []
             data:
               storageId: %1$s
+              migrationLocation: db/migration/stock-owner
               inbox: %1$s_inbox
             """.formatted(storageId));
         return root.toUri().toURL();

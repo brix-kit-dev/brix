@@ -45,8 +45,6 @@ class AcceptFirstOwnerInvitationHandlerTest {
             new AcceptFirstOwnerInvitationRequest("raw-invite-token"),
             Optional.of("900"),
             Optional.empty(),
-            "actor",
-            "identity",
             Set.of(AcceptFirstOwnerInvitationHandler.FIRST_OWNER_ACCEPT_ACTION))).toCompletableFuture().join();
 
         assertEquals(42L, response.tenantId());
@@ -60,34 +58,19 @@ class AcceptFirstOwnerInvitationHandlerTest {
     }
 
     @Test
-    void acceptsAnActorAccessTokenToo() {
-        when(tenantAdministration.acceptFirstOwnerInvitation(any())).thenReturn(
-            new FirstOwnerAcceptanceResult(42L, 500L, 600L, "ACTIVE"));
+    void refusesAnIdentityTokenThatDoesNotAllowItWithItsOwnCodeAt403() {
+        // Standard-link queue item 39, 39c, D263: the one refusal the runtime leaves to the handler; it has refused
+        // every token of another kind itself (PlatformTenantEndpointContractTest). What the token allows is checked
+        // before its subject is read.
+        for (Set<String> allowed : List.of(Set.<String>of(), Set.of("select_context"))) {
+            for (String subject : List.of("900", "admin-7")) {
+                PlatformTenantEndpointException refused = assertThrows(PlatformTenantEndpointException.class,
+                    () -> handler.handle(invocation(new AcceptFirstOwnerInvitationRequest("raw-invite-token"),
+                        Optional.of(subject), Optional.empty(), allowed)), allowed + " " + subject);
 
-        handler.handle(invocation(new AcceptFirstOwnerInvitationRequest("raw-invite-token"), Optional.of("900"),
-            Optional.empty(), "actor", "access", Set.of())).toCompletableFuture().join();
-
-        ArgumentCaptor<AcceptFirstOwnerInvitationCommand> command =
-            ArgumentCaptor.forClass(AcceptFirstOwnerInvitationCommand.class);
-        verify(tenantAdministration).acceptFirstOwnerInvitation(command.capture());
-        assertEquals(900L, command.getValue().identityId());
-    }
-
-    @Test
-    void refusesAnyOtherTokenWithItsOwnCodeAt403() {
-        // Standard-link queue item 39, 39c, D263: the one refusal the runtime leaves to the handler. The token is
-        // checked before the subject is read, so a token of another kind is refused whatever its subject.
-        for (List<String> token : List.of(List.of("platform-admin", "access", "900"),
-                List.of("subject", "access", "900"),
-                List.of("actor", "identity", "900"), List.of("actor", "refresh", "900"),
-                List.of("platform-admin", "access", "admin-7"))) {
-            PlatformTenantEndpointException refused = assertThrows(PlatformTenantEndpointException.class,
-                () -> handler.handle(invocation(new AcceptFirstOwnerInvitationRequest("raw-invite-token"),
-                    Optional.of(token.get(2)), Optional.empty(), token.get(0), token.get(1), Set.of())),
-                token.toString());
-
-            assertEquals("platform-tenant.first_owner_actor_identity_required", refused.errorCode().wireCode());
-            assertEquals(ErrorCategory.DENIED, refused.errorCode().category());
+                assertEquals("platform-tenant.first_owner_actor_identity_required", refused.errorCode().wireCode());
+                assertEquals(ErrorCategory.DENIED, refused.errorCode().category());
+            }
         }
         verifyNoInteractions(tenantAdministration);
     }
@@ -100,17 +83,17 @@ class AcceptFirstOwnerInvitationHandlerTest {
         AcceptFirstOwnerInvitationRequest request = new AcceptFirstOwnerInvitationRequest("raw-invite-token");
         Set<String> accept = Set.of(AcceptFirstOwnerInvitationHandler.FIRST_OWNER_ACCEPT_ACTION);
         assertThrows(IllegalStateException.class, () -> handler.handle(invocation(request, Optional.of("900"),
-            Optional.of("42"), "actor", "identity", accept)), "a tenant context");
+            Optional.of("42"), accept)), "a tenant context");
         assertThrows(IllegalStateException.class, () -> handler.handle(invocation(request, Optional.empty(),
-            Optional.empty(), "actor", "identity", accept)), "no verified actor");
+            Optional.empty(), accept)), "no verified actor");
         for (String subject : List.of("not-an-id", "0", "-5")) {
             assertThrows(IllegalStateException.class, () -> handler.handle(invocation(request, Optional.of(subject),
-                Optional.empty(), "actor", "identity", accept)), subject);
+                Optional.empty(), accept)), subject);
         }
         assertThrows(IllegalStateException.class, () -> handler.handle(invocation(null, Optional.of("900"),
-            Optional.empty(), "actor", "identity", accept)), "no typed request");
+            Optional.empty(), accept)), "no typed request");
         assertThrows(IllegalStateException.class, () -> new AcceptFirstOwnerInvitationHandler(() -> null)
-            .handle(invocation(request, Optional.of("900"), Optional.empty(), "actor", "identity", accept)),
+            .handle(invocation(request, Optional.of("900"), Optional.empty(), accept)),
             "no provider");
         verifyNoInteractions(tenantAdministration);
     }
@@ -123,7 +106,7 @@ class AcceptFirstOwnerInvitationHandlerTest {
 
         TenantAdministrationException failure = assertThrows(TenantAdministrationException.class,
             () -> handler.handle(invocation(new AcceptFirstOwnerInvitationRequest("raw-invite-token"),
-                Optional.of("900"), Optional.empty(), "actor", "identity",
+                Optional.of("900"), Optional.empty(),
                 Set.of(AcceptFirstOwnerInvitationHandler.FIRST_OWNER_ACCEPT_ACTION))));
 
         assertSame(invalid, failure);
@@ -135,27 +118,15 @@ class AcceptFirstOwnerInvitationHandlerTest {
             AcceptFirstOwnerInvitationRequest body,
             Optional<String> actorId,
             Optional<String> tenantId,
-            String tokenRole,
-            String tokenType,
             Set<String> allowedActions) {
         return new EndpointInvocation<>(
             body,
             Map.of(),
             Map.of(),
-            headers(tokenRole, tokenType, allowedActions),
+            Map.of("x-auth-allowed-action", List.copyOf(allowedActions)),
             tenantId,
             actorId,
             Optional.of("trace-1"),
             Instant.now().plusSeconds(30));
-    }
-
-    private static Map<String, List<String>> headers(
-            String tokenRole,
-            String tokenType,
-            Set<String> allowedActions) {
-        return Map.of(
-            "x-auth-token-role", List.of(tokenRole),
-            "x-auth-token-type", List.of(tokenType),
-            "x-auth-allowed-action", List.copyOf(allowedActions));
     }
 }

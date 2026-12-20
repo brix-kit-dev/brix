@@ -430,7 +430,7 @@ events:
       schemaRange: ">=1.0.0 <2.0.0"
       handlerId: sample-shipping.prepare-shipment.v1
       # A TENANT event is handled in its own tenant.
-      scopePolicyRef: sample-shipping-order-tenant
+      scopePolicyRef: event-envelope
       # Only the plugin that declares SampleOrderPlaced may publish it.
       publisherPolicyRef: sample-orders-owner
       timeoutPolicyRef: event-standard
@@ -451,8 +451,9 @@ data:
 - `data.inbox` is always `<storageId>_inbox`.
 - `handlerId` identifies the subscription for good: its consumer group, its inbox rows and its parked events. Keep
   it stable. Change it, for example by adding `.v2`, only when you want a new subscription that starts from now.
-- The platform's policy catalog has `event-standard` for retry and timeout and `partition-serial` for concurrency.
-  The runtime refuses an unknown policy at startup.
+- The platform's policy catalog has `event-envelope` for the scope, which is the event's own tenant, or none for a
+  platform event; `event-standard` for retry and timeout; and `partition-serial` for concurrency. The runtime refuses an
+  unknown policy at startup.
 - Use `persistent-inbox` unless the event is BEST_EFFORT and your handler is harmless to repeat. In that case,
   `no-durable-idempotency` needs no inbox.
 

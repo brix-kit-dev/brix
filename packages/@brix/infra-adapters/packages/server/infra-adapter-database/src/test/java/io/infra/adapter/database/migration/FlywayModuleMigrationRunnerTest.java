@@ -7,6 +7,7 @@
 package io.infra.adapter.database.migration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -24,6 +25,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
+import io.runtime.manifest.validation.ManifestValidationException;
+
 /**
  * Root BRX-RS-DATA-031: an Owner's manifest names its migrations, so a plugin the Host does not list still
  * gets its tables (Kafka design §14 K19).
@@ -38,7 +41,7 @@ class FlywayModuleMigrationRunnerTest {
         try (URLClassLoader manifests = new URLClassLoader(new URL[] {
                 manifest("app-orders", "app_orders", "db/migration/app-orders"),
                 manifest("app-billing", "app_billing", "classpath:db/migration/app-billing/"),
-                manifest("app-reports", "app_reports", null)}, null)) {
+                manifestWithoutData("app-reports")}, null)) {
 
             assertEquals(List.of(
                     new FlywayModuleMigrationRunner.Migration("app-billing", "classpath:db/migration/app-billing",
@@ -50,11 +53,22 @@ class FlywayModuleMigrationRunnerTest {
     }
 
     @Test
+    void anOwnerThatDoesNotSayWhereItsMigrationsAreStopsTheRun() throws IOException {
+        // Root BRX-RS-DATA-031, MANIFEST-018; standard-link plan D300: it used to be passed over.
+        try (URLClassLoader manifests = new URLClassLoader(
+                new URL[] {manifest("app-orders", "data:\n  storageId: app_orders")}, null)) {
+            ManifestValidationException refused = assertThrows(ManifestValidationException.class,
+                () -> FlywayModuleMigrationRunner.declaredMigrations(manifests, "flyway_schema_history_"));
+            assertTrue(refused.getMessage().contains("data.migrationLocation"), refused.getMessage());
+        }
+    }
+
+    @Test
     void anOwnerGetsTheMessagingTablesItsManifestNeeds() throws IOException {
         try (URLClassLoader manifests = new URLClassLoader(new URL[] {
                 messagingManifest("shop", "shop", true),
                 messagingManifest("ledger", "ledger", false),
-                manifest("app-reports", "app_reports", null)}, null)) {
+                manifest("app-reports", "app_reports", "db/migration/app-reports")}, null)) {
 
             assertEquals(List.of(
                     "ledger_outbox brix_msg_history_ledger_outbox classpath:META-INF/brix/messaging/postgresql/outbox",
@@ -224,10 +238,14 @@ class FlywayModuleMigrationRunnerTest {
                   handlerId: %1$s.create.v1
                   authentication:
                     mode: required
+                    policyRef: tenant-actor
                   authorization:
                     permissions: [%1$s:thing:create]
+                    decision: all
+                    resourcePolicyRef: granted-scope
                   tenantContext:
                     mode: required
+                    sourcePolicyRef: authenticated-tenant
                   timeout:
                     policyRef: endpoint-default
                   idempotency:
@@ -250,7 +268,9 @@ class FlywayModuleMigrationRunnerTest {
               provides: []
             data:
               storageId: %2$s
-            """.formatted(pluginId, storageId, idempotency));
+              migrationLocation: db/migration/%1$s
+            """.formatted(pluginId, storageId, "required".equals(idempotency)
+                ? "required\n        retentionPolicyRef: idempotency-24h" : idempotency));
         return root.toUri().toURL();
     }
 
@@ -264,8 +284,8 @@ class FlywayModuleMigrationRunnerTest {
                   request:
                     schemaRef: brix://schemas/%s/reserve-stock/1.0.0
                   handlerId: reserve-stock.v1
-                  scopePolicyRef: platform
-                  accessPolicyRef: platform
+                  scopePolicyRef: command-envelope
+                  accessPolicyRef: declared-consumers
                   timeoutPolicyRef: command-standard
                   concurrencyPolicyRef: partition-serial
                   retryPolicyRef: command-transient-retry
@@ -307,7 +327,7 @@ class FlywayModuleMigrationRunnerTest {
                   eventType: MemberAccepted
                   schemaRange: ">=1.0.0 <2.0.0"
                   handlerId: member-projection.v1
-                  scopePolicyRef: member-projection-scope
+                  scopePolicyRef: event-envelope
                   publisherPolicyRef: platform-tenant-owner
                   timeoutPolicyRef: event-standard
                   concurrencyPolicyRef: partition-serial
@@ -317,6 +337,7 @@ class FlywayModuleMigrationRunnerTest {
               provides: []
             data:
               storageId: %2$s
+              migrationLocation: db/migration/%1$s
               outbox: %2$s_outbox
               inbox: %2$s_inbox
             """.formatted(pluginId, storageId, commands));
@@ -324,12 +345,19 @@ class FlywayModuleMigrationRunnerTest {
     }
 
     private URL manifest(String pluginId, String storageId, String migrationLocation) throws IOException {
+        return manifest(pluginId, "data:\n  storageId: " + storageId + "\n  schema: " + pluginId
+            + "\n  migrationLocation: " + migrationLocation);
+    }
+
+    /** The manifest of a plugin that keeps nothing. */
+    private URL manifestWithoutData(String pluginId) throws IOException {
+        return manifest(pluginId, "");
+    }
+
+    private URL manifest(String pluginId, String data) throws IOException {
         Path root = roots.resolve(pluginId);
         Path manifest = root.resolve("META-INF/brix/plugin-manifest.yaml");
         Files.createDirectories(manifest.getParent());
-        String data = migrationLocation == null
-            ? "  storageId: " + storageId
-            : "  storageId: " + storageId + "\n  schema: " + pluginId + "\n  migrationLocation: " + migrationLocation;
         Files.writeString(manifest, """
             apiVersion: brix.io/v1
             kind: Plugin
@@ -366,7 +394,6 @@ class FlywayModuleMigrationRunnerTest {
               provides: []
             internalContracts:
               provides: []
-            data:
             %s
             permissions: []
             config: []

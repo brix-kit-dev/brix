@@ -44,12 +44,12 @@ events:
   subscribes:
     # platform-identity's audit facts (P4 design §4.2, D14): delivered after the identity transaction
     # commits; the runtime records (handlerId, eventId) in platform_audit_inbox in the same unit of work
-    # as the record. PLATFORM events bind no tenant; the blueprint registers no policy id for that yet.
+    # as the record. A PLATFORM event binds no tenant.
     - subscriptionId: identity-audit-fact
       eventType: IdentityAuditFactRecorded
       schemaRange: ">=1.0.0 <2.0.0"
       handlerId: identity-audit-fact-record.v1
-      scopePolicyRef: identity-audit-fact-scope
+      scopePolicyRef: event-envelope
       publisherPolicyRef: platform-identity-owner
       timeoutPolicyRef: event-standard
       concurrencyPolicyRef: partition-serial

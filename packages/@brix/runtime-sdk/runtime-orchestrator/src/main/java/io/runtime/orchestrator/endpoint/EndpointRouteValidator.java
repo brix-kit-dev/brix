@@ -73,6 +73,25 @@ public final class EndpointRouteValidator {
         }
     }
 
+    /**
+     * Rejects an endpoint that would reach its handler without a verified caller and that the platform has not approved
+     * (root BRX-RS-SECURITY-001, S-1; standard-link plan D300).
+     *
+     * @param declarations complete Host route candidate set
+     */
+    public static void validateOpenRoutes(Collection<EndpointRouteDeclaration> declarations) {
+        Objects.requireNonNull(declarations, "declarations must not be null");
+        for (EndpointRouteDeclaration declaration : declarations) {
+            if (declaration.authentication() != EndpointAccessPolicy.AuthenticationMode.REQUIRED
+                    && !ApprovedOpenEndpoints.all().contains(declaration)) {
+                throw new EndpointDispatchException("Runtime Shell endpoint route " + describe(declaration)
+                    + " declares authentication.mode=" + declaration.authentication().value()
+                    + ", but it is not on the platform's list of endpoints served without a verified caller ("
+                    + ApprovedOpenEndpoints.class.getSimpleName() + ")");
+            }
+        }
+    }
+
     private static EndpointPathTemplate template(EndpointRouteDeclaration declaration) {
         try {
             return EndpointPathTemplate.parse(declaration.path());

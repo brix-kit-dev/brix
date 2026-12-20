@@ -449,9 +449,8 @@ class ContractReplayTest {
     }
 
     private Object call(DefaultPluginEndpointDispatcher dispatcher, Map<String, Object> body, String key) {
-        Map<String, List<String>> headers = new HashMap<>();
-        headers.put("x-actor-id", List.of("u-1"));
-        headers.put("x-auth-permission", List.of("things:create"));
+        Map<String, List<String>> headers =
+            new HashMap<>(TestEndpointAccessPolicies.platformCaller("u-1", "things:create"));
         if (key != null) {
             headers.put("Idempotency-Key", List.of(key));
         }
@@ -467,13 +466,13 @@ class ContractReplayTest {
     }
 
     private DefaultPluginEndpointDispatcher dispatcher(int status, Duration deadline) {
-        EndpointContract contract = new EndpointContract("", "", status, null, new EndpointContract.Replay(
-            "ops.things.create", Duration.ofHours(24), "test.things", OWNER));
+        EndpointContract contract = new EndpointContract("", "", status, EndpointPolicies.TIMEOUT_DEFAULT,
+            new EndpointContract.Replay("ops.things.create", Duration.ofHours(24), "test.things", OWNER));
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(
             EndpointPolicies.Limits.defaults(deadline), EndpointInvocationBoundary.direct(),
             JsonMapper.builder().build(), EndpointTracing.NOOP, metrics, () -> records);
         dispatcher.replaceSnapshot(List.of(new EndpointRoute("ops-module", "ops.things.create.v1", "POST", PATH,
-            TestEndpointAccessPolicies.authenticated("things:create"), new Handler(), contract)));
+            TestEndpointAccessPolicies.platform("things:create"), new Handler(), contract)));
         return dispatcher;
     }
 

@@ -540,7 +540,7 @@ class EndpointRequestBodyTest {
             legacyBody.set(invocation.body());
             return Map.of("ok", true);
         };
-        EndpointAccessPolicy anyone = TestEndpointAccessPolicies.anonymous("test-public");
+        EndpointAccessPolicy anyone = TestEndpointAccessPolicies.anonymous();
         dispatcher.replaceSnapshot(List.of(
             new EndpointRoute("test-plugin", "test.typed.v1", "POST", TYPED, anyone, new Typed(),
                 new EndpointContract("", "", 200)),

@@ -78,7 +78,7 @@ class DefaultPluginBootstrapContextTest {
     private static PluginRuntimeDescriptor tenantList(String handlerId) {
         return PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
             .endpoint(new PluginRuntimeDescriptor.EndpointDeclaration("tenant.list", "GET", "/api/v1/tenants", handlerId,
-                TestEndpointAccessPolicies.authenticated("tenant:admin:read"), EndpointContract.none()))
+                TestEndpointAccessPolicies.tenantActor("tenant:admin:read"), EndpointContract.none()))
             .build();
     }
 }

@@ -38,8 +38,6 @@ public record ExternalServiceDeclaration(String id, String baseUrlRef, String au
             throw new IllegalArgumentException("external service '" + id
                 + "' needs a baseUrlRef of lower-case letters, digits and -: " + baseUrlRef);
         }
-        authPolicyRef = authPolicyRef == null || authPolicyRef.isBlank() ? ExternalHttpPolicies.AUTH_NONE
-            : authPolicyRef.trim();
         ExternalHttpPolicies.check(authPolicyRef, timeoutPolicyRef, retryPolicyRef, concurrencyPolicyRef);
     }
 }

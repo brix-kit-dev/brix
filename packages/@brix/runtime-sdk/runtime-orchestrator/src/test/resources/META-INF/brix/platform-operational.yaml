@@ -30,6 +30,7 @@ endpoints:
         permissions:
           - platform:runtime:read
         decision: all
+        resourcePolicyRef: granted-scope
       tenantContext:
         mode: forbidden
       timeout:

@@ -315,6 +315,34 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A manifest names every policy, and only policies the runtime knows** (root BRX-RS-MANIFEST-017, MANIFEST-018,
+  MANIFEST-026). A policy left out had stood for a default, and most names the runtime did not know passed without a
+  word. A `plugin-manifest.yaml` or a `platform-operational.yaml` with either stops its module, and the failure names
+  the field. The sections `authentication`, `authorization`, `tenantContext`, `timeout` and `idempotency` of an endpoint
+  take only the fields below; `authorization.policyRef` and `tenantContext.source` are gone.
+  - `authentication.policyRef`, always, with the `mode` it belongs to. `identity-token` is new: the identity a login has
+    just verified. `mode: anonymous` goes with `approved-anonymous`, `mode: setup-token` with `platform-setup-token`.
+  - `authorization.resourcePolicyRef`, always: `granted-scope` with `permissions` and `decision`, which go together;
+    without permissions `public-data` or `request-credential`.
+  - `tenantContext.sourcePolicyRef: authenticated-tenant` with the modes `required` and `optional`. Only
+    `platform-tenant` may name a registered cross-tenant access, with `forbidden`.
+  - `timeout.policyRef`, always, and `idempotency.retentionPolicyRef` with `mode: required`. An endpoint that is
+    `not-applicable` names no retention and no write contract.
+  - `scopePolicyRef: event-envelope` on an event subscription, `authPolicyRef` on an external service, and
+    `data.migrationLocation` in `data`.
+
+  See [Who may call](../guides/endpoints.md#who-may-call).
+- **The host serves an endpoint without a verified caller only when the platform has approved it** (root
+  BRX-RS-SECURITY-001). Any manifest could open an endpoint to everybody with `authentication.mode: anonymous`. The host
+  now compares every endpoint whose mode is not `required` with the list `ApprovedOpenEndpoints` of
+  `runtime-orchestrator`, by module, id, method, path and mode, and does not start when one is missing there. The list
+  holds seven of the platform administration's: the bootstrap status and session, and the old login and setup.
+- **The FIRST_OWNER acceptance takes the identity token only.** `POST /api/tenant/first-owner-invitations/accept` also
+  took an actor access token, which no caller sends: the login transaction accepts the invitation with the identity token
+  it has just obtained (multi-tenant BRX-TENANT-ENTRY-005). Any other token gets 403 `endpoint.token_not_accepted` before
+  the handler.
+- `EventInvocation.publisher().publisherPolicyRef()` is the subscription's policy, such as `sample-orders-owner`. It was
+  always `null`.
 - **A capability has one name: the full name of its contract's type** (root BRX-RS-CAP-005). Under
   `capabilities.required` and `capabilities.optional` a manifest names `io.runtime.sdk.capability.PersistenceCapability`,
   or a platform module's contract the same way. The runtime also took the simple name, the `name` an adapter gives its
@@ -960,7 +988,7 @@ All notable changes to Brix Framework are documented here.
   `@EventListener`: the platform setup already closed Bootstrap with a direct call, and the event made the listener
   check again in the same transaction, where it could only find the work done. The direct call stays.
 - `authentication.mode: bootstrap-setup`: declare `required` with `policyRef: bootstrap-setup`. A declaration that
-  still names the mode stops its module and names the replacement.
+  still names the mode stops its module.
 - `NoStringRoleLiteralRule`: it never checked anything. `noClasses()` inverted its condition, and it looked for
   literals in a source location, which is only a file name and line. In bytecode a role literal cannot be told from
   a `RoleCode` constant anyway. `NoRoleNameAuthorizationRule` takes its place.
