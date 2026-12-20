@@ -15,7 +15,10 @@
  */
 package io.runtime.orchestrator.plugin;
 
+import static io.runtime.orchestrator.plugin.ClasspathPluginRuntimeDescriptorResolver.endpoint;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.InvocationTargetException;
@@ -28,8 +31,10 @@ import java.net.URLStreamHandler;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -41,7 +46,11 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
+import io.runtime.manifest.model.PluginManifest;
 import io.runtime.manifest.validation.ManifestValidationException;
+import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
+import io.runtime.orchestrator.endpoint.EndpointContract;
+import io.runtime.orchestrator.persistence.TenantAccessPolicy;
 
 class ClasspathPluginRuntimeDescriptorResolverTest {
 
@@ -208,133 +217,95 @@ class ClasspathPluginRuntimeDescriptorResolverTest {
     }
 
     @Test
-    void readsTheEndpointsTimeoutPolicyAndRefusesOneTheRuntimeDoesNotKnow() throws Exception {
-        // Root BRX-RS-MANIFEST-026; standard-link plan L7.5: a policy the runtime cannot resolve stops the plugin.
-        Method contract = ClasspathPluginRuntimeDescriptorResolver.class.getDeclaredMethod(
-            "contract", String.class, io.runtime.manifest.model.PluginManifest.Route.class);
-        contract.setAccessible(true);
-        io.runtime.manifest.model.PluginManifest.Route route = completeRoute();
+    void readsTheEndpointsTimeoutPolicyAndRefusesOneTheRuntimeDoesNotKnow() {
+        // Root BRX-RS-MANIFEST-018; standard-link plan L7.5: a policy the runtime cannot resolve stops the host.
+        PluginManifest.Route route = completeRoute();
 
-        route.setTimeout(java.util.Map.of("policyRef", "interactive-read"));
-        assertEquals("interactive-read",
-            ((io.runtime.orchestrator.endpoint.EndpointContract) contract.invoke(null, "plugin-x", route))
-                .timeoutPolicyRef());
-        route.setTimeout(java.util.Map.of("policyRef", "endpoint-default"));
-        assertEquals("endpoint-default",
-            ((io.runtime.orchestrator.endpoint.EndpointContract) contract.invoke(null, "plugin-x", route))
-                .timeoutPolicyRef());
-        route.setTimeout(java.util.Map.of("policyRef", "interactive-forever"));
-        InvocationTargetException failure = org.junit.jupiter.api.Assertions.assertThrows(
-            InvocationTargetException.class, () -> contract.invoke(null, "plugin-x", route));
-        assertTrue(failure.getCause() instanceof PluginRuntimeException, String.valueOf(failure.getCause()));
-        assertTrue(failure.getCause().getMessage().contains("unknown endpoint timeout policy"));
+        for (String policy : List.of("interactive-read", "endpoint-default")) {
+            route.setTimeout(Map.of("policyRef", policy));
+            assertEquals(policy, endpoint("plugin-x", route).contract().timeoutPolicyRef());
+        }
+        route.setTimeout(Map.of("policyRef", "interactive-forever"));
+        assertRefused("unknown endpoint timeout policy", "plugin-x", route);
     }
 
     @Test
-    void readsHowAnEndpointsResultsAreReplayedAndRefusesARetentionTheRuntimeDoesNotKnow() throws Exception {
+    void readsHowAnEndpointsResultsAreReplayedAndRefusesARetentionTheRuntimeDoesNotKnow() {
         // Root BRX-RS-MANIFEST-018; standard-link plan point 10a, idempotency design D73.
-        Method contract = ClasspathPluginRuntimeDescriptorResolver.class.getDeclaredMethod(
-            "contract", String.class, io.runtime.manifest.model.PluginManifest.Route.class);
-        contract.setAccessible(true);
-        io.runtime.manifest.model.PluginManifest.Route route = completeRoute();
-        io.runtime.orchestrator.endpoint.EndpointContract.Replay replay =
-            new io.runtime.orchestrator.endpoint.EndpointContract.Replay("plugin-x.create-handler.v1",
-                java.time.Duration.ofHours(24));
+        PluginManifest.Route route = completeRoute();
 
-        route.setIdempotency(java.util.Map.of("mode", "not-applicable"));
-        assertEquals(null, ((io.runtime.orchestrator.endpoint.EndpointContract) contract.invoke(null, "plugin-x", route))
-            .replay());
-        route.setIdempotency(java.util.Map.of("mode", "required", "retentionPolicyRef", "idempotency-24h"));
-        assertEquals(replay, ((io.runtime.orchestrator.endpoint.EndpointContract) contract.invoke(null, "plugin-x", route))
-            .replay());
-        route.setIdempotency(java.util.Map.of("mode", "required", "retentionPolicyRef", "idempotency-forever"));
-        InvocationTargetException failure = org.junit.jupiter.api.Assertions.assertThrows(
-            InvocationTargetException.class, () -> contract.invoke(null, "plugin-x", route));
-        assertTrue(failure.getCause() instanceof PluginRuntimeException, String.valueOf(failure.getCause()));
-        assertTrue(failure.getCause().getMessage().contains("unknown endpoint retention policy"));
+        assertNull(endpoint("plugin-x", route).contract().replay());
+        route.setIdempotency(Map.of("mode", "required", "retentionPolicyRef", "idempotency-24h"));
+        assertEquals(new EndpointContract.Replay("plugin-x.create-handler.v1", Duration.ofHours(24)),
+            endpoint("plugin-x", route).contract().replay());
+        route.setIdempotency(Map.of("mode", "required", "retentionPolicyRef", "idempotency-forever"));
+        assertRefused("unknown endpoint retention policy", "plugin-x", route);
     }
 
     @Test
-    void aPluginCannotAcceptTheBootstrapSession() throws Exception {
+    void aPluginCannotAcceptTheBootstrapSession() {
         // super-admin 4.0.1 SA-7; standard-link plan point 10b-7a (D97): only the platform's bootstrap entries may.
-        Method accessPolicy = ClasspathPluginRuntimeDescriptorResolver.class.getDeclaredMethod(
-            "accessPolicy", String.class, io.runtime.manifest.model.PluginManifest.Route.class);
-        accessPolicy.setAccessible(true);
-        io.runtime.manifest.model.PluginManifest.Route route = new io.runtime.manifest.model.PluginManifest.Route();
-        route.setEndpointId("plugin-x.setup.v1");
-        route.setAuthorization(java.util.Map.of("permissions", java.util.List.of("bootstrap:create-first-admin"),
-            "decision", "all", "resourcePolicyRef", "granted-scope"));
-        route.setTenantContext(java.util.Map.of("mode", "forbidden"));
+        PluginManifest.Route route = completeRoute();
+        route.setTenantContext(Map.of("mode", "forbidden"));
 
-        route.setAuthentication(java.util.Map.of("mode", "required", "policyRef", "platform-token"));
-        assertEquals(io.runtime.orchestrator.endpoint.EndpointAccessPolicy.TokenPolicy.PLATFORM_TOKEN,
-            ((io.runtime.orchestrator.endpoint.EndpointAccessPolicy) accessPolicy.invoke(null, "plugin-x", route))
-                .tokenPolicy());
-        route.setAuthentication(java.util.Map.of("mode", "required", "policyRef", "bootstrap-setup"));
-        InvocationTargetException failure = org.junit.jupiter.api.Assertions.assertThrows(
-            InvocationTargetException.class, () -> accessPolicy.invoke(null, "plugin-x", route));
-        assertTrue(failure.getCause() instanceof PluginRuntimeException, String.valueOf(failure.getCause()));
-        assertTrue(failure.getCause().getMessage().contains("only a platform operational module may declare"),
-            failure.getCause().getMessage());
+        route.setAuthentication(Map.of("mode", "required", "policyRef", "platform-token"));
+        assertEquals(EndpointAccessPolicy.TokenPolicy.PLATFORM_TOKEN,
+            endpoint("plugin-x", route).accessPolicy().tokenPolicy());
+        route.setAuthentication(Map.of("mode", "required", "policyRef", "bootstrap-setup"));
+        assertRefused("only a platform operational module may declare", "plugin-x", route);
     }
 
     @Test
-    void aPluginThatWouldChangePublicDataWithoutAPermissionIsRefused() throws Exception {
+    void aPluginThatWouldChangePublicDataWithoutAPermissionIsRefused() {
         // Multi-tenant BRX-TENANT-AUTHZ-011; standard-link plan D300.
-        Method accessPolicy = ClasspathPluginRuntimeDescriptorResolver.class.getDeclaredMethod(
-            "accessPolicy", String.class, io.runtime.manifest.model.PluginManifest.Route.class);
-        accessPolicy.setAccessible(true);
-        io.runtime.manifest.model.PluginManifest.Route route = new io.runtime.manifest.model.PluginManifest.Route();
-        route.setEndpointId("plugin-x.services.v1");
-        route.setAuthentication(java.util.Map.of("mode", "required", "policyRef", "tenant-subject"));
-        route.setAuthorization(java.util.Map.of("resourcePolicyRef", "public-data"));
-        route.setTenantContext(java.util.Map.of("mode", "required", "sourcePolicyRef", "authenticated-tenant"));
+        PluginManifest.Route route = completeRoute();
+        route.setAuthentication(Map.of("mode", "required", "policyRef", "tenant-subject"));
+        route.setAuthorization(Map.of("resourcePolicyRef", "public-data"));
 
         route.setMethod("GET");
-        assertEquals(io.runtime.orchestrator.endpoint.EndpointAccessPolicy.ResourcePolicy.PUBLIC_DATA,
-            ((io.runtime.orchestrator.endpoint.EndpointAccessPolicy) accessPolicy.invoke(null, "plugin-x", route))
-                .resourcePolicy());
+        assertEquals(EndpointAccessPolicy.ResourcePolicy.PUBLIC_DATA,
+            endpoint("plugin-x", route).accessPolicy().resourcePolicy());
         route.setMethod("PUT");
-        InvocationTargetException failure = org.junit.jupiter.api.Assertions.assertThrows(
-            InvocationTargetException.class, () -> accessPolicy.invoke(null, "plugin-x", route));
-        assertTrue(failure.getCause() instanceof PluginRuntimeException, String.valueOf(failure.getCause()));
-        assertTrue(failure.getCause().getMessage().contains("'public-data' is for a GET"),
-            failure.getCause().getMessage());
+        assertRefused("'public-data' is for a GET", "plugin-x", route);
     }
 
     @Test
-    void aRegisteredCrossTenantAccessIsItsOwners() throws Exception {
+    void aRegisteredCrossTenantAccessIsItsOwners() {
         // Multi-tenant §6.4; standard-link plan D300.
-        Method accessPolicy = ClasspathPluginRuntimeDescriptorResolver.class.getDeclaredMethod(
-            "accessPolicy", String.class, io.runtime.manifest.model.PluginManifest.Route.class);
-        accessPolicy.setAccessible(true);
-        io.runtime.manifest.model.PluginManifest.Route route = new io.runtime.manifest.model.PluginManifest.Route();
-        route.setEndpointId("invitations.accept.v1");
-        route.setAuthentication(java.util.Map.of("mode", "required", "policyRef", "identity-token"));
-        route.setAuthorization(java.util.Map.of("resourcePolicyRef", "request-credential"));
-        route.setTenantContext(
-            java.util.Map.of("mode", "forbidden", "sourcePolicyRef", "first-owner-invitation-resolution"));
+        PluginManifest.Route route = completeRoute();
+        route.setAuthentication(Map.of("mode", "required", "policyRef", "identity-token"));
+        route.setAuthorization(Map.of("resourcePolicyRef", "request-credential"));
+        route.setTenantContext(Map.of("mode", "forbidden", "sourcePolicyRef", "first-owner-invitation-resolution"));
 
-        Object owners = accessPolicy.invoke(null, "platform-tenant", route);
-        assertEquals(Optional.of(
-                io.runtime.orchestrator.persistence.TenantAccessPolicy.FIRST_OWNER_INVITATION_RESOLUTION),
-            ((io.runtime.orchestrator.endpoint.EndpointAccessPolicy) owners).tenantSourcePolicy());
-        InvocationTargetException failure = org.junit.jupiter.api.Assertions.assertThrows(
-            InvocationTargetException.class, () -> accessPolicy.invoke(null, "plugin-x", route));
-        assertTrue(failure.getCause() instanceof PluginRuntimeException, String.valueOf(failure.getCause()));
-        assertTrue(failure.getCause().getMessage().contains("which only platform-tenant may declare"),
-            failure.getCause().getMessage());
+        assertEquals(Optional.of(TenantAccessPolicy.FIRST_OWNER_INVITATION_RESOLUTION),
+            endpoint("platform-tenant", route).accessPolicy().tenantSourcePolicy());
+        assertRefused("which only platform-tenant may declare", "plugin-x", route);
+    }
+
+    /** The failure names the plugin, the endpoint and the reason. */
+    private static void assertRefused(String reason, String pluginId, PluginManifest.Route route) {
+        PluginRuntimeException refused =
+            assertThrows(PluginRuntimeException.class, () -> endpoint(pluginId, route));
+        for (String named : List.of("'" + pluginId + "'", "'" + route.getEndpointId() + "'", reason)) {
+            assertTrue(refused.getMessage().contains(named), refused.getMessage());
+        }
     }
 
     /** A route with every field the manifest's schema requires of it. */
-    private static io.runtime.manifest.model.PluginManifest.Route completeRoute() {
-        io.runtime.manifest.model.PluginManifest.Route route = new io.runtime.manifest.model.PluginManifest.Route();
+    private static PluginManifest.Route completeRoute() {
+        PluginManifest.Route route = new PluginManifest.Route();
         route.setEndpointId("plugin-x.create.v1");
+        route.setMethod("POST");
+        route.setPath("/api/plugin-x/things");
         route.setHandlerId("plugin-x.create-handler.v1");
-        route.setRequest(java.util.Map.of("schemaRef", "brix://schemas/plugin-x/create-thing/1.0.0"));
-        route.setResponse(java.util.Map.of("schemaRef", "brix://schemas/plugin-x/thing/1.0.0"));
-        route.setTimeout(java.util.Map.of("policyRef", "endpoint-default"));
-        route.setIdempotency(java.util.Map.of("mode", "not-applicable"));
+        route.setRequest(Map.of("schemaRef", "brix://schemas/plugin-x/create-thing/1.0.0"));
+        route.setResponse(Map.of("schemaRef", "brix://schemas/plugin-x/thing/1.0.0"));
+        route.setAuthentication(Map.of("mode", "required", "policyRef", "tenant-actor"));
+        route.setAuthorization(Map.of("permissions", List.of("plugin-x:thing:create"), "decision", "all",
+            "resourcePolicyRef", "granted-scope"));
+        route.setTenantContext(Map.of("mode", "required", "sourcePolicyRef", "authenticated-tenant"));
+        route.setTimeout(Map.of("policyRef", "endpoint-default"));
+        route.setIdempotency(Map.of("mode", "not-applicable"));
         return route;
     }
 

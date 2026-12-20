@@ -1271,10 +1271,10 @@ class PluginRuntimeManagerTest {
         TypedPlugin plugin = new TypedPlugin();
         PluginRuntimeManager refused = manager(List.of(plugin), Map.of(plugin,
             PluginRuntimeDescriptor.builder("plugin-t", "1.0.0").endpoint(
-                new PluginRuntimeDescriptor.EndpointDeclaration("plugin-t.create.v1", "POST",
+                new PluginRuntimeDescriptor.EndpointDeclaration("plugin-t.create.v1", "GET",
                 "/api/plugin-t/things", "plugin-t.create.v1", TestEndpointAccessPolicies.anonymous(),
                 new EndpointContract("brix://schemas/test-endpoints/create-thing-request/1.0.0",
-                    "brix://schemas/test-endpoints/thing/1.0.0", 201)))
+                    "brix://schemas/test-endpoints/thing/1.0.0", 200)))
             .build()), new DefaultCapabilityRegistry(), List.of("plugin-t"));
 
         EndpointDispatchException failure = assertThrows(EndpointDispatchException.class, refused::start);

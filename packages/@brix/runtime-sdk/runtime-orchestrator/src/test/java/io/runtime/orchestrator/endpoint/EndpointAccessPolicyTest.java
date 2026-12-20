@@ -112,6 +112,10 @@ class EndpointAccessPolicyTest {
                 NO_TENANT),
             Arguments.of("authentication.policyRef ' platform-token'", required(" platform-token"), PERMISSION,
                 NO_TENANT),
+            // One name for staff and end users alike, which no tenant's endpoint may take (multi-tenant
+            // BRX-TENANT-AUTHZ-012).
+            Arguments.of("authentication.policyRef 'authenticated-user'", required("authenticated-user"), PERMISSION,
+                Map.of("mode", "optional", "sourcePolicyRef", "authenticated-tenant")),
             Arguments.of("authorization.decision 'most'", PLATFORM_TOKEN,
                 Map.of("permissions", List.of("p"), "decision", "most", "resourcePolicyRef", "granted-scope"),
                 NO_TENANT),
@@ -183,19 +187,15 @@ class EndpointAccessPolicyTest {
         }
 
         assertEquals(Map.of(
-            ResourcePolicy.GRANTED_SCOPE, Set.of(TokenPolicy.PLATFORM_TOKEN, TokenPolicy.AUTHENTICATED_USER,
-                TokenPolicy.TENANT_ACTOR, TokenPolicy.TENANT_SUBJECT, TokenPolicy.BOOTSTRAP_SETUP),
+            ResourcePolicy.GRANTED_SCOPE, Set.of(TokenPolicy.PLATFORM_TOKEN, TokenPolicy.TENANT_ACTOR,
+                TokenPolicy.TENANT_SUBJECT, TokenPolicy.BOOTSTRAP_SETUP),
             ResourcePolicy.PUBLIC_DATA, Set.of(TokenPolicy.APPROVED_ANONYMOUS, TokenPolicy.TENANT_SUBJECT),
             ResourcePolicy.REQUEST_CREDENTIAL, Set.of(TokenPolicy.APPROVED_ANONYMOUS,
                 TokenPolicy.PLATFORM_SETUP_TOKEN, TokenPolicy.IDENTITY_TOKEN)), accepted);
     }
 
     private static Map<String, Object> tenantContextOf(TokenPolicy token) {
-        return switch (token) {
-            case TENANT_ACTOR, TENANT_SUBJECT -> TOKENS_TENANT;
-            case AUTHENTICATED_USER -> Map.of("mode", "optional", "sourcePolicyRef", "authenticated-tenant");
-            default -> NO_TENANT;
-        };
+        return token.tenantTokenRole().isPresent() ? TOKENS_TENANT : NO_TENANT;
     }
 
     @Test
@@ -236,7 +236,7 @@ class EndpointAccessPolicyTest {
             assertEquals(TenantContextMode.REQUIRED, policy.tenantContext());
             assertEquals(Optional.empty(), policy.tenantSourcePolicy());
         }
-        for (String token : List.of("authenticated-user", "platform-token", "bootstrap-setup")) {
+        for (String token : List.of("platform-token", "bootstrap-setup")) {
             assertRefused("tenantContext.mode=required", required(token), PERMISSION, TOKENS_TENANT);
         }
         assertRefused("tenantContext.mode=required", ANONYMOUS, PUBLIC_DATA, TOKENS_TENANT);
@@ -245,7 +245,7 @@ class EndpointAccessPolicyTest {
     @Test
     void anEndpointThatWouldRefuseEveryCallIsRefusedItself() {
         // The access token of a tenant's user always carries the tenant, and forbidden refuses a call that brings one.
-        for (String token : List.of("tenant-actor", "tenant-subject", "authenticated-user")) {
+        for (String token : List.of("tenant-actor", "tenant-subject")) {
             assertRefused("tenantContext.mode=forbidden does not go with authentication.policyRef '" + token + "'",
                 required(token), PERMISSION, NO_TENANT);
         }
@@ -285,10 +285,8 @@ class EndpointAccessPolicyTest {
     @Test
     void aTokenIsAcceptedOnlyByThePoliciesMadeForIt() {
         assertEquals(Set.of(TokenPolicy.PLATFORM_TOKEN), accepting("platform-admin", "access", "PLATFORM"));
-        assertEquals(Set.of(TokenPolicy.AUTHENTICATED_USER, TokenPolicy.TENANT_ACTOR),
-            accepting("actor", "access", "actor"));
-        assertEquals(Set.of(TokenPolicy.AUTHENTICATED_USER, TokenPolicy.TENANT_SUBJECT),
-            accepting("subject", "access", "subject"));
+        assertEquals(Set.of(TokenPolicy.TENANT_ACTOR), accepting("actor", "access", "actor"));
+        assertEquals(Set.of(TokenPolicy.TENANT_SUBJECT), accepting("subject", "access", "subject"));
         // The identity token a login issues names no role, which the host's filter reports as an actor's.
         assertEquals(Set.of(TokenPolicy.IDENTITY_TOKEN), accepting("actor", "identity", "identity"));
         assertEquals(Set.of(TokenPolicy.IDENTITY_TOKEN), accepting(null, "identity", "identity"));

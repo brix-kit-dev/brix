@@ -308,6 +308,7 @@ class TestCapabilities {
             claims.put("sub", String.valueOf(request.identityId()));
             claims.put("aud", "brix-identity");
             claims.put("token_type", "identity");
+            claims.put("scope", "identity");
             claims.put("email", request.email());
             claims.put("tv", request.tokenVersion());
             claims.put("allowed_actions", List.of("select_context", "register_tenant", "first_owner_accept"));

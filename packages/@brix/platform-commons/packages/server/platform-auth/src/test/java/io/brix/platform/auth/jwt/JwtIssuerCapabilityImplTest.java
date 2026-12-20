@@ -147,7 +147,11 @@ class JwtIssuerCapabilityImplTest {
                 new IdentityTokenRequest(21L, "owner@example.invalid", "owner", 1L)));
 
         assertEquals("21", user.getUserId());
+        // What the runtime's identity-token policy asks for, and the role the host's filter reports for a token that
+        // names none.
         assertEquals(TokenType.IDENTITY, user.getTokenType());
+        assertEquals("identity", user.getScope());
+        assertEquals(TokenRole.ACTOR, user.getTokenRole());
         assertTrue(user.getAllowedActions().contains("first_owner_accept"));
     }
 

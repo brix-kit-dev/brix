@@ -218,13 +218,7 @@ public final class ClasspathPluginRuntimeDescriptorResolver
                 }
             }
             for (PluginManifest.Route route : manifest.getEndpoints().getProvides()) {
-                builder.endpoint(new PluginRuntimeDescriptor.EndpointDeclaration(
-                    route.getEndpointId(),
-                    route.getMethod(),
-                    route.getPath(),
-                    route.getHandlerId(),
-                    accessPolicy(manifest.pluginId(), route),
-                    contract(manifest.pluginId(), route)));
+                builder.endpoint(endpoint(manifest.pluginId(), route));
             }
             for (PluginManifest.ExternalService service : manifest.getExternalServices()) {
                 builder.externalService(externalService(manifest.pluginId(), service));
@@ -238,15 +232,26 @@ public final class ClasspathPluginRuntimeDescriptorResolver
         }
     }
 
-    private static EndpointContract contract(String pluginId, PluginManifest.Route route) {
+    /** Root BRX-RS-MANIFEST-017, MANIFEST-018: an endpoint the runtime cannot serve as declared stops the host. */
+    static PluginRuntimeDescriptor.EndpointDeclaration endpoint(String pluginId, PluginManifest.Route route) {
         try {
-            return new EndpointContract(schemaRef(route.getRequest()),
-                schemaRef(route.getResponse()), status(route.getResponse()),
-                (String) route.getTimeout().get("policyRef"), replay(route));
+            return new PluginRuntimeDescriptor.EndpointDeclaration(
+                route.getEndpointId(),
+                route.getMethod(),
+                route.getPath(),
+                route.getHandlerId(),
+                accessPolicy(pluginId, route),
+                contract(route));
         } catch (IllegalArgumentException e) {
-            throw new PluginRuntimeException("Plugin '" + pluginId + "' endpoint '" + route.getEndpointId()
-                + "' declares an invalid contract: " + e.getMessage(), e);
+            throw new PluginRuntimeException("Plugin '" + pluginId + "' declares an invalid endpoint '"
+                + route.getEndpointId() + "': " + e.getMessage(), e);
         }
+    }
+
+    private static EndpointContract contract(PluginManifest.Route route) {
+        return new EndpointContract(schemaRef(route.getRequest()),
+            schemaRef(route.getResponse()), status(route.getResponse()),
+            (String) route.getTimeout().get("policyRef"), replay(route));
     }
 
     /** Root BRX-RS-MANIFEST-018; standard-link plan point 10a: how the runtime replays the endpoint's results. */
@@ -258,7 +263,7 @@ public final class ClasspathPluginRuntimeDescriptorResolver
             EndpointPolicies.retention((String) route.getIdempotency().get("retentionPolicyRef")));
     }
 
-    /** Root BRX-RS-MANIFEST-026; standard-link plan L8.2: a policy the runtime does not know stops the plugin. */
+    /** Root BRX-RS-MANIFEST-026; standard-link plan L8.2: a policy the runtime does not know stops the host. */
     private static ExternalServiceDeclaration externalService(String pluginId,
             PluginManifest.ExternalService service) {
         try {
@@ -278,16 +283,10 @@ public final class ClasspathPluginRuntimeDescriptorResolver
     }
 
     private static EndpointAccessPolicy accessPolicy(String pluginId, PluginManifest.Route route) {
-        EndpointAccessPolicy policy;
-        try {
-            policy = EndpointAccessPolicy.fromDeclaration(
-                route.getAuthentication(),
-                route.getAuthorization(),
-                route.getTenantContext()).forMethod(route.getMethod());
-        } catch (IllegalArgumentException e) {
-            throw new PluginRuntimeException("Plugin '" + pluginId + "' endpoint '" + route.getEndpointId()
-                + "' declares an invalid access policy: " + e.getMessage(), e);
-        }
+        EndpointAccessPolicy policy = EndpointAccessPolicy.fromDeclaration(
+            route.getAuthentication(),
+            route.getAuthorization(),
+            route.getTenantContext());
         if (policy.tokenPolicy() == EndpointAccessPolicy.TokenPolicy.BOOTSTRAP_SETUP) {
             // super-admin 4.0.1 SA-7: the bootstrap session is the platform's, for its bootstrap entries only.
             throw new PluginRuntimeException("Plugin '" + pluginId + "' endpoint '" + route.getEndpointId()

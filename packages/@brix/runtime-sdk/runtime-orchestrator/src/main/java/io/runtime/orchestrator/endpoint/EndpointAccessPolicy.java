@@ -32,7 +32,7 @@ import io.runtime.orchestrator.persistence.TenantAccessPolicy;
  *
  * <p>The policy is built only from the {@code authentication}, {@code authorization} and {@code tenantContext} sections
  * of the endpoint's declaration. Every reference in them names one of the policies below. A name the runtime does not
- * know, a field that is left out and two policies that do not go together stop the module at startup; nothing stands in
+ * know, a field that is left out and two policies that do not go together stop the host at startup; nothing stands in
  * for them (root BRX-RS-MANIFEST-017, MANIFEST-018; standard-link plan D300).</p>
  *
  * <p>{@code authorization.permissions} is the only source of permission IDs checked against the verified principal. An
@@ -104,7 +104,7 @@ public record EndpointAccessPolicy(
             throw new IllegalArgumentException("tenantContext.mode=required requires authentication.policyRef "
                 + "'tenant-actor' or 'tenant-subject'");
         }
-        if (tenantContext == TenantContextMode.FORBIDDEN && tokenPolicy.alwaysInATenant()) {
+        if (tenantContext == TenantContextMode.FORBIDDEN && tokenPolicy.tenantTokenRole().isPresent()) {
             throw new IllegalArgumentException("tenantContext.mode=forbidden does not go with "
                 + "authentication.policyRef '" + tokenPolicy.value()
                 + "': its tokens always carry a tenant, so the endpoint would refuse every call");
@@ -153,8 +153,8 @@ public record EndpointAccessPolicy(
     }
 
     /**
-     * Returns this policy for an endpoint of one method. Public data is only read without a permission: whoever changes
-     * it needs one (multi-tenant BRX-TENANT-AUTHZ-011).
+     * Returns this policy for an endpoint of one method, which both kinds of endpoint declaration ask for. Public data
+     * is only read without a permission: whoever changes it needs one (multi-tenant BRX-TENANT-AUTHZ-011).
      *
      * @param method HTTP method of the endpoint
      * @return this policy
@@ -292,8 +292,6 @@ public record EndpointAccessPolicy(
         PLATFORM_SETUP_TOKEN("platform-setup-token", AuthenticationMode.SETUP_TOKEN),
         /** Formal platform access token: role {@code platform-admin}, type {@code access}, scope {@code PLATFORM}. */
         PLATFORM_TOKEN("platform-token", AuthenticationMode.REQUIRED),
-        /** Tenant user access token: role and scope {@code actor} or {@code subject}, type {@code access}. */
-        AUTHENTICATED_USER("authenticated-user", AuthenticationMode.REQUIRED),
         /** Tenant management API: only actor access tokens (role and scope {@code actor}). */
         TENANT_ACTOR("tenant-actor", AuthenticationMode.REQUIRED),
         /** Tenant end-user API: only subject access tokens (role and scope {@code subject}). */
@@ -360,9 +358,6 @@ public record EndpointAccessPolicy(
                 case PLATFORM_TOKEN -> "platform-admin".equals(tokenRole)
                     && ACCESS_TOKEN.equals(tokenType)
                     && "PLATFORM".equals(tokenScope);
-                case AUTHENTICATED_USER -> ACCESS_TOKEN.equals(tokenType)
-                    && ("actor".equals(tokenRole) || "subject".equals(tokenRole))
-                    && tokenRole.equals(tokenScope);
                 case TENANT_ACTOR, TENANT_SUBJECT -> ACCESS_TOKEN.equals(tokenType)
                     && tenantTokenRole().orElseThrow().equals(tokenRole)
                     && tokenRole.equals(tokenScope);
@@ -370,7 +365,7 @@ public record EndpointAccessPolicy(
         }
 
         /**
-         * Returns the only tenant token role this policy admits.
+         * Returns the only tenant token role this policy admits. A token of that role always carries its tenant.
          *
          * @return {@code actor} for {@link #TENANT_ACTOR}, {@code subject} for
          *         {@link #TENANT_SUBJECT}, empty for every other policy
@@ -381,11 +376,6 @@ public record EndpointAccessPolicy(
                 case TENANT_SUBJECT -> Optional.of("subject");
                 default -> Optional.empty();
             };
-        }
-
-        /** Whether every token of the policy carries a tenant, as a tenant user's access token does. */
-        private boolean alwaysInATenant() {
-            return this == AUTHENTICATED_USER || tenantTokenRole().isPresent();
         }
 
         static TokenPolicy fromValue(String value) {
@@ -408,8 +398,8 @@ public record EndpointAccessPolicy(
          * applies it to its own queries: the tenant's data or the caller's own (multi-tenant BRX-TENANT-AUTHZ-006). A
          * platform permission is not limited to a tenant's data.
          */
-        GRANTED_SCOPE("granted-scope", TokenPolicy.PLATFORM_TOKEN, TokenPolicy.AUTHENTICATED_USER,
-            TokenPolicy.TENANT_ACTOR, TokenPolicy.TENANT_SUBJECT, TokenPolicy.BOOTSTRAP_SETUP),
+        GRANTED_SCOPE("granted-scope", TokenPolicy.PLATFORM_TOKEN, TokenPolicy.TENANT_ACTOR,
+            TokenPolicy.TENANT_SUBJECT, TokenPolicy.BOOTSTRAP_SETUP),
         /**
          * Data its owner shows to everybody, never personal data. End users and anonymous callers read it with a GET
          * and without a permission; staff use a management endpoint that declares one, and so does whoever changes the

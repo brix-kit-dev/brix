@@ -139,7 +139,7 @@ public final class PluginManifestLoader {
     /**
      * Checks the document against the manifest's JSON Schema, binds it, and checks the rules a schema cannot express
      * (root BRX-RS-MANIFEST-001, BOOT-001 P0; standard-link plan D152). Every host loads its plugins' manifests here,
-     * so a field the schema does not allow stops the plugin in each of them, whatever the host's configuration.
+     * so a field the schema does not allow stops each of them, whatever its configuration.
      * Both kinds of violation are reported together.
      */
     private PluginManifest bind(JsonNode document) {

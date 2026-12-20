@@ -202,7 +202,7 @@ public record OperationalModuleDescriptor(
             method = requireText(method, "method").toUpperCase(java.util.Locale.ROOT);
             path = requireText(path, "path");
             handlerId = requireText(handlerId, "handlerId");
-            accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
+            accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null").forMethod(method);
             contract = Objects.requireNonNull(contract, "contract must not be null");
             if (!path.startsWith("/api/platform/")) {
                 throw new IllegalArgumentException("Operational endpoint must use /api/platform/**: " + path);

@@ -12,7 +12,7 @@ import java.util.Set;
 
 /**
  * The platform's policies for calls to external services (root BRX-RS-MANIFEST-026, RESILIENCE-001; standard-link
- * plan L8.2, L8.4). A declared service names one of each; a name the runtime does not know stops the plugin at
+ * plan L8.2, L8.4). A declared service names one of each; a name the runtime does not know stops the host at
  * startup.
  * <ul>
  *   <li>auth {@value #AUTH_NONE}: the runtime adds no credentials;</li>

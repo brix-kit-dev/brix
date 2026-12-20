@@ -26,6 +26,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointContract;
+import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
 
 class OperationalModuleDescriptorTest {
 
@@ -130,6 +131,13 @@ class OperationalModuleDescriptorTest {
 
         assertEquals("operational.descriptor.invalid", failure.diagnosticCode());
         assertTrue(failure.getMessage().contains("'public-data' is for a GET"), failure.getMessage());
+
+        // Whoever builds the declaration, not only the loader.
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+            () -> new OperationalModuleDescriptor.EndpointDeclaration("runtime.status.v1", "post",
+                "/api/platform/runtime/status", "runtime.status", TestEndpointAccessPolicies.anonymous(),
+                EndpointContract.none()));
+        assertTrue(refused.getMessage().contains("'public-data' is for a GET, not for a POST"), refused.getMessage());
     }
 
     @Test

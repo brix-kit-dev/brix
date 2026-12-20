@@ -277,7 +277,7 @@ refuses a cycle of required queries. With `required: false` your plugin starts w
 `query.provider_missing`.
 
 Each declaration takes only the fields shown here. A provider names no retry or idempotency policy, since a query
-only reads; a caller names no handler. Any other field stops the plugin at startup.
+only reads; a caller names no handler. With any other field the host does not start.
 
 ### 3. Call it
 

@@ -13,7 +13,7 @@ import java.util.Set;
 /**
  * The platform's deadline and isolation policies for HTTP endpoints (root BRX-RS-MANIFEST-018, MANIFEST-022,
  * RESILIENCE-001; standard-link plan L7.5, D60). An endpoint names its deadline in {@code timeout.policyRef}; a name
- * the runtime does not know, or none, stops the module at startup (D300).
+ * the runtime does not know, or none, stops the host at startup (D300).
  * <ul>
  *   <li>{@value #TIMEOUT_DEFAULT}: the host's endpoint deadline, which also caps the other two;</li>
  *   <li>{@value #TIMEOUT_INTERACTIVE_READ}: a read a person waits for, 10 seconds unless the host sets another;</li>
@@ -23,7 +23,7 @@ import java.util.Set;
  * is answered 503 {@code endpoint.rejected} at once. Quotas per tenant or per caller belong to the entry gateway.</p>
  * <p>An endpoint whose results the runtime replays names how long they are kept in
  * {@code idempotency.retentionPolicyRef}: {@value #RETENTION_DAY}, for now the only name (standard-link plan point 10a;
- * idempotency design D73, changed by D300). A name the runtime does not know, or none, stops the module at startup.</p>
+ * idempotency design D73, changed by D300). A name the runtime does not know, or none, stops the host at startup.</p>
  *
  * @author Runtime SDK Team
  * @since 3.3.0

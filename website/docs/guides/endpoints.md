@@ -93,7 +93,6 @@ never fills one in (root BRX-RS-MANIFEST-017, MANIFEST-018).
 |---|---|---|
 | `required` | `tenant-actor` | A tenant's staff |
 | `required` | `tenant-subject` | A tenant's end users |
-| `required` | `authenticated-user` | A tenant's staff and end users alike. Not for a tenant's endpoints, which take one of the two above (multi-tenant BRX-TENANT-AUTHZ-012) |
 | `required` | `platform-token` | Platform administrators |
 | `required` | `identity-token` | Somebody who has just signed in and not chosen a tenant yet: no permission and no tenant |
 | `required` | `bootstrap-setup` | The bootstrap session of a fresh install ([Operational endpoints](#operational-endpoints)) |
@@ -104,7 +103,7 @@ never fills one in (root BRX-RS-MANIFEST-017, MANIFEST-018).
 
 | `resourcePolicyRef` | Declared with | What decides |
 |---|---|---|
-| `granted-scope` | `permissions` and `decision`, which is `all` or `any` | The scope of the permissions the caller holds: the tenant's data or the caller's own. Your handler reads it from `access()` and applies it to its queries. |
+| `granted-scope` | `permissions` and `decision`, which is `all` or `any` | The scope of the permissions the caller holds: the tenant's data or the caller's own. Your handler reads it from `access()` and applies it to its queries. A permission of `platform-token` or `bootstrap-setup` carries no scope: it is not limited to a tenant's data. |
 | `public-data` | `tenant-subject` or `approved-anonymous`, on a `GET` without `permissions` | Nothing: the owner shows this data to everybody. Never personal data. Staff use an endpoint that asks for a permission, and so does whoever changes the data (multi-tenant BRX-TENANT-AUTHZ-011). |
 | `request-credential` | `identity-token`, `approved-anonymous` or `platform-setup-token`, without `permissions` | The credential the request itself carries, such as a one-time invitation token. Your handler checks it and acts on what it was issued for, nothing else. |
 
@@ -114,7 +113,7 @@ never fills one in (root BRX-RS-MANIFEST-017, MANIFEST-018).
 |---|---|---|
 | `required` | `authenticated-tenant` | `tenant-actor` or `tenant-subject`. A call without a tenant is refused. |
 | `optional` | `authenticated-tenant` | Any but `identity-token` and `bootstrap-setup`, whose callers have no tenant |
-| `forbidden` | None | Any but `tenant-actor`, `tenant-subject` and `authenticated-user`, whose tokens always carry a tenant. A call with a tenant is refused. |
+| `forbidden` | None | Any but `tenant-actor` and `tenant-subject`, whose tokens always carry a tenant. A call with a tenant is refused. |
 
 There is one exception: an entry whose request resolves its tenant through a cross-tenant access the platform has
 registered names that access with `forbidden`. Only `platform-tenant`, which owns these, may declare one.
@@ -184,7 +183,8 @@ Idempotency-Key: 6f1c2a3e-order-1
 
 Your handler reads its key from `request.idempotency()`, for example to name the same key to another system.
 
-The plugin does not start unless the endpoint meets these rules:
+The endpoint must meet these rules. A manifest that breaks one stops the host; a handler that is not typed and a
+response with a secret field stop the plugin:
 - It is a `POST`, `PUT`, `PATCH` or `DELETE` with a typed handler, and declares its request and response schemas. A `204`
   names a response schema too, an empty one, as every endpoint does: the runtime replays only its status.
 - The caller is authenticated (`authentication.mode: required`). An anonymous caller has no key of its own.

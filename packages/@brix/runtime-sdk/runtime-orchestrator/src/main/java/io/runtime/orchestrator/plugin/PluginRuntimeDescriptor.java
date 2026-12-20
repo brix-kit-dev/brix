@@ -574,7 +574,7 @@ public final class PluginRuntimeDescriptor {
             method = requireText(method, "method");
             path = requireText(path, "path");
             handlerId = requireText(handlerId, "handlerId");
-            Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
+            accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null").forMethod(method);
             Objects.requireNonNull(contract, "contract must not be null");
         }
     }

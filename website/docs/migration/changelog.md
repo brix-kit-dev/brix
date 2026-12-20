@@ -321,7 +321,9 @@ All notable changes to Brix Framework are documented here.
   names the field. The sections `authentication`, `authorization`, `tenantContext`, `timeout` and `idempotency` of an
   endpoint take only the fields below; `authorization.policyRef` and `tenantContext.source` are gone.
   - `authentication.policyRef`, always, with the `mode` it belongs to. `identity-token` is new: the identity a login has
-    just verified. `mode: anonymous` goes with `approved-anonymous`, `mode: setup-token` with `platform-setup-token`.
+    just verified. `authenticated-user` is gone: it took staff and end users alike, so no tenant's endpoint may name it
+    (multi-tenant BRX-TENANT-AUTHZ-012); name `tenant-actor` or `tenant-subject`. `mode: anonymous` goes with
+    `approved-anonymous`, `mode: setup-token` with `platform-setup-token`.
   - `authorization.resourcePolicyRef`, always: `granted-scope` with `permissions` and `decision`, which go together;
     without permissions `public-data`, on a `GET` only, or `request-credential`.
   - `tenantContext.sourcePolicyRef: authenticated-tenant` with the modes `required` and `optional`. Only

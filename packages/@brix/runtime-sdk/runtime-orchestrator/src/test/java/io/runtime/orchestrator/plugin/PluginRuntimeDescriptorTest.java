@@ -17,6 +17,7 @@ package io.runtime.orchestrator.plugin;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
@@ -48,6 +49,24 @@ import io.runtime.sdk.event.EventReliability;
 
 /** A plugin's declarations are complete (root BRX-RS-MANIFEST-017, MANIFEST-025; standard-link plan D293). */
 class PluginRuntimeDescriptorTest {
+
+    @Test
+    void anEndpointsAccessPolicyIsForItsMethod() {
+        // Multi-tenant BRX-TENANT-AUTHZ-011; standard-link plan D300: whoever builds the declaration, public data is
+        // only read without a permission.
+        assertEquals("GET", openEndpoint("GET").method());
+        for (String method : List.of("POST", "PUT", "PATCH", "DELETE")) {
+            IllegalArgumentException refused =
+                assertThrows(IllegalArgumentException.class, () -> openEndpoint(method));
+            assertTrue(refused.getMessage().contains("'public-data' is for a GET, not for a " + method),
+                refused.getMessage());
+        }
+    }
+
+    private static EndpointDeclaration openEndpoint(String method) {
+        return new EndpointDeclaration("orders.menu", method, "/api/v1/orders/menu", "orders.menu.v1",
+            TestEndpointAccessPolicies.anonymous(), EndpointContract.none());
+    }
 
     static Stream<Record> declarations() {
         return Stream.of(

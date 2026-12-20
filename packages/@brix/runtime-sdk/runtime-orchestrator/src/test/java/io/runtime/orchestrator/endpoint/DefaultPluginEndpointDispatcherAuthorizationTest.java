@@ -141,15 +141,9 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
     }
 
     @Test
-    void authenticatedUserPolicyAcceptsOnlyTenantUserAccessTokens() {
-        publish(EndpointAccessPolicy.fromDeclaration(
-            Map.of("mode", "required", "policyRef", "authenticated-user"),
-            Map.of("permissions", List.of(ORDER_READ, MY_ORDER_READ), "decision", "any", "resourcePolicyRef",
-                "granted-scope"),
-            Map.of("mode", "optional", "sourcePolicyRef", "authenticated-tenant")), grants());
+    void aTenantsEndpointTakesNeitherAPlatformTokenNorAnIdentityToken() {
+        publish(tenantEndpoint("tenant-actor", ORDER_READ), grants());
 
-        assertEquals("handled", invoke(tenantCaller("42", "actor", "MEMBER", "77")));
-        assertEquals("handled", invoke(tenantCaller("42", "subject", "CUSTOMER", "9")));
         assertDenied(403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED,
             caller("1001", null, "platform-admin", "access", "PLATFORM"));
         assertDenied(403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED,

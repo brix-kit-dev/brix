@@ -808,11 +808,11 @@ duplicate.
 | `idempotencyPolicyRef` | `command-key` | The inbox drops a repeated command id, and the idempotency table a repeated business key of the same sender and tenant: a duplicate with the same content, a conflict with other content. A rejected command takes no key |
 
 A provider names all six. A sender names only `commandType`, `versionRange` and `required`: its commands are
-delivered under the provider's policies, so a policy written under `commands.consumes` stops the plugin at startup.
-Any other field a declaration does not take stops it too, such as a `handlerId` under `commands.consumes` or a
-`versionRange` under `commands.provides`. A
-name the runtime does not know stops the plugin at startup too, and so does an event policy name such as
-`event-standard` or `persistent-inbox`: the message lists what a command names instead.
+delivered under the provider's policies, so the host does not start with a policy written under `commands.consumes`.
+The same goes for any other field a declaration does not take, such as a `handlerId` under `commands.consumes` or a
+`versionRange` under `commands.provides`. A name the runtime does not know stops the plugin at startup, and so does
+an event policy name such as `event-standard` or `persistent-inbox`: the message lists what a command names
+instead.
 
 A command travels the same relay, consumer and inbox as an event, so `command-standard` and
 `command-transient-retry` take the host settings that `event-standard` takes, and `partition-serial` is the same
