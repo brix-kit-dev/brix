@@ -37,6 +37,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.json.JsonMapper;
 
+import io.runtime.orchestrator.event.ConsumedSubscription;
 import io.runtime.orchestrator.event.EventDelivery;
 import io.runtime.orchestrator.event.EventSubscriptionGroup;
 import io.runtime.orchestrator.event.EventSubscriptionMetricsFactory;
@@ -153,6 +154,35 @@ class KafkaTransportConformanceTest extends EventTransportConformance {
         assertTrue(current.replayOnTheOtherHost("event-1"));
         await("it is delivered", () -> world.handledIds().equals(List.of("event-1")));
         current.stopAnotherHost();
+    }
+
+    @Test
+    void aSubscriptionThatLostItsPositionHandlesOnlyWhatNobodyDealtWith() throws Exception {
+        // Kafka design D32: the broker forgets the position of a group that nobody consumed for seven days, and the
+        // subscription reads its topic again from the oldest record. Its inbox skips what it handled and what an
+        // operator discarded. What is still parked is tried again, and stays listed until a replay releases it.
+        world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1);
+        current.start();
+        await("event-1 is handled", () -> world.handledIds().equals(List.of("event-1")));
+        world.failing(true);
+        world.publish("event-2", "member-1", ConformanceWorld.TENANT, 2);
+        world.publish("event-3", "member-1", ConformanceWorld.TENANT, 3);
+        await("both are parked", () -> current.parkedHere().equals(List.of("event-2", "event-3")));
+        assertTrue(current.discard("event-2"));
+        await("event-2 is released", () -> current.parkedHere().equals(List.of("event-3")));
+        current.stop();
+        world.failing(false);
+
+        current.losePosition();
+        current.start();
+
+        await("event-3 is handled", () -> world.handledIds().contains("event-3"));
+        settle();
+        assertEquals(List.of("event-1", "event-3"), world.handledIds());
+        assertEquals(List.of("event-3"), current.parkedHere());
+        assertTrue(current.replay("event-3"));
+        await("event-3 is released", () -> current.parkedHere().isEmpty());
+        assertEquals(List.of("event-1", "event-3"), world.handledIds(), "its inbox took it once");
     }
 
     @Test
@@ -314,6 +344,15 @@ class KafkaTransportConformanceTest extends EventTransportConformance {
                 return host.parked(100);
             } catch (IllegalStateException stillReading) {
                 return Map.of();
+            }
+        }
+
+        /** Makes the broker forget the position of the world's subscription, as when nobody consumed it for long. */
+        void losePosition() throws Exception {
+            String group = topics.consumerGroup(new ConsumedSubscription(ConformanceWorld.SUBSCRIBER,
+                ConformanceWorld.HANDLER, ConformanceWorld.EVENT));
+            try (Admin admin = Admin.create(client)) {
+                admin.deleteConsumerGroups(List.of(group)).all().get(30, TimeUnit.SECONDS);
             }
         }
 

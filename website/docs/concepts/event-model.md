@@ -110,7 +110,8 @@ change once a plugin runs in production; see
 
 Operators handle parked messages on the host's management port:
 - list them;
-- replay or discard them, one at a time or a whole subscription's;
+- replay them, one at a time or a whole subscription's;
+- discard one for good: its subscriber skips it when it arrives again;
 - republish a published message while the publisher's outbox still keeps it.
 
 Each action records the operator and the reason in the platform audit before it takes effect.

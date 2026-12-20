@@ -36,10 +36,11 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
  * BRX-RS-MESSAGE-023, MESSAGE-025).
  *
  * <p>The receipt is written on the owner's current transaction, the one the runtime opened for the
- * delivery, so it commits or rolls back with what the handler does. The store first looks for the
- * receipt and only then inserts it: on PostgreSQL a failed insert would abort the whole transaction.
- * The primary key {@code (handler_id, message_id)} still guards against a concurrent duplicate, whose
- * transaction then fails and is retried.</p>
+ * delivery, so it commits or rolls back with what the handler does, or the one it opened to record
+ * that an operator discarded the message. The store first looks for the receipt and only then
+ * inserts it: on PostgreSQL a failed insert would abort the whole transaction. The primary key
+ * {@code (handler_id, message_id)} still guards against a concurrent duplicate, whose transaction
+ * then fails and is retried.</p>
  */
 final class JdbcEventInboxStore implements EventInboxStore {
 

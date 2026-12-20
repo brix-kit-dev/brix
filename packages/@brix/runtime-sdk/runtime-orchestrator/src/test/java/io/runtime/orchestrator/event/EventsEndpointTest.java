@@ -129,16 +129,22 @@ class EventsEndpointTest {
     }
 
     @Test
-    void aCommandDiscardWhoseRecordTheBrokerDoesNotGiveBackLeavesItParked() {
+    void aDiscardWhoseRecordTheBrokerDoesNotGiveBackLeavesTheMessageParked() {
+        broker.park(world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
         broker.park(world.submit("command-1", "order-7", ConformanceWorld.TENANT, null));
         broker.unreadable = true;
 
-        WebEndpointResponse<EventsEndpoint.Outcome> discard = endpoint.discard(COMMANDS.name(), "command-1",
+        WebEndpointResponse<EventsEndpoint.Outcome> event = endpoint.discard(NAME, "event-1", "ops-alice",
+            "superseded by event-2", SecurityContext.NONE);
+        WebEndpointResponse<EventsEndpoint.Outcome> command = endpoint.discard(COMMANDS.name(), "command-1",
             "ops-alice", "the order was cancelled by hand", SecurityContext.NONE);
 
-        assertEquals(503, discard.getStatus());
-        assertEquals(EventsEndpoint.PARKED_UNREADABLE, discard.getBody().errorCode());
-        assertTrue(broker.parked.containsKey("command-1"), "its sender would never learn the command was discarded");
+        assertEquals(503, event.getStatus());
+        assertEquals(EventsEndpoint.PARKED_UNREADABLE, event.getBody().errorCode());
+        assertEquals(503, command.getStatus());
+        assertEquals(EventsEndpoint.PARKED_UNREADABLE, command.getBody().errorCode());
+        assertEquals(Set.of("event-1", "command-1"), broker.parked.keySet(),
+            "the subscriber would take the event when it arrives again, and the sender never learn of its command");
     }
 
     @Test
@@ -186,8 +192,42 @@ class EventsEndpointTest {
         assertEquals(200, discard.getStatus());
         assertTrue(broker.parked.isEmpty());
         assertEquals(List.of(), world.handledIds());
+        assertTrue(world.inboxed("event-1"), "the subscriber skips it when it arrives again");
         assertEquals(List.of(MessageOperation.of(MessageOperationAudit.DISCARDED, "event-1", NAME, "ops-alice", null,
             "superseded by event-2")), audit.recorded());
+    }
+
+    @Test
+    void aDiscardTheSubscriberCannotRecordLeavesTheEventParked() {
+        broker.park(world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
+        world.subscriberDatabaseDown(true);
+
+        WebEndpointResponse<EventsEndpoint.Outcome> discard = endpoint.discard(NAME, "event-1", "ops-alice",
+            "superseded by event-2", SecurityContext.NONE);
+
+        assertEquals(409, discard.getStatus());
+        assertEquals(EventsEndpoint.DISCARD_UNRECORDED, discard.getBody().errorCode());
+        assertTrue(broker.parked.containsKey("event-1"));
+        assertEquals(EventsEndpoint.DISCARD_UNRECORDED, audit.recorded().get(1).errorCode());
+
+        world.subscriberDatabaseDown(false);
+        assertEquals(200, endpoint.discard(NAME, "event-1", "ops-alice", "again", SecurityContext.NONE).getStatus());
+        assertTrue(world.inboxed("event-1"));
+        assertTrue(broker.parked.isEmpty());
+    }
+
+    @Test
+    void aSubscriptionWithoutAnInboxOnlyReleasesWhatIsDiscarded() {
+        // Root BRX-RS-MANIFEST-025: it recognises no event, so one that arrives again is handled.
+        ConformanceWorld repeatable = ConformanceWorld.withoutInbox();
+        broker.park(repeatable.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
+
+        WebEndpointResponse<EventsEndpoint.Outcome> discard = new EventsEndpoint(() -> broker, repeatable::newDelivery,
+            () -> audit).discard(NAME, "event-1", "ops-alice", "superseded by event-2", SecurityContext.NONE);
+
+        assertEquals(200, discard.getStatus());
+        assertTrue(broker.parked.isEmpty());
+        assertFalse(repeatable.inboxed("event-1"));
     }
 
     @Test

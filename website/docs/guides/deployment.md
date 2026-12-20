@@ -606,9 +606,9 @@ start fails. The host then runs as if the plugin were not installed:
 - It serves none of the plugin's endpoints, queries, commands and tasks. A plugin that requires one of its queries or
   commands is left out too, or stops the host when the host requires it.
 - It takes no messages for the plugin. They wait in Kafka for a host that runs it, at most as long as the topics keep
-  them (7 days by default); an event that is gone there can be
-  [republished](./events-and-commands.md#operating) from its publisher's outbox for 14 days. A subscription that has
-  run on no host yet is a new one: it starts with what is published from its first start on.
+  them (7 days by default); one that is gone there can be [republished](./events-and-commands.md#operating) from its
+  publisher's outbox for 14 days, except a BEST_EFFORT event, which no outbox holds. A subscription that has run on no
+  host yet is a new one: it starts with what is published from its first start on.
 - Other plugins on this host cannot send it a command: they get `command.provider_missing`.
 - What the plugin published before is still sent and delivered, and senders still read what became of the commands it
   took. If a plugin that runs declares the same event or command type, that one counts as its publisher or owner.

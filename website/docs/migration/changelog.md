@@ -123,8 +123,8 @@ All notable changes to Brix Framework are documented here.
   `<storageId>_command_idempotency`, `<storageId>_command_outcome` and `<storageId>_endpoint_idempotency` from its own
   versioned migrations. Plugins write no messaging DDL.
 - **Operations.**
-  - Parked messages can be replayed, discarded (also a whole subscription's) or republished within retention. Each
-    action is recorded in the platform audit with an operator and a reason.
+  - Parked messages can be replayed, one at a time or a whole subscription's, or discarded, and published ones can be
+    republished within retention. Each action is recorded in the platform audit with an operator and a reason.
   - Outbox, inbox and idempotency records are cleaned up after 14 and 30 days.
   - New metrics and alerts.
 - **Production Kafka.** Under the `prod`/`production` profile the host requires TLS with client certificates, three
@@ -366,6 +366,15 @@ All notable changes to Brix Framework are documented here.
   plugin that no host had run for that long then counted as a new one, and what had waited for it was skipped. It starts
   with the oldest message of its topic now, its inbox skips what it has handled, and the log says so in
   `event=kafka.group_position_lost`. A subscription that is registered for the first time still starts from then on.
+- **What an operator discards stays discarded.** `DELETE /actuator/events/{subscription}/{eventId}` let the message go
+  and left no trace with its subscriber. When the message arrived again, because its publisher's outbox sent it again
+  for another subscription or the subscription read its topic again, the handler ran after all, and a command's sender
+  read `SUCCEEDED` in place of `DISCARDED`. The subscriber's inbox records the discard now, and skips the message.
+  - A discard is refused with `409` and `MESSAGE_DISCARD_UNRECORDED` while the subscriber cannot record it, and with
+    `503` while Kafka does not give the record back; the message stays parked. Both held for commands only, the first
+    with `COMMAND_DISCARD_UNRECORDED`.
+  - Republishing no longer brings back a message that was discarded by mistake: its publisher has to publish the change
+    anew. A subscription without an inbox remembers no discard.
 - **The runtime's artifacts say their version themselves** (root BRX-RS-CAP-016, HOST-017). An operational module's
   `runtime.supportedRange` was compared with the setting `brix.runtime-shell.runtime-version`, which could say anything
   (see Removed). It is compared with the `runtime-orchestrator` the host carries. `runtime-sdk-api` and
@@ -958,7 +967,7 @@ All notable changes to Brix Framework are documented here.
   `io.runtime.manifest.version.BrixRange` in runtime-manifest: `BrixRange.parse(range).contains(version)`. A
   `PluginRuntimeDescriptor` is built with the range of runtime versions its plugin supports, and it and
   `OperationalModuleDescriptor` hold their ranges as `BrixRange`.
-- **`PluginRuntimeManager.eventReliability(String)`**, which nothing called, and the constructor of
+- **`PluginRuntimeManager.eventReliability(String)`**, which nothing outside it called, and the constructor of
   `ManifestValidationException` without the plugin's id.
 - **Capability aliases** (root BRX-RS-CAP-005): `@Capability(aliases = …)`, `CapabilityDescriptor.getAliases()` and its
   builder's `aliases(…)`; `DefaultCapabilityRegistry.getByAlias` and `registerFromAnnotation`, which nothing called. An

@@ -332,6 +332,26 @@ public abstract class EventTransportConformance {
         assertTrue(world.handledCommands().isEmpty());
     }
 
+    @Test
+    void aCommandAnOperatorDiscardedDoesNotRunWhenItIsSentAgain() {
+        // Root BRX-RS-MESSAGE-031: its sender reads DISCARDED, so it must not take effect later. It took no key.
+        world.failNextCommands(ErrorCategory.INTERNAL, world.policy().maxAttempts());
+        world.submit("command-1", "order-7", ConformanceWorld.TENANT, null);
+        harness.start();
+        await("command-1 is parked", () -> !harness.parked().isEmpty());
+        assertTrue(harness.discard("command-1"));
+
+        // Only an outbox that sent it can send it again: one that parked it has nothing left to send, and refuses.
+        harness.republish("command-1");
+        world.submit("command-2", "order-7", ConformanceWorld.TENANT, null);
+
+        await("command-2 has an outcome", () -> status("command-2").state() != CommandStatus.State.QUEUED);
+        settle();
+        assertEquals(List.of("command-2"), world.handledCommands());
+        assertEquals(CommandStatus.State.SUCCEEDED, status("command-2").state());
+        assertEquals(CommandStatus.State.DISCARDED, status("command-1").state());
+    }
+
     /** The publisher's view of one of its commands in its usual tenant. */
     private CommandStatus status(String commandId) {
         return world.commandStatus(ConformanceWorld.PUBLISHER, ConformanceWorld.TENANT, commandId,
@@ -461,6 +481,27 @@ public abstract class EventTransportConformance {
             world.audit().recorded().stream()
                 .map(operation -> operation.action() + " " + operation.messageId() + " " + operation.operator())
                 .toList());
+    }
+
+    @Test
+    void anEventAnOperatorDiscardedIsNotHandledWhenItIsSentAgain() {
+        // Kafka design D33: a discard is for good. The outbox sends an event again to every subscription of its type,
+        // for one that needs it, and this one must not take it then.
+        world.failing(true);
+        world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1);
+        harness.start();
+        await("event-1 is parked", () -> !harness.parked().isEmpty());
+        world.failing(false);
+        assertTrue(harness.discard("event-1"));
+
+        // Only an outbox that sent it can send it again: one that parked it has nothing left to send, and refuses.
+        harness.republish("event-1");
+        world.publish("event-2", "member-1", ConformanceWorld.TENANT, 2);
+
+        await("event-2 is handled", () -> world.handledIds().contains("event-2"));
+        settle();
+        assertEquals(List.of("event-2"), world.handledIds(), "the events of one key arrive in their order");
+        assertTrue(harness.parked().isEmpty());
     }
 
     @Test

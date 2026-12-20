@@ -403,9 +403,34 @@ class CommandDeliveryTest {
 
         assertEquals(List.of(new CommandRecord("c-3", CommandStatus.State.DISCARDED, "app-orders|42|order", "order-9",
             42L, "COMMAND_HANDLER_FAILED", null, OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC))), outcomes);
+        assertEquals(Set.of("app-stock/reserve-stock.v1/c-3"), inbox, "with the record that keeps it from running");
         assertEquals(List.of("began", "committed"), unitsOfWork);
         assertEquals(List.of(Duration.ofSeconds(15)), timeouts);
         assertTrue(handler.handled.isEmpty());
+    }
+
+    @Test
+    void aDiscardedCommandDeliveredAgainDoesNotRunAndTheNextCommandWithItsKeyDoes() {
+        delivery.discarded("app-stock", "reserve-stock.v1", command("c-1", "order-7", "app-orders", "1.0.0"),
+            "COMMAND_HANDLER_FAILED");
+
+        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
+        delivery.deliver(command("c-2", "order-7", "app-orders", "1.0.0"));
+
+        assertEquals(List.of("c-2"), handler.handled.stream().map(invocation -> invocation.command().commandId())
+            .toList());
+        assertEquals(List.of(CommandStatus.State.DISCARDED), outcomes.stream().map(CommandRecord::state).toList());
+    }
+
+    @Test
+    void aDiscardedCommandThatHadRunAfterAllKeepsItsOutcome() {
+        // A subscription that lost its position reads its topic again, so a command can run while it is still parked.
+        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
+
+        delivery.discarded("app-stock", "reserve-stock.v1", command("c-1", "order-7", "app-orders", "1.0.0"),
+            "COMMAND_HANDLER_FAILED");
+
+        assertTrue(outcomes.isEmpty(), "its sender reads that it succeeded");
     }
 
     @Test

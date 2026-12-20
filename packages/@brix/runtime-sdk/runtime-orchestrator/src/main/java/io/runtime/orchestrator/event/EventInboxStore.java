@@ -19,12 +19,13 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 public interface EventInboxStore {
 
     /**
-     * Records that an event reached a handler.
+     * Records that an event reached a handler, or that an operator discarded it: either way the handler never gets it
+     * again.
      *
      * @param ownerId owner whose inbox it is, the subscriber plugin
      * @param handlerId the subscription's handler id
      * @param message the delivered event
-     * @return {@code true} for a first delivery, {@code false} when the handler already committed this event
+     * @return {@code true} for a first record, {@code false} when the event already has one
      */
     boolean insertProcessed(String ownerId, String handlerId, CanonicalOutboxMessage message);
 

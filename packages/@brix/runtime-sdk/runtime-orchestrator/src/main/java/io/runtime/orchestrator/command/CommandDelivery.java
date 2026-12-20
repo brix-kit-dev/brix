@@ -413,10 +413,11 @@ public final class CommandDelivery {
     }
 
     /**
-     * Records that an operator discarded a command the provider's consumer had parked, so that its sender reads it as
-     * discarded (standard-link plan point 7). The record is written in the provider's own unit of work, in the
-     * command's tenant. A command whose payload names no idempotency key cannot be matched to its sender's scope, so
-     * nothing is recorded for it.
+     * Records that an operator discarded a command the provider's consumer had parked: the inbox record, so that it
+     * does not run when it arrives again, and the outcome, so that its sender reads it as discarded (standard-link plan
+     * point 7). Both are written in one unit of work of the provider, in the command's tenant. A command that ran after
+     * all keeps the outcome it has. One whose payload names no idempotency key can never run and cannot be matched to
+     * its sender's scope, so nothing is recorded for it.
      *
      * @param pluginId the providing plugin
      * @param handlerId the provider's handler id
@@ -437,7 +438,9 @@ public final class CommandDelivery {
         TenantScope scope = message.tenantId() == null ? TenantScope.none() : TenantScope.tenant(message.tenantId());
         // The work returns the record, never null: a provider's default unit of work treats null as not run.
         TenantScopes.within(scope, () -> owners.readWrite(pluginId, deadline, () -> {
-            idempotency.recordOutcome(pluginId, handlerId, discarded);
+            if (inbox.insertProcessed(pluginId, handlerId, message)) {
+                idempotency.recordOutcome(pluginId, handlerId, discarded);
+            }
             return discarded;
         }));
     }

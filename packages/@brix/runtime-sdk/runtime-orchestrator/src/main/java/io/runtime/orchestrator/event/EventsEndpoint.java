@@ -40,7 +40,7 @@ import io.runtime.orchestrator.outbox.MessageOperationAudit.MessageOperation;
  *   <li>{@code POST /actuator/events/{subscription}} with the same body does that for the subscription's parked events,
  *       the earliest parked first, up to {@value #LIST_LIMIT}, and stops at the first that fails again;</li>
  *   <li>{@code DELETE /actuator/events/{subscription}/{eventId}?operator=...&reason=...} releases one without delivering
- *       it, also when it cannot be delivered at all.</li>
+ *       it, for good, also when it cannot be delivered at all.</li>
  * </ul>
  *
  * <p>Each event's replay or discard is recorded in the platform audit before it takes effect, with the operator, the
@@ -48,10 +48,10 @@ import io.runtime.orchestrator.outbox.MessageOperationAudit.MessageOperation;
  * again with its error code. The event id stays the same, so a subscriber that had already committed the event skips it
  * through its inbox (root BRX-RS-MESSAGE-028). The endpoint answers 404 when this host does not run the subscription,
  * as for a plugin it left out, or the subscription has not parked the event, and 409 when the subscriber could not take
- * it again. A discarded command is first recorded for its sender, who then reads it as discarded (standard-link plan
- * point 7); when that fails the answer is 409 and the command stays parked. It is served on the management port, which
- * the host does not publish; a host allows the actions with
- * {@code management.endpoint.events.access=unrestricted}.</p>
+ * it again. A discard is first recorded by the subscriber, whose inbox then skips the event when it arrives again, and
+ * a discarded command for its sender too, who then reads it as discarded (standard-link plan point 7); when that fails
+ * the answer is 409 and the event stays parked. The endpoint is served on the management port, which the host does not
+ * publish; a host allows the actions with {@code management.endpoint.events.access=unrestricted}.</p>
  */
 @WebEndpoint(id = "events", defaultAccess = Access.READ_ONLY)
 public final class EventsEndpoint {
@@ -70,8 +70,8 @@ public final class EventsEndpoint {
     static final String BAD_REQUEST = "MESSAGE_OPERATION_INVALID";
     /** The operator or the reason is missing. */
     static final int STATUS_BAD_REQUEST = 400;
-    /** The provider could not record a discarded command for its sender (standard-link plan point 7). */
-    static final String DISCARD_UNRECORDED = "COMMAND_DISCARD_UNRECORDED";
+    /** The subscriber could not record the discard: the event stays parked and the operator asks again. */
+    static final String DISCARD_UNRECORDED = "MESSAGE_DISCARD_UNRECORDED";
     /** The broker did not give a parked record back now: the event stays parked and the operator asks again. */
     static final String PARKED_UNREADABLE = "EVENT_PARKED_UNREADABLE";
 
@@ -183,15 +183,16 @@ public final class EventsEndpoint {
     }
 
     /**
-     * Releases one parked event of the subscription without delivering it.
+     * Releases one parked event of the subscription without delivering it, for good: the subscriber records the
+     * discard, so it does not handle the event when it arrives again.
      *
      * @param subscription the subscription's name, as listed
      * @param eventId the event id, as listed
      * @param operator who asks
      * @param reason why
      * @param security who the management port authenticated
-     * @return the outcome; 404 when the subscription has not parked the event, 503 while this host cannot tell what is
-     *     parked or the broker did not give a command's record back
+     * @return the outcome; 404 when the subscription has not parked the event, 409 when the subscriber could not record
+     *     the discard, 503 while this host cannot tell what is parked or the broker did not give the record back
      */
     @DeleteOperation
     public WebEndpointResponse<Outcome> discard(
@@ -218,16 +219,15 @@ public final class EventsEndpoint {
         if (operation.isEmpty()) {
             return refused(subscription, eventId);
         }
-        if (target.get().subscription().command()) {
-            Optional<CanonicalOutboxMessage> command;
-            try {
-                command = target.get().broker().parkedMessage(target.get().subscription(), eventId);
-            } catch (RuntimeException unreadable) {
-                return unreadable(operation.get(), unreadable);
-            }
-            if (command.isPresent() && !discardedCommand(target.get(), command.get(), parked.get())) {
-                return failed(operation.get(), DISCARD_UNRECORDED);
-            }
+        Optional<CanonicalOutboxMessage> message;
+        try {
+            message = target.get().broker().parkedMessage(target.get().subscription(), eventId);
+        } catch (RuntimeException unreadable) {
+            return unreadable(operation.get(), unreadable);
+        }
+        // A record that is no message at all can never be handled, so there is nothing to record.
+        if (message.isPresent() && !discarded(target.get(), message.get(), parked.get())) {
+            return failed(operation.get(), DISCARD_UNRECORDED);
         }
         target.get().broker().release(target.get().subscription(), eventId);
         log.info("event=event.discarded subscription={} event_id={} operator={}", subscription, eventId,
@@ -236,17 +236,16 @@ public final class EventsEndpoint {
     }
 
     /**
-     * Records a discarded command for its sender before the broker lets it go (standard-link plan point 7); false when
-     * the provider could not record it, and the command stays parked.
+     * Records the discard with the subscriber before the broker lets the event go; false when that fails, and the event
+     * stays parked.
      */
-    private boolean discardedCommand(Target target, CanonicalOutboxMessage command, ParkedEvent parked) {
+    private static boolean discarded(Target target, CanonicalOutboxMessage message, ParkedEvent parked) {
         try {
-            target.delivery().discardedCommand(target.subscription().pluginId(), target.subscription().handlerId(),
-                command, parked.errorCode());
+            target.delivery().discarded(target.subscription(), message, parked.errorCode());
             return true;
         } catch (RuntimeException failure) {
             log.warn("event=event.discard_unrecorded subscription={} event_id={} code={}", target.subscription().name(),
-                command.eventId(), DISCARD_UNRECORDED, failure);
+                message.eventId(), DISCARD_UNRECORDED, failure);
             return false;
         }
     }

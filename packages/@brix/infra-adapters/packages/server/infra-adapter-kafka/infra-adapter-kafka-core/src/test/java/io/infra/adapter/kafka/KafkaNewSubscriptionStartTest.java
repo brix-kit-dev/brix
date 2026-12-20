@@ -33,6 +33,9 @@ import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.test.EmbeddedKafkaBroker;
@@ -99,43 +102,61 @@ class KafkaNewSubscriptionStartTest {
      * {@code offsets.retention.minutes}): the subscription of a plugin that no host ran for longer is not a new one.
      */
     @Test
-    void aSubscriptionWhosePositionTheBrokerForgotGoesOnWithWhatTheTopicStillHolds() throws Exception {
+    @ExtendWith(OutputCaptureExtension.class)
+    void aSubscriptionWhosePositionTheBrokerForgotGoesOnWithWhatTheTopicStillHolds(CapturedOutput log)
+            throws Exception {
         Map<String, Object> client = Map.of(CommonClientConfigs.BOOTSTRAP_SERVERS_CONFIG, kafka.getBrokersAsString());
         KafkaEventTopics topics = new KafkaEventTopics("forgotten-");
-        String topic = topics.eventTopic("OrderPlaced");
-        String group = topics.consumerGroup(ORDERS);
-        Instant longAgo = Instant.now().minus(Duration.ofHours(2));
+        ConsumedSubscription cancellations =
+            new ConsumedSubscription("orders", "cancel-order.v1", "orders.cancel", ConsumedSubscription.COMMAND);
+        ConsumedSubscription staying = new ConsumedSubscription("shipping", "order-placed.v1", "OrderPlaced");
+        ConsumedSubscription newcomer = new ConsumedSubscription("auditing", "order-placed.v1", "OrderPlaced");
+        String placed = topics.topicOf(ORDERS);
+        String cancelled = topics.topicOf(cancellations);
+        long longAgo = Instant.now().minus(Duration.ofHours(2)).toEpochMilli();
         try (Admin admin = Admin.create(client); KafkaProducer<String, String> producer = producer(client)) {
-            admin.createTopics(List.of(new NewTopic(topic, 1, (short) 1))).all().get();
-            producer.send(new ProducerRecord<>(topic, 0, longAgo.toEpochMilli(), "order-1", "before")).get();
+            admin.createTopics(List.of(new NewTopic(placed, 1, (short) 1), new NewTopic(cancelled, 1, (short) 1))).all()
+                .get();
+            producer.send(new ProducerRecord<>(placed, 0, longAgo, "order-1", "before")).get();
+            producer.send(new ProducerRecord<>(cancelled, 0, longAgo, "order-1", "before")).get();
 
-            aHostThatRuns(topics, client);
-            assertThat(position(admin, group, topic)).as("a new subscription gets no history").isEqualTo(1);
+            aHostThatRuns(topics, client, ORDERS, cancellations, staying);
+            for (ConsumedSubscription subscription : List.of(ORDERS, cancellations, staying)) {
+                assertThat(position(admin, topics, subscription)).as("a new subscription gets no history").isEqualTo(1);
+            }
 
-            admin.deleteConsumerGroups(List.of(group)).all().get();
-            producer.send(new ProducerRecord<>(topic, 0, longAgo.toEpochMilli(), "order-2", "meanwhile")).get();
-            aHostThatRuns(topics, client);
+            admin.deleteConsumerGroups(List.of(topics.consumerGroup(ORDERS), topics.consumerGroup(cancellations))).all()
+                .get();
+            producer.send(new ProducerRecord<>(placed, 0, longAgo, "order-2", "meanwhile")).get();
+            aHostThatRuns(topics, client, ORDERS, cancellations, staying, newcomer);
 
-            assertThat(position(admin, group, topic)).isZero();
+            assertThat(position(admin, topics, ORDERS)).isZero();
+            assertThat(position(admin, topics, cancellations)).as("the provider of a command too").isZero();
+            assertThat(position(admin, topics, staying)).as("one that has its position keeps it").isEqualTo(1);
+            assertThat(position(admin, topics, newcomer)).as("a new subscription gets no history").isEqualTo(2);
+            assertThat(log).contains("event=kafka.group_position_lost group=" + topics.consumerGroup(ORDERS) + " topic="
+                + placed + " offsets=[0]");
         }
     }
 
-    /** Prepares the subscription as a host that starts does. */
-    private static void aHostThatRuns(KafkaEventTopics topics, Map<String, Object> client) {
+    /** Prepares the subscriptions as a host that starts does. */
+    private static void aHostThatRuns(KafkaEventTopics topics, Map<String, Object> client,
+            ConsumedSubscription... subscriptions) {
         DefaultKafkaProducerFactory<String, String> producers = new DefaultKafkaProducerFactory<>(client,
             new StringSerializer(), new StringSerializer());
         try (KafkaEventBroker broker = new KafkaEventBroker(Admin.create(client), topics, SETTINGS, Clock.systemUTC());
                 KafkaEventSubscriptionTransport host = new KafkaEventSubscriptionTransport(broker, topics, SETTINGS,
                     client, new KafkaTemplate<>(producers), new ObjectMapper(), Clock.systemUTC())) {
-            host.prepare(Set.of(), List.of(ORDERS));
+            host.prepare(Set.of(), List.of(subscriptions));
         } finally {
             producers.destroy();
         }
     }
 
-    private static long position(Admin admin, String group, String topic) throws Exception {
-        return admin.listConsumerGroupOffsets(group).partitionsToOffsetAndMetadata().get()
-            .get(new TopicPartition(topic, 0)).offset();
+    private static long position(Admin admin, KafkaEventTopics topics, ConsumedSubscription subscription)
+            throws Exception {
+        return admin.listConsumerGroupOffsets(topics.consumerGroup(subscription)).partitionsToOffsetAndMetadata().get()
+            .get(new TopicPartition(topics.topicOf(subscription), 0)).offset();
     }
 
     private static KafkaProducer<String, String> producer(Map<String, Object> client) {

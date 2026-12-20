@@ -185,10 +185,10 @@ public final class KafkaEventBroker implements AutoCloseable {
      * position keeps it. Each group must have no members yet.
      * <p>A subscription registered for the first time, or renamed, receives what is published from
      * {@code registeredAt} on, not the history the topic still retains. One that was registered before goes on with the
-     * oldest record the topic retains, and its inbox skips what it has handled: the broker forgets the position of a
-     * group that nobody consumed for its {@code offsets.retention.minutes}, seven days by default, and what waited for
-     * the subscription meanwhile must not be lost. Its parking topic tells the two apart. It does not expire, so create
-     * it after its group has its start.</p>
+     * oldest record the topic retains, and its inbox skips what it has handled and what an operator discarded: the
+     * broker forgets the position of a group that nobody consumed for its {@code offsets.retention.minutes}, seven days
+     * by default, and what waited for the subscription meanwhile must not be lost. Its parking topic tells the two
+     * apart. It does not expire, so create it after its group has its start.</p>
      *
      * @param subscriptions the subscriptions, whose parking topics exist only if they were registered before
      * @param registeredAt when the new ones were registered

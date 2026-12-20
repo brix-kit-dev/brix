@@ -163,19 +163,29 @@ public final class EventDelivery {
     }
 
     /**
-     * Records that an operator discarded a command a provider's consumer had parked, so that its sender reads it as
-     * discarded (standard-link plan point 7). A core that serves no commands records nothing.
+     * Records that an operator discarded a message a subscription had parked, so that it is not handled when it arrives
+     * again: an outbox sends a message again to every subscription of its type, and a subscription that lost its
+     * position reads its topic again (Kafka design D32, D33). An event is recorded in its subscriber's inbox, a command
+     * by its provider, for its sender too (standard-link plan point 7). A subscription that keeps no inbox recognises
+     * no event, so nothing is recorded for it.
      *
-     * @param pluginId the providing plugin
-     * @param handlerId the provider's handler id
-     * @param message the parked command
+     * @param subscription the subscription that parked the message
+     * @param message the parked message
      * @param errorCode why it was parked
-     * @throws RuntimeException when the provider cannot record it now
+     * @throws RuntimeException when the subscriber cannot record it now
      */
-    public void discardedCommand(String pluginId, String handlerId, CanonicalOutboxMessage message, String errorCode) {
-        CommandDelivery commandDelivery = commands;
-        if (commandDelivery != null) {
-            commandDelivery.discarded(pluginId, handlerId, message, errorCode);
+    public void discarded(ConsumedSubscription subscription, CanonicalOutboxMessage message, String errorCode) {
+        String pluginId = subscription.pluginId();
+        String handlerId = subscription.handlerId();
+        if (subscription.command()) {
+            commandsFor(message).discarded(pluginId, handlerId, message, errorCode);
+            return;
+        }
+        boolean keepsInbox = subscribers.subscriptions().stream()
+            .anyMatch(declared -> is(declared, pluginId, handlerId) && declared.subscription().persistentInbox());
+        if (keepsInbox) {
+            TenantScopes.within(EventDeliveryScopes.envelope(message).tenantScope(), () -> owners.readWrite(pluginId,
+                deadline, () -> inbox.insertProcessed(pluginId, handlerId, message)));
         }
     }
 
@@ -243,12 +253,16 @@ public final class EventDelivery {
         }
         String eventType = admit(message);
         EventSubscribers.DeclaredSubscriber subscriber = subscribers.subscribersOf(eventType).stream()
-            .filter(declared -> declared.pluginId().equals(pluginId) && declared.subscription().handlerId().equals(handlerId))
+            .filter(declared -> is(declared, pluginId, handlerId))
             .findFirst()
             .orElseThrow(() -> permanent(SUBSCRIPTION_UNKNOWN,
                 pluginId + " has no subscription " + handlerId + " to " + eventType, null));
         accept(message, subscriber);
         deliver(message, subscriber.handler());
+    }
+
+    private static boolean is(EventSubscribers.DeclaredSubscriber declared, String pluginId, String handlerId) {
+        return declared.pluginId().equals(pluginId) && declared.subscription().handlerId().equals(handlerId);
     }
 
     private static boolean isCommand(CanonicalOutboxMessage message) {
