@@ -13,16 +13,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.runtime.manifest.loader;
-
 /**
- * Manifest Loader Package.
- *
- * <p>This package provides manifest file loading functionality:</p>
- * <ul>
- *   <li>{@link ManifestLoader} - Loader interface</li>
- *   <li>{@link YamlManifestLoader} - YAML/JSON loader implementation</li>
- * </ul>
+ * Loads a plugin's manifest, {@code META-INF/brix/plugin-manifest.yaml}, and refuses one that breaks its schema or its
+ * rules.
  *
  * @since 3.0.0
  */
+package io.runtime.manifest.loader;

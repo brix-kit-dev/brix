@@ -20,43 +20,14 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Validation Result.
- *
- * <p>Contains detailed validation results including errors and warnings.</p>
+ * The places where a manifest breaks its schema or its rules. A manifest without any is valid.
  *
  * @author Runtime SDK Team
  * @since 3.0.0
  */
 public class ValidationResult {
 
-    /**
-     * Error list.
-     */
-    private final List<ValidationError> errors;
-
-    /**
-     * Warning list.
-     */
-    private final List<ValidationError> warnings;
-
-    /**
-     * Creates a validation result.
-     */
-    public ValidationResult() {
-        this.errors = new ArrayList<>();
-        this.warnings = new ArrayList<>();
-    }
-
-    /**
-     * Creates a validation result.
-     *
-     * @param errors Error list
-     * @param warnings Warning list
-     */
-    public ValidationResult(List<ValidationError> errors, List<ValidationError> warnings) {
-        this.errors = new ArrayList<>(errors);
-        this.warnings = new ArrayList<>(warnings);
-    }
+    private final List<ValidationError> errors = new ArrayList<>();
 
     /**
      * Checks if validation passed.
@@ -68,50 +39,13 @@ public class ValidationResult {
     }
 
     /**
-     * Checks if there are warnings.
-     *
-     * @return true if there are warnings
-     */
-    public boolean hasWarnings() {
-        return !warnings.isEmpty();
-    }
-
-    /**
-     * Adds an error.
-     *
-     * @param error Validation error
-     */
-    public void addError(ValidationError error) {
-        errors.add(error);
-    }
-
-    /**
      * Adds an error.
      *
      * @param field Field name
      * @param message Error message
      */
     public void addError(String field, String message) {
-        errors.add(new ValidationError(field, message, ValidationSeverity.ERROR));
-    }
-
-    /**
-     * Adds a warning.
-     *
-     * @param warning Validation warning
-     */
-    public void addWarning(ValidationError warning) {
-        warnings.add(warning);
-    }
-
-    /**
-     * Adds a warning.
-     *
-     * @param field Field name
-     * @param message Warning message
-     */
-    public void addWarning(String field, String message) {
-        warnings.add(new ValidationError(field, message, ValidationSeverity.WARNING));
+        errors.add(new ValidationError(field, message));
     }
 
     /**
@@ -121,15 +55,6 @@ public class ValidationResult {
      */
     public List<ValidationError> getErrors() {
         return Collections.unmodifiableList(errors);
-    }
-
-    /**
-     * Gets warning list.
-     *
-     * @return Unmodifiable warning list
-     */
-    public List<ValidationError> getWarnings() {
-        return Collections.unmodifiableList(warnings);
     }
 
     /**
@@ -144,56 +69,25 @@ public class ValidationResult {
 
         StringBuilder sb = new StringBuilder("Validation failed with ");
         sb.append(errors.size()).append(" error(s):\n");
-        
+
         for (ValidationError error : errors) {
             sb.append("  - [").append(error.getField()).append("] ").append(error.getMessage()).append("\n");
         }
-        
+
         return sb.toString();
     }
 
     /**
-     * Merges another validation result.
+     * Takes over another result's errors.
      *
      * @param other Another validation result
-     * @return Merged result (current instance)
      */
-    public ValidationResult merge(ValidationResult other) {
-        if (other != null) {
-            this.errors.addAll(other.errors);
-            this.warnings.addAll(other.warnings);
-        }
-        return this;
-    }
-
-    /**
-     * Creates a successful validation result.
-     *
-     * @return Successful validation result
-     */
-    public static ValidationResult success() {
-        return new ValidationResult();
-    }
-
-    /**
-     * Creates a failed validation result.
-     *
-     * @param field Field name
-     * @param message Error message
-     * @return Failed validation result
-     */
-    public static ValidationResult failure(String field, String message) {
-        ValidationResult result = new ValidationResult();
-        result.addError(field, message);
-        return result;
+    public void merge(ValidationResult other) {
+        errors.addAll(other.errors);
     }
 
     @Override
     public String toString() {
-        return "ValidationResult{" +
-               "valid=" + isValid() +
-               ", errors=" + errors.size() +
-               ", warnings=" + warnings.size() +
-               '}';
+        return getErrorMessage();
     }
 }

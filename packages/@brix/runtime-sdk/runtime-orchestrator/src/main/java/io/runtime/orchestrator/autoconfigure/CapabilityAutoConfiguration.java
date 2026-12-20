@@ -30,27 +30,19 @@ import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.beans.factory.support.AbstractBeanDefinition;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Primary;
 
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
-import io.runtime.orchestrator.context.RegistryDrivenRuntimeContext;
-import io.runtime.orchestrator.lifecycle.DefaultModuleLifecycleManager;
-import io.runtime.orchestrator.lifecycle.ModuleLifecycleManager;
-import io.runtime.orchestrator.registry.DefaultModuleRegistry;
-import io.runtime.orchestrator.registry.ModuleRegistry;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.ObservabilityCapability;
 import io.runtime.sdk.capability.registry.Capability;
 import io.runtime.sdk.capability.registry.CapabilityDescriptor;
 import io.runtime.sdk.capability.registry.CapabilityRegistry;
-import io.runtime.sdk.context.RuntimeContext;
 
 /**
  * Auto-configuration for capability scanning and assembly.
@@ -69,7 +61,6 @@ import io.runtime.sdk.context.RuntimeContext;
  *   <li><b>Registration</b>: Registers discovered capabilities to {@link CapabilityRegistry}</li>
  *   <li><b>Filtering</b>: Filters out disabled capabilities based on configuration</li>
  *   <li><b>Validation</b>: Verifies required capabilities are registered at startup</li>
- *   <li><b>RuntimeContext creation</b>: Assembles {@link RegistryDrivenRuntimeContext}</li>
  * </ul>
  *
  * <h2>Configuration Example</h2>
@@ -106,7 +97,6 @@ import io.runtime.sdk.context.RuntimeContext;
     "io.infra.adapter.kafka.config.KafkaAutoConfiguration",
     "io.infra.adapter.redis.config.RedisAutoConfiguration"
 })
-@ConditionalOnClass(RuntimeContext.class)
 @ConditionalOnProperty(prefix = "brix.capability", name = "enabled", havingValue = "true", matchIfMissing = true)
 @EnableConfigurationProperties(CapabilityProperties.class)
 public class CapabilityAutoConfiguration {
@@ -179,120 +169,6 @@ public class CapabilityAutoConfiguration {
         log.info("Capability registry frozen, {} capabilities registered", registry.getAllDescriptors().size());
 
         return registry;
-    }
-
-    /**
-     * Creates the module registry bean.
-     *
-     * <p>Scans all beans implementing {@link io.runtime.sdk.capability.LifecycleCapability},
-     * auto-registers them to {@link ModuleRegistry}. This is the foundation for plugin dynamic discovery.</p>
-     *
-     * @param applicationContext Spring application context
-     * @return module registry
-     */
-    @Bean
-    @ConditionalOnMissingBean(ModuleRegistry.class)
-    public ModuleRegistry moduleRegistry(ApplicationContext applicationContext) {
-        log.info("Creating module registry...");
-
-        DefaultModuleRegistry registry = new DefaultModuleRegistry();
-
-        // Scan and register all LifecycleCapability beans
-        Map<String, io.runtime.sdk.capability.LifecycleCapability> modules =
-                applicationContext.getBeansOfType(io.runtime.sdk.capability.LifecycleCapability.class);
-
-        log.info("Discovered {} LifecycleCapability modules", modules.size());
-
-        for (io.runtime.sdk.capability.LifecycleCapability module : modules.values()) {
-            registry.register(module);
-            log.debug("Registered module: {}", module.getMetadata().getModuleId());
-        }
-
-        log.info("Module registry created, {} modules registered", registry.size());
-        return registry;
-    }
-
-    /**
-     * Creates the module lifecycle manager bean.
-     *
-     * <p>[v3.1.0 New] Manages lifecycle for all modules including initialization, startup,
-     * health checks, and shutdown. Follows LifecycleCapability specification for complete
-     * plugin lifecycle management.</p>
-     *
-     * <h3>Lifecycle Phases</h3>
-     * <ol>
- *   <li>INIT - Initialization phase (capability validation, dependency checks)</li>
- *   <li>START - Startup phase (start in dependency order)</li>
- *   <li>RUNNING - Running phase (periodic health checks)</li>
- *   <li>STOP - Shutdown phase (graceful stop in reverse order)</li>
- * </ol>
-     *
-     * @param moduleRegistry module registry
-     * @param runtimeContext runtime context (for building context factory)
-     * @return module lifecycle manager
-     */
-    @Bean
-    @ConditionalOnMissingBean(ModuleLifecycleManager.class)
-    public ModuleLifecycleManager moduleLifecycleManager(ModuleRegistry moduleRegistry, RuntimeContext runtimeContext) {
-        log.info("Creating module lifecycle manager...");
-
-        // Create context factory based on RuntimeContext
-        DefaultModuleLifecycleManager.RuntimeContextFactory contextFactory = moduleId -> {
-            // For each module, create an independent runtime context
-            // In actual scenarios, isolated contexts can be created for each module
-            return runtimeContext;
-        };
-
-        DefaultModuleLifecycleManager lifecycleManager = new DefaultModuleLifecycleManager(
-                moduleRegistry, contextFactory);
-
-        log.info("Module lifecycle manager created, ready to manage {} module lifecycles", moduleRegistry.size());
-        return lifecycleManager;
-    }
-
-    /**
-     * Creates the RuntimeContext bean.
-     *
-     * <p>Uses the unified {@link RegistryDrivenRuntimeContext} implementation,
-     * all capability access is delegated through {@link CapabilityRegistry}.</p>
-     *
-     * @param capabilityRegistry capability registry
-     * @return runtime context
-     */
-    @Bean
-    @Primary
-    @ConditionalOnMissingBean(RuntimeContext.class)
-    public RuntimeContext runtimeContext(CapabilityRegistry capabilityRegistry) {
-        log.info("Creating RegistryDrivenRuntimeContext: moduleId={}, tenantId={}",
-                properties.getModuleId(), properties.getTenantId());
-
-        RegistryDrivenRuntimeContext context = new RegistryDrivenRuntimeContext(
-                capabilityRegistry,
-                properties.getModuleId(),
-                properties.getTenantId()
-        );
-
-        log.info("RegistryDrivenRuntimeContext created: {}", context);
-        return context;
-    }
-
-    /**
-     * Creates the RegistryDrivenRuntimeContext typed bean (for backward compatibility).
-     *
-     * <p>Some scenarios may require direct injection of {@link RegistryDrivenRuntimeContext} type,
-     * this method provides type-safe conversion.</p>
-     *
-     * @param runtimeContext runtime context
-     * @return RegistryDrivenRuntimeContext instance
-     * @throws IllegalStateException if runtimeContext is not of RegistryDrivenRuntimeContext type
-     */
-    @Bean
-    @ConditionalOnMissingBean(RegistryDrivenRuntimeContext.class)
-    public RegistryDrivenRuntimeContext registryDrivenRuntimeContext(RuntimeContext runtimeContext) {
-        if (runtimeContext instanceof RegistryDrivenRuntimeContext registryDriven) {
-            return registryDriven;
-        }
-        throw new IllegalStateException("RuntimeContext is not of RegistryDrivenRuntimeContext type");
     }
 
     // ==================== Private Helper Methods ====================

@@ -28,36 +28,11 @@ public class ManifestValidationException extends RuntimeException {
     private static final long serialVersionUID = 1L;
 
     /**
-     * Validation result.
-     */
-    private final ValidationResult validationResult;
-
-    /**
      * Creates a manifest validation exception.
      *
-     * @param validationResult Validation result
+     * @param validationResult the violations, which the message names one by one
      */
     public ManifestValidationException(ValidationResult validationResult) {
         super(validationResult.getErrorMessage());
-        this.validationResult = validationResult;
-    }
-
-    /**
-     * Creates a manifest validation exception.
-     *
-     * @param message Exception message
-     */
-    public ManifestValidationException(String message) {
-        super(message);
-        this.validationResult = ValidationResult.failure("manifest", message);
-    }
-
-    /**
-     * Gets validation result.
-     *
-     * @return Validation result
-     */
-    public ValidationResult getValidationResult() {
-        return validationResult;
     }
 }

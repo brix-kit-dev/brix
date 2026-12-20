@@ -13,15 +13,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.runtime.manifest.model;
-
 /**
- * Module Manifest Model Package.
- *
- * <p>This package defines data models for module manifests:</p>
- * <ul>
- *   <li>{@link ModuleManifest} - Main module manifest class</li>
- * </ul>
+ * The plugin manifest as the runtime reads it.
  *
  * @since 3.0.0
  */
+package io.runtime.manifest.model;

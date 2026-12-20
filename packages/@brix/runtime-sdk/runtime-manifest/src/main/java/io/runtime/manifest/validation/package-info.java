@@ -13,17 +13,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.runtime.manifest.validation;
-
 /**
- * Manifest Validation Package.
- *
- * <p>This package provides manifest validation functionality:</p>
- * <ul>
- *   <li>{@link ManifestValidator} - Validator interface</li>
- *   <li>{@link DefaultManifestValidator} - Default validator implementation</li>
- *   <li>{@link ValidationResult} - Validation result</li>
- * </ul>
+ * What a plugin manifest must keep to: its JSON Schema, and the rules a schema cannot express.
  *
  * @since 3.0.0
  */
+package io.runtime.manifest.validation;

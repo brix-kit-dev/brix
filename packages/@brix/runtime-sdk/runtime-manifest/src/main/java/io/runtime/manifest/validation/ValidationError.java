@@ -16,39 +16,25 @@
 package io.runtime.manifest.validation;
 
 /**
- * Validation Error.
+ * One place where a manifest breaks its schema or its rules.
  *
  * @author Runtime SDK Team
  * @since 3.0.0
  */
 public class ValidationError {
 
-    /**
-     * Field name.
-     */
     private final String field;
-
-    /**
-     * Error message.
-     */
     private final String message;
-
-    /**
-     * Severity level.
-     */
-    private final ValidationSeverity severity;
 
     /**
      * Creates a validation error.
      *
      * @param field Field name
      * @param message Error message
-     * @param severity Severity level
      */
-    public ValidationError(String field, String message, ValidationSeverity severity) {
+    public ValidationError(String field, String message) {
         this.field = field;
         this.message = message;
-        this.severity = severity;
     }
 
     /**
@@ -69,17 +55,8 @@ public class ValidationError {
         return message;
     }
 
-    /**
-     * Gets severity level.
-     *
-     * @return Severity level
-     */
-    public ValidationSeverity getSeverity() {
-        return severity;
-    }
-
     @Override
     public String toString() {
-        return "[" + severity + "] " + field + ": " + message;
+        return field + ": " + message;
     }
 }

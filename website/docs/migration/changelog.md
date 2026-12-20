@@ -855,6 +855,23 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The 3.0.0 module model and the older event dispatcher** (root BRX-RS-MANIFEST-003, MANIFEST-020). Beside its
+  plugins a host kept a module registry, a module lifecycle manager and a `RuntimeContext`, for modules written as
+  `LifecycleCapability` beans. Nothing ever started those modules, and the only one a host had was the fallback
+  adapter's, which did nothing. `ManifestDrivenEventDispatcher`, which was to call `@EventHandler` methods a
+  `module-manifest.yaml` named, was never created. A plugin's server is a `BrixPlugin` with its
+  `META-INF/brix/plugin-manifest.yaml`.
+  - runtime-orchestrator loses its packages `registry`, `lifecycle` and `context`; `EventDispatcher`,
+    `DefaultEventDispatcher`, `ManifestDrivenEventDispatcher` and their two exceptions; `CapabilityInvocationTracer`
+    and `CapabilityTracingConfig`; and `OrchestratorMarker`. A host has no `RuntimeContext` bean any more: a plugin
+    takes its capabilities from its `PluginContext`.
+  - runtime-manifest keeps the plugin manifest only. `ModuleManifest` and the types of its parts, `ManifestLoader`,
+    `YamlManifestLoader`, `ManifestValidator` and `DefaultManifestValidator` are gone; a `ValidationResult` holds
+    errors and no warnings, which only that validator gave.
+  - The settings `brix.capability.module-id` and `brix.capability.tenant-id` are gone; only that `RuntimeContext` read
+    them.
+  - No host offers `LifecycleCapability`: infra-adapter-fallback's `FallbackLifecycleCapability` is gone, and a plugin
+    whose manifest requires it does not start. A plugin's lifecycle is its `BrixPlugin`.
 - **Host beans injected into a plugin** (root BRX-RS-MANIFEST-016, MANIFEST-019). Before it read a plugin's manifest,
   the runtime passed the plugin to the host's Spring container, which filled its `@Autowired`, `@Value` and `@Resource`
   members. Such a member now stays empty. A plugin names the capabilities it needs in its manifest and takes them from

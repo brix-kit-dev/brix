@@ -35,8 +35,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * brix:
  *   capability:
  *     enabled: true
- *     module-id: my-module
- *     tenant-id: default
  *     auto-discovery: true
  *     validate-on-startup: true
  *     required:
@@ -67,22 +65,6 @@ public class CapabilityProperties {
      * <p>Set to false to completely disable {@link CapabilityAutoConfiguration}.</p>
      */
     private boolean enabled = true;
-
-    /**
-     * Module ID.
-     *
-     * <p>Used to identify the current running module in {@link io.runtime.sdk.context.RuntimeContext}.
-     * Recommended to keep consistent with Maven artifactId.</p>
-     */
-    private String moduleId = "default-module";
-
-    /**
-     * Tenant ID.
-     *
-     * <p>Default tenant identifier for multi-tenant scenarios.
-     * Can be dynamically switched via TenantContext at runtime.</p>
-     */
-    private String tenantId = "default";
 
     /**
      * Whether to enable capability auto-discovery.
@@ -160,22 +142,6 @@ public class CapabilityProperties {
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
-    }
-
-    public String getModuleId() {
-        return moduleId;
-    }
-
-    public void setModuleId(String moduleId) {
-        this.moduleId = moduleId;
-    }
-
-    public String getTenantId() {
-        return tenantId;
-    }
-
-    public void setTenantId(String tenantId) {
-        this.tenantId = tenantId;
     }
 
     public boolean isAutoDiscovery() {

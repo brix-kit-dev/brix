@@ -148,7 +148,6 @@ static final ArchRule noKafkaInPlugins = noClasses()
 | `ConfigStoreCapability` | Configuration retrieval | 2A |
 | `AuthContextCapability` | Current user, tenant, permissions | 2A |
 | `HttpCapability` | HTTP client for external calls | 2A |
-| `LifecycleCapability` | Plugin lifecycle hooks | 2A |
 | `ObservabilityCapability` | Metrics, tracing, logging | 2A |
 | `SchedulingCapability` | Deprecated since 3.3.0, removed in 4.0.0: a task is declared under `tasks.provides` in the manifest and implements `ManagedTask`, and the plugin profile refuses `SchedulingCapability` | 2A |
 | `DataAccessCapability` | Database operations | 2A |

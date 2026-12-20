@@ -13,16 +13,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.runtime.orchestrator.event;
-
 /**
- * Event Dispatch Package.
- * 
- * <p>This package provides event dispatch functionality:</p>
- * <ul>
- *   <li>{@link EventDispatcher} - Event dispatcher interface</li>
- *   <li>{@link DefaultEventDispatcher} - Default implementation</li>
- * </ul>
- * 
+ * Events on their way to their subscribers: a subscription's consumers and retries, the delivery to a handler in its
+ * owner's unit of work, and the payload's codec, schema and limit (root BRX-RS-MESSAGE-025).
+ *
  * @since 3.0.0
  */
+package io.runtime.orchestrator.event;

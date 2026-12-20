@@ -29,9 +29,8 @@
     <artifactId>runtime-orchestrator</artifactId>
     <name>Brix Runtime Orchestrator</name>
     <description>
-        Runtime orchestration engine responsible for module registration, lifecycle management,
-        and event dispatching. The Host layer uses this module to manage and coordinate all
-        module operations.
+        The runtime's engine: it starts and stops a host's plugins and operational modules, and carries their
+        calls, commands, queries, events and tasks.
     </description>
     
     <dependencies>
@@ -41,7 +40,7 @@
             <artifactId>runtime-sdk-api</artifactId>
         </dependency>
         
-        <!-- Runtime Manifest (used by ManifestDrivenEventDispatcher and capability validation) -->
+        <!-- The plugin manifest: its loader, its schema and its rules -->
         <dependency>
             <groupId>io.brix</groupId>
             <artifactId>runtime-manifest</artifactId>

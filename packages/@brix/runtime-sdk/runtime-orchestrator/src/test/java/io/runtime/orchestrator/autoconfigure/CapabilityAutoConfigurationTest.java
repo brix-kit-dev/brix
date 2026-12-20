@@ -16,6 +16,7 @@
 package io.runtime.orchestrator.autoconfigure;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -36,6 +37,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.support.AbstractBeanDefinition;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.support.GenericApplicationContext;
 
 import io.runtime.orchestrator.endpoint.RuntimeShellEndpointController;
@@ -47,6 +49,20 @@ import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.IntegrationEvent;
 
 class CapabilityAutoConfigurationTest {
+
+    @Test
+    void theCapabilityRegistryIsTheOnlyBeanItGivesTheHost() {
+        // A plugin lives by its BrixPlugin and reads its capabilities from its PluginContext (root MANIFEST-020):
+        // the Host has no module registry, no module lifecycle and no runtime context of its own (D298).
+        try (AnnotationConfigApplicationContext host =
+                new AnnotationConfigApplicationContext(CapabilityAutoConfiguration.class)) {
+            String configuration = host.getBeanNamesForType(CapabilityAutoConfiguration.class)[0];
+
+            assertEquals(List.of("capabilityRegistry"), Arrays.stream(host.getBeanDefinitionNames())
+                .filter(name -> configuration.equals(host.getBeanDefinition(name).getFactoryBeanName()))
+                .toList());
+        }
+    }
 
     @Test
     void capabilityRegistryRunsAfterCurrentAdapterAutoConfigurations() {

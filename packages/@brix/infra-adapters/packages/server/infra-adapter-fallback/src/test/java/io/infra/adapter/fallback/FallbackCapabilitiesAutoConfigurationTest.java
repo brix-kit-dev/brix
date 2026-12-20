@@ -16,6 +16,9 @@
 package io.infra.adapter.fallback;
 
 import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.Arrays;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -23,7 +26,6 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 import io.runtime.sdk.capability.AuthContextCapability;
 import io.runtime.sdk.capability.ConfigStoreCapability;
-import io.runtime.sdk.capability.LifecycleCapability;
 import io.runtime.sdk.capability.ObservabilityCapability;
 import io.runtime.sdk.capability.ResilienceCapability;
 
@@ -47,7 +49,7 @@ class FallbackCapabilitiesAutoConfigurationTest {
         .withConfiguration(AutoConfigurations.of(FallbackCapabilitiesAutoConfiguration.class));
 
     @Test
-    @DisplayName("Should register all 5 fallback capabilities when no other beans are provided and auth is enabled")
+    @DisplayName("Should register every fallback capability when no other beans are provided and auth is enabled")
     void shouldRegisterAllFallbackBeans_whenNoneProvided() {
         contextRunner
             .withPropertyValues("brix.fallback.auth.enabled=true")
@@ -55,7 +57,6 @@ class FallbackCapabilitiesAutoConfigurationTest {
             assertThat(context).hasSingleBean(AuthContextCapability.class);
             assertThat(context).hasSingleBean(ObservabilityCapability.class);
             assertThat(context).hasSingleBean(ConfigStoreCapability.class);
-            assertThat(context).hasSingleBean(LifecycleCapability.class);
             assertThat(context).hasSingleBean(ResilienceCapability.class);
 
             assertThat(context.getBean(AuthContextCapability.class))
@@ -64,11 +65,18 @@ class FallbackCapabilitiesAutoConfigurationTest {
                 .isInstanceOf(FallbackObservabilityCapability.class);
             assertThat(context.getBean(ConfigStoreCapability.class))
                 .isInstanceOf(FallbackConfigStoreCapability.class);
-            assertThat(context.getBean(LifecycleCapability.class))
-                .isInstanceOf(FallbackLifecycleCapability.class);
             assertThat(context.getBean(ResilienceCapability.class))
                 .isInstanceOf(FallbackResilienceCapability.class);
         });
+    }
+
+    @Test
+    @DisplayName("Should register these fallbacks and no other")
+    void shouldRegisterTheseFallbacksAndNoOther() {
+        contextRunner.run(context -> assertThat(Arrays.stream(context.getBeanDefinitionNames())
+                .filter(name -> name.startsWith("fallback")))
+            .containsExactlyInAnyOrder("fallbackAuthContextCapability", "fallbackObservabilityCapability",
+                "fallbackConfigStoreCapability", "fallbackResilienceCapability", "fallbackHttpCapability"));
     }
 
     @Test

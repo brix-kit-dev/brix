@@ -39,7 +39,6 @@
         - AuthContextCapability: Anonymous access, allows all permissions
         - ObservabilityCapability: SLF4J-based logging implementation
         - ConfigStoreCapability: Based on environment variables and system properties
-        - LifecycleCapability: No-op implementation
         - ResilienceCapability: Pass-through implementation, no real resilience protection
         
         [Architecture]

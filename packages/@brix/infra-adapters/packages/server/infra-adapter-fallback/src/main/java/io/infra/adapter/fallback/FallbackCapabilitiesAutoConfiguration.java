@@ -26,7 +26,6 @@ import org.springframework.context.annotation.Profile;
 import io.runtime.sdk.capability.AuthContextCapability;
 import io.runtime.sdk.capability.ConfigStoreCapability;
 import io.runtime.sdk.capability.HttpCapability;
-import io.runtime.sdk.capability.LifecycleCapability;
 import io.runtime.sdk.capability.ObservabilityCapability;
 import io.runtime.sdk.capability.ResilienceCapability;
 
@@ -51,7 +50,6 @@ import io.runtime.sdk.capability.ResilienceCapability;
  *   <li>{@link AuthContextCapability} - Anonymous access, allows all permissions</li>
  *   <li>{@link ObservabilityCapability} - SLF4J-based logging implementation</li>
  *   <li>{@link ConfigStoreCapability} - Based on environment variables and system properties</li>
- *   <li>{@link LifecycleCapability} - No-op implementation</li>
  *   <li>{@link ResilienceCapability} - Pass-through implementation, no real resilience protection</li>
  *   <li>{@link HttpCapability} - JDK HttpClient-based HTTP communication capability</li>
  * </ul>
@@ -121,16 +119,6 @@ public class FallbackCapabilitiesAutoConfiguration {
     public FallbackConfigStoreCapability fallbackConfigStoreCapability() {
         log.info("[Fallback] Creating Fallback ConfigStoreCapability (environment variables and system properties)");
         return new FallbackConfigStoreCapability();
-    }
-
-    /**
-     * Default lifecycle capability - No-op implementation.
-     */
-    @Bean
-    @ConditionalOnMissingBean(LifecycleCapability.class)
-    public FallbackLifecycleCapability fallbackLifecycleCapability() {
-        log.info("[Fallback] Creating Fallback LifecycleCapability (no-op)");
-        return new FallbackLifecycleCapability();
     }
 
     /**
