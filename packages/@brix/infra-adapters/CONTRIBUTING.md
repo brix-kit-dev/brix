@@ -49,16 +49,20 @@ Infrastructure Adapters belongs to Layer 2C, the Capability Implementation Layer
 
 ### Recommended Registration Pattern
 
+From `infra-adapter-redis`:
+
 ```java
-@Configuration
-@ConditionalOnClass(RedisTemplate.class)
-@ConditionalOnProperty(name = "brix.cache.type", havingValue = "redis")
-public class RedisCacheAutoConfiguration {
+@AutoConfiguration
+@ConditionalOnClass(StringRedisTemplate.class)
+@ConditionalOnProperty(name = "brix.infra.redis.enabled", havingValue = "true", matchIfMissing = true)
+@EnableConfigurationProperties(RedisCapabilityProperties.class)
+public class RedisAutoConfiguration {
 
     @Bean
-    @ConditionalOnMissingBean(CacheCapability.class)
-    public CacheCapability cacheCapability(RedisTemplate<String, Object> redisTemplate) {
-        return new RedisCacheCapability(redisTemplate);
+    @ConditionalOnMissingBean(StateStoreCapability.class)
+    public RedisStateStoreCapability redisStateStoreCapability(
+            StringRedisTemplate redisTemplate, RedisCapabilityProperties properties) {
+        return new RedisStateStoreCapability(redisTemplate, createStateStoreObjectMapper(), properties.getKeyPrefix());
     }
 }
 ```

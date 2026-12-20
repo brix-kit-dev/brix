@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
+import org.springframework.cache.CacheManager;
 
 /**
  * What the starter puts into a host, its configurations and settings included. Whoever adds a bean or takes one out
@@ -36,9 +37,6 @@ class StarterBeansTest {
                         "autoconfigure.FlywayAutoConfiguration",
                         "autoconfigure.FlywayAutoConfiguration.flywayConflictChecker",
                         "autoconfigure.FlywayAutoConfiguration.pluginFlywayConfigurer",
-                        "autoconfigure.I18nAutoConfiguration",
-                        "autoconfigure.I18nAutoConfiguration.messageSource",
-                        "autoconfigure.I18nProperties",
                         "autoconfigure.JacksonAutoConfig",
                         "autoconfigure.JacksonAutoConfig.brixJsonMapperBuilderCustomizer",
                         "autoconfigure.OpenApiAutoConfiguration",
@@ -46,14 +44,22 @@ class StarterBeansTest {
                         "autoconfigure.OpenApiAutoConfiguration.managementApiGroup",
                         "autoconfigure.OpenApiAutoConfiguration.publicApiGroup",
                         "autoconfigure.OpenApiProperties",
-                        "autoconfigure.PlatformCacheAutoConfiguration",
                         "autoconfigure.PlatformCoreAutoConfiguration",
                         "autoconfigure.WebControllerAutoConfiguration",
-                        "cache.PlatformCacheProperties",
                         "config.CorsProperties",
                         "config.FlywayExtProperties",
                         "config.ServiceProperties",
                         "web.GlobalExceptionHandler"));
+    }
+
+    /**
+     * A plugin's {@code @Cacheable} gets no cache out of the host: the runtime knows every cache of a plugin and gives
+     * it a quota (root BRX-RS-RESILIENCE-003), which Spring's annotations pass by.
+     */
+    @Test
+    void aWebHostHasNoCacheForSpringsAnnotations() {
+        new WebApplicationContextRunner().withUserConfiguration(Host.class).run(host ->
+                assertThat(host).hasNotFailed().doesNotHaveBean(CacheManager.class));
     }
 
     /** Each bean by its class, or by the configuration and the method that make it, without the starter's package. */

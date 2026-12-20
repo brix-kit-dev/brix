@@ -138,11 +138,6 @@
             </dependency>
             
             <!-- ========== Runtime SDK API (Capability Contracts) ========== -->
-            <!--
-                Used by platform-common-starter to bridge Spring Cache
-                abstraction to StateStoreCapability. Declared here to
-                unify version across all platform-commons sub-modules.
-            -->
             <dependency>
                 <groupId>io.brix</groupId>
                 <artifactId>runtime-sdk-api</artifactId>

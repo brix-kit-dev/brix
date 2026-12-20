@@ -980,6 +980,16 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The cache behind Spring's annotations, and the starter's message source** (root BRX-RS-RESILIENCE-003).
+  `platform-common-starter` put both into every web host, and nothing used them.
+  - `PlatformCacheAutoConfiguration` switched `@Cacheable` and its like on for the whole host and was to keep the
+    entries in the host's `StateStoreCapability`. A host with the Redis adapter got Spring Boot's own Redis cache
+    manager instead. Either way a plugin's annotation filled a cache that the runtime did not know and gave no quota.
+    The package `io.brix.platform.starter.cache`, the settings `brix.cache.*` and the dependencies on
+    `spring-boot-starter-cache` and `runtime-sdk-api` go with it. The starter gives a host no `CacheManager` any more,
+    and `@Cacheable` and `@CacheEvict` in a plugin do nothing.
+  - `I18nAutoConfiguration` and `I18nProperties` with the settings `brix.i18n.*`: no host named a bundle. One that
+    translates its own texts gives their names to Spring Boot, `spring.messages.basename`.
 - **The host's log line for every call, and the annotations `@Auditable` and `@CircuitProtected`** (root
   BRX-RS-LAYER-008). `platform-common-starter` logged an `[AUDIT]` line for every call of a Spring controller, the
   HTTP Dispatcher's among them. It took the user and the request id from the headers `X-User-ID` and `X-Request-ID` as
@@ -1060,10 +1070,8 @@ All notable changes to Brix Framework are documented here.
     `brix.service.heartbeat-interval`, `registration-enabled`, `registration-retry-count`,
     `registration-retry-interval`, `api-base-path` and `route-scan.*`. `brix.service.name`, `base-url`, `api-key` and
     `api-secret` stay for the starter's interceptors.
-  - The starter scans no package any more. `WebControllerAutoConfiguration` names the beans that only the scan had
-    found: `GlobalExceptionHandler`, which every web host now has whatever its settings say, and the starter's three
-    aspects.
-  - `I18nAutoConfiguration` adds no message bundle by a plugin's name; `brix.i18n.base-names` names them.
+  - The starter scans no package any more. `WebControllerAutoConfiguration` names the one bean that only the scan had
+    found: `GlobalExceptionHandler`, which every web host now has whatever its settings say.
   - A host no longer gets Spring WebFlux, its `WebClient` and Reactor Netty through the starter. One that uses them
     depends on `spring-boot-starter-webflux` itself.
 - **The plugin registry endpoint `/api/plugins`** (root BRX-RS-MANIFEST-021, SECURITY-001; frontend

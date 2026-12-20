@@ -10,8 +10,6 @@
   提供能力：
   - 自动配置：CORS/Jackson/Flyway 等公共配置
   - 全局异常处理
-  - 审计切面
-  - 熔断降级（Resilience）
   
   【已迁移】
   - Kafka 相关 → infra-adapter-kafka
@@ -45,7 +43,6 @@
         提供能力：
         • 自动配置（CORS/Jackson/Flyway）
         • 全局异常处理
-        • 审计切面
     </description>
 
     <dependencies>
@@ -56,19 +53,6 @@
         <dependency>
             <groupId>io.brix.platform</groupId>
             <artifactId>platform-common</artifactId>
-        </dependency>
-
-        <!-- =====================================================
-             Runtime SDK API — Capability Contracts
-             
-             Optional dependency for bridging Spring Cache to
-             StateStoreCapability. Only activated when a
-             StateStoreCapability bean is present in the context.
-             ===================================================== -->
-        <dependency>
-            <groupId>io.brix</groupId>
-            <artifactId>runtime-sdk-api</artifactId>
-            <optional>true</optional>
         </dependency>
 
         <!-- =====================================================
@@ -85,23 +69,6 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
-        </dependency>
-
-        <!-- =====================================================
-             Spring Cache Abstraction
-             
-             Provides @EnableCaching, CacheManager, @Cacheable etc.
-             The actual cache implementation is bridged to the
-             Runtime Shell's StateStoreCapability via
-             StateStoreCacheManager, so plugins never touch Redis
-             or any cache middleware directly.
-             
-             @see PlatformCacheAutoConfiguration
-             @see StateStoreCacheManager
-             ===================================================== -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-cache</artifactId>
         </dependency>
 
         <!-- =====================================================

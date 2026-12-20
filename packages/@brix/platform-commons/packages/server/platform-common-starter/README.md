@@ -11,9 +11,7 @@ depend on it: they work against the Runtime SDK only.
 | `CorsAutoConfiguration` | A CORS filter; other origins get nothing unless `brix.cors.allowed-origins` or `allowed-origin-patterns` names them | `brix.cors.enabled` (`true`) |
 | `JacksonAutoConfig` | The host's JSON mapper | |
 | `FlywayAutoConfiguration` | A Flyway customization and a check for equal versions | `spring.flyway.enabled` (`true`) |
-| `I18nAutoConfiguration` | A `MessageSource` over the bundles that `brix.i18n.base-names` and `additional-base-names` name | `brix.i18n.enabled` (`true`) |
 | `OpenApiAutoConfiguration` | The OpenAPI document of the host's Spring MVC controllers | `brix.openapi.enabled` (`true`) |
-| `PlatformCacheAutoConfiguration` | Spring's cache abstraction, over the host's `StateStoreCapability` when it has one | `brix.cache.enabled` (`true`) |
 | `SlowQueryLoggingAutoConfiguration` | A log of slow SQL, in the `dev` profile only | `brix.datasource.slow-query.enabled` (`true`) |
 
 `StarterBeansTest` lists every bean. The starter scans no package: a class added to it becomes a bean only where an
