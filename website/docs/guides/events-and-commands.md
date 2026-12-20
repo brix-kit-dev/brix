@@ -185,7 +185,8 @@ EventSchemaContract.verify(SampleOrdersPlugin.class, Map.of(
 To change a contract compatibly, add an optional field or an enum value in a new minor version, with its own
 schema and contract files; a published file never changes (see
 [Changing a contract](./queries.md#1-write-the-contract)). A breaking change is a new major version, and subscribers
-opt in by widening their `schemaRange`. A subscriber whose record does not know an enum value reads it as null.
+opt in by widening their `schemaRange`. Bring the wider range to every host before any host publishes the new version:
+an event outside the range is parked. A subscriber whose record does not know an enum value reads it as null.
 
 #### The payload on the wire
 
@@ -836,8 +837,8 @@ declares its category, which gives the status an endpoint answers when you let t
 | `command.outbox_append_failed` | Your manifest declares no `data.outbox`, or the insert failed; the error's `reason` says why the insert failed: `unavailable`, `timeout`, `integrity` or `failure` | 503 when the database was out of reach, 504 when the insert ran out of time, 500 otherwise. A command handler that runs into it is retried either way |
 
 The owner parks a command it can never take, with a code operators see: `COMMAND_CONSUMER_UNDECLARED` (the sender
-does not declare it), `COMMAND_SCHEMA_UNSUPPORTED` (another major version), `COMMAND_PAYLOAD_INVALID` and
-`COMMAND_ACCESS_DENIED`.
+does not declare it), `COMMAND_SCHEMA_UNSUPPORTED` (another major version, a prerelease or a text that is no version),
+`COMMAND_PAYLOAD_INVALID` and `COMMAND_ACCESS_DENIED`.
 
 ## Tables: what the platform creates for you
 
@@ -905,6 +906,7 @@ Choose them once. The samples show each one:
 | Subscriptions | `brix_event_subscription_parked`, `_lag`, `_stalled_age_seconds`, `_handling_age_seconds`, `_consumer_running` |
 | Commands | `brix_command_idempotency_conflicts_total{owner,handler}`: commands that reused a key with other content, a mistake of their sender. A rejection is the owner's answer, not a fault: it is logged as `event=command.rejected` with its code and not counted |
 | Cleaning | `brix_messaging_retention_deleted_total`, `_failures_total`, `_last_pass_seconds` |
+| Plugins | `brix_module_loaded{module}`: 0 for an optional plugin the host left out, whose messages wait in Kafka (see [A Plugin the Host Leaves Out](./deployment.md#a-plugin-the-host-leaves-out)) |
 
 Subscription readiness is part of the host's health.
 
@@ -943,7 +945,10 @@ that time counts against no wait: `brix_outbox_relay_waiting` shows that.
 A record Kafka can never take, such as one too large or one whose topic name the brokers refuse, is parked at once. Any
 other send failure spends an attempt.
 
-**Parked messages.** The management port lists parked messages. Every action needs an `operator` and a `reason`. It is
+**Parked messages.** The log has each in `event=event.parked` with its code, and one that can never be taken in
+`event=event.refused` with the reason, such as the version it carries.
+
+The management port lists parked messages. Every action needs an `operator` and a `reason`. It is
 recorded in the platform audit before it takes effect, and it is refused if the audit cannot be written:
 
 | Request | Effect |

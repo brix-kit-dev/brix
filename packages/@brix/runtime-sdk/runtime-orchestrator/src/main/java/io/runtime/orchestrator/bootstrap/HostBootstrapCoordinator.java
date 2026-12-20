@@ -20,6 +20,7 @@ import io.runtime.orchestrator.operational.OperationalModuleRuntimeManager;
 import io.runtime.orchestrator.operational.OperationalModuleRuntimeState;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
 import io.runtime.orchestrator.plugin.PluginRuntimeState;
+import io.runtime.sdk.plugin.PluginLifecycleState;
 
 /**
  * Owns H0-H4, B0-B3, and the single Plugin/Operational Host entry commit.
@@ -34,6 +35,7 @@ public final class HostBootstrapCoordinator {
     private final PluginEndpointDispatcher endpointDispatcher;
     private final HostRuntimeOperationalView runtimeView;
     private final RuntimeShellFatalAction processFatalAction;
+    private final ModuleMetrics metrics;
     private RuntimeShellBootstrapHandle handle;
 
     /**
@@ -45,13 +47,15 @@ public final class HostBootstrapCoordinator {
      * @param runtimeView Host Runtime view
      * @param processFatalAction Standalone/Local process-wrapper fatal action;
      *                           Embedded callers pass a no-op and observe the fatal future
+     * @param metrics reports which modules the host runs
      */
     public HostBootstrapCoordinator(
             PluginRuntimeManager plugins,
             OperationalModuleRuntimeManager operationalModules,
             PluginEndpointDispatcher endpointDispatcher,
             HostRuntimeOperationalView runtimeView,
-            RuntimeShellFatalAction processFatalAction) {
+            RuntimeShellFatalAction processFatalAction,
+            ModuleMetrics metrics) {
         this.plugins = Objects.requireNonNull(plugins, "plugins must not be null");
         this.operationalModules = Objects.requireNonNull(
             operationalModules,
@@ -63,6 +67,7 @@ public final class HostBootstrapCoordinator {
         this.processFatalAction = Objects.requireNonNull(
             processFatalAction,
             "processFatalAction must not be null");
+        this.metrics = Objects.requireNonNull(metrics, "metrics must not be null");
     }
 
     /**
@@ -108,6 +113,10 @@ public final class HostBootstrapCoordinator {
             if (!ready()) {
                 throw new IllegalStateException("Required Runtime Shell modules did not reach readiness");
             }
+            plugins.states().forEach(state -> metrics.hostStarted(
+                state.identity().pluginId(), state.lifecycleState() == PluginLifecycleState.STARTED));
+            operationalModules.states().forEach(state -> metrics.hostStarted(
+                state.identity().moduleId(), state.lifecycleState() == PluginLifecycleState.STARTED));
             candidate.completeReady();
             return candidate;
         } catch (RuntimeException e) {

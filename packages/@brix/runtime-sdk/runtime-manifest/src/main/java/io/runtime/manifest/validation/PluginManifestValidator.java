@@ -120,7 +120,7 @@ public final class PluginManifestValidator {
     public void validateOrThrow(PluginManifest manifest) {
         ValidationResult result = validate(manifest);
         if (!result.isValid()) {
-            throw new ManifestValidationException(result);
+            throw new ManifestValidationException(manifest == null ? null : manifest.pluginId(), result);
         }
     }
 
@@ -432,6 +432,11 @@ public final class PluginManifestValidator {
             requirePresent(result, prefix + ".eventType", publish.getEventType());
             requireSchemaRef(result, prefix + ".schemaRef", publish.getSchemaRef());
             requireVersion(result, prefix + ".version", publish.getVersion());
+            if (hasText(publish.getVersion()) && contractVersion(publish.getSchemaRef()).isPresent()
+                    && !publish.getSchemaRef().endsWith("/" + publish.getVersion())) {
+                result.addError(prefix + ".version", "An event has the version of its schema, "
+                    + publish.getSchemaRef() + ", not " + publish.getVersion());
+            }
             requireReliability(result, prefix + ".reliability", publish.getReliability());
             if (isPersistentReliability(publish.getReliability())) {
                 persistentPublisher = true;

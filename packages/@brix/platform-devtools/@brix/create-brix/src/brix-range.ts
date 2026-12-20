@@ -42,14 +42,10 @@ export interface BrixRange {
 const NUMBER = '(0|[1-9][0-9]{0,8})';
 const IDENTIFIER = '(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)';
 const BUILD = '[0-9A-Za-z-]+';
-const VERSION_PATTERN = new RegExp(`^${NUMBER}\\.${NUMBER}\\.${NUMBER}`
+/** A version has at most 256 characters, as in the runtime. */
+const VERSION_PATTERN = new RegExp(`^(?![^ ]{257})${NUMBER}\\.${NUMBER}\\.${NUMBER}`
   + `(?:-(${IDENTIFIER}(?:\\.${IDENTIFIER})*))?(?:\\+${BUILD}(?:\\.${BUILD})*)?$`);
 const BOUNDS_PATTERN = /^(>=?)([^ ]+) (<=?)([^ ]+)$/;
-
-/** Matches a version's text. One of more than 256 characters is no version, as in the runtime. */
-function matchVersion(text: string): RegExpExecArray | null {
-  return text.length <= 256 ? VERSION_PATTERN.exec(text) : null;
-}
 
 /**
  * Reads an exact version, such as 1.4.0 or 1.4.0-rc.1.
@@ -57,7 +53,7 @@ function matchVersion(text: string): RegExpExecArray | null {
  * @throws Error when the text is no version
  */
 export function parseVersion(text: string): Version {
-  const match = matchVersion(text);
+  const match = VERSION_PATTERN.exec(text);
   if (!match) {
     throw new Error(`'${text}' is no version: expected <major>.<minor>.<patch>, such as 1.4.0 or 1.4.0-rc.1`);
   }
@@ -73,12 +69,12 @@ export function parseVersion(text: string): Version {
  * @throws Error when the text is no range, or no version can fit it
  */
 export function parseRange(text: string): BrixRange {
-  if (matchVersion(text)) {
+  if (VERSION_PATTERN.test(text)) {
     const exact = { version: parseVersion(text), inclusive: true };
     return { lower: exact, upper: exact };
   }
   const match = BOUNDS_PATTERN.exec(text);
-  if (!match || !matchVersion(match[2]) || !matchVersion(match[4])) {
+  if (!match || !VERSION_PATTERN.test(match[2]) || !VERSION_PATTERN.test(match[4])) {
     throw new Error(`'${text}' is no Brix Range v1: expected an exact version, such as 1.4.0, or a lower and an upper `
       + 'bound with one space between them, such as >=1.2.0 <2.0.0');
   }

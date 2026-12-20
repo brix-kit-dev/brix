@@ -19,9 +19,15 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 
+import io.runtime.manifest.version.BrixRange;
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointContract;
@@ -73,7 +79,8 @@ class HostBootstrapCoordinatorTest {
             fixture.operational,
             fixture.dispatcher,
             fixture.runtimeView,
-            fatalActions::add);
+            fatalActions::add,
+            ModuleMetrics.NOOP);
         RuntimeShellBootstrapHandle handle = fixture.coordinator.start();
 
         fixture.coordinator.requiredModuleFailed("runtime.required_module_failed", "runtime-test-operational");
@@ -102,7 +109,8 @@ class HostBootstrapCoordinatorTest {
             fixture.operational,
             fixture.dispatcher,
             fixture.runtimeView,
-            ignored -> { });
+            ignored -> { },
+            ModuleMetrics.NOOP);
 
         assertThrows(RuntimeException.class, fixture.coordinator::start);
 
@@ -157,6 +165,34 @@ class HostBootstrapCoordinatorTest {
         assertTrue(refused.getMessage().contains("not on the platform's list"), refused.getMessage());
         assertFalse(plugin.started);
         assertTrue(fixture.dispatcher.routes().isEmpty());
+    }
+
+    @Test
+    void theHostReportsWhichModulesItRunsAndWhichItLeftOut() {
+        // Root BRX-RS-HOST-008: an optional module that cannot start is left out, with an alarm. D301.
+        OpenModule needsAContract = new OpenModule();
+        ServiceLoaderOperationalModuleDiscovery.DiscoveredOperationalModule leftOut =
+            new ServiceLoaderOperationalModuleDiscovery.DiscoveredOperationalModule(needsAContract,
+                new OperationalModuleDescriptor(
+                    new OperationalModuleIdentity("module-b", "3.2.0", "runtime-tests"), TestRanges.RUNTIME, List.of(),
+                    List.of(new OperationalModuleDescriptor.RequiredInternalContract("test.contract",
+                        Runnable.class.getName(), TestRanges.V1, true, "test.contract")),
+                    Set.of("test.contract"), Map.of(), Map.of()),
+                getClass().getProtectionDomain().getCodeSource().getLocation());
+        OpenPlugin later = new OpenPlugin();
+        Fixture fixture = fixture(
+            () -> Stream.concat(new ServiceLoaderOperationalModuleDiscovery().discover().stream(), Stream.of(leftOut))
+                .toList(),
+            List.of(later),
+            PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", BrixRange.parse(">=9.0.0 <10.0.0")).build());
+
+        assertTrue(fixture.coordinator.start().ready());
+
+        assertEquals(Map.of("plugin-a", 0.0, "module-b", 0.0, "runtime-test-operational", 1.0),
+            fixture.meters.find(MicrometerModuleMetrics.LOADED).gauges().stream()
+                .collect(Collectors.toMap(gauge -> gauge.getId().getTag("module"), Gauge::value)));
+        assertFalse(later.started);
+        assertFalse(needsAContract.started);
     }
 
     /** A plugin whose one endpoint the test opens to everybody. */
@@ -224,6 +260,7 @@ class HostBootstrapCoordinatorTest {
         DefaultPluginEndpointDispatcher dispatcher =
             new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
+        MeterRegistry meters = new SimpleMeterRegistry();
         PluginRuntimeManager plugins = new PluginRuntimeManager(
             () -> installed,
             ignored -> Optional.ofNullable(descriptor),
@@ -243,8 +280,9 @@ class HostBootstrapCoordinatorTest {
             operational,
             dispatcher,
             runtimeView,
-            ignored -> { });
-        return new Fixture(dispatcher, plugins, operational, runtimeView, coordinator);
+            ignored -> { },
+            new MicrometerModuleMetrics(() -> meters));
+        return new Fixture(dispatcher, plugins, operational, runtimeView, coordinator, meters);
     }
 
     private static final class Fixture {
@@ -253,18 +291,21 @@ class HostBootstrapCoordinatorTest {
         private OperationalModuleRuntimeManager operational;
         private final HostRuntimeOperationalView runtimeView;
         private HostBootstrapCoordinator coordinator;
+        private final MeterRegistry meters;
 
         private Fixture(
                 DefaultPluginEndpointDispatcher dispatcher,
                 PluginRuntimeManager plugins,
                 OperationalModuleRuntimeManager operational,
                 HostRuntimeOperationalView runtimeView,
-                HostBootstrapCoordinator coordinator) {
+                HostBootstrapCoordinator coordinator,
+                MeterRegistry meters) {
             this.dispatcher = dispatcher;
             this.plugins = plugins;
             this.operational = operational;
             this.runtimeView = runtimeView;
             this.coordinator = coordinator;
+            this.meters = meters;
         }
     }
 }

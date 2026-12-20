@@ -52,6 +52,20 @@ class PluginManifestLoaderTest {
             .hasMessageContaining("plugin-manifest.schema.json");
     }
 
+    /** A host reads the manifests of all its plugins, and one that is refused stops it. */
+    @Test
+    void aRefusalNamesThePlugin() {
+        String manifest = validManifest() + "unexpected: value\n";
+
+        assertThatThrownBy(() -> loader.loadFromString(manifest))
+            .isInstanceOf(ManifestValidationException.class)
+            .hasMessageStartingWith(
+                "The manifest of plugin 'sample-plugin' is refused. Validation failed with 1 error");
+        assertThatThrownBy(() -> loader.loadFromString("kind: Plugin\n"))
+            .isInstanceOf(ManifestValidationException.class)
+            .hasMessageStartingWith("The manifest of plugin '?' is refused.");
+    }
+
     @Test
     void rejectsADocumentThatIsNotYaml() {
         assertThatThrownBy(() -> loader.loadFromString("apiVersion: [brix.io/v1\n"))

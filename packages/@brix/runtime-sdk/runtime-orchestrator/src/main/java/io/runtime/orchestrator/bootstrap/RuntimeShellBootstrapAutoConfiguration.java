@@ -363,6 +363,8 @@ public class RuntimeShellBootstrapAutoConfiguration {
      * @param dispatcher single L2B dispatcher
      * @param runtimeView read-only Runtime view
      * @param properties bootstrap properties
+     * @param fatalActionProvider what a Standalone or Local Host does after a fatal failure
+     * @param metrics the modules' meter, when the host has Micrometer
      * @return Host coordinator
      */
     @Bean
@@ -373,7 +375,8 @@ public class RuntimeShellBootstrapAutoConfiguration {
             PluginEndpointDispatcher dispatcher,
             HostRuntimeOperationalView runtimeView,
             RuntimeShellBootstrapProperties properties,
-            ObjectProvider<RuntimeShellFatalAction> fatalActionProvider) {
+            ObjectProvider<RuntimeShellFatalAction> fatalActionProvider,
+            ObjectProvider<ModuleMetrics> metrics) {
         if (properties.getFatalExitCode() <= 0) {
             throw new IllegalStateException("brix.runtime-shell.fatal-exit-code must be positive");
         }
@@ -391,7 +394,8 @@ public class RuntimeShellBootstrapAutoConfiguration {
             operationalModules,
             dispatcher,
             runtimeView,
-            fatalAction);
+            fatalAction,
+            metrics.getIfAvailable(() -> ModuleMetrics.NOOP));
     }
 
     /**
@@ -527,6 +531,18 @@ public class RuntimeShellBootstrapAutoConfiguration {
         @ConditionalOnMissingBean(name = "runtimeShellTrustedProxies")
         TrustedProxies runtimeShellTrustedProxies(RuntimeShellBootstrapProperties properties, Environment environment) {
             return new TrustedProxies(properties.getTrustedProxies(), environment);
+        }
+    }
+
+    /** The modules' meter, when the host has Micrometer (standard-link plan D301). */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "io.micrometer.core.instrument.MeterRegistry")
+    static class ModuleMeters {
+
+        @Bean
+        @ConditionalOnMissingBean
+        ModuleMetrics moduleMetrics(ObjectProvider<io.micrometer.core.instrument.MeterRegistry> registry) {
+            return new MicrometerModuleMetrics(registry::getIfAvailable);
         }
     }
 

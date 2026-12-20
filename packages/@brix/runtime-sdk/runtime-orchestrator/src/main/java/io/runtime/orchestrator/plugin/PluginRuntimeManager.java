@@ -348,11 +348,23 @@ public final class PluginRuntimeManager {
         for (ManagedPlugin plugin : new ArrayList<>(plugins.values())) {
             resolvePlugin(plugin, sdk);
         }
-        validateEventContractsAcrossPlugins();
-        validateCommandContractsAcrossPlugins();
-        validateQueryContractsAcrossPlugins();
+        validateContractsAcrossPlugins();
         bindProvidedInternalContracts(internalProviderDiscovery.get());
         return states();
+    }
+
+    /**
+     * Checks what the plugins need of each other. What a plugin provides is gone once it is left out, so the others are
+     * checked again without it until no further one is left out (root BRX-RS-BOOT-012).
+     */
+    private void validateContractsAcrossPlugins() {
+        int loaded;
+        do {
+            loaded = loadedPlugins().size();
+            validateEventContractsAcrossPlugins();
+            validateCommandContractsAcrossPlugins();
+            validateQueryContractsAcrossPlugins();
+        } while (loadedPlugins().size() < loaded);
     }
 
     /**
@@ -370,6 +382,7 @@ public final class PluginRuntimeManager {
                 startPlugin(plugin);
             }
         }
+        validateContractsAcrossPlugins();
         return states();
     }
 
@@ -531,19 +544,30 @@ public final class PluginRuntimeManager {
      * Returns the plugin whose manifest declares the event type under {@code events.publishes}.
      *
      * @param eventType event type
-     * @return the only declaring plugin, or empty when none or several declare it
+     * @return the only declaring plugin, or empty when none or several declare it. A plugin that was left out counts
+     *         only when no other declares the type: its earlier events, and those another host publishes, are still
+     *         delivered
      */
     public synchronized Optional<String> eventPublisher(String eventType) {
-        List<String> publishers = plugins.values().stream()
-            .filter(plugin -> plugin.descriptor.eventPublications().containsKey(eventType))
-            .map(ManagedPlugin::id)
-            .toList();
-        return publishers.size() == 1 ? Optional.of(publishers.get(0)) : Optional.empty();
+        return publisherOf(eventType).map(ManagedPlugin::id);
+    }
+
+    private Optional<ManagedPlugin> publisherOf(String eventType) {
+        return ownerOf(descriptor -> descriptor.eventPublications().containsKey(eventType));
+    }
+
+    /** The only plugin that declares it. One that was left out counts only when no other does. */
+    private Optional<ManagedPlugin> ownerOf(Predicate<PluginRuntimeDescriptor> declares) {
+        List<ManagedPlugin> declaring =
+            plugins.values().stream().filter(plugin -> declares.test(plugin.descriptor)).toList();
+        List<ManagedPlugin> loaded = declaring.stream().filter(plugin -> !plugin.leftOut).toList();
+        List<ManagedPlugin> owners = loaded.isEmpty() ? declaring : loaded;
+        return owners.size() == 1 ? Optional.of(owners.get(0)) : Optional.empty();
     }
 
     /**
-     * Returns every manifest subscription to the event type, whatever state its plugin is in, with the
-     * handler once the plugin has started and bound it.
+     * Returns every subscription to the event type in the manifests of the plugins this host did not leave out, with
+     * the handler once the plugin has started and bound it.
      *
      * @param eventType event type
      * @return the declared subscriptions
@@ -553,8 +577,8 @@ public final class PluginRuntimeManager {
     }
 
     /**
-     * Returns every manifest subscription of every event type, whatever state its plugin is in, with the
-     * handler once the plugin has started and bound it.
+     * Returns every subscription in the manifests of the plugins this host did not leave out, with the handler once
+     * the plugin has started and bound it.
      *
      * @return the declared subscriptions
      */
@@ -563,33 +587,27 @@ public final class PluginRuntimeManager {
     }
 
     /**
-     * Returns the reliability the plugin that publishes the event type declares for it.
-     *
-     * @param eventType event type
-     * @return the declared reliability, or empty when no plugin, or more than one, declares the type
-     */
-    public synchronized Optional<EventReliability> eventReliability(String eventType) {
-        List<PluginRuntimeDescriptor.EventPublication> declared = plugins.values().stream()
-            .map(plugin -> plugin.descriptor.eventPublications().get(eventType))
-            .filter(Objects::nonNull)
-            .toList();
-        return declared.size() == 1 ? Optional.of(declared.get(0).reliability()) : Optional.empty();
-    }
-
-    /**
-     * Returns the event types the plugins declare under {@code events.publishes}.
+     * Returns the event types the plugins of this host publish, without those of a plugin that was left out.
      *
      * @return the published event types
      */
     public synchronized Set<String> eventPublications() {
         Set<String> published = new LinkedHashSet<>();
-        plugins.values().forEach(plugin -> published.addAll(plugin.descriptor.eventPublications().keySet()));
+        loadedPlugins().forEach(plugin -> published.addAll(plugin.descriptor.eventPublications().keySet()));
         return Set.copyOf(published);
+    }
+
+    /**
+     * The plugins this host did not leave out. A plugin that was left out takes no messages: a consumer of its
+     * subscription or its command would hold partitions, and deliver nothing, while another host runs the plugin.
+     */
+    private List<ManagedPlugin> loadedPlugins() {
+        return plugins.values().stream().filter(plugin -> !plugin.leftOut).toList();
     }
 
     private List<EventSubscriber> eventSubscribers(Predicate<PluginRuntimeDescriptor.EventSubscription> wanted) {
         List<EventSubscriber> declared = new ArrayList<>();
-        for (ManagedPlugin plugin : plugins.values()) {
+        for (ManagedPlugin plugin : loadedPlugins()) {
             boolean started = plugin.state.lifecycleState() == PluginLifecycleState.STARTED;
             for (PluginRuntimeDescriptor.EventSubscription subscription : plugin.descriptor.eventSubscriptions().values()) {
                 if (!wanted.test(subscription)) {
@@ -719,10 +737,7 @@ public final class PluginRuntimeManager {
      */
     private void validateCommandContractsAcrossPlugins() {
         Map<String, List<ManagedPlugin>> providers = new LinkedHashMap<>();
-        for (ManagedPlugin plugin : plugins.values()) {
-            if (plugin.state.lifecycleState() != PluginLifecycleState.RESOLVED) {
-                continue;
-            }
+        for (ManagedPlugin plugin : loadedPlugins()) {
             for (String commandType : plugin.descriptor.providedCommands().keySet()) {
                 providers.computeIfAbsent(commandType, ignored -> new ArrayList<>()).add(plugin);
             }
@@ -736,10 +751,7 @@ public final class PluginRuntimeManager {
                 }
             }
         });
-        for (ManagedPlugin consumer : new ArrayList<>(plugins.values())) {
-            if (consumer.state.lifecycleState() != PluginLifecycleState.RESOLVED) {
-                continue;
-            }
+        for (ManagedPlugin consumer : loadedPlugins()) {
             try {
                 for (PluginRuntimeDescriptor.ConsumedCommand consumed : consumer.descriptor.consumedCommands().values()) {
                     List<ManagedPlugin> declaring = providers.getOrDefault(consumed.commandType(), List.of());
@@ -768,13 +780,9 @@ public final class PluginRuntimeManager {
      * provider, a required query finds its provider, and required queries form no cycle.
      */
     private void validateQueryContractsAcrossPlugins() {
-        Map<String, PluginRuntimeDescriptor> resolved = new LinkedHashMap<>();
-        for (ManagedPlugin plugin : plugins.values()) {
-            if (plugin.state.lifecycleState() == PluginLifecycleState.RESOLVED) {
-                resolved.put(plugin.id(), plugin.descriptor);
-            }
-        }
-        if (resolved.values().stream().allMatch(descriptor -> descriptor.providedQueries().isEmpty()
+        Map<String, PluginRuntimeDescriptor> loaded = new LinkedHashMap<>();
+        loadedPlugins().forEach(plugin -> loaded.put(plugin.id(), plugin.descriptor));
+        if (loaded.values().stream().allMatch(descriptor -> descriptor.providedQueries().isEmpty()
                 && descriptor.consumedQueries().isEmpty())) {
             return;
         }
@@ -782,7 +790,7 @@ public final class PluginRuntimeManager {
         if (loader == null) {
             loader = PluginRuntimeManager.class.getClassLoader();
         }
-        queries.resolve(resolved, loader).forEach((pluginId, reason) ->
+        queries.resolve(loaded, loader).forEach((pluginId, reason) ->
             handleStartupFailure(plugins.get(pluginId), new PluginRuntimeException(reason)));
     }
 
@@ -816,6 +824,18 @@ public final class PluginRuntimeManager {
     }
 
     /**
+     * Returns the plugin whose records tell what became of a command: its provider, also one this host left out,
+     * since another host may run it.
+     *
+     * @param commandType the command type
+     * @return its declaration without a handler, or empty when none or several plugins declare it
+     */
+    public synchronized Optional<CommandProvider> commandOwner(String commandType) {
+        return ownerOf(descriptor -> descriptor.providedCommands().containsKey(commandType)).map(plugin ->
+            new CommandProvider(plugin.id(), plugin.descriptor.providedCommands().get(commandType), null, null));
+    }
+
+    /**
      * Reads the statuses of the plugins' commands with this reader from now on (standard-link plan point 7). The host
      * gives it when it creates the runtime; until then every command reads as unknown.
      *
@@ -835,13 +855,14 @@ public final class PluginRuntimeManager {
     }
 
     /**
-     * Returns every provided command, with its handler once its plugin has started.
+     * Returns every command the plugins of this host provide, without those of a plugin that was left out, with its
+     * handler once its plugin has started.
      *
      * @return the providers
      */
     public synchronized List<CommandProvider> commandProviders() {
         List<CommandProvider> providers = new ArrayList<>();
-        for (ManagedPlugin plugin : plugins.values()) {
+        for (ManagedPlugin plugin : loadedPlugins()) {
             boolean started = plugin.state.lifecycleState() == PluginLifecycleState.STARTED;
             for (PluginRuntimeDescriptor.ProvidedCommand command : plugin.descriptor.providedCommands().values()) {
                 CreatedCommandHandler created = started ? plugin.commandHandlers.get(command.handlerId()) : null;
@@ -1098,7 +1119,6 @@ public final class PluginRuntimeManager {
         }
         for (PluginRuntimeDescriptor.EventSubscription subscription
                 : plugin.descriptor.eventSubscriptions().values()) {
-            validateIdempotencyPolicy(plugin, subscription);
             validateSubscriptionContract(plugin, subscription);
         }
         validatePublicationContracts(plugin);
@@ -1263,6 +1283,12 @@ public final class PluginRuntimeManager {
             throw new PluginRuntimeException(where + " names unknown retry policy '" + subscription.retryPolicyRef()
                 + "'; known: " + EventPolicies.RETRY);
         }
+        if (!PluginRuntimeDescriptor.EventSubscription.IDEMPOTENCY_POLICIES
+                .contains(subscription.idempotencyPolicyRef())) {
+            throw new PluginRuntimeException(where + " names unknown idempotency policy '"
+                + subscription.idempotencyPolicyRef() + "'; known: "
+                + PluginRuntimeDescriptor.EventSubscription.IDEMPOTENCY_POLICIES);
+        }
         if (!EventPolicies.TIMEOUT.contains(subscription.timeoutPolicyRef())) {
             throw new PluginRuntimeException(where + " names unknown timeout policy '"
                 + subscription.timeoutPolicyRef() + "'; known: " + EventPolicies.TIMEOUT);
@@ -1326,10 +1352,7 @@ public final class PluginRuntimeManager {
      */
     private void validateEventContractsAcrossPlugins() {
         Map<String, List<ManagedPlugin>> publishers = new LinkedHashMap<>();
-        for (ManagedPlugin plugin : plugins.values()) {
-            if (plugin.state.lifecycleState() != PluginLifecycleState.RESOLVED) {
-                continue;
-            }
+        for (ManagedPlugin plugin : loadedPlugins()) {
             for (String eventType : plugin.descriptor.eventPublications().keySet()) {
                 publishers.computeIfAbsent(eventType, ignored -> new ArrayList<>()).add(plugin);
             }
@@ -1343,13 +1366,11 @@ public final class PluginRuntimeManager {
                 }
             }
         });
-        for (ManagedPlugin subscriber : new ArrayList<>(plugins.values())) {
-            if (subscriber.state.lifecycleState() != PluginLifecycleState.RESOLVED) {
-                continue;
-            }
+        for (ManagedPlugin subscriber : loadedPlugins()) {
             try {
                 for (PluginRuntimeDescriptor.EventSubscription subscription
                         : subscriber.descriptor.eventSubscriptions().values()) {
+                    requireInbox(subscriber, subscription);
                     List<ManagedPlugin> declaring = publishers.getOrDefault(subscription.eventType(), List.of());
                     if (declaring.size() != 1) {
                         continue;
@@ -1376,19 +1397,15 @@ public final class PluginRuntimeManager {
 
     /**
      * A subscription records each event in its owner's persistent inbox, or keeps none, which only a BEST_EFFORT
-     * event type allows (root BRX-RS-MANIFEST-025, MANIFEST-026). A type no installed plugin publishes is not judged:
-     * no event of it can be delivered.
+     * event type allows (root BRX-RS-MANIFEST-025). A type no installed plugin publishes is not judged: no event of it
+     * can be delivered.
      */
-    private void validateIdempotencyPolicy(ManagedPlugin plugin, PluginRuntimeDescriptor.EventSubscription subscription) {
-        String policy = subscription.idempotencyPolicyRef();
-        if (!PluginRuntimeDescriptor.EventSubscription.IDEMPOTENCY_POLICIES.contains(policy)) {
-            throw new PluginRuntimeException("Plugin '" + plugin.id() + "' subscription '"
-                + subscription.subscriptionId() + "' names unknown idempotency policy '" + policy + "'");
-        }
+    private void requireInbox(ManagedPlugin plugin, PluginRuntimeDescriptor.EventSubscription subscription) {
         if (subscription.persistentInbox()) {
             return;
         }
-        Optional<EventReliability> published = eventReliability(subscription.eventType());
+        Optional<EventReliability> published = publisherOf(subscription.eventType())
+            .map(publisher -> publisher.descriptor.eventPublications().get(subscription.eventType()).reliability());
         if (published.isPresent() && published.get() != EventReliability.BEST_EFFORT) {
             throw new PluginRuntimeException("Plugin '" + plugin.id() + "' subscription '"
                 + subscription.subscriptionId() + "' keeps no inbox, but " + subscription.eventType() + " is "
@@ -1398,11 +1415,7 @@ public final class PluginRuntimeManager {
 
     private void bindProvidedInternalContracts(List<InternalContractProvider> providers) {
         List<InternalContractProvider> available = providers == null ? List.of() : List.copyOf(providers);
-        for (ManagedPlugin plugin : plugins.values()) {
-            if (plugin.state.lifecycleState() != PluginLifecycleState.RESOLVED) {
-                // A plugin that is left out provides nothing (root BRX-RS-BOOT-012).
-                continue;
-            }
+        for (ManagedPlugin plugin : loadedPlugins()) {
             boolean provides = !plugin.descriptor.providedInternalContracts().isEmpty();
             List<InternalContractProvider> sameArtifact = available.stream()
                 .filter(provider -> codeSource(plugin.provider.getClass()).equals(codeSource(provider.getClass())))
@@ -1486,7 +1499,8 @@ public final class PluginRuntimeManager {
                 ? cause
                 : new PluginRuntimeException("Required plugin '" + plugin.id() + "' failed to start", cause);
         }
-        log.warn("Optional plugin '{}' failed to start and was not loaded: {}", plugin.id(), cause.getMessage());
+        plugin.leftOut = true;
+        log.warn("event=module.not_loaded module={} reason={}", plugin.id(), cause.getMessage(), cause);
     }
 
     private List<EndpointRoute> endpointRoutes() {
@@ -1572,6 +1586,8 @@ public final class PluginRuntimeManager {
         private Map<String, PublishedQuery> queries = Map.of();
         private Map<String, ManagedTask> tasks = Map.of();
         private PluginRuntimeState state;
+        /** It is optional and could not start. Its state does not say so: a host that stops stops its plugins too. */
+        private boolean leftOut;
 
         private ManagedPlugin(BrixPlugin provider, PluginRuntimeDescriptor descriptor) {
             this.provider = provider;

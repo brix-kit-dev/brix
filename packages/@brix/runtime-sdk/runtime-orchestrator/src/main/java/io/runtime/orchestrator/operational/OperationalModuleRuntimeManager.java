@@ -138,7 +138,7 @@ public final class OperationalModuleRuntimeManager {
                 "Operational Runtime modules are not in the prepared state");
         }
         started = true;
-        for (ManagedModule module : new ArrayList<>(modules.values())) {
+        for (ManagedModule module : resolvedModules()) {
             try {
                 startModule(module);
             } catch (RuntimeException e) {
@@ -158,7 +158,7 @@ public final class OperationalModuleRuntimeManager {
             throw failure("operational.routes.invalid_state", "Operational modules are not prepared");
         }
         List<EndpointRouteDeclaration> declarations = new ArrayList<>();
-        for (ManagedModule module : modules.values()) {
+        for (ManagedModule module : resolvedModules()) {
             for (OperationalModuleDescriptor.EndpointDeclaration endpoint
                     : module.descriptor.endpoints().values()) {
                 declarations.add(new EndpointRouteDeclaration(
@@ -261,6 +261,11 @@ public final class OperationalModuleRuntimeManager {
      */
     public synchronized List<OperationalModuleRuntimeState> states() {
         return modules.values().stream().map(module -> module.state).toList();
+    }
+
+    private List<ManagedModule> resolvedModules() {
+        return modules.values().stream()
+            .filter(module -> module.state.lifecycleState() == PluginLifecycleState.RESOLVED).toList();
     }
 
     private void prepareModule(ManagedModule module) {
@@ -489,7 +494,7 @@ public final class OperationalModuleRuntimeManager {
                 ? cause
                 : failure("operational.start_failed", "Required operational module failed to start", cause);
         }
-        modules.remove(module.id());
+        log.warn("event=module.not_loaded module={} reason={}", module.id(), cause.getMessage(), cause);
     }
 
     private void verifyRequiredProviders() {

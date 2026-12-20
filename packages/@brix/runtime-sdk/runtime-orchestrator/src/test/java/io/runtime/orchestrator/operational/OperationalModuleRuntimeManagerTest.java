@@ -18,6 +18,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import io.runtime.manifest.version.ArtifactVersion;
 import io.runtime.manifest.version.BrixRange;
@@ -73,8 +75,9 @@ class OperationalModuleRuntimeManagerTest {
         assertFalse(manager.ready());
     }
 
-    @Test
-    void aModuleThatDoesNotSupportTheHostsRuntimeStopsTheHost() {
+    @ParameterizedTest(name = "required: {0}")
+    @ValueSource(booleans = {true, false})
+    void aModuleThatDoesNotSupportTheHostsRuntimeStopsTheHost(boolean required) {
         // Root BRX-RS-HOST-017; standard-link plan D301: the runtime it carries says which version the host runs.
         OperationalModuleDescriptor later = new OperationalModuleDescriptor(
             new OperationalModuleIdentity("later-module", "9.0.0", "runtime-tests"),
@@ -83,7 +86,8 @@ class OperationalModuleRuntimeManagerTest {
         OperationalModuleRuntimeManager manager = manager(() -> List.of(
             new ServiceLoaderOperationalModuleDiscovery.DiscoveredOperationalModule(
                 operationalModuleWithoutBindings(), later,
-                getClass().getProtectionDomain().getCodeSource().getLocation())), List.of("later-module"));
+                getClass().getProtectionDomain().getCodeSource().getLocation())),
+            required ? List.of("later-module") : List.of());
 
         OperationalRuntimeException refused = assertThrows(OperationalRuntimeException.class, manager::prepare);
 
@@ -91,6 +95,58 @@ class OperationalModuleRuntimeManagerTest {
         assertEquals("Operational module 'later-module' supports runtime-orchestrator >=9.0.0 <10.0.0, but this host "
             + "carries " + ArtifactVersion.read("runtime-orchestrator", getClass().getClassLoader()),
             refused.getMessage());
+    }
+
+    @Test
+    void anOptionalModuleThatCannotStartIsLeftOutAndItsStateSaysWhy() {
+        // Root BRX-RS-HOST-008: for example, the plugin that provides the contract it needs was left out.
+        OperationalModuleDescriptor.EndpointDeclaration endpoint =
+            descriptor("needs-a-contract").endpoints().values().iterator().next();
+        OperationalModuleDescriptor needsAContract = new OperationalModuleDescriptor(
+            new OperationalModuleIdentity("needs-a-contract", "3.2.0", "runtime-tests"), TestRanges.RUNTIME, List.of(),
+            List.of(new OperationalModuleDescriptor.RequiredInternalContract("test.contract", Runnable.class.getName(),
+                TestRanges.V1, true, "test.contract")),
+            java.util.Set.of("test.contract"), java.util.Map.of(endpoint.endpointId(), endpoint), java.util.Map.of());
+        AtomicBoolean started = new AtomicBoolean();
+        PlatformOperationalModule provider = new PlatformOperationalModule() {
+            @Override
+            public void configure(OperationalBootstrapContext bootstrap) {
+                bootstrap.bindEndpointHandlerFactory("runtime.status", context -> request -> "ok");
+            }
+
+            @Override
+            public void onStart(OperationalContext context) {
+                started.set(true);
+            }
+
+            @Override
+            public void onStop() {
+            }
+
+            @Override
+            public io.runtime.sdk.plugin.BrixHealth health() {
+                return io.runtime.sdk.plugin.BrixHealth.up();
+            }
+        };
+        OperationalModuleRuntimeManager manager = manager(() -> List.of(
+            new ServiceLoaderOperationalModuleDiscovery.DiscoveredOperationalModule(provider, needsAContract,
+                getClass().getProtectionDomain().getCodeSource().getLocation())), List.of());
+
+        manager.prepare();
+
+        OperationalModuleRuntimeState state = manager.states().get(0);
+        assertEquals("needs-a-contract", state.identity().moduleId());
+        assertEquals(PluginLifecycleState.STOPPED, state.lifecycleState());
+        assertEquals("internal_contract.provider_missing", state.diagnosticCode());
+        assertEquals(List.of(), manager.preparedRouteDeclarations(), "its paths are free for others");
+
+        manager.startPrepared();
+        manager.markPublished();
+
+        assertFalse(started.get());
+        assertEquals(PluginLifecycleState.STOPPED, manager.states().get(0).lifecycleState());
+        assertEquals(List.of(), manager.preparedRoutes());
+        assertTrue(manager.ready());
     }
 
     @Test

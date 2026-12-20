@@ -74,10 +74,10 @@ public final class CommandStatusReader implements CommandStatuses {
         if (commandId == null || commandId.isBlank()) {
             throw new IllegalArgumentException("commandId must not be blank");
         }
-        Optional<PluginRuntimeManager.CommandProvider> provider = providers.providerOf(commandType);
-        if (provider.isPresent()) {
-            String ownerId = provider.get().pluginId();
-            String handlerId = provider.get().command().handlerId();
+        Optional<PluginRuntimeManager.CommandProvider> owner = providers.ownerOf(commandType);
+        if (owner.isPresent()) {
+            String ownerId = owner.get().pluginId();
+            String handlerId = owner.get().command().handlerId();
             OwnerCommandIdempotency store = records.get();
             Optional<CommandRecord> record = store == null ? Optional.empty()
                 : store.find(ownerId, handlerId, commandId);

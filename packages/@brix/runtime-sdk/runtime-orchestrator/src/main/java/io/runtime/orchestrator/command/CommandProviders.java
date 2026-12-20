@@ -36,6 +36,17 @@ public interface CommandProviders {
     Optional<PluginRuntimeManager.CommandProvider> providerOf(String commandType);
 
     /**
+     * Returns the plugin whose records tell what became of a command: its provider, also one this host left out, since
+     * another host may run it.
+     *
+     * @param commandType the command type
+     * @return its declaration, or empty when none or several plugins declare it
+     */
+    default Optional<PluginRuntimeManager.CommandProvider> ownerOf(String commandType) {
+        return providerOf(commandType);
+    }
+
+    /**
      * Returns every provided command.
      *
      * @return the providers
@@ -76,6 +87,11 @@ public interface CommandProviders {
             @Override
             public Optional<PluginRuntimeManager.CommandProvider> providerOf(String commandType) {
                 return runtime.commandProvider(commandType);
+            }
+
+            @Override
+            public Optional<PluginRuntimeManager.CommandProvider> ownerOf(String commandType) {
+                return runtime.commandOwner(commandType);
             }
 
             @Override

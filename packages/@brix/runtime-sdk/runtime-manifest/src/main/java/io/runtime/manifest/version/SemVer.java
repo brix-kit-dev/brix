@@ -32,17 +32,15 @@ public final class SemVer implements Comparable<SemVer> {
 
     private static final String IDENTIFIER = "(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)";
 
-    /** The syntax of a version; the JSON Schemas of the manifests have the same pattern. */
-    static final String SYNTAX = NUMBER + "\\." + NUMBER + "\\." + NUMBER
+    /**
+     * The syntax of a version; the JSON Schemas of the manifests have the same pattern. A version has at most 256
+     * characters, which the pattern looks at first: a message carries the text its sender wrote, and matching thousands
+     * of labels would overflow the stack.
+     */
+    static final String SYNTAX = "(?![^ ]{257})" + NUMBER + "\\." + NUMBER + "\\." + NUMBER
         + "(?:-" + IDENTIFIER + "(?:\\." + IDENTIFIER + ")*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?";
 
     private static final Pattern PATTERN = Pattern.compile(SYNTAX);
-
-    /**
-     * The longest text read as a version. A message carries the text its sender wrote, and matching thousands of labels
-     * would overflow the stack.
-     */
-    private static final int MAX_LENGTH = 256;
 
     private final int major;
     private final int minor;
@@ -83,7 +81,7 @@ public final class SemVer implements Comparable<SemVer> {
      * @return whether {@link #parse} reads it
      */
     public static boolean isVersion(String text) {
-        return text != null && text.length() <= MAX_LENGTH && PATTERN.matcher(text).matches();
+        return text != null && PATTERN.matcher(text).matches();
     }
 
     /**

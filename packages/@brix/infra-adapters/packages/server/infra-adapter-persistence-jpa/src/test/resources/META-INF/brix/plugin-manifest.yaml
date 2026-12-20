@@ -40,7 +40,7 @@ events:
   # OwnerOutboxEventBusTest: what the owner's outbox accepts.
   publishes:
     - eventType: MemberAccepted
-      schemaRef: brix://schemas/test-owner/member-accepted/1.0.0
+      schemaRef: brix://schemas/test-owner/member-accepted/1.2.0
       version: 1.2.0
       reliability: CRITICAL
     - eventType: Heartbeat

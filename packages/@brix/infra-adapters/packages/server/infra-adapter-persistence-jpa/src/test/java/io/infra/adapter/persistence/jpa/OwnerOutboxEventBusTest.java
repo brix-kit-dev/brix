@@ -381,7 +381,7 @@ class OwnerOutboxEventBusTest {
         sometimes.setEventType("MemberAccepted");
         sometimes.setVersion("1.2.0");
         sometimes.setReliability("SOMETIMES");
-        sometimes.setSchemaRef("brix://schemas/test-owner/member-accepted/1.0.0");
+        sometimes.setSchemaRef("brix://schemas/test-owner/member-accepted/1.2.0");
         OwnerOutboxEventBus unknown = new OwnerOutboxEventBus(OWNER, outbox, List.of(sometimes), SCHEMAS, dataSource,
             Clock.fixed(NOW, ZoneOffset.UTC));
         MemberAcceptedEvent event = new MemberAcceptedEvent("910001");

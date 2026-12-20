@@ -1032,11 +1032,13 @@ The [Backend Development Guide](./backend-development.md#the-manifest) describes
 
 Every version and every range in a manifest is written by one rule, whatever the field:
 
-- A **version** has three numbers, `1.4.0`, and a label when it is a prerelease, `1.4.0-rc.1`: at most 256 characters.
-  `1.4`, `v1.4.0` and `latest` are no versions.
+- A **version** has three numbers of at most nine digits, `1.4.0`, and a label when it is a prerelease, `1.4.0-rc.1`:
+  at most 256 characters in all. Build metadata, `1.4.0+build.7`, may be written and makes no difference. `1.4`,
+  `v1.4.0` and `latest` are no versions. The version a `schemaRef` ends in is a release, and an event's `version` is the
+  same one.
 - A **range** is an exact version, or a lower bound (`>=` or `>`) and an upper bound (`<=` or `<`) with one space
-  between them: `">=1.2.0 <2.0.0"`. Both bounds are always written. There is no `^`, `~`, wildcard, comma or `||`, and
-  a range no version fits is refused.
+  between them: `">=1.2.0 <2.0.0"`. Both bounds are always written, and the lower one lies below the upper one: to take
+  a single version, write that version. There is no `^`, `~`, wildcard, comma or `||`.
 - A prerelease fits only a range that names a prerelease of the same release. `">=1.2.0 <2.0.0"` takes neither
   `1.5.0-rc.1` nor `2.0.0-rc.1`; `">=1.2.0-rc.1 <2.0.0"` takes `1.2.0-rc.2`.
 
@@ -1049,8 +1051,12 @@ A manifest written otherwise does not load, and a host that carries one does not
 | `commands.consumes[].versionRange` | The version at the end of the provider's request schema | The sender does not start |
 | `queries.consumes[].versionRange` | The version at the end of the provider's request schema | A plugin that requires the query does not start, another's calls fail with `query.provider_missing` |
 
-A host that requires a plugin which does not start does not start either; any other host runs without the plugin. The
-provider of a command names no range: it takes the releases of its own major version and parks a command of another.
+The `version` ranges under `capabilities` and `ui.web.runtimeRange` are written by the same rule and compared with
+nothing yet. The provider of a command names no range: it takes the releases of its own major version and parks a
+command of another.
+
+A host that requires a plugin which does not start does not start either. Any other host leaves the plugin out and runs
+without it: see [A Plugin the Host Leaves Out](./deployment.md#a-plugin-the-host-leaves-out).
 
 ## Summary
 

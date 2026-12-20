@@ -123,6 +123,12 @@ public final class SubscriptionDelivery {
             if (unavailable(failure)) {
                 return waitOrPark(message, failure.errorCode(), attempt, waited);
             }
+            if (failure.permanent()) {
+                // The parked record keeps only the code, and that does not say, for example, which version it was.
+                log.warn("event=event.refused subscription={} type={} event_id={} code={} reason={}",
+                    subscription.name(), message.messageType(), message.eventId(), failure.errorCode(),
+                    failure.getMessage());
+            }
             return failed(message, failure.errorCode(), failure.permanent(), attempt);
         } catch (RuntimeException | Error failure) {
             // An Error from a handler fails this delivery, not the consumer's thread (Kafka design §14 K10).

@@ -327,7 +327,10 @@ All notable changes to Brix Framework are documented here.
   - An event or command whose version does not read is parked at its first delivery. It had been tried again until its
     attempts were used up.
   - The `schemaRef` of a command and of an event ends in its released version, as a query's had to:
-    `brix://schemas/<module>/<name>/<version>`.
+    `brix://schemas/<module>/<name>/<version>`. The `version` of a published event is that one; another was refused only
+    when the host started, not when the plugin was built.
+  - A manifest that is refused names its plugin, and a message that can never be taken is logged with the reason, in
+    `event=event.refused`.
   - `create-brix` takes a version and a range by the same rule, and `--runtime-range` holds `--runtime-version`.
 
   All of them are tested with the same file, `platform-devtools/schemas/brix-range.v1.vectors.json`. See
@@ -336,6 +339,23 @@ All notable changes to Brix Framework are documented here.
   `runtime.supportedRange`, so a plugin for a later runtime started and failed wherever it used what the host lacks. The
   host now compares the range with the `runtime-sdk-api` it carries: one that requires the plugin does not start,
   another leaves the plugin out, with a message that names both. `runtime.compiledAgainst` lies in the range too.
+- **A host that leaves a plugin out runs as if it were not installed, and says so** (root BRX-RS-HOST-008, BOOT-012).
+  An optional plugin that could not start was left out, yet the host still bound its internal contracts and still read
+  its events and commands, which it could not deliver; and nothing but a line in the log said that it was missing.
+  - The host subscribes to nothing for the plugin and provides none of its commands: a sender on that host gets
+    `command.provider_missing`. The messages wait in Kafka for a host that runs the plugin.
+  - What the plugin published before is still delivered, and a sender still reads what became of a command it sent.
+    When two plugins declare one event type, the one that runs is its publisher.
+  - The others are judged again without it, also when it fails only in its own start: a plugin that requires one of its
+    commands or queries is left out too, or stops the host when the host requires it.
+  - The internal contracts of a plugin that is left out before it starts are not bound. A host with an operational
+    module that requires one of them does not start any more: name the plugin in
+    `brix.runtime-shell.required-plugins`, and the failure says why the plugin does not start.
+  - The gauge `brix.module.loaded` is 0 for a module that was left out and 1 for one that runs, the log names it in
+    `event=module.not_loaded`, and the host's health lists an operational module that was left out as `STOPPED`. Alert
+    on the gauge. A host that builds `HostBootstrapCoordinator` itself hands it a `ModuleMetrics`.
+
+  See [A Plugin the Host Leaves Out](../guides/deployment.md#a-plugin-the-host-leaves-out).
 - **The runtime's artifacts say their version themselves** (root BRX-RS-CAP-016, HOST-017). An operational module's
   `runtime.supportedRange` was compared with the setting `brix.runtime-shell.runtime-version`, which could say anything
   (see Removed). It is compared with the `runtime-orchestrator` the host carries. `runtime-sdk-api` and

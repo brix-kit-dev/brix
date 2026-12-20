@@ -147,18 +147,19 @@ public final class PluginManifestLoader {
             throw new ManifestLoadException("Failed to parse plugin manifest YAML: the document is empty");
         }
         ValidationResult result = PluginManifestSchema.check(document);
+        String pluginId = document.at("/metadata/pluginId").asString(null);
         PluginManifest manifest;
         try {
             manifest = yamlMapper.treeToValue(document, PluginManifest.class);
         } catch (JacksonException e) {
             if (!result.isValid()) {
-                throw new ManifestValidationException(result);
+                throw new ManifestValidationException(pluginId, result);
             }
             throw new ManifestLoadException("Failed to parse plugin manifest YAML", e);
         }
         result.merge(validator.validate(manifest));
         if (!result.isValid()) {
-            throw new ManifestValidationException(result);
+            throw new ManifestValidationException(pluginId, result);
         }
         return manifest;
     }

@@ -17,12 +17,18 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 
 import io.runtime.orchestrator.event.conformance.ConformanceWorld;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
@@ -218,11 +224,17 @@ class SubscriptionDeliveryTest {
     @ParameterizedTest
     @ValueSource(strings = {"2.0.0", "1.1.0-rc.1", "1.0", "latest"})
     void aVersionTheSubscriptionDoesNotTakeParksOnTheFirstAttempt(String version) {
-        SubscriptionDelivery.Outcome outcome = delivery.receive(event(version), 1);
+        List<String> warnings = new ArrayList<>();
+
+        SubscriptionDelivery.Outcome outcome = warned(() -> delivery.receive(event(version), 1), warnings);
 
         assertEquals(SubscriptionDelivery.Kind.PARK, outcome.kind());
         assertEquals(EventDelivery.SCHEMA_UNSUPPORTED, outcome.errorCode());
         assertEquals(0, world.calls());
+        assertEquals(List.of("event=event.refused subscription=" + subscription.name() + " type="
+            + ConformanceWorld.EVENT + " event_id=event-1 code=" + EventDelivery.SCHEMA_UNSUPPORTED + " reason="
+            + ConformanceWorld.HANDLER + " does not accept " + ConformanceWorld.EVENT + " " + version), warnings,
+            "the parked record keeps only the code, so the log says which version it was");
     }
 
     @Test
@@ -232,6 +244,21 @@ class SubscriptionDeliveryTest {
 
         assertEquals(EventDelivery.SUBSCRIPTION_UNKNOWN, refused.errorCode());
         assertTrue(refused.permanent());
+    }
+
+    private static SubscriptionDelivery.Outcome warned(
+            Supplier<SubscriptionDelivery.Outcome> work, List<String> warnings) {
+        Logger logger = (Logger) LoggerFactory.getLogger(SubscriptionDelivery.class);
+        ListAppender<ILoggingEvent> logged = new ListAppender<>();
+        logged.start();
+        logger.addAppender(logged);
+        try {
+            return work.get();
+        } finally {
+            logger.detachAppender(logged);
+            logged.list.stream().filter(line -> line.getLevel() == Level.WARN).map(ILoggingEvent::getFormattedMessage)
+                .forEach(warnings::add);
+        }
     }
 
     private static SubscriptionDelivery.Waited waited(int times, Duration sofar) {

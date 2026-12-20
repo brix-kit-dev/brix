@@ -597,6 +597,28 @@ scrape_configs:
       - targets: ['brix-app:8080']
 ```
 
+### A Plugin the Host Leaves Out
+
+A host that names a plugin under `brix.runtime-shell.required-plugins` does not start without it. Any other plugin that
+cannot start is left out: it does not support the host's runtime, a command it requires has no provider, or its own
+start fails. The host then runs as if the plugin were not installed:
+
+- It serves none of the plugin's endpoints, queries, commands and tasks. A plugin that requires one of its queries or
+  commands is left out too, or stops the host when the host requires it.
+- It takes no messages for the plugin. They wait in Kafka for a host that runs it, at most as long as the topics keep
+  them (7 days by default). Messages parked for the plugin can be replayed or discarded again once it runs.
+- What the plugin published before is still sent and delivered, and senders still read what became of the commands it
+  took.
+
+Nothing else tells you, and the plugin does not come back by itself: the host has to be restarted once the cause is
+gone. So alert on the gauge `brix_module_loaded{module}`, which is 0 for a plugin that was left out and 1 for every
+module the host runs. The log gives the reason in `event=module.not_loaded`.
+
+An optional platform operational module that fails is left out in the same way, but one that does not support the host's
+runtime stops the host. An operational module that requires an internal contract of a plugin that was left out fails too.
+The contracts of a plugin that fails only in its own start stay bound, though: name every plugin that provides internal
+contracts under `required-plugins`.
+
 ### Grafana Dashboard
 
 Import dashboard ID `17175` for Spring Boot metrics or create custom:

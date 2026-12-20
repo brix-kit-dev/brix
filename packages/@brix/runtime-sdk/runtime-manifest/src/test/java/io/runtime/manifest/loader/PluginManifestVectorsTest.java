@@ -515,6 +515,19 @@ class PluginManifestVectorsTest {
         return tests.stream();
     }
 
+    /** A version of its own would be one no subscriber's range was judged by. */
+    @ParameterizedTest
+    @ValueSource(strings = {"1.0.1", "1.0.0-rc.1", "1.0.0+build.7"})
+    void anEventHasTheVersionOfItsSchema(String version) {
+        ObjectNode manifest = base();
+        set(manifest, "events.publishes[0].version", version);
+
+        assertThatThrownBy(() -> loader.loadFromString(yaml(manifest)))
+            .isInstanceOf(ManifestValidationException.class)
+            .hasMessageContaining("[events.publishes[0].version]")
+            .hasMessageContaining("brix://schemas/sample-plugin/thing-changed/1.0.0");
+    }
+
     /** A plugin manifest declares no {@code internalContracts.requires} (root BRX-RS-MANIFEST-001). */
     @Test
     void aPluginRequiresNoInternalContract() {

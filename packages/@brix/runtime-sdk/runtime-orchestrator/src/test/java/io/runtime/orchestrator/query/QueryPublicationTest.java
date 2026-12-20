@@ -74,12 +74,31 @@ class QueryPublicationTest {
     }
 
     @Test
-    void aRequiredQueryWhoseProviderDidNotStartKeepsTheConsumerNotReady() {
+    void aRequiredQueryWhoseProviderDoesNotStartStopsTheHost() {
         PluginRuntimeManager manager = manager(new ProviderPlugin(null), queries, List.of(CONSUMER));
+
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+
+        assertTrue(refused.getMessage().contains("which no plugin on this host provides"), "root BRX-RS-BOOT-012");
+    }
+
+    @Test
+    void aProviderThatIsNotReadyKeepsItsConsumerNotReady() {
+        PluginRuntimeManager manager = manager(new ProviderPlugin(handler, BrixHealth.down("no connection")), queries,
+            List.of(CONSUMER));
 
         manager.start();
 
         assertFalse(manager.ready(), "root BRX-RS-LIFE-002");
+    }
+
+    @Test
+    void anOptionalQueryWhoseProviderDoesNotStartIsAnsweredAsMissing() {
+        PluginRuntimeManager manager = manager(new ProviderPlugin(null), queries, List.of(CONSUMER), consumer(false));
+
+        manager.start();
+
+        assertTrue(manager.ready());
         BrixQueryException missing = assertThrows(BrixQueryException.class,
             () -> dispatcher.invoke("GET", "/api/things/7", null, Map.of(), TENANT_REQUEST));
         assertEquals(BrixQueryException.Code.PROVIDER_MISSING, missing.code());
@@ -92,7 +111,7 @@ class QueryPublicationTest {
 
         manager.stop();
 
-        assertFalse(queries.requiredProvidersAvailable(consumer(), id -> true));
+        assertFalse(queries.requiredProvidersAvailable(consumer(true), id -> true));
     }
 
     @Test
@@ -105,10 +124,15 @@ class QueryPublicationTest {
     }
 
     private PluginRuntimeManager manager(ProviderPlugin provider, QueryRuntime runtime, List<String> required) {
-        ConsumerPlugin consumer = new ConsumerPlugin();
+        return manager(provider, runtime, required, consumer(true));
+    }
+
+    private PluginRuntimeManager manager(ProviderPlugin provider, QueryRuntime runtime, List<String> required,
+            PluginRuntimeDescriptor consumer) {
+        ConsumerPlugin consumerPlugin = new ConsumerPlugin();
         return new PluginRuntimeManager(
-            () -> List.of(provider, consumer),
-            plugin -> Optional.of(plugin == provider ? provider() : consumer()),
+            () -> List.of(provider, consumerPlugin),
+            plugin -> Optional.of(plugin == provider ? provider() : consumer),
             new DefaultCapabilityRegistry(),
             required,
             dispatcher,
@@ -124,10 +148,10 @@ class QueryPublicationTest {
             .build();
     }
 
-    private static PluginRuntimeDescriptor consumer() {
+    private static PluginRuntimeDescriptor consumer(boolean queryRequired) {
         return PluginRuntimeDescriptor.builder(CONSUMER, "1.0.0", TestRanges.RUNTIME)
             .requiredCapabilities(List.of(QueryCapability.class.getName()))
-            .consumedQuery(consumed(true, QueryPolicies.RETRY_NONE))
+            .consumedQuery(consumed(queryRequired, QueryPolicies.RETRY_NONE))
             .endpoint(new PluginRuntimeDescriptor.EndpointDeclaration("things.get", "GET", "/api/things/{id}",
                 "things.get", TestEndpointAccessPolicies.tenantActor("test-consumer:thing:read"),
                 EndpointContract.none()))
@@ -136,7 +160,11 @@ class QueryPublicationTest {
     }
 
     /** Provides the query; without a handler it binds nothing and does not start. */
-    private record ProviderPlugin(QueryFixtures.FindThingHandler handler) implements BrixPlugin {
+    private record ProviderPlugin(QueryFixtures.FindThingHandler handler, BrixHealth health) implements BrixPlugin {
+
+        ProviderPlugin(QueryFixtures.FindThingHandler handler) {
+            this(handler, BrixHealth.up());
+        }
 
         @Override
         public void configure(PluginBootstrapContext bootstrap) {
@@ -151,11 +179,6 @@ class QueryPublicationTest {
 
         @Override
         public void onStop() {
-        }
-
-        @Override
-        public BrixHealth health() {
-            return BrixHealth.up();
         }
     }
 

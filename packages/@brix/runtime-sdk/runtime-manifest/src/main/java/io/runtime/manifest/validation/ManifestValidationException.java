@@ -30,9 +30,11 @@ public class ManifestValidationException extends RuntimeException {
     /**
      * Creates a manifest validation exception.
      *
+     * @param pluginId the plugin whose manifest is refused, or {@code null} when the manifest does not say
      * @param validationResult the violations, which the message names one by one
      */
-    public ManifestValidationException(ValidationResult validationResult) {
-        super(validationResult.getErrorMessage());
+    public ManifestValidationException(String pluginId, ValidationResult validationResult) {
+        super("The manifest of plugin '" + (pluginId == null ? "?" : pluginId) + "' is refused. "
+            + validationResult.getErrorMessage());
     }
 }
