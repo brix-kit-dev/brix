@@ -108,11 +108,9 @@
 
         <!--
           Spring Web (optional dependency)
-          
-          Used by PluginRegistryEndpoint to expose the /api/plugins REST endpoint.
-          Set to optional=true; only activated when the Host includes spring-boot-starter-web.
-          
-          v3.0.5 plugin dynamic discovery: reads registered modules from ModuleRegistry and exposes them to the frontend
+
+          RuntimeShellEndpointController takes the calls for the HTTP dispatcher from Spring MVC; only a Host that
+          includes spring-boot-starter-web has it.
         -->
         <dependency>
             <groupId>org.springframework</groupId>
@@ -155,14 +153,7 @@
             <optional>true</optional>
         </dependency>
         
-        <!-- Jakarta Annotation API (for @PostConstruct) -->
-        <dependency>
-            <groupId>jakarta.annotation</groupId>
-            <artifactId>jakarta.annotation-api</artifactId>
-            <optional>true</optional>
-        </dependency>
-        
-        <!-- Jackson 3 (for UI Manifest JSON parsing) -->
+        <!-- Jackson 3: payloads, endpoint bodies and the operational descriptors -->
         <dependency>
             <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>

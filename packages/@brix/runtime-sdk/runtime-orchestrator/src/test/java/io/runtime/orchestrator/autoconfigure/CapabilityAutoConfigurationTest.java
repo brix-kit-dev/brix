@@ -24,46 +24,23 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
-import java.time.Clock;
-import java.time.Duration;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
-import java.util.function.BiPredicate;
 
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.support.AbstractBeanDefinition;
-import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.support.GenericApplicationContext;
 
-import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
 import io.runtime.orchestrator.endpoint.RuntimeShellEndpointController;
-import io.runtime.orchestrator.manifest.UIManifestLoader;
-import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
-import io.runtime.orchestrator.query.InProcessQueryTransport;
-import io.runtime.orchestrator.query.QueryGateway;
-import io.runtime.orchestrator.query.QueryMetrics;
-import io.runtime.orchestrator.query.QueryRuntime;
-import io.runtime.orchestrator.query.QuerySettings;
-import io.runtime.orchestrator.query.QueryTracing;
-import io.runtime.sdk.capability.CommandCapability;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.ObservabilityCapability;
-import io.runtime.sdk.capability.PersistenceCapability;
-import io.runtime.sdk.capability.QueryCapability;
 import io.runtime.sdk.capability.StateStoreCapability;
 import io.runtime.sdk.capability.registry.CapabilityRegistry;
 import io.runtime.sdk.event.DomainEvent;
@@ -80,140 +57,6 @@ class CapabilityAutoConfigurationTest {
         assertTrue(afterNames.contains("io.infra.adapter.redis.config.RedisAutoConfiguration"));
         assertFalse(afterNames.contains("io.infra.adapter.kafka.autoconfigure.KafkaAdapterAutoConfiguration"));
         assertFalse(afterNames.contains("io.infra.adapter.redis.autoconfigure.RedisAdapterAutoConfiguration"));
-    }
-
-    @Test
-    void pluginCapabilityVerifierAcceptsSimpleAndFullyQualifiedCapabilityNames()
-            throws NoSuchMethodException, InvocationTargetException, IllegalAccessException {
-        Method collector = PluginRegistryAutoConfiguration.class.getDeclaredMethod(
-                "collectCapabilitySupertypes", Class.class, Set.class);
-        collector.setAccessible(true);
-
-        Set<String> identifiers = new HashSet<>();
-        collector.invoke(null, StateStoreCapability.class, identifiers);
-
-        assertTrue(identifiers.contains("StateStoreCapability"));
-        assertTrue(identifiers.contains("io.runtime.sdk.capability.StateStoreCapability"));
-    }
-
-    @Test
-    void persistenceRequirementIsSatisfiedOnlyForOwnersWithAPersistenceUnit() {
-        UIManifestLoader manifestLoader = mock(UIManifestLoader.class);
-        OwnerPersistenceProvider ownerPersistence = owner -> "platform-identity".equals(owner)
-                ? Optional.of(mock(PersistenceCapability.class))
-                : Optional.empty();
-
-        new PluginRegistryAutoConfiguration().pluginCapabilityVerifier(manifestLoader,
-                beanProvider(CapabilityRegistry.class, emptyCapabilityRegistry()),
-                beanProvider(OwnerPersistenceProvider.class, ownerPersistence),
-                noBean(QueryRuntime.class));
-
-        BiPredicate<String, String> available = verifiedAvailability(manifestLoader);
-        assertTrue(available.test("platform-identity", PersistenceCapability.class.getName()));
-        assertTrue(available.test("platform-identity", PersistenceCapability.class.getSimpleName()));
-        assertFalse(available.test("platform-tenant", PersistenceCapability.class.getName()));
-        assertFalse(available.test("platform-identity", EventBusCapability.class.getSimpleName()));
-    }
-
-    @Test
-    void persistenceRequirementIsUnmetWithoutAPersistenceAdapter() {
-        UIManifestLoader manifestLoader = mock(UIManifestLoader.class);
-
-        new PluginRegistryAutoConfiguration().pluginCapabilityVerifier(manifestLoader,
-                beanProvider(CapabilityRegistry.class, emptyCapabilityRegistry()),
-                noBean(OwnerPersistenceProvider.class),
-                noBean(QueryRuntime.class));
-
-        assertFalse(verifiedAvailability(manifestLoader).test("platform-identity", PersistenceCapability.class.getName()));
-    }
-
-    @Test
-    void eventBusRequirementIsSatisfiedOnlyByThePluginsOwnBus() {
-        // D249, D259: a plugin's only event bus is its own, so one the registry holds satisfies no plugin.
-        UIManifestLoader manifestLoader = mock(UIManifestLoader.class);
-        DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
-        registry.register(EventBusCapability.class, new NoEventBus());
-        OwnerPersistenceProvider ownerPersistence = new OwnerPersistenceProvider() {
-            @Override
-            public Optional<PersistenceCapability> forOwner(String ownerModuleId) {
-                return Optional.empty();
-            }
-
-            @Override
-            public Optional<EventBusCapability> eventBusFor(String ownerModuleId) {
-                return "platform-identity".equals(ownerModuleId) ? Optional.of(new NoEventBus()) : Optional.empty();
-            }
-        };
-
-        new PluginRegistryAutoConfiguration().pluginCapabilityVerifier(manifestLoader,
-                beanProvider(CapabilityRegistry.class, registry),
-                beanProvider(OwnerPersistenceProvider.class, ownerPersistence),
-                noBean(QueryRuntime.class));
-
-        BiPredicate<String, String> available = verifiedAvailability(manifestLoader);
-        assertTrue(available.test("platform-identity", EventBusCapability.class.getName()));
-        assertTrue(available.test("platform-identity", EventBusCapability.class.getSimpleName()));
-        assertFalse(available.test("platform-tenant", EventBusCapability.class.getName()));
-        assertFalse(available.test("platform-tenant", EventBusCapability.class.getSimpleName()));
-    }
-
-    @Test
-    void queryRequirementIsSatisfiedWhenTheHostHasQuerySettings() {
-        UIManifestLoader manifestLoader = mock(UIManifestLoader.class);
-        QueryRuntime queries = QueryRuntime.of(new QueryGateway(QuerySettings.defaults(Duration.ofSeconds(5)),
-                new InProcessQueryTransport(OwnerPersistenceProvider.none(), QueryTracing.NOOP, Clock.systemUTC()),
-                QueryTracing.NOOP, QueryMetrics.NOOP, Clock.systemUTC()));
-
-        new PluginRegistryAutoConfiguration().pluginCapabilityVerifier(manifestLoader,
-                beanProvider(CapabilityRegistry.class, emptyCapabilityRegistry()),
-                noBean(OwnerPersistenceProvider.class),
-                beanProvider(QueryRuntime.class, queries));
-
-        BiPredicate<String, String> available = verifiedAvailability(manifestLoader);
-        assertTrue(available.test("sample-orders", QueryCapability.class.getName()));
-        assertTrue(available.test("sample-orders", QueryCapability.class.getSimpleName()));
-        assertFalse(available.test("sample-orders", PersistenceCapability.class.getName()));
-    }
-
-    @Test
-    void queryRequirementIsUnmetWithoutQuerySettings() {
-        UIManifestLoader manifestLoader = mock(UIManifestLoader.class);
-
-        new PluginRegistryAutoConfiguration().pluginCapabilityVerifier(manifestLoader,
-                beanProvider(CapabilityRegistry.class, emptyCapabilityRegistry()),
-                noBean(OwnerPersistenceProvider.class),
-                beanProvider(QueryRuntime.class, QueryRuntime.unconfigured()));
-
-        assertFalse(verifiedAvailability(manifestLoader).test("sample-orders", QueryCapability.class.getName()));
-    }
-
-    @Test
-    void commandRequirementIsSatisfiedOnlyForPluginsWithACommandBus() {
-        // Standard-link plan L4.6: a sender's CommandCapability is the owner command bus over its outbox.
-        UIManifestLoader manifestLoader = mock(UIManifestLoader.class);
-        OwnerPersistenceProvider ownerPersistence = new OwnerPersistenceProvider() {
-            @Override
-            public Optional<PersistenceCapability> forOwner(String ownerModuleId) {
-                return Optional.of(mock(PersistenceCapability.class));
-            }
-
-            @Override
-            public Optional<CommandCapability> commandBusFor(String ownerModuleId) {
-                return "sample-shipping".equals(ownerModuleId)
-                        ? Optional.of(mock(CommandCapability.class))
-                        : Optional.empty();
-            }
-        };
-
-        new PluginRegistryAutoConfiguration().pluginCapabilityVerifier(manifestLoader,
-                beanProvider(CapabilityRegistry.class, emptyCapabilityRegistry()),
-                beanProvider(OwnerPersistenceProvider.class, ownerPersistence),
-                noBean(QueryRuntime.class));
-
-        BiPredicate<String, String> available = verifiedAvailability(manifestLoader);
-        assertTrue(available.test("sample-shipping", CommandCapability.class.getName()));
-        assertTrue(available.test("sample-shipping", CommandCapability.class.getSimpleName()));
-        assertFalse(available.test("sample-orders", CommandCapability.class.getName()));
     }
 
     @Test
@@ -307,27 +150,6 @@ class CapabilityAutoConfigurationTest {
         when(applicationContext.getBeansWithAnnotation(any())).thenReturn(Map.of());
         when(applicationContext.getBeanNamesForAnnotation(any())).thenReturn(new String[0]);
         return applicationContext;
-    }
-
-    private static CapabilityRegistry emptyCapabilityRegistry() {
-        CapabilityRegistry registry = mock(CapabilityRegistry.class);
-        when(registry.getAllDescriptors()).thenReturn(Set.of());
-        return registry;
-    }
-
-    private static <T> ObjectProvider<T> beanProvider(Class<T> type, T bean) {
-        return new StaticListableBeanFactory(Map.<String, Object>of(type.getSimpleName(), bean)).getBeanProvider(type);
-    }
-
-    private static <T> ObjectProvider<T> noBean(Class<T> type) {
-        return new StaticListableBeanFactory().getBeanProvider(type);
-    }
-
-    @SuppressWarnings("unchecked")
-    private static BiPredicate<String, String> verifiedAvailability(UIManifestLoader manifestLoader) {
-        ArgumentCaptor<BiPredicate<String, String>> availability = ArgumentCaptor.forClass(BiPredicate.class);
-        verify(manifestLoader).verifyRequiredCapabilities(availability.capture());
-        return availability.getValue();
     }
 
     @SuppressWarnings("unchecked")

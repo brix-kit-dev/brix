@@ -277,8 +277,7 @@ export interface HostPluginConfig {
  * 
  * [Phase 3.7 Type Deduplication]
  * - Consumers: platform-router-web, brix-platform-shell-web/LazyComponentFactory
- * - Variants: runtime-orchestrator-web (uses nested plugin: DiscoveredPlugin)
- *             brix-platform-shell-web/DynamicPluginRoutes (uses nested plugin: {id,remoteEntry})
+ * - Variants: brix-platform-shell-web/DynamicPluginRoutes (uses nested plugin: {id,remoteEntry})
  * 
  * @since 3.0.0
  */

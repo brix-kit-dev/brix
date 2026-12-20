@@ -15,14 +15,12 @@
  */
 
 /**
- * Plugin Registry REST Endpoint Package.
+ * The runtime's one HTTP entry.
  *
- * <p>Provides /api/plugins REST API, enabling front-end Host to dynamically retrieve the list of registered plugins.</p>
- *
- * <h2>Core Components</h2>
- * <ul>
- *   <li>{@link io.runtime.orchestrator.endpoint.PluginRegistryEndpoint} - Plugin registry endpoint</li>
- * </ul>
+ * <p>The endpoints that plugins and operational modules declare are published and called here and nowhere else (root
+ * BRX-RS-MANIFEST-021): {@link io.runtime.orchestrator.endpoint.RuntimeShellEndpointController} takes a call from
+ * Spring MVC, and {@link io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher} checks it against its
+ * endpoint's access policy and schemas before the handler runs.</p>
  *
  * @since 3.0.5
  */

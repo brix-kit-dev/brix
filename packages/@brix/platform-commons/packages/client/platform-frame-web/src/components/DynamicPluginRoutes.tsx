@@ -41,9 +41,7 @@
  * ```tsx
  * import { DynamicPluginRoutes, renderDynamicRoutes, prefetchPluginRoutes } from '@brix-sdk/platform-frame-web';
  *
- * function App() {
- *   const { routes } = usePluginSystem();
- *
+ * function App({ routes }: { routes: AggregatedRoute[] }) {
  *   // Prefetch anticipated routes on mount
  *   useEffect(() => { prefetchPluginRoutes(routes); }, [routes]);
  *
@@ -74,15 +72,14 @@ import { usePluginLoader, type RemoteComponentProps } from '@brix-sdk/runtime-sd
 /**
  * Aggregated Route Information (Shell-specific variant)
  *
- * Produced after integration by usePluginSystem hook.
+ * The host hands them over; each names the plugin it belongs to.
  * 
  * [Note: Type Variant]
  * This interface uses a nested `plugin` object structure, which differs from
  * the flattened AggregatedRoute in @brix-sdk/platform-navigation-web that uses
  * separate `pluginId` and `remoteEntry` fields.
  * 
- * This variant is optimized for usePluginSystem hook output where plugin
- * context is preserved as a nested object for easier access.
+ * This variant keeps the plugin as a nested object.
  * 
  * @see {@link @brix-sdk/platform-navigation-web/manifest/types.ts} AggregatedRoute (canonical flattened version)
  */
@@ -355,15 +352,13 @@ class LazyRouteErrorBoundary extends Component<
  * - Deduplicates: each remoteEntry is prefetched only once
  * - Does not execute the remote code — only downloads and caches
  *
- * @param routes - Routes to prefetch (typically from usePluginSystem)
+ * @param routes - Routes to prefetch
  *
  * @example
  * ```tsx
  * import { prefetchPluginRoutes } from '@brix-sdk/platform-frame-web';
  *
- * function App() {
- *   const { routes } = usePluginSystem();
- *
+ * function App({ routes }: { routes: AggregatedRoute[] }) {
  *   useEffect(() => {
  *     // Prefetch after initial render
  *     prefetchPluginRoutes(routes);
@@ -479,8 +474,7 @@ function DefaultUnauthorizedFallback(): ReactNode {
  *
  * @example
  * ```tsx
- * function App() {
- *   const { routes } = usePluginSystem();
+ * function App({ routes }: { routes: AggregatedRoute[] }) {
  *   const { RemoteComponent } = usePluginLoader();
  *
  *   return (
@@ -571,8 +565,6 @@ export function renderDynamicRoutes(
  *
  * @example
  * ```tsx
- * const { routes } = usePluginSystem();
- *
  * const router = createBrowserRouter([
  *   { path: '/dashboard', element: <Dashboard /> },
  *   ...convertToRouteObjects(routes),

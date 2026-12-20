@@ -15,35 +15,16 @@
  */
 /**
  * @file runtime-orchestrator-web module entry
- * @description Web runtime Orchestrator exports
+ * @description Starts a web host from its composition
  * @module @brix-sdk/runtime-orchestrator-web
  * @version 3.2.0
  *
- * Module Description:
- * This module provides the core implementation for Web runtime, including:
- * - WebUIRuntime: Unified runtime environment
- * - CapabilityRegistryImpl: Capability registry implementation
- * - PluginManager: Plugin lifecycle management
- * - CapabilityAssembler: Capability auto-assembly
- * - usePluginSystem: Plugin system React Hook (recommended)
+ * - bootstrapFrontendHost: checks the host's composition, starts the runtime, answers the routes and menus to publish
+ * - WebUIRuntime, PluginManager, CapabilityRegistryImpl, CapabilityAssembler: the runtime behind it
+ * - GovernanceEnforcer: the host's limits on capabilities, events and the user interface
  *
- * Architectural Positioning:
- * This module is located at the SDK layer, providing complete plugin system management capabilities for the Host Layer.
- * Host Layer only needs to pass configuration, no implementation logic required.
- *
- * Host Assembly Principle:
- * Host Layer delegates plugin system logic to this module and passes only composition.
- * Host Layer usage:
- * ```typescript
- * import { usePluginSystem } from '@brix-sdk/runtime-orchestrator-web';
- *
- * function App() {
- *   const { menus, routes, loading } = usePluginSystem({
- *     hostCoreMenus: hostConfig.menus,
- *   });
- *   // ...
- * }
- * ```
+ * Routes come from the composition (frontend blueprint BRX-FE-ROUTE-001); nothing here asks a server which plugins
+ * exist.
  */
 
 // ============================================================================
@@ -106,63 +87,6 @@ export {
   type CapabilityFactoryDeps,
   type CapabilityAccessWhitelist,
 } from './CapabilityAssembler';
-
-// ============================================================================
-// Services Layer - Plugin Discovery & Manifest Loading
-// ============================================================================
-export {
-  // Plugin Discovery
-  discoverPlugins,
-  clearPluginCache,
-  isDiscoveryServiceAvailable,
-  type DiscoveredPlugin,
-  type PluginsResponse,
-  type PluginDiscoveryOptions,
-  // Manifest Loader
-  loadAllManifests,
-  aggregateMenus,
-  aggregatePages,
-  findPageById,
-  type UIPluginManifest,
-  type LoadedPluginConfig,
-  type LoadedPluginFailure,
-  type LoadedPluginSuccess,
-  // Runtime Asset Transport
-  RuntimeAssetTransportError,
-  fetchRuntimeAsset,
-  fetchRuntimeAssetJson,
-  probeRuntimeAsset,
-  type RuntimeAssetErrorCode,
-  type RuntimeAssetKind,
-  type RuntimeAssetRequest,
-  type RuntimeAssetResponse,
-  type RuntimeAssetTransportPolicy,
-} from './services';
-
-// ============================================================================
-// React Hooks - Plugin System Management (Recommended)
-// ============================================================================
-export {
-  // usePluginSystem - High-level abstraction, recommended
-  usePluginSystem,
-  type AggregatedMenuItem,
-  type AggregatedRoute,
-  type PluginSystemLifecyclePhase,
-  type PluginState,
-  type UsePluginSystemResult,
-  type UsePluginSystemOptions,
-  type HostMenuConfig,
-  type LocalPluginConfig,
-  // useWebUIRuntime - Low-level runtime control
-  useWebUIRuntime,
-  type LifecyclePhase,
-  type PluginLifecycleState,
-  type RuntimeLifecycleState,
-  type RuntimeTimeouts,
-  type RuntimeLifecycleCallbacks,
-  type UseWebUIRuntimeOptions,
-  type UseWebUIRuntimeResult,
-} from './hooks';
 
 // ============================================================================
 // Governance (Phase 2.8)

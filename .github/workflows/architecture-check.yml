@@ -13,6 +13,8 @@
 #   - ESLint architecture rule tests
 #   - Platform console architecture test (platform-admin-web's public API and View/Hook/Repository boundaries, 16e;
 #     its permission and role constants against the Java catalog, queue item 18, 18c)
+#   - Web runtime tests (runtime-orchestrator-web: a web host's checked composition and what the package exports,
+#     convergence list, point 45d-2)
 #   - Lint of the SDK packages that have an ESLint configuration (16c)
 #   - Typecheck across the SDK packages
 #   - Scaffold smoke of create-brix's governed Phase 7 templates (16f)
@@ -267,6 +269,51 @@ jobs:
       - name: Annotate failed tests
         if: failure()
         run: node scripts/ci-test-annotations.mjs "$RUNNER_TEMP/console-architecture.xml"
+
+  web-runtime-tests:
+    name: Web runtime tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: 8
+
+      - name: Setup Node.js (LTS)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # ----------------------------------------------------------------------
+      # Frontend BRX-FE-ROUTE-001: a web host takes its routes from its checked
+      # composition. The tests of runtime-orchestrator-web hold that check and
+      # what the package exports: no plugin discovery and no manifest loader
+      # (standard-link plan, convergence list, point 45d-2, D294).
+      # ----------------------------------------------------------------------
+      - name: Build the API package the web runtime loads
+        run: pnpm --filter @brix-sdk/runtime-sdk-api-web run build
+        env:
+          CI: true
+
+      - name: Run the web runtime's tests
+        run: >-
+          pnpm --filter @brix-sdk/runtime-orchestrator-web run test
+          --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/web-runtime.xml"
+        env:
+          CI: true
+
+      - name: Annotate failed tests
+        if: failure()
+        run: node scripts/ci-test-annotations.mjs "$RUNNER_TEMP/web-runtime.xml"
 
   lint:
     name: Lint

@@ -1,22 +1,22 @@
 # @brix-sdk/runtime-orchestrator-web
 
-> Runtime orchestration for Brix micro-frontend platform
+> Starts a Brix web host from its composition.
 
 ## Overview
 
-This package provides the core orchestration layer for the Brix Runtime, managing:
-- Plugin lifecycle (load, mount, unmount)
-- Capability registration and injection
-- Module Federation coordination
-- Runtime initialization
+A web host declares in its composition what it is made of: the capabilities it needs and the routes and menus it
+publishes. This package checks the composition, registers the capabilities and starts the runtime.
 
-## Features
+| Export | What it does |
+|--------|--------------|
+| `bootstrapFrontendHost` | Checks the composition, starts the runtime and answers the routes and menus to publish |
+| `validateFrontendHostComposition` | Only checks a composition and answers what is wrong with it |
+| `publishFrontendRouteSnapshot` | Answers the routes and menus of a composition, for a signed-in user when one is given |
+| `WebUIRuntime`, `PluginManager`, `CapabilityRegistryImpl`, `CapabilityAssembler` | The runtime behind the bootstrap |
+| `GovernanceEnforcer` | The host's limits on capabilities, events and the user interface |
 
-- Plugin lifecycle management
-- Capability dependency resolution
-- Dynamic plugin loading via Module Federation
-- Error boundary handling
-- Hot module replacement support
+The routes come from the composition and from nowhere else. The package asks no server which plugins exist or where
+their code lies.
 
 ## Installation
 
@@ -27,32 +27,18 @@ npm install @brix-sdk/runtime-orchestrator-web
 ## Usage
 
 ```typescript
-import { RuntimeOrchestrator } from '@brix-sdk/runtime-orchestrator-web';
+import { bootstrapFrontendHost } from '@brix-sdk/runtime-orchestrator-web';
+import { composition } from './composition';
+import { capabilityBindings } from './capabilities';
 
-// Initialize the orchestrator
-const orchestrator = new RuntimeOrchestrator({
-  manifestUrl: '/api/manifests',
-  capabilities: [authCapability, httpCapability]
-});
+const { runtimeContext, routeSnapshot } = await bootstrapFrontendHost({ composition, capabilityBindings });
 
-// Start the runtime
-await orchestrator.start();
-
-// Load a plugin dynamically
-await orchestrator.loadPlugin('my-plugin');
+// Render the host with routeSnapshot.routes and routeSnapshot.menus.
 ```
 
-## Architecture
-
-```
-+----------------------------------+
-|        Shell Application         |
-+----------------------------------+
-|      RuntimeOrchestrator         |  <- This package
-+----------------------------------+
-|   Capability Registry | Plugins  |
-+----------------------------------+
-```
+A composition that is incomplete, or that requires a capability nobody binds, does not start: `bootstrapFrontendHost`
+throws a `FrontendHostCompositionError` or a `FrontendHostCapabilityResolutionError` whose `diagnostics` name each
+place.
 
 ## License
 

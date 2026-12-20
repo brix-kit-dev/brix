@@ -20,7 +20,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,9 +47,18 @@ import io.runtime.orchestrator.event.PluginEventSubscribers;
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
+import io.runtime.orchestrator.query.InProcessQueryTransport;
+import io.runtime.orchestrator.query.QueryGateway;
+import io.runtime.orchestrator.query.QueryMetrics;
+import io.runtime.orchestrator.query.QueryRuntime;
+import io.runtime.orchestrator.query.QuerySettings;
+import io.runtime.orchestrator.query.QueryTracing;
 import io.runtime.orchestrator.task.TaskProvider;
 import io.runtime.orchestrator.task.TaskProviders;
+import io.runtime.sdk.capability.CommandCapability;
 import io.runtime.sdk.capability.EventBusCapability;
+import io.runtime.sdk.capability.PersistenceCapability;
+import io.runtime.sdk.capability.QueryCapability;
 import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.EventReliability;
 import io.runtime.sdk.event.IntegrationEvent;
@@ -128,6 +140,71 @@ class PluginRuntimeManagerTest {
         assertThrows(PluginRuntimeException.class, manager::start);
         assertFalse(manager.ready());
         assertEquals(PluginLifecycleState.STOPPED, manager.states().get(0).lifecycleState());
+    }
+
+    @Test
+    void aRequiredCapabilityIsMissingUnlessTheHostGivesItToThatPlugin() {
+        // Root BRX-RS-CAP-005, BRX-RS-DATA-026: persistence, the event bus and commands are each plugin's own, queries
+        // need the host's settings, the rest comes from the registry. A manifest names a contract either way.
+        DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
+        registry.register(TestCapability.class, new TestCapability() {
+        });
+        OwnerPersistenceProvider pluginAsOwn = new OwnerPersistenceProvider() {
+            @Override
+            public Optional<PersistenceCapability> forOwner(String ownerModuleId) {
+                return given(ownerModuleId, mock(PersistenceCapability.class));
+            }
+
+            @Override
+            public Optional<EventBusCapability> eventBusFor(String ownerModuleId) {
+                return given(ownerModuleId, new NoEventBus());
+            }
+
+            @Override
+            public Optional<CommandCapability> commandBusFor(String ownerModuleId) {
+                return given(ownerModuleId, mock(CommandCapability.class));
+            }
+
+            private <T> Optional<T> given(String ownerModuleId, T capability) {
+                return "plugin-a".equals(ownerModuleId) ? Optional.of(capability) : Optional.empty();
+            }
+        };
+        QueryRuntime queries = QueryRuntime.of(new QueryGateway(QuerySettings.defaults(Duration.ofSeconds(5)),
+            new InProcessQueryTransport(OwnerPersistenceProvider.none(), QueryTracing.NOOP, Clock.systemUTC()),
+            QueryTracing.NOOP, QueryMetrics.NOOP, Clock.systemUTC()));
+
+        for (Class<?> capability : List.of(PersistenceCapability.class, EventBusCapability.class,
+                CommandCapability.class, QueryCapability.class, TestCapability.class)) {
+            for (String name : List.of(capability.getName(), capability.getSimpleName())) {
+                PluginRuntimeManager given = requiring("plugin-a", name, registry, pluginAsOwn, queries);
+                given.start();
+                assertTrue(given.ready(), name);
+
+                PluginRuntimeException refused = assertThrows(PluginRuntimeException.class,
+                    requiring("plugin-b", name, new DefaultCapabilityRegistry(), pluginAsOwn,
+                        QueryRuntime.unconfigured())::start, name);
+                assertTrue(refused.getMessage().contains("is missing required capabilities: [" + name + "]"),
+                    refused.getMessage());
+            }
+        }
+    }
+
+    private static PluginRuntimeManager requiring(String pluginId, String capability,
+            DefaultCapabilityRegistry registry, OwnerPersistenceProvider owners, QueryRuntime queries) {
+        return new PluginRuntimeManager(
+            () -> List.of(new RecordingPlugin()),
+            plugin -> Optional.of(PluginRuntimeDescriptor.builder(pluginId, "1.0.0")
+                .requiredCapabilities(List.of(capability))
+                .build()),
+            registry,
+            List.of(pluginId),
+            PluginEndpointDispatcher.none(),
+            ignored -> {
+            },
+            List::of,
+            null,
+            owners,
+            queries);
     }
 
     @Test

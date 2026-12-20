@@ -843,6 +843,20 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The plugin registry endpoint `/api/plugins`** (root BRX-RS-MANIFEST-021, SECURITY-001; frontend
+  BRX-FE-ROUTE-001). Every web host published it beside the HTTP dispatcher, without an access policy, to tell a front
+  end which plugins exist. No front end asked: a web host takes its routes from its composition.
+  - With it go the settings `brix.plugin-registry.enabled`, `host.mode` and `host.plugins.base-url`, and
+    runtime-orchestrator's package `io.runtime.orchestrator.manifest` (`UIManifestLoader`,
+    `MissingRequiredCapabilityException`, `PluginManifestValidationException`), which read and checked every plugin's
+    manifest a second time at each start.
+  - Its check of the required capabilities stopped the host even for an optional plugin. The runtime's own check stays:
+    a missing capability fails the plugin that requires it, and the host only when it requires that plugin (root
+    BRX-RS-CAP-005).
+  - `@brix-sdk/runtime-orchestrator-web` loses what asked the endpoint and loaded what it named: `usePluginSystem`,
+    `useWebUIRuntime`, `discoverPlugins`, `clearPluginCache`, `isDiscoveryServiceAvailable`, `loadAllManifests`,
+    `aggregateMenus`, `aggregatePages`, `findPageById`, `fetchRuntimeAsset`, `fetchRuntimeAssetJson`,
+    `probeRuntimeAsset`, `RuntimeAssetTransportError` and their types. A web host starts with `bootstrapFrontendHost`.
 - **The JSON plugin manifest** (root BRX-RS-MANIFEST-001, MANIFEST-003). For an artifact without
   `META-INF/brix/plugin-manifest.yaml` the runtime still read `META-INF/plugin-manifest.json`, which no schema checked.
   Nothing in Brix had one. Now the YAML manifest is the only one.
@@ -870,9 +884,8 @@ All notable changes to Brix Framework are documented here.
   (standard-link plan D249). `PrincipalJoinedEvent` and `PrincipalLeftEvent` stay in `runtime-sdk-api`; nothing
   publishes them.
 - runtime-orchestrator's `io.runtime.orchestrator.manifest.PluginManifestValidator` and its copy of
-  `plugin-manifest.schema.json`, and the `UIManifestLoader(ObjectMapper, PluginManifestValidator)` constructor:
-  the schema and its check are `io.runtime.manifest.validation.PluginManifestSchema` in runtime-manifest, which the
-  runtime's loader and the plugin registry both use.
+  `plugin-manifest.schema.json`: the schema and its check are `io.runtime.manifest.validation.PluginManifestSchema` in
+  runtime-manifest, which the runtime's loader uses.
 - The no-argument constructor of platform-identity's and platform-tenant's `SnowflakeIdGenerator`, which guessed a
   worker id from the `WORKER_ID` or `HOSTNAME` environment variable, the MAC address or at random. Nothing called it:
   both modules pass the worker id they are configured with (`brix.identity.worker-id`, `brix.tenant.worker-id`).
