@@ -26,11 +26,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 
+import io.runtime.manifest.version.BrixRange;
+import io.runtime.manifest.version.SemVer;
 import io.runtime.orchestrator.event.ConsumedSubscription;
 import io.runtime.orchestrator.event.DeliveryDeadline;
 import io.runtime.orchestrator.event.EventDeliveryException;
 import io.runtime.orchestrator.event.EventInboxStore;
-import io.runtime.orchestrator.internalcontract.BrixRange;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
@@ -245,8 +246,8 @@ public final class CommandDelivery {
             throw permanent(CONSUMER_UNDECLARED, message.producerPluginId() + " does not declare " + commandType
                 + " under commands.consumes", null);
         }
-        String version = provider.command().version();
-        if (!BrixRange.contains(message.schemaVersion(), sameMajor(version))) {
+        SemVer version = provider.command().version();
+        if (!BrixRange.releasesOf(version.major()).contains(message.schemaVersion())) {
             throw permanent(SCHEMA_UNSUPPORTED, provider.pluginId() + " takes " + commandType + " " + version
                 + ", not " + message.schemaVersion(), null);
         }
@@ -474,17 +475,6 @@ public final class CommandDelivery {
             now.plus(deadline), () -> stopped || cancelled.get(),
             new IdempotencyContext(decoded.idempotencyScope(), decoded.idempotencyKey()),
             Math.max(1, message.attemptCount()));
-    }
-
-    /** The versions of the provider's major: a minor or patch change keeps a command readable. */
-    private static String sameMajor(String version) {
-        int major;
-        try {
-            major = Integer.parseInt(version.substring(0, version.indexOf('.') < 0 ? version.length() : version.indexOf('.')));
-        } catch (NumberFormatException invalid) {
-            return version;
-        }
-        return ">=" + major + ".0.0 <" + (major + 1) + ".0.0";
     }
 
     private static String newTraceparent() {

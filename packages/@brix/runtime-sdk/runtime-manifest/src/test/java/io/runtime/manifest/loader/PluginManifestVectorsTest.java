@@ -32,6 +32,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -54,6 +55,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 import io.runtime.manifest.model.PluginManifest;
 import io.runtime.manifest.validation.ManifestValidationException;
 import io.runtime.manifest.validation.PluginManifestSchema;
+import io.runtime.manifest.version.BrixRange;
 
 /**
  * Standard-link queue item 17 (D152, D153): the loader takes only what the plugin manifest's JSON Schema allows, in
@@ -259,6 +261,15 @@ class PluginManifestVectorsTest {
         new Section("ui", PluginManifest.UiSection.class, "/definitions/uiSection"),
         new Section("ui.web", PluginManifest.UiPlatform.class, "/definitions/uiPlatform"));
 
+    /** The version ranges of {@link #BASE}. */
+    private static final List<String> RANGES = List.of("runtime.supportedRange", "capabilities.required[0].version",
+        "queries.consumes[0].versionRange", "commands.consumes[0].versionRange", "events.subscribes[0].schemaRange",
+        "ui.web.runtimeRange");
+
+    /** The exact versions of {@link #BASE}. */
+    private static final List<String> VERSIONS = List.of("metadata.version", "runtime.compiledAgainst",
+        "modules[0].version", "events.publishes[0].version", "internalContracts.provides[0].contractVersion");
+
     private final PluginManifestLoader loader = new PluginManifestLoader();
 
     @Test
@@ -408,6 +419,102 @@ class PluginManifestVectorsTest {
         assertRefused(yaml(manifest), section);
     }
 
+    /**
+     * Every range in a manifest is a Brix Range v1 (root BRX-RS-CAP-007 to CAP-010), judged by the official vectors:
+     * the schema refuses a text that is none, and the loader a range whose lower bound is not below its upper bound,
+     * which no version fits.
+     */
+    @TestFactory
+    Stream<DynamicTest> everyRangeIsABrixRange() throws IOException {
+        JsonNode ranges = vectors().get("ranges");
+        List<DynamicTest> tests = new ArrayList<>();
+        for (String place : RANGES) {
+            for (JsonNode vector : ranges.get("valid")) {
+                ObjectNode manifest = base();
+                // A plugin supports the runtime it is compiled against.
+                set(manifest, "runtime.compiledAgainst", place.equals("runtime.supportedRange")
+                    ? vector.get("contains").get(0).stringValue() : "3.2.0");
+                tests.add(vectorTest(manifest, place, vector.get("range").stringValue(), text ->
+                    assertThatCode(() -> loader.loadFromString(text)).doesNotThrowAnyException()));
+            }
+            for (JsonNode range : ranges.get("malformed")) {
+                tests.add(vectorTest(base(), place, range.stringValue(), text -> assertRefused(text, place)));
+            }
+            for (JsonNode range : ranges.get("empty")) {
+                tests.add(vectorTest(base(), place, range.stringValue(), text ->
+                    assertThatThrownBy(() -> loader.loadFromString(text))
+                        .isInstanceOf(ManifestValidationException.class)
+                        .hasMessageContaining("[" + place + "]")
+                        .hasMessageContaining("lower bound")));
+            }
+        }
+        return tests.stream();
+    }
+
+    /** Every exact version in a manifest is written as Semantic Versioning 2.0.0 writes it. */
+    @TestFactory
+    Stream<DynamicTest> everyVersionIsASemanticVersion() throws IOException {
+        JsonNode versions = vectors().get("versions");
+        List<DynamicTest> tests = new ArrayList<>();
+        for (String place : VERSIONS) {
+            for (JsonNode version : versions.get("malformed")) {
+                tests.add(vectorTest(base(), place, version.stringValue(), text -> assertRefused(text, place)));
+            }
+        }
+        for (JsonNode version : versions.get("valid")) {
+            tests.add(vectorTest(base(), "metadata.version", version.stringValue(), text ->
+                assertThatCode(() -> loader.loadFromString(text)).doesNotThrowAnyException()));
+        }
+        return tests.stream();
+    }
+
+    private static DynamicTest vectorTest(ObjectNode manifest, String place, String text,
+            Consumer<String> expectation) {
+        set(manifest, place, text);
+        return DynamicTest.dynamicTest(place + " [" + text + "]", () -> expectation.accept(yaml(manifest)));
+    }
+
+    /** The version a plugin is compiled against is one it supports (root BRX-RS-CAP-018). */
+    @ParameterizedTest(name = "{0} in {1}")
+    @CsvSource({
+        "3.2.0, '>=3.3.0 <4.0.0'",
+        "4.0.0, '>=3.2.0 <4.0.0'",
+        "3.3.0-rc.1, '>=3.2.0 <4.0.0'"})
+    void aPluginSupportsTheRuntimeItIsCompiledAgainst(String compiledAgainst, String supported) {
+        ObjectNode manifest = base();
+        set(manifest, "runtime.compiledAgainst", compiledAgainst);
+        set(manifest, "runtime.supportedRange", supported);
+
+        assertThatThrownBy(() -> loader.loadFromString(yaml(manifest)))
+            .isInstanceOf(ManifestValidationException.class)
+            .hasMessageContaining("[runtime.supportedRange]")
+            .hasMessageContaining(compiledAgainst);
+    }
+
+    /**
+     * A reference to a contract's schema is always complete (root BRX-RS-MANIFEST-025): whose contract, which one, and
+     * its released version. A query and a command have no other version, and an event's own must be the same.
+     */
+    @TestFactory
+    Stream<DynamicTest> aContractsSchemaReferenceCarriesItsVersion() {
+        List<DynamicTest> tests = new ArrayList<>();
+        for (String place : List.of("queries.provides[0].request.schemaRef", "queries.provides[0].response.schemaRef",
+                "commands.provides[0].request.schemaRef", "events.publishes[0].schemaRef")) {
+            for (String reference : List.of("sample-plugin/thing/1.0.0", "brix://schemas/",
+                    "brix://schemas/thing/1.0.0", "brix://schemas/sample-plugin/thing",
+                    "brix://schemas/sample-plugin/thing/",
+                    "brix://schemas/sample-plugin/thing/latest", "brix://schemas/sample-plugin/thing/1.0",
+                    "brix://schemas/sample-plugin/thing/01.0.0", "brix://schemas/sample-plugin/thing/1.0.0-rc.1",
+                    "brix://schemas/sample-plugin/thing/1.0.0/more")) {
+                tests.add(vectorTest(base(), place, reference, text ->
+                    assertThatThrownBy(() -> loader.loadFromString(text))
+                        .isInstanceOf(ManifestValidationException.class)
+                        .hasMessageContaining("[" + place + "]")));
+            }
+        }
+        return tests.stream();
+    }
+
     /** A plugin manifest declares no {@code internalContracts.requires} (root BRX-RS-MANIFEST-001). */
     @Test
     void aPluginRequiresNoInternalContract() {
@@ -455,6 +562,18 @@ class PluginManifestVectorsTest {
         ObjectNode manifest = base();
         ((ObjectNode) at(manifest, path)).set(field, value);
         return yaml(manifest);
+    }
+
+    /** The official vectors, one file for the schemas, the runtime and the scaffold (root BRX-RS-CAP-010). */
+    private static JsonNode vectors() throws IOException {
+        return JsonMapper.builder().build().readTree(Files.readString(
+            Path.of("../../platform-devtools/schemas/brix-range.v1.vectors.json"), StandardCharsets.UTF_8));
+    }
+
+    /** Writes a text at a path that ends in a field, such as {@code events.publishes[0].version}. */
+    private static void set(ObjectNode manifest, String path, String value) {
+        int dot = path.lastIndexOf('.');
+        ((ObjectNode) at(manifest, path.substring(0, dot))).put(path.substring(dot + 1), value);
     }
 
     private static JsonNode at(ObjectNode manifest, String path) {

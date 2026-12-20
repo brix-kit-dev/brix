@@ -83,7 +83,9 @@ change once a plugin runs in production; see
   `publisherPolicyRef: <pluginId>-owner`, and the runtime checks it at startup.
 - **Versioned schemas.**
   - Each payload has a versioned JSON schema in the publisher's artifact (`brix://schemas/<plugin>/<name>/<version>`).
-  - Subscribers accept a `schemaRange`. A message outside it is parked rather than misread.
+  - Subscribers accept a `schemaRange`, a
+    [version range](../guides/plugin-development.md#versions-and-version-ranges). A message outside it is parked
+    rather than misread.
   - Compatible changes add optional fields in a minor version. Breaking changes need a new major version that
     subscribers opt into.
 - **Startup checks.** The runtime refuses, at startup, a plugin whose declarations do not resolve:

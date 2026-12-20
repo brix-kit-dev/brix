@@ -341,7 +341,9 @@ The runtime puts nothing into a plugin's class by itself: an `@Autowired` member
 
 1. Check that the subscription's `eventType` equals the publisher's `events.publishes[].eventType` and that its
    `publisherPolicyRef` is `<publisher pluginId>-owner`; the runtime refuses a mismatch at startup.
-2. Check that `schemaRange` contains the published version; an event outside it is parked.
+2. Check that `schemaRange` contains the published version; an event outside it is parked. A
+   [range](./guides/plugin-development.md#versions-and-version-ranges) takes a prerelease such as `1.1.0-rc.1` only
+   when it names one of the same release.
 3. Check that `configure(...)` binds a factory for the subscription's `handlerId` with
    `bootstrap.bindEventHandlerFactory(...)`, and that the handler class names its payload type
    (`implements EventHandler<OrderPlaced>`).

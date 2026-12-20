@@ -834,8 +834,9 @@ ui:
 | `config`, `ui` | Configuration keys, and whether the plugin has a web or mobile UI |
 
 The samples list every section, with empty lists where they have nothing to declare. A few rules:
-- Version ranges use comparators separated by a space, such as `">=3.2.0 <4.0.0"`. Do not use `^`, `~` or
-  wildcards.
+- A version range is an exact version or a lower and an upper bound with one space between them, such as
+  `">=3.2.0 <4.0.0"`; see [Versions and version ranges](./plugin-development.md#versions-and-version-ranges).
+- A plugin starts only on a host whose runtime version is in `runtime.supportedRange`.
 - `storageId` is lower case with underscores, unique across plugins, and never changes. It names the messaging
   tables, so `outbox` and `inbox` must be exactly `<storageId>_outbox` and `<storageId>_inbox`.
 - The runtime checks every manifest against its JSON Schema when it loads it, in every host:

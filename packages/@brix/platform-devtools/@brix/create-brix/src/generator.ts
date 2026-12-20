@@ -29,6 +29,7 @@ import { mkdir, writeFile, readFile, readdir, stat } from 'fs/promises';
 import { join, dirname, relative } from 'path';
 import { fileURLToPath } from 'url';
 import ejs from 'ejs';
+import { contains, parseRange, parseVersion } from './brix-range.js';
 import type { 
   PluginConfig, 
   ServiceConfig, 
@@ -59,8 +60,6 @@ const NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 // Free text the templates write unquoted into YAML, inside JSON strings and into Java and TypeScript comments: letters
 // of any script, digits, spaces and a few marks, so that no value can break or change a generated file.
 const TEXT_PATTERN = /^[\p{L}\p{N}][\p{L}\p{N} .,()_+/-]*$/u;
-// A version range is always quoted; only what would end or escape the quotes is refused.
-const RANGE_PATTERN = /^[^"\\\u0000-\u001f]+$/;
 const STORAGE_ID_MAX_LENGTH = 31;
 const DEFAULT_RUNTIME_VERSION = '3.2.0';
 const DEFAULT_RUNTIME_RANGE = '>=3.2.0 <4.0.0';
@@ -203,27 +202,35 @@ function validateGovernedScaffoldConfig(config: GovernedScaffoldConfig): void {
   if (!config.license.trim()) {
     throw new Error('Phase 7 scaffold license is required');
   }
-  if (!config.runtimeVersion.trim() || !config.runtimeRange.trim()) {
-    throw new Error('Phase 7 scaffold runtimeVersion and runtimeRange are required');
-  }
   const text: Record<string, string> = {
     displayName: config.displayName,
     description: config.description,
     owner: config.owner,
     vendor: config.vendor,
     license: config.license,
-    runtimeVersion: config.runtimeVersion,
   };
   for (const [field, value] of Object.entries(text)) {
     if (!TEXT_PATTERN.test(value)) {
       throw new Error(`Phase 7 scaffold ${field} may hold letters, digits, spaces and . , ( ) _ + / - only`);
     }
   }
-  if (!RANGE_PATTERN.test(config.runtimeRange)) {
-    throw new Error('Phase 7 scaffold runtimeRange must not contain quotes, backslashes or control characters');
+  // A host refuses a manifest whose versions do not read, or whose range leaves out the runtime it is built against.
+  readField('version', config.version, parseVersion);
+  const runtimeVersion = readField('runtimeVersion', config.runtimeVersion, parseVersion);
+  if (!contains(readField('runtimeRange', config.runtimeRange, parseRange), runtimeVersion)) {
+    throw new Error(`Phase 7 scaffold runtimeRange ${config.runtimeRange} does not hold runtimeVersion `
+      + config.runtimeVersion);
   }
   if (!config.endpointPath.startsWith('/')) {
     throw new Error('Phase 7 scaffold endpointPath must be absolute');
+  }
+}
+
+function readField<T>(field: string, text: string, parse: (text: string) => T): T {
+  try {
+    return parse(text);
+  } catch (error) {
+    throw new Error(`Phase 7 scaffold ${field}: ${(error as Error).message}`);
   }
 }
 

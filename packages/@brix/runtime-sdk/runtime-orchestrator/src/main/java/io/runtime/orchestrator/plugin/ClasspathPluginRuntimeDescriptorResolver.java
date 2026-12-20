@@ -31,6 +31,7 @@ import java.util.Set;
 import io.runtime.manifest.loader.PluginManifestLoader;
 import io.runtime.manifest.model.PluginManifest;
 import io.runtime.manifest.validation.PluginManifestValidator;
+import io.runtime.manifest.version.BrixRange;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointPolicies;
@@ -158,7 +159,8 @@ public final class ClasspathPluginRuntimeDescriptorResolver
             PluginManifest manifest = pluginManifestLoader.load(inputStream);
             // The manifest has passed its JSON Schema: each section and field read here without a check is required there.
             PluginRuntimeDescriptor.Builder builder =
-                PluginRuntimeDescriptor.builder(manifest.pluginId(), manifest.version())
+                PluginRuntimeDescriptor.builder(manifest.pluginId(), manifest.version(),
+                        BrixRange.parse(manifest.getRuntime().getSupportedRange()))
                     .requiredCapabilities(capabilityIds(manifest.getCapabilities().getRequired()))
                     .optionalCapabilities(capabilityIds(manifest.getCapabilities().getOptional()));
             for (PluginManifest.ContractRef provided : manifest.getQueries().getProvides()) {
@@ -169,7 +171,7 @@ public final class ClasspathPluginRuntimeDescriptorResolver
             }
             for (PluginManifest.ContractRef consumed : manifest.getQueries().getConsumes()) {
                 builder.consumedQuery(new PluginRuntimeDescriptor.ConsumedQuery(consumed.getQueryType(),
-                    consumed.getVersionRange(), consumed.getRequired(), consumed.getTimeoutPolicyRef(),
+                    BrixRange.parse(consumed.getVersionRange()), consumed.getRequired(), consumed.getTimeoutPolicyRef(),
                     consumed.getRetryPolicyRef()));
             }
             for (PluginManifest.ContractRef provided : manifest.getCommands().getProvides()) {
@@ -180,7 +182,7 @@ public final class ClasspathPluginRuntimeDescriptorResolver
             }
             for (PluginManifest.ContractRef consumed : manifest.getCommands().getConsumes()) {
                 builder.consumedCommand(new PluginRuntimeDescriptor.ConsumedCommand(consumed.getCommandType(),
-                    consumed.getVersionRange(), consumed.getRequired()));
+                    BrixRange.parse(consumed.getVersionRange()), consumed.getRequired()));
             }
             for (PluginManifest.Task task : manifest.getTasks().getProvides()) {
                 builder.providedTask(new PluginRuntimeDescriptor.ProvidedTask(task.getTaskId(), task.getHandlerId(),
@@ -200,7 +202,7 @@ public final class ClasspathPluginRuntimeDescriptorResolver
             }
             for (PluginManifest.EventSubscribe subscribe : manifest.getEvents().getSubscribes()) {
                 builder.eventSubscription(new PluginRuntimeDescriptor.EventSubscription(subscribe.getSubscriptionId(),
-                    subscribe.getEventType(), subscribe.getSchemaRange(), subscribe.getHandlerId(),
+                    subscribe.getEventType(), BrixRange.parse(subscribe.getSchemaRange()), subscribe.getHandlerId(),
                     subscribe.getRetryPolicyRef(), subscribe.getIdempotencyPolicyRef(), subscribe.getScopePolicyRef(),
                     subscribe.getTimeoutPolicyRef(), subscribe.getConcurrencyPolicyRef(),
                     subscribe.getPublisherPolicyRef()));

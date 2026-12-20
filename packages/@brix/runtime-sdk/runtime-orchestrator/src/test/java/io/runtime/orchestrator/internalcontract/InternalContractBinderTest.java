@@ -19,6 +19,7 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
+import io.runtime.manifest.version.BrixRange;
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
@@ -28,6 +29,7 @@ import io.runtime.orchestrator.operational.OperationalRuntimeException;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.RecordingPersistence;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
+import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.orchestrator.query.QuerySideEffects;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
@@ -330,7 +332,8 @@ class InternalContractBinderTest {
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         InternalContractBinder binder = new InternalContractBinder(
             registry, registry, getClass().getClassLoader(), ownerPersistence(new RecordingPersistence()));
-        PluginRuntimeDescriptor descriptor = PluginRuntimeDescriptor.builder("owner-plugin", "3.2.0")
+        PluginRuntimeDescriptor descriptor =
+            PluginRuntimeDescriptor.builder("owner-plugin", "3.2.0", TestRanges.RUNTIME)
             .providedInternalContract(new PluginRuntimeDescriptor.ProvidedInternalContract("test.contract",
                 Overloaded.class.getName(), "1.0.0", "test.provider", "owner-plugin", Set.of("save")))
             .build();
@@ -436,7 +439,7 @@ class InternalContractBinderTest {
     }
 
     private PluginRuntimeDescriptor pluginDescriptor(Set<String> replayableWrites) {
-        return PluginRuntimeDescriptor.builder("owner-plugin", "3.2.0")
+        return PluginRuntimeDescriptor.builder("owner-plugin", "3.2.0", TestRanges.RUNTIME)
             .providedInternalContract(new PluginRuntimeDescriptor.ProvidedInternalContract(
                 "test.contract",
                 Runnable.class.getName(),
@@ -450,7 +453,7 @@ class InternalContractBinderTest {
     private OperationalModuleDescriptor providerDescriptor() {
         return new OperationalModuleDescriptor(
             new OperationalModuleIdentity("owner-module", "3.2.0", "runtime-tests"),
-            ">=3.2.0 <4.0.0",
+            TestRanges.RUNTIME,
             List.of(new OperationalModuleDescriptor.ProvidedInternalContract(
                 "test.contract",
                 Runnable.class.getName(),
@@ -467,7 +470,7 @@ class InternalContractBinderTest {
         return new OperationalModuleDescriptor.RequiredInternalContract(
             "test.contract",
             Runnable.class.getName(),
-            range,
+            BrixRange.parse(range),
             true,
             "contract.test");
     }

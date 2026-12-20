@@ -42,6 +42,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.MDC;
 
 
@@ -54,6 +55,7 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
+import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.orchestrator.tracing.DeliveryTraces;
 import io.runtime.orchestrator.tracing.MessageTracing;
 import io.runtime.sdk.capability.CommandSubmitException;
@@ -208,7 +210,7 @@ class CommandDeliveryTest {
             public Optional<PluginRuntimeDescriptor.ConsumedCommand> consumed(String pluginId, String commandType) {
                 return ("app-orders".equals(pluginId) || "app-billing".equals(pluginId))
                     && "ReserveStock".equals(commandType)
-                    ? Optional.of(new PluginRuntimeDescriptor.ConsumedCommand(commandType, ">=1.0.0 <2.0.0", true))
+                    ? Optional.of(new PluginRuntimeDescriptor.ConsumedCommand(commandType, TestRanges.V1, true))
                     : Optional.empty();
             }
         };
@@ -428,10 +430,12 @@ class CommandDeliveryTest {
         assertEquals(List.of(), handler.handled);
     }
 
-    @Test
-    void aCommandOfAnotherMajorIsParked() {
+    /** The provider takes the releases of its own major: no other major, no prerelease, no text that is no version. */
+    @ParameterizedTest
+    @ValueSource(strings = {"2.0.0", "1.1.0-rc.1", "1.0", "latest"})
+    void aCommandOfAVersionItsProviderDoesNotTakeIsParked(String version) {
         EventDeliveryException refused = assertThrows(EventDeliveryException.class,
-            () -> delivery.deliver(command("c-1", "order-7", "app-orders", "2.0.0")));
+            () -> delivery.deliver(command("c-1", "order-7", "app-orders", version)));
 
         assertEquals(CommandDelivery.SCHEMA_UNSUPPORTED, refused.errorCode());
         assertTrue(refused.permanent());

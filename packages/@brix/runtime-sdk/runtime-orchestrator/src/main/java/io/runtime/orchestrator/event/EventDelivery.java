@@ -24,7 +24,6 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
 
 import io.runtime.orchestrator.command.CommandDelivery;
-import io.runtime.orchestrator.internalcontract.BrixRange;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
@@ -282,7 +281,7 @@ public final class EventDelivery {
     }
 
     private static void accept(CanonicalOutboxMessage message, EventSubscribers.DeclaredSubscriber subscriber) {
-        if (!BrixRange.contains(message.schemaVersion(), subscriber.subscription().schemaRange())) {
+        if (!subscriber.subscription().schemaRange().contains(message.schemaVersion())) {
             throw permanent(SCHEMA_UNSUPPORTED, subscriber.subscription().handlerId() + " does not accept "
                 + message.messageType() + " " + message.schemaVersion(), null);
         }

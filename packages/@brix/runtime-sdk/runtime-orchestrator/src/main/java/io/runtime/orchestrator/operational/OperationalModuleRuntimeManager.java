@@ -23,11 +23,12 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.runtime.manifest.version.ArtifactVersion;
+import io.runtime.manifest.version.SemVer;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.EndpointRouteDeclaration;
 import io.runtime.orchestrator.endpoint.TypedEndpointRules;
-import io.runtime.orchestrator.internalcontract.BrixRange;
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
 import io.runtime.orchestrator.task.TaskPolicies;
 import io.runtime.orchestrator.task.TaskProvider;
@@ -57,7 +58,6 @@ public final class OperationalModuleRuntimeManager {
     private final InternalContractBinder internalContracts;
     private final RuntimeOperationalView runtimeView;
     private final Set<String> requiredModuleIds;
-    private final String runtimeVersion;
     private final Map<String, ManagedModule> modules = new LinkedHashMap<>();
     private boolean prepared;
     private boolean started;
@@ -71,15 +71,13 @@ public final class OperationalModuleRuntimeManager {
      * @param internalContracts internal contract binder
      * @param runtimeView read-only Host Runtime view
      * @param requiredModuleIds Composition-required operational module ids
-     * @param runtimeVersion exact L2B Runtime version
      */
     public OperationalModuleRuntimeManager(
             Supplier<List<ServiceLoaderOperationalModuleDiscovery.DiscoveredOperationalModule>> discovery,
             Supplier<List<InternalContractProvider>> internalProviderDiscovery,
             InternalContractBinder internalContracts,
             RuntimeOperationalView runtimeView,
-            Collection<String> requiredModuleIds,
-            String runtimeVersion) {
+            Collection<String> requiredModuleIds) {
         this.discovery = Objects.requireNonNull(discovery, "discovery must not be null");
         this.internalProviderDiscovery = Objects.requireNonNull(
             internalProviderDiscovery,
@@ -87,7 +85,6 @@ public final class OperationalModuleRuntimeManager {
         this.internalContracts = Objects.requireNonNull(internalContracts, "internalContracts must not be null");
         this.runtimeView = Objects.requireNonNull(runtimeView, "runtimeView must not be null");
         this.requiredModuleIds = normalize(requiredModuleIds);
-        this.runtimeVersion = requireText(runtimeVersion, "runtimeVersion");
     }
 
     /**
@@ -102,6 +99,7 @@ public final class OperationalModuleRuntimeManager {
                 "Operational Runtime bootstrap has already been prepared");
         }
         prepared = true;
+        SemVer runtime = ArtifactVersion.read("runtime-orchestrator", getClass().getClassLoader());
         List<ServiceLoaderOperationalModuleDiscovery.DiscoveredOperationalModule> discovered =
             Objects.requireNonNull(discovery.get(), "Operational discovery returned null").stream()
                 .sorted(java.util.Comparator.comparing(item -> item.descriptor().identity().moduleId()))
@@ -114,7 +112,7 @@ public final class OperationalModuleRuntimeManager {
         }
         verifyRequiredProviders();
         for (ServiceLoaderOperationalModuleDiscovery.DiscoveredOperationalModule module : discovered) {
-            validateRuntimeRange(module.descriptor());
+            validateRuntimeRange(module.descriptor(), runtime);
         }
         bindProvidedContracts(discovered, internalProviderDiscovery.get());
         internalContracts.activateAndFreeze();
@@ -291,12 +289,12 @@ public final class OperationalModuleRuntimeManager {
         module.context = context;
     }
 
-    private void validateRuntimeRange(OperationalModuleDescriptor descriptor) {
-        if (!BrixRange.contains(runtimeVersion, descriptor.runtimeRange())) {
+    private static void validateRuntimeRange(OperationalModuleDescriptor descriptor, SemVer runtime) {
+        if (!descriptor.runtimeRange().contains(runtime)) {
             throw failure(
                 "operational.runtime.version_mismatch",
-                "Operational module Runtime range does not include the Host version: "
-                    + descriptor.identity().moduleId());
+                "Operational module '" + descriptor.identity().moduleId() + "' supports runtime-orchestrator "
+                    + descriptor.runtimeRange() + ", but this host carries " + runtime);
         }
     }
 
@@ -605,13 +603,6 @@ public final class OperationalModuleRuntimeManager {
             .map(String::trim)
             .filter(value -> !value.isEmpty())
             .collect(java.util.stream.Collectors.toUnmodifiableSet());
-    }
-
-    private static String requireText(String value, String name) {
-        if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException(name + " must not be blank");
-        }
-        return value.trim();
     }
 
     /** Idempotency design D79: the owner of the write contract keeps the record, if it allows for that. */

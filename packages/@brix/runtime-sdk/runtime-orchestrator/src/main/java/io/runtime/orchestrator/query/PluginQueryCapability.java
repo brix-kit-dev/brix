@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
-import io.runtime.orchestrator.internalcontract.BrixRange;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.sdk.capability.QueryCapability;
 import io.runtime.sdk.query.ContractSchema;
@@ -49,7 +48,7 @@ final class PluginQueryCapability implements QueryCapability {
                 + " under queries.consumes");
         }
         PluginRuntimeDescriptor.ConsumedQuery consumed = declaration.consumed();
-        if (!BrixRange.contains(type.version(), consumed.versionRange())) {
+        if (!consumed.versionRange().contains(type.version())) {
             throw new IllegalStateException("Plugin '" + pluginId + "' holds " + type + ", outside the versions "
                 + consumed.versionRange() + " it declares for that query");
         }

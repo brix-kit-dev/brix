@@ -53,15 +53,16 @@ create-brix phase7 plugin orders
 | `--vendor <vendor>` | | Vendor id in the `plugin` manifest | `brix` |
 | `--license <license>` | | SPDX license id in the `plugin` manifest | `Apache-2.0` |
 | `--runtime-version <version>` | | Exact runtime version the module is built against | `3.2.0`, the runtime this CLI targets |
-| `--runtime-range <range>` | | Runtime versions the module supports | `>=3.2.0 <4.0.0` |
+| `--runtime-range <range>` | | Runtime versions the module supports; `--runtime-version` is one of them | `>=3.2.0 <4.0.0` |
 | `--version <version>` | | Version of the generated module | `0.1.0` |
 | `--permission <id>` | | Permission id in the `plugin` manifest and the `ui` manifest | `<module id>:read` |
 | `--endpoint-path <path>` | | Path of the status endpoint the `ui` module's repository calls; it must start with `/` | `/api/v1/<name>/status` |
 | `--no-migration-plan` | | Do not write `migration/phase7-migration-plan.yaml` | The plan is written |
 
-`--display-name`, `--description`, `--owner`, `--vendor`, `--license` and `--runtime-version` may hold letters,
-digits, spaces and `. , ( ) _ + / -` only. `--runtime-range` must not contain quotes, backslashes or control
-characters.
+`--display-name`, `--description`, `--owner`, `--vendor` and `--license` may hold letters, digits, spaces and
+`. , ( ) _ + / -` only. `--version` and `--runtime-version` are exact versions, such as `1.4.0`; `--runtime-range` is
+an exact version or a lower and an upper bound with one space between them, such as `>=3.2.0 <4.0.0`. A host reads the
+generated manifest by the same rule.
 
 Options after `phase7` belong to the command, so `--version` there sets the module's version; `create-brix --version`
 prints the CLI's own. The generated Maven modules build with Java 17.

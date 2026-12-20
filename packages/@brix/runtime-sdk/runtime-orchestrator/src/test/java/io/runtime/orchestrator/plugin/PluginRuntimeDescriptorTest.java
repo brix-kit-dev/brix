@@ -31,6 +31,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
@@ -75,17 +76,17 @@ class PluginRuntimeDescriptorTest {
             new PermissionDeclaration("orders:read", List.of()),
             new EventPublication("OrderPlaced", "1.0.0", EventReliability.CRITICAL,
                 "brix://schemas/orders/order-placed/1.0.0"),
-            new EventSubscription("projection", "OrderPlaced", ">=1.0.0 <2.0.0", "projection.v1", "event-standard",
+            new EventSubscription("projection", "OrderPlaced", TestRanges.V1, "projection.v1", "event-standard",
                 EventSubscription.PERSISTENT_INBOX, "event-envelope", "event-standard", "partition-serial",
                 "orders-owner"),
             new ProvidedCommand("orders.cancel", "cancel.v1", "command-transient-retry", "command-standard",
                 "partition-serial", "command-envelope", "declared-consumers", "command-key",
                 "brix://schemas/orders/cancel/1.0.0"),
-            new ConsumedCommand("stock.reserve", ">=1.0.0 <2.0.0", true),
+            new ConsumedCommand("stock.reserve", TestRanges.V1, true),
             new ProvidedQuery("orders.find", "brix://schemas/orders/find-order/1.0.0",
                 "brix://schemas/orders/order/1.0.0", "find.v1", "query-caller-tenant", "declared-consumers",
                 "query-interactive", "query-standard"),
-            new ConsumedQuery("stock.level", ">=1.0.0 <2.0.0", true, "query-interactive", "query-no-retry"),
+            new ConsumedQuery("stock.level", TestRanges.V1, true, "query-interactive", "query-no-retry"),
             new ProvidedTask("orders.expire", "expire.v1", "task-platform", "plugin-service", "every:PT1H",
                 "task-standard", "task-no-overlap", "task-no-retry", "task-instance-local",
                 ProvidedTask.TRANSACTION_NONE),
@@ -120,6 +121,19 @@ class PluginRuntimeDescriptorTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"brix://schemas/orders/cancel", "brix://schemas/orders/cancel/",
+        "brix://schemas/orders/cancel/latest", "brix://schemas/orders/cancel/1.0"})
+    @DisplayName("A provided command or query has the version its request schema ends in, so there is always one")
+    void aProvidedContractHasAVersion(String requestSchemaRef) {
+        assertThrows(IllegalArgumentException.class, () -> new ProvidedCommand("orders.cancel", "cancel.v1",
+            "command-transient-retry", "command-standard", "partition-serial", "command-envelope",
+            "declared-consumers", "command-key", requestSchemaRef));
+        assertThrows(IllegalArgumentException.class, () -> new ProvidedQuery("orders.find", requestSchemaRef,
+            "brix://schemas/orders/order/1.0.0", "find.v1", "query-caller-tenant", "declared-consumers",
+            "query-interactive", "query-standard"));
+    }
+
     /** What a component refuses; the two fields a manifest may leave out have a default. */
     private static List<Object> missing(RecordComponent component) {
         if (component.getType().isPrimitive() || "replayableWrites".equals(component.getName())) {
@@ -132,11 +146,14 @@ class PluginRuntimeDescriptorTest {
     }
 
     @Test
-    @DisplayName("A plugin names its version, and its handler ids are those of its declarations")
+    @DisplayName("A plugin names its version and its runtimes, and its handler ids are those of its declarations")
     void thePluginNamesItsVersionAndItsHandlers() {
-        assertThrows(IllegalArgumentException.class, () -> PluginRuntimeDescriptor.builder("orders", " "));
+        assertThrows(IllegalArgumentException.class,
+            () -> PluginRuntimeDescriptor.builder("orders", " ", TestRanges.RUNTIME));
+        assertThrows(NullPointerException.class, () -> PluginRuntimeDescriptor.builder("orders", "1.0.0", null));
 
-        PluginRuntimeDescriptor.Builder builder = PluginRuntimeDescriptor.builder("orders", "1.0.0");
+        PluginRuntimeDescriptor.Builder builder =
+            PluginRuntimeDescriptor.builder("orders", "1.0.0", TestRanges.RUNTIME);
         declarations().forEach(declaration -> declare(builder, declaration));
         PluginRuntimeDescriptor orders = builder.build();
 

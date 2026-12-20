@@ -86,6 +86,21 @@ class PluginManifestSchemaTest {
         }
     }
 
+    @Test
+    void bundledSchemaTakesOnlyACompleteReferenceToAContractsSchema() throws IOException {
+        // Standard-link plan D301: whose contract, which one, and its released version.
+        String manifest = manifestWithCustodialWrite("[\"INSERT\"]", "runtime.tenant-policy-audit");
+        for (String complete : List.of("brix://schemas/platform-tenant/tenant-first-owner-accepted/1.0.0",
+                "brix://schemas/platform-audit/policy-use-record/1.0.0")) {
+            assertTrue(manifest.contains(complete), complete);
+            String name = complete.substring(0, complete.lastIndexOf('/'));
+            for (String incomplete : List.of(name, name + "/", name + "/latest", name + "/1.0", name + "/01.0.0",
+                    name + "/1.0.0-rc.1", "brix://schemas/x/1.0.0")) {
+                assertFalse(check(manifest.replace(complete, incomplete)).isValid(), incomplete);
+            }
+        }
+    }
+
     private ValidationResult check(String json) throws IOException {
         return PluginManifestSchema.check(objectMapper.readTree(json));
     }

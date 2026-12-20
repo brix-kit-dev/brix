@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import io.runtime.manifest.version.BrixRange;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.persistence.TenantAccessPolicy;
@@ -22,7 +23,7 @@ import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
  * Validated Runtime representation of {@code platform-operational.yaml}.
  *
  * @param identity module identity
- * @param runtimeRange supported L2B Runtime range
+ * @param runtimeRange the versions of {@code runtime-orchestrator} the module supports
  * @param providedContracts internal contracts provided by this artifact
  * @param requiredContracts internal contracts consumed by this module
  * @param privilegeAllowlist privilege references approved for this module
@@ -33,7 +34,7 @@ import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
  */
 public record OperationalModuleDescriptor(
         OperationalModuleIdentity identity,
-        String runtimeRange,
+        BrixRange runtimeRange,
         List<ProvidedInternalContract> providedContracts,
         List<RequiredInternalContract> requiredContracts,
         Set<String> privilegeAllowlist,
@@ -51,7 +52,7 @@ public record OperationalModuleDescriptor(
      */
     public OperationalModuleDescriptor {
         identity = Objects.requireNonNull(identity, "identity must not be null");
-        runtimeRange = requireText(runtimeRange, "runtimeRange");
+        Objects.requireNonNull(runtimeRange, "runtimeRange must not be null");
         providedContracts = List.copyOf(providedContracts == null ? List.of() : providedContracts);
         requiredContracts = List.copyOf(requiredContracts == null ? List.of() : requiredContracts);
         privilegeAllowlist = Set.copyOf(privilegeAllowlist == null ? Set.of() : privilegeAllowlist);
@@ -155,7 +156,7 @@ public record OperationalModuleDescriptor(
     public record RequiredInternalContract(
             String contractId,
             String contractType,
-            String versionRange,
+            BrixRange versionRange,
             boolean required,
             String privilegeAllowlistRef) {
 
@@ -165,7 +166,7 @@ public record OperationalModuleDescriptor(
         public RequiredInternalContract {
             contractId = requireText(contractId, "contractId");
             contractType = requireText(contractType, "contractType");
-            versionRange = requireText(versionRange, "versionRange");
+            Objects.requireNonNull(versionRange, "versionRange must not be null");
             privilegeAllowlistRef = requireText(privilegeAllowlistRef, "privilegeAllowlistRef");
         }
     }

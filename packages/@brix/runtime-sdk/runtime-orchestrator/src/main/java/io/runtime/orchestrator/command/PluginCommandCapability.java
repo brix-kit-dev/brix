@@ -14,7 +14,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import io.runtime.orchestrator.internalcontract.BrixRange;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
@@ -101,7 +100,7 @@ public final class PluginCommandCapability implements CommandCapability {
         if (declared == null) {
             throw refused(CommandSubmitException.Code.UNDECLARED_COMMAND, type, "undeclared");
         }
-        if (!BrixRange.contains(type.version(), declared.versionRange())) {
+        if (!declared.versionRange().contains(type.version())) {
             throw refused(CommandSubmitException.Code.INVALID_COMMAND, type, "version-outside-declared-range");
         }
         requireRequestSchema(type);

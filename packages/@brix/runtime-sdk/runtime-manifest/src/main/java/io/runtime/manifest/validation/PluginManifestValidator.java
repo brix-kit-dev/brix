@@ -19,10 +19,15 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import io.runtime.manifest.model.PluginManifest;
+import io.runtime.manifest.version.BrixRange;
+import io.runtime.manifest.version.SemVer;
 
 /**
  * Validator for the v3.0.10 plugin manifest contract.
@@ -63,8 +68,9 @@ public final class PluginManifestValidator {
     private static final Pattern STORAGE_ID_PATTERN = Pattern.compile("^[a-z][a-z0-9_]{0,30}$");
     private static final Pattern SQL_NAME_PATTERN = Pattern.compile("^[a-z][a-z0-9_]{0,62}$");
     private static final Pattern ACTION_PATTERN = Pattern.compile("^[A-Z][A-Z0-9_]{0,63}$");
+    /** A contract's schema: whose it is, which one, and its version, which is a release. */
     private static final Pattern SCHEMA_REF_PATTERN = Pattern.compile(
-        "^brix://schemas/[a-z][a-z0-9-]*/[a-z][a-z0-9-]*/\\d+\\.\\d+\\.\\d+$");
+        "brix://schemas/[a-z][a-z0-9-]*/[a-z][a-z0-9-]*/([0-9.]+)");
 
     /**
      * Runtime custodians root blueprint appendix A registers ({@code manifest.custodialWrites.runtimeCustodians}).
@@ -72,10 +78,6 @@ public final class PluginManifestValidator {
      */
     public static final Set<String> RUNTIME_CUSTODIANS = Set.of("runtime.tenant-policy-audit",
         "runtime.message-operations");
-    private static final Pattern SEMVER_PATTERN = Pattern.compile(
-        "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?(?:\\+[0-9A-Za-z][0-9A-Za-z.-]*)?$");
-    private static final Pattern RANGE_TOKEN_PATTERN = Pattern.compile(
-        "^(>=|>|<=|<|=)?\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$");
 
     /**
      * Validates the manifest and returns all violations.
@@ -106,6 +108,7 @@ public final class PluginManifestValidator {
         validateExternalServices(manifest, result);
         validateData(manifest.getData(), result);
         validateConfig(manifest.getConfig(), result);
+        validateUi(manifest.getUi(), result);
         return result;
     }
 
@@ -128,7 +131,7 @@ public final class PluginManifestValidator {
         }
         requirePattern(result, "metadata.pluginId", metadata.getPluginId(), PLUGIN_ID_PATTERN);
         requirePresent(result, "metadata.name", metadata.getName());
-        validateSemVer(result, "metadata.version", metadata.getVersion());
+        requireVersion(result, "metadata.version", metadata.getVersion());
         requirePresent(result, "metadata.vendor", metadata.getVendor());
         requirePresent(result, "metadata.license", metadata.getLicense());
     }
@@ -138,8 +141,14 @@ public final class PluginManifestValidator {
             result.addError("runtime", "runtime is required");
             return;
         }
-        validateSemVer(result, "runtime.compiledAgainst", runtime.getCompiledAgainst());
-        validateRange(result, "runtime.supportedRange", runtime.getSupportedRange());
+        Optional<SemVer> compiledAgainst =
+            requireVersion(result, "runtime.compiledAgainst", runtime.getCompiledAgainst());
+        Optional<BrixRange> supported = requireRange(result, "runtime.supportedRange", runtime.getSupportedRange());
+        // Root BRX-RS-CAP-018.
+        if (compiledAgainst.isPresent() && supported.isPresent() && !supported.get().contains(compiledAgainst.get())) {
+            result.addError("runtime.supportedRange", supported.get() + " does not hold " + compiledAgainst.get()
+                + ", the runtime version the plugin is compiled against");
+        }
     }
 
     private boolean requires(PluginManifest manifest, String capability) {
@@ -166,7 +175,7 @@ public final class PluginManifestValidator {
                 continue;
             }
             requirePresent(result, prefix + ".id", ref.getId());
-            validateRange(result, prefix + ".version", ref.getVersion());
+            requireRange(result, prefix + ".version", ref.getVersion());
             if (ref.getId() != null && !ids.add(ref.getId())) {
                 result.addError(prefix + ".id", "Duplicate capability id: " + ref.getId());
             }
@@ -199,9 +208,6 @@ public final class PluginManifestValidator {
                 result.addError(prefix + ".queryType", "A provided query is named <pluginId>.<name>: "
                     + ref.getQueryType());
             }
-            if (ref.getQueryType() != null && !provided.add(ref.getQueryType() + "#" + majorOf(ref.getRequest()))) {
-                result.addError(prefix + ".queryType", "Duplicate provided query type: " + ref.getQueryType());
-            }
             requirePresent(result, prefix + ".handlerId", ref.getHandlerId());
             if (ref.getHandlerId() != null && !handlers.add(ref.getHandlerId())) {
                 result.addError(prefix + ".handlerId", "Duplicate query handler id: " + ref.getHandlerId());
@@ -210,10 +216,16 @@ public final class PluginManifestValidator {
             String response = schemaRefOf(ref.getResponse());
             requireSchemaRef(result, prefix + ".request.schemaRef", request);
             requireSchemaRef(result, prefix + ".response.schemaRef", response);
-            if (request != null && response != null && !versionOf(request).equals(versionOf(response))) {
+            Optional<SemVer> requested = contractVersion(request);
+            Optional<SemVer> answered = contractVersion(response);
+            if (requested.isPresent() && answered.isPresent() && !requested.equals(answered)) {
                 result.addError(prefix + ".response.schemaRef", "The request and response schemas of a query carry "
-                    + "the version of its contract, so they must be the same: " + versionOf(request) + " and "
-                    + versionOf(response));
+                    + "the version of its contract, so they must be the same: " + requested.get() + " and "
+                    + answered.get());
+            }
+            if (ref.getQueryType() != null
+                    && !provided.add(ref.getQueryType() + "#" + requested.map(SemVer::major).orElse(null))) {
+                result.addError(prefix + ".queryType", "Duplicate provided query type: " + ref.getQueryType());
             }
         }
         Set<String> consumed = new HashSet<>();
@@ -233,7 +245,7 @@ public final class PluginManifestValidator {
                     + "not through its own query: " + ref.getQueryType());
             }
             if (ref.getVersionRange() != null && !ref.getVersionRange().isBlank()) {
-                validateRange(result, prefix + ".versionRange", ref.getVersionRange());
+                requireRange(result, prefix + ".versionRange", ref.getVersionRange());
             } else {
                 result.addError(prefix + ".versionRange", "A consumed query names the versions it reads");
             }
@@ -247,27 +259,21 @@ public final class PluginManifestValidator {
     }
 
     private void requireSchemaRef(ValidationResult result, String field, String schemaRef) {
-        if (schemaRef == null || !SCHEMA_REF_PATTERN.matcher(schemaRef).matches()) {
+        if (contractVersion(schemaRef).isEmpty()) {
             result.addError(field, "Expected brix://schemas/<plugin>/<name>/<major.minor.patch>");
         }
+    }
+
+    /** The version a complete reference to a contract's schema ends in. */
+    private static Optional<SemVer> contractVersion(String schemaRef) {
+        Matcher reference = SCHEMA_REF_PATTERN.matcher(schemaRef == null ? "" : schemaRef);
+        return reference.matches() && SemVer.isVersion(reference.group(1))
+            ? Optional.of(SemVer.parse(reference.group(1))) : Optional.empty();
     }
 
     private static String schemaRefOf(Map<String, Object> schema) {
         Object ref = schema == null ? null : schema.get("schemaRef");
         return ref instanceof String text ? text : null;
-    }
-
-    private static String versionOf(String schemaRef) {
-        return schemaRef.substring(schemaRef.lastIndexOf('/') + 1);
-    }
-
-    private static String majorOf(Map<String, Object> schema) {
-        String ref = schemaRefOf(schema);
-        if (ref == null || !SCHEMA_REF_PATTERN.matcher(ref).matches()) {
-            return "";
-        }
-        String version = versionOf(ref);
-        return version.substring(0, version.indexOf('.'));
     }
 
     private boolean declares(PluginManifest manifest, String capability) {
@@ -302,10 +308,7 @@ public final class PluginManifestValidator {
             if (ref.getHandlerId() != null && !handlers.add(ref.getHandlerId())) {
                 result.addError(prefix + ".handlerId", "Duplicate command handler id: " + ref.getHandlerId());
             }
-            Object schemaRef = ref.getRequest() == null ? null : ref.getRequest().get("schemaRef");
-            if (!(schemaRef instanceof String text) || !text.startsWith("brix://schemas/")) {
-                result.addError(prefix + ".request.schemaRef", "A provided command names its request schema brix://schemas/...");
-            }
+            requireSchemaRef(result, prefix + ".request.schemaRef", schemaRefOf(ref.getRequest()));
             // Root BRX-RS-MANIFEST-025: a provided command names one policy of each kind; the runtime resolves them.
             requirePresent(result, prefix + ".scopePolicyRef", ref.getScopePolicyRef());
             requirePresent(result, prefix + ".accessPolicyRef", ref.getAccessPolicyRef());
@@ -327,7 +330,7 @@ public final class PluginManifestValidator {
                 result.addError(prefix + ".commandType", "Duplicate consumed command type: " + ref.getCommandType());
             }
             if (ref.getVersionRange() != null && !ref.getVersionRange().isBlank()) {
-                validateRange(result, prefix + ".versionRange", ref.getVersionRange());
+                requireRange(result, prefix + ".versionRange", ref.getVersionRange());
             } else {
                 result.addError(prefix + ".versionRange", "A consumed command names the versions it sends");
             }
@@ -427,8 +430,8 @@ public final class PluginManifestValidator {
                 continue;
             }
             requirePresent(result, prefix + ".eventType", publish.getEventType());
-            requirePresent(result, prefix + ".schemaRef", publish.getSchemaRef());
-            validateSemVer(result, prefix + ".version", publish.getVersion());
+            requireSchemaRef(result, prefix + ".schemaRef", publish.getSchemaRef());
+            requireVersion(result, prefix + ".version", publish.getVersion());
             requireReliability(result, prefix + ".reliability", publish.getReliability());
             if (isPersistentReliability(publish.getReliability())) {
                 persistentPublisher = true;
@@ -456,7 +459,7 @@ public final class PluginManifestValidator {
             }
             requirePresent(result, prefix + ".subscriptionId", subscribe.getSubscriptionId());
             requirePresent(result, prefix + ".eventType", subscribe.getEventType());
-            validateRange(result, prefix + ".schemaRange", subscribe.getSchemaRange());
+            requireRange(result, prefix + ".schemaRange", subscribe.getSchemaRange());
             requirePresent(result, prefix + ".handlerId", subscribe.getHandlerId());
             requirePresent(result, prefix + ".retryPolicyRef", subscribe.getRetryPolicyRef());
             requirePresent(result, prefix + ".idempotencyPolicyRef", subscribe.getIdempotencyPolicyRef());
@@ -627,7 +630,7 @@ public final class PluginManifestValidator {
             if (!write.getActions().stream().allMatch(action -> action != null && ACTION_PATTERN.matcher(action).matches())) {
                 result.addError(field + ".actions", "actions must be action ids");
             }
-            requirePattern(result, field + ".recordSchemaRef", write.getRecordSchemaRef(), SCHEMA_REF_PATTERN);
+            requireSchemaRef(result, field + ".recordSchemaRef", write.getRecordSchemaRef());
             if (!registered.add(write.getTable() + "|" + write.getCustodian())) {
                 result.addError(field, "table and custodian are registered more than once");
             }
@@ -651,6 +654,19 @@ public final class PluginManifestValidator {
             if (isSecret(entry.getSensitivity()) && entry.getDefaultValue() != null) {
                 result.addError(prefix + ".defaultValue", "Secret config entries must not declare defaults");
             }
+        }
+    }
+
+    private void validateUi(PluginManifest.UiSection ui, ValidationResult result) {
+        if (ui != null) {
+            validateUiPlatform("ui.web", ui.getWeb(), result);
+            validateUiPlatform("ui.mobile", ui.getMobile(), result);
+        }
+    }
+
+    private void validateUiPlatform(String field, PluginManifest.UiPlatform platform, ValidationResult result) {
+        if (platform != null && platform.getRuntimeRange() != null) {
+            requireRange(result, field + ".runtimeRange", platform.getRuntimeRange());
         }
     }
 
@@ -684,7 +700,7 @@ public final class PluginManifestValidator {
             }
             requirePresent(result, prefix + ".contractId", provided.getContractId());
             requirePresent(result, prefix + ".contractType", provided.getContractType());
-            validateSemVer(result, prefix + ".contractVersion", provided.getContractVersion());
+            requireVersion(result, prefix + ".contractVersion", provided.getContractVersion());
             requirePresent(result, prefix + ".providerId", provided.getProviderId());
             requirePresent(result, prefix + ".owner", provided.getOwner());
             if (provided.getContractId() != null && !providedIds.add(provided.getContractId())) {
@@ -702,7 +718,7 @@ public final class PluginManifestValidator {
             }
             requirePresent(result, prefix + ".contractId", required.getContractId());
             requirePresent(result, prefix + ".contractType", required.getContractType());
-            validateRange(result, prefix + ".versionRange", required.getVersionRange());
+            requireRange(result, prefix + ".versionRange", required.getVersionRange());
             if (required.getRequired() == null) {
                 result.addError(prefix + ".required", "Value is required");
             }
@@ -750,19 +766,26 @@ public final class PluginManifestValidator {
         }
     }
 
-    private void validateSemVer(ValidationResult result, String field, String value) {
-        requirePattern(result, field, value, SEMVER_PATTERN);
+    private static Optional<SemVer> requireVersion(ValidationResult result, String field, String value) {
+        return read(result, field, value, SemVer::parse);
     }
 
-    private void validateRange(ValidationResult result, String field, String value) {
-        requirePresent(result, field, value);
+    /** Every range is a Brix Range v1 that some version fits (root BRX-RS-CAP-007 to CAP-009). */
+    private static Optional<BrixRange> requireRange(ValidationResult result, String field, String value) {
+        return read(result, field, value, BrixRange::parse);
+    }
+
+    private static <T> Optional<T> read(
+            ValidationResult result, String field, String value, Function<String, T> parser) {
         if (value == null || value.isBlank()) {
-            return;
+            result.addError(field, "Value is required");
+            return Optional.empty();
         }
-        for (String token : value.trim().split("\\s+")) {
-            if (!RANGE_TOKEN_PATTERN.matcher(token).matches()) {
-                result.addError(field, "Invalid Brix Range v1 token: " + token);
-            }
+        try {
+            return Optional.of(parser.apply(value));
+        } catch (IllegalArgumentException unreadable) {
+            result.addError(field, unreadable.getMessage());
+            return Optional.empty();
         }
     }
 

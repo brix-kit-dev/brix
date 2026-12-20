@@ -47,6 +47,7 @@ import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager.BoundEventHandler;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
+import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.orchestrator.tracing.DeliveryTraces;
 import io.runtime.orchestrator.tracing.MessageTracing;
 import io.runtime.sdk.capability.PersistenceCapability;
@@ -409,7 +410,7 @@ class InProcessEventTransportTest {
 
     private InProcessEventTransport transport() {
         PluginRuntimeDescriptor.EventSubscription subscription = new PluginRuntimeDescriptor.EventSubscription(
-            "projection", EVENT, ">=1.0.0 <2.0.0", "projection.v1", "event-standard", idempotencyPolicy,
+            "projection", EVENT, TestRanges.V1, "projection.v1", "event-standard", idempotencyPolicy,
             "event-envelope", "event-standard", "partition-serial", PUBLISHER + "-owner");
         BoundEventHandler bound = new BoundEventHandler(SUBSCRIBER, subscription, new AcceptedHandler(), Accepted.class);
         EventSubscribers subscribers = new EventSubscribers() {

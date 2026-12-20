@@ -22,6 +22,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import io.runtime.orchestrator.event.conformance.ConformanceWorld;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
@@ -213,9 +214,11 @@ class SubscriptionDeliveryTest {
         assertEquals(EventDelivery.HANDLER_FAILED, last.errorCode());
     }
 
-    @Test
-    void aPermanentFailureParksOnTheFirstAttempt() {
-        SubscriptionDelivery.Outcome outcome = delivery.receive(event("2.0.0"), 1);
+    /** The subscription takes 1.x releases: another major, a prerelease or a text that is no version never fits. */
+    @ParameterizedTest
+    @ValueSource(strings = {"2.0.0", "1.1.0-rc.1", "1.0", "latest"})
+    void aVersionTheSubscriptionDoesNotTakeParksOnTheFirstAttempt(String version) {
+        SubscriptionDelivery.Outcome outcome = delivery.receive(event(version), 1);
 
         assertEquals(SubscriptionDelivery.Kind.PARK, outcome.kind());
         assertEquals(EventDelivery.SCHEMA_UNSUPPORTED, outcome.errorCode());

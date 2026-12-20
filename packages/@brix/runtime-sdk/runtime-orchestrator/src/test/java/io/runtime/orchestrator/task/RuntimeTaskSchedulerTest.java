@@ -39,6 +39,7 @@ import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.RecordingPersistence;
 import io.runtime.orchestrator.persistence.TenantScope;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
+import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.sdk.capability.CommandCapability;
 import io.runtime.sdk.capability.CommandReceipt;
 import io.runtime.sdk.capability.CommandSubmission;
@@ -267,7 +268,7 @@ class RuntimeTaskSchedulerTest {
         CommandType<Cancel> cancel = CommandType.of("sample-shipping.recall", "1.0.0", Cancel.class);
         CommandClient<Cancel> recalls = new PluginCommandCapability(MODULE, new Bus(sent),
             Map.of(cancel.commandType(), new PluginRuntimeDescriptor.ConsumedCommand(cancel.commandType(),
-                ">=1.0.0 <2.0.0", false)), null, new AtomicBoolean()).client(cancel);
+                TestRanges.V1, false)), null, new AtomicBoolean()).client(cancel);
         TaskProvider sender = new TaskProvider(MODULE, task(TaskPolicies.RETRY_NONE, TaskPolicies.IDEMPOTENCY_LOCAL, null),
             new ManagedTask() {
                 @Override

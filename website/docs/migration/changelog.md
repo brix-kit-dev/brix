@@ -315,6 +315,32 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **Every version and every version range in a manifest is read by one rule, Brix Range v1** (root BRX-RS-CAP-007 to
+  CAP-010). A version is `<major>.<minor>.<patch>` with an optional prerelease label. A range is an exact version, or a
+  lower and an upper bound with one space between them, such as `>=1.2.0 <2.0.0`. The manifest schemas, their checks
+  and the runtime had each read them their own way: `01.2.0`, a range no version fits and a range without an upper
+  bound all loaded, and the last failed only where the runtime first compared it, for an event perhaps at its first
+  delivery. A host with such a text in a `plugin-manifest.yaml` or a `platform-operational.yaml` does not start, and the
+  failure names the field.
+  - A prerelease fits only a range that names a prerelease of the same release. The runtime had ignored the label, so
+    `>=1.0.0 <2.0.0` took `1.1.0-rc.1`. An event or a command of such a version is parked.
+  - An event or command whose version does not read is parked at its first delivery. It had been tried again until its
+    attempts were used up.
+  - The `schemaRef` of a command and of an event ends in its released version, as a query's had to:
+    `brix://schemas/<module>/<name>/<version>`.
+  - `create-brix` takes a version and a range by the same rule, and `--runtime-range` holds `--runtime-version`.
+
+  All of them are tested with the same file, `platform-devtools/schemas/brix-range.v1.vectors.json`. See
+  [Versions and version ranges](../guides/plugin-development.md#versions-and-version-ranges).
+- **A plugin starts only on a runtime it supports** (root BRX-RS-CAP-012, CAP-016). The host did not look at
+  `runtime.supportedRange`, so a plugin for a later runtime started and failed wherever it used what the host lacks. The
+  host now compares the range with the `runtime-sdk-api` it carries: one that requires the plugin does not start,
+  another leaves the plugin out, with a message that names both. `runtime.compiledAgainst` lies in the range too.
+- **The runtime's artifacts say their version themselves** (root BRX-RS-CAP-016, HOST-017). An operational module's
+  `runtime.supportedRange` was compared with the setting `brix.runtime-shell.runtime-version`, which could say anything
+  (see Removed). It is compared with the `runtime-orchestrator` the host carries. `runtime-sdk-api` and
+  `runtime-orchestrator` say their version in `META-INF/brix/<artifactId>.properties`, written by their build; a host
+  that carries none or two of one does not start.
 - **A manifest names every policy, and only policies the runtime knows** (root BRX-RS-MANIFEST-017, MANIFEST-018,
   MANIFEST-026). A policy left out had stood for a default, and most names the runtime did not know passed without a
   word. A host with either in a `plugin-manifest.yaml` or a `platform-operational.yaml` does not start, and the failure
@@ -896,6 +922,12 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The setting `brix.runtime-shell.runtime-version`** (root BRX-RS-HOST-017). Delete it: the host reads the version
+  from the runtime it carries. `OperationalModuleRuntimeManager`'s constructor takes no version any more.
+- **`io.runtime.orchestrator.internalcontract.BrixRange`**, whose static methods compared two texts. Use
+  `io.runtime.manifest.version.BrixRange` in runtime-manifest: `BrixRange.parse(range).contains(version)`. A
+  `PluginRuntimeDescriptor` is built with the range of runtime versions its plugin supports, and it and
+  `OperationalModuleDescriptor` hold their ranges as `BrixRange`.
 - **Capability aliases** (root BRX-RS-CAP-005): `@Capability(aliases = …)`, `CapabilityDescriptor.getAliases()` and its
   builder's `aliases(…)`; `DefaultCapabilityRegistry.getByAlias` and `registerFromAnnotation`, which nothing called. An
   adapter deletes the member; a capability is found by its contract's type.

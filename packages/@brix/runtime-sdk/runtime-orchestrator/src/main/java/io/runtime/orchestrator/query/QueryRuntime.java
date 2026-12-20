@@ -24,7 +24,6 @@ import java.util.function.Predicate;
 import org.springframework.core.ResolvableType;
 
 import io.runtime.orchestrator.event.EventPolicies;
-import io.runtime.orchestrator.internalcontract.BrixRange;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.orchestrator.plugin.PluginRuntimeException;
 import io.runtime.sdk.capability.QueryCapability;
@@ -165,7 +164,7 @@ public final class QueryRuntime {
                     .map(candidates -> candidates.get(0))
                     .filter(candidate -> candidate.query().queryType().equals(consumed.queryType()))
                     .filter(candidate -> !failures.containsKey(candidate.pluginId()))
-                    .filter(candidate -> BrixRange.contains(candidate.query().version(), consumed.versionRange()))
+                    .filter(candidate -> consumed.versionRange().contains(candidate.query().version()))
                     .toList();
                 if (matching.size() > 1) {
                     failures.put(pluginId, "Plugin '" + pluginId + "' reads " + consumed.queryType() + " "
@@ -202,9 +201,6 @@ public final class QueryRuntime {
     /** A provided query's policies resolve, its permission is the provider's own, and its schemas exist. */
     private void checkProvided(PluginRuntimeDescriptor descriptor, PluginRuntimeDescriptor.ProvidedQuery query,
             ClassLoader classLoader) {
-        if (query.major() < 0) {
-            throw new IllegalArgumentException("query " + query.queryType() + " names no versioned request schema");
-        }
         QueryPolicies.scope(query.scopePolicyRef());
         QueryPolicies.Access access = QueryPolicies.access(query.accessPolicyRef());
         QueryPolicies.timeout(query.timeoutPolicyRef(), gateway.settings());

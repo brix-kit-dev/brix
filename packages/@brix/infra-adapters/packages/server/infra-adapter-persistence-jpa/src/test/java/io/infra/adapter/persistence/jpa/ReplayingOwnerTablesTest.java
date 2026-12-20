@@ -102,8 +102,8 @@ class ReplayingOwnerTablesTest {
               vendor: Brix
               license: Apache-2.0
             runtime:
-              compiledAgainst: 3.3.0
-              supportedRange: ">=3.3.0 <4.0.0"
+              compiledAgainst: 3.2.0
+              supportedRange: ">=3.2.0 <4.0.0"
             modules:
               - groupId: io.brix
                 artifactId: tickets-owner-server

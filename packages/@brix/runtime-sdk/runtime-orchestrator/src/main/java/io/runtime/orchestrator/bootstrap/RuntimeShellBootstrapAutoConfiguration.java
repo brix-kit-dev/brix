@@ -352,8 +352,7 @@ public class RuntimeShellBootstrapAutoConfiguration {
                 .toList(),
             internalContracts,
             runtimeView,
-            properties.getRequiredOperationalModules(),
-            properties.getRuntimeVersion());
+            properties.getRequiredOperationalModules());
     }
 
     /**

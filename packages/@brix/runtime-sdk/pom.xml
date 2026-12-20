@@ -129,6 +129,18 @@
     </dependencyManagement>
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <!-- Files Maven fills in. An artifact a host compares with a supported range says its version in one:
+                 META-INF/brix/<artifactId>.properties, read by io.runtime.manifest.version.ArtifactVersion. -->
+            <resource>
+                <directory>src/main/resources-filtered</directory>
+                <filtering>true</filtering>
+            </resource>
+        </resources>
+
         <pluginManagement>
             <plugins>
                 <plugin>

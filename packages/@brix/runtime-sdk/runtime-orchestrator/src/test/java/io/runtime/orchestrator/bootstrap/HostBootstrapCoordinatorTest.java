@@ -37,6 +37,7 @@ import io.runtime.orchestrator.operational.PlatformOperationalModule;
 import io.runtime.orchestrator.operational.ServiceLoaderOperationalModuleDiscovery;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
+import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.sdk.plugin.BrixHealth;
 import io.runtime.sdk.plugin.BrixPlugin;
 import io.runtime.sdk.plugin.PluginBootstrapContext;
@@ -95,8 +96,7 @@ class HostBootstrapCoordinatorTest {
                 new DefaultCapabilityRegistry(),
                 getClass().getClassLoader()),
             fixture.runtimeView,
-            List.of("missing-operational"),
-            "3.2.0");
+            List.of("missing-operational"));
         fixture.coordinator = new HostBootstrapCoordinator(
             fixture.plugins,
             fixture.operational,
@@ -128,7 +128,7 @@ class HostBootstrapCoordinatorTest {
         Fixture fixture = fixture(() -> List.of(new ServiceLoaderOperationalModuleDiscovery.DiscoveredOperationalModule(
             module,
             new OperationalModuleDescriptor(
-                new OperationalModuleIdentity("runtime-test-operational", "3.2.0", "runtime-tests"), ">=3.2.0 <4.0.0",
+                new OperationalModuleIdentity("runtime-test-operational", "3.2.0", "runtime-tests"), TestRanges.RUNTIME,
                 List.of(), List.of(), Set.of(), Map.of(open.endpointId(), open), Map.of()),
             getClass().getProtectionDomain().getCodeSource().getLocation())));
 
@@ -148,7 +148,7 @@ class HostBootstrapCoordinatorTest {
             "plugin-a.status.v1", "GET", "/api/plugin-a/status", "plugin-a.status",
             TestEndpointAccessPolicies.anonymous(), EndpointContract.none());
         Fixture fixture = fixture(new ServiceLoaderOperationalModuleDiscovery()::discover, List.of(plugin),
-            PluginRuntimeDescriptor.builder("plugin-a", "1.0.0").endpoint(open).build());
+            PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME).endpoint(open).build());
 
         EndpointDispatchException refused =
             assertThrows(EndpointDispatchException.class, () -> fixture.coordinator.start());
@@ -237,8 +237,7 @@ class HostBootstrapCoordinatorTest {
             List::of,
             new InternalContractBinder(registry, registry, getClass().getClassLoader()),
             runtimeView,
-            List.of("runtime-test-operational"),
-            "3.2.0");
+            List.of("runtime-test-operational"));
         HostBootstrapCoordinator coordinator = new HostBootstrapCoordinator(
             plugins,
             operational,

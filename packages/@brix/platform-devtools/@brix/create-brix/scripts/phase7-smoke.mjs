@@ -131,9 +131,7 @@ try {
   const unsafe = createDefaultGovernedScaffoldConfig('plugin', 'phase7-unsafe', join(root, 'unsafe'));
   unsafe.displayName = 'Orders: "v2"';
   await assert.rejects(generateGovernedScaffold(unsafe), /displayName may hold/);
-  const quotedRange = createDefaultGovernedScaffoldConfig('plugin', 'phase7-range', join(root, 'range'));
-  quotedRange.runtimeRange = '>=3.2.0" <4.0.0';
-  await assert.rejects(generateGovernedScaffold(quotedRange), /runtimeRange must not contain quotes/);
+  await checkVersionsAndRanges(join(root, 'versions'));
   const named = createDefaultGovernedScaffoldConfig('plugin', 'phase7-named', join(root, 'named'));
   named.displayName = '订单 Orders (v2)';
   await generateGovernedScaffold(named);
@@ -149,6 +147,46 @@ try {
   assert(legacyScan.findings.some((finding) => finding.id === 'PH7-C-004'));
 } finally {
   await rm(root, { recursive: true, force: true });
+}
+
+/**
+ * The scaffold takes a version and a range where the runtime takes them (root BRX-RS-CAP-007 to CAP-010; standard-link
+ * plan D301): the official vectors, which test the manifests' JSON Schemas and the runtime's parser too.
+ */
+async function checkVersionsAndRanges(outputDir) {
+  const { versions, ranges } = JSON.parse(
+    await readFile(new URL('../../../schemas/brix-range.v1.vectors.json', import.meta.url), 'utf-8'));
+  const generate = (change) => generateGovernedScaffold(
+    Object.assign(createDefaultGovernedScaffoldConfig('ui', 'phase7-versions', outputDir), change));
+  const refused = (change, expected) =>
+    assert.rejects(generate(change), expected, `${JSON.stringify(change)} is refused with ${expected}`);
+
+  for (const version of versions.valid) {
+    await generate({ version, runtimeVersion: version, runtimeRange: version });
+  }
+  for (const version of versions.malformed) {
+    await refused({ version }, /scaffold version: .* is no version/s);
+    await refused({ runtimeVersion: version }, /runtimeVersion: .* is no version/s);
+  }
+  for (let index = 1; index < versions.ascending.length; index++) {
+    const [lower, upper] = versions.ascending.slice(index - 1, index + 1);
+    await generate({ runtimeVersion: lower, runtimeRange: `>=${lower} <${upper}` });
+    await refused({ runtimeVersion: lower, runtimeRange: `>=${upper} <${lower}` }, /No version fits/);
+  }
+  for (const { range, contains, excludes } of ranges.valid) {
+    for (const runtimeVersion of contains) {
+      await generate({ runtimeVersion, runtimeRange: range });
+    }
+    for (const runtimeVersion of excludes) {
+      await refused({ runtimeVersion, runtimeRange: range }, /does not hold runtimeVersion/);
+    }
+  }
+  for (const runtimeRange of ranges.malformed) {
+    await refused({ runtimeRange }, /runtimeRange: .* is no Brix Range v1/s);
+  }
+  for (const runtimeRange of ranges.empty) {
+    await refused({ runtimeRange }, /runtimeRange: No version fits/);
+  }
 }
 
 async function listFiles(dir) {

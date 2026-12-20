@@ -27,6 +27,7 @@ import io.infra.adapter.persistence.jpa.tenancy.P0Note;
 import io.infra.adapter.persistence.jpa.tenancy.P0Repositories.NoteRepository;
 import io.runtime.manifest.loader.PluginManifestLoader;
 import io.runtime.manifest.model.PluginManifest;
+import io.runtime.manifest.version.BrixRange;
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
@@ -110,7 +111,7 @@ class InternalContractEventTest {
         registry.register(EventBusCapability.class, hostBus);
         InternalContractBinder binder = new InternalContractBinder(registry, registry, getClass().getClassLoader(), host);
         binder.bindPlugin(
-            PluginRuntimeDescriptor.builder(OWNER, "3.2.0")
+            PluginRuntimeDescriptor.builder(OWNER, "3.2.0", BrixRange.parse(">=3.2.0 <4.0.0"))
                 .providedInternalContract(new PluginRuntimeDescriptor.ProvidedInternalContract("test.notes",
                     NoteDesk.class.getName(), "1.0.0", "test.notes.provider", OWNER, Set.of()))
                 .build(),
@@ -120,7 +121,8 @@ class InternalContractEventTest {
             Set.of(PersistenceCapability.class, EventBusCapability.class));
         binder.activateAndFreeze();
         desk = binder.require(new OperationalModuleDescriptor.RequiredInternalContract(
-            "test.notes", NoteDesk.class.getName(), ">=1.0.0 <2.0.0", true, "test.notes.allowlist"), NoteDesk.class);
+            "test.notes", NoteDesk.class.getName(), BrixRange.parse(">=1.0.0 <2.0.0"), true,
+            "test.notes.allowlist"), NoteDesk.class);
     }
 
     @AfterEach

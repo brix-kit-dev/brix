@@ -26,6 +26,8 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import io.runtime.manifest.version.BrixRange;
+import io.runtime.manifest.version.SemVer;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
@@ -48,6 +50,7 @@ public final class PluginRuntimeDescriptor {
 
     private final PluginIdentity identity;
     private final String version;
+    private final BrixRange runtimeRange;
     private final Set<String> requiredCapabilities;
     private final Set<String> optionalCapabilities;
     private final Map<String, EndpointDeclaration> endpoints;
@@ -69,6 +72,7 @@ public final class PluginRuntimeDescriptor {
     private PluginRuntimeDescriptor(Builder builder) {
         this.identity = builder.identity;
         this.version = builder.version;
+        this.runtimeRange = builder.runtimeRange;
         this.requiredCapabilities = Set.copyOf(builder.requiredCapabilities);
         this.optionalCapabilities = Set.copyOf(builder.optionalCapabilities);
         this.endpoints = Map.copyOf(builder.endpoints);
@@ -93,10 +97,12 @@ public final class PluginRuntimeDescriptor {
      *
      * @param pluginId plugin identifier from the manifest
      * @param version plugin version from the manifest
+     * @param runtimeRange the runtime versions the plugin supports
      * @return descriptor builder
      */
-    public static Builder builder(String pluginId, String version) {
-        return new Builder(new PluginIdentity(pluginId), requireText(version, "version"));
+    public static Builder builder(String pluginId, String version, BrixRange runtimeRange) {
+        return new Builder(new PluginIdentity(pluginId), requireText(version, "version"),
+            Objects.requireNonNull(runtimeRange, "runtimeRange must not be null"));
     }
 
     /**
@@ -115,6 +121,15 @@ public final class PluginRuntimeDescriptor {
      */
     public String version() {
         return version;
+    }
+
+    /**
+     * Returns the runtime versions the plugin supports (root BRX-RS-CAP-012).
+     *
+     * @return the manifest's {@code runtime.supportedRange}
+     */
+    public BrixRange runtimeRange() {
+        return runtimeRange;
     }
 
     /**
@@ -337,10 +352,9 @@ public final class PluginRuntimeDescriptor {
         return declarations.stream().map(handlerId).collect(Collectors.toUnmodifiableSet());
     }
 
-    /** The version a {@code brix://schemas/.../<version>} reference ends with, blank when it has none. */
-    private static String versionOf(String schemaRef) {
-        int slash = schemaRef.lastIndexOf('/');
-        return slash < 0 ? "" : schemaRef.substring(slash + 1);
+    /** The version a {@code brix://schemas/<plugin>/<name>/<version>} reference ends in. */
+    private static SemVer versionOf(String schemaRef) {
+        return SemVer.parse(schemaRef.substring(schemaRef.lastIndexOf('/') + 1));
     }
 
     private static String requireText(String value, String field) {
@@ -357,6 +371,7 @@ public final class PluginRuntimeDescriptor {
 
         private final PluginIdentity identity;
         private final String version;
+        private final BrixRange runtimeRange;
         private final Set<String> requiredCapabilities = new LinkedHashSet<>();
         private final Set<String> optionalCapabilities = new LinkedHashSet<>();
         private final Map<String, EndpointDeclaration> endpoints = new LinkedHashMap<>();
@@ -374,9 +389,10 @@ public final class PluginRuntimeDescriptor {
         private final Map<String, ConsumedQuery> consumedQueries = new LinkedHashMap<>();
         private final Map<String, ProvidedInternalContract> providedInternalContracts = new LinkedHashMap<>();
 
-        private Builder(PluginIdentity identity, String version) {
+        private Builder(PluginIdentity identity, String version, BrixRange runtimeRange) {
             this.identity = identity;
             this.version = version;
+            this.runtimeRange = runtimeRange;
         }
 
         /**
@@ -663,7 +679,7 @@ public final class PluginRuntimeDescriptor {
     public record EventSubscription(
             String subscriptionId,
             String eventType,
-            String schemaRange,
+            BrixRange schemaRange,
             String handlerId,
             String retryPolicyRef,
             String idempotencyPolicyRef,
@@ -690,7 +706,7 @@ public final class PluginRuntimeDescriptor {
         public EventSubscription {
             subscriptionId = requireText(subscriptionId, "subscriptionId");
             eventType = requireText(eventType, "eventType");
-            schemaRange = requireText(schemaRange, "schemaRange");
+            Objects.requireNonNull(schemaRange, "schemaRange must not be null");
             handlerId = requireText(handlerId, "handlerId");
             retryPolicyRef = requireText(retryPolicyRef, "retryPolicyRef");
             idempotencyPolicyRef = requireText(idempotencyPolicyRef, "idempotencyPolicyRef");
@@ -741,14 +757,15 @@ public final class PluginRuntimeDescriptor {
             accessPolicyRef = requireText(accessPolicyRef, "accessPolicyRef");
             idempotencyPolicyRef = requireText(idempotencyPolicyRef, "idempotencyPolicyRef");
             requestSchemaRef = requireText(requestSchemaRef, "request.schemaRef");
+            versionOf(requestSchemaRef);
         }
 
         /**
          * Returns the contract version, the version of the request schema.
          *
-         * @return {@code major.minor.patch}, or blank when the schema reference has none
+         * @return the version
          */
-        public String version() {
+        public SemVer version() {
             return versionOf(requestSchemaRef);
         }
     }
@@ -806,14 +823,14 @@ public final class PluginRuntimeDescriptor {
      * @param versionRange the versions it sends
      * @param required whether the plugin cannot run without a provider
      */
-    public record ConsumedCommand(String commandType, String versionRange, boolean required) {
+    public record ConsumedCommand(String commandType, BrixRange versionRange, boolean required) {
 
         /**
          * Creates the declaration.
          */
         public ConsumedCommand {
             commandType = requireText(commandType, "commandType");
-            versionRange = requireText(versionRange, "versionRange");
+            Objects.requireNonNull(versionRange, "versionRange must not be null");
         }
     }
 
@@ -844,30 +861,25 @@ public final class PluginRuntimeDescriptor {
             accessPolicyRef = requireText(accessPolicyRef, "accessPolicyRef");
             timeoutPolicyRef = requireText(timeoutPolicyRef, "timeoutPolicyRef");
             concurrencyPolicyRef = requireText(concurrencyPolicyRef, "concurrencyPolicyRef");
+            versionOf(requestSchemaRef);
         }
 
         /**
          * Returns the contract version, the version of the request schema.
          *
-         * @return {@code major.minor.patch}, or blank when the schema reference has none
+         * @return the version
          */
-        public String version() {
+        public SemVer version() {
             return versionOf(requestSchemaRef);
         }
 
         /**
          * Returns the contract's major version.
          *
-         * @return the major version, or {@code -1} when the version is malformed
+         * @return the major version
          */
         public int major() {
-            String version = version();
-            int dot = version.indexOf('.');
-            try {
-                return Integer.parseInt(dot < 0 ? version : version.substring(0, dot));
-            } catch (NumberFormatException malformed) {
-                return -1;
-            }
+            return version().major();
         }
 
         /**
@@ -900,7 +912,7 @@ public final class PluginRuntimeDescriptor {
      * @param timeoutPolicyRef timeout policy reference
      * @param retryPolicyRef retry policy reference
      */
-    public record ConsumedQuery(String queryType, String versionRange, boolean required, String timeoutPolicyRef,
+    public record ConsumedQuery(String queryType, BrixRange versionRange, boolean required, String timeoutPolicyRef,
             String retryPolicyRef) {
 
         /**
@@ -908,7 +920,7 @@ public final class PluginRuntimeDescriptor {
          */
         public ConsumedQuery {
             queryType = requireText(queryType, "queryType");
-            versionRange = requireText(versionRange, "versionRange");
+            Objects.requireNonNull(versionRange, "versionRange must not be null");
             timeoutPolicyRef = requireText(timeoutPolicyRef, "timeoutPolicyRef");
             retryPolicyRef = requireText(retryPolicyRef, "retryPolicyRef");
         }

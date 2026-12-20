@@ -1028,6 +1028,30 @@ ui:
 
 The [Backend Development Guide](./backend-development.md#the-manifest) describes each section.
 
+### Versions and version ranges
+
+Every version and every range in a manifest is written by one rule, whatever the field:
+
+- A **version** has three numbers, `1.4.0`, and a label when it is a prerelease, `1.4.0-rc.1`: at most 256 characters.
+  `1.4`, `v1.4.0` and `latest` are no versions.
+- A **range** is an exact version, or a lower bound (`>=` or `>`) and an upper bound (`<=` or `<`) with one space
+  between them: `">=1.2.0 <2.0.0"`. Both bounds are always written. There is no `^`, `~`, wildcard, comma or `||`, and
+  a range no version fits is refused.
+- A prerelease fits only a range that names a prerelease of the same release. `">=1.2.0 <2.0.0"` takes neither
+  `1.5.0-rc.1` nor `2.0.0-rc.1`; `">=1.2.0-rc.1 <2.0.0"` takes `1.2.0-rc.2`.
+
+A manifest written otherwise does not load, and a host that carries one does not start. What the ranges decide:
+
+| Range | What has to fit it | Otherwise |
+|---|---|---|
+| `runtime.supportedRange` | `runtime.compiledAgainst`, and the version of the `runtime-sdk-api` the host carries | The manifest does not load, or the plugin does not start |
+| `events.subscribes[].schemaRange` | The `version` the publisher declares, and the version each event carries | The subscriber does not start, or the event is parked |
+| `commands.consumes[].versionRange` | The version at the end of the provider's request schema | The sender does not start |
+| `queries.consumes[].versionRange` | The version at the end of the provider's request schema | A plugin that requires the query does not start, another's calls fail with `query.provider_missing` |
+
+A host that requires a plugin which does not start does not start either; any other host runs without the plugin. The
+provider of a command names no range: it takes the releases of its own major version and parks a command of another.
+
 ## Summary
 
 | Step | Backend | Frontend |

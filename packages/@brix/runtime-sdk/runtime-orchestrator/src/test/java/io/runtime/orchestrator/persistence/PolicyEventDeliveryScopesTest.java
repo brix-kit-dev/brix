@@ -34,6 +34,7 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxTransportException;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager.BoundEventHandler;
+import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
 import io.runtime.sdk.error.PolicyAuditException;
 import io.runtime.sdk.event.identity.FirstOwnerInviteeSetupCompletedEvent;
@@ -189,7 +190,7 @@ class PolicyEventDeliveryScopesTest {
     }
 
     private static PluginRuntimeDescriptor.EventSubscription subscription(String eventType, String scopePolicyRef) {
-        return new PluginRuntimeDescriptor.EventSubscription("first-owner-invitee-setup", eventType, ">=1.0.0 <2.0.0",
+        return new PluginRuntimeDescriptor.EventSubscription("first-owner-invitee-setup", eventType, TestRanges.V1,
             "first-owner-invitee-setup.v1", "event-standard", "persistent-inbox", scopePolicyRef, "event-standard",
             "partition-serial", "platform-identity-owner");
     }

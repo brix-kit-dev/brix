@@ -19,6 +19,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
 
+import io.runtime.manifest.version.ArtifactVersion;
+import io.runtime.manifest.version.BrixRange;
 import io.runtime.orchestrator.bootstrap.HostRuntimeOperationalView;
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
 import io.runtime.orchestrator.endpoint.EndpointContract;
@@ -26,6 +28,7 @@ import io.runtime.orchestrator.endpoint.EndpointPolicies;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
 import io.runtime.orchestrator.persistence.RecordingPersistence;
+import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.sdk.internalcontract.InternalContractProvider;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.ManagedTask;
@@ -68,6 +71,26 @@ class OperationalModuleRuntimeManagerTest {
 
         assertEquals("operational.required_provider_missing", failure.diagnosticCode());
         assertFalse(manager.ready());
+    }
+
+    @Test
+    void aModuleThatDoesNotSupportTheHostsRuntimeStopsTheHost() {
+        // Root BRX-RS-HOST-017; standard-link plan D301: the runtime it carries says which version the host runs.
+        OperationalModuleDescriptor later = new OperationalModuleDescriptor(
+            new OperationalModuleIdentity("later-module", "9.0.0", "runtime-tests"),
+            BrixRange.parse(">=9.0.0 <10.0.0"), List.of(), List.of(), java.util.Set.of(), java.util.Map.of(),
+            java.util.Map.of());
+        OperationalModuleRuntimeManager manager = manager(() -> List.of(
+            new ServiceLoaderOperationalModuleDiscovery.DiscoveredOperationalModule(
+                operationalModuleWithoutBindings(), later,
+                getClass().getProtectionDomain().getCodeSource().getLocation())), List.of("later-module"));
+
+        OperationalRuntimeException refused = assertThrows(OperationalRuntimeException.class, manager::prepare);
+
+        assertEquals("operational.runtime.version_mismatch", refused.diagnosticCode());
+        assertEquals("Operational module 'later-module' supports runtime-orchestrator >=9.0.0 <10.0.0, but this host "
+            + "carries " + ArtifactVersion.read("runtime-orchestrator", getClass().getClassLoader()),
+            refused.getMessage());
     }
 
     @Test
@@ -255,10 +278,10 @@ class OperationalModuleRuntimeManagerTest {
                 new EndpointContract.Replay("runtime.status", Duration.ofHours(24), "test.write", null)));
         var descriptor = new OperationalModuleDescriptor(
             new OperationalModuleIdentity("replaying-test", "3.2.0", "runtime-tests"),
-            ">=3.2.0 <4.0.0",
+            TestRanges.RUNTIME,
             List.of(),
             List.of(new OperationalModuleDescriptor.RequiredInternalContract(
-                "test.write", Runnable.class.getName(), ">=1.0.0 <2.0.0", true, "test.write")),
+                "test.write", Runnable.class.getName(), TestRanges.V1, true, "test.write")),
             Set.of("test.write"),
             java.util.Map.of(endpoint.endpointId(), endpoint),
             java.util.Map.of());
@@ -290,7 +313,7 @@ class OperationalModuleRuntimeManagerTest {
             owner -> "owner-plugin".equals(owner) ? java.util.Optional.of(new RecordingPersistence())
                 : java.util.Optional.empty());
         contracts.bindPlugin(
-            io.runtime.orchestrator.plugin.PluginRuntimeDescriptor.builder("owner-plugin", "3.2.0")
+            io.runtime.orchestrator.plugin.PluginRuntimeDescriptor.builder("owner-plugin", "3.2.0", TestRanges.RUNTIME)
                 .providedInternalContract(new io.runtime.orchestrator.plugin.PluginRuntimeDescriptor.ProvidedInternalContract(
                     "test.write", Runnable.class.getName(), "1.0.0", "test.provider", "owner-plugin", replayableWrites))
                 .build(),
@@ -301,8 +324,7 @@ class OperationalModuleRuntimeManagerTest {
             List::of,
             contracts,
             new HostRuntimeOperationalView(List.of("replaying-test")),
-            List.of("replaying-test"),
-            "3.2.0");
+            List.of("replaying-test"));
     }
 
     private OperationalRuntimeException startFails(EndpointContract contract) {
@@ -325,7 +347,7 @@ class OperationalModuleRuntimeManagerTest {
             contract);
         var descriptor = new OperationalModuleDescriptor(
             new OperationalModuleIdentity("typed-test", "3.2.0", "runtime-tests"),
-            ">=3.2.0 <4.0.0",
+            TestRanges.RUNTIME,
             List.of(),
             List.of(),
             java.util.Set.of(),
@@ -423,8 +445,7 @@ class OperationalModuleRuntimeManagerTest {
             () -> List.of(first, second),
             new InternalContractBinder(registry, registry, getClass().getClassLoader()),
             new HostRuntimeOperationalView(List.of("provider-duplicate")),
-            List.of("provider-duplicate"),
-            "3.2.0");
+            List.of("provider-duplicate"));
 
         OperationalRuntimeException failure =
             assertThrows(OperationalRuntimeException.class, manager::prepare);
@@ -438,7 +459,7 @@ class OperationalModuleRuntimeManagerTest {
         PlatformOperationalModule module = operationalModuleWithoutBindings();
         var descriptor = new OperationalModuleDescriptor(
             new OperationalModuleIdentity("provider-owner-capability", "3.2.0", "runtime-tests"),
-            ">=3.2.0 <4.0.0",
+            TestRanges.RUNTIME,
             List.of(new OperationalModuleDescriptor.ProvidedInternalContract(
                 "test.contract",
                 Runnable.class.getName(),
@@ -448,7 +469,7 @@ class OperationalModuleRuntimeManagerTest {
             List.of(new OperationalModuleDescriptor.RequiredInternalContract(
                 "test.contract",
                 Runnable.class.getName(),
-                ">=1.0.0 <2.0.0",
+                TestRanges.V1,
                 true,
                 "test.contract")),
             java.util.Set.of("test.contract"),
@@ -470,8 +491,7 @@ class OperationalModuleRuntimeManagerTest {
             () -> List.of(provider),
             new InternalContractBinder(registry, registry, getClass().getClassLoader()),
             new HostRuntimeOperationalView(List.of("provider-owner-capability")),
-            List.of("provider-owner-capability"),
-            "3.2.0");
+            List.of("provider-owner-capability"));
 
         var states = manager.prepare();
 
@@ -484,7 +504,7 @@ class OperationalModuleRuntimeManagerTest {
         PlatformOperationalModule module = operationalModuleWithoutBindings();
         var descriptor = new OperationalModuleDescriptor(
             new OperationalModuleIdentity("provider-owner-capability", "3.2.0", "runtime-tests"),
-            ">=3.2.0 <4.0.0",
+            TestRanges.RUNTIME,
             List.of(new OperationalModuleDescriptor.ProvidedInternalContract(
                 "test.contract",
                 Runnable.class.getName(),
@@ -535,8 +555,7 @@ class OperationalModuleRuntimeManagerTest {
             () -> List.of(provider),
             new InternalContractBinder(registry, registry, getClass().getClassLoader(), persistence),
             new HostRuntimeOperationalView(List.of("provider-owner-capability")),
-            List.of("provider-owner-capability"),
-            "3.2.0");
+            List.of("provider-owner-capability"));
 
         OperationalRuntimeException refused = assertThrows(OperationalRuntimeException.class, manager::prepare);
 
@@ -555,8 +574,7 @@ class OperationalModuleRuntimeManagerTest {
             List::of,
             new InternalContractBinder(registry, registry, getClass().getClassLoader()),
             new HostRuntimeOperationalView(required),
-            required,
-            "3.2.0");
+            required);
     }
 
     private OperationalModuleDescriptor descriptor(String id) {
@@ -569,7 +587,7 @@ class OperationalModuleRuntimeManagerTest {
             EndpointContract.none());
         return new OperationalModuleDescriptor(
             new OperationalModuleIdentity(id, "3.2.0", "runtime-tests"),
-            ">=3.2.0 <4.0.0",
+            TestRanges.RUNTIME,
             List.of(),
             List.of(),
             java.util.Set.of(),
@@ -580,7 +598,7 @@ class OperationalModuleRuntimeManagerTest {
     private OperationalModuleDescriptor providerDescriptor(String id) {
         return new OperationalModuleDescriptor(
             new OperationalModuleIdentity(id, "3.2.0", "runtime-tests"),
-            ">=3.2.0 <4.0.0",
+            TestRanges.RUNTIME,
             List.of(new OperationalModuleDescriptor.ProvidedInternalContract(
                 "test.contract",
                 Runnable.class.getName(),
@@ -613,7 +631,7 @@ class OperationalModuleRuntimeManagerTest {
             "task-instance-local");
         return new OperationalModuleDescriptor(
             new OperationalModuleIdentity(id, "3.2.0", "runtime-tests"),
-            ">=3.2.0 <4.0.0",
+            TestRanges.RUNTIME,
             List.of(),
             List.of(),
             java.util.Set.of(),

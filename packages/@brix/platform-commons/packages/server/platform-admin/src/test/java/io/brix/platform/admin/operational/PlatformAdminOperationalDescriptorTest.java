@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 import io.brix.platform.identity.internal.PlatformBootstrapAdministration;
 import io.brix.platform.identity.internal.PlatformIdentityAdministration;
 import io.brix.platform.tenant.internal.TenantAdministration;
-import io.runtime.orchestrator.internalcontract.BrixRange;
+import io.runtime.manifest.version.BrixRange;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptorLoader;
 import io.runtime.orchestrator.operational.PlatformOperationalModule;
 import io.runtime.orchestrator.operational.ServiceLoaderOperationalModuleDiscovery;
@@ -33,7 +33,7 @@ class PlatformAdminOperationalDescriptorTest {
 
         assertEquals("platform-admin", descriptor.identity().moduleId());
         assertEquals("platform-commons", descriptor.identity().owner());
-        assertEquals(">=3.0.10 <4.0.0", descriptor.runtimeRange());
+        assertEquals(BrixRange.parse(">=3.0.10 <4.0.0"), descriptor.runtimeRange());
         assertEquals(17, descriptor.endpoints().size());
         assertTrue(descriptor.endpoints().values().stream()
             .allMatch(endpoint -> endpoint.path().startsWith("/api/platform/")));
@@ -44,8 +44,8 @@ class PlatformAdminOperationalDescriptorTest {
         assertEquals("io.brix.platform.tenant.internal.TenantAdministration", tenantContract.contractType());
         assertEquals("platform-admin.tenant-administration", tenantContract.privilegeAllowlistRef());
         // Standard-link queue item 39, 39c, D267: contract 2.0.0 renamed the stable errors this module passes on.
-        assertEquals(">=2.0.0 <3.0.0", tenantContract.versionRange());
-        assertTrue(BrixRange.contains(TenantAdministration.CONTRACT_VERSION, tenantContract.versionRange()));
+        assertEquals(BrixRange.parse(">=2.0.0 <3.0.0"), tenantContract.versionRange());
+        assertTrue(tenantContract.versionRange().contains(TenantAdministration.CONTRACT_VERSION));
         var bootstrapContract = descriptor.requiredContracts().stream()
             .filter(contract -> "brix.internal.platform.bootstrap-administration".equals(contract.contractId()))
             .findFirst()
@@ -54,19 +54,18 @@ class PlatformAdminOperationalDescriptorTest {
             bootstrapContract.contractType());
         // Standard-link queue item 39, 39g, D269: contract 3.0.0 made the bootstrap owner's refusals categorized codes,
         // which the two bootstrap handlers pass on instead of guessing a status from the exception's type.
-        assertEquals(">=3.0.0 <4.0.0", bootstrapContract.versionRange());
-        assertTrue(BrixRange.contains(PlatformBootstrapAdministration.CONTRACT_VERSION,
-                bootstrapContract.versionRange()));
+        assertEquals(BrixRange.parse(">=3.0.0 <4.0.0"), bootstrapContract.versionRange());
+        assertTrue(bootstrapContract.versionRange().contains(PlatformBootstrapAdministration.CONTRACT_VERSION));
         // Standard-link plan point 45c-4, D289: contract 1.1.0 refuses a setup link with an exception of its own.
         assertTrue(descriptor.requiredContracts().stream()
             .anyMatch(contract -> "brix.internal.platform.identity-administration".equals(contract.contractId())
                 && "io.brix.platform.identity.internal.PlatformIdentityAdministration".equals(contract.contractType())
-                && ">=1.1.0 <2.0.0".equals(contract.versionRange())
-                && BrixRange.contains(PlatformIdentityAdministration.CONTRACT_VERSION, contract.versionRange())));
+                && BrixRange.parse(">=1.1.0 <2.0.0").equals(contract.versionRange())
+                && contract.versionRange().contains(PlatformIdentityAdministration.CONTRACT_VERSION)));
         // Standard-link plan point 45c-3, D288: contract 2.0.0 gave the second step's command the caller's address.
         assertTrue(descriptor.requiredContracts().stream()
             .anyMatch(contract -> "brix.internal.platform.auth-flow".equals(contract.contractId())
-                && ">=2.0.0 <3.0.0".equals(contract.versionRange())));
+                && BrixRange.parse(">=2.0.0 <3.0.0").equals(contract.versionRange())));
         // super-admin §5, §6 and multi-tenant T-3: the audit query and the audit of platform-admin's writes.
         assertTrue(descriptor.requiredContracts().stream()
             .anyMatch(contract -> "brix.internal.platform.audit".equals(contract.contractId())

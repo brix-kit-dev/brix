@@ -201,8 +201,8 @@
       "required": ["queryType", "request", "response", "handlerId", "scopePolicyRef", "accessPolicyRef", "timeoutPolicyRef", "concurrencyPolicyRef"],
       "properties": {
         "queryType": { "type": "string", "minLength": 1 },
-        "request": { "$ref": "#/definitions/schemaRef" },
-        "response": { "$ref": "#/definitions/schemaRef" },
+        "request": { "$ref": "#/definitions/contractSchema" },
+        "response": { "$ref": "#/definitions/contractSchema" },
         "handlerId": { "type": "string", "minLength": 1 },
         "scopePolicyRef": { "type": "string", "minLength": 1 },
         "accessPolicyRef": { "type": "string", "minLength": 1 },
@@ -228,7 +228,7 @@
       "required": ["commandType", "request", "handlerId", "scopePolicyRef", "accessPolicyRef", "timeoutPolicyRef", "concurrencyPolicyRef", "retryPolicyRef", "idempotencyPolicyRef"],
       "properties": {
         "commandType": { "type": "string", "minLength": 1 },
-        "request": { "$ref": "#/definitions/schemaRef" },
+        "request": { "$ref": "#/definitions/contractSchema" },
         "handlerId": { "type": "string", "minLength": 1 },
         "scopePolicyRef": { "type": "string", "minLength": 1 },
         "accessPolicyRef": { "type": "string", "minLength": 1 },
@@ -254,7 +254,7 @@
       "required": ["eventType", "schemaRef", "version", "reliability"],
       "properties": {
         "eventType": { "type": "string", "minLength": 1 },
-        "schemaRef": { "type": "string", "minLength": 1 },
+        "schemaRef": { "$ref": "#/definitions/contractSchemaRef" },
         "version": { "$ref": "#/definitions/semver" },
         "reliability": { "enum": ["CRITICAL", "STANDARD", "BEST_EFFORT"] }
       }
@@ -378,10 +378,7 @@
           "uniqueItems": true,
           "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]{0,63}$" }
         },
-        "recordSchemaRef": {
-          "type": "string",
-          "pattern": "^brix://schemas/[a-z][a-z0-9-]*/[a-z][a-z0-9-]*/[0-9]+\\.[0-9]+\\.[0-9]+$"
-        }
+        "recordSchemaRef": { "$ref": "#/definitions/contractSchemaRef" }
       }
     },
     "permission": {
@@ -516,13 +513,27 @@
         "retentionPolicyRef": { "type": "string", "minLength": 1 }
       }
     },
+    "contractSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaRef"],
+      "properties": {
+        "schemaRef": { "$ref": "#/definitions/contractSchemaRef" }
+      }
+    },
+    "contractSchemaRef": {
+      "type": "string",
+      "description": "A contract's schema: whose it is, which one, and its released version.",
+      "pattern": "^brix://schemas/[a-z][a-z0-9-]*/[a-z][a-z0-9-]*/(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})$"
+    },
     "semver": {
       "type": "string",
-      "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?(?:\\+[0-9A-Za-z][0-9A-Za-z.-]*)?$"
+      "maxLength": 256,
+      "pattern": "^(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
     },
     "range": {
       "type": "string",
-      "pattern": "^(?:(?:>=|>|<=|<|=)?\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?)(?:\\s+(?:>=|>|<=|<|=)?\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?)*$"
+      "pattern": "^(?:(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?|(?:>=|>)(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)? (?:<=|<)(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?)$"
     }
   }
 }

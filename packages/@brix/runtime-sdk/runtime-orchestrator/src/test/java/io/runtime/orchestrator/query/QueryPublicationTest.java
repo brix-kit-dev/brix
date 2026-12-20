@@ -35,6 +35,7 @@ import io.runtime.orchestrator.persistence.TenantScope;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.orchestrator.plugin.PluginRuntimeException;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
+import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.sdk.capability.QueryCapability;
 import io.runtime.sdk.plugin.BrixHealth;
 import io.runtime.sdk.plugin.BrixPlugin;
@@ -118,13 +119,13 @@ class QueryPublicationTest {
     }
 
     private static PluginRuntimeDescriptor provider() {
-        return PluginRuntimeDescriptor.builder(PROVIDER, "1.0.0")
+        return PluginRuntimeDescriptor.builder(PROVIDER, "1.0.0", TestRanges.RUNTIME)
             .providedQuery(provided(QueryPolicies.ACCESS_DECLARED_CONSUMERS, QueryPolicies.SCOPE_CALLER_TENANT))
             .build();
     }
 
     private static PluginRuntimeDescriptor consumer() {
-        return PluginRuntimeDescriptor.builder(CONSUMER, "1.0.0")
+        return PluginRuntimeDescriptor.builder(CONSUMER, "1.0.0", TestRanges.RUNTIME)
             .requiredCapabilities(List.of(QueryCapability.class.getName()))
             .consumedQuery(consumed(true, QueryPolicies.RETRY_NONE))
             .endpoint(new PluginRuntimeDescriptor.EndpointDeclaration("things.get", "GET", "/api/things/{id}",

@@ -35,6 +35,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.core.ResolvableType;
 
 import io.runtime.manifest.validation.PluginManifestValidator;
+import io.runtime.manifest.version.ArtifactVersion;
+import io.runtime.manifest.version.BrixRange;
+import io.runtime.manifest.version.SemVer;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.EndpointRouteDeclaration;
 import io.runtime.orchestrator.external.ExternalHttpRuntime;
@@ -47,7 +50,6 @@ import io.runtime.orchestrator.command.CommandProviders;
 import io.runtime.orchestrator.command.CommandStatuses;
 import io.runtime.orchestrator.event.EventPolicies;
 import io.runtime.orchestrator.event.PayloadSchemas;
-import io.runtime.orchestrator.internalcontract.BrixRange;
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.PolicyEventDeliveryScopes;
@@ -333,6 +335,7 @@ public final class PluginRuntimeManager {
         }
         prepared = true;
 
+        SemVer sdk = ArtifactVersion.read("runtime-sdk-api", BrixPlugin.class.getClassLoader());
         List<BrixPlugin> discovered = discovery.get();
         if (discovered == null) {
             throw new PluginRuntimeException("Plugin discovery returned null");
@@ -343,7 +346,7 @@ public final class PluginRuntimeManager {
         verifyRequiredProvidersPresent();
 
         for (ManagedPlugin plugin : new ArrayList<>(plugins.values())) {
-            resolvePlugin(plugin);
+            resolvePlugin(plugin, sdk);
         }
         validateEventContractsAcrossPlugins();
         validateCommandContractsAcrossPlugins();
@@ -747,8 +750,9 @@ public final class PluginRuntimeManager {
                         }
                         continue;
                     }
-                    String version = declaring.get(0).descriptor.providedCommands().get(consumed.commandType()).version();
-                    if (!BrixRange.contains(version, consumed.versionRange())) {
+                    SemVer version = declaring.get(0).descriptor.providedCommands().get(consumed.commandType())
+                        .version();
+                    if (!consumed.versionRange().contains(version)) {
                         throw new PluginRuntimeException("Plugin '" + consumer.id() + "' sends " + consumed.commandType()
                             + " " + consumed.versionRange() + ", but '" + declaring.get(0).id() + "' takes " + version);
                     }
@@ -958,8 +962,9 @@ public final class PluginRuntimeManager {
         }
     }
 
-    private void resolvePlugin(ManagedPlugin plugin) {
+    private void resolvePlugin(ManagedPlugin plugin, SemVer sdk) {
         try {
+            validateRuntimeRange(plugin, sdk);
             validateRequiredCapabilities(plugin);
             validateReliableEventDeclarations(plugin);
             validateTasks(plugin);
@@ -1014,6 +1019,15 @@ public final class PluginRuntimeManager {
             }
         } catch (RuntimeException e) {
             handleStartupFailure(plugin, e);
+        }
+    }
+
+    /** Root BRX-RS-CAP-012, CAP-016: a plugin runs on the versions of the runtime SDK it supports, and on no other. */
+    private static void validateRuntimeRange(ManagedPlugin plugin, SemVer sdk) {
+        BrixRange supported = plugin.descriptor.runtimeRange();
+        if (!supported.contains(sdk)) {
+            throw new PluginRuntimeException("Plugin '" + plugin.id() + "' supports runtime-sdk-api " + supported
+                + ", but this host carries " + sdk);
         }
     }
 
@@ -1213,10 +1227,6 @@ public final class PluginRuntimeManager {
         String where = "Plugin '" + plugin.id() + "' command '" + command.commandType() + "'";
         requireEventName(where + " type", command.commandType());
         requireEventName(where + " handler id", command.handlerId());
-        if (!BrixRange.isVersion(command.version())) {
-            throw new PluginRuntimeException(where + " names request schema " + command.requestSchemaRef()
-                + ", which is not brix://schemas/.../<version>");
-        }
         requirePolicy(where, "retry", command.retryPolicyRef(), CommandPolicies.RETRY);
         requirePolicy(where, "timeout", command.timeoutPolicyRef(), CommandPolicies.TIMEOUT);
         requirePolicy(where, "concurrency", command.concurrencyPolicyRef(), CommandPolicies.CONCURRENCY);
@@ -1353,7 +1363,7 @@ public final class PluginRuntimeManager {
                             + EventPolicies.publisherPolicyOf(publisher.id()) + ")");
                     }
                     String version = publisher.descriptor.eventPublications().get(subscription.eventType()).version();
-                    if (!BrixRange.contains(version, subscription.schemaRange())) {
+                    if (!subscription.schemaRange().contains(version)) {
                         throw new PluginRuntimeException(where + " accepts " + subscription.eventType() + " "
                             + subscription.schemaRange() + ", but '" + publisher.id() + "' publishes " + version);
                     }
@@ -1389,6 +1399,10 @@ public final class PluginRuntimeManager {
     private void bindProvidedInternalContracts(List<InternalContractProvider> providers) {
         List<InternalContractProvider> available = providers == null ? List.of() : List.copyOf(providers);
         for (ManagedPlugin plugin : plugins.values()) {
+            if (plugin.state.lifecycleState() != PluginLifecycleState.RESOLVED) {
+                // A plugin that is left out provides nothing (root BRX-RS-BOOT-012).
+                continue;
+            }
             boolean provides = !plugin.descriptor.providedInternalContracts().isEmpty();
             List<InternalContractProvider> sameArtifact = available.stream()
                 .filter(provider -> codeSource(plugin.provider.getClass()).equals(codeSource(provider.getClass())))

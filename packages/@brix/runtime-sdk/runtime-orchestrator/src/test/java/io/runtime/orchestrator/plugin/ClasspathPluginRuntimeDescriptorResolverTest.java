@@ -48,6 +48,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import io.runtime.manifest.model.PluginManifest;
 import io.runtime.manifest.validation.ManifestValidationException;
+import io.runtime.manifest.version.SemVer;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.persistence.TenantAccessPolicy;
@@ -143,7 +144,7 @@ class ClasspathPluginRuntimeDescriptorResolverTest {
         PluginRuntimeDescriptor.ProvidedCommand provided =
             descriptor.providedCommands().get("service-loaded-test.reserve-stock");
         assertEquals("brix://schemas/service-loaded-test/reserve-stock/1.2.0", provided.requestSchemaRef());
-        assertEquals("1.2.0", provided.version());
+        assertEquals(SemVer.parse("1.2.0"), provided.version());
     }
 
     @Test

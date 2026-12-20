@@ -24,6 +24,7 @@ import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.TenantScope;
 import io.runtime.orchestrator.persistence.TenantScopes;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
+import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.plugin.AccessDecision;
 import io.runtime.sdk.plugin.AccessScope;
@@ -85,7 +86,7 @@ final class QueryFixtures {
     }
 
     static PluginRuntimeDescriptor.ConsumedQuery consumed(boolean required, String retry) {
-        return new PluginRuntimeDescriptor.ConsumedQuery(QUERY, ">=1.0.0 <2.0.0", required,
+        return new PluginRuntimeDescriptor.ConsumedQuery(QUERY, TestRanges.V1, required,
             QueryPolicies.TIMEOUT_INTERACTIVE, retry);
     }
 

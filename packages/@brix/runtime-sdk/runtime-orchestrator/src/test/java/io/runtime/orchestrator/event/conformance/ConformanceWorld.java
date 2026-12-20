@@ -28,6 +28,7 @@ import java.util.function.Supplier;
 
 import io.runtime.sdk.plugin.CommandInvocation;
 import io.runtime.sdk.plugin.CommandHandler;
+import io.runtime.manifest.version.BrixRange;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
 import io.runtime.orchestrator.command.CommandProviders;
 import io.runtime.orchestrator.command.CommandMessages;
@@ -80,6 +81,8 @@ public final class ConformanceWorld {
     public static final String SUBSCRIBER = "conformance-subscriber";
     public static final String HANDLER = "member-accepted-projection.v1";
     public static final long TENANT = 910001L;
+
+    private static final BrixRange V1 = BrixRange.parse(">=1.0.0 <2.0.0");
     /** The publisher's outbox table, as the management endpoint names it. */
     public static final String OUTBOX = "conformance_publisher_outbox";
     public static final String TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
@@ -257,11 +260,11 @@ public final class ConformanceWorld {
 
     private ConformanceWorld(String idempotencyPolicy, String reliability) {
         this.subscription = new PluginRuntimeDescriptor.EventSubscription(
-            "member-accepted", EVENT, ">=1.0.0 <2.0.0", HANDLER, "event-standard", idempotencyPolicy, "event-envelope",
+            "member-accepted", EVENT, V1, HANDLER, "event-standard", idempotencyPolicy, "event-envelope",
             "event-standard", "partition-serial", PUBLISHER + "-owner");
         this.bound = new BoundEventHandler(SUBSCRIBER, subscription, new Projection(), MemberAccepted.class);
         this.setupSubscription = new PluginRuntimeDescriptor.EventSubscription("invitee-setup-fanout", SETUP_EVENT,
-            ">=1.0.0 <2.0.0", SETUP_HANDLER, "event-standard", PluginRuntimeDescriptor.EventSubscription.PERSISTENT_INBOX,
+            V1, SETUP_HANDLER, "event-standard", PluginRuntimeDescriptor.EventSubscription.PERSISTENT_INBOX,
             TenantAccessPolicy.FIRST_OWNER_INVITEE_SETUP_FANOUT.id(), "event-standard", "partition-serial",
             PUBLISHER + "-owner");
         this.setupBound = new BoundEventHandler(SETUP_SUBSCRIBER, setupSubscription, new InviteeSetupFanout(),
@@ -783,7 +786,7 @@ public final class ConformanceWorld {
             @Override
             public Optional<PluginRuntimeDescriptor.ConsumedCommand> consumed(String pluginId, String commandType) {
                 return PUBLISHER.equals(pluginId) && COMMAND.equals(commandType)
-                    ? Optional.of(new PluginRuntimeDescriptor.ConsumedCommand(COMMAND, ">=1.0.0 <2.0.0", true))
+                    ? Optional.of(new PluginRuntimeDescriptor.ConsumedCommand(COMMAND, V1, true))
                     : Optional.empty();
             }
 

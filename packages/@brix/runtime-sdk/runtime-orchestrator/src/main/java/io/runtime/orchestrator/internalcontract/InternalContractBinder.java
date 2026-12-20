@@ -235,7 +235,7 @@ public final class InternalContractBinder {
                 "internal_contract.provider_missing",
                 "Required internal contract provider is missing: " + requirement.contractId()));
         if (!binding.contractType().getName().equals(requirement.contractType())
-                || !BrixRange.contains(binding.contractVersion(), requirement.versionRange())) {
+                || !requirement.versionRange().contains(binding.contractVersion())) {
             throw new OperationalRuntimeException(
                 "internal_contract.version_mismatch",
                 "Internal contract type or version mismatch: " + requirement.contractId());

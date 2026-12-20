@@ -39,7 +39,6 @@ public class RuntimeShellBootstrapProperties {
      */
     private List<String> requiredPlugins = new ArrayList<>();
     private List<String> requiredOperationalModules = new ArrayList<>();
-    private String runtimeVersion = "3.2.0";
     private HostMode hostMode = HostMode.EMBEDDED;
     private int fatalExitCode = 70;
 
@@ -113,24 +112,6 @@ public class RuntimeShellBootstrapProperties {
         this.requiredOperationalModules = requiredOperationalModules != null
             ? requiredOperationalModules
             : new ArrayList<>();
-    }
-
-    /**
-     * Returns the exact L2B Runtime version used for descriptor matching.
-     *
-     * @return Runtime version
-     */
-    public String getRuntimeVersion() {
-        return runtimeVersion;
-    }
-
-    /**
-     * Sets the exact L2B Runtime version.
-     *
-     * @param runtimeVersion Runtime version
-     */
-    public void setRuntimeVersion(String runtimeVersion) {
-        this.runtimeVersion = runtimeVersion;
     }
 
     /**

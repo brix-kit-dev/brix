@@ -24,9 +24,13 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
+import io.runtime.orchestrator.plugin.TestRanges;
 
 class OperationalModuleDescriptorTest {
 
@@ -36,6 +40,30 @@ class OperationalModuleDescriptorTest {
             Files.readAllBytes(Path.of("../../platform-devtools/schemas/platform-operational.schema.json")),
             Files.readAllBytes(Path.of(
                 "src/main/resources/META-INF/schemas/platform-operational.schema.json")));
+    }
+
+    /** Every manifest writes its versions and ranges in one syntax (root BRX-RS-CAP-007, CAP-010). */
+    @Test
+    void versionsAndRangesAreWrittenAsInAPluginManifest() throws Exception {
+        JsonNode operational = JsonMapper.builder().build().readTree(Files.readAllBytes(Path.of(
+            "src/main/resources/META-INF/schemas/platform-operational.schema.json")));
+        JsonNode plugin = JsonMapper.builder().build().readTree(Files.readAllBytes(Path.of(
+            "../runtime-manifest/src/main/resources/META-INF/schemas/plugin-manifest.schema.json")));
+
+        assertEquals(plugin.at("/definitions/semver/pattern").stringValue(),
+            operational.at("/$defs/semver/pattern").stringValue());
+        assertEquals(plugin.at("/definitions/range/pattern").stringValue(),
+            operational.at("/$defs/brixRange/pattern").stringValue());
+    }
+
+    /** No version fits a range whose lower bound is not below its upper bound (root BRX-RS-CAP-009). */
+    @Test
+    void anEmptyRuntimeRangeIsRefused(@TempDir Path directory) {
+        OperationalRuntimeException refused = assertThrows(OperationalRuntimeException.class, () -> loadWith(directory,
+            PLATFORM_ACCESS, "\">=3.2.0 <4.0.0\"", "\">=4.0.0 <3.2.0\""));
+
+        assertEquals("operational.descriptor.invalid", refused.diagnosticCode());
+        assertTrue(refused.getMessage().contains(">=4.0.0 <3.2.0"), refused.getMessage());
     }
 
     @Test
@@ -479,12 +507,12 @@ class OperationalModuleDescriptorTest {
             IllegalArgumentException.class,
             () -> new OperationalModuleDescriptor(
                 new OperationalModuleIdentity("runtime-test", "3.2.0", "runtime"),
-                ">=3.2.0 <4.0.0",
+                TestRanges.RUNTIME,
                 java.util.List.of(),
                 java.util.List.of(new OperationalModuleDescriptor.RequiredInternalContract(
                     "test.contract",
                     Runnable.class.getName(),
-                    ">=1.0.0 <2.0.0",
+                    TestRanges.V1,
                     true,
                     "contract.test")),
                 java.util.Set.of(),

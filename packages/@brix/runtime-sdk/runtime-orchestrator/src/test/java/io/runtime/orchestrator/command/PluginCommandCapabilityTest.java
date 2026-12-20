@@ -32,6 +32,7 @@ import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
+import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.sdk.capability.CommandCapability;
 import io.runtime.sdk.capability.CommandReceipt;
 import io.runtime.sdk.capability.CommandSubmission;
@@ -355,7 +356,7 @@ class PluginCommandCapabilityTest {
     private PluginCommandCapability capability(CommandProviders known) {
         return new PluginCommandCapability("sample-shipping", bus,
             Map.of(CANCEL.commandType(), new PluginRuntimeDescriptor.ConsumedCommand(CANCEL.commandType(),
-                ">=1.0.0 <2.0.0", false)),
+                TestRanges.V1, false)),
             known, warned);
     }
 

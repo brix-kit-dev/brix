@@ -23,6 +23,7 @@ import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SpecificationVersion;
 
+import io.runtime.manifest.version.BrixRange;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointPolicies;
@@ -111,7 +112,7 @@ public final class OperationalModuleDescriptorLoader {
                 text(metadata, "id"),
                 text(metadata, "version"),
                 text(metadata, "owner")),
-            text(root.path("runtime"), "supportedRange"),
+            range(root.path("runtime"), "supportedRange"),
             stream(contracts.path("provides")).map(node ->
                 new OperationalModuleDescriptor.ProvidedInternalContract(
                     text(node, "contractId"),
@@ -123,7 +124,7 @@ public final class OperationalModuleDescriptorLoader {
                 new OperationalModuleDescriptor.RequiredInternalContract(
                     text(node, "contractId"),
                     text(node, "contractType"),
-                    text(node, "versionRange"),
+                    range(node, "versionRange"),
                     node.path("required").asBoolean(),
                     text(node, "privilegeAllowlistRef"))).toList(),
             stream(root.path("privileges").path("allowlist")).map(JsonNode::asString).collect(Collectors.toSet()),
@@ -200,5 +201,16 @@ public final class OperationalModuleDescriptorLoader {
 
     private static String text(JsonNode node, String field) {
         return node.path(field).asString();
+    }
+
+    private static BrixRange range(JsonNode node, String field) {
+        try {
+            return BrixRange.parse(text(node, field));
+        } catch (IllegalArgumentException e) {
+            throw new OperationalRuntimeException(
+                "operational.descriptor.invalid",
+                "Invalid platform operational descriptor: " + field + ": " + e.getMessage(),
+                e);
+        }
     }
 }
