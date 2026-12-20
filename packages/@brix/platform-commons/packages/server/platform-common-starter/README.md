@@ -7,7 +7,7 @@ depend on it: they work against the Runtime SDK only.
 
 | Auto-configuration | What a host gets | Switch (default) |
 |---|---|---|
-| `WebControllerAutoConfiguration` | `GlobalExceptionHandler`, the one error answer (`ApiResponse`) of the host's Spring MVC controllers and the HTTP Dispatcher; a log line per call; the `@Auditable` and `@CircuitProtected` aspects | `brix.audit.enabled`, `brix.audit.enhanced.enabled`, `brix.resilience.enabled` (`true`); none for the error answers |
+| `WebControllerAutoConfiguration` | `GlobalExceptionHandler`, the one error answer (`ApiResponse`) of the host's Spring MVC controllers and the HTTP Dispatcher | |
 | `CorsAutoConfiguration` | A CORS filter; other origins get nothing unless `brix.cors.allowed-origins` or `allowed-origin-patterns` names them | `brix.cors.enabled` (`true`) |
 | `JacksonAutoConfig` | The host's JSON mapper | |
 | `FlywayAutoConfiguration` | A Flyway customization and a check for equal versions | `spring.flyway.enabled` (`true`) |

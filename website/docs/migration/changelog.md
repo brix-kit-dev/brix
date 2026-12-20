@@ -980,6 +980,19 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The host's log line for every call, and the annotations `@Auditable` and `@CircuitProtected`** (root
+  BRX-RS-LAYER-008). `platform-common-starter` logged an `[AUDIT]` line for every call of a Spring controller, the
+  HTTP Dispatcher's among them. It took the user and the request id from the headers `X-User-ID` and `X-Request-ID` as
+  the caller wrote them, signed in or not, and put them in front of the address the call came from, so that a caller
+  could have the line name any user and any address. It said `SUCCESS` for a call the Dispatcher had refused, too.
+  Nothing used the two annotations; `@Auditable` logged in the same way. Audit is platform-audit's, which reads none of
+  those headers; calls are counted and traced, and Tomcat writes a line for each when you ask it to, see
+  [Logging](../guides/deployment.md#logging).
+  - Gone from `platform-common-starter`: the packages `io.brix.platform.starter.audit` and
+    `io.brix.platform.starter.resilience`, and the loggers `AUDIT` and `AUDIT.ENHANCED`. Nothing reads the settings
+    `brix.audit.enabled`, `brix.audit.enhanced.enabled` and `brix.resilience.*` any more: delete them.
+  - `platform-common-starter` and `platform-tenant` no longer bring `spring-boot-starter-aspectj`. A module with an
+    aspect of its own declares it itself.
 - **The tenant and user a request names itself, and the headers for outbound calls** (root BRX-RS-MANIFEST-022,
   SECURITY-006). Nothing used them but `AuthFlowCapability.loginSubject`, which nothing calls. A handler reads the
   tenant and the caller the runtime verified from its invocation, such as `request.tenantId()`.

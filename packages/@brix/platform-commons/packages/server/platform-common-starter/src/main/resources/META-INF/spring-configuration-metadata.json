@@ -7,10 +7,6 @@
     {
       "name": "brix.cors",
       "description": "CORS configuration"
-    },
-    {
-      "name": "brix.audit",
-      "description": "Audit logging configuration"
     }
   ],
   "properties": [
@@ -23,12 +19,6 @@
       "name": "brix.cors.enabled",
       "type": "java.lang.Boolean",
       "description": "Whether CORS support is enabled. Enabled by default",
-      "defaultValue": true
-    },
-    {
-      "name": "brix.audit.enabled",
-      "type": "java.lang.Boolean",
-      "description": "Whether audit logging is enabled. Enabled by default",
       "defaultValue": true
     }
   ]

@@ -675,6 +675,12 @@ logging:
     com.example: INFO
 ```
 
+The host logs no line for each call: the meter `brix.endpoint.calls` counts them, with their outcome and time, and the
+OpenTelemetry adapter has a span for each ([Endpoints](endpoints.md#traces)). For a line per call have Tomcat write its
+access log with `server.tomcat.accesslog.enabled: true`. Behind a proxy also set
+`server.tomcat.accesslog.request-attributes-enabled: true`; without it the log has the proxy's address for every
+caller.
+
 ## Security Checklist
 
 - [ ] **HTTPS only** - Configure TLS termination

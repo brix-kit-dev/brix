@@ -31,8 +31,6 @@ class StarterBeansTest {
     void aWebHostGetsTheseBeansAndNoOthers() {
         new WebApplicationContextRunner().withUserConfiguration(Host.class).run(host ->
                 assertThat(beansOfTheStarter(host.getBeanFactory())).containsExactly(
-                        "audit.AuditAspect",
-                        "audit.AuditableAspect",
                         "autoconfigure.CorsAutoConfiguration",
                         "autoconfigure.CorsAutoConfiguration.corsFilter",
                         "autoconfigure.FlywayAutoConfiguration",
@@ -55,8 +53,6 @@ class StarterBeansTest {
                         "config.CorsProperties",
                         "config.FlywayExtProperties",
                         "config.ServiceProperties",
-                        "resilience.CircuitProtectedAspect",
-                        "resilience.ResilienceProperties",
                         "web.GlobalExceptionHandler"));
     }
 

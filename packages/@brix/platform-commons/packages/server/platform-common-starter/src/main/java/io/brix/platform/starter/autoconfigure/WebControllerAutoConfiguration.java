@@ -19,23 +19,17 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Import;
 
-import io.brix.platform.starter.audit.AuditAspect;
-import io.brix.platform.starter.audit.AuditableAspect;
-import io.brix.platform.starter.resilience.CircuitProtectedAspect;
-import io.brix.platform.starter.resilience.ResilienceProperties;
 import io.brix.platform.starter.web.GlobalExceptionHandler;
 
 /**
  * What the starter puts around a web host's Spring MVC controllers, the runtime's HTTP Dispatcher among them:
- * {@link GlobalExceptionHandler} answers what they throw, {@link AuditAspect} logs their calls, and
- * {@link AuditableAspect} and {@link CircuitProtectedAspect} serve the two annotations of the same names.
+ * {@link GlobalExceptionHandler} answers what they throw.
  *
- * <p>Each is named here. The starter scans no package, so a class added to it becomes a bean only where an
+ * <p>It is named here. The starter scans no package, so a class added to it becomes a bean only where an
  * auto-configuration says so.</p>
  */
 @AutoConfiguration
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-@Import({GlobalExceptionHandler.class, AuditAspect.class, AuditableAspect.class, CircuitProtectedAspect.class,
-        ResilienceProperties.class})
+@Import(GlobalExceptionHandler.class)
 public class WebControllerAutoConfiguration {
 }
