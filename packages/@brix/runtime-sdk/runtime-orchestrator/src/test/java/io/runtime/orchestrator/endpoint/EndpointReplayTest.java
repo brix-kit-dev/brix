@@ -45,6 +45,8 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
 class EndpointReplayTest {
 
     private static final String PATH = "/api/test/things";
+    private static final String REQUEST = TestEndpointContracts.ANY_REQUEST;
+    private static final String THING = "brix://schemas/test-endpoints/thing/1.0.0";
     private static final String CREATE = "things:create";
     private static final Map<String, Object> LAMP = Map.of("name", "lamp", "size", 2);
 
@@ -286,7 +288,7 @@ class EndpointReplayTest {
 
     @Test
     void anEndpointThatDoesNotReplayTakesNoKey() {
-        dispatcher(new EndpointContract("", "", 201)).invoke("POST", PATH, LAMP, Map.of(), caller("k-1"));
+        dispatcher(new EndpointContract(REQUEST, THING, 201)).invoke("POST", PATH, LAMP, Map.of(), caller("k-1"));
 
         assertEquals(Optional.empty(), handled.get(0).idempotency());
         assertTrue(records.committed.isEmpty());
@@ -336,8 +338,8 @@ class EndpointReplayTest {
 
     /** The contract of an endpoint whose results are replayed. */
     private static EndpointContract contract(int status) {
-        return new EndpointContract("", "", status, EndpointPolicies.TIMEOUT_DEFAULT,
-            new EndpointContract.Replay("things.create.v1", Duration.ofHours(24)));
+        return new EndpointContract(REQUEST, status == 204 ? TestEndpointContracts.NO_CONTENT : THING, status,
+            EndpointPolicies.TIMEOUT_DEFAULT, new EndpointContract.Replay("things.create.v1", Duration.ofHours(24)));
     }
 
     private DefaultPluginEndpointDispatcher dispatcher() {

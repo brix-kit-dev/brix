@@ -60,7 +60,6 @@ import io.infra.adapter.persistence.jpa.fixture.OwnedNote;
 import io.infra.adapter.persistence.jpa.fixture.OwnedNoteRepository;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
-import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.event.DeliveryDeadline;
 import io.runtime.orchestrator.event.EventDelivery;
@@ -442,7 +441,7 @@ class UnitOfWorkPastDeadlineTest {
             Map.of("mode", "anonymous", "policyRef", "approved-anonymous"),
             Map.of("resourcePolicyRef", "public-data"), Map.of("mode", "forbidden"));
         dispatcher.replaceSnapshot(List.of(new EndpointRoute(OWNER, "test.notes.create.v1", "POST", PATH, anonymous,
-            handler, EndpointContract.none())));
+            handler, TestEndpointSchemas.any())));
         return dispatcher;
     }
 

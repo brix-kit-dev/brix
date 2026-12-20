@@ -21,8 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
+import io.runtime.orchestrator.endpoint.TestEndpointContracts;
 
 class DefaultPluginBootstrapContextTest {
 
@@ -78,7 +78,7 @@ class DefaultPluginBootstrapContextTest {
     private static PluginRuntimeDescriptor tenantList(String handlerId) {
         return PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME)
             .endpoint(new PluginRuntimeDescriptor.EndpointDeclaration("tenant.list", "GET", "/api/v1/tenants", handlerId,
-                TestEndpointAccessPolicies.tenantActor("tenant:admin:read"), EndpointContract.none()))
+                TestEndpointAccessPolicies.tenantActor("tenant:admin:read"), TestEndpointContracts.any()))
             .build();
     }
 }

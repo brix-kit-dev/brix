@@ -466,7 +466,9 @@ class ContractReplayTest {
     }
 
     private DefaultPluginEndpointDispatcher dispatcher(int status, Duration deadline) {
-        EndpointContract contract = new EndpointContract("", "", status, EndpointPolicies.TIMEOUT_DEFAULT,
+        EndpointContract contract = new EndpointContract(TestEndpointContracts.ANY_REQUEST,
+            status == 204 ? TestEndpointContracts.NO_CONTENT : TestEndpointContracts.ANY_ANSWER, status,
+            EndpointPolicies.TIMEOUT_DEFAULT,
             new EndpointContract.Replay("ops.things.create", Duration.ofHours(24), "test.things", OWNER));
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(
             EndpointPolicies.Limits.defaults(deadline), EndpointInvocationBoundary.direct(),

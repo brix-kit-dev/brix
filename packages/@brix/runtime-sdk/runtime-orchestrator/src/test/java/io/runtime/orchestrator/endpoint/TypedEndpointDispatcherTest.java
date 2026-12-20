@@ -97,7 +97,7 @@ class TypedEndpointDispatcherTest {
     @Test
     void aGetReadsItsQueryParametersAndPathVariablesTypedByTheSchema() {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher(route("GET", "/api/test/owners/{owner}/things",
-            new ListHandler(), new EndpointContract(LIST, "", 200)));
+            new ListHandler(), new EndpointContract(LIST, TestEndpointContracts.ANY_ANSWER, 200)));
 
         dispatcher.invoke("GET", "/api/test/owners/o-1/things",
             null, Map.of("page", List.of("2"), "size", List.of("5"), "sort", List.of("name,desc")), Map.of());
@@ -114,10 +114,38 @@ class TypedEndpointDispatcherTest {
     }
 
     @Test
+    void aRequestSchemaThatIsNotThereIsTheRuntimesFailureNotARequestLeftUnchecked() {
+        // Convergence list point 45k-2b-1: the runtime starts no endpoint without its schemas, so a route that names
+        // one the class path lacks is its own mistake. The handler does not run, with the request or the answer
+        // unchecked.
+        DefaultPluginEndpointDispatcher dispatcher = dispatcher(route("POST", "/api/test/things", new CreateHandler(),
+            new EndpointContract(ABSENT, THING, 201)));
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class, () -> dispatcher.invoke("POST",
+            "/api/test/things", Map.of("name", "lamp", "size", 2), Map.of(), Map.of()));
+
+        assertTrue(failure.getMessage().contains(ABSENT), failure.getMessage());
+        assertNull(received.get());
+    }
+
+    @Test
+    void aResponseSchemaThatIsNotThereIsTheRuntimesFailureNotAnAnswerLeftUnchecked() {
+        DefaultPluginEndpointDispatcher dispatcher = dispatcher(route("POST", "/api/test/things", new CreateHandler(),
+            new EndpointContract(CREATE, ABSENT, 201)));
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class, () -> dispatcher.invoke("POST",
+            "/api/test/things", Map.of("name", "lamp", "size", 2), Map.of(), Map.of()));
+
+        assertTrue(failure.getMessage().contains(ABSENT), failure.getMessage());
+        assertNull(received.get());
+        assertFalse(boundary.committed);
+    }
+
+    @Test
     void aResponseThatBreaksItsSchemaIsAnInternalFailureAndItsUnitOfWorkRollsBack() {
         TypedEndpointHandler<JsonNode, Thing> broken = invocation -> CompletableFuture.completedFuture(new Thing("", "x"));
         DefaultPluginEndpointDispatcher dispatcher = dispatcher(route("POST", "/api/test/things", broken,
-            new EndpointContract("", THING, 200)));
+            new EndpointContract(NO_REQUEST, THING, 200)));
 
         assertThrows(EndpointResponseInvalidException.class,
             () -> dispatcher.invoke("POST", "/api/test/things", Map.of(), Map.of(), Map.of()));
@@ -131,7 +159,7 @@ class TypedEndpointDispatcherTest {
             return CompletableFuture.completedFuture(null);
         };
         DefaultPluginEndpointDispatcher dispatcher = dispatcher(route("DELETE", "/api/test/things/{id}", remove,
-            new EndpointContract("", "", 204)));
+            new EndpointContract(BY_ID, TestEndpointContracts.NO_CONTENT, 204)));
 
         EndpointResponse response = (EndpointResponse) dispatcher.invoke("DELETE", "/api/test/things/t-9", null,
             Map.of(), Map.of());
@@ -149,7 +177,8 @@ class TypedEndpointDispatcherTest {
         };
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofMillis(200),
             boundary, JsonMapper.builder().build());
-        dispatcher.replaceSnapshot(List.of(route("GET", "/api/test/slow", slow, EndpointContract.none())));
+        dispatcher.replaceSnapshot(List.of(route("GET", "/api/test/slow", slow,
+            new EndpointContract(NO_REQUEST, THING, 200))));
 
         assertThrows(EndpointDeadlineExceededException.class,
             () -> dispatcher.invoke("GET", "/api/test/slow", null, Map.of(), Map.of()));
@@ -167,7 +196,8 @@ class TypedEndpointDispatcherTest {
         };
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofMillis(200),
             boundary, JsonMapper.builder().build());
-        dispatcher.replaceSnapshot(List.of(route("POST", "/api/test/late", late, EndpointContract.none())));
+        dispatcher.replaceSnapshot(List.of(route("POST", "/api/test/late", late,
+            new EndpointContract(NO_REQUEST, THING, 200))));
 
         assertThrows(EndpointDeadlineExceededException.class,
             () -> dispatcher.invoke("POST", "/api/test/late", Map.of(), Map.of(), Map.of()));
@@ -185,7 +215,8 @@ class TypedEndpointDispatcherTest {
         };
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofMillis(200),
             EndpointInvocationBoundary.direct(), JsonMapper.builder().build());
-        dispatcher.replaceSnapshot(List.of(route("POST", "/api/test/late", late, EndpointContract.none())));
+        dispatcher.replaceSnapshot(List.of(route("POST", "/api/test/late", late,
+            new EndpointContract(NO_REQUEST, THING, 200))));
 
         assertThrows(EndpointDeadlineExceededException.class,
             () -> dispatcher.invoke("POST", "/api/test/late", Map.of(), Map.of(), Map.of()));
@@ -200,7 +231,8 @@ class TypedEndpointDispatcherTest {
         };
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofMillis(200),
             boundary, JsonMapper.builder().build());
-        dispatcher.replaceSnapshot(List.of(route("POST", "/api/test/prompt", prompt, EndpointContract.none())));
+        dispatcher.replaceSnapshot(List.of(route("POST", "/api/test/prompt", prompt,
+            new EndpointContract(NO_REQUEST, THING, 200))));
 
         dispatcher.invoke("POST", "/api/test/prompt", Map.of(), Map.of(), Map.of());
 
@@ -220,6 +252,9 @@ class TypedEndpointDispatcherTest {
     private static final String CREATE = "brix://schemas/test-endpoints/create-thing-request/1.0.0";
     private static final String THING = "brix://schemas/test-endpoints/thing/1.0.0";
     private static final String LIST = "brix://schemas/test-endpoints/list-things-request/1.0.0";
+    private static final String ABSENT = "brix://schemas/test-endpoints/absent/1.0.0";
+    private static final String NO_REQUEST = "brix://schemas/test-endpoints/no-request/1.0.0";
+    private static final String BY_ID = "brix://schemas/test-endpoints/thing-by-id-request/1.0.0";
 
     private DefaultPluginEndpointDispatcher dispatcher(EndpointRoute route) {
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5),

@@ -1,0 +1,5 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/test-endpoints/any-answer/1.0.0",
+  "title": "Any answer: for tests whose subject is not the answer's content"
+}

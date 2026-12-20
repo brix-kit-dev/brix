@@ -231,7 +231,8 @@ class NotificationAtCommitTest {
             Map.of("permissions", List.of(PERMISSION), "decision", "all", "resourcePolicyRef", "granted-scope"),
             Map.of("mode", "forbidden"));
         dispatcher.replaceSnapshot(List.of(new EndpointRoute(TenantTestEnvironment.OWNER, "test.globals.create.v1",
-            "POST", PATH, platform, handler, new EndpointContract("", "", 201, EndpointPolicies.TIMEOUT_DEFAULT,
+            "POST", PATH, platform, handler, new EndpointContract(TestEndpointSchemas.ANY_REQUEST,
+                TestEndpointSchemas.ANY_ANSWER, 201, EndpointPolicies.TIMEOUT_DEFAULT,
                 new EndpointContract.Replay("test.globals.create", Duration.ofHours(24))))));
         return dispatcher;
     }

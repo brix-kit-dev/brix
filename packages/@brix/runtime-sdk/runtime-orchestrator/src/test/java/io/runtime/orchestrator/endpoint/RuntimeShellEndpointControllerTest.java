@@ -227,7 +227,7 @@ class RuntimeShellEndpointControllerTest {
             TestEndpointHandlers.typed(invocation -> {
                 handled.incrementAndGet();
                 return Map.of("ok", true);
-            }))));
+            }), TestEndpointContracts.any())));
 
         ResponseEntity<Object> anonymous = new RuntimeShellEndpointController(
             dispatcher, () -> new TestAuthCapability(null, null))
@@ -283,7 +283,7 @@ class RuntimeShellEndpointControllerTest {
                 TestEndpointHandlers.typed(invocation -> {
                     throw new BrixQueryException(code, Map.of("query", "platform-tenant.tenant-reference"),
                         new IllegalStateException("connection refused by db-7.internal"));
-                }))));
+                }), TestEndpointContracts.any())));
 
             ResponseEntity<Object> failed = send(new RuntimeShellEndpointController(
                 dispatcher, () -> platformAdmin(Set.of("platform:admin:read"))), request(Map.of()));

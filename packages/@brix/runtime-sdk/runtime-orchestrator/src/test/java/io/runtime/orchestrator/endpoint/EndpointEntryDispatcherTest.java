@@ -109,7 +109,7 @@ class EndpointEntryDispatcherTest {
         assertThrows(IllegalArgumentException.class, () -> new EndpointPolicies.Limits(Duration.ofSeconds(5),
             Duration.ofSeconds(6), Duration.ofSeconds(5), 64));
         for (String unknown : new String[] {"interactive-forever", "", null}) {
-            assertThrows(IllegalArgumentException.class, () -> new EndpointContract("", "", 200, unknown));
+            assertThrows(IllegalArgumentException.class, () -> TestEndpointContracts.any(unknown));
         }
     }
 
@@ -158,7 +158,7 @@ class EndpointEntryDispatcherTest {
                 TestEndpointHandlers.typed(invocation -> {
                     seen.put("setup", invocation.headers());
                     return "ok";
-                }))));
+                }), TestEndpointContracts.any())));
         Map<String, List<String>> headers = Map.of(
             "Authorization", List.of("Bearer one-time"),
             "proxy-authorization", List.of("Basic cHJveHk="),
@@ -191,7 +191,7 @@ class EndpointEntryDispatcherTest {
                 seen.put("bootstrap", invocation.headers());
                 callers.add(invocation.actorId());
                 return "ok";
-            }))));
+            }), TestEndpointContracts.any())));
 
         dispatcher.invoke("POST", "/api/platform/bootstrap/create-first-admin", Map.of(), Map.of(), Map.of(
             "authorization", List.of("Bearer the-session-token"),
@@ -283,7 +283,7 @@ class EndpointEntryDispatcherTest {
     private static EndpointRoute route(String endpointId, String method, String path, String timeoutPolicy,
             Function<EndpointInvocation<Object>, Object> handler) {
         return new EndpointRoute("example", endpointId, method, path, TestEndpointAccessPolicies.anonymous(),
-            TestEndpointHandlers.typed(handler), EndpointContract.timeout(timeoutPolicy));
+            TestEndpointHandlers.typed(handler), TestEndpointContracts.any(timeoutPolicy));
     }
 
     private static Object get(DefaultPluginEndpointDispatcher dispatcher, String path) {

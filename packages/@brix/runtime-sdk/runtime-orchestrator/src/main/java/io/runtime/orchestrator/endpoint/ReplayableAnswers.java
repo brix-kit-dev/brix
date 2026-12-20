@@ -6,20 +6,12 @@
  */
 package io.runtime.orchestrator.endpoint;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
-import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.json.JsonMapper;
-
-import io.runtime.orchestrator.event.EventPolicies;
 
 /**
  * What the runtime may keep of an endpoint's answer (root BRX-RS-SECURITY-008; idempotency design §4.6, D74): an answer
@@ -32,9 +24,7 @@ import io.runtime.orchestrator.event.EventPolicies;
 public final class ReplayableAnswers {
 
     private static final String CLASSIFICATION = "x-brix-classification";
-    private static final String REFERENCE = "$ref";
     private static final Set<String> NOT_KEPT = Set.of("secret", "credential");
-    private static final ObjectMapper JSON = JsonMapper.builder().build();
 
     private ReplayableAnswers() {
     }
@@ -45,27 +35,25 @@ public final class ReplayableAnswers {
      * @param schemaRef the response's {@code brix://schemas/...} reference
      * @param classes the class path of the schemas
      * @return where the field is declared, if there is one
+     * @throws IllegalStateException when the schema, or one it refers to, is not on the class path: the runtime's start
+     *     rules refuse such an endpoint before they ask this (convergence list point 45k-2b-1)
      */
     public static Optional<String> fieldNotKept(String schemaRef, ClassLoader classes) {
-        return find(schemaRef, classes, new HashSet<>());
+        for (Map.Entry<String, Optional<JsonNode>> schema
+                : EndpointSchemaFiles.withReferred(schemaRef, classes).entrySet()) {
+            Optional<String> found = find(schema.getValue()
+                .orElseThrow(() -> EndpointSchemaFiles.notThere(schema.getKey())), schema.getKey());
+            if (found.isPresent()) {
+                return found;
+            }
+        }
+        return Optional.empty();
     }
 
-    private static Optional<String> find(String schemaRef, ClassLoader classes, Set<String> seen) {
-        String resource = EventPolicies.schemaResource(schemaRef);
-        if (resource == null || !seen.add(schemaRef)) {
-            return Optional.empty();
-        }
-        try (InputStream in = classes.getResourceAsStream(resource)) {
-            return in == null ? Optional.empty() : find(JSON.readTree(in), schemaRef, classes, seen);
-        } catch (IOException unreadable) {
-            throw new UncheckedIOException("cannot read " + resource, unreadable);
-        }
-    }
-
-    private static Optional<String> find(JsonNode node, String path, ClassLoader classes, Set<String> seen) {
+    private static Optional<String> find(JsonNode node, String path) {
         if (node.isArray()) {
             for (JsonNode element : node) {
-                Optional<String> found = find(element, path, classes, seen);
+                Optional<String> found = find(element, path);
                 if (found.isPresent()) {
                     return found;
                 }
@@ -79,9 +67,7 @@ public final class ReplayableAnswers {
             return Optional.of(path);
         }
         for (Map.Entry<String, JsonNode> member : node.properties()) {
-            Optional<String> found = REFERENCE.equals(member.getKey()) && member.getValue().isString()
-                ? find(member.getValue().asString(), classes, seen)
-                : find(member.getValue(), path + "/" + member.getKey(), classes, seen);
+            Optional<String> found = find(member.getValue(), path + "/" + member.getKey());
             if (found.isPresent()) {
                 return found;
             }

@@ -62,7 +62,6 @@ import io.runtime.manifest.loader.PluginManifestLoader;
 import io.runtime.manifest.model.PluginManifest;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
-import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointMetrics;
 import io.runtime.orchestrator.endpoint.EndpointPolicies;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
@@ -346,7 +345,7 @@ class PlatformWriteOutOfReachTest {
             Map.of("mode", "anonymous", "policyRef", "approved-anonymous"),
             Map.of("resourcePolicyRef", "public-data"), Map.of("mode", "forbidden"));
         dispatcher.replaceSnapshot(List.of(new EndpointRoute(OWNER, "test.stock.reserve.v1", "POST", PATH, anonymous,
-            handler, EndpointContract.none())));
+            handler, TestEndpointSchemas.any())));
         return dispatcher;
     }
 

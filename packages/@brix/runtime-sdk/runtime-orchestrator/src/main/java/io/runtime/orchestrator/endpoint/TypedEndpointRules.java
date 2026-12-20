@@ -6,9 +6,9 @@
  */
 package io.runtime.orchestrator.endpoint;
 
+import java.util.Map;
 import java.util.Optional;
 
-import io.runtime.orchestrator.event.EventPolicies;
 import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
@@ -19,8 +19,10 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  *   <li>Its handler is a {@link TypedEndpointHandler}: the runtime checks every request and response of it against
  *   the endpoint's schemas (standard-link plan L7.2). A handler of another shape is refused (convergence list point
  *   45k-2a).</li>
- *   <li>Its request and response schemas are on the class path, the response schema of an endpoint that answers
- *   {@code 204} too: an answer without a body still names its schema (MANIFEST-017).</li>
+ *   <li>Its request and response schemas are on the class path, with every schema they refer to, the response schema
+ *   of an endpoint that answers {@code 204} too: an answer without a body still names its schema (MANIFEST-017). The
+ *   runtime then checks every request and answer, and never meets a schema that is not there (convergence list point
+ *   45k-2b-1).</li>
  *   <li>An endpoint whose results are replayed declares no secret or credential in its response: the runtime keeps
  *   the answer (idempotency design §4.6, D74).</li>
  * </ul>
@@ -59,12 +61,11 @@ public final class TypedEndpointRules {
     }
 
     private static Optional<String> missing(String kind, String schemaRef, ClassLoader classes) {
-        if (schemaRef == null || schemaRef.isBlank()) {
-            return Optional.of("names no " + kind + " schema");
-        }
-        String resource = EventPolicies.schemaResource(schemaRef);
-        return resource != null && classes.getResource(resource) != null
-            ? Optional.empty()
-            : Optional.of("names the " + kind + " schema '" + schemaRef + "', which is not on its class path");
+        return EndpointSchemaFiles.withReferred(schemaRef, classes).entrySet().stream()
+            .filter(schema -> schema.getValue().isEmpty())
+            .map(Map.Entry::getKey)
+            .findFirst()
+            .map(absent -> "names the " + kind + " schema '" + schemaRef + "', which "
+                + (absent.equals(schemaRef) ? "" : "refers to '" + absent + "', which ") + "is not on its class path");
     }
 }

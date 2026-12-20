@@ -27,7 +27,6 @@ import io.infra.adapter.persistence.jpa.tenancy.P0Global;
 import io.infra.adapter.persistence.jpa.tenancy.P0Repositories.GlobalRepository;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
-import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointDeadlineExceededException;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
@@ -121,7 +120,7 @@ class EndpointDeadlineCommitTest {
             Map.of("mode", "anonymous", "policyRef", "approved-anonymous"),
             Map.of("resourcePolicyRef", "public-data"), Map.of("mode", "forbidden"));
         dispatcher.replaceSnapshot(List.of(new EndpointRoute(TenantTestEnvironment.OWNER, "test.globals.create.v1",
-            "POST", PATH, anonymous, handler, EndpointContract.none())));
+            "POST", PATH, anonymous, handler, TestEndpointSchemas.any())));
         return dispatcher;
     }
 

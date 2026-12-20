@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/test-authorization/any-request/1.0.0",
+  "title": "Any request: who may call is the subject, not what",
+  "type": "object"
+}

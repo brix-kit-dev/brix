@@ -40,6 +40,7 @@ class EndpointExactNumbersTest {
 
     private static final String PATH = "/api/test/payments";
     private static final String PAYMENT = "brix://schemas/test-endpoints/payment-request/1.0.0";
+    private static final String ANY_ANSWER = TestEndpointContracts.ANY_ANSWER;
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     record Payment(BigDecimal amount, Long count, List<BigDecimal> rates) {
@@ -153,7 +154,7 @@ class EndpointExactNumbersTest {
     void aQueryParameterIsHeldToTheSameLength() {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher(new EndpointRoute("test-plugin", "test.payments.v1",
             "GET", PATH, TestEndpointAccessPolicies.anonymous(), new Pay(),
-            new EndpointContract(PAYMENT, "", 200)));
+            new EndpointContract(PAYMENT, ANY_ANSWER, 200)));
 
         EndpointRequestInvalidException refused = assertTimeoutPreemptively(Duration.ofSeconds(10),
             () -> assertThrows(EndpointRequestInvalidException.class,
@@ -179,13 +180,13 @@ class EndpointExactNumbersTest {
     private DefaultPluginEndpointDispatcher dispatcher() {
         return dispatcher(new EndpointRoute("test-plugin", "test.payments.v1", "POST", PATH,
             TestEndpointAccessPolicies.tenantActor("payments:create"), new Pay(),
-            new EndpointContract(PAYMENT, "", 201)));
+            new EndpointContract(PAYMENT, ANY_ANSWER, 201)));
     }
 
     private DefaultPluginEndpointDispatcher replaying() {
         return dispatcher(new EndpointRoute("test-plugin", "test.payments.v1", "POST", PATH,
             TestEndpointAccessPolicies.tenantActor("payments:create"), new Pay(),
-            new EndpointContract(PAYMENT, "", 201, EndpointPolicies.TIMEOUT_DEFAULT,
+            new EndpointContract(PAYMENT, ANY_ANSWER, 201, EndpointPolicies.TIMEOUT_DEFAULT,
                 new EndpointContract.Replay("payments.create.v1", Duration.ofHours(24)))));
     }
 

@@ -30,6 +30,7 @@ import tools.jackson.databind.json.JsonMapper;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
+import io.runtime.orchestrator.endpoint.TestEndpointContracts;
 import io.runtime.orchestrator.plugin.TestRanges;
 
 class OperationalModuleDescriptorTest {
@@ -164,7 +165,7 @@ class OperationalModuleDescriptorTest {
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
             () -> new OperationalModuleDescriptor.EndpointDeclaration("runtime.status.v1", "post",
                 "/api/platform/runtime/status", "runtime.status", TestEndpointAccessPolicies.anonymous(),
-                EndpointContract.none()));
+                TestEndpointContracts.any()));
         assertTrue(refused.getMessage().contains("'public-data' is for a GET, not for a POST"), refused.getMessage());
     }
 
@@ -178,13 +179,13 @@ class OperationalModuleDescriptorTest {
             java.util.Map.of("mode", "forbidden"));
         OperationalModuleDescriptor.EndpointDeclaration entry = new OperationalModuleDescriptor.EndpointDeclaration(
             "platform.bootstrap.create.v1", "POST", "/api/platform/bootstrap/create", "platform.bootstrap.create",
-            bootstrap, EndpointContract.none());
+            bootstrap, TestEndpointContracts.any());
         assertEquals(EndpointAccessPolicy.TokenPolicy.BOOTSTRAP_SETUP, entry.accessPolicy().tokenPolicy());
 
         IllegalArgumentException elsewhere = assertThrows(IllegalArgumentException.class,
             () -> new OperationalModuleDescriptor.EndpointDeclaration(
                 "platform.tenants.create.v1", "POST", "/api/platform/tenants", "platform.tenants.create", bootstrap,
-                EndpointContract.none()));
+                TestEndpointContracts.any()));
         assertTrue(elsewhere.getMessage().contains("/api/platform/bootstrap/"), elsewhere.getMessage());
         OperationalRuntimeException loaded = assertThrows(OperationalRuntimeException.class,
             () -> load(directory, """

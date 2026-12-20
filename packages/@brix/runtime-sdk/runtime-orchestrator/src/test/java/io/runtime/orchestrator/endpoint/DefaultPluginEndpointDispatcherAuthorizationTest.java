@@ -179,7 +179,8 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
                 }
             });
         bounded.replaceSnapshot(List.of(new EndpointRoute("platform-admin", "platform.tenants.create.v1", "POST",
-            "/api/platform/tenants", tenantEndpoint("tenant-actor", ORDER_READ), handler)), grants());
+            "/api/platform/tenants", tenantEndpoint("tenant-actor", ORDER_READ), handler,
+            TestEndpointContracts.any())), grants());
 
         assertEquals("handled", TestEndpointHandlers.body(bounded.invoke("POST", "/api/platform/tenants",
             Map.of("code", "acme"), Map.of(),
@@ -340,7 +341,8 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
             "POST",
             "/api/platform/tenants",
             policy,
-            handler)), grants);
+            handler,
+            TestEndpointContracts.any())), grants);
         handler.invocations.clear();
     }
 

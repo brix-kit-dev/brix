@@ -29,6 +29,7 @@ import io.runtime.orchestrator.endpoint.ApprovedOpenEndpoints;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointAccessDeniedException;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
+import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.EndpointRouteDeclaration;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
@@ -60,6 +61,8 @@ class PlatformAdminEndpointAuthorizationTest {
         PlatformPermissions.defaultPermissionsFor(RoleCode.PLATFORM_SUPER_ADMIN);
 
     /** super-admin 4.0.1 §6: the one entry whose caller is the BOOTSTRAP_SETUP session (point 10b-7a). */
+    private static final String ANY_REQUEST = "brix://schemas/test-authorization/any-request/1.0.0";
+    private static final String ANY_ANSWER = "brix://schemas/test-authorization/any-answer/1.0.0";
     private static final String CREATE_FIRST_ADMIN = "platform.bootstrap.create-first-admin.v1";
     private static final String BOOTSTRAP_CREATE_PERMISSION = "bootstrap:create-first-admin";
     /** The permissions the identity owner gives every bootstrap session. */
@@ -277,7 +280,9 @@ class PlatformAdminEndpointAuthorizationTest {
                 (TypedEndpointHandler<Object, Object>) invocation -> {
                     counter.incrementAndGet();
                     return CompletableFuture.completedFuture("handled:" + endpoint.endpointId());
-                }));
+                },
+                // Who may call is the subject, not what: any request, and an answer with a body to read.
+                new EndpointContract(ANY_REQUEST, ANY_ANSWER, 200)));
         }
         DefaultPluginEndpointDispatcher result = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
         result.replaceSnapshot(routes);

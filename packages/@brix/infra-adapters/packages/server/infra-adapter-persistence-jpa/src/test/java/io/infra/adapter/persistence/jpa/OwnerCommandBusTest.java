@@ -57,7 +57,6 @@ import io.runtime.manifest.model.PluginManifest;
 import io.runtime.orchestrator.command.SentCommand;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
-import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointInvocationBoundary;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.event.DeliveryDeadline;
@@ -280,7 +279,7 @@ class OwnerCommandBusTest {
         dispatcher.replaceSnapshot(List.of(new EndpointRoute(OWNER, "test.stock.reserve.v1", "POST", "/api/test/stock",
             EndpointAccessPolicy.fromDeclaration(Map.of("mode", "anonymous", "policyRef", "approved-anonymous"),
                 Map.of("resourcePolicyRef", "public-data"), Map.of("mode", "forbidden")), handler,
-            EndpointContract.none())));
+            TestEndpointSchemas.any())));
 
         assertRefusedAtOnce(() -> dispatcher.invoke("POST", "/api/test/stock", Map.of(), Map.of(), Map.of()));
     }

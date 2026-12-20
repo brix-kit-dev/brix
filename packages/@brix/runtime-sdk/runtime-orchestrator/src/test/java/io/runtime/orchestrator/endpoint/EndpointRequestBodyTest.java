@@ -553,13 +553,13 @@ class EndpointRequestBodyTest {
         EndpointAccessPolicy anyone = TestEndpointAccessPolicies.anonymous();
         dispatcher.replaceSnapshot(List.of(
             new EndpointRoute("test-plugin", "test.typed.v1", "POST", TYPED, anyone, new Typed(),
-                new EndpointContract("", "", 200)),
+                TestEndpointContracts.any()),
             new EndpointRoute("test-plugin", "test.plain.v1", "POST", PLAIN, anyone, plain,
-                EndpointContract.none()),
+                TestEndpointContracts.any()),
             new EndpointRoute("test-plugin", "test.plain-read.v1", "GET", PLAIN, anyone, plain,
-                EndpointContract.none()),
+                TestEndpointContracts.any()),
             new EndpointRoute("test-plugin", "test.guarded.v1", "POST", GUARDED,
-                TestEndpointAccessPolicies.platform(PERMISSION), plain, EndpointContract.none())));
+                TestEndpointAccessPolicies.platform(PERMISSION), plain, TestEndpointContracts.any())));
         return new RuntimeShellEndpointController(dispatcher, () -> auth, JSON);
     }
 

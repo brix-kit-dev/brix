@@ -14,7 +14,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
@@ -51,6 +50,9 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  *   <li>The response: the handler's {@code R}, checked against the response schema, with the declared status; a
  *   {@code 204} has no body.</li>
  * </ul>
+ *
+ * <p>Both schemas are there: the runtime starts no endpoint without them (convergence list point 45k-2b-1), and a call
+ * that meets one that is not fails.</p>
  */
 final class TypedEndpoints {
 
@@ -93,7 +95,11 @@ final class TypedEndpoints {
      */
     Input input(EndpointRoute route, TypedEndpointHandler<?, ?> handler, String method, Object body,
             Supplier<JsonNode> exactBody, Map<String, List<String>> query, Map<String, String> pathVariables) {
-        Optional<EndpointSchemas.Compiled> schema = schemas.schema(route.contract().requestSchemaRef());
+        EndpointContract contract = route.contract();
+        // Convergence list point 45k-2b-1: both schemas come first. The runtime starts no endpoint without them, so one
+        // that is not there is its own mistake: the call fails before the handler runs, and nothing goes unchecked.
+        EndpointSchemas.Compiled schema = schemas.schema(contract.requestSchemaRef());
+        schemas.schema(contract.responseSchemaRef());
         ObjectNode request = json.createObjectNode();
         if (BODY_METHODS.contains(method)) {
             if (body != null) {
@@ -117,13 +123,11 @@ final class TypedEndpoints {
                 .map(path -> Map.of("path", path, "rule", "type"))
                 .toList());
         }
-        if (schema.isPresent()) {
-            List<EndpointSchemas.Violation> violations = EndpointSchemas.violations(schema.get(), request);
-            if (!violations.isEmpty()) {
-                throw new EndpointRequestInvalidException(violations.stream()
-                    .map(violation -> Map.of("path", violation.path(), "rule", violation.rule()))
-                    .toList());
-            }
+        List<EndpointSchemas.Violation> violations = EndpointSchemas.violations(schema, request);
+        if (!violations.isEmpty()) {
+            throw new EndpointRequestInvalidException(violations.stream()
+                .map(violation -> Map.of("path", violation.path(), "rule", violation.rule()))
+                .toList());
         }
         Type type = inputs.computeIfAbsent(handler.getClass(), TypedEndpoints::inputType);
         if (type == JsonNode.class || type == ObjectNode.class || type == Object.class) {
@@ -188,21 +192,18 @@ final class TypedEndpoints {
             return new EndpointResponse(204, null);
         }
         JsonNode tree = json.valueToTree(result);
-        Optional<EndpointSchemas.Compiled> schema = schemas.schema(contract.responseSchemaRef());
-        if (schema.isPresent()) {
-            List<EndpointSchemas.Violation> violations = EndpointSchemas.violations(schema.get(), tree);
-            if (!violations.isEmpty()) {
-                log.error("event=endpoint.response_invalid plugin={} endpoint={} violations={}", route.pluginId(),
-                    route.endpointId(), violations);
-                throw new EndpointResponseInvalidException(route.endpointId());
-            }
+        List<EndpointSchemas.Violation> violations = EndpointSchemas.violations(
+            schemas.schema(contract.responseSchemaRef()), tree);
+        if (!violations.isEmpty()) {
+            log.error("event=endpoint.response_invalid plugin={} endpoint={} violations={}", route.pluginId(),
+                route.endpointId(), violations);
+            throw new EndpointResponseInvalidException(route.endpointId());
         }
         return new EndpointResponse(contract.status(), tree);
     }
 
-    private JsonNode parameter(Optional<EndpointSchemas.Compiled> schema, String name, List<String> values) {
-        JsonNode property = schema.map(compiled -> compiled.node().path("properties").path(name))
-            .orElse(json.missingNode());
+    private JsonNode parameter(EndpointSchemas.Compiled schema, String name, List<String> values) {
+        JsonNode property = schema.node().path("properties").path(name);
         String type = typeOf(property);
         if ("array".equals(type)) {
             ArrayNode array = json.createArrayNode();

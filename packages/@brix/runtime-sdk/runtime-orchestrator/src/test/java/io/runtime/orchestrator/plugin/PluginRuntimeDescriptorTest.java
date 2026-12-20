@@ -33,8 +33,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
+import io.runtime.orchestrator.endpoint.TestEndpointContracts;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor.ConsumedCommand;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor.ConsumedQuery;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor.DataDeclaration;
@@ -66,13 +66,13 @@ class PluginRuntimeDescriptorTest {
 
     private static EndpointDeclaration openEndpoint(String method) {
         return new EndpointDeclaration("orders.menu", method, "/api/v1/orders/menu", "orders.menu.v1",
-            TestEndpointAccessPolicies.anonymous(), EndpointContract.none());
+            TestEndpointAccessPolicies.anonymous(), TestEndpointContracts.any());
     }
 
     static Stream<Record> declarations() {
         return Stream.of(
             new EndpointDeclaration("orders.list", "GET", "/api/v1/orders", "orders.list.v1",
-                TestEndpointAccessPolicies.tenantActor("orders:read"), EndpointContract.none()),
+                TestEndpointAccessPolicies.tenantActor("orders:read"), TestEndpointContracts.any()),
             new PermissionDeclaration("orders:read", List.of()),
             new EventPublication("OrderPlaced", "1.0.0", EventReliability.CRITICAL,
                 "brix://schemas/orders/order-placed/1.0.0"),

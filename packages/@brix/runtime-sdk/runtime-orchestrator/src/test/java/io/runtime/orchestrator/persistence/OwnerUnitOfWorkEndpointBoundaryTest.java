@@ -22,6 +22,7 @@ import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointDeadlineExceededException;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
+import io.runtime.orchestrator.endpoint.TestEndpointContracts;
 import io.runtime.sdk.plugin.EndpointInvocation;
 
 class OwnerUnitOfWorkEndpointBoundaryTest {
@@ -64,7 +65,8 @@ class OwnerUnitOfWorkEndpointBoundaryTest {
             owner -> "owner-plugin".equals(owner) ? Optional.of(persistence) : Optional.empty());
 
         boundary.invoke(new EndpointRoute("other-plugin", "other.read", "GET", "/api/other",
-            TestEndpointAccessPolicies.tenantActor("other:read"), invocation -> null), () -> null);
+            TestEndpointAccessPolicies.tenantActor("other:read"), invocation -> null, TestEndpointContracts.any()),
+            () -> null);
         assertTrue(persistence.modes().isEmpty());
     }
 
@@ -167,7 +169,8 @@ class OwnerUnitOfWorkEndpointBoundaryTest {
     }
 
     private static EndpointRoute route(String method, EndpointAccessPolicy policy) {
-        return new EndpointRoute("owner-plugin", "owner.entry", method, "/api/owner", policy, invocation -> null);
+        return new EndpointRoute("owner-plugin", "owner.entry", method, "/api/owner", policy, invocation -> null,
+            TestEndpointContracts.any());
     }
 
     private static EndpointInvocation<Object> invocation(String tenantId) {

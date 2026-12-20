@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/test-units-of-work/any-request/1.0.0",
+  "title": "Any request: the unit of work around a call is the subject, not its request",
+  "type": "object"
+}

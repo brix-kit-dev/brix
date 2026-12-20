@@ -315,6 +315,20 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **Every endpoint names both its schemas, and the runtime checks every call against them** (standard-link plan
+  §11.1, point 45k-2b-1). A blank schema reference, or a schema the class path did not hold when a call came, left that
+  side of the call unchecked, and the check for a secret or credential in a replayed answer skipped a schema it did not
+  find.
+  - `EndpointContract` refuses a blank request or response schema reference. `EndpointContract.none()`,
+    `EndpointContract.timeout(String)` and the `EndpointRoute` constructor without a contract are gone; a route without
+    a contract is refused.
+  - An endpoint starts only when its schemas, and every schema they refer to with `$ref`, are on its class path. The
+    message names the schema that is missing.
+  - A call that meets a schema that is not there fails before its handler runs, with 500 `platform.unknown` and the
+    schema named in the log. Only a route the runtime did not start can meet one.
+  - `ReplayableAnswers.fieldNotKept` throws `IllegalStateException` for a schema that is not on the class path, where
+    it found no secret in it before.
+
 - **The runtime starts only typed endpoint handlers, and only with their schemas** (standard-link plan §11.1, point
   45k-2a). A handler that implemented `EndpointHandler` itself, as before 3.3.0, got the request as the host read it
   and answered as it chose: the runtime checked neither against the schemas the manifest names, and started the

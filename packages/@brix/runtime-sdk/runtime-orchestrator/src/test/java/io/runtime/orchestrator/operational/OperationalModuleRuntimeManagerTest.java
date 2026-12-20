@@ -263,17 +263,13 @@ class OperationalModuleRuntimeManagerTest {
     @Test
     void anEndpointThatAnswersNoBodyDoesNotStartWithoutItsResponseSchema() {
         // Root BRX-RS-MANIFEST-017, MANIFEST-018; convergence list point 45k-2a: an answer without a body still names
-        // its schema, and the schema is there.
-        OperationalRuntimeException unnamed = startFails(new EndpointContract(
-            "brix://schemas/test-endpoints/create-thing-request/1.0.0", "", 204));
+        // its schema, and the schema is there. That it names one, the contract sees to (point 45k-2b-1).
         OperationalRuntimeException absent = startFails(new EndpointContract(
             "brix://schemas/test-endpoints/create-thing-request/1.0.0",
             "brix://schemas/test-endpoints/no-such-answer/1.0.0", 204));
 
-        assertEquals("operational.endpoint.invalid", unnamed.diagnosticCode());
-        assertTrue(unnamed.getMessage().contains("endpoint 'runtime.status.v1' names no response schema"),
-            unnamed.getMessage());
-        assertTrue(absent.getMessage().contains("names the response schema "
+        assertEquals("operational.endpoint.invalid", absent.diagnosticCode());
+        assertTrue(absent.getMessage().contains("endpoint 'runtime.status.v1' names the response schema "
             + "'brix://schemas/test-endpoints/no-such-answer/1.0.0', which is not on its class path"),
             absent.getMessage());
     }

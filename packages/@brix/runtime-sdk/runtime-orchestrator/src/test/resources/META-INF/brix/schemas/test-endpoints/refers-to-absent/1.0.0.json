@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/test-endpoints/refers-to-absent/1.0.0",
+  "title": "A schema that refers to one the class path does not hold",
+  "type": "object",
+  "properties": {
+    "thing": { "$ref": "brix://schemas/test-endpoints/absent/1.0.0" }
+  }
+}

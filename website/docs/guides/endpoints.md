@@ -75,7 +75,8 @@ never fills one in (root BRX-RS-MANIFEST-017, MANIFEST-018).
 - `response.status` is what a success answers with: `200` (the default), `201`, `202` or `204`.
 - Put the request and response schemas in your api artifact, under `META-INF/brix/schemas/`. For a `GET` the request
   schema describes the query parameters and path variables.
-- A typed handler's schemas must be on the plugin's class path; the plugin does not start otherwise.
+- An endpoint's schemas, and every schema they refer to with `$ref`, must be on the plugin's class path; the plugin
+  does not start otherwise.
 - A published schema version never changes, an endpoint's no more than a query's. The module that ships the file
   pins it in `src/main/brix/contracts.api` and runs `ContractSourcesTest`, so editing it fails the build; publish a
   change as a new version (see [Queries](./queries.md#1-write-the-contract)).
@@ -549,13 +550,13 @@ The schema's `enum` lists the sort orders your query supports, so a caller canno
 ## Only typed handlers start
 
 The runtime starts an endpoint only when its handler is a `TypedEndpointHandler<B, R>` and its request and response
-schemas are on the plugin's class path, the response schema of an endpoint that answers `204` too: an empty one, as
-every answer without a body names. A plugin that binds a handler of another shape, such as a plain `EndpointHandler`
-written before 3.3.0, does not start, and the message names the endpoint. A handler that chose its own status with
-`EndpointHandlingException` throws a `BrixException` whose code declares its category instead, as
-[Failures](#failures) shows; the exception is deprecated since 3.3.0 and removed in 4.0.0. In 4.0 `EndpointHandler`
-takes the shape of `TypedEndpointHandler`, which then becomes its deprecated alias. A handler written against
-`TypedEndpointHandler` does not change.
+schemas, with every schema they refer to, are on the plugin's class path, the response schema of an endpoint that
+answers `204` too: an empty one, as every answer without a body names. A plugin that binds a handler of another shape,
+such as a plain `EndpointHandler` written before 3.3.0, does not start, and the message names the endpoint. A handler
+that chose its own status with `EndpointHandlingException` throws a `BrixException` whose code declares its category
+instead, as [Failures](#failures) shows; the exception is deprecated since 3.3.0 and removed in 4.0.0. In 4.0
+`EndpointHandler` takes the shape of `TypedEndpointHandler`, which then becomes its deprecated alias. A handler written
+against `TypedEndpointHandler` does not change.
 
 A platform operational module's endpoints follow the same rules. Its `platform-operational.yaml` declares
 `request.schemaRef`, `response.schemaRef` and `response.status` as a plugin manifest does, and

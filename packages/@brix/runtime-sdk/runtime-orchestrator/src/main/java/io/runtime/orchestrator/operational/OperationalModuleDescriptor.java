@@ -229,20 +229,18 @@ public record OperationalModuleDescriptor(
                     + "', which only " + TenantAccessPolicy.OWNER + " may declare");
             }
             if (contract.replay() != null) {
-                requireReplayable(endpointId, method, accessPolicy, contract);
+                requireReplayable(endpointId, method, accessPolicy);
             }
         }
 
-        /** Idempotency design D74: what the runtime needs to replay an endpoint's results. */
-        private static void requireReplayable(String endpointId, String method, EndpointAccessPolicy accessPolicy,
-                EndpointContract contract) {
+        /**
+         * Idempotency design D74: what the runtime needs to replay an endpoint's results, besides the schemas that
+         * every endpoint names (convergence list point 45k-2b-1).
+         */
+        private static void requireReplayable(String endpointId, String method, EndpointAccessPolicy accessPolicy) {
             if (!REPLAYED_METHODS.contains(method)) {
                 throw new IllegalArgumentException("Endpoint '" + endpointId
                     + "': only POST, PUT, PATCH and DELETE endpoints have results to replay");
-            }
-            if (contract.requestSchemaRef().isEmpty() || contract.status() != 204 && contract.responseSchemaRef().isEmpty()) {
-                throw new IllegalArgumentException("Endpoint '" + endpointId
-                    + "': an endpoint whose results are replayed declares its request and response schemas");
             }
             if (accessPolicy.authentication() != EndpointAccessPolicy.AuthenticationMode.REQUIRED) {
                 throw new IllegalArgumentException("Endpoint '" + endpointId

@@ -7,6 +7,8 @@
 package io.runtime.orchestrator.endpoint;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Optional;
 
@@ -38,8 +40,12 @@ class ReplayableAnswersTest {
     }
 
     @Test
-    void aSchemaThatIsNotOnTheClassPathHidesNothing() {
-        assertEquals(Optional.empty(),
-            ReplayableAnswers.fieldNotKept("brix://schemas/test-endpoints/absent/1.0.0", CLASSES));
+    void aSchemaThatIsNotOnTheClassPathIsAMistakeNotAnAnswerWithoutSecrets() {
+        // Convergence list point 45k-2b-1: the start rules refuse an endpoint whose schemas are not there before they
+        // ask this, so a schema that is not there is a mistake of the caller's, not an answer that hides nothing.
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+            () -> ReplayableAnswers.fieldNotKept("brix://schemas/test-endpoints/absent/1.0.0", CLASSES));
+
+        assertTrue(failure.getMessage().contains("brix://schemas/test-endpoints/absent/1.0.0"), failure.getMessage());
     }
 }

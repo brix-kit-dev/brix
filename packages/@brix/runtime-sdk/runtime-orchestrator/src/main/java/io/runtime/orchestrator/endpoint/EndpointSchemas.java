@@ -13,7 +13,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.networknt.schema.Schema;
@@ -35,7 +34,7 @@ final class EndpointSchemas {
     private final ClassLoader classes;
     private final ObjectMapper json;
     private final SchemaRegistry registry;
-    private final Map<String, Optional<Compiled>> compiled = new ConcurrentHashMap<>();
+    private final Map<String, Compiled> compiled = new ConcurrentHashMap<>();
 
     EndpointSchemas(ClassLoader classes, ObjectMapper json) {
         this.classes = Objects.requireNonNull(classes, "classes must not be null");
@@ -66,16 +65,19 @@ final class EndpointSchemas {
      * Returns the compiled schema of a reference.
      *
      * @param schemaRef the manifest's {@code schemaRef}
-     * @return the schema, or empty when the reference is blank or names no schema on the class path
+     * @return the schema
+     * @throws IllegalStateException when the reference names no schema on the class path: the runtime starts no
+     *     endpoint without its schemas, so the call fails rather than go unchecked (convergence list point 45k-2b-1)
      */
-    Optional<Compiled> schema(String schemaRef) {
-        if (schemaRef == null || schemaRef.isBlank()) {
-            return Optional.empty();
-        }
-        return compiled.computeIfAbsent(schemaRef, ref -> Optional.ofNullable(source(ref)).map(text -> {
+    Compiled schema(String schemaRef) {
+        return compiled.computeIfAbsent(schemaRef, ref -> {
+            String text = source(ref);
+            if (text == null) {
+                throw EndpointSchemaFiles.notThere(ref);
+            }
             JsonNode node = json.readTree(text);
             return new Compiled(registry.getSchema(SchemaLocation.of(ref), node), node);
-        }));
+        });
     }
 
     /**

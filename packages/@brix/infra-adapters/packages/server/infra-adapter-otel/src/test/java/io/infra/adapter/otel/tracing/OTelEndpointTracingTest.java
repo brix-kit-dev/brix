@@ -35,6 +35,7 @@ import io.opentelemetry.sdk.trace.data.SpanData;
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 import io.opentelemetry.semconv.SemanticAttributes;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
+import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.EndpointTracing;
 import io.runtime.orchestrator.endpoint.EndpointTracing.EndpointSpan;
@@ -119,6 +120,9 @@ class OTelEndpointTracingTest {
         return new EndpointRoute("sample-orders", "sample-orders.show.v1", "GET", "/api/sample-orders/orders/{orderId}",
             EndpointAccessPolicy.fromDeclaration(Map.of("mode", "anonymous", "policyRef", "approved-anonymous"),
                 Map.of("resourcePolicyRef", "public-data"), Map.of("mode", "forbidden")),
-            (TypedEndpointHandler<Object, Object>) invocation -> CompletableFuture.completedFuture(null));
+            (TypedEndpointHandler<Object, Object>) invocation -> CompletableFuture.completedFuture(null),
+            // Never dispatched: the span needs only the route's names.
+            new EndpointContract("brix://schemas/sample-orders/show-order-request/1.0.0",
+                "brix://schemas/sample-orders/order/1.0.0", 200));
     }
 }

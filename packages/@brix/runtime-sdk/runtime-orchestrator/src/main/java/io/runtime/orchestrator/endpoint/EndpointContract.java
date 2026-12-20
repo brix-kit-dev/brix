@@ -12,10 +12,14 @@ import java.util.Set;
 
 /**
  * What an endpoint's manifest says about its request, its response, its deadline and the replay of its results (root
- * BRX-RS-MANIFEST-018, MANIFEST-022; standard-link plan L7.2, L7.3, L7.5, point 10a).
+ * BRX-RS-MANIFEST-017, MANIFEST-018, MANIFEST-022; standard-link plan L7.2, L7.3, L7.5, point 10a).
  *
- * @param requestSchemaRef the request's {@code brix://schemas/...} reference, blank when none is declared
- * @param responseSchemaRef the response's {@code brix://schemas/...} reference, blank when none is declared
+ * <p>An endpoint names both its schemas: one that takes no input names an empty request schema, and one that answers
+ * without a body an empty response schema (MANIFEST-017). The runtime checks every request and every answer against
+ * them (convergence list point 45k-2b-1).</p>
+ *
+ * @param requestSchemaRef the request's {@code brix://schemas/...} reference
+ * @param responseSchemaRef the response's {@code brix://schemas/...} reference
  * @param status the status a success answers with: 200, 201, 202 or 204
  * @param timeoutPolicyRef the deadline policy of {@link EndpointPolicies}
  * @param replay how the runtime replays the endpoint's results; {@code null} when it does not
@@ -28,16 +32,24 @@ public record EndpointContract(String requestSchemaRef, String responseSchemaRef
     /**
      * Checks the contract.
      *
-     * @throws IllegalArgumentException when the status is not a success status or the runtime does not know the
-     *     timeout policy
+     * @throws IllegalArgumentException when a schema reference is blank, the status is not a success status or the
+     *     runtime does not know the timeout policy
      */
     public EndpointContract {
-        requestSchemaRef = requestSchemaRef == null ? "" : requestSchemaRef.trim();
-        responseSchemaRef = responseSchemaRef == null ? "" : responseSchemaRef.trim();
+        requestSchemaRef = schemaRef(requestSchemaRef, "request", "takes no input");
+        responseSchemaRef = schemaRef(responseSchemaRef, "response", "answers without a body");
         if (!STATUSES.contains(status)) {
             throw new IllegalArgumentException("a successful endpoint answers 200, 201, 202 or 204, not " + status);
         }
         timeoutPolicyRef = EndpointPolicies.timeout(timeoutPolicyRef);
+    }
+
+    private static String schemaRef(String value, String kind, String without) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("an endpoint names its " + kind + " schema; one that " + without
+                + " names an empty one");
+        }
+        return value.trim();
     }
 
     /**
@@ -99,8 +111,8 @@ public record EndpointContract(String requestSchemaRef, String responseSchemaRef
     /**
      * Creates a contract of an endpoint whose results are not replayed.
      *
-     * @param requestSchemaRef the request's schema reference, blank when none is declared
-     * @param responseSchemaRef the response's schema reference, blank when none is declared
+     * @param requestSchemaRef the request's schema reference
+     * @param responseSchemaRef the response's schema reference
      * @param status the status a success answers with
      * @param timeoutPolicyRef the declared timeout policy
      */
@@ -111,30 +123,11 @@ public record EndpointContract(String requestSchemaRef, String responseSchemaRef
     /**
      * Creates a contract with the host's endpoint deadline.
      *
-     * @param requestSchemaRef the request's schema reference, blank when none is declared
-     * @param responseSchemaRef the response's schema reference, blank when none is declared
+     * @param requestSchemaRef the request's schema reference
+     * @param responseSchemaRef the response's schema reference
      * @param status the status a success answers with
      */
     public EndpointContract(String requestSchemaRef, String responseSchemaRef, int status) {
         this(requestSchemaRef, responseSchemaRef, status, EndpointPolicies.TIMEOUT_DEFAULT);
-    }
-
-    /**
-     * Returns the contract of an endpoint that declares no schemas, answering 200 within the host's endpoint deadline.
-     *
-     * @return the contract
-     */
-    public static EndpointContract none() {
-        return new EndpointContract("", "", 200);
-    }
-
-    /**
-     * Returns the contract of an endpoint that declares only its deadline.
-     *
-     * @param timeoutPolicyRef the declared timeout policy
-     * @return the contract
-     */
-    public static EndpointContract timeout(String timeoutPolicyRef) {
-        return new EndpointContract("", "", 200, timeoutPolicyRef);
     }
 }
