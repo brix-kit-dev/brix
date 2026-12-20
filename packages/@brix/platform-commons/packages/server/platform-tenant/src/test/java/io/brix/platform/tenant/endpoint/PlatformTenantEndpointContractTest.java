@@ -51,9 +51,12 @@ class PlatformTenantEndpointContractTest {
 
     private static final String SCHEMAS = "brix://schemas/platform-tenant/";
     private static final String TENANT_PROFILE_READ = "tenant:profile:read";
-    /** What the host's token filter says about the identity token of a login transaction; it names no role. */
-    private static final Map<String, String> INVITEE = Map.of("x-actor-id", "900", "x-auth-token-type", "identity",
-        "x-auth-token-scope", "identity", "x-auth-allowed-action",
+    /**
+     * What the host's token filter says about the identity token of a login transaction. The token names no role, which
+     * the filter reports as an actor's.
+     */
+    private static final Map<String, String> INVITEE = Map.of("x-actor-id", "900", "x-auth-token-role", "actor",
+        "x-auth-token-type", "identity", "x-auth-token-scope", "identity", "x-auth-allowed-action",
         AcceptFirstOwnerInvitationHandler.FIRST_OWNER_ACCEPT_ACTION);
 
     @Test
@@ -170,7 +173,8 @@ class PlatformTenantEndpointContractTest {
         // names the action, and an identity token is told by its type and its scope.
         for (List<String> other : List.of(List.of("actor", "access", "actor"),
                 List.of("platform-admin", "access", "PLATFORM"), List.of("subject", "access", "subject"),
-                List.of("", "identity", "actor"), List.of("", "access", "identity"), List.of("", "", ""))) {
+                List.of("actor", "identity", "actor"), List.of("actor", "access", "identity"),
+                List.of("", "", ""))) {
             Map<String, String> another = new LinkedHashMap<>(invitee);
             another.put("x-auth-token-role", other.get(0));
             another.put("x-auth-token-type", other.get(1));

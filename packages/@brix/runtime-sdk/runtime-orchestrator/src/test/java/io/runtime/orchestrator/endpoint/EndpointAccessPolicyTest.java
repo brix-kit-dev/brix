@@ -8,6 +8,7 @@ package io.runtime.orchestrator.endpoint;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -171,7 +172,8 @@ class EndpointAccessPolicyTest {
                     : Map.of("resourcePolicyRef", resource.value());
                 try {
                     EndpointAccessPolicy.fromDeclaration(
-                        Map.of("mode", token.mode().value(), "policyRef", token.value()), authorization, NO_TENANT);
+                        Map.of("mode", token.mode().value(), "policyRef", token.value()), authorization,
+                        tenantContextOf(token));
                     accepted.get(resource).add(token);
                 } catch (IllegalArgumentException refused) {
                     assertTrue(refused.getMessage().contains("does not go with authentication.policyRef '"
@@ -186,6 +188,35 @@ class EndpointAccessPolicyTest {
             ResourcePolicy.PUBLIC_DATA, Set.of(TokenPolicy.APPROVED_ANONYMOUS, TokenPolicy.TENANT_SUBJECT),
             ResourcePolicy.REQUEST_CREDENTIAL, Set.of(TokenPolicy.APPROVED_ANONYMOUS,
                 TokenPolicy.PLATFORM_SETUP_TOKEN, TokenPolicy.IDENTITY_TOKEN)), accepted);
+    }
+
+    private static Map<String, Object> tenantContextOf(TokenPolicy token) {
+        return switch (token) {
+            case TENANT_ACTOR, TENANT_SUBJECT -> TOKENS_TENANT;
+            case AUTHENTICATED_USER -> Map.of("mode", "optional", "sourcePolicyRef", "authenticated-tenant");
+            default -> NO_TENANT;
+        };
+    }
+
+    @Test
+    void publicDataIsReadAndNeverChangedWithoutAPermission() {
+        // Multi-tenant BRX-TENANT-AUTHZ-011, its last sentence.
+        EndpointAccessPolicy everybody = EndpointAccessPolicy.fromDeclaration(ANONYMOUS, PUBLIC_DATA, NO_TENANT);
+        EndpointAccessPolicy endUsers =
+            EndpointAccessPolicy.fromDeclaration(required("tenant-subject"), PUBLIC_DATA, TOKENS_TENANT);
+        EndpointAccessPolicy staff = EndpointAccessPolicy.fromDeclaration(TENANT_ACTOR, PERMISSION, TOKENS_TENANT);
+
+        assertSame(everybody, everybody.forMethod("GET"));
+        assertSame(endUsers, endUsers.forMethod("GET"));
+        for (String method : List.of("POST", "PUT", "PATCH", "DELETE")) {
+            for (EndpointAccessPolicy publicData : List.of(everybody, endUsers)) {
+                IllegalArgumentException refused =
+                    assertThrows(IllegalArgumentException.class, () -> publicData.forMethod(method));
+                assertTrue(refused.getMessage().contains("'public-data' is for a GET, not for a " + method),
+                    refused.getMessage());
+            }
+            assertSame(staff, staff.forMethod(method));
+        }
     }
 
     @Test
@@ -209,6 +240,15 @@ class EndpointAccessPolicyTest {
             assertRefused("tenantContext.mode=required", required(token), PERMISSION, TOKENS_TENANT);
         }
         assertRefused("tenantContext.mode=required", ANONYMOUS, PUBLIC_DATA, TOKENS_TENANT);
+    }
+
+    @Test
+    void anEndpointThatWouldRefuseEveryCallIsRefusedItself() {
+        // The access token of a tenant's user always carries the tenant, and forbidden refuses a call that brings one.
+        for (String token : List.of("tenant-actor", "tenant-subject", "authenticated-user")) {
+            assertRefused("tenantContext.mode=forbidden does not go with authentication.policyRef '" + token + "'",
+                required(token), PERMISSION, NO_TENANT);
+        }
     }
 
     @Test
@@ -249,7 +289,8 @@ class EndpointAccessPolicyTest {
             accepting("actor", "access", "actor"));
         assertEquals(Set.of(TokenPolicy.AUTHENTICATED_USER, TokenPolicy.TENANT_SUBJECT),
             accepting("subject", "access", "subject"));
-        // The identity token a login issues carries no role.
+        // The identity token a login issues names no role, which the host's filter reports as an actor's.
+        assertEquals(Set.of(TokenPolicy.IDENTITY_TOKEN), accepting("actor", "identity", "identity"));
         assertEquals(Set.of(TokenPolicy.IDENTITY_TOKEN), accepting(null, "identity", "identity"));
         // Super-admin SA-7; standard-link plan point 10b-7a (D97).
         assertEquals(Set.of(TokenPolicy.BOOTSTRAP_SETUP), accepting("bootstrap", "BOOTSTRAP_SETUP", "BOOTSTRAP"));
@@ -264,8 +305,8 @@ class EndpointAccessPolicyTest {
                 List.of("platform-admin", "BOOTSTRAP_SETUP", "BOOTSTRAP"),
                 List.of("actor", "access", "subject"),
                 List.of("", "access", ""),
-                List.of("", "identity", ""),
-                List.of("", "", "identity"),
+                List.of("actor", "identity", ""),
+                List.of("actor", "", "identity"),
                 List.of("bootstrap", "access", "BOOTSTRAP"),
                 List.of("bootstrap", "BOOTSTRAP_SETUP", "PLATFORM"),
                 List.of("bootstrap", "", ""))) {

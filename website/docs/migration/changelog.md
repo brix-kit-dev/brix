@@ -317,19 +317,20 @@ All notable changes to Brix Framework are documented here.
 
 - **A manifest names every policy, and only policies the runtime knows** (root BRX-RS-MANIFEST-017, MANIFEST-018,
   MANIFEST-026). A policy left out had stood for a default, and most names the runtime did not know passed without a
-  word. A `plugin-manifest.yaml` or a `platform-operational.yaml` with either stops its module, and the failure names
-  the field. The sections `authentication`, `authorization`, `tenantContext`, `timeout` and `idempotency` of an endpoint
-  take only the fields below; `authorization.policyRef` and `tenantContext.source` are gone.
+  word. A host with either in a `plugin-manifest.yaml` or a `platform-operational.yaml` does not start, and the failure
+  names the field. The sections `authentication`, `authorization`, `tenantContext`, `timeout` and `idempotency` of an
+  endpoint take only the fields below; `authorization.policyRef` and `tenantContext.source` are gone.
   - `authentication.policyRef`, always, with the `mode` it belongs to. `identity-token` is new: the identity a login has
     just verified. `mode: anonymous` goes with `approved-anonymous`, `mode: setup-token` with `platform-setup-token`.
   - `authorization.resourcePolicyRef`, always: `granted-scope` with `permissions` and `decision`, which go together;
-    without permissions `public-data` or `request-credential`.
+    without permissions `public-data`, on a `GET` only, or `request-credential`.
   - `tenantContext.sourcePolicyRef: authenticated-tenant` with the modes `required` and `optional`. Only
-    `platform-tenant` may name a registered cross-tenant access, with `forbidden`.
+    `platform-tenant` may name a registered cross-tenant access, with `forbidden`. That mode no longer goes with the
+    token of a tenant's user, whose every call such an endpoint refused.
   - `timeout.policyRef`, always, and `idempotency.retentionPolicyRef` with `mode: required`. An endpoint that is
     `not-applicable` names no retention and no write contract.
   - `scopePolicyRef: event-envelope` on an event subscription, `authPolicyRef` on an external service, and
-    `data.migrationLocation` in `data`.
+    `data.migrationLocation`, a path without blanks, in `data`.
 
   See [Who may call](../guides/endpoints.md#who-may-call).
 - **The host serves an endpoint without a verified caller only when the platform has approved it** (root

@@ -50,8 +50,8 @@ externalServices:
 | `external-idempotent-retry` | A `GET`, `HEAD`, `PUT` or `DELETE` that gets no answer, or answers 502, 503 or 504, is sent again: up to 3 attempts, 100 ms apart and doubling, while the deadline allows. |
 | `external-standard` | Your plugin makes at most 16 calls to the service at once; one more fails at once. |
 
-A service names all its policies. Another name or a missing one stops the plugin at startup, and so does an address
-that resolves to this host.
+A service names all its policies: with another name or a missing one the host does not start. An address that resolves
+to this host stops the plugin.
 
 ## Making a call
 

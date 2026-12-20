@@ -351,6 +351,14 @@ class PluginManifestVectorsTest {
             .hasMessageContaining("permissions=[decision]");
     }
 
+    /** Blanks name no folder: the migrations would be looked for at the root of the class path. */
+    @ParameterizedTest(name = "[{0}]")
+    @ValueSource(strings = {"", " ", "db/migration/sample plugin"})
+    void theMigrationLocationIsAPathWithoutBlanks(String location) {
+        assertRefused(with("data", "migrationLocation", JsonNodeFactory.instance.stringNode(location)),
+            "data.migrationLocation");
+    }
+
     /** An empty reference names nothing (root BRX-RS-MANIFEST-018). */
     @ParameterizedTest(name = "{0}.{1}")
     @CsvSource({

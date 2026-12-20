@@ -283,7 +283,7 @@ public final class ClasspathPluginRuntimeDescriptorResolver
             policy = EndpointAccessPolicy.fromDeclaration(
                 route.getAuthentication(),
                 route.getAuthorization(),
-                route.getTenantContext());
+                route.getTenantContext()).forMethod(route.getMethod());
         } catch (IllegalArgumentException e) {
             throw new PluginRuntimeException("Plugin '" + pluginId + "' endpoint '" + route.getEndpointId()
                 + "' declares an invalid access policy: " + e.getMessage(), e);

@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -95,6 +96,40 @@ class OperationalModuleDescriptorTest {
         for (String name : field.split("/")) {
             assertTrue(failure.getMessage().contains(name), failure.getMessage());
         }
+    }
+
+    /** The other three sections of an endpoint, too: a tenant source in words, a limit of its own, a key's name. */
+    @ParameterizedTest(name = "{0}.{1}")
+    @CsvSource({"tenantContext, source", "timeout, seconds", "idempotency, keyHeader"})
+    void theOtherSectionsHaveTheirOwnFieldsAndNoOtherEither(String section, String field, @TempDir Path directory) {
+        OperationalRuntimeException failure = assertThrows(OperationalRuntimeException.class,
+            () -> loadWith(directory, PLATFORM_ACCESS, section + ":\n",
+                section + ":\n        " + field + ": anything\n"));
+
+        assertEquals("operational.descriptor.invalid", failure.diagnosticCode());
+        assertTrue(failure.getMessage().contains(section), failure.getMessage());
+        assertTrue(failure.getMessage().contains(field), failure.getMessage());
+    }
+
+    @Test
+    void aRegisteredCrossTenantAccessIsNoOperationalModules(@TempDir Path directory) {
+        // Multi-tenant §6.4; standard-link plan D300: every registered one belongs to a plugin, platform-tenant.
+        OperationalRuntimeException failure = assertThrows(OperationalRuntimeException.class,
+            () -> loadWith(directory, PLATFORM_ACCESS, "mode: forbidden\n",
+                "mode: forbidden\n        sourcePolicyRef: first-owner-invitation-resolution\n"));
+
+        assertEquals("operational.descriptor.invalid", failure.diagnosticCode());
+        assertTrue(failure.getMessage().contains("which only platform-tenant may declare"), failure.getMessage());
+    }
+
+    @Test
+    void anOperationalEndpointDoesNotChangePublicDataWithoutAPermission(@TempDir Path directory) {
+        // Multi-tenant BRX-TENANT-AUTHZ-011; standard-link plan D300.
+        OperationalRuntimeException failure = assertThrows(OperationalRuntimeException.class,
+            () -> loadWith(directory, ANONYMOUS_STATUS, "method: GET\n", "method: POST\n"));
+
+        assertEquals("operational.descriptor.invalid", failure.diagnosticCode());
+        assertTrue(failure.getMessage().contains("'public-data' is for a GET"), failure.getMessage());
     }
 
     @Test
@@ -197,6 +232,17 @@ class OperationalModuleDescriptorTest {
         return new OperationalModuleDescriptorLoader().load(descriptor.toUri().toURL());
     }
 
+    /** The same module, which loads, with one text of its descriptor changed. */
+    private static OperationalModuleDescriptor loadWith(Path directory, String accessSections, String text,
+            String other) throws Exception {
+        load(directory, accessSections);
+        Path descriptor = directory.resolve("platform-operational.yaml");
+        String written = Files.readString(descriptor);
+        assertTrue(written.contains(text), written);
+        Files.writeString(descriptor, written.replace(text, other));
+        return new OperationalModuleDescriptorLoader().load(descriptor.toUri().toURL());
+    }
+
     @Test
     void loaderRejectsOptionalIdempotency(@TempDir Path directory) throws Exception {
         // Root BRX-RS-MANIFEST-018; idempotency design D72.
@@ -261,7 +307,7 @@ class OperationalModuleDescriptorTest {
     @Test
     void anAnonymousEndpointHasNoCallerForItsKeys(@TempDir Path directory) throws Exception {
         OperationalRuntimeException failure = assertThrows(OperationalRuntimeException.class,
-            () -> loadRequired(directory, "POST", ANONYMOUS_STATUS, ""));
+            () -> loadRequired(directory, "POST", ANONYMOUS_STATUS.replace("public-data", "request-credential"), ""));
 
         assertTrue(failure.getMessage().contains("authentication.mode required"), failure.getMessage());
     }

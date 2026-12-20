@@ -35,8 +35,12 @@ import io.runtime.orchestrator.operational.OperationalModuleIdentity;
 import io.runtime.orchestrator.operational.OperationalModuleRuntimeManager;
 import io.runtime.orchestrator.operational.PlatformOperationalModule;
 import io.runtime.orchestrator.operational.ServiceLoaderOperationalModuleDiscovery;
+import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
 import io.runtime.sdk.plugin.BrixHealth;
+import io.runtime.sdk.plugin.BrixPlugin;
+import io.runtime.sdk.plugin.PluginBootstrapContext;
+import io.runtime.sdk.plugin.PluginContext;
 
 class HostBootstrapCoordinatorTest {
 
@@ -137,6 +141,49 @@ class HostBootstrapCoordinatorTest {
         assertTrue(fixture.dispatcher.routes().isEmpty());
     }
 
+    @Test
+    void norDoesOneWhosePluginOpensAnEndpoint() {
+        OpenPlugin plugin = new OpenPlugin();
+        PluginRuntimeDescriptor.EndpointDeclaration open = new PluginRuntimeDescriptor.EndpointDeclaration(
+            "plugin-a.status.v1", "GET", "/api/plugin-a/status", "plugin-a.status",
+            TestEndpointAccessPolicies.anonymous(), EndpointContract.none());
+        Fixture fixture = fixture(new ServiceLoaderOperationalModuleDiscovery()::discover, List.of(plugin),
+            PluginRuntimeDescriptor.builder("plugin-a", "1.0.0").endpoint(open).build());
+
+        EndpointDispatchException refused =
+            assertThrows(EndpointDispatchException.class, () -> fixture.coordinator.start());
+
+        assertTrue(refused.getMessage().contains("plugin-a.status.v1"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("not on the platform's list"), refused.getMessage());
+        assertFalse(plugin.started);
+        assertTrue(fixture.dispatcher.routes().isEmpty());
+    }
+
+    /** A plugin whose one endpoint the test opens to everybody. */
+    private static final class OpenPlugin implements BrixPlugin {
+
+        private boolean started;
+
+        @Override
+        public void configure(PluginBootstrapContext bootstrap) {
+            bootstrap.bindEndpointHandlerFactory("plugin-a.status", context -> request -> "ok");
+        }
+
+        @Override
+        public void onStart(PluginContext context) {
+            started = true;
+        }
+
+        @Override
+        public void onStop() {
+        }
+
+        @Override
+        public BrixHealth health() {
+            return BrixHealth.up();
+        }
+    }
+
     /** A module whose one endpoint the test opens to everybody. */
     private static final class OpenModule implements PlatformOperationalModule {
 
@@ -168,12 +215,18 @@ class HostBootstrapCoordinatorTest {
 
     private Fixture fixture(
             Supplier<List<ServiceLoaderOperationalModuleDiscovery.DiscoveredOperationalModule>> discovery) {
+        return fixture(discovery, List.of(), null);
+    }
+
+    private Fixture fixture(
+            Supplier<List<ServiceLoaderOperationalModuleDiscovery.DiscoveredOperationalModule>> discovery,
+            List<BrixPlugin> installed, PluginRuntimeDescriptor descriptor) {
         DefaultPluginEndpointDispatcher dispatcher =
             new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         PluginRuntimeManager plugins = new PluginRuntimeManager(
-            List::of,
-            ignored -> Optional.empty(),
+            () -> installed,
+            ignored -> Optional.ofNullable(descriptor),
             registry,
             List.of(),
             dispatcher);

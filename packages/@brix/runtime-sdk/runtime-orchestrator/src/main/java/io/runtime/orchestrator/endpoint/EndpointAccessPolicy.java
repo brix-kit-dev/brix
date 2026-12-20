@@ -104,6 +104,11 @@ public record EndpointAccessPolicy(
             throw new IllegalArgumentException("tenantContext.mode=required requires authentication.policyRef "
                 + "'tenant-actor' or 'tenant-subject'");
         }
+        if (tenantContext == TenantContextMode.FORBIDDEN && tokenPolicy.alwaysInATenant()) {
+            throw new IllegalArgumentException("tenantContext.mode=forbidden does not go with "
+                + "authentication.policyRef '" + tokenPolicy.value()
+                + "': its tokens always carry a tenant, so the endpoint would refuse every call");
+        }
         if ((tokenPolicy == TokenPolicy.BOOTSTRAP_SETUP || tokenPolicy == TokenPolicy.IDENTITY_TOKEN)
                 && tenantContext != TenantContextMode.FORBIDDEN) {
             // super-admin BRX-SA-BOOT-004, multi-tenant BRX-TENANT-ENTRY-005: neither caller has a tenant context.
@@ -145,6 +150,23 @@ public record EndpointAccessPolicy(
             ResourcePolicy.fromValue(text(authorization, "authorization", "resourcePolicyRef")),
             tenantMode,
             tenantSourcePolicy(tenantMode, text(tenantContext, "tenantContext", "sourcePolicyRef")));
+    }
+
+    /**
+     * Returns this policy for an endpoint of one method. Public data is only read without a permission: whoever changes
+     * it needs one (multi-tenant BRX-TENANT-AUTHZ-011).
+     *
+     * @param method HTTP method of the endpoint
+     * @return this policy
+     * @throws IllegalArgumentException when the policy is not for the method
+     */
+    public EndpointAccessPolicy forMethod(String method) {
+        if (resourcePolicy == ResourcePolicy.PUBLIC_DATA && !"GET".equals(method)) {
+            throw new IllegalArgumentException("authorization.resourcePolicyRef '" + resourcePolicy.value()
+                + "' is for a GET, not for a " + method
+                + ": an endpoint that changes public data asks for a permission");
+        }
+        return this;
     }
 
     private static Optional<TenantAccessPolicy> tenantSourcePolicy(TenantContextMode mode, String reference) {
@@ -278,8 +300,8 @@ public record EndpointAccessPolicy(
         TENANT_SUBJECT("tenant-subject", AuthenticationMode.REQUIRED),
         /**
          * The identity a login transaction has just verified and that has chosen no tenant yet: the short-lived
-         * identity token, type and scope {@code identity}, which carries no role and no permission (multi-tenant
-         * BRX-TENANT-ENTRY-005).
+         * identity token, type and scope {@code identity}, which carries no permission and names no role, so the role
+         * is not asked for (multi-tenant BRX-TENANT-ENTRY-005).
          */
         IDENTITY_TOKEN("identity-token", AuthenticationMode.REQUIRED),
         /**
@@ -361,6 +383,11 @@ public record EndpointAccessPolicy(
             };
         }
 
+        /** Whether every token of the policy carries a tenant, as a tenant user's access token does. */
+        private boolean alwaysInATenant() {
+            return this == AUTHENTICATED_USER || tenantTokenRole().isPresent();
+        }
+
         static TokenPolicy fromValue(String value) {
             for (TokenPolicy policy : values()) {
                 if (policy.value.equals(value)) {
@@ -384,8 +411,9 @@ public record EndpointAccessPolicy(
         GRANTED_SCOPE("granted-scope", TokenPolicy.PLATFORM_TOKEN, TokenPolicy.AUTHENTICATED_USER,
             TokenPolicy.TENANT_ACTOR, TokenPolicy.TENANT_SUBJECT, TokenPolicy.BOOTSTRAP_SETUP),
         /**
-         * Data its owner shows to everybody, never personal data. End users and anonymous callers read it without a
-         * permission; staff use a management endpoint that declares one (multi-tenant BRX-TENANT-AUTHZ-011).
+         * Data its owner shows to everybody, never personal data. End users and anonymous callers read it with a GET
+         * and without a permission; staff use a management endpoint that declares one, and so does whoever changes the
+         * data (multi-tenant BRX-TENANT-AUTHZ-011).
          */
         PUBLIC_DATA("public-data", TokenPolicy.APPROVED_ANONYMOUS, TokenPolicy.TENANT_SUBJECT),
         /**

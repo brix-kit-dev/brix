@@ -344,7 +344,7 @@
       "properties": {
         "storageId": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,30}$" },
         "schema": { "type": "string" },
-        "migrationLocation": { "type": "string", "minLength": 1 },
+        "migrationLocation": { "type": "string", "pattern": "^\\S+$" },
         "outbox": { "type": "string" },
         "inbox": { "type": "string" },
         "custodialWrites": {

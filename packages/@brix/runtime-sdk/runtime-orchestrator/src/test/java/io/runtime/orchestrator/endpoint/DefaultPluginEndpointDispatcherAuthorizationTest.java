@@ -323,7 +323,7 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
         assertDenied(403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED,
             tenantCaller("42", "subject", "CUSTOMER", "9"));
 
-        assertEquals("handled", invoke(caller("1001", null, null, "identity", "identity")));
+        assertEquals("handled", invoke(caller("1001", null, "actor", "identity", "identity")));
         assertEquals(Optional.of("1001"), handler.invocations.get(0).actorId());
     }
 

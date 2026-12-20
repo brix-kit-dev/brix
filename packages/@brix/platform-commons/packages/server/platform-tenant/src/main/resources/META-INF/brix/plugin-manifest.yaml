@@ -163,7 +163,6 @@ data:
 permissions:
   - id: platform:tenant:create
   - id: platform:tenant:first-owner-invite
-  - id: tenant:first-owner:accept
   - id: tenant:profile:read
     name: Read tenant profile
     description: Allows reading the basic information of the current tenant.

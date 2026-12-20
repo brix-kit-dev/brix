@@ -15,6 +15,7 @@ import java.util.stream.Collectors;
 
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointContract;
+import io.runtime.orchestrator.persistence.TenantAccessPolicy;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 
 /**
@@ -219,6 +220,12 @@ public record OperationalModuleDescriptor(
                 // super-admin 4.0.1 BRX-SA-BOOT-004: the session is good for the bootstrap entries only.
                 throw new IllegalArgumentException("Operational endpoint '" + endpointId + "' accepts the bootstrap "
                     + "session, so it must be under " + BOOTSTRAP_PATH + "**: " + path);
+            }
+            if (accessPolicy.tenantSourcePolicy().isPresent()) {
+                // Multi-tenant §6.4: a registered cross-tenant access is its owner's.
+                throw new IllegalArgumentException("Operational endpoint '" + endpointId
+                    + "' declares tenantContext.sourcePolicyRef '" + accessPolicy.tenantSourcePolicy().get().id()
+                    + "', which only " + TenantAccessPolicy.OWNER + " may declare");
             }
             if (contract.replay() != null) {
                 requireReplayable(endpointId, method, accessPolicy, contract);

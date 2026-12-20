@@ -393,8 +393,8 @@ endpoints:
 | `tenantContext` | `required`, `optional` or `forbidden`. With the first two, `sourcePolicyRef: authenticated-tenant`: the runtime takes the tenant from the verified token. |
 | `timeout`, `idempotency` | The deadline policy, and `idempotency.mode`: `required` with a `retentionPolicyRef` when the runtime replays the endpoint's results ([Repeating a call](./endpoints.md#repeating-a-call)), otherwise `not-applicable` |
 
-Every policy reference names a policy the runtime knows. [Who may call](./endpoints.md#who-may-call) lists them; a name it
-does not know and a field you leave out stop the plugin at startup.
+Every policy reference names a policy the runtime knows. [Who may call](./endpoints.md#who-may-call) lists them; with a
+name it does not know or a field left out the host does not start.
 
 The runtime refuses the request before your handler runs when:
 - the caller is not signed in (401);

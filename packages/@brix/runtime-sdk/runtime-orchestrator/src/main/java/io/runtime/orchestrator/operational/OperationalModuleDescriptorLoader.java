@@ -141,7 +141,7 @@ public final class OperationalModuleDescriptorLoader {
                 EndpointAccessPolicy.fromDeclaration(
                     section(node, "authentication"),
                     section(node, "authorization"),
-                    section(node, "tenantContext")),
+                    section(node, "tenantContext")).forMethod(text(node, "method")),
                 // Idempotency design D78: the schemas and the status count as a plugin's do. A handler of the old shape
                 // ignores them, and a typed one is held to them.
                 new EndpointContract(

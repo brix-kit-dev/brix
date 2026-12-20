@@ -134,9 +134,9 @@ class JwtIssuerCapabilityImplTest {
 
     @Test
     void identityTokensNameTheIdentityAsTheirVerifiedSubject(@TempDir Path tempDir) throws Exception {
-        // Standard-link queue item 39, 39c, D263: the FIRST_OWNER acceptance reads the identity id from the verified
-        // subject of an actor access token or an identity token, so one that is no identity id is the platform's own
-        // error. The issuer names the identity in both (the actor token: the session token test below).
+        // Standard-link queue item 39, 39c, D263; plan D300: the FIRST_OWNER acceptance takes the identity token only
+        // and reads the identity id from its verified subject, so a subject that is no identity id is the platform's
+        // own error.
         JwtProperties properties = new JwtProperties();
         TestKeys keys = writeKeys(tempDir);
         properties.setPrivateKeyPath(keys.privateKeyPath().toUri().toString());

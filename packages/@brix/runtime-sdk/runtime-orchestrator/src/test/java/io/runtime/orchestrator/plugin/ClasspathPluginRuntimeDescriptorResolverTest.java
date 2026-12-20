@@ -279,6 +279,30 @@ class ClasspathPluginRuntimeDescriptorResolverTest {
     }
 
     @Test
+    void aPluginThatWouldChangePublicDataWithoutAPermissionIsRefused() throws Exception {
+        // Multi-tenant BRX-TENANT-AUTHZ-011; standard-link plan D300.
+        Method accessPolicy = ClasspathPluginRuntimeDescriptorResolver.class.getDeclaredMethod(
+            "accessPolicy", String.class, io.runtime.manifest.model.PluginManifest.Route.class);
+        accessPolicy.setAccessible(true);
+        io.runtime.manifest.model.PluginManifest.Route route = new io.runtime.manifest.model.PluginManifest.Route();
+        route.setEndpointId("plugin-x.services.v1");
+        route.setAuthentication(java.util.Map.of("mode", "required", "policyRef", "tenant-subject"));
+        route.setAuthorization(java.util.Map.of("resourcePolicyRef", "public-data"));
+        route.setTenantContext(java.util.Map.of("mode", "required", "sourcePolicyRef", "authenticated-tenant"));
+
+        route.setMethod("GET");
+        assertEquals(io.runtime.orchestrator.endpoint.EndpointAccessPolicy.ResourcePolicy.PUBLIC_DATA,
+            ((io.runtime.orchestrator.endpoint.EndpointAccessPolicy) accessPolicy.invoke(null, "plugin-x", route))
+                .resourcePolicy());
+        route.setMethod("PUT");
+        InvocationTargetException failure = org.junit.jupiter.api.Assertions.assertThrows(
+            InvocationTargetException.class, () -> accessPolicy.invoke(null, "plugin-x", route));
+        assertTrue(failure.getCause() instanceof PluginRuntimeException, String.valueOf(failure.getCause()));
+        assertTrue(failure.getCause().getMessage().contains("'public-data' is for a GET"),
+            failure.getCause().getMessage());
+    }
+
+    @Test
     void aRegisteredCrossTenantAccessIsItsOwners() throws Exception {
         // Multi-tenant §6.4; standard-link plan D300.
         Method accessPolicy = ClasspathPluginRuntimeDescriptorResolver.class.getDeclaredMethod(
