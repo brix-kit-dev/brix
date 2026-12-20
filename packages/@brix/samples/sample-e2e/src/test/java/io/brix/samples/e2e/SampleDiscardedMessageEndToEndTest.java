@@ -11,7 +11,6 @@ import static io.brix.samples.e2e.SampleInfrastructure.WAIT;
 import static io.brix.samples.e2e.SampleInfrastructure.await;
 import static io.brix.samples.e2e.SampleInfrastructure.count;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.http.HttpResponse;
@@ -159,7 +158,7 @@ class SampleDiscardedMessageEndToEndTest {
         jdbc.execute("ALTER TABLE sample_shipping_shipment DROP CONSTRAINT refused");
         sendAgain(eventId, ORDER_PLACED);
         assertEquals(0, count(jdbc, "SELECT COUNT(*) FROM sample_shipping_shipment WHERE order_id = ?", orderId));
-        assertFalse(parked(SHIPMENTS).contains(eventId));
+        await("the event is not parked again", () -> !parked(SHIPMENTS).contains(eventId));
     }
 
     @Test
@@ -205,8 +204,7 @@ class SampleDiscardedMessageEndToEndTest {
         assertEquals(1, count(jdbc, "SELECT COUNT(*) FROM sample_shipping_inbox WHERE message_id = ?"
             + " AND tenant_id IS NULL AND status = 'PROCESSED'", stranger));
         assertEquals(0, count(jdbc, "SELECT COUNT(*) FROM sample_shipping_inbox WHERE message_id = ?", tooLong));
-        assertFalse(parked(SHIPMENTS).contains(stranger));
-        assertFalse(parked(SHIPMENTS).contains(tooLong));
+        await("neither is parked", () -> !parked(SHIPMENTS).contains(stranger) && !parked(SHIPMENTS).contains(tooLong));
     }
 
     private String place(String sku) throws Exception {

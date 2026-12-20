@@ -219,15 +219,23 @@ class EventsEndpointTest {
     }
 
     @Test
-    void aDiscardAnotherHostRecordsAtTheSameTimeLeavesTheEventParked() {
+    void aDiscardTheDatabaseRefusesOnlyNowLeavesTheEventParked() {
+        // A duplicate key is another host's discard, or a delivery that has just committed; a lock and a timeout are a
+        // delivery of the event that is still running and may succeed yet. Letting go without a record would lose that.
         broker.park(world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
-        world.refusingInboxRecords(refusedWith(PersistenceCapabilityException.Code.UNIQUE_CONSTRAINT_VIOLATION));
+        for (PersistenceCapabilityException.Code refusal : List.of(
+                PersistenceCapabilityException.Code.UNIQUE_CONSTRAINT_VIOLATION,
+                PersistenceCapabilityException.Code.LOCK_TIMEOUT,
+                PersistenceCapabilityException.Code.TIMEOUT,
+                PersistenceCapabilityException.Code.FAILURE)) {
+            world.refusingInboxRecords(refusedWith(refusal));
 
-        WebEndpointResponse<EventsEndpoint.Outcome> discard = endpoint.discard(NAME, "event-1", "ops-alice",
-            "superseded by event-2", SecurityContext.NONE);
+            WebEndpointResponse<EventsEndpoint.Outcome> discard = endpoint.discard(NAME, "event-1", "ops-alice",
+                "superseded by event-2", SecurityContext.NONE);
 
-        assertEquals(409, discard.getStatus());
-        assertTrue(broker.parked.containsKey("event-1"), "who was first decides, and the next answer tells");
+            assertEquals(409, discard.getStatus(), refusal::toString);
+            assertTrue(broker.parked.containsKey("event-1"), refusal::toString);
+        }
     }
 
     @Test
