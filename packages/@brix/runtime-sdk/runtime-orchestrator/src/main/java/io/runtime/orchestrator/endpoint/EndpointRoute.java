@@ -18,7 +18,7 @@ package io.runtime.orchestrator.endpoint;
 import java.util.Locale;
 import java.util.Objects;
 
-import io.runtime.sdk.plugin.EndpointHandler;
+import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Runtime-owned route entry created from a manifest declaration and handler
@@ -29,7 +29,7 @@ import io.runtime.sdk.plugin.EndpointHandler;
  * @param method normalized HTTP method
  * @param path manifest route template
  * @param accessPolicy declared access policy enforced before the handler runs
- * @param handler bound endpoint handler
+ * @param handler bound endpoint handler; the runtime runs only a typed one (convergence list point 45k-2a)
  * @author Runtime SDK Team
  * @since 3.0.10
  */
@@ -39,7 +39,7 @@ public record EndpointRoute(
         String method,
         String path,
         EndpointAccessPolicy accessPolicy,
-        EndpointHandler<?, ?> handler,
+        TypedEndpointHandler<?, ?> handler,
         EndpointContract contract) {
 
     /**
@@ -60,7 +60,7 @@ public record EndpointRoute(
      * Creates a route whose manifest declares no request or response contract.
      */
     public EndpointRoute(String pluginId, String endpointId, String method, String path,
-            EndpointAccessPolicy accessPolicy, EndpointHandler<?, ?> handler) {
+            EndpointAccessPolicy accessPolicy, TypedEndpointHandler<?, ?> handler) {
         this(pluginId, endpointId, method, path, accessPolicy, handler, EndpointContract.none());
     }
 

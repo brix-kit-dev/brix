@@ -315,6 +315,23 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **The runtime starts only typed endpoint handlers, and only with their schemas** (standard-link plan §11.1, point
+  45k-2a). A handler that implemented `EndpointHandler` itself, as before 3.3.0, got the request as the host read it
+  and answered as it chose: the runtime checked neither against the schemas the manifest names, and started the
+  endpoint whether those schemas existed or not.
+  - A plugin whose endpoint has a handler that is not a `TypedEndpointHandler` does not start. The message names the
+    plugin, the endpoint and the handler's class. `EndpointHandler` and the two bind methods keep their signatures;
+    the handler a factory creates is a `TypedEndpointHandler`.
+  - An endpoint that answers `204` names its response schema too, an empty one, and does not start without it on the
+    class path. A typed handler of such an endpoint started without it before.
+  - A platform operational module binds only factories of `TypedEndpointHandler`:
+    `OperationalBootstrapContext.bindEndpointHandlerFactory` takes nothing else, and its endpoints are held to the same
+    rules as a plugin's.
+  - A `ClassCastException` thrown inside an old handler was answered 404 `endpoint.not_found`: the dispatcher took it
+    for a handler that did not fit the request. Thrown inside a handler now, it is answered as any unexpected failure
+    is, 500 `platform.unknown` with the cause in the log.
+  - The guides and examples write typed handlers: the quick start, the first plugin, plugin development, the hello and
+    the CRUD example. The endpoints guide's section on the handlers written before 3.3.0 is gone.
 - **Every endpoint of `platform-admin` has its request and its answer checked against their schemas** (standard-link
   plan §11.1, point 45k-1). Nine of its seventeen endpoints read their requests themselves, and fourteen of the schemas
   its manifest named did not exist: the bootstrap status and session, the platform login and its second step, the old

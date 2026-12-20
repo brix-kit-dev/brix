@@ -17,6 +17,7 @@ package io.runtime.orchestrator.plugin;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -72,6 +73,8 @@ import io.runtime.sdk.plugin.BrixHealth;
 import io.runtime.sdk.plugin.BrixPlugin;
 import io.runtime.sdk.plugin.CommandHandler;
 import io.runtime.sdk.plugin.CommandInvocation;
+import io.runtime.sdk.plugin.EndpointHandler;
+import io.runtime.sdk.plugin.EndpointResponse;
 import io.runtime.sdk.plugin.EventHandler;
 import io.runtime.sdk.plugin.EventInvocation;
 import io.runtime.sdk.plugin.HandlerFactory;
@@ -80,6 +83,7 @@ import io.runtime.sdk.plugin.PluginBootstrapContext;
 import io.runtime.sdk.plugin.PluginContext;
 import io.runtime.sdk.plugin.PluginLifecycleState;
 import io.runtime.sdk.plugin.TaskInvocation;
+import io.runtime.sdk.plugin.TypedEndpointHandler;
 import io.runtime.sdk.query.ContractSchema;
 
 class PluginRuntimeManagerTest {
@@ -952,7 +956,7 @@ class PluginRuntimeManagerTest {
             EndpointAccessDeniedException.class,
             () -> dispatcher.invoke("GET", "/api/v1/tenants", null, Map.of(), Map.of()));
         assertEquals(401, denied.status());
-        assertEquals("ok", dispatcher.invoke("GET", "/api/v1/tenants", null, Map.of(),
+        assertAnsweredThing(dispatcher.invoke("GET", "/api/v1/tenants", null, Map.of(),
             TestEndpointAccessPolicies.tenantOwner("1001", "42")));
     }
 
@@ -973,7 +977,7 @@ class PluginRuntimeManagerTest {
 
         manager.start();
 
-        assertEquals("ok", dispatcher.invoke("GET", "/api/v1/tenants", null, Map.of(),
+        assertAnsweredThing(dispatcher.invoke("GET", "/api/v1/tenants", null, Map.of(),
             TestEndpointAccessPolicies.tenantOwner("1001", "42")));
     }
 
@@ -1288,21 +1292,41 @@ class PluginRuntimeManagerTest {
     }
 
     @Test
-    void anEndpointWhoseResultsAreReplayedHasATypedHandler() {
-        // Standard-link plan point 10a, design D74: the fingerprint and the answer come from the typed request and response.
+    void anEndpointWhoseHandlerIsNotTypedStopsThePlugin() {
+        // Root BRX-RS-MANIFEST-018, MANIFEST-022; convergence list point 45k-2a: the runtime checks every request and
+        // response against the endpoint's schemas, which a handler of another shape would go around.
         RecordingPlugin plugin = new RecordingPlugin();
-        plugin.endpointId = "tenant.create";
+        plugin.endpointId = "tenant.list";
+        plugin.endpointHandler = (EndpointHandler<Object, Object>) request -> "ok";
         PluginRuntimeManager refused = manager(List.of(plugin), Map.of(plugin,
             PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME)
-            .endpoint(new PluginRuntimeDescriptor.EndpointDeclaration("tenant.create", "POST", "/api/v1/tenants",
-                "tenant.create", TestEndpointAccessPolicies.tenantActor("tenant:admin:write"),
-                new EndpointContract("", "", 201, EndpointPolicies.TIMEOUT_DEFAULT,
-                    new EndpointContract.Replay("tenant.create", java.time.Duration.ofHours(24)))))
-            .permission("tenant:admin:write", List.of())
-            .build()), new DefaultCapabilityRegistry(), List.of("plugin-a"));
+                .endpoint(tenantList("tenant.list"))
+                .permission("tenant:admin:read", List.of())
+                .build()), new DefaultCapabilityRegistry(), List.of("plugin-a"));
 
         PluginRuntimeException failure = assertThrows(PluginRuntimeException.class, refused::start);
-        assertTrue(failure.getMessage().contains("TypedEndpointHandler"), failure.getMessage());
+        assertTrue(failure.getMessage().startsWith(
+            "Plugin 'plugin-a' endpoint 'tenant.list' has a handler that is not a TypedEndpointHandler"),
+            failure.getMessage());
+    }
+
+    @Test
+    void anEndpointThatAnswersNoBodyStopsThePluginWithoutItsResponseSchema() {
+        // Root BRX-RS-MANIFEST-017, MANIFEST-018; convergence list point 45k-2a: an answer without a body still names
+        // its schema, and the schema is there.
+        TypedPlugin missing = new TypedPlugin();
+        PluginRuntimeManager refused = manager(List.of(missing), Map.of(missing, noContentDescriptor(
+            "brix://schemas/test-endpoints/absent/1.0.0")), new DefaultCapabilityRegistry(), List.of("plugin-t"));
+
+        PluginRuntimeException failure = assertThrows(PluginRuntimeException.class, refused::start);
+        assertTrue(failure.getMessage().contains("endpoint 'plugin-t.create.v1' names the response schema "
+            + "'brix://schemas/test-endpoints/absent/1.0.0', which is not on its class path"), failure.getMessage());
+
+        TypedPlugin present = new TypedPlugin();
+        PluginRuntimeManager started = manager(List.of(present), Map.of(present, noContentDescriptor(
+            "brix://schemas/test-endpoints/no-content/1.0.0")), new DefaultCapabilityRegistry(), List.of("plugin-t"));
+        started.start();
+        assertTrue(started.ready());
     }
 
     @Test
@@ -1451,10 +1475,29 @@ class PluginRuntimeManagerTest {
             .build();
     }
 
-    /** An endpoint without schemas. */
+    private static PluginRuntimeDescriptor noContentDescriptor(String responseSchemaRef) {
+        return PluginRuntimeDescriptor.builder("plugin-t", "1.0.0", TestRanges.RUNTIME)
+            .endpoint(new PluginRuntimeDescriptor.EndpointDeclaration("plugin-t.create.v1", "POST",
+                "/api/plugin-t/things", "plugin-t.create.v1",
+                TestEndpointAccessPolicies.tenantActor("plugin-t:thing:create"),
+                new EndpointContract("brix://schemas/test-endpoints/create-thing-request/1.0.0", responseSchemaRef,
+                    204)))
+            .permission("plugin-t:thing:create", List.of())
+            .build();
+    }
+
+    /** An endpoint that takes no parameters and answers with a thing. */
     private static PluginRuntimeDescriptor.EndpointDeclaration tenantList(String handlerId) {
         return new PluginRuntimeDescriptor.EndpointDeclaration("tenant.list", "GET", "/api/v1/tenants", handlerId,
-            TestEndpointAccessPolicies.tenantActor("tenant:admin:read"), EndpointContract.none());
+            TestEndpointAccessPolicies.tenantActor("tenant:admin:read"), new EndpointContract(
+                "brix://schemas/test-endpoints/no-request/1.0.0", "brix://schemas/test-endpoints/thing/1.0.0", 200));
+    }
+
+    /** What the recording plugin's endpoint answers through the runtime: its thing, checked, with 200. */
+    private static void assertAnsweredThing(Object answer) {
+        EndpointResponse response = assertInstanceOf(EndpointResponse.class, answer);
+        assertEquals(200, response.status());
+        assertEquals("t-1", ((tools.jackson.databind.JsonNode) response.body()).get("id").asString());
     }
 
     /** A plugin whose one endpoint has a typed handler. */
@@ -1640,6 +1683,8 @@ class PluginRuntimeManagerTest {
         private boolean failOnStart;
         private BrixHealth health = BrixHealth.up();
         private String endpointId;
+        private EndpointHandler<?, ?> endpointHandler = (TypedEndpointHandler<Object, Object>) invocation ->
+            CompletableFuture.completedFuture(Map.of("id", "t-1", "name", "tenants"));
         private PluginContext endpointContext;
 
         @Override
@@ -1648,7 +1693,7 @@ class PluginRuntimeManagerTest {
             if (endpointId != null) {
                 bootstrap.bindEndpointHandlerFactory(endpointId, context -> {
                     endpointContext = context;
-                    return request -> "ok";
+                    return endpointHandler;
                 });
             }
             eventHandlers.forEach(bootstrap::bindEventHandlerFactory);

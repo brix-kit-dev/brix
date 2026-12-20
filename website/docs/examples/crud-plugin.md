@@ -195,7 +195,9 @@ public record CreateTaskCommand(
     OffsetDateTime dueDate
 ) {}
 
+// The id is the path variable {id} of PUT /api/tasks/{id}
 public record UpdateTaskCommand(
+    long id,
     String title,
     String description,
     TaskStatus status,
@@ -203,6 +205,9 @@ public record UpdateTaskCommand(
     String assigneeId,
     OffsetDateTime dueDate
 ) {}
+
+// The path variable {id} of GET and DELETE /api/tasks/{id}
+public record TaskId(long id) {}
 
 // Query parameters
 public record TaskQuery(
@@ -374,6 +379,7 @@ endpoints:
         schemaRef: brix://schemas/task/create-task-request/1.0.0
       response:
         schemaRef: brix://schemas/task/task/1.0.0
+        status: 201
       handlerId: task.create.v1
       authentication:
         mode: required
@@ -390,7 +396,8 @@ endpoints:
         policyRef: endpoint-default
       idempotency:
         mode: not-applicable
-    # task.get.v1, task.search.v1, task.update.v1 and task.delete.v1 have the same fields
+    # task.get.v1, task.search.v1, task.update.v1 and task.delete.v1 have the same fields; task.delete.v1 answers
+    # 204: its response names the empty schema brix://schemas/task/no-content/1.0.0 and status: 204
 capabilities:
   required:
     - id: io.runtime.sdk.capability.PersistenceCapability
@@ -428,26 +435,37 @@ permissions:
 | `task.delete.v1` | `DELETE` | `/api/tasks/{id}` | `task:write` | `TaskEndpoints.Delete` |
 
 Each endpoint names its own request and response schema under `brix://schemas/task/`. The plugin ships these
-schema files under `META-INF/brix/schemas/task/`.
+schema files under `META-INF/brix/schemas/task/`. The runtime checks every request against its schema and reads it
+into the endpoint's record before the handler runs, so a request that is not a task never reaches the service: it is
+answered 400 `endpoint.invalid_request`. The schemas say what a task may be: `create-task-request` requires a `title`
+of 1 to 200 characters, `status` and `priority` take only the enum's constants, the path variable `{id}` and the
+search's `page` and `size` are integers. A request that does not read into its record, such as a `dueDate` that is no
+date and time, is answered the same way.
 
 ### Endpoint Handlers
 
-One small handler class per endpoint:
+One small handler class per endpoint, a `TypedEndpointHandler<B, R>`: it takes the checked request as `B` and returns
+`R`, which the runtime checks against the response schema and answers with the manifest's `response.status`:
 
 ```java
 // task-plugin-server/src/main/java/com/example/task/server/TaskEndpoints.java
 package com.example.task.server;
 
+import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 
+import com.example.task.api.CreateTaskCommand;
+import com.example.task.api.TaskId;
 import com.example.task.api.TaskPage;
 import com.example.task.api.TaskQuery;
 import com.example.task.api.TaskView;
+import com.example.task.api.UpdateTaskCommand;
 import com.example.task.core.Task;
 import com.example.task.core.TaskService;
-import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.EndpointResponse;
+import io.runtime.sdk.plugin.TypedEndpointHandler;
 import org.springframework.data.domain.Page;
 
 final class TaskEndpoints {
@@ -455,8 +473,8 @@ final class TaskEndpoints {
     private TaskEndpoints() {
     }
 
-    /** POST /api/tasks: 201 with the new task. */
-    static final class Create implements EndpointHandler<EndpointInvocation<Object>, EndpointResponse> {
+    /** POST /api/tasks: 201, the manifest's status, with the new task. */
+    static final class Create implements TypedEndpointHandler<CreateTaskCommand, TaskView> {
 
         private final TaskService tasks;
 
@@ -465,14 +483,14 @@ final class TaskEndpoints {
         }
 
         @Override
-        public EndpointResponse handle(EndpointInvocation<Object> request) {
+        public CompletionStage<TaskView> handle(EndpointInvocation<CreateTaskCommand> request) {
             long tenantId = Long.parseLong(request.tenantId().orElseThrow());
-            return EndpointResponse.created(view(tasks.create(tenantId, TaskRequests.create(request))));
+            return CompletableFuture.completedFuture(view(tasks.create(tenantId, request.body())));
         }
     }
 
     /** GET /api/tasks/{id}: 200 with the task, or 404. */
-    static final class Get implements EndpointHandler<EndpointInvocation<Object>, TaskView> {
+    static final class Get implements TypedEndpointHandler<TaskId, TaskView> {
 
         private final TaskService tasks;
 
@@ -481,13 +499,14 @@ final class TaskEndpoints {
         }
 
         @Override
-        public TaskView handle(EndpointInvocation<Object> request) {
-            return tasks.find(TaskRequests.id(request)).map(TaskEndpoints::view).orElseThrow(TaskRequests::notFound);
+        public CompletionStage<TaskView> handle(EndpointInvocation<TaskId> request) {
+            return CompletableFuture.completedFuture(
+                tasks.find(request.body().id()).map(TaskEndpoints::view).orElseThrow(TaskEndpoints::notFound));
         }
     }
 
     /** GET /api/tasks?status=&priority=&assigneeId=&page=&size=: 200 with one page. */
-    static final class Search implements EndpointHandler<EndpointInvocation<Object>, TaskPage> {
+    static final class Search implements TypedEndpointHandler<TaskQuery, TaskPage> {
 
         private final TaskService tasks;
 
@@ -496,16 +515,17 @@ final class TaskEndpoints {
         }
 
         @Override
-        public TaskPage handle(EndpointInvocation<Object> request) {
-            TaskQuery query = TaskRequests.query(request);
+        public CompletionStage<TaskPage> handle(EndpointInvocation<TaskQuery> request) {
+            TaskQuery query = request.body();
             Page<Task> page = tasks.search(query);
-            return new TaskPage(page.getContent().stream().map(TaskEndpoints::view).toList(),
-                query.page(), query.size(), page.getTotalElements(), page.getTotalPages());
+            List<TaskView> items = page.getContent().stream().map(TaskEndpoints::view).toList();
+            return CompletableFuture.completedFuture(new TaskPage(items, query.page(), query.size(),
+                page.getTotalElements(), page.getTotalPages()));
         }
     }
 
     /** PUT /api/tasks/{id}: 200 with the changed task, or 404. */
-    static final class Update implements EndpointHandler<EndpointInvocation<Object>, TaskView> {
+    static final class Update implements TypedEndpointHandler<UpdateTaskCommand, TaskView> {
 
         private final TaskService tasks;
 
@@ -514,15 +534,16 @@ final class TaskEndpoints {
         }
 
         @Override
-        public TaskView handle(EndpointInvocation<Object> request) {
-            return tasks.update(TaskRequests.id(request), TaskRequests.update(request))
+        public CompletionStage<TaskView> handle(EndpointInvocation<UpdateTaskCommand> request) {
+            UpdateTaskCommand command = request.body();
+            return CompletableFuture.completedFuture(tasks.update(command.id(), command)
                 .map(TaskEndpoints::view)
-                .orElseThrow(TaskRequests::notFound);
+                .orElseThrow(TaskEndpoints::notFound));
         }
     }
 
-    /** DELETE /api/tasks/{id}: 204, or 404. */
-    static final class Delete implements EndpointHandler<EndpointInvocation<Object>, EndpointResponse> {
+    /** DELETE /api/tasks/{id}: 204, the manifest's status, or 404. */
+    static final class Delete implements TypedEndpointHandler<TaskId, Void> {
 
         private final TaskService tasks;
 
@@ -531,12 +552,16 @@ final class TaskEndpoints {
         }
 
         @Override
-        public EndpointResponse handle(EndpointInvocation<Object> request) {
-            if (!tasks.delete(TaskRequests.id(request))) {
-                throw TaskRequests.notFound();
+        public CompletionStage<Void> handle(EndpointInvocation<TaskId> request) {
+            if (!tasks.delete(request.body().id())) {
+                throw notFound();
             }
-            return new EndpointResponse(204, null);
+            return CompletableFuture.completedFuture(null);
         }
+    }
+
+    private static TaskException notFound() {
+        return new TaskException(TaskException.Code.NOT_FOUND);
     }
 
     private static TaskView view(Task task) {
@@ -546,122 +571,8 @@ final class TaskEndpoints {
 }
 ```
 
-`TaskRequests` reads each request. Anything that is not a task is refused with a 400 before the service runs:
-
-```java
-// task-plugin-server/src/main/java/com/example/task/server/TaskRequests.java
-package com.example.task.server;
-
-import java.time.OffsetDateTime;
-import java.time.format.DateTimeParseException;
-import java.util.List;
-import java.util.Map;
-
-import com.example.task.api.CreateTaskCommand;
-import com.example.task.api.TaskPriority;
-import com.example.task.api.TaskQuery;
-import com.example.task.api.TaskStatus;
-import com.example.task.api.UpdateTaskCommand;
-import io.runtime.sdk.plugin.EndpointInvocation;
-
-final class TaskRequests {
-
-    private TaskRequests() {
-    }
-
-    static CreateTaskCommand create(EndpointInvocation<Object> request) {
-        Map<?, ?> body = body(request);
-        String title = text(body.get("title"));
-        if (title == null || title.length() > 200) {
-            throw invalid();
-        }
-        return new CreateTaskCommand(title, text(body.get("description")),
-            constant(TaskPriority.class, body.get("priority")), text(body.get("assigneeId")),
-            time(body.get("dueDate")));
-    }
-
-    static UpdateTaskCommand update(EndpointInvocation<Object> request) {
-        Map<?, ?> body = body(request);
-        String title = text(body.get("title"));
-        if (title != null && title.length() > 200) {
-            throw invalid();
-        }
-        return new UpdateTaskCommand(title, text(body.get("description")),
-            constant(TaskStatus.class, body.get("status")), constant(TaskPriority.class, body.get("priority")),
-            text(body.get("assigneeId")), time(body.get("dueDate")));
-    }
-
-    static TaskQuery query(EndpointInvocation<Object> request) {
-        Map<String, List<String>> parameters = request.queryParameters();
-        return new TaskQuery(
-            constant(TaskStatus.class, first(parameters, "status")),
-            constant(TaskPriority.class, first(parameters, "priority")),
-            text(first(parameters, "assigneeId")),
-            number(first(parameters, "page"), 1),
-            number(first(parameters, "size"), 10));
-    }
-
-    /** The {id} path variable; a value that is not a number names no task. */
-    static long id(EndpointInvocation<Object> request) {
-        try {
-            return Long.parseLong(request.pathVariables().get("id"));
-        } catch (NumberFormatException notAnId) {
-            throw notFound();
-        }
-    }
-
-    static TaskException notFound() {
-        return new TaskException(TaskException.Code.NOT_FOUND);
-    }
-
-    private static Map<?, ?> body(EndpointInvocation<Object> request) {
-        return request.body() instanceof Map<?, ?> map ? map : Map.of();
-    }
-
-    private static String first(Map<String, List<String>> parameters, String name) {
-        List<String> values = parameters.getOrDefault(name, List.of());
-        return values.isEmpty() ? null : values.get(0);
-    }
-
-    private static String text(Object value) {
-        return value instanceof String text && !text.isBlank() ? text : null;
-    }
-
-    private static <E extends Enum<E>> E constant(Class<E> type, Object value) {
-        String text = text(value);
-        try {
-            return text == null ? null : Enum.valueOf(type, text);
-        } catch (IllegalArgumentException unknown) {
-            throw invalid();
-        }
-    }
-
-    private static OffsetDateTime time(Object value) {
-        String text = text(value);
-        try {
-            return text == null ? null : OffsetDateTime.parse(text);
-        } catch (DateTimeParseException notATime) {
-            throw invalid();
-        }
-    }
-
-    private static int number(String value, int fallback) {
-        try {
-            return value == null ? fallback : Integer.parseInt(value);
-        } catch (NumberFormatException notANumber) {
-            throw invalid();
-        }
-    }
-
-    private static TaskException invalid() {
-        return new TaskException(TaskException.Code.INVALID);
-    }
-}
-```
-
 A handler never chooses an HTTP status. It throws a `BrixException` whose code names its category, and the runtime
-answers with the category's status: 400 for `task.invalid`, 404 for `task.not_found`
-([Failures](../guides/endpoints.md#failures)):
+answers with the category's status: 404 for `task.not_found` ([Failures](../guides/endpoints.md#failures)):
 
 ```java
 // task-plugin-server/src/main/java/com/example/task/server/TaskException.java
@@ -677,8 +588,6 @@ import io.runtime.sdk.error.ErrorCode;
 final class TaskException extends BrixException {
 
     enum Code implements ErrorCode {
-        /** The request is not a task the plugin accepts: 400. */
-        INVALID("task.invalid", ErrorCategory.INVALID),
         /** The caller's tenant has no such task: 404. */
         NOT_FOUND("task.not_found", ErrorCategory.NOT_FOUND);
 

@@ -325,22 +325,27 @@ public final class TodoCompleted extends IntegrationEvent {
 
 ### 3.3 Endpoint Handlers
 
-Each endpoint the manifest declares gets a small handler class. A handler reads the request from the
-`EndpointInvocation`, calls the service and returns the result:
+Each endpoint the manifest declares gets a small handler class, a `TypedEndpointHandler<B, R>`. The runtime checks
+the request against the endpoint's request schema and hands it to the handler as `B`. The handler calls the service
+and returns `R`, which the runtime checks against the response schema and answers with the manifest's
+`response.status`:
 
 ```java title="backend/server/TodoEndpoints.java"
 package com.example.todo.server;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 
+import com.example.todo.api.CompleteTodoRequest;
+import com.example.todo.api.CreateTodoRequest;
+import com.example.todo.api.ListTodosRequest;
 import com.example.todo.api.TodoView;
 import com.example.todo.core.model.Todo;
 import com.example.todo.core.service.TodoService;
-import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.EndpointResponse;
+import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 final class TodoEndpoints {
 
@@ -348,7 +353,7 @@ final class TodoEndpoints {
     }
 
     /** GET /api/todos: the tenant's TODOs, in a read-only unit of work. */
-    static final class ListTodos implements EndpointHandler<EndpointInvocation<Object>, List<TodoView>> {
+    static final class ListTodos implements TypedEndpointHandler<ListTodosRequest, List<TodoView>> {
 
         private final TodoService todos;
 
@@ -357,13 +362,13 @@ final class TodoEndpoints {
         }
 
         @Override
-        public List<TodoView> handle(EndpointInvocation<Object> request) {
-            return todos.list().stream().map(TodoEndpoints::view).toList();
+        public CompletionStage<List<TodoView>> handle(EndpointInvocation<ListTodosRequest> request) {
+            return CompletableFuture.completedFuture(todos.list().stream().map(TodoEndpoints::view).toList());
         }
     }
 
-    /** POST /api/todos with {"title": ...}: 201 with the new TODO. */
-    static final class CreateTodo implements EndpointHandler<EndpointInvocation<Object>, EndpointResponse> {
+    /** POST /api/todos with {"title": ...}: 201, the manifest's status, with the new TODO. */
+    static final class CreateTodo implements TypedEndpointHandler<CreateTodoRequest, TodoView> {
 
         private final TodoService todos;
 
@@ -372,18 +377,18 @@ final class TodoEndpoints {
         }
 
         @Override
-        public EndpointResponse handle(EndpointInvocation<Object> request) {
-            Object title = request.body() instanceof Map<?, ?> body ? body.get("title") : null;
-            if (!(title instanceof String text) || text.isBlank() || text.length() > 200) {
+        public CompletionStage<TodoView> handle(EndpointInvocation<CreateTodoRequest> request) {
+            String title = request.body().title();
+            if (title.isBlank()) {
                 throw new TodoException(TodoException.Code.INVALID);
             }
             long tenantId = Long.parseLong(request.tenantId().orElseThrow());
-            return EndpointResponse.created(view(todos.create(tenantId, text)));
+            return CompletableFuture.completedFuture(view(todos.create(tenantId, title)));
         }
     }
 
-    /** PATCH /api/todos/{id}/complete: 204, or 404 when there is no such TODO. */
-    static final class CompleteTodo implements EndpointHandler<EndpointInvocation<Object>, EndpointResponse> {
+    /** PATCH /api/todos/{id}/complete: 204, the manifest's status, or 404 when there is no such TODO. */
+    static final class CompleteTodo implements TypedEndpointHandler<CompleteTodoRequest, Void> {
 
         private final TodoService todos;
 
@@ -392,15 +397,9 @@ final class TodoEndpoints {
         }
 
         @Override
-        public EndpointResponse handle(EndpointInvocation<Object> request) {
-            long id;
-            try {
-                id = Long.parseLong(request.pathVariables().get("id"));
-            } catch (NumberFormatException notAnId) {
-                throw notFound();
-            }
-            todos.complete(id).orElseThrow(CompleteTodo::notFound);
-            return new EndpointResponse(204, null);
+        public CompletionStage<Void> handle(EndpointInvocation<CompleteTodoRequest> request) {
+            todos.complete(request.body().id()).orElseThrow(CompleteTodo::notFound);
+            return CompletableFuture.completedFuture(null);
         }
 
         private static TodoException notFound() {
@@ -417,6 +416,10 @@ final class TodoEndpoints {
 ```
 
 `TodoView` is a record in `backend/api`: `record TodoView(String id, String title, boolean completed, String createdAt)`.
+The requests are records there too, as their schemas describe them: `record ListTodosRequest()`,
+`record CreateTodoRequest(String title)`, whose schema requires a `title` of 1 to 200 characters, and
+`record CompleteTodoRequest(long id)`, whose `id` is the path variable `{id}`. A request its schema refuses is
+answered 400 `endpoint.invalid_request` before the handler runs.
 
 A handler never chooses an HTTP status. It throws a `BrixException` whose code names its category, and the runtime
 answers with the category's status: 400 for `todo.invalid`, 404 for `todo.not_found`
@@ -590,6 +593,7 @@ endpoints:
         schemaRef: brix://schemas/todo/create-todo-request/1.0.0
       response:
         schemaRef: brix://schemas/todo/todo/1.0.0
+        status: 201
       handlerId: todo.create.v1
       authentication:
         mode: required
@@ -614,6 +618,7 @@ endpoints:
         schemaRef: brix://schemas/todo/complete-todo-request/1.0.0
       response:
         schemaRef: brix://schemas/todo/no-content/1.0.0
+        status: 204
       handlerId: todo.complete.v1
       authentication:
         mode: required

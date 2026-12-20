@@ -19,9 +19,9 @@ endpoints:
       method: GET
       path: /api/platform/runtime/status
       request:
-        schemaRef: brix://schemas/empty/1.0.0
+        schemaRef: brix://schemas/test-endpoints/no-request/1.0.0
       response:
-        schemaRef: brix://schemas/runtime/status/1.0.0
+        schemaRef: brix://schemas/test-endpoints/thing/1.0.0
       handlerId: runtime.status
       authentication:
         mode: required

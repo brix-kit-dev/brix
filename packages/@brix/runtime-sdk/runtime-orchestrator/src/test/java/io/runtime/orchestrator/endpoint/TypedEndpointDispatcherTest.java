@@ -26,7 +26,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import io.runtime.sdk.page.PageRequest;
-import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
 import io.runtime.sdk.plugin.TypedEndpointHandler;
@@ -169,24 +168,6 @@ class TypedEndpointDispatcherTest {
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofMillis(200),
             boundary, JsonMapper.builder().build());
         dispatcher.replaceSnapshot(List.of(route("POST", "/api/test/late", late, EndpointContract.none())));
-
-        assertThrows(EndpointDeadlineExceededException.class,
-            () -> dispatcher.invoke("POST", "/api/test/late", Map.of(), Map.of(), Map.of()));
-        assertTrue(received.get().cancellation().isCancelled());
-        assertFalse(boundary.committed);
-    }
-
-    @Test
-    void aHandlerOfTheOldShapeThatReturnsAfterItsDeadlineCommitsNothing() {
-        EndpointHandler<EndpointInvocation<Object>, Object> late = invocation -> {
-            received.set(invocation);
-            pause(Duration.ofMillis(300));
-            return Map.of("id", "t-1");
-        };
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofMillis(200),
-            boundary, JsonMapper.builder().build());
-        dispatcher.replaceSnapshot(List.of(new EndpointRoute("test-plugin", "test.endpoint.v1", "POST",
-            "/api/test/late", TestEndpointAccessPolicies.anonymous(), late, EndpointContract.none())));
 
         assertThrows(EndpointDeadlineExceededException.class,
             () -> dispatcher.invoke("POST", "/api/test/late", Map.of(), Map.of(), Map.of()));

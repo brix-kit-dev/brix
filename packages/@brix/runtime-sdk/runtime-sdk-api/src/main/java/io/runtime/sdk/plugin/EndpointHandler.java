@@ -16,7 +16,9 @@
 package io.runtime.sdk.plugin;
 
 /**
- * Handler contract for a manifest-declared endpoint.
+ * Handler contract for a manifest-declared endpoint. The runtime starts an endpoint only when its handler is a
+ * {@link TypedEndpointHandler}, whose request and response it checks against the manifest's schemas: a plugin with a
+ * handler of another shape does not start (root BRX-RS-MANIFEST-018, MANIFEST-022; convergence list point 45k-2a).
  *
  * @param <I> endpoint request type
  * @param <O> endpoint response type

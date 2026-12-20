@@ -8,7 +8,6 @@ package io.runtime.orchestrator.endpoint;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -57,7 +56,6 @@ import tools.jackson.databind.json.JsonMapper;
 import io.runtime.sdk.capability.AuthCapability;
 import io.runtime.sdk.capability.AuthenticatedPrincipal;
 import io.runtime.sdk.capability.DataScope;
-import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.TraceContext;
 import io.runtime.sdk.plugin.TypedEndpointHandler;
@@ -73,7 +71,7 @@ class EndpointRequestBodyTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String TYPED = "/api/test/typed";
-    private static final String LEGACY = "/api/test/legacy";
+    private static final String PLAIN = "/api/test/plain";
     private static final String GUARDED = "/api/platform/guarded";
     private static final String PERMISSION = "platform:thing:create";
     private static final List<Map<String, String>> NOT_JSON = List.of(Map.of("path", "$", "rule", "json"));
@@ -82,7 +80,7 @@ class EndpointRequestBodyTest {
     }
 
     private final AtomicReference<Object> typedBody = new AtomicReference<>();
-    private final AtomicReference<Object> legacyBody = new AtomicReference<>();
+    private final AtomicReference<Object> plainBody = new AtomicReference<>();
     private final AtomicInteger handled = new AtomicInteger();
     private final List<String> spans = new CopyOnWriteArrayList<>();
     private final List<String> outcomes = new CopyOnWriteArrayList<>();
@@ -93,33 +91,6 @@ class EndpointRequestBodyTest {
             handled.incrementAndGet();
             typedBody.set(invocation.body());
             return CompletableFuture.completedFuture(Map.of("ok", true));
-        }
-    }
-
-    @Test
-    void aJsonBodyIsReadAsSpringsJsonConverterReadIt() throws Exception {
-        List<String> texts = List.of(
-            "{\"amount\": 12345678901234567.89, \"items\": [1, 2.5, -0.0], \"name\": \"caf\\u00e9\"}",
-            "[1, 2.5, \"x\"]", "\"text\"", "12", "true", "{\"a\": {\"b\": [true, null, {}]}}", "null");
-        for (String text : texts) {
-            for (String type : List.of("application/json", "application/json;charset=UTF-8",
-                    "application/merge-patch+json")) {
-                Object spring = springReads(post(LEGACY).contentType(type).content(text));
-                send(runtime(null), post(LEGACY).contentType(type).content(text));
-
-                assertEquals(spring, legacyBody.getAndSet(null), type + " " + text);
-            }
-        }
-        String accented = "{\"amount\": 0.10, \"name\": \"café\"}";
-        for (var charset : List.of(StandardCharsets.ISO_8859_1, StandardCharsets.UTF_16, StandardCharsets.UTF_8)) {
-            MockHttpServletRequestBuilder request = post(LEGACY).contentType("application/json;charset=" + charset.name())
-                .content(accented.getBytes(charset));
-            Object spring = springReads(request);
-            send(runtime(null), post(LEGACY).contentType("application/json;charset=" + charset.name())
-                .content(accented.getBytes(charset)));
-
-            assertEquals(Map.of("amount", 0.1, "name", "café"), spring, charset.name());
-            assertEquals(spring, legacyBody.getAndSet(null), charset.name());
         }
     }
 
@@ -140,7 +111,7 @@ class EndpointRequestBodyTest {
     void aBodyThatIsNotJsonTextIsAnInvalidRequestWhereSpringFailedBeforeTheDispatcher() throws Exception {
         // D131: the call's own envelope, one violation for the whole body, nothing of what it held.
         for (String text : List.of("{\"amount\": ", "{\"amount\": 1} {", "   ", "{\"amount\": tru}", "{'amount': 1}")) {
-            for (String path : List.of(TYPED, LEGACY)) {
+            for (String path : List.of(TYPED, PLAIN)) {
                 assertEquals(400, springStatus(post(path).contentType(MediaType.APPLICATION_JSON).content(text)), text);
                 MockHttpServletResponse answer = send(runtime(null),
                     post(path).contentType(MediaType.APPLICATION_JSON).content(text));
@@ -156,23 +127,23 @@ class EndpointRequestBodyTest {
     void aBodyOfAnotherContentTypeIsAnswered415AsSpringAnswersItAndYamlNoLongerReads() throws Exception {
         // D132: answered as Spring answers a content type it does not read; D130: JSON only.
         List<MockHttpServletRequestBuilder> refused = List.of(
-            post(LEGACY).contentType(MediaType.TEXT_PLAIN).content("{\"amount\": 1}"),
-            post(LEGACY).contentType(MediaType.APPLICATION_XML).content("<amount>1</amount>"),
-            post(LEGACY).contentType(MediaType.APPLICATION_FORM_URLENCODED).content("amount=1"),
-            post(LEGACY).contentType(MediaType.ALL).content("{\"amount\": 1}"),
-            post(LEGACY).content("{\"amount\": 1}"),
-            post(LEGACY).contentType(MediaType.TEXT_PLAIN),
+            post(PLAIN).contentType(MediaType.TEXT_PLAIN).content("{\"amount\": 1}"),
+            post(PLAIN).contentType(MediaType.APPLICATION_XML).content("<amount>1</amount>"),
+            post(PLAIN).contentType(MediaType.APPLICATION_FORM_URLENCODED).content("amount=1"),
+            post(PLAIN).contentType(MediaType.ALL).content("{\"amount\": 1}"),
+            post(PLAIN).content("{\"amount\": 1}"),
+            post(PLAIN).contentType(MediaType.TEXT_PLAIN),
             post(TYPED).contentType(MediaType.TEXT_PLAIN).content("{\"amount\": 1}"));
         for (MockHttpServletRequestBuilder request : refused) {
             assertEquals(415, springStatus(request));
             assertEquals(415, send(runtime(null), request).getStatus());
         }
-        MockHttpServletResponse invalidType = send(runtime(null), post(LEGACY).header("Content-Type", "not a type")
+        MockHttpServletResponse invalidType = send(runtime(null), post(PLAIN).header("Content-Type", "not a type")
             .content("{\"amount\": 1}"));
         assertEquals(415, invalidType.getStatus());
-        assertEquals(415, springStatus(post(LEGACY).header("Content-Type", "not a type").content("{\"amount\": 1}")));
+        assertEquals(415, springStatus(post(PLAIN).header("Content-Type", "not a type").content("{\"amount\": 1}")));
         // Spring reads YAML when the host has the YAML module, as hosts do; the runtime does not.
-        MockHttpServletRequestBuilder yaml = post(LEGACY).contentType("application/yaml").content("amount: 1\n");
+        MockHttpServletRequestBuilder yaml = post(PLAIN).contentType("application/yaml").content("amount: 1\n");
         assertEquals(200, springStatus(yaml));
         assertEquals(415, send(runtime(null), yaml).getStatus());
         assertEquals(0, handled.get());
@@ -180,21 +151,21 @@ class EndpointRequestBodyTest {
 
     @Test
     void whatSpringIgnoredIsStillIgnored() throws Exception {
-        // No body and no content type is no body; a GET's body is read only when it is JSON, as Spring read it.
-        assertEquals(200, send(runtime(null), post(LEGACY)).getStatus());
-        assertNull(legacyBody.get());
-        assertEquals(200, send(runtime(null), post(LEGACY).contentType(MediaType.APPLICATION_JSON).content("")).getStatus());
-        assertNull(legacyBody.get());
-        assertEquals(200, send(runtime(null), get(LEGACY).contentType(MediaType.TEXT_PLAIN).content("x")).getStatus());
-        assertNull(legacyBody.getAndSet(null));
-        assertEquals(200, send(runtime(null), get(LEGACY).content("x")).getStatus());
-        assertNull(legacyBody.getAndSet(null));
-        assertEquals(200, send(runtime(null), get(LEGACY).contentType(MediaType.APPLICATION_JSON)
+        // No body and no content type is no body; a GET's request is its query, whatever body it brought.
+        JsonNode nothing = JSON.createObjectNode();
+        assertEquals(200, send(runtime(null), post(PLAIN)).getStatus());
+        assertEquals(nothing, plainBody.getAndSet(null));
+        assertEquals(200,
+            send(runtime(null), post(PLAIN).contentType(MediaType.APPLICATION_JSON).content("")).getStatus());
+        assertEquals(nothing, plainBody.getAndSet(null));
+        assertEquals(200, send(runtime(null), get(PLAIN).contentType(MediaType.TEXT_PLAIN).content("x")).getStatus());
+        assertEquals(nothing, plainBody.getAndSet(null));
+        assertEquals(200, send(runtime(null), get(PLAIN).content("x")).getStatus());
+        assertEquals(nothing, plainBody.getAndSet(null));
+        assertEquals(200, send(runtime(null), get(PLAIN).contentType(MediaType.APPLICATION_JSON)
             .content("{\"a\": 1}")).getStatus());
-        assertEquals(Map.of("a", 1), legacyBody.getAndSet(null));
-        assertEquals(springReads(get(LEGACY).contentType(MediaType.APPLICATION_JSON).content("{\"a\": 1}")),
-            Map.of("a", 1));
-        assertInvalid(send(runtime(null), get(LEGACY).contentType(MediaType.APPLICATION_JSON).content("{\"a\": ")),
+        assertEquals(nothing, plainBody.getAndSet(null));
+        assertInvalid(send(runtime(null), get(PLAIN).contentType(MediaType.APPLICATION_JSON).content("{\"a\": ")),
             "a GET's JSON body that is not JSON text");
     }
 
@@ -260,7 +231,7 @@ class EndpointRequestBodyTest {
 
         assertEquals(200, send(granted, post(GUARDED).contentType(MediaType.APPLICATION_JSON).content(longest))
             .getStatus());
-        for (MockHttpServletRequestBuilder request : List.of(post(GUARDED), post(TYPED), post(LEGACY), get(LEGACY))) {
+        for (MockHttpServletRequestBuilder request : List.of(post(GUARDED), post(TYPED), post(PLAIN), get(PLAIN))) {
             MockHttpServletResponse answer = send(granted, request.contentType(MediaType.APPLICATION_JSON)
                 .content(longest + " "));
 
@@ -272,9 +243,9 @@ class EndpointRequestBodyTest {
         assertDenied(send(nobody, post(GUARDED).contentType(MediaType.APPLICATION_JSON).content(longest + " ")), 401,
             EndpointAccessDeniedException.AUTHENTICATION_REQUIRED);
         // A body of another content type, or of none, is not read: it is refused for that, whatever its length.
-        assertEquals(415, send(granted, post(LEGACY).contentType(MediaType.TEXT_PLAIN).content(longest + " "))
+        assertEquals(415, send(granted, post(PLAIN).contentType(MediaType.TEXT_PLAIN).content(longest + " "))
             .getStatus());
-        assertEquals(415, send(granted, post(LEGACY).content(longest + " ")).getStatus());
+        assertEquals(415, send(granted, post(PLAIN).content(longest + " ")).getStatus());
 
         String tooLarge = "413 " + EndpointRequestTooLargeException.CODE;
         String unsupported = "415 " + EndpointMediaTypeUnsupportedException.ERROR_TYPE;
@@ -288,7 +259,7 @@ class EndpointRequestBodyTest {
     void aBodyThatDoesNotComeInTimeIsLateOnceTheCallPassedItsChecks() throws Exception {
         // Standard-link plan §11.1, point 2a, D281: a byte every 20 ms would take 2 s; the host waits 100 ms in all.
         RequestBodyLimitFilter waiting = new RequestBodyLimitFilter(1024, Duration.ofMillis(100), 2 << 20);
-        for (String path : List.of(GUARDED, TYPED, LEGACY)) {
+        for (String path : List.of(GUARDED, TYPED, PLAIN)) {
             AtomicReference<ResponseEntity<Object>> answer = new AtomicReference<>();
             waiting.doFilter(slowly(path), new MockHttpServletResponse(), (limited, unused) -> answer.set(
                 controller(platformAdmin(Set.of(PERMISSION))).dispatch((HttpServletRequest) limited)));
@@ -312,7 +283,7 @@ class EndpointRequestBodyTest {
         // answered 400 itself. A call without a Content-Type went on as one without a body: its handler ran, and what
         // it did stood, while the caller was told 400.
         for (String type : new String[] {null, MediaType.APPLICATION_JSON_VALUE}) {
-            for (String path : List.of(GUARDED, TYPED, LEGACY)) {
+            for (String path : List.of(GUARDED, TYPED, PLAIN)) {
                 MockHttpServletRequest request = unreadable(path);
                 request.setContentType(type);
 
@@ -489,11 +460,11 @@ class EndpointRequestBodyTest {
         };
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new RuntimeShellEndpointController(own, () -> null, JSON)).build();
 
-        assertEquals(200, send(mvc, post(LEGACY).contentType(MediaType.APPLICATION_JSON)
+        assertEquals(200, send(mvc, post(PLAIN).contentType(MediaType.APPLICATION_JSON)
             .content("{\"amount\": 2.5}")).getStatus());
         assertEquals(Map.of("amount", 2.5), received.get());
-        assertEquals(400, send(mvc, post(LEGACY).contentType(MediaType.APPLICATION_JSON).content("{")).getStatus());
-        assertEquals(415, send(mvc, post(LEGACY).contentType(MediaType.TEXT_PLAIN).content("x")).getStatus());
+        assertEquals(400, send(mvc, post(PLAIN).contentType(MediaType.APPLICATION_JSON).content("{")).getStatus());
+        assertEquals(415, send(mvc, post(PLAIN).contentType(MediaType.TEXT_PLAIN).content("x")).getStatus());
     }
 
     @Test
@@ -523,15 +494,6 @@ class EndpointRequestBodyTest {
         JsonNode body = JSON.readTree(answer.getContentAsString());
         assertEquals(code, body.get("errorCode").asString());
         assertFalse(body.has("violations"), answer.getContentAsString());
-    }
-
-    /** What Spring read with {@code @RequestBody} before, through the same MockMvc. */
-    private Object springReads(MockHttpServletRequestBuilder request) throws Exception {
-        SpringReading reading = new SpringReading();
-        MockHttpServletResponse answer = MockMvcBuilders.standaloneSetup(reading).build().perform(request)
-            .andReturn().getResponse();
-        assertEquals(200, answer.getStatus(), answer.getContentAsString());
-        return reading.body.get();
     }
 
     private static int springStatus(MockHttpServletRequestBuilder request) throws Exception {
@@ -583,21 +545,21 @@ class EndpointRequestBodyTest {
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(
             EndpointPolicies.Limits.defaults(Duration.ofSeconds(5)), EndpointInvocationBoundary.direct(), JSON, tracing,
             metrics);
-        EndpointHandler<EndpointInvocation<Object>, Object> legacy = invocation -> {
+        TypedEndpointHandler<Object, Object> plain = TestEndpointHandlers.typed(invocation -> {
             handled.incrementAndGet();
-            legacyBody.set(invocation.body());
+            plainBody.set(invocation.body());
             return Map.of("ok", true);
-        };
+        });
         EndpointAccessPolicy anyone = TestEndpointAccessPolicies.anonymous();
         dispatcher.replaceSnapshot(List.of(
             new EndpointRoute("test-plugin", "test.typed.v1", "POST", TYPED, anyone, new Typed(),
                 new EndpointContract("", "", 200)),
-            new EndpointRoute("test-plugin", "test.legacy.v1", "POST", LEGACY, anyone, legacy,
+            new EndpointRoute("test-plugin", "test.plain.v1", "POST", PLAIN, anyone, plain,
                 EndpointContract.none()),
-            new EndpointRoute("test-plugin", "test.legacy-read.v1", "GET", LEGACY, anyone, legacy,
+            new EndpointRoute("test-plugin", "test.plain-read.v1", "GET", PLAIN, anyone, plain,
                 EndpointContract.none()),
             new EndpointRoute("test-plugin", "test.guarded.v1", "POST", GUARDED,
-                TestEndpointAccessPolicies.platform(PERMISSION), legacy, EndpointContract.none())));
+                TestEndpointAccessPolicies.platform(PERMISSION), plain, EndpointContract.none())));
         return new RuntimeShellEndpointController(dispatcher, () -> auth, JSON);
     }
 

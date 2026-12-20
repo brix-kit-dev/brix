@@ -248,7 +248,7 @@ call services. There is one bind method for each kind of manifest entry:
 
 | Manifest entry | Bind method | Handler type |
 |---|---|---|
-| `endpoints.provides[].handlerId` | `bindEndpointHandlerFactory` | `EndpointHandler` |
+| `endpoints.provides[].handlerId` | `bindEndpointHandlerFactory` | `TypedEndpointHandler` |
 | `events.subscribes[].handlerId` | `bindEventHandlerFactory` | `EventHandler` |
 | `commands.provides[].handlerId` | `bindCommandHandlerFactory` | `CommandHandler` |
 | `queries.provides[].handlerId` | `bindQueryHandlerFactory` | `QueryHandler` |
@@ -450,7 +450,7 @@ What the handler receives on `EndpointInvocation`:
 | `traceId()`, `deadline()`, `cancellation()` | The request's trace ID, its absolute deadline, and the signal the runtime sets at it |
 
 [Endpoints](./endpoints.md) covers the rest: query parameters, lists and paging, failures and the runtime's own
-codes, and handlers written before 3.3.0.
+codes, and why the runtime starts only typed handlers.
 
 ### 3. Bind its factory
 

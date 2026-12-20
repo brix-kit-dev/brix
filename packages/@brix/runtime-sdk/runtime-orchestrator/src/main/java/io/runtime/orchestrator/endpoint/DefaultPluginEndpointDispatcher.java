@@ -39,7 +39,6 @@ import tools.jackson.databind.json.JsonMapper;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.sdk.plugin.AccessDecision;
-import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
 import io.runtime.sdk.plugin.IdempotencyContext;
@@ -339,16 +338,12 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
 
         // Root BRX-RS-MANIFEST-022: only then is the request normalized, its body read first (queue item 10, Q10b, D130):
         // a body that is not JSON text is an invalid request (D131), one of another content type is not read (D132).
-        // A typed request is then checked against its schema.
+        // The request is then checked against its schema: every handler is typed (convergence list point 45k-2a).
         Object value = body.value();
-        Object request = value;
-        JsonNode requestTree = null;
-        if (route.handler() instanceof TypedEndpointHandler<?, ?> handler) {
-            TypedEndpoints.Input input = typed.input(route, handler, method, value, value == null ? null : body::exact,
-                queryParameters, match.pathVariables());
-            request = input.value();
-            requestTree = input.tree();
-        }
+        TypedEndpoints.Input input = typed.input(route, route.handler(), method, value,
+            value == null ? null : body::exact, queryParameters, match.pathVariables());
+        Object request = input.value();
+        JsonNode requestTree = input.tree();
 
         // Root BRX-RS-RESILIENCE-001; standard-link plan L7.5: an endpoint runs at most the host's limit at once, and a
         // call over it is answered at once.
@@ -401,29 +396,18 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
     @SuppressWarnings("unchecked")
     private Object invokeHandler(EndpointRoute route, EndpointInvocation<Object> invocation, AtomicBoolean cancelled,
             EndpointReplay.Call replay) {
-        if (route.handler() instanceof TypedEndpointHandler<?, ?> handler) {
-            // Root BRX-RS-DATA-028: the unit of work commits once the stage has completed and the response checks.
-            TypedEndpointHandler<Object, Object> typedHandler = (TypedEndpointHandler<Object, Object>) handler;
-            Supplier<Object> call = () -> typed.output(route, TypedEndpoints.await(route, typedHandler.handle(invocation),
-                invocation.deadline(), () -> cancelled.set(true)));
-            if (replay != null && route.contract().replay().throughContract()) {
-                // Idempotency design §5.6: the handler runs in no unit of work, and its one write takes the key.
-                return replays.throughContract(replay, invocationBoundary, invocation.deadline(),
-                    () -> invocationBoundary.invoke(route, invocation, beforeCommit(route, invocation, cancelled, call)));
-            }
-            // Standard-link plan point 10a: the key and the answer commit with the handler's writes.
-            return invocationBoundary.invoke(route, invocation, beforeCommit(route, invocation, cancelled,
-                replay == null ? call : () -> replays.run(replay, call)));
+        // Root BRX-RS-DATA-028: the unit of work commits once the stage has completed and the response checks.
+        TypedEndpointHandler<Object, Object> handler = (TypedEndpointHandler<Object, Object>) route.handler();
+        Supplier<Object> call = () -> typed.output(route, TypedEndpoints.await(route, handler.handle(invocation),
+            invocation.deadline(), () -> cancelled.set(true)));
+        if (replay != null && route.contract().replay().throughContract()) {
+            // Idempotency design §5.6: the handler runs in no unit of work, and its one write takes the key.
+            return replays.throughContract(replay, invocationBoundary, invocation.deadline(),
+                () -> invocationBoundary.invoke(route, invocation, beforeCommit(route, invocation, cancelled, call)));
         }
-        try {
-            EndpointHandler<EndpointInvocation<Object>, Object> handler =
-                (EndpointHandler<EndpointInvocation<Object>, Object>) route.handler();
-            return invocationBoundary.invoke(route, invocation,
-                beforeCommit(route, invocation, cancelled, () -> handler.handle(invocation)));
-        } catch (ClassCastException e) {
-            throw new EndpointDispatchException("Endpoint handler '" + route.endpointId()
-                + "' does not accept EndpointInvocation", e);
-        }
+        // Standard-link plan point 10a: the key and the answer commit with the handler's writes.
+        return invocationBoundary.invoke(route, invocation, beforeCommit(route, invocation, cancelled,
+            replay == null ? call : () -> replays.run(replay, call)));
     }
 
     /**

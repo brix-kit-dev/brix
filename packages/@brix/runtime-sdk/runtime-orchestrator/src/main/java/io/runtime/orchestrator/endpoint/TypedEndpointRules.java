@@ -13,13 +13,16 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * What an endpoint needs in order to start, the same for a plugin's and an operational module's (root
- * BRX-RS-HOST-014; idempotency design D78).
+ * BRX-RS-HOST-014, MANIFEST-017, MANIFEST-018; idempotency design D78).
  *
  * <ul>
- *   <li>A typed handler has its schemas on the class path: the runtime checks every request and response against them
- *   (standard-link plan L7.2).</li>
- *   <li>An endpoint whose results are replayed has a typed handler, and its response holds no secret or credential:
- *   the runtime keeps the answer (idempotency design §4.6, D74).</li>
+ *   <li>Its handler is a {@link TypedEndpointHandler}: the runtime checks every request and response of it against
+ *   the endpoint's schemas (standard-link plan L7.2). A handler of another shape is refused (convergence list point
+ *   45k-2a).</li>
+ *   <li>Its request and response schemas are on the class path, the response schema of an endpoint that answers
+ *   {@code 204} too: an answer without a body still names its schema (MANIFEST-017).</li>
+ *   <li>An endpoint whose results are replayed declares no secret or credential in its response: the runtime keeps
+ *   the answer (idempotency design §4.6, D74).</li>
  * </ul>
  */
 public final class TypedEndpointRules {
@@ -36,18 +39,18 @@ public final class TypedEndpointRules {
      * @return what is wrong, as the rest of a sentence that begins with the endpoint's name
      */
     public static Optional<String> problem(Object handler, EndpointContract contract, ClassLoader classes) {
-        boolean replayed = contract.replay() != null;
         if (!(handler instanceof TypedEndpointHandler<?, ?>)) {
-            return replayed
-                ? Optional.of("has its results replayed, so its handler must be a TypedEndpointHandler")
-                : Optional.empty();
+            return Optional.of(handler == null ? "has no handler"
+                : "has a handler that is not a TypedEndpointHandler (" + handler.getClass().getName() + "); the "
+                    + "runtime checks every request and response against the endpoint's schemas, so it starts only "
+                    + "typed handlers");
         }
         Optional<String> request = missing("request", contract.requestSchemaRef(), classes);
-        if (request.isPresent() || contract.status() == 204) {
+        if (request.isPresent()) {
             return request;
         }
         Optional<String> response = missing("response", contract.responseSchemaRef(), classes);
-        if (response.isPresent() || !replayed) {
+        if (response.isPresent() || contract.replay() == null || contract.status() == 204) {
             return response;
         }
         return ReplayableAnswers.fieldNotKept(contract.responseSchemaRef(), classes)
@@ -56,10 +59,12 @@ public final class TypedEndpointRules {
     }
 
     private static Optional<String> missing(String kind, String schemaRef, ClassLoader classes) {
+        if (schemaRef == null || schemaRef.isBlank()) {
+            return Optional.of("names no " + kind + " schema");
+        }
         String resource = EventPolicies.schemaResource(schemaRef);
         return resource != null && classes.getResource(resource) != null
             ? Optional.empty()
-            : Optional.of("has a typed handler, so its " + kind + " schema '" + schemaRef
-                + "' must be on its class path");
+            : Optional.of("names the " + kind + " schema '" + schemaRef + "', which is not on its class path");
     }
 }

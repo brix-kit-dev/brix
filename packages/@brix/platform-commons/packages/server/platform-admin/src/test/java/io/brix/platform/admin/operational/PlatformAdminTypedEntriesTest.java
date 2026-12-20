@@ -70,7 +70,6 @@ import io.runtime.sdk.capability.AuthFlowCapability.LoginResult;
 import io.runtime.sdk.capability.AuthFlowCapability.LoginStatus;
 import io.runtime.sdk.error.BrixException;
 import io.runtime.sdk.error.ErrorCategory;
-import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointResponse;
 import io.runtime.sdk.plugin.ManagedTask;
 import io.runtime.sdk.plugin.TypedEndpointHandler;
@@ -414,7 +413,7 @@ class PlatformAdminTypedEntriesTest {
         new PlatformAdminOperationalModule().configure(new OperationalBootstrapContext() {
             @Override
             public void bindEndpointHandlerFactory(String handlerId,
-                    OperationalHandlerFactory<? extends EndpointHandler<?, ?>> factory) {
+                    OperationalHandlerFactory<? extends TypedEndpointHandler<?, ?>> factory) {
                 bound.put(handlerId, factory);
             }
 
@@ -431,7 +430,7 @@ class PlatformAdminTypedEntriesTest {
             OperationalModuleDescriptor.EndpointDeclaration endpoint = descriptor.endpoints().get(endpointId);
             EndpointContract contract = endpoint.contract();
             routes.add(new EndpointRoute(descriptor.identity().moduleId(), endpointId, endpoint.method(),
-                endpoint.path(), endpoint.accessPolicy(), (EndpointHandler<?, ?>) handler(endpoint),
+                endpoint.path(), endpoint.accessPolicy(), (TypedEndpointHandler<?, ?>) handler(endpoint),
                 new EndpointContract(contract.requestSchemaRef(), contract.responseSchemaRef(), contract.status(),
                     contract.timeoutPolicyRef())));
         }

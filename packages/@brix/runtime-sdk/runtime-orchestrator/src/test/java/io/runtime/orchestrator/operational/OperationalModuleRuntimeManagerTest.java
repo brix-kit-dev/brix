@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
@@ -32,7 +33,7 @@ import io.runtime.orchestrator.internalcontract.InternalContractBinder;
 import io.runtime.orchestrator.persistence.RecordingPersistence;
 import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.sdk.internalcontract.InternalContractProvider;
-import io.runtime.sdk.plugin.EndpointHandler;
+import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.ManagedTask;
 import io.runtime.sdk.plugin.PluginLifecycleState;
 import io.runtime.sdk.plugin.TypedEndpointHandler;
@@ -111,7 +112,8 @@ class OperationalModuleRuntimeManagerTest {
         PlatformOperationalModule provider = new PlatformOperationalModule() {
             @Override
             public void configure(OperationalBootstrapContext bootstrap) {
-                bootstrap.bindEndpointHandlerFactory("runtime.status", context -> request -> "ok");
+                bootstrap.bindEndpointHandlerFactory("runtime.status",
+                    context -> request -> CompletableFuture.completedFuture("ok"));
             }
 
             @Override
@@ -193,7 +195,7 @@ class OperationalModuleRuntimeManagerTest {
             public void configure(OperationalBootstrapContext bootstrap) {
                 bootstrap.bindEndpointHandlerFactory("runtime.status", context -> {
                     factoryInvoked.set(true);
-                    return request -> "ok";
+                    return request -> CompletableFuture.completedFuture("ok");
                 });
             }
 
@@ -244,8 +246,9 @@ class OperationalModuleRuntimeManagerTest {
             "brix://schemas/test-endpoints/no-such-request/1.0.0", "brix://schemas/test-endpoints/thing/1.0.0", 201));
 
         assertEquals("operational.endpoint.invalid", failure.diagnosticCode());
-        assertTrue(failure.getMessage().contains("endpoint 'runtime.status.v1' has a typed handler, so its request schema "
-            + "'brix://schemas/test-endpoints/no-such-request/1.0.0' must be on its class path"), failure.getMessage());
+        assertTrue(failure.getMessage().contains("endpoint 'runtime.status.v1' "), failure.getMessage());
+        assertTrue(failure.getMessage().contains(
+            "request schema 'brix://schemas/test-endpoints/no-such-request/1.0.0'"), failure.getMessage());
     }
 
     @Test
@@ -258,28 +261,34 @@ class OperationalModuleRuntimeManagerTest {
     }
 
     @Test
-    void aTypedHandlerThatAnswersNoBodyNeedsNoResponseSchema() {
-        EndpointContract contract = new EndpointContract("brix://schemas/test-endpoints/create-thing-request/1.0.0", "",
-            204);
-        OperationalModuleRuntimeManager manager = moduleWith(contract, request -> CompletableFuture.completedFuture(null));
+    void anEndpointThatAnswersNoBodyDoesNotStartWithoutItsResponseSchema() {
+        // Root BRX-RS-MANIFEST-017, MANIFEST-018; convergence list point 45k-2a: an answer without a body still names
+        // its schema, and the schema is there.
+        OperationalRuntimeException unnamed = startFails(new EndpointContract(
+            "brix://schemas/test-endpoints/create-thing-request/1.0.0", "", 204));
+        OperationalRuntimeException absent = startFails(new EndpointContract(
+            "brix://schemas/test-endpoints/create-thing-request/1.0.0",
+            "brix://schemas/test-endpoints/no-such-answer/1.0.0", 204));
+
+        assertEquals("operational.endpoint.invalid", unnamed.diagnosticCode());
+        assertTrue(unnamed.getMessage().contains("endpoint 'runtime.status.v1' names no response schema"),
+            unnamed.getMessage());
+        assertTrue(absent.getMessage().contains("names the response schema "
+            + "'brix://schemas/test-endpoints/no-such-answer/1.0.0', which is not on its class path"),
+            absent.getMessage());
+    }
+
+    @Test
+    void anEndpointThatAnswersNoBodyStartsWithItsResponseSchema() {
+        EndpointContract contract = new EndpointContract("brix://schemas/test-endpoints/create-thing-request/1.0.0",
+            "brix://schemas/test-endpoints/no-content/1.0.0", 204);
+        OperationalModuleRuntimeManager manager =
+            moduleWith(contract, request -> CompletableFuture.completedFuture(null));
 
         manager.prepare();
         manager.startPrepared();
 
         assertEquals(204, manager.preparedRoutes().get(0).contract().status());
-    }
-
-    @Test
-    void aHandlerOfTheOldShapeStartsWithSchemasThatDoNotExistYet() {
-        // Idempotency design D78: endpoints change one at a time; until then their descriptors name schemas nobody reads.
-        OperationalModuleRuntimeManager manager = moduleWith(new EndpointContract(
-            "brix://schemas/test-endpoints/no-such-request/1.0.0", "brix://schemas/test-endpoints/no-such-answer/1.0.0", 200),
-            (EndpointHandler<Object, Object>) request -> "ok");
-
-        manager.prepare();
-        manager.startPrepared();
-
-        assertEquals(1, manager.preparedRoutes().size());
     }
 
     @Test
@@ -306,23 +315,13 @@ class OperationalModuleRuntimeManagerTest {
         assertTrue(failure.getMessage().contains("declares no replayableWrites"), failure.getMessage());
     }
 
-    @Test
-    void anEndpointThatReplaysItsResultsHasATypedHandler() {
-        OperationalModuleRuntimeManager manager = replayingModule(Set.of("run"),
-            (EndpointHandler<Object, Object>) request -> "ok");
-
-        manager.prepare();
-        OperationalRuntimeException failure = assertThrows(OperationalRuntimeException.class, manager::startPrepared);
-
-        assertTrue(failure.getMessage().contains("must be a TypedEndpointHandler"), failure.getMessage());
-    }
-
     private static TypedEndpointHandler<Object, Object> typed() {
         return request -> CompletableFuture.completedFuture("ok");
     }
 
     /** A module whose endpoint writes through a contract of a plugin, which declares {@code replayableWrites}. */
-    private OperationalModuleRuntimeManager replayingModule(Set<String> replayableWrites, EndpointHandler<?, ?> handler) {
+    private OperationalModuleRuntimeManager replayingModule(Set<String> replayableWrites,
+            TypedEndpointHandler<?, ?> handler) {
         var endpoint = new OperationalModuleDescriptor.EndpointDeclaration(
             "runtime.status.v1",
             "POST",
@@ -390,10 +389,6 @@ class OperationalModuleRuntimeManagerTest {
     }
 
     private OperationalModuleRuntimeManager moduleWith(EndpointContract contract, TypedEndpointHandler<Object, Object> handler) {
-        return moduleWith(contract, (EndpointHandler<?, ?>) handler);
-    }
-
-    private OperationalModuleRuntimeManager moduleWith(EndpointContract contract, EndpointHandler<?, ?> handler) {
         var endpoint = new OperationalModuleDescriptor.EndpointDeclaration(
             "runtime.status.v1",
             "POST",
@@ -640,7 +635,8 @@ class OperationalModuleRuntimeManagerTest {
             "/api/platform/runtime/status",
             "runtime.status",
             TestEndpointAccessPolicies.platform("platform:runtime:read"),
-            EndpointContract.none());
+            new EndpointContract("brix://schemas/test-endpoints/no-request/1.0.0",
+                "brix://schemas/test-endpoints/thing/1.0.0", 200));
         return new OperationalModuleDescriptor(
             new OperationalModuleIdentity(id, "3.2.0", "runtime-tests"),
             TestRanges.RUNTIME,
@@ -674,7 +670,8 @@ class OperationalModuleRuntimeManagerTest {
             "/api/platform/runtime/status",
             "runtime.status",
             TestEndpointAccessPolicies.platform("platform:runtime:read"),
-            EndpointContract.none());
+            new EndpointContract("brix://schemas/test-endpoints/no-request/1.0.0",
+                "brix://schemas/test-endpoints/thing/1.0.0", 200));
         var task = new OperationalModuleDescriptor.TaskDeclaration(
             "runtime.task.v1",
             "runtime.task",
@@ -716,7 +713,7 @@ class OperationalModuleRuntimeManagerTest {
         };
     }
 
-    private static final class CloseableEndpoint implements EndpointHandler<Object, Object>, AutoCloseable {
+    private static final class CloseableEndpoint implements TypedEndpointHandler<Object, Object>, AutoCloseable {
         private final List<String> closeOrder;
         private final String name;
 
@@ -726,8 +723,8 @@ class OperationalModuleRuntimeManagerTest {
         }
 
         @Override
-        public Object handle(Object request) {
-            return "ok";
+        public CompletionStage<Object> handle(EndpointInvocation<Object> invocation) {
+            return CompletableFuture.completedFuture("ok");
         }
 
         @Override

@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -32,8 +33,9 @@ import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.EndpointRouteDeclaration;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptorLoader;
-import io.runtime.sdk.plugin.EndpointHandler;
-import io.runtime.sdk.plugin.EndpointInvocation;
+import io.runtime.sdk.plugin.EndpointResponse;
+import io.runtime.sdk.plugin.TypedEndpointHandler;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Runs the shipped {@code platform-operational.yaml} through the L2B Dispatcher
@@ -256,7 +258,9 @@ class PlatformAdminEndpointAuthorizationTest {
     private Object invoke(String endpointId, Map<String, List<String>> caller) {
         OperationalModuleDescriptor.EndpointDeclaration endpoint = descriptor.endpoints().get(endpointId);
         String path = endpoint.path().replaceAll("\\{[^/]+}", "7");
-        return dispatcher.invoke(endpoint.method(), path, Map.of(), Map.of(), caller);
+        EndpointResponse answer = (EndpointResponse) dispatcher.invoke(endpoint.method(), path, Map.of(), Map.of(),
+            caller);
+        return ((JsonNode) answer.body()).asString();
     }
 
     private DefaultPluginEndpointDispatcher dispatcher() {
@@ -270,9 +274,9 @@ class PlatformAdminEndpointAuthorizationTest {
                 endpoint.method(),
                 endpoint.path(),
                 endpoint.accessPolicy(),
-                (EndpointHandler<EndpointInvocation<Object>, Object>) invocation -> {
+                (TypedEndpointHandler<Object, Object>) invocation -> {
                     counter.incrementAndGet();
-                    return "handled:" + endpoint.endpointId();
+                    return CompletableFuture.completedFuture("handled:" + endpoint.endpointId());
                 }));
         }
         DefaultPluginEndpointDispatcher result = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));

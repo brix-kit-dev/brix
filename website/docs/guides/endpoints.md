@@ -546,21 +546,17 @@ The schema's `enum` lists the sort orders your query supports, so a caller canno
 | Contract | The dispatcher checks requests and responses against the schemas. The end-to-end test covers a request that breaks one. |
 | End to end | Start your plugins in a host made of configuration, as `sample-e2e` does, and call the endpoints over HTTP. |
 
-## The handlers written before 3.3.0
+## Only typed handlers start
 
-`EndpointHandler<EndpointInvocation<Object>, R>` still works. Its body is the raw JSON, it may return `EndpointResponse`
-and throw `EndpointHandlingException`, and the runtime checks neither its request against a schema nor its response.
-`EndpointHandlingException` lets the handler choose the status, which the runtime decides: it is deprecated since 3.3.0
-and removed in 4.0.0. Until then the runtime answers it with the status it carries; throw a `BrixException` whose code
-declares its category instead, as [Failures](#failures) shows.
-Its body has to be JSON text, as every endpoint's. Its numbers are as
-the host's JSON mapper reads them: a decimal is a `Double`, which keeps about 17 significant digits, so an endpoint
-that takes amounts is a `TypedEndpointHandler`. It runs
-synchronously, so the runtime cannot stop waiting for it; its transaction still ends at the deadline, and a handler that
-returns after it is rolled back and answered 504. In 4.0 `EndpointHandler` takes the shape of `TypedEndpointHandler`,
-which then becomes its deprecated alias. A handler written against `TypedEndpointHandler` does not change.
+The runtime starts an endpoint only when its handler is a `TypedEndpointHandler<B, R>` and its request and response
+schemas are on the plugin's class path, the response schema of an endpoint that answers `204` too: an empty one, as
+every answer without a body names. A plugin that binds a handler of another shape, such as a plain `EndpointHandler`
+written before 3.3.0, does not start, and the message names the endpoint. A handler that chose its own status with
+`EndpointHandlingException` throws a `BrixException` whose code declares its category instead, as
+[Failures](#failures) shows; the exception is deprecated since 3.3.0 and removed in 4.0.0. In 4.0 `EndpointHandler`
+takes the shape of `TypedEndpointHandler`, which then becomes its deprecated alias. A handler written against
+`TypedEndpointHandler` does not change.
 
 A platform operational module's endpoints follow the same rules. Its `platform-operational.yaml` declares
-`request.schemaRef`, `response.schemaRef` and `response.status` as a plugin manifest does. A `TypedEndpointHandler` is
-held to them, and the module does not start without its schemas on the class path. A handler of the old shape ignores
-them.
+`request.schemaRef`, `response.schemaRef` and `response.status` as a plugin manifest does, and
+`OperationalBootstrapContext` binds only factories of `TypedEndpointHandler`.

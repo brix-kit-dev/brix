@@ -22,6 +22,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 
 import org.junit.jupiter.api.Test;
 
@@ -30,6 +31,7 @@ import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
+import io.runtime.orchestrator.endpoint.TestEndpointHandlers;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.TenantScope;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
@@ -39,10 +41,9 @@ import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.sdk.capability.QueryCapability;
 import io.runtime.sdk.plugin.BrixHealth;
 import io.runtime.sdk.plugin.BrixPlugin;
-import io.runtime.sdk.plugin.EndpointHandler;
-import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.PluginBootstrapContext;
 import io.runtime.sdk.plugin.PluginContext;
+import io.runtime.sdk.plugin.TypedEndpointHandler;
 import io.runtime.sdk.query.BrixQueryException;
 import io.runtime.sdk.query.QueryClient;
 
@@ -67,7 +68,8 @@ class QueryPublicationTest {
 
         manager.start();
 
-        assertEquals("thing", dispatcher.invoke("GET", "/api/things/7", null, Map.of(), TENANT_REQUEST));
+        assertEquals(Map.of("id", "7", "name", "thing"),
+            TestEndpointHandlers.body(dispatcher.invoke("GET", "/api/things/7", null, Map.of(), TENANT_REQUEST)));
         assertEquals(TenantScope.tenant(100L), handler.scopes.get(0), "in the caller's tenant");
         assertEquals("1001", handler.seen.get(0).caller().principalId().orElseThrow(), "for the caller's user");
         assertTrue(manager.ready());
@@ -154,7 +156,8 @@ class QueryPublicationTest {
             .consumedQuery(consumed(queryRequired, QueryPolicies.RETRY_NONE))
             .endpoint(new PluginRuntimeDescriptor.EndpointDeclaration("things.get", "GET", "/api/things/{id}",
                 "things.get", TestEndpointAccessPolicies.tenantActor("test-consumer:thing:read"),
-                EndpointContract.none()))
+                new EndpointContract("brix://schemas/test-endpoints/thing-by-id-request/1.0.0",
+                    "brix://schemas/test-endpoints/thing/1.0.0", 200)))
             .permission("test-consumer:thing:read", List.of(new TenantGrantTable.Grant("OWNER", "TENANT")))
             .build();
     }
@@ -190,10 +193,13 @@ class QueryPublicationTest {
             bootstrap.bindEndpointHandlerFactory("things.get", context -> {
                 QueryClient<QueryFixtures.FindThing, Optional<QueryFixtures.Thing>> things =
                     context.require(QueryCapability.class).client(FIND_THING);
-                return (EndpointHandler<EndpointInvocation<Object>, Object>) invocation -> things
-                    .execute(new QueryFixtures.FindThing(invocation.pathVariables().get("id")))
-                    .map(QueryFixtures.Thing::name)
-                    .orElse("none");
+                return (TypedEndpointHandler<Object, Object>) invocation -> {
+                    String id = invocation.pathVariables().get("id");
+                    String name = things.execute(new QueryFixtures.FindThing(id))
+                        .map(QueryFixtures.Thing::name)
+                        .orElse("none");
+                    return CompletableFuture.completedFuture(Map.of("id", id, "name", name));
+                };
             });
         }
 

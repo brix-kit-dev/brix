@@ -39,8 +39,8 @@ import io.runtime.orchestrator.endpoint.ReplayableAnswers;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.orchestrator.plugin.ClasspathPluginRuntimeDescriptorResolver;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
-import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointResponse;
+import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * platform-tenant's two endpoints through the dispatcher's typed path: their requests and answers fit the schemas
@@ -234,7 +234,7 @@ class PlatformTenantEndpointContractTest {
      * runtime builds from the descriptor's permissions: the access policy, the method, the path and the schemas are
      * the manifest's. The answer is not replayed here, which comes after the checks this class looks at.
      */
-    private static DefaultPluginEndpointDispatcher declared(String endpointId, EndpointHandler<?, ?> handler) {
+    private static DefaultPluginEndpointDispatcher declared(String endpointId, TypedEndpointHandler<?, ?> handler) {
         PluginRuntimeDescriptor descriptor = new ClasspathPluginRuntimeDescriptorResolver()
             .resolve(new PlatformTenantPlugin()).orElseThrow();
         PluginRuntimeDescriptor.EndpointDeclaration endpoint = descriptor.endpointDeclarations().get(endpointId);

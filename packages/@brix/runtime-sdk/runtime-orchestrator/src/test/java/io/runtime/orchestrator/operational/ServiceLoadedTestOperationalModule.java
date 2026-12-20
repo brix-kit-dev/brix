@@ -6,6 +6,9 @@
  */
 package io.runtime.orchestrator.operational;
 
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+
 import io.runtime.sdk.plugin.BrixHealth;
 
 /**
@@ -15,7 +18,8 @@ public final class ServiceLoadedTestOperationalModule implements PlatformOperati
 
     @Override
     public void configure(OperationalBootstrapContext bootstrap) {
-        bootstrap.bindEndpointHandlerFactory("runtime.status", context -> request -> "ok");
+        bootstrap.bindEndpointHandlerFactory("runtime.status",
+            context -> request -> CompletableFuture.completedFuture(Map.of("id", "runtime", "name", "status")));
     }
 
     @Override

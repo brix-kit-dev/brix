@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -48,6 +49,7 @@ import io.runtime.sdk.plugin.BrixHealth;
 import io.runtime.sdk.plugin.BrixPlugin;
 import io.runtime.sdk.plugin.PluginBootstrapContext;
 import io.runtime.sdk.plugin.PluginContext;
+import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 class HostBootstrapCoordinatorTest {
 
@@ -132,7 +134,9 @@ class HostBootstrapCoordinatorTest {
         OpenModule module = new OpenModule();
         OperationalModuleDescriptor.EndpointDeclaration open = new OperationalModuleDescriptor.EndpointDeclaration(
             "runtime.status.v1", "GET", "/api/platform/runtime/status", "runtime.status",
-            TestEndpointAccessPolicies.anonymous(), EndpointContract.none());
+            TestEndpointAccessPolicies.anonymous(),
+            new EndpointContract("brix://schemas/test-endpoints/no-request/1.0.0",
+                "brix://schemas/test-endpoints/thing/1.0.0", 200));
         Fixture fixture = fixture(() -> List.of(new ServiceLoaderOperationalModuleDiscovery.DiscoveredOperationalModule(
             module,
             new OperationalModuleDescriptor(
@@ -154,7 +158,9 @@ class HostBootstrapCoordinatorTest {
         OpenPlugin plugin = new OpenPlugin();
         PluginRuntimeDescriptor.EndpointDeclaration open = new PluginRuntimeDescriptor.EndpointDeclaration(
             "plugin-a.status.v1", "GET", "/api/plugin-a/status", "plugin-a.status",
-            TestEndpointAccessPolicies.anonymous(), EndpointContract.none());
+            TestEndpointAccessPolicies.anonymous(),
+            new EndpointContract("brix://schemas/test-endpoints/no-request/1.0.0",
+                "brix://schemas/test-endpoints/thing/1.0.0", 200));
         Fixture fixture = fixture(new ServiceLoaderOperationalModuleDiscovery()::discover, List.of(plugin),
             PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME).endpoint(open).build());
 
@@ -202,7 +208,8 @@ class HostBootstrapCoordinatorTest {
 
         @Override
         public void configure(PluginBootstrapContext bootstrap) {
-            bootstrap.bindEndpointHandlerFactory("plugin-a.status", context -> request -> "ok");
+            bootstrap.bindEndpointHandlerFactory("plugin-a.status",
+                context -> (TypedEndpointHandler<Object, Object>) request -> CompletableFuture.completedFuture("ok"));
         }
 
         @Override
@@ -227,7 +234,8 @@ class HostBootstrapCoordinatorTest {
 
         @Override
         public void configure(OperationalBootstrapContext bootstrap) {
-            bootstrap.bindEndpointHandlerFactory("runtime.status", context -> request -> "ok");
+            bootstrap.bindEndpointHandlerFactory("runtime.status",
+                context -> request -> CompletableFuture.completedFuture("ok"));
         }
 
         @Override

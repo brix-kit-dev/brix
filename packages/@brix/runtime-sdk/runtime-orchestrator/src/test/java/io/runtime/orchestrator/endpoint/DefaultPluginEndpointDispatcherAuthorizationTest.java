@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -28,8 +30,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import io.runtime.sdk.plugin.AccessDecision;
 import io.runtime.sdk.plugin.AccessScope;
-import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
+import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Dispatcher authorization step: every rejection happens before the handler.
@@ -179,8 +181,9 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
         bounded.replaceSnapshot(List.of(new EndpointRoute("platform-admin", "platform.tenants.create.v1", "POST",
             "/api/platform/tenants", tenantEndpoint("tenant-actor", ORDER_READ), handler)), grants());
 
-        assertEquals("handled", bounded.invoke("POST", "/api/platform/tenants", Map.of("code", "acme"), Map.of(),
-            tenantCaller("42", "actor", "MEMBER", "77")));
+        assertEquals("handled", TestEndpointHandlers.body(bounded.invoke("POST", "/api/platform/tenants",
+            Map.of("code", "acme"), Map.of(),
+            tenantCaller("42", "actor", "MEMBER", "77"))));
         assertEquals(List.of(Optional.of("42")), boundaryTenants);
     }
 
@@ -385,7 +388,8 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
     }
 
     private Object invoke(Map<String, List<String>> headers) {
-        return dispatcher.invoke("POST", "/api/platform/tenants", Map.of("code", "acme"), Map.of(), headers);
+        return TestEndpointHandlers.body(
+            dispatcher.invoke("POST", "/api/platform/tenants", Map.of("code", "acme"), Map.of(), headers));
     }
 
     private void assertDenied(int status, String errorCode, Map<String, List<String>> headers) {
@@ -428,15 +432,14 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
         }
     }
 
-    private static final class RecordingHandler
-            implements EndpointHandler<EndpointInvocation<Object>, Object> {
+    private static final class RecordingHandler implements TypedEndpointHandler<Object, Object> {
 
         private final List<EndpointInvocation<Object>> invocations = new ArrayList<>();
 
         @Override
-        public Object handle(EndpointInvocation<Object> invocation) {
+        public CompletionStage<Object> handle(EndpointInvocation<Object> invocation) {
             invocations.add(invocation);
-            return "handled";
+            return CompletableFuture.completedFuture("handled");
         }
     }
 }

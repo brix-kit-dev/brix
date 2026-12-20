@@ -49,7 +49,6 @@ import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptorLoader;
 import io.runtime.orchestrator.operational.OperationalModuleIdentity;
 import io.runtime.orchestrator.operational.RuntimeOperationalView;
-import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
 import io.runtime.sdk.plugin.TypedEndpointHandler;
@@ -289,14 +288,14 @@ class PlatformAdminReadOperationalHandlerTest {
 
     @Test
     void theListsAreTypedReadsOfTheirSchemas() {
-        Map<String, EndpointHandler<?, ?>> handlers = Map.of(
+        Map<String, TypedEndpointHandler<?, ?>> handlers = Map.of(
             TENANTS, new ListPlatformTenantsHandler(context),
             ADMINS, new ListPlatformAdminsHandler(context));
         Map<String, List<String>> schemas = Map.of(
             TENANTS, List.of("platform-tenant-list-request", "platform-tenant-page"),
             ADMINS, List.of("platform-admin-list-request", "platform-admin-page"));
 
-        for (Map.Entry<String, EndpointHandler<?, ?>> list : handlers.entrySet()) {
+        for (Map.Entry<String, TypedEndpointHandler<?, ?>> list : handlers.entrySet()) {
             EndpointContract contract = endpoint(list.getKey()).contract();
             assertInstanceOf(TypedEndpointHandler.class, list.getValue());
             assertEquals("brix://schemas/platform-admin/" + schemas.get(list.getKey()).get(0) + "/1.0.0",
@@ -352,7 +351,7 @@ class PlatformAdminReadOperationalHandlerTest {
         return new PlatformPageView<>(List.of(admins), 0, 20, admins.length, 1, true, true);
     }
 
-    private Object call(String endpointId, EndpointHandler<?, ?> handler, String path,
+    private Object call(String endpointId, TypedEndpointHandler<?, ?> handler, String path,
             Map<String, List<String>> query, String permission) {
         OperationalModuleDescriptor.EndpointDeclaration endpoint = endpoint(endpointId);
         EndpointContract contract = endpoint.contract();

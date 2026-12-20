@@ -13,8 +13,9 @@ A minimal Brix plugin demonstrating core concepts.
 
 ```
 hello-plugin/
-├── hello-plugin-api/                     # plugin-api: the response record and the JSON schemas
+├── hello-plugin-api/                     # plugin-api: the request and response records, the JSON schemas
 │   ├── src/main/java/com/example/hello/api/
+│   │   ├── GreetRequest.java
 │   │   └── Greeting.java
 │   ├── src/main/resources/META-INF/brix/schemas/hello/
 │   │   ├── greet-request/1.0.0.json
@@ -50,7 +51,16 @@ The backend has no controller and no Spring configuration. The manifest declares
 plugin class binds the factory of its handler. The runtime checks the caller and binds the tenant before it calls
 the handler.
 
-### Response
+### Request and Response
+
+```java
+// hello-plugin-api/src/main/java/com/example/hello/api/GreetRequest.java
+package com.example.hello.api;
+
+/** The request of GET /api/greetings: its query parameters, as the greet-request schema describes them. */
+public record GreetRequest(String name) {
+}
+```
 
 ```java
 // hello-plugin-api/src/main/java/com/example/hello/api/Greeting.java
@@ -113,16 +123,21 @@ for a counter in an example.
 // hello-plugin-server/src/main/java/com/example/hello/server/GreetHandler.java
 package com.example.hello.server;
 
-import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 
+import com.example.hello.api.GreetRequest;
 import com.example.hello.api.Greeting;
 import com.example.hello.core.GreetingService;
-import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
+import io.runtime.sdk.plugin.TypedEndpointHandler;
 
-/** GET /api/greetings?name=...: the returned record becomes a 200 response with a JSON body. */
-final class GreetHandler implements EndpointHandler<EndpointInvocation<Object>, Greeting> {
+/**
+ * GET /api/greetings?name=...: the runtime checks the query against the request schema and hands it over as a
+ * GreetRequest; it checks the returned Greeting against the response schema and answers 200 with it.
+ */
+final class GreetHandler implements TypedEndpointHandler<GreetRequest, Greeting> {
 
     private final GreetingService greetings;
 
@@ -131,13 +146,15 @@ final class GreetHandler implements EndpointHandler<EndpointInvocation<Object>, 
     }
 
     @Override
-    public Greeting handle(EndpointInvocation<Object> request) {
-        List<String> names = request.queryParameters().getOrDefault("name", List.of());
-        String name = names.isEmpty() || names.get(0).isBlank() ? "World" : names.get(0);
+    public CompletionStage<Greeting> handle(EndpointInvocation<GreetRequest> request) {
+        String name = request.body().name();
+        if (name == null || name.isBlank()) {
+            name = "World";
+        }
         if (name.length() > 100) {
             throw new HelloException(HelloException.Code.NAME_TOO_LONG);
         }
-        return greetings.greet(request.tenantId().orElseThrow(), name);
+        return CompletableFuture.completedFuture(greetings.greet(request.tenantId().orElseThrow(), name));
     }
 }
 ```

@@ -66,17 +66,21 @@ export function useTodoList() {
 ### Backend (Layer 1 - Plugin)
 
 ```java title="app-todo-server: CompleteTodo.java"
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
-import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
+import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * POST /api/todos/{todoId}/complete: no Kafka, no database driver. The plugin's configure(...) binds it with
  * bootstrap.bindEndpointHandlerFactory("todo.complete.v1", context -> new CompleteTodo(
  *     context.require(PersistenceCapability.class), context.require(EventBusCapability.class)));
+ * The runtime checks the request and the answer against the schemas the manifest names for the endpoint.
  */
-final class CompleteTodo implements EndpointHandler<EndpointInvocation<Object>, Object> {
+final class CompleteTodo implements TypedEndpointHandler<CompleteTodoRequest, CompletedTodo> {
 
     private final PersistenceCapability persistence;
     private final EventBusCapability events;
@@ -87,17 +91,21 @@ final class CompleteTodo implements EndpointHandler<EndpointInvocation<Object>, 
     }
 
     @Override
-    public Object handle(EndpointInvocation<Object> request) {
-        String todoId = request.pathVariables().get("todoId");
-        return persistence.unitOfWork().required(() -> {
+    public CompletionStage<CompletedTodo> handle(EndpointInvocation<CompleteTodoRequest> request) {
+        String todoId = request.body().todoId();
+        return CompletableFuture.completedFuture(persistence.unitOfWork().required(() -> {
             // Business logic here, then publish the event the manifest declares under events.publishes;
             // it commits together with the change.
             events.publishIntegration(new TodoCompleted(todoId, request.tenantId().orElseThrow()));
-            return java.util.Map.of("todoId", todoId, "status", "COMPLETED");
-        });
+            return new CompletedTodo(todoId, "COMPLETED");
+        }));
     }
 }
 ```
+
+`CompleteTodoRequest(String todoId)` and `CompletedTodo(String todoId, String status)` are records in the plugin's
+api module, as the endpoint's request and response schemas describe them: the path variable `{todoId}` is a property
+of the request. The runtime starts only such typed handlers ([Endpoints](../guides/endpoints.md#writing-the-handler)).
 
 ## Step 3: Run the Plugin
 

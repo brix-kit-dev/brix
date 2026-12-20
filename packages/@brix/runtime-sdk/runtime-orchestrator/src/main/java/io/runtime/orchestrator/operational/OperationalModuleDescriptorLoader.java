@@ -143,8 +143,8 @@ public final class OperationalModuleDescriptorLoader {
                     section(node, "authentication"),
                     section(node, "authorization"),
                     section(node, "tenantContext")),
-                // Idempotency design D78: the schemas and the status count as a plugin's do. A handler of the old shape
-                // ignores them, and a typed one is held to them.
+                // Idempotency design D78: the schemas and the status count as a plugin's do, and the handler, typed as
+                // every endpoint's is, is held to them (convergence list point 45k-2a).
                 new EndpointContract(
                     node.path("request").path("schemaRef").asString(""),
                     node.path("response").path("schemaRef").asString(""),

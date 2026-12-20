@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -37,8 +38,7 @@ import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.EndpointTracing;
 import io.runtime.orchestrator.endpoint.EndpointTracing.EndpointSpan;
-import io.runtime.sdk.plugin.EndpointHandler;
-import io.runtime.sdk.plugin.EndpointInvocation;
+import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * The server spans of HTTP endpoint calls (root BRX-RS-OTEL-002, OTEL-004, OTEL-005; standard-link plan L7.6).
@@ -119,6 +119,6 @@ class OTelEndpointTracingTest {
         return new EndpointRoute("sample-orders", "sample-orders.show.v1", "GET", "/api/sample-orders/orders/{orderId}",
             EndpointAccessPolicy.fromDeclaration(Map.of("mode", "anonymous", "policyRef", "approved-anonymous"),
                 Map.of("resourcePolicyRef", "public-data"), Map.of("mode", "forbidden")),
-            (EndpointHandler<EndpointInvocation<Object>, Object>) invocation -> null);
+            (TypedEndpointHandler<Object, Object>) invocation -> CompletableFuture.completedFuture(null));
     }
 }

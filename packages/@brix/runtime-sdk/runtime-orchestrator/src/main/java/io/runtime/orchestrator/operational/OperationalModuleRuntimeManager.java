@@ -35,9 +35,9 @@ import io.runtime.orchestrator.task.TaskProvider;
 import io.runtime.orchestrator.task.TaskProviders;
 import io.runtime.sdk.internalcontract.InternalContractProvider;
 import io.runtime.sdk.plugin.BrixHealth;
-import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.ManagedTask;
 import io.runtime.sdk.plugin.PluginLifecycleState;
+import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Drives O0-O8 for platform operational modules without Spring business wiring.
@@ -327,10 +327,10 @@ public final class OperationalModuleRuntimeManager {
     }
 
     private void createEntries(ManagedModule module, OperationalContext context) {
-        Map<String, EndpointHandler<?, ?>> handlers = new LinkedHashMap<>();
-        for (Map.Entry<String, OperationalHandlerFactory<? extends EndpointHandler<?, ?>>> entry
+        Map<String, TypedEndpointHandler<?, ?>> handlers = new LinkedHashMap<>();
+        for (Map.Entry<String, OperationalHandlerFactory<? extends TypedEndpointHandler<?, ?>>> entry
                 : module.bootstrap.endpointFactories().entrySet()) {
-            EndpointHandler<?, ?> handler = Objects.requireNonNull(
+            TypedEndpointHandler<?, ?> handler = Objects.requireNonNull(
                 entry.getValue().create(context),
                 "Operational endpoint factory returned null");
             module.resources.addFirst(handler);
@@ -349,9 +349,10 @@ public final class OperationalModuleRuntimeManager {
         for (OperationalModuleDescriptor.EndpointDeclaration declaration
                 : module.descriptor.endpoints().values()) {
             EndpointContract contract = contractOf(module, declaration);
+            TypedEndpointHandler<?, ?> handler = handlers.get(declaration.handlerId());
             // Root BRX-RS-HOST-014; idempotency design D78: the rules of a plugin's endpoint.
-            TypedEndpointRules.problem(handlers.get(declaration.handlerId()), contract,
-                module.provider.getClass().getClassLoader()).ifPresent(problem -> {
+            TypedEndpointRules.problem(handler, contract, module.provider.getClass().getClassLoader())
+                .ifPresent(problem -> {
                     throw failure("operational.endpoint.invalid", "Operational module '" + module.id() + "' endpoint '"
                         + declaration.endpointId() + "' " + problem);
                 });
@@ -361,7 +362,7 @@ public final class OperationalModuleRuntimeManager {
                 declaration.method(),
                 declaration.path(),
                 declaration.accessPolicy(),
-                handlers.get(declaration.handlerId()),
+                handler,
                 contract));
         }
         module.routes = List.copyOf(routes);

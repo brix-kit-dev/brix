@@ -244,6 +244,7 @@ endpoints:
         schemaRef: brix://schemas/reservation/create-reservation-request/1.0.0
       response:
         schemaRef: brix://schemas/reservation/reservation/1.0.0
+        status: 201
       handlerId: reservation.create.v1
       authentication:
         mode: required
@@ -271,27 +272,32 @@ The other two endpoints are declared with the same fields:
 
 The list and cancel calls that the frontend in Part 3 makes are declared and bound the same way.
 
-Each endpoint handler implements `EndpointHandler<EndpointInvocation<Object>, R>`. The handler reads the JSON body
-(a `Map`), the path variables and the verified tenant from the invocation, and calls the domain service:
+Each endpoint handler implements `TypedEndpointHandler<B, R>`. The runtime checks the request against the
+endpoint's request schema and hands it over as `B`, a record in the api module: the JSON body of a `POST`, `PUT` or
+`PATCH`, the query parameters of a `GET` or `DELETE`, and the path variables. The handler calls the domain service
+and returns `R`, which the runtime checks against the response schema and answers with the manifest's
+`response.status`. The create endpoint declares `status: 201`; the confirm endpoint names an empty response schema,
+`brix://schemas/reservation/no-content/1.0.0`, and `status: 204`:
 
 ```java title="server/handler/CreateReservationHandler.java"
 package com.example.reservation.server.handler;
 
-import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
-import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 
+import com.example.reservation.api.CreateReservationRequest;
+import com.example.reservation.api.ReservationResponse;
 import com.example.reservation.core.model.Reservation;
 import com.example.reservation.core.service.ReservationService;
-import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.EndpointResponse;
+import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
- * POST /api/v1/reservations: creates a pending reservation in the caller's tenant.
+ * POST /api/v1/reservations: creates a pending reservation in the caller's tenant. The request schema requires the
+ * four fields and their formats; the handler checks what a schema cannot, that the stay ends after it begins.
  */
 public final class CreateReservationHandler
-        implements EndpointHandler<EndpointInvocation<Object>, EndpointResponse> {
+        implements TypedEndpointHandler<CreateReservationRequest, ReservationResponse> {
 
     private final ReservationService reservations;
 
@@ -300,41 +306,24 @@ public final class CreateReservationHandler
     }
 
     @Override
-    public EndpointResponse handle(EndpointInvocation<Object> request) {
-        Map<?, ?> body = request.body() instanceof Map<?, ?> map ? map : Map.of();
-        String customerId = text(body.get("customerId"));
-        String roomId = text(body.get("roomId"));
-        LocalDate checkIn = date(body.get("checkIn"));
-        LocalDate checkOut = date(body.get("checkOut"));
-        if (customerId == null || roomId == null || checkIn == null || checkOut == null
-                || !checkOut.isAfter(checkIn)) {
+    public CompletionStage<ReservationResponse> handle(EndpointInvocation<CreateReservationRequest> request) {
+        CreateReservationRequest body = request.body();
+        if (!body.checkOut().isAfter(body.checkIn())) {
             throw new ReservationException(ReservationException.Code.INVALID);
         }
         long tenantId = Long.parseLong(request.tenantId().orElseThrow());
-        Reservation reservation = reservations.create(tenantId, customerId, roomId, checkIn, checkOut);
-        return EndpointResponse.created(ReservationMapper.toResponse(reservation));
-    }
-
-    private static String text(Object value) {
-        return value instanceof String text && !text.isBlank() ? text : null;
-    }
-
-    private static LocalDate date(Object value) {
-        try {
-            return value instanceof String text ? LocalDate.parse(text) : null;
-        } catch (DateTimeParseException notADate) {
-            return null;
-        }
+        Reservation reservation = reservations.create(tenantId, body.customerId(), body.roomId(), body.checkIn(),
+            body.checkOut());
+        return CompletableFuture.completedFuture(ReservationMapper.toResponse(reservation));
     }
 }
 ```
 
 ```java title="server/handler/ConfirmReservationHandler.java"
 /**
- * POST /api/v1/reservations/{id}/confirm: confirms a pending reservation.
+ * POST /api/v1/reservations/{id}/confirm: confirms a pending reservation; 204, or 404.
  */
-public final class ConfirmReservationHandler
-        implements EndpointHandler<EndpointInvocation<Object>, EndpointResponse> {
+public final class ConfirmReservationHandler implements TypedEndpointHandler<ReservationId, Void> {
 
     private final ReservationService reservations;
 
@@ -343,19 +332,18 @@ public final class ConfirmReservationHandler
     }
 
     @Override
-    public EndpointResponse handle(EndpointInvocation<Object> request) {
-        reservations.confirm(ReservationIds.of(request)).orElseThrow(ReservationIds::notFound);
-        return new EndpointResponse(204, null);
+    public CompletionStage<Void> handle(EndpointInvocation<ReservationId> request) {
+        reservations.confirm(request.body().id()).orElseThrow(ReservationException::notFound);
+        return CompletableFuture.completedFuture(null);
     }
 }
 ```
 
 ```java title="server/handler/GetReservationHandler.java"
 /**
- * GET /api/v1/reservations/{id}: runs in a read-only unit of work; the returned record becomes a 200 response.
+ * GET /api/v1/reservations/{id}: runs in a read-only unit of work; 200 with the reservation, or 404.
  */
-public final class GetReservationHandler
-        implements EndpointHandler<EndpointInvocation<Object>, ReservationResponse> {
+public final class GetReservationHandler implements TypedEndpointHandler<ReservationId, ReservationResponse> {
 
     private final ReservationService reservations;
 
@@ -364,31 +352,18 @@ public final class GetReservationHandler
     }
 
     @Override
-    public ReservationResponse handle(EndpointInvocation<Object> request) {
-        return reservations.find(ReservationIds.of(request))
+    public CompletionStage<ReservationResponse> handle(EndpointInvocation<ReservationId> request) {
+        return CompletableFuture.completedFuture(reservations.find(request.body().id())
             .map(ReservationMapper::toResponse)
-            .orElseThrow(ReservationIds::notFound);
+            .orElseThrow(ReservationException::notFound));
     }
 }
 ```
 
-```java title="server/handler/ReservationIds.java"
-final class ReservationIds {
-
-    /** The {id} path variable; a value that is not a number names no reservation. */
-    static long of(EndpointInvocation<Object> request) {
-        try {
-            return Long.parseLong(request.pathVariables().get("id"));
-        } catch (NumberFormatException notAnId) {
-            throw notFound();
-        }
-    }
-
-    static ReservationException notFound() {
-        return new ReservationException(ReservationException.Code.NOT_FOUND);
-    }
-}
-```
+The api module holds the records the schemas describe: `record CreateReservationRequest(String customerId,
+String roomId, LocalDate checkIn, LocalDate checkOut)` and `record ReservationId(long id)`, whose `id` is the path
+variable `{id}` and whose schema makes it an integer. A request its schema refuses, such as `/api/v1/reservations/abc`,
+is answered 400 `endpoint.invalid_request` before the handler runs.
 
 `ReservationMapper` turns the entity into `ReservationResponse`, the record the response schema describes. A
 handler never chooses an HTTP status: it fails with a `BrixException` whose code names its category, and the client
@@ -433,6 +408,10 @@ final class ReservationException extends BrixException {
 
     ReservationException(Code code) {
         super(code, Map.of(), null);
+    }
+
+    static ReservationException notFound() {
+        return new ReservationException(Code.NOT_FOUND);
     }
 }
 ```
@@ -925,6 +904,7 @@ endpoints:
         schemaRef: brix://schemas/reservation/create-reservation-request/1.0.0
       response:
         schemaRef: brix://schemas/reservation/reservation/1.0.0
+        status: 201
       handlerId: reservation.create.v1
       authentication:
         mode: required

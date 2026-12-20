@@ -59,7 +59,6 @@ import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptorLoader;
 import io.runtime.orchestrator.operational.OperationalModuleIdentity;
 import io.runtime.orchestrator.operational.RuntimeOperationalView;
-import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
@@ -384,12 +383,12 @@ class PlatformAdminTenantOperationalHandlerTest {
             "platform:tenant:first-owner-invite");
     }
 
-    private Object call(String endpointId, EndpointHandler<?, ?> handler, String path, Map<String, Object> request,
+    private Object call(String endpointId, TypedEndpointHandler<?, ?> handler, String path, Map<String, Object> request,
             String permission) {
         return call(endpointId, handler, path, request, Map.of(), permission);
     }
 
-    private Object call(String endpointId, EndpointHandler<?, ?> handler, String path, Map<String, Object> request,
+    private Object call(String endpointId, TypedEndpointHandler<?, ?> handler, String path, Map<String, Object> request,
             Map<String, List<String>> query, String permission) {
         OperationalModuleDescriptor.EndpointDeclaration endpoint = endpoint(endpointId);
         EndpointContract contract = endpoint.contract();

@@ -40,8 +40,6 @@ import io.runtime.sdk.error.BrixException;
 import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.error.ErrorCode;
 import io.runtime.sdk.error.PolicyAuditException;
-import io.runtime.sdk.plugin.EndpointHandler;
-import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.query.BrixQueryException;
 
 class RuntimeShellEndpointControllerTest {
@@ -226,10 +224,10 @@ class RuntimeShellEndpointControllerTest {
             "GET",
             "/api/platform/admins",
             TestEndpointAccessPolicies.platform("platform:admin:read"),
-            (EndpointHandler<EndpointInvocation<Object>, Object>) invocation -> {
+            TestEndpointHandlers.typed(invocation -> {
                 handled.incrementAndGet();
                 return Map.of("ok", true);
-            })));
+            }))));
 
         ResponseEntity<Object> anonymous = new RuntimeShellEndpointController(
             dispatcher, () -> new TestAuthCapability(null, null))
@@ -282,10 +280,10 @@ class RuntimeShellEndpointControllerTest {
                 "GET",
                 "/api/platform/admins",
                 TestEndpointAccessPolicies.platform("platform:admin:read"),
-                (EndpointHandler<EndpointInvocation<Object>, Object>) invocation -> {
+                TestEndpointHandlers.typed(invocation -> {
                     throw new BrixQueryException(code, Map.of("query", "platform-tenant.tenant-reference"),
                         new IllegalStateException("connection refused by db-7.internal"));
-                })));
+                }))));
 
             ResponseEntity<Object> failed = send(new RuntimeShellEndpointController(
                 dispatcher, () -> platformAdmin(Set.of("platform:admin:read"))), request(Map.of()));

@@ -37,7 +37,8 @@ package io.runtime.sdk.plugin;
 public interface PluginBootstrapContext {
 
     /**
-     * Binds a manifest-declared endpoint to the factory of its handler.
+     * Binds a manifest-declared endpoint to the factory of its handler. The handler is a {@link TypedEndpointHandler}:
+     * the runtime does not start a plugin whose handler has another shape.
      *
      * @param handlerId the endpoint's handler id from the YAML manifest
      * @param factory creates the endpoint handler

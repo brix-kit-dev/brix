@@ -9,7 +9,6 @@ package io.runtime.orchestrator.endpoint;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -28,7 +27,6 @@ import org.junit.jupiter.api.Test;
 
 import tools.jackson.databind.json.JsonMapper;
 
-import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
 import io.runtime.sdk.plugin.TypedEndpointHandler;
@@ -121,25 +119,6 @@ class EndpointExactNumbersTest {
         assertTrue(written.contains("\"amount\":12345678901234567.89"), written);
         assertTrue(written.contains("\"fee\":19.90"), written);
         assertEquals(written, JSON.writeValueAsString(again.body()));
-    }
-
-    @Test
-    void aHandlerOfTheOldShapeGetsTheBodyAsTheHostReadIt() {
-        AtomicReference<Object> got = new AtomicReference<>();
-        EndpointHandler<EndpointInvocation<Object>, Object> legacy = invocation -> {
-            got.set(invocation.body());
-            return Map.of();
-        };
-        DefaultPluginEndpointDispatcher dispatcher = dispatcher(new EndpointRoute("test-plugin", "test.legacy.v1",
-            "POST", PATH, TestEndpointAccessPolicies.anonymous(), legacy, EndpointContract.none()));
-        Object body = JSON.readValue("{\"amount\": 12345678901234567.89}", Object.class);
-
-        dispatcher.invoke("POST", PATH, body, () -> {
-            throw new AssertionError("a handler of the old shape has its body read once");
-        }, Map.of(), Map.of(), traceId -> { });
-
-        assertSame(body, got.get());
-        assertEquals(1.2345678901234568E16, ((Map<?, ?>) got.get()).get("amount"));
     }
 
     @Test

@@ -37,7 +37,6 @@ import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.sdk.error.BrixException;
 import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.error.ErrorCode;
-import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.TraceContext;
 
@@ -156,10 +155,10 @@ class EndpointEntryDispatcherTest {
                 EndpointAccessPolicy.fromDeclaration(
                     Map.of("mode", "setup-token", "policyRef", "platform-setup-token"),
                     Map.of("resourcePolicyRef", "request-credential"), Map.of("mode", "forbidden")),
-                (EndpointHandler<EndpointInvocation<Object>, Object>) invocation -> {
+                TestEndpointHandlers.typed(invocation -> {
                     seen.put("setup", invocation.headers());
                     return "ok";
-                })));
+                }))));
         Map<String, List<String>> headers = Map.of(
             "Authorization", List.of("Bearer one-time"),
             "proxy-authorization", List.of("Basic cHJveHk="),
@@ -188,11 +187,11 @@ class EndpointEntryDispatcherTest {
             EndpointAccessPolicy.fromDeclaration(Map.of("mode", "required", "policyRef", "bootstrap-setup"),
                 Map.of("permissions", List.of("bootstrap:create-first-admin"), "decision", "all", "resourcePolicyRef",
                     "granted-scope"), Map.of("mode", "forbidden")),
-            (EndpointHandler<EndpointInvocation<Object>, Object>) invocation -> {
+            TestEndpointHandlers.typed(invocation -> {
                 seen.put("bootstrap", invocation.headers());
                 callers.add(invocation.actorId());
                 return "ok";
-            })));
+            }))));
 
         dispatcher.invoke("POST", "/api/platform/bootstrap/create-first-admin", Map.of(), Map.of(), Map.of(
             "authorization", List.of("Bearer the-session-token"),
@@ -284,12 +283,11 @@ class EndpointEntryDispatcherTest {
     private static EndpointRoute route(String endpointId, String method, String path, String timeoutPolicy,
             Function<EndpointInvocation<Object>, Object> handler) {
         return new EndpointRoute("example", endpointId, method, path, TestEndpointAccessPolicies.anonymous(),
-            (EndpointHandler<EndpointInvocation<Object>, Object>) handler::apply,
-            EndpointContract.timeout(timeoutPolicy));
+            TestEndpointHandlers.typed(handler), EndpointContract.timeout(timeoutPolicy));
     }
 
     private static Object get(DefaultPluginEndpointDispatcher dispatcher, String path) {
-        return dispatcher.invoke("GET", path, null, Map.of(), Map.of());
+        return TestEndpointHandlers.body(dispatcher.invoke("GET", path, null, Map.of(), Map.of()));
     }
 
     private static void assertWithin(Instant value, Instant from, Instant to) {
