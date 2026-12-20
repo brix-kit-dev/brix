@@ -255,11 +255,13 @@ public final class ConformanceWorld {
 
     private ConformanceWorld(String idempotencyPolicy, String reliability) {
         this.subscription = new PluginRuntimeDescriptor.EventSubscription(
-            "member-accepted", EVENT, ">=1.0.0 <2.0.0", HANDLER, "event-standard", idempotencyPolicy);
+            "member-accepted", EVENT, ">=1.0.0 <2.0.0", HANDLER, "event-standard", idempotencyPolicy, "event-envelope",
+            "event-standard", "partition-serial", PUBLISHER + "-owner");
         this.bound = new BoundEventHandler(SUBSCRIBER, subscription, new Projection(), MemberAccepted.class);
         this.setupSubscription = new PluginRuntimeDescriptor.EventSubscription("invitee-setup-fanout", SETUP_EVENT,
             ">=1.0.0 <2.0.0", SETUP_HANDLER, "event-standard", PluginRuntimeDescriptor.EventSubscription.PERSISTENT_INBOX,
-            TenantAccessPolicy.FIRST_OWNER_INVITEE_SETUP_FANOUT.id());
+            TenantAccessPolicy.FIRST_OWNER_INVITEE_SETUP_FANOUT.id(), "event-standard", "partition-serial",
+            PUBLISHER + "-owner");
         this.setupBound = new BoundEventHandler(SUBSCRIBER, setupSubscription, new InviteeSetupFanout(),
             FirstOwnerInviteeSetupCompletedEvent.class);
         this.reliability = reliability;
@@ -784,9 +786,10 @@ public final class ConformanceWorld {
 
             private PluginRuntimeManager.CommandProvider provider() {
                 return new PluginRuntimeManager.CommandProvider(SUBSCRIBER,
-                    new PluginRuntimeDescriptor.ProvidedCommand(COMMAND, COMMAND_HANDLER, "1.0.0",
+                    new PluginRuntimeDescriptor.ProvidedCommand(COMMAND, COMMAND_HANDLER,
                         CommandPolicies.RETRY_TRANSIENT, CommandPolicies.TIMEOUT_STANDARD, "partition-serial",
-                        CommandPolicies.SCOPE_ENVELOPE, commandAccessPolicy, CommandPolicies.IDEMPOTENCY_KEY),
+                        CommandPolicies.SCOPE_ENVELOPE, commandAccessPolicy, CommandPolicies.IDEMPOTENCY_KEY,
+                        "brix://schemas/" + SUBSCRIBER + "/reserve/1.0.0"),
                     new Stock(), Reserve.class);
             }
         };

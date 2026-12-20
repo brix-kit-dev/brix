@@ -246,7 +246,7 @@ public final class CommandDelivery {
                 + " under commands.consumes", null);
         }
         String version = provider.command().version();
-        if (!version.isBlank() && !BrixRange.contains(message.schemaVersion(), sameMajor(version))) {
+        if (!BrixRange.contains(message.schemaVersion(), sameMajor(version))) {
             throw permanent(SCHEMA_UNSUPPORTED, provider.pluginId() + " takes " + commandType + " " + version
                 + ", not " + message.schemaVersion(), null);
         }

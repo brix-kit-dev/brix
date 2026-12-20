@@ -330,10 +330,9 @@ class InternalContractBinderTest {
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         InternalContractBinder binder = new InternalContractBinder(
             registry, registry, getClass().getClassLoader(), ownerPersistence(new RecordingPersistence()));
-        PluginRuntimeDescriptor descriptor = PluginRuntimeDescriptor.builder("owner-plugin")
-            .version("3.2.0")
-            .providedInternalContract("test.contract", Overloaded.class.getName(), "1.0.0", "test.provider", "owner-plugin",
-                Set.of("save"))
+        PluginRuntimeDescriptor descriptor = PluginRuntimeDescriptor.builder("owner-plugin", "3.2.0")
+            .providedInternalContract(new PluginRuntimeDescriptor.ProvidedInternalContract("test.contract",
+                Overloaded.class.getName(), "1.0.0", "test.provider", "owner-plugin", Set.of("save")))
             .build();
         Overloaded contract = new Overloaded() {
             @Override
@@ -437,15 +436,14 @@ class InternalContractBinderTest {
     }
 
     private PluginRuntimeDescriptor pluginDescriptor(Set<String> replayableWrites) {
-        return PluginRuntimeDescriptor.builder("owner-plugin")
-            .version("3.2.0")
-            .providedInternalContract(
+        return PluginRuntimeDescriptor.builder("owner-plugin", "3.2.0")
+            .providedInternalContract(new PluginRuntimeDescriptor.ProvidedInternalContract(
                 "test.contract",
                 Runnable.class.getName(),
                 "1.1.0",
                 "test.provider",
                 "owner-plugin",
-                replayableWrites)
+                replayableWrites))
             .build();
     }
 

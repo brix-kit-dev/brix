@@ -749,7 +749,8 @@ full.
 
 `META-INF/brix/plugin-manifest.yaml`, in the plugin-server artifact, is the one place where the plugin is declared.
 There is no `module-manifest.yaml`, no `plugin-manifest.json`, and no Java configuration
-(`@Configuration`, `@ComponentScan`, `@EntityScan` or auto-configuration).
+(`@Configuration`, `@ComponentScan`, `@EntityScan` or auto-configuration). A host with a plugin manifest at another
+place on its class path does not start.
 
 Here is the rest of the `sample-orders` manifest: everything but the `endpoints`, `events` and `data` sections shown
 above.

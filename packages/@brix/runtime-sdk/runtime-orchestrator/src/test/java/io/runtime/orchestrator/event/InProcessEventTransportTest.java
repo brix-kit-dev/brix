@@ -409,7 +409,8 @@ class InProcessEventTransportTest {
 
     private InProcessEventTransport transport() {
         PluginRuntimeDescriptor.EventSubscription subscription = new PluginRuntimeDescriptor.EventSubscription(
-            "projection", EVENT, ">=1.0.0 <2.0.0", "projection.v1", "event-standard", idempotencyPolicy, "projection-scope");
+            "projection", EVENT, ">=1.0.0 <2.0.0", "projection.v1", "event-standard", idempotencyPolicy, "projection-scope",
+            "event-standard", "partition-serial", PUBLISHER + "-owner");
         BoundEventHandler bound = new BoundEventHandler(SUBSCRIBER, subscription, new AcceptedHandler(), Accepted.class);
         EventSubscribers subscribers = new EventSubscribers() {
             @Override

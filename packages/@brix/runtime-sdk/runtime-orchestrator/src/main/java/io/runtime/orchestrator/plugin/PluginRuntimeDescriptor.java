@@ -23,8 +23,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
+import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.sdk.capability.registry.CapabilityDescriptor;
 import io.runtime.sdk.capability.registry.CapabilityRegistry;
@@ -36,9 +39,9 @@ import io.runtime.sdk.plugin.PluginIdentity;
  *
  * <p>This descriptor is intentionally L2B internal. Plugins receive only
  * {@link io.runtime.sdk.plugin.PluginContext}; Host code receives only bootstrap
- * state. The descriptor carries the minimal declaration set needed by Phase 2
- * to validate capability access and code bindings before the full manifest
- * schema migration phase lands.</p>
+ * state. Each declaration is complete: it has every field the manifest's JSON Schema
+ * requires of it (root BRX-RS-MANIFEST-017, MANIFEST-025), so the runtime never has to
+ * guess what a missing one means.</p>
  *
  * @author Runtime SDK Team
  * @since 3.0.10
@@ -54,13 +57,9 @@ public final class PluginRuntimeDescriptor {
     private final List<PermissionDeclaration> permissions;
     private final Set<String> queryHandlers;
     private final Set<String> commandHandlers;
-    private final Set<String> eventHandlers;
-    private final Set<String> tasks;
     private final DataDeclaration data;
     private final Map<String, EventPublication> eventPublications;
     private final Map<String, EventSubscription> eventSubscriptions;
-    private final Map<String, SubscriptionPolicies> subscriptionPolicies;
-    private final Map<String, String> publicationSchemas;
     private final Map<String, ProvidedCommand> providedCommands;
     private final Map<String, ConsumedCommand> consumedCommands;
     private final Map<String, ProvidedQuery> providedQueries;
@@ -70,22 +69,18 @@ public final class PluginRuntimeDescriptor {
     private final Map<String, io.runtime.orchestrator.external.ExternalServiceDeclaration> externalServices;
 
     private PluginRuntimeDescriptor(Builder builder) {
-        this.identity = Objects.requireNonNull(builder.identity, "identity must not be null");
-        this.version = requireText(builder.version, "version");
-        this.requiredCapabilities = copy(builder.requiredCapabilities);
-        this.optionalCapabilities = copy(builder.optionalCapabilities);
+        this.identity = builder.identity;
+        this.version = builder.version;
+        this.requiredCapabilities = Set.copyOf(builder.requiredCapabilities);
+        this.optionalCapabilities = Set.copyOf(builder.optionalCapabilities);
         this.endpoints = Map.copyOf(builder.endpoints);
         this.endpointIdsByHandler = Map.copyOf(builder.endpointIdsByHandler);
         this.permissions = List.copyOf(builder.permissions);
-        this.queryHandlers = copy(builder.queryHandlers);
-        this.commandHandlers = copy(builder.commandHandlers);
-        this.eventHandlers = copy(builder.eventHandlers);
-        this.tasks = copy(builder.tasks);
+        this.queryHandlers = handlerIds(builder.providedQueries.values(), ProvidedQuery::handlerId);
+        this.commandHandlers = handlerIds(builder.providedCommands.values(), ProvidedCommand::handlerId);
         this.data = builder.data;
         this.eventPublications = Map.copyOf(builder.eventPublications);
         this.eventSubscriptions = Map.copyOf(builder.eventSubscriptions);
-        this.subscriptionPolicies = Map.copyOf(builder.subscriptionPolicies);
-        this.publicationSchemas = Map.copyOf(builder.publicationSchemas);
         this.providedCommands = Map.copyOf(builder.providedCommands);
         this.consumedCommands = Map.copyOf(builder.consumedCommands);
         this.providedQueries = Map.copyOf(builder.providedQueries);
@@ -99,10 +94,11 @@ public final class PluginRuntimeDescriptor {
      * Creates a descriptor builder.
      *
      * @param pluginId plugin identifier from the manifest
+     * @param version plugin version from the manifest
      * @return descriptor builder
      */
-    public static Builder builder(String pluginId) {
-        return new Builder(new PluginIdentity(pluginId));
+    public static Builder builder(String pluginId, String version) {
+        return new Builder(new PluginIdentity(pluginId), requireText(version, "version"));
     }
 
     /**
@@ -236,7 +232,7 @@ public final class PluginRuntimeDescriptor {
      * @param id event handler id
      */
     public void requireEventHandler(String id) {
-        requireDeclared("event handler", id, eventHandlers);
+        requireDeclared("event handler", id, eventSubscriptions.keySet());
     }
 
     /**
@@ -255,24 +251,6 @@ public final class PluginRuntimeDescriptor {
      */
     public Map<String, EventSubscription> eventSubscriptions() {
         return eventSubscriptions;
-    }
-
-    /**
-     * Returns the timeout, concurrency and publisher policies of each subscription, by handler id.
-     *
-     * @return immutable policies
-     */
-    public Map<String, SubscriptionPolicies> subscriptionPolicies() {
-        return subscriptionPolicies;
-    }
-
-    /**
-     * Returns the {@code schemaRef} of each published event type.
-     *
-     * @return immutable schema references
-     */
-    public Map<String, String> publicationSchemas() {
-        return publicationSchemas;
     }
 
     /**
@@ -340,12 +318,12 @@ public final class PluginRuntimeDescriptor {
     }
 
     /**
-     * Validates that a manifest task id is declared.
+     * Validates that a manifest task handler id is declared.
      *
-     * @param id task id
+     * @param id task handler id
      */
     public void requireTask(String id) {
-        requireDeclared("managed task", id, tasks);
+        requireDeclared("managed task", id, providedTasks.keySet());
     }
 
     private boolean matches(Set<String> declarations, Class<?> capabilityType, CapabilityRegistry registry) {
@@ -379,24 +357,21 @@ public final class PluginRuntimeDescriptor {
         }
     }
 
-    private static Set<String> copy(Collection<String> source) {
-        if (source == null || source.isEmpty()) {
-            return Set.of();
-        }
-        LinkedHashSet<String> normalized = new LinkedHashSet<>();
-        for (String value : source) {
-            if (value != null && !value.isBlank()) {
-                normalized.add(value);
-            }
-        }
-        return Set.copyOf(normalized);
+    private static <T> Set<String> handlerIds(Collection<T> declarations, Function<T, String> handlerId) {
+        return declarations.stream().map(handlerId).collect(Collectors.toUnmodifiableSet());
+    }
+
+    /** The version a {@code brix://schemas/.../<version>} reference ends with, blank when it has none. */
+    private static String versionOf(String schemaRef) {
+        int slash = schemaRef.lastIndexOf('/');
+        return slash < 0 ? "" : schemaRef.substring(slash + 1);
     }
 
     private static String requireText(String value, String field) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(field + " must not be blank");
         }
-        return value;
+        return value.trim();
     }
 
     /**
@@ -405,20 +380,15 @@ public final class PluginRuntimeDescriptor {
     public static final class Builder {
 
         private final PluginIdentity identity;
+        private final String version;
         private final Set<String> requiredCapabilities = new LinkedHashSet<>();
         private final Set<String> optionalCapabilities = new LinkedHashSet<>();
         private final Map<String, EndpointDeclaration> endpoints = new LinkedHashMap<>();
         private final Map<String, String> endpointIdsByHandler = new LinkedHashMap<>();
         private final List<PermissionDeclaration> permissions = new ArrayList<>();
-        private final Set<String> queryHandlers = new LinkedHashSet<>();
-        private final Set<String> commandHandlers = new LinkedHashSet<>();
-        private final Set<String> eventHandlers = new LinkedHashSet<>();
-        private final Set<String> tasks = new LinkedHashSet<>();
         private DataDeclaration data = new DataDeclaration("", "", "");
         private final Map<String, EventPublication> eventPublications = new LinkedHashMap<>();
         private final Map<String, EventSubscription> eventSubscriptions = new LinkedHashMap<>();
-        private final Map<String, SubscriptionPolicies> subscriptionPolicies = new LinkedHashMap<>();
-        private final Map<String, String> publicationSchemas = new LinkedHashMap<>();
         private final Map<String, ProvidedCommand> providedCommands = new LinkedHashMap<>();
         private final Map<String, ProvidedTask> providedTasks = new LinkedHashMap<>();
         private final Map<String, io.runtime.orchestrator.external.ExternalServiceDeclaration> externalServices =
@@ -427,10 +397,10 @@ public final class PluginRuntimeDescriptor {
         private final Map<String, ProvidedQuery> providedQueries = new LinkedHashMap<>();
         private final Map<String, ConsumedQuery> consumedQueries = new LinkedHashMap<>();
         private final Map<String, ProvidedInternalContract> providedInternalContracts = new LinkedHashMap<>();
-        private String version = "0.0.0";
 
-        private Builder(PluginIdentity identity) {
+        private Builder(PluginIdentity identity, String version) {
             this.identity = identity;
+            this.version = version;
         }
 
         /**
@@ -440,20 +410,7 @@ public final class PluginRuntimeDescriptor {
          * @return this builder
          */
         public Builder requiredCapabilities(Collection<String> declarations) {
-            addAll(requiredCapabilities, declarations);
-            return this;
-        }
-
-        /**
-         * Sets the plugin version from the manifest.
-         *
-         * @param declaration plugin version
-         * @return this builder
-         */
-        public Builder version(String declaration) {
-            if (declaration != null && !declaration.isBlank()) {
-                this.version = declaration;
-            }
+            requiredCapabilities.addAll(declarations);
             return this;
         }
 
@@ -464,72 +421,25 @@ public final class PluginRuntimeDescriptor {
          * @return this builder
          */
         public Builder optionalCapabilities(Collection<String> declarations) {
-            addAll(optionalCapabilities, declarations);
+            optionalCapabilities.addAll(declarations);
             return this;
         }
 
         /**
-         * Adds declared endpoint ids.
+         * Declares an endpoint; its handler id is bound in {@code configure()}.
          *
-         * @param ids endpoint ids
+         * @param endpoint the declaration
          * @return this builder
+         * @throws PluginRuntimeException when another endpoint names the same handler
          */
-        public Builder endpoints(Collection<String> ids) {
-            if (ids != null) {
-                for (String id : ids) {
-                    endpoint(id, "", "", null);
-                }
+        public Builder endpoint(EndpointDeclaration endpoint) {
+            String previous = endpointIdsByHandler.putIfAbsent(endpoint.handlerId(), endpoint.id());
+            if (previous != null && !previous.equals(endpoint.id())) {
+                throw new PluginRuntimeException("Plugin '" + identity.pluginId() + "' names handler '"
+                    + endpoint.handlerId() + "' for both endpoint '" + previous + "' and endpoint '" + endpoint.id()
+                    + "'");
             }
-            return this;
-        }
-
-        /**
-         * Adds a declared endpoint.
-         *
-         * @param id endpoint id
-         * @param method endpoint method
-         * @param path endpoint path template
-         * @param accessPolicy declared endpoint access policy
-         * @return this builder
-         */
-        public Builder endpoint(String id, String method, String path, EndpointAccessPolicy accessPolicy) {
-            return endpoint(id, method, path, accessPolicy, null);
-        }
-
-        /**
-         * Declares an endpoint with the request and response contract its manifest names (standard-link plan L7.2,
-         * L7.3).
-         *
-         * @param id endpoint id
-         * @param method HTTP method
-         * @param path path template
-         * @param accessPolicy declared access policy
-         * @param contract request and response schemas and the success status; {@code null} for none
-         * @return this builder
-         */
-        public Builder endpoint(String id, String method, String path, EndpointAccessPolicy accessPolicy,
-                io.runtime.orchestrator.endpoint.EndpointContract contract) {
-            if (id != null && !id.isBlank()) {
-                endpoints.put(id, new EndpointDeclaration(id, method, path, accessPolicy, contract));
-            }
-            return this;
-        }
-
-        /**
-         * Records the handler id a declared endpoint's route names.
-         *
-         * @param handlerId the route's handler id
-         * @param endpointId the route's endpoint id
-         * @return this builder
-         */
-        public Builder endpointHandler(String handlerId, String endpointId) {
-            if (handlerId != null && !handlerId.isBlank() && endpointId != null && !endpointId.isBlank()) {
-                String previous = endpointIdsByHandler.putIfAbsent(handlerId, endpointId);
-                if (previous != null && !previous.equals(endpointId)) {
-                    throw new PluginRuntimeException("Plugin '" + identity.pluginId() + "' names handler '"
-                        + handlerId + "' for both endpoint '" + previous + "' and endpoint '" + endpointId + "'");
-                }
-            }
+            endpoints.put(endpoint.id(), endpoint);
             return this;
         }
 
@@ -541,40 +451,7 @@ public final class PluginRuntimeDescriptor {
          * @return this builder
          */
         public Builder permission(String id, List<TenantGrantTable.Grant> grants) {
-            permissions.add(new PermissionDeclaration(id, grants == null ? List.of() : grants));
-            return this;
-        }
-
-        /**
-         * Adds declared query handler ids.
-         *
-         * @param ids query handler ids
-         * @return this builder
-         */
-        public Builder queryHandlers(Collection<String> ids) {
-            addAll(queryHandlers, ids);
-            return this;
-        }
-
-        /**
-         * Adds declared command handler ids.
-         *
-         * @param ids command handler ids
-         * @return this builder
-         */
-        public Builder commandHandlers(Collection<String> ids) {
-            addAll(commandHandlers, ids);
-            return this;
-        }
-
-        /**
-         * Adds declared event handler ids.
-         *
-         * @param ids event handler ids
-         * @return this builder
-         */
-        public Builder eventHandlers(Collection<String> ids) {
-            addAll(eventHandlers, ids);
+            permissions.add(new PermissionDeclaration(id, grants));
             return this;
         }
 
@@ -594,41 +471,12 @@ public final class PluginRuntimeDescriptor {
         /**
          * Declares a command the plugin provides; its handler id is bound in {@code configure()}.
          *
-         * @param commandType the command type
-         * @param handlerId the handler id
-         * @param version the version of the command's request schema
-         * @return this builder
-         */
-        public Builder providedCommand(String commandType, String handlerId, String version) {
-            return providedCommand(new ProvidedCommand(commandType, handlerId, version));
-        }
-
-        /**
-         * Declares a command the plugin provides, with its policies.
-         *
          * @param command the declaration
          * @return this builder
          */
         public Builder providedCommand(ProvidedCommand command) {
-            if (!command.commandType().isEmpty()) {
-                providedCommands.put(command.commandType(), command);
-                if (!command.handlerId().isEmpty()) {
-                    commandHandlers.add(command.handlerId());
-                }
-            }
+            providedCommands.put(command.commandType(), command);
             return this;
-        }
-
-        /**
-         * Declares a command the plugin submits.
-         *
-         * @param commandType the command type
-         * @param versionRange the versions it sends
-         * @param required whether the plugin cannot run without a provider
-         * @return this builder
-         */
-        public Builder consumedCommand(String commandType, String versionRange, boolean required) {
-            return consumedCommand(new ConsumedCommand(commandType, versionRange, required));
         }
 
         /**
@@ -638,9 +486,7 @@ public final class PluginRuntimeDescriptor {
          * @return this builder
          */
         public Builder consumedCommand(ConsumedCommand command) {
-            if (!command.commandType().isEmpty()) {
-                consumedCommands.put(command.commandType(), command);
-            }
+            consumedCommands.put(command.commandType(), command);
             return this;
         }
 
@@ -651,12 +497,7 @@ public final class PluginRuntimeDescriptor {
          * @return this builder
          */
         public Builder providedQuery(ProvidedQuery query) {
-            if (!query.queryType().isEmpty()) {
-                providedQueries.put(query.key(), query);
-                if (!query.handlerId().isEmpty()) {
-                    queryHandlers.add(query.handlerId());
-                }
-            }
+            providedQueries.put(query.key(), query);
             return this;
         }
 
@@ -667,188 +508,51 @@ public final class PluginRuntimeDescriptor {
          * @return this builder
          */
         public Builder consumedQuery(ConsumedQuery query) {
-            if (!query.queryType().isEmpty()) {
-                consumedQueries.put(query.queryType(), query);
-            }
+            consumedQueries.put(query.queryType(), query);
             return this;
         }
 
         /**
-         * Records the schema a published event type refers to.
+         * Declares an event type the plugin publishes.
          *
-         * @param eventType published event type
-         * @param schemaRef its {@code schemaRef}
+         * @param publication the declaration
          * @return this builder
          */
-        public Builder publicationSchema(String eventType, String schemaRef) {
-            if (eventType != null && !eventType.isBlank() && schemaRef != null && !schemaRef.isBlank()) {
-                publicationSchemas.put(eventType, schemaRef.trim());
-            }
+        public Builder eventPublication(EventPublication publication) {
+            eventPublications.put(publication.id(), publication);
             return this;
         }
 
         /**
-         * Records a subscription's timeout, concurrency and publisher policies.
+         * Declares an event type the plugin subscribes to; its handler id is bound in {@code configure()}.
          *
-         * @param handlerId the subscription's handler id
-         * @param timeoutPolicyRef timeout policy reference
-         * @param concurrencyPolicyRef concurrency policy reference
-         * @param publisherPolicyRef publisher policy reference
+         * @param subscription the declaration
          * @return this builder
          */
-        public Builder subscriptionPolicies(
-                String handlerId, String timeoutPolicyRef, String concurrencyPolicyRef, String publisherPolicyRef) {
-            if (handlerId != null && !handlerId.isBlank()) {
-                subscriptionPolicies.put(handlerId.trim(),
-                    new SubscriptionPolicies(timeoutPolicyRef, concurrencyPolicyRef, publisherPolicyRef));
-            }
+        public Builder eventSubscription(EventSubscription subscription) {
+            eventSubscriptions.put(subscription.handlerId(), subscription);
             return this;
         }
 
         /**
-         * Adds a published event declaration.
+         * Declares an internal contract the plugin provides.
          *
-         * @param id event contract id
-         * @param version event schema version
-         * @param reliability manifest reliability declaration
+         * @param contract the declaration
          * @return this builder
          */
-        public Builder eventPublication(String id, String version, EventReliability reliability) {
-            EventPublication publication = new EventPublication(id, version, reliability);
-            if (!publication.id().isBlank()) {
-                eventPublications.put(publication.id(), publication);
-            }
+        public Builder providedInternalContract(ProvidedInternalContract contract) {
+            providedInternalContracts.put(contract.contractId(), contract);
             return this;
         }
 
         /**
-         * Adds an event subscription declaration.
-         *
-         * @param subscriptionId subscription id
-         * @param eventType event contract id
-         * @param schemaRange accepted schema range
-         * @param handlerId handler id bound by {@code configure()}
-         * @param retryPolicyRef retry policy reference
-         * @param idempotencyPolicyRef idempotency policy reference
-         * @return this builder
-         */
-        public Builder eventSubscription(
-                String subscriptionId,
-                String eventType,
-                String schemaRange,
-                String handlerId,
-                String retryPolicyRef,
-                String idempotencyPolicyRef) {
-            return eventSubscription(subscriptionId, eventType, schemaRange, handlerId, retryPolicyRef,
-                idempotencyPolicyRef, "");
-        }
-
-        /**
-         * Adds an event subscription declaration with its scope policy.
-         *
-         * @param subscriptionId subscription id
-         * @param eventType event contract id
-         * @param schemaRange accepted schema range
-         * @param handlerId handler id
-         * @param retryPolicyRef retry policy reference
-         * @param idempotencyPolicyRef idempotency policy reference
-         * @param scopePolicyRef scope policy reference
-         * @return this builder
-         */
-        public Builder eventSubscription(
-                String subscriptionId,
-                String eventType,
-                String schemaRange,
-                String handlerId,
-                String retryPolicyRef,
-                String idempotencyPolicyRef,
-                String scopePolicyRef) {
-            EventSubscription subscription = new EventSubscription(
-                subscriptionId,
-                eventType,
-                schemaRange,
-                handlerId,
-                retryPolicyRef,
-                idempotencyPolicyRef,
-                scopePolicyRef);
-            if (!subscription.handlerId().isBlank()) {
-                eventSubscriptions.put(subscription.handlerId(), subscription);
-                eventHandlers.add(subscription.handlerId());
-            }
-            return this;
-        }
-
-        /**
-         * Adds a provided internal contract declaration.
-         *
-         * @param contractId stable internal contract id
-         * @param contractType internal contract Java type
-         * @param contractVersion semantic contract version
-         * @param providerId stable provider id
-         * @param owner owning plugin id
-         * @return this builder
-         */
-        public Builder providedInternalContract(
-                String contractId,
-                String contractType,
-                String contractVersion,
-                String providerId,
-                String owner) {
-            return providedInternalContract(contractId, contractType, contractVersion, providerId, owner, Set.of());
-        }
-
-        /**
-         * Adds a provided internal contract.
-         *
-         * @param contractId stable contract identifier
-         * @param contractType contract interface name
-         * @param contractVersion exact contract version
-         * @param providerId provider identifier
-         * @param owner owning plugin
-         * @param replayableWrites the write methods whose results the runtime may keep
-         * @return this builder
-         */
-        public Builder providedInternalContract(
-                String contractId,
-                String contractType,
-                String contractVersion,
-                String providerId,
-                String owner,
-                Collection<String> replayableWrites) {
-            if (contractId != null && !contractId.isBlank()) {
-                providedInternalContracts.put(contractId, new ProvidedInternalContract(
-                    contractId,
-                    contractType,
-                    contractVersion,
-                    providerId,
-                    owner,
-                    Set.copyOf(replayableWrites)));
-            }
-            return this;
-        }
-
-        /**
-         * Adds declared managed task ids.
-         *
-         * @param ids managed task ids
-         * @return this builder
-         */
-        public Builder tasks(Collection<String> ids) {
-            addAll(tasks, ids);
-            return this;
-        }
-
-        /**
-         * Declares a task the plugin provides, with its policies; its handler id becomes a declared task.
+         * Declares a task the plugin provides; its handler id is bound in {@code configure()}.
          *
          * @param task the declaration
          * @return this builder
          */
         public Builder providedTask(ProvidedTask task) {
-            if (!task.handlerId().isEmpty()) {
-                providedTasks.put(task.handlerId(), task);
-                tasks.add(task.handlerId());
-            }
+            providedTasks.put(task.handlerId(), task);
             return this;
         }
 
@@ -871,46 +575,31 @@ public final class PluginRuntimeDescriptor {
         public PluginRuntimeDescriptor build() {
             return new PluginRuntimeDescriptor(this);
         }
-
-        private static void addAll(Set<String> target, Collection<String> values) {
-            if (values == null) {
-                return;
-            }
-            for (String value : values) {
-                if (value != null && !value.isBlank()) {
-                    target.add(value);
-                }
-            }
-        }
     }
 
     /**
-     * Manifest-declared endpoint routing metadata.
+     * Manifest-declared endpoint (root BRX-RS-MANIFEST-017).
      *
      * @param id endpoint id
      * @param method HTTP method
      * @param path route path template
-     * @param accessPolicy declared access policy; {@code null} for legacy
-     *        id-only declarations, which cannot be published
+     * @param handlerId its handler id
+     * @param accessPolicy declared access policy
+     * @param contract request and response schemas, the success status, the deadline and how its results are replayed
      */
-    public record EndpointDeclaration(String id, String method, String path, EndpointAccessPolicy accessPolicy,
-            io.runtime.orchestrator.endpoint.EndpointContract contract) {
+    public record EndpointDeclaration(String id, String method, String path, String handlerId,
+            EndpointAccessPolicy accessPolicy, EndpointContract contract) {
 
         /**
          * Creates an endpoint declaration.
          */
         public EndpointDeclaration {
-            id = id == null ? "" : id.trim();
-            method = method == null ? "" : method.trim();
-            path = path == null ? "" : path.trim();
-            contract = contract != null ? contract : io.runtime.orchestrator.endpoint.EndpointContract.none();
-        }
-
-        /**
-         * Creates a declaration without a request or response contract.
-         */
-        public EndpointDeclaration(String id, String method, String path, EndpointAccessPolicy accessPolicy) {
-            this(id, method, path, accessPolicy, null);
+            id = requireText(id, "endpointId");
+            method = requireText(method, "method");
+            path = requireText(path, "path");
+            handlerId = requireText(handlerId, "handlerId");
+            Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
+            Objects.requireNonNull(contract, "contract must not be null");
         }
     }
 
@@ -926,13 +615,14 @@ public final class PluginRuntimeDescriptor {
          * Creates a permission declaration.
          */
         public PermissionDeclaration {
-            id = id == null ? "" : id.trim();
+            id = requireText(id, "permissionId");
             grants = List.copyOf(Objects.requireNonNull(grants, "grants must not be null"));
         }
     }
 
     /**
-     * Manifest-declared data ownership metadata for reliable message gates.
+     * Manifest-declared data ownership metadata for reliable message gates. The section is optional, and so are its two
+     * tables: each is blank when not declared.
      *
      * @param storageId immutable storage id
      * @param outbox canonical outbox table
@@ -956,16 +646,18 @@ public final class PluginRuntimeDescriptor {
      * @param id event contract id
      * @param version schema version
      * @param reliability reliability policy
+     * @param schemaRef the {@code brix://schemas/...} reference of its payload's schema
      */
-    public record EventPublication(String id, String version, EventReliability reliability) {
+    public record EventPublication(String id, String version, EventReliability reliability, String schemaRef) {
 
         /**
          * Creates an event publication declaration.
          */
         public EventPublication {
-            id = id == null ? "" : id.trim();
-            version = version == null ? "" : version.trim();
+            id = requireText(id, "eventType");
+            version = requireText(version, "version");
             Objects.requireNonNull(reliability, "reliability must not be null");
+            schemaRef = requireText(schemaRef, "schemaRef");
         }
 
         /**
@@ -988,6 +680,9 @@ public final class PluginRuntimeDescriptor {
      * @param retryPolicyRef retry policy reference
      * @param idempotencyPolicyRef idempotency policy reference
      * @param scopePolicyRef scope policy reference, such as a registered cross-tenant policy
+     * @param timeoutPolicyRef timeout policy reference
+     * @param concurrencyPolicyRef concurrency policy reference
+     * @param publisherPolicyRef publisher policy reference: whose events the subscription takes
      */
     public record EventSubscription(
             String subscriptionId,
@@ -996,7 +691,10 @@ public final class PluginRuntimeDescriptor {
             String handlerId,
             String retryPolicyRef,
             String idempotencyPolicyRef,
-            String scopePolicyRef) {
+            String scopePolicyRef,
+            String timeoutPolicyRef,
+            String concurrencyPolicyRef,
+            String publisherPolicyRef) {
 
         /** The idempotency policy that records each delivered event in the owner's persistent inbox. */
         public static final String PERSISTENT_INBOX = "persistent-inbox";
@@ -1014,26 +712,16 @@ public final class PluginRuntimeDescriptor {
          * Creates an event subscription declaration.
          */
         public EventSubscription {
-            subscriptionId = subscriptionId == null ? "" : subscriptionId.trim();
-            eventType = eventType == null ? "" : eventType.trim();
-            schemaRange = schemaRange == null ? "" : schemaRange.trim();
-            handlerId = handlerId == null ? "" : handlerId.trim();
-            retryPolicyRef = retryPolicyRef == null ? "" : retryPolicyRef.trim();
-            idempotencyPolicyRef = idempotencyPolicyRef == null ? "" : idempotencyPolicyRef.trim();
-            scopePolicyRef = scopePolicyRef == null ? "" : scopePolicyRef.trim();
-        }
-
-        /**
-         * Creates an event subscription declaration without a scope policy.
-         */
-        public EventSubscription(
-                String subscriptionId,
-                String eventType,
-                String schemaRange,
-                String handlerId,
-                String retryPolicyRef,
-                String idempotencyPolicyRef) {
-            this(subscriptionId, eventType, schemaRange, handlerId, retryPolicyRef, idempotencyPolicyRef, "");
+            subscriptionId = requireText(subscriptionId, "subscriptionId");
+            eventType = requireText(eventType, "eventType");
+            schemaRange = requireText(schemaRange, "schemaRange");
+            handlerId = requireText(handlerId, "handlerId");
+            retryPolicyRef = requireText(retryPolicyRef, "retryPolicyRef");
+            idempotencyPolicyRef = requireText(idempotencyPolicyRef, "idempotencyPolicyRef");
+            scopePolicyRef = requireText(scopePolicyRef, "scopePolicyRef");
+            timeoutPolicyRef = requireText(timeoutPolicyRef, "timeoutPolicyRef");
+            concurrencyPolicyRef = requireText(concurrencyPolicyRef, "concurrencyPolicyRef");
+            publisherPolicyRef = requireText(publisherPolicyRef, "publisherPolicyRef");
         }
 
         /**
@@ -1047,11 +735,10 @@ public final class PluginRuntimeDescriptor {
     }
 
     /**
-     * A command the plugin provides.
+     * A command the plugin provides. Its version is the version its request schema carries.
      *
      * @param commandType the command type
      * @param handlerId its handler id
-     * @param version the version of its request schema
      * @param retryPolicyRef retry policy reference
      * @param timeoutPolicyRef timeout policy reference
      * @param concurrencyPolicyRef concurrency policy reference
@@ -1061,49 +748,32 @@ public final class PluginRuntimeDescriptor {
      * @param requestSchemaRef the request schema the manifest declares, {@code brix://schemas/...}; a sender's
      *     generated request type carries exactly this schema when the owner runs on its host (root A-22, D169)
      */
-    public record ProvidedCommand(String commandType, String handlerId, String version, String retryPolicyRef,
+    public record ProvidedCommand(String commandType, String handlerId, String retryPolicyRef,
             String timeoutPolicyRef, String concurrencyPolicyRef, String scopePolicyRef, String accessPolicyRef,
             String idempotencyPolicyRef, String requestSchemaRef) {
 
         /**
-         * Creates the declaration, blank when not declared.
+         * Creates the declaration.
          */
         public ProvidedCommand {
-            commandType = commandType == null ? "" : commandType.trim();
-            handlerId = handlerId == null ? "" : handlerId.trim();
-            version = version == null ? "" : version.trim();
-            retryPolicyRef = retryPolicyRef == null ? "" : retryPolicyRef.trim();
-            timeoutPolicyRef = timeoutPolicyRef == null ? "" : timeoutPolicyRef.trim();
-            concurrencyPolicyRef = concurrencyPolicyRef == null ? "" : concurrencyPolicyRef.trim();
-            scopePolicyRef = scopePolicyRef == null ? "" : scopePolicyRef.trim();
-            accessPolicyRef = accessPolicyRef == null ? "" : accessPolicyRef.trim();
-            idempotencyPolicyRef = idempotencyPolicyRef == null ? "" : idempotencyPolicyRef.trim();
-            requestSchemaRef = requestSchemaRef == null ? "" : requestSchemaRef.trim();
+            commandType = requireText(commandType, "commandType");
+            handlerId = requireText(handlerId, "handlerId");
+            retryPolicyRef = requireText(retryPolicyRef, "retryPolicyRef");
+            timeoutPolicyRef = requireText(timeoutPolicyRef, "timeoutPolicyRef");
+            concurrencyPolicyRef = requireText(concurrencyPolicyRef, "concurrencyPolicyRef");
+            scopePolicyRef = requireText(scopePolicyRef, "scopePolicyRef");
+            accessPolicyRef = requireText(accessPolicyRef, "accessPolicyRef");
+            idempotencyPolicyRef = requireText(idempotencyPolicyRef, "idempotencyPolicyRef");
+            requestSchemaRef = requireText(requestSchemaRef, "request.schemaRef");
         }
 
         /**
-         * Creates a declaration with every policy and no request schema, as a descriptor built in code may have.
+         * Returns the contract version, the version of the request schema.
+         *
+         * @return {@code major.minor.patch}, or blank when the schema reference has none
          */
-        public ProvidedCommand(String commandType, String handlerId, String version, String retryPolicyRef,
-                String timeoutPolicyRef, String concurrencyPolicyRef, String scopePolicyRef, String accessPolicyRef,
-                String idempotencyPolicyRef) {
-            this(commandType, handlerId, version, retryPolicyRef, timeoutPolicyRef, concurrencyPolicyRef,
-                scopePolicyRef, accessPolicyRef, idempotencyPolicyRef, "");
-        }
-
-        /**
-         * Creates a declaration with the delivery policies only, as descriptors before 3.3.0 did.
-         */
-        public ProvidedCommand(String commandType, String handlerId, String version, String retryPolicyRef,
-                String timeoutPolicyRef, String concurrencyPolicyRef) {
-            this(commandType, handlerId, version, retryPolicyRef, timeoutPolicyRef, concurrencyPolicyRef, "", "", "");
-        }
-
-        /**
-         * Creates a declaration without policies.
-         */
-        public ProvidedCommand(String commandType, String handlerId, String version) {
-            this(commandType, handlerId, version, "", "", "");
+        public String version() {
+            return versionOf(requestSchemaRef);
         }
     }
 
@@ -1135,19 +805,20 @@ public final class PluginRuntimeDescriptor {
         public static final String TRANSACTION_NONE = "none";
 
         /**
-         * Creates the declaration, blank when not declared; the transaction defaults to {@code required}.
+         * Creates the declaration; the transaction, the one field a manifest may leave out, defaults to
+         * {@code required}.
          */
         public ProvidedTask {
-            taskId = taskId == null ? "" : taskId.trim();
-            handlerId = handlerId == null ? "" : handlerId.trim();
-            scopePolicyRef = scopePolicyRef == null ? "" : scopePolicyRef.trim();
-            executionIdentityPolicyRef = executionIdentityPolicyRef == null ? "" : executionIdentityPolicyRef.trim();
-            triggerPolicyRef = triggerPolicyRef == null ? "" : triggerPolicyRef.trim();
-            timeoutPolicyRef = timeoutPolicyRef == null ? "" : timeoutPolicyRef.trim();
-            concurrencyPolicyRef = concurrencyPolicyRef == null ? "" : concurrencyPolicyRef.trim();
-            retryPolicyRef = retryPolicyRef == null ? "" : retryPolicyRef.trim();
-            idempotencyPolicyRef = idempotencyPolicyRef == null ? "" : idempotencyPolicyRef.trim();
-            transaction = transaction == null || transaction.isBlank() ? TRANSACTION_REQUIRED : transaction.trim();
+            taskId = requireText(taskId, "taskId");
+            handlerId = requireText(handlerId, "handlerId");
+            scopePolicyRef = requireText(scopePolicyRef, "scopePolicyRef");
+            executionIdentityPolicyRef = requireText(executionIdentityPolicyRef, "executionIdentityPolicyRef");
+            triggerPolicyRef = requireText(triggerPolicyRef, "triggerPolicyRef");
+            timeoutPolicyRef = requireText(timeoutPolicyRef, "timeoutPolicyRef");
+            concurrencyPolicyRef = requireText(concurrencyPolicyRef, "concurrencyPolicyRef");
+            retryPolicyRef = requireText(retryPolicyRef, "retryPolicyRef");
+            idempotencyPolicyRef = requireText(idempotencyPolicyRef, "idempotencyPolicyRef");
+            transaction = transaction == null ? TRANSACTION_REQUIRED : requireText(transaction, "transaction");
         }
     }
 
@@ -1162,11 +833,11 @@ public final class PluginRuntimeDescriptor {
     public record ConsumedCommand(String commandType, String versionRange, boolean required) {
 
         /**
-         * Creates the declaration, blank when not declared.
+         * Creates the declaration.
          */
         public ConsumedCommand {
-            commandType = commandType == null ? "" : commandType.trim();
-            versionRange = versionRange == null ? "" : versionRange.trim();
+            commandType = requireText(commandType, "commandType");
+            versionRange = requireText(versionRange, "versionRange");
         }
     }
 
@@ -1186,17 +857,17 @@ public final class PluginRuntimeDescriptor {
             String scopePolicyRef, String accessPolicyRef, String timeoutPolicyRef, String concurrencyPolicyRef) {
 
         /**
-         * Creates the declaration, blank when not declared.
+         * Creates the declaration.
          */
         public ProvidedQuery {
-            queryType = queryType == null ? "" : queryType.trim();
-            requestSchemaRef = requestSchemaRef == null ? "" : requestSchemaRef.trim();
-            responseSchemaRef = responseSchemaRef == null ? "" : responseSchemaRef.trim();
-            handlerId = handlerId == null ? "" : handlerId.trim();
-            scopePolicyRef = scopePolicyRef == null ? "" : scopePolicyRef.trim();
-            accessPolicyRef = accessPolicyRef == null ? "" : accessPolicyRef.trim();
-            timeoutPolicyRef = timeoutPolicyRef == null ? "" : timeoutPolicyRef.trim();
-            concurrencyPolicyRef = concurrencyPolicyRef == null ? "" : concurrencyPolicyRef.trim();
+            queryType = requireText(queryType, "queryType");
+            requestSchemaRef = requireText(requestSchemaRef, "request.schemaRef");
+            responseSchemaRef = requireText(responseSchemaRef, "response.schemaRef");
+            handlerId = requireText(handlerId, "handlerId");
+            scopePolicyRef = requireText(scopePolicyRef, "scopePolicyRef");
+            accessPolicyRef = requireText(accessPolicyRef, "accessPolicyRef");
+            timeoutPolicyRef = requireText(timeoutPolicyRef, "timeoutPolicyRef");
+            concurrencyPolicyRef = requireText(concurrencyPolicyRef, "concurrencyPolicyRef");
         }
 
         /**
@@ -1205,8 +876,7 @@ public final class PluginRuntimeDescriptor {
          * @return {@code major.minor.patch}, or blank when the schema reference has none
          */
         public String version() {
-            int slash = requestSchemaRef.lastIndexOf('/');
-            return slash < 0 ? "" : requestSchemaRef.substring(slash + 1);
+            return versionOf(requestSchemaRef);
         }
 
         /**
@@ -1258,32 +928,13 @@ public final class PluginRuntimeDescriptor {
             String retryPolicyRef) {
 
         /**
-         * Creates the declaration, blank when not declared.
+         * Creates the declaration.
          */
         public ConsumedQuery {
-            queryType = queryType == null ? "" : queryType.trim();
-            versionRange = versionRange == null ? "" : versionRange.trim();
-            timeoutPolicyRef = timeoutPolicyRef == null ? "" : timeoutPolicyRef.trim();
-            retryPolicyRef = retryPolicyRef == null ? "" : retryPolicyRef.trim();
-        }
-    }
-
-    /**
-     * A subscription's policies beyond retry, idempotency and scope.
-     *
-     * @param timeoutPolicyRef timeout policy reference
-     * @param concurrencyPolicyRef concurrency policy reference
-     * @param publisherPolicyRef publisher policy reference
-     */
-    public record SubscriptionPolicies(String timeoutPolicyRef, String concurrencyPolicyRef, String publisherPolicyRef) {
-
-        /**
-         * Creates the policies, blank when not declared.
-         */
-        public SubscriptionPolicies {
-            timeoutPolicyRef = timeoutPolicyRef == null ? "" : timeoutPolicyRef.trim();
-            concurrencyPolicyRef = concurrencyPolicyRef == null ? "" : concurrencyPolicyRef.trim();
-            publisherPolicyRef = publisherPolicyRef == null ? "" : publisherPolicyRef.trim();
+            queryType = requireText(queryType, "queryType");
+            versionRange = requireText(versionRange, "versionRange");
+            timeoutPolicyRef = requireText(timeoutPolicyRef, "timeoutPolicyRef");
+            retryPolicyRef = requireText(retryPolicyRef, "retryPolicyRef");
         }
     }
 

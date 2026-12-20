@@ -77,7 +77,7 @@ class QueryRuntimeTest {
 
     @Test
     void aQueryProvidedTwiceFailsEachProvider() {
-        PluginRuntimeDescriptor second = PluginRuntimeDescriptor.builder("second-provider").version("1.0.0")
+        PluginRuntimeDescriptor second = PluginRuntimeDescriptor.builder("second-provider", "1.0.0")
             .providedQuery(provided(QueryPolicies.ACCESS_DECLARED_CONSUMERS, QueryPolicies.SCOPE_CALLER_TENANT))
             .build();
 
@@ -100,7 +100,7 @@ class QueryRuntimeTest {
 
     @Test
     void aConsumerOutsideTheProvidersVersionFails() {
-        PluginRuntimeDescriptor consumer = PluginRuntimeDescriptor.builder(CONSUMER).version("1.0.0")
+        PluginRuntimeDescriptor consumer = PluginRuntimeDescriptor.builder(CONSUMER, "1.0.0")
             .consumedQuery(new PluginRuntimeDescriptor.ConsumedQuery(QUERY, ">=2.0.0 <3.0.0", true,
                 QueryPolicies.TIMEOUT_INTERACTIVE, QueryPolicies.RETRY_NONE))
             .build();
@@ -113,11 +113,11 @@ class QueryRuntimeTest {
 
     @Test
     void requiredQueriesInACycleFailEveryPluginOfTheCycle() {
-        PluginRuntimeDescriptor a = PluginRuntimeDescriptor.builder("plugin-a").version("1.0.0")
+        PluginRuntimeDescriptor a = PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
             .providedQuery(query("plugin-a.read", "a.read.v1"))
             .consumedQuery(uses("plugin-b.read"))
             .build();
-        PluginRuntimeDescriptor b = PluginRuntimeDescriptor.builder("plugin-b").version("1.0.0")
+        PluginRuntimeDescriptor b = PluginRuntimeDescriptor.builder("plugin-b", "1.0.0")
             .providedQuery(query("plugin-b.read", "b.read.v1"))
             .consumedQuery(uses("plugin-a.read"))
             .build();
@@ -130,7 +130,7 @@ class QueryRuntimeTest {
 
     @Test
     void aProviderWhosePolicyOrPermissionDoesNotResolveFailsAndSoDoesItsRequiredConsumer() {
-        PluginRuntimeDescriptor unknownPolicy = PluginRuntimeDescriptor.builder(PROVIDER).version("1.0.0")
+        PluginRuntimeDescriptor unknownPolicy = PluginRuntimeDescriptor.builder(PROVIDER, "1.0.0")
             .providedQuery(new PluginRuntimeDescriptor.ProvidedQuery(QUERY, REQUEST_SCHEMA, RESULT_SCHEMA,
                 "find-thing.v1", QueryPolicies.SCOPE_CALLER_TENANT, QueryPolicies.ACCESS_DECLARED_CONSUMERS,
                 "event-standard", QueryPolicies.CONCURRENCY_STANDARD))
@@ -141,7 +141,7 @@ class QueryRuntimeTest {
         assertTrue(failures.get(PROVIDER).contains("event-standard"));
         assertTrue(failures.get(CONSUMER).contains("no plugin on this host provides"), "resolved again without it");
 
-        PluginRuntimeDescriptor undeclaredPermission = PluginRuntimeDescriptor.builder(PROVIDER).version("1.0.0")
+        PluginRuntimeDescriptor undeclaredPermission = PluginRuntimeDescriptor.builder(PROVIDER, "1.0.0")
             .providedQuery(provided(QueryPolicies.ACCESS_ON_BEHALF_OF + PERMISSION, QueryPolicies.SCOPE_CALLER_TENANT))
             .build();
         assertTrue(queries.resolve(plugins(undeclaredPermission), LOADER).get(PROVIDER).contains("does not declare"));
@@ -149,7 +149,7 @@ class QueryRuntimeTest {
 
     @Test
     void aProviderWhoseSchemaNoArtifactShipsFails() {
-        PluginRuntimeDescriptor missing = PluginRuntimeDescriptor.builder(PROVIDER).version("1.0.0")
+        PluginRuntimeDescriptor missing = PluginRuntimeDescriptor.builder(PROVIDER, "1.0.0")
             .providedQuery(new PluginRuntimeDescriptor.ProvidedQuery(QUERY, REQUEST_SCHEMA,
                 "brix://schemas/test-provider/missing/1.0.0", "find-thing.v1", QueryPolicies.SCOPE_CALLER_TENANT,
                 QueryPolicies.ACCESS_DECLARED_CONSUMERS, QueryPolicies.TIMEOUT_INTERACTIVE,
@@ -199,14 +199,14 @@ class QueryRuntimeTest {
     }
 
     private static PluginRuntimeDescriptor provider(String access) {
-        return PluginRuntimeDescriptor.builder(PROVIDER).version("1.0.0")
+        return PluginRuntimeDescriptor.builder(PROVIDER, "1.0.0")
             .permission(PERMISSION, List.of())
             .providedQuery(provided(access, QueryPolicies.SCOPE_CALLER_TENANT))
             .build();
     }
 
     private static PluginRuntimeDescriptor consumer(boolean required) {
-        return PluginRuntimeDescriptor.builder(CONSUMER).version("1.0.0")
+        return PluginRuntimeDescriptor.builder(CONSUMER, "1.0.0")
             .consumedQuery(consumed(required, QueryPolicies.RETRY_NONE))
             .build();
     }

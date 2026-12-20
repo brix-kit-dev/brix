@@ -36,6 +36,7 @@ import io.brix.architecture.guard.rules.NoSpringContainerApiRule;
 import io.brix.architecture.guard.rules.NoSpringMvcControllerRule;
 import io.brix.architecture.guard.rules.NoUnmanagedThreadsRule;
 import io.brix.architecture.guard.rules.OnlyRuntimeSdkApiRule;
+import io.brix.architecture.guard.rules.PluginManifestResourceRule;
 import io.brix.architecture.guard.rules.DataOwnershipRule;
 import io.brix.architecture.guard.rules.NoCyclicDependencyRule;
 import io.brix.architecture.guard.rules.OutboxConsistencyRule;
@@ -375,4 +376,14 @@ public class PluginProfile {
      */
     @ArchTest
     static final ArchRule noUnmanagedThreads = NoUnmanagedThreadsRule.rule();
+
+    // ==================== Rule 18: One plugin manifest (root MANIFEST-001) ====================
+
+    /**
+     * One declaration: no plugin manifest at another place of the module than
+     * {@code META-INF/brix/plugin-manifest.yaml}, in JSON or in YAML, and no {@code BrixPlugin} provider without it
+     * (root BRX-RS-MANIFEST-001, MANIFEST-003)
+     */
+    @ArchTest
+    static final ArchRule onePluginManifest = PluginManifestResourceRule.rule();
 }

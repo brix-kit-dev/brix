@@ -38,8 +38,10 @@ class CustodialWriteManifestTest {
 
     @Test
     void onlyARegisteredRuntimeCustodianMayWrite() {
-        assertRejected(registration("sys_platform_audit_log", "platform-tenant", "[INSERT]", "[action]",
-            "brix://schemas/platform-audit/policy-use-record/1.0.0"), "custodian");
+        String another = registration("sys_platform_audit_log", "platform-tenant", "[INSERT]", "[action]",
+            "brix://schemas/platform-audit/policy-use-record/1.0.0");
+        assertRejected(another, "[data.custodialWrites[0].custodian]");
+        assertRejected(another.replace("      custodian: platform-tenant\n", ""), "[data.custodialWrites[0].custodian]");
     }
 
     @Test

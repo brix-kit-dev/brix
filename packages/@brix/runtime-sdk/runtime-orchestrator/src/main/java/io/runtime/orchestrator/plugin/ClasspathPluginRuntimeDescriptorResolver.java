@@ -22,31 +22,29 @@ import java.net.URISyntaxException;
 import java.net.URL;
 import java.security.CodeSource;
 import java.util.ArrayList;
-import java.util.Enumeration;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.json.JsonMapper;
+import java.util.Set;
 
 import io.runtime.manifest.loader.PluginManifestLoader;
 import io.runtime.manifest.model.PluginManifest;
 import io.runtime.manifest.validation.PluginManifestValidator;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
+import io.runtime.orchestrator.endpoint.EndpointContract;
+import io.runtime.orchestrator.endpoint.EndpointPolicies;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
+import io.runtime.orchestrator.external.ExternalServiceDeclaration;
 import io.runtime.sdk.event.EventReliability;
 import io.runtime.sdk.plugin.BrixPlugin;
 
 /**
  * Resolves runtime descriptors from classpath plugin manifests.
  *
- * <p>The active v3.0.10 manifest path is
- * {@value PluginManifestValidator#ACTIVE_MANIFEST_RESOURCE}. Legacy JSON at
- * {@code META-INF/plugin-manifest.json} remains a read-only compatibility input
- * only when no active YAML manifest exists for the same plugin artifact.</p>
+ * <p>The one file that declares a plugin is {@value PluginManifestValidator#ACTIVE_MANIFEST_RESOURCE} in the artifact
+ * that publishes its provider (root BRX-RS-MANIFEST-001, MANIFEST-003), checked against the manifest's JSON Schema when
+ * it is read. {@link ServiceLoaderPluginDiscovery} refuses a manifest at any other place.</p>
  *
  * @author Runtime SDK Team
  * @since 3.0.10
@@ -54,21 +52,7 @@ import io.runtime.sdk.plugin.BrixPlugin;
 public final class ClasspathPluginRuntimeDescriptorResolver
         implements PluginRuntimeManager.PluginRuntimeDescriptorResolver {
 
-    private static final List<String> MANIFEST_RESOURCES = List.of(
-        PluginManifestValidator.ACTIVE_MANIFEST_RESOURCE
-    );
-
-    private static final List<String> LEGACY_YAML_RESOURCES = List.of(
-        "META-INF/plugin-manifest.yaml",
-        "META-INF/plugin-manifest.yml"
-    );
-
-    private static final List<String> LEGACY_JSON_RESOURCES = List.of(
-        "META-INF/plugin-manifest.json"
-    );
-
     private final ClassLoader classLoader;
-    private final ObjectMapper jsonMapper;
     private final PluginManifestLoader pluginManifestLoader;
 
     /**
@@ -85,7 +69,6 @@ public final class ClasspathPluginRuntimeDescriptorResolver
      */
     public ClasspathPluginRuntimeDescriptorResolver(ClassLoader classLoader) {
         this.classLoader = classLoader != null ? classLoader : BrixPlugin.class.getClassLoader();
-        this.jsonMapper = JsonMapper.builder().configureForJackson2().build();
         this.pluginManifestLoader = new PluginManifestLoader();
     }
 
@@ -97,62 +80,22 @@ public final class ClasspathPluginRuntimeDescriptorResolver
      */
     @Override
     public Optional<PluginRuntimeDescriptor> resolve(BrixPlugin plugin) {
-        URL codeSource = codeSource(plugin);
-        List<URL> active = sameArtifactResources(MANIFEST_RESOURCES, codeSource);
-        List<URL> legacyYaml = sameArtifactResources(LEGACY_YAML_RESOURCES, codeSource);
-        List<URL> legacyJson = sameArtifactResources(LEGACY_JSON_RESOURCES, codeSource);
-
-        if (active.size() > 1) {
+        List<URL> manifests = sameArtifactManifests(codeSource(plugin));
+        if (manifests.size() > 1) {
             throw new PluginRuntimeException("Plugin provider " + plugin.getClass().getName()
-                + " has multiple active " + PluginManifestValidator.ACTIVE_MANIFEST_RESOURCE + " resources");
+                + " has multiple " + PluginManifestValidator.ACTIVE_MANIFEST_RESOURCE + " resources");
         }
-        if (!active.isEmpty()) {
-            if (!legacyYaml.isEmpty() || !legacyJson.isEmpty()) {
-                throw new PluginRuntimeException("Plugin provider " + plugin.getClass().getName()
-                    + " declares an active " + PluginManifestValidator.ACTIVE_MANIFEST_RESOURCE
-                    + " and legacy manifest resources in the same artifact");
-            }
-            return Optional.of(loadActiveDescriptor(active.get(0)));
-        }
-
-        if (!legacyYaml.isEmpty()) {
-            throw new PluginRuntimeException("Plugin provider " + plugin.getClass().getName()
-                + " declares plugin manifest YAML outside the required path "
-                + PluginManifestValidator.ACTIVE_MANIFEST_RESOURCE);
-        }
-        if (legacyJson.size() > 1) {
-            throw new PluginRuntimeException("Plugin provider " + plugin.getClass().getName()
-                + " has multiple legacy META-INF/plugin-manifest.json resources");
-        }
-        if (!legacyJson.isEmpty()) {
-            return Optional.of(loadLegacyJsonDescriptor(legacyJson.get(0)));
-        }
-
-        return Optional.empty();
+        return manifests.stream().findFirst().map(this::loadActiveDescriptor);
     }
 
-    private List<URL> sameArtifactResources(List<String> resourceNames, URL codeSource) {
-        List<URL> matches = new ArrayList<>();
-        for (String resourceName : resourceNames) {
-            for (URL manifestUrl : resources(resourceName)) {
-                if (belongsToCodeSource(manifestUrl, codeSource)) {
-                    matches.add(manifestUrl);
-                }
-            }
-        }
-        return matches;
-    }
-
-    private List<URL> resources(String resourceName) {
+    private List<URL> sameArtifactManifests(URL codeSource) {
         try {
-            Enumeration<URL> urls = classLoader.getResources(resourceName);
-            List<URL> result = new ArrayList<>();
-            while (urls.hasMoreElements()) {
-                result.add(urls.nextElement());
-            }
-            return result;
+            return Collections.list(classLoader.getResources(PluginManifestValidator.ACTIVE_MANIFEST_RESOURCE)).stream()
+                .filter(manifestUrl -> belongsToCodeSource(manifestUrl, codeSource))
+                .toList();
         } catch (IOException e) {
-            throw new PluginRuntimeException("Failed to scan classpath for " + resourceName, e);
+            throw new PluginRuntimeException("Failed to scan classpath for "
+                + PluginManifestValidator.ACTIVE_MANIFEST_RESOURCE, e);
         }
     }
 
@@ -201,45 +144,37 @@ public final class ClasspathPluginRuntimeDescriptorResolver
     private PluginRuntimeDescriptor loadActiveDescriptor(URL manifestUrl) {
         try (InputStream inputStream = manifestUrl.openStream()) {
             PluginManifest manifest = pluginManifestLoader.load(inputStream);
-            PluginRuntimeDescriptor.Builder builder = PluginRuntimeDescriptor.builder(manifest.pluginId())
-                .version(manifest.version())
-                .requiredCapabilities(capabilityIds(manifest.getCapabilities() != null
-                    ? manifest.getCapabilities().getRequired() : List.of()))
-                .optionalCapabilities(capabilityIds(manifest.getCapabilities() != null
-                    ? manifest.getCapabilities().getOptional() : List.of()));
-            if (manifest.getQueries() != null) {
-                for (PluginManifest.ContractRef provided : manifest.getQueries().getProvides()) {
-                    builder.providedQuery(new PluginRuntimeDescriptor.ProvidedQuery(provided.getQueryType(),
-                        schemaRef(provided.getRequest()), schemaRef(provided.getResponse()), provided.getHandlerId(),
-                        provided.getScopePolicyRef(), provided.getAccessPolicyRef(), provided.getTimeoutPolicyRef(),
-                        provided.getConcurrencyPolicyRef()));
-                }
-                for (PluginManifest.ContractRef consumed : manifest.getQueries().getConsumes()) {
-                    builder.consumedQuery(new PluginRuntimeDescriptor.ConsumedQuery(consumed.getQueryType(),
-                        consumed.getVersionRange(), !Boolean.FALSE.equals(consumed.getRequired()),
-                        consumed.getTimeoutPolicyRef(), consumed.getRetryPolicyRef()));
-                }
+            // The manifest has passed its JSON Schema: each section and field read here without a check is required there.
+            PluginRuntimeDescriptor.Builder builder =
+                PluginRuntimeDescriptor.builder(manifest.pluginId(), manifest.version())
+                    .requiredCapabilities(capabilityIds(manifest.getCapabilities().getRequired()))
+                    .optionalCapabilities(capabilityIds(manifest.getCapabilities().getOptional()));
+            for (PluginManifest.ContractRef provided : manifest.getQueries().getProvides()) {
+                builder.providedQuery(new PluginRuntimeDescriptor.ProvidedQuery(provided.getQueryType(),
+                    schemaRef(provided.getRequest()), schemaRef(provided.getResponse()), provided.getHandlerId(),
+                    provided.getScopePolicyRef(), provided.getAccessPolicyRef(), provided.getTimeoutPolicyRef(),
+                    provided.getConcurrencyPolicyRef()));
             }
-            if (manifest.getCommands() != null) {
-                for (PluginManifest.ContractRef provided : manifest.getCommands().getProvides()) {
-                    builder.providedCommand(new PluginRuntimeDescriptor.ProvidedCommand(provided.getCommandType(),
-                        provided.getHandlerId(), schemaVersion(provided.getRequest()), provided.getRetryPolicyRef(),
-                        provided.getTimeoutPolicyRef(), provided.getConcurrencyPolicyRef(),
-                        provided.getScopePolicyRef(), provided.getAccessPolicyRef(),
-                        provided.getIdempotencyPolicyRef(), schemaRef(provided.getRequest())));
-                }
-                for (PluginManifest.ContractRef consumed : manifest.getCommands().getConsumes()) {
-                    builder.consumedCommand(new PluginRuntimeDescriptor.ConsumedCommand(consumed.getCommandType(),
-                        consumed.getVersionRange(), !Boolean.FALSE.equals(consumed.getRequired())));
-                }
+            for (PluginManifest.ContractRef consumed : manifest.getQueries().getConsumes()) {
+                builder.consumedQuery(new PluginRuntimeDescriptor.ConsumedQuery(consumed.getQueryType(),
+                    consumed.getVersionRange(), consumed.getRequired(), consumed.getTimeoutPolicyRef(),
+                    consumed.getRetryPolicyRef()));
             }
-            if (manifest.getTasks() != null) {
-                for (PluginManifest.Task task : manifest.getTasks().getProvides()) {
-                    builder.providedTask(new PluginRuntimeDescriptor.ProvidedTask(task.getTaskId(), task.getHandlerId(),
-                        task.getScopePolicyRef(), task.getExecutionIdentityPolicyRef(), task.getTriggerPolicyRef(),
-                        task.getTimeoutPolicyRef(), task.getConcurrencyPolicyRef(), task.getRetryPolicyRef(),
-                        task.getIdempotencyPolicyRef(), task.getTransaction()));
-                }
+            for (PluginManifest.ContractRef provided : manifest.getCommands().getProvides()) {
+                builder.providedCommand(new PluginRuntimeDescriptor.ProvidedCommand(provided.getCommandType(),
+                    provided.getHandlerId(), provided.getRetryPolicyRef(), provided.getTimeoutPolicyRef(),
+                    provided.getConcurrencyPolicyRef(), provided.getScopePolicyRef(), provided.getAccessPolicyRef(),
+                    provided.getIdempotencyPolicyRef(), schemaRef(provided.getRequest())));
+            }
+            for (PluginManifest.ContractRef consumed : manifest.getCommands().getConsumes()) {
+                builder.consumedCommand(new PluginRuntimeDescriptor.ConsumedCommand(consumed.getCommandType(),
+                    consumed.getVersionRange(), consumed.getRequired()));
+            }
+            for (PluginManifest.Task task : manifest.getTasks().getProvides()) {
+                builder.providedTask(new PluginRuntimeDescriptor.ProvidedTask(task.getTaskId(), task.getHandlerId(),
+                    task.getScopePolicyRef(), task.getExecutionIdentityPolicyRef(), task.getTriggerPolicyRef(),
+                    task.getTimeoutPolicyRef(), task.getConcurrencyPolicyRef(), task.getRetryPolicyRef(),
+                    task.getIdempotencyPolicyRef(), task.getTransaction()));
             }
             if (manifest.getData() != null) {
                 builder.data(
@@ -247,57 +182,43 @@ public final class ClasspathPluginRuntimeDescriptorResolver
                     manifest.getData().getOutbox(),
                     manifest.getData().getInbox());
             }
-            if (manifest.getEvents() != null) {
-                for (PluginManifest.EventPublish publish : manifest.getEvents().getPublishes()) {
-                    builder.eventPublication(publish.getEventType(), publish.getVersion(),
-                        EventReliability.valueOf(publish.getReliability()));
-                    builder.publicationSchema(publish.getEventType(), publish.getSchemaRef());
-                }
-                for (PluginManifest.EventSubscribe subscribe : manifest.getEvents().getSubscribes()) {
-                    builder.eventSubscription(
-                        subscribe.getSubscriptionId(),
-                        subscribe.getEventType(),
-                        subscribe.getSchemaRange(),
-                        subscribe.getHandlerId(),
-                        subscribe.getRetryPolicyRef(),
-                        subscribe.getIdempotencyPolicyRef(),
-                        subscribe.getScopePolicyRef());
-                    builder.subscriptionPolicies(subscribe.getHandlerId(), subscribe.getTimeoutPolicyRef(),
-                        subscribe.getConcurrencyPolicyRef(), subscribe.getPublisherPolicyRef());
-                }
+            for (PluginManifest.EventPublish publish : manifest.getEvents().getPublishes()) {
+                builder.eventPublication(new PluginRuntimeDescriptor.EventPublication(publish.getEventType(),
+                    publish.getVersion(), EventReliability.valueOf(publish.getReliability()), publish.getSchemaRef()));
+            }
+            for (PluginManifest.EventSubscribe subscribe : manifest.getEvents().getSubscribes()) {
+                builder.eventSubscription(new PluginRuntimeDescriptor.EventSubscription(subscribe.getSubscriptionId(),
+                    subscribe.getEventType(), subscribe.getSchemaRange(), subscribe.getHandlerId(),
+                    subscribe.getRetryPolicyRef(), subscribe.getIdempotencyPolicyRef(), subscribe.getScopePolicyRef(),
+                    subscribe.getTimeoutPolicyRef(), subscribe.getConcurrencyPolicyRef(),
+                    subscribe.getPublisherPolicyRef()));
             }
             if (manifest.getInternalContracts() != null) {
                 for (PluginManifest.ProvidedInternalContract contract
                         : manifest.getInternalContracts().getProvides()) {
-                    builder.providedInternalContract(
+                    builder.providedInternalContract(new PluginRuntimeDescriptor.ProvidedInternalContract(
                         contract.getContractId(),
                         contract.getContractType(),
                         contract.getContractVersion(),
                         contract.getProviderId(),
                         contract.getOwner(),
-                        contract.getReplayableWrites());
+                        Set.copyOf(contract.getReplayableWrites())));
                 }
             }
-            for (PluginManifest.Route route : manifest.endpointDeclarations()) {
-                if (route != null && route.getEndpointId() != null && !route.getEndpointId().isBlank()) {
-                    builder.endpoint(
-                        route.getEndpointId(),
-                        route.getMethod(),
-                        route.getPath(),
-                        accessPolicy(manifest.pluginId(), route),
-                        contract(manifest.pluginId(), route));
-                    builder.endpointHandler(route.getHandlerId(), route.getEndpointId());
-                }
+            for (PluginManifest.Route route : manifest.getEndpoints().getProvides()) {
+                builder.endpoint(new PluginRuntimeDescriptor.EndpointDeclaration(
+                    route.getEndpointId(),
+                    route.getMethod(),
+                    route.getPath(),
+                    route.getHandlerId(),
+                    accessPolicy(manifest.pluginId(), route),
+                    contract(manifest.pluginId(), route)));
             }
             for (PluginManifest.ExternalService service : manifest.getExternalServices()) {
-                if (service != null) {
-                    builder.externalService(externalService(manifest.pluginId(), service));
-                }
+                builder.externalService(externalService(manifest.pluginId(), service));
             }
             for (PluginManifest.Permission permission : manifest.getPermissions()) {
-                if (permission != null && permission.getId() != null && !permission.getId().isBlank()) {
-                    builder.permission(permission.getId(), grants(permission));
-                }
+                builder.permission(permission.getId(), grants(permission));
             }
             return builder.build();
         } catch (IOException e) {
@@ -305,11 +226,10 @@ public final class ClasspathPluginRuntimeDescriptorResolver
         }
     }
 
-    private static io.runtime.orchestrator.endpoint.EndpointContract contract(String pluginId,
-            PluginManifest.Route route) {
-        Object timeout = route.getTimeout() == null ? null : route.getTimeout().get("policyRef");
+    private static EndpointContract contract(String pluginId, PluginManifest.Route route) {
+        Object timeout = route.getTimeout().get("policyRef");
         try {
-            return new io.runtime.orchestrator.endpoint.EndpointContract(schemaRef(route.getRequest()),
+            return new EndpointContract(schemaRef(route.getRequest()),
                 schemaRef(route.getResponse()), status(route.getResponse()),
                 timeout instanceof String policy ? policy : null, replay(route));
         } catch (IllegalArgumentException e) {
@@ -319,20 +239,20 @@ public final class ClasspathPluginRuntimeDescriptorResolver
     }
 
     /** Root BRX-RS-MANIFEST-018; standard-link plan point 10a: how the runtime replays the endpoint's results. */
-    private static io.runtime.orchestrator.endpoint.EndpointContract.Replay replay(PluginManifest.Route route) {
+    private static EndpointContract.Replay replay(PluginManifest.Route route) {
         if (!route.replaysResults()) {
             return null;
         }
         Object retention = route.getIdempotency().get("retentionPolicyRef");
-        return new io.runtime.orchestrator.endpoint.EndpointContract.Replay(route.getHandlerId(),
-            io.runtime.orchestrator.endpoint.EndpointPolicies.retention(retention instanceof String policy ? policy : null));
+        return new EndpointContract.Replay(route.getHandlerId(),
+            EndpointPolicies.retention(retention instanceof String policy ? policy : null));
     }
 
     /** Root BRX-RS-MANIFEST-026; standard-link plan L8.2: a policy the runtime does not know stops the plugin. */
-    private static io.runtime.orchestrator.external.ExternalServiceDeclaration externalService(String pluginId,
+    private static ExternalServiceDeclaration externalService(String pluginId,
             PluginManifest.ExternalService service) {
         try {
-            return new io.runtime.orchestrator.external.ExternalServiceDeclaration(service.getId(),
+            return new ExternalServiceDeclaration(service.getId(),
                 service.getBaseUrlRef(), service.getAuthPolicyRef(), service.getTimeoutPolicyRef(),
                 service.getRetryPolicyRef(), service.getConcurrencyPolicyRef());
         } catch (IllegalArgumentException e) {
@@ -343,7 +263,7 @@ public final class ClasspathPluginRuntimeDescriptorResolver
 
     /** The status a successful endpoint answers with (standard-link plan L7.3): 200 unless it names another. */
     private static int status(Map<String, Object> response) {
-        Object status = response == null ? null : response.get("status");
+        Object status = response.get("status");
         return status instanceof Number number ? number.intValue() : 200;
     }
 
@@ -368,111 +288,16 @@ public final class ClasspathPluginRuntimeDescriptorResolver
     }
 
     private static List<TenantGrantTable.Grant> grants(PluginManifest.Permission permission) {
-        List<TenantGrantTable.Grant> grants = new ArrayList<>();
-        for (PluginManifest.Grant grant : permission.getGrants()) {
-            if (grant != null) {
-                grants.add(new TenantGrantTable.Grant(grant.getRole(), grant.getScope()));
-            }
-        }
-        return grants;
+        return permission.getGrants().stream()
+            .map(grant -> new TenantGrantTable.Grant(grant.getRole(), grant.getScope()))
+            .toList();
     }
 
-    private PluginRuntimeDescriptor loadLegacyJsonDescriptor(URL manifestUrl) {
-        try (InputStream inputStream = manifestUrl.openStream()) {
-            JsonNode root = jsonMapper.readTree(inputStream);
-            String pluginId = pluginId(root);
-            if (pluginId == null || pluginId.isBlank()) {
-                throw new PluginRuntimeException("Plugin manifest " + manifestUrl
-                    + " does not declare pluginId, plugin.id, metadata.id, or metadata.pluginId");
-            }
-            return PluginRuntimeDescriptor.builder(pluginId)
-                .requiredCapabilities(stringList(root.path("capabilities").path("required")))
-                .optionalCapabilities(stringList(root.path("capabilities").path("optional")))
-                .endpoints(ids(root.path("endpoints")))
-                .endpoints(ids(root.path("resources").path("endpoints")))
-                .queryHandlers(ids(root.path("queries").path("provides")))
-                .queryHandlers(ids(root.path("resources").path("queries")))
-                .commandHandlers(ids(root.path("commands").path("provides")))
-                .commandHandlers(ids(root.path("resources").path("commands")))
-                .eventHandlers(ids(root.path("events").path("subscribes")))
-                .eventHandlers(ids(root.path("subscriptions")))
-                .tasks(ids(root.path("tasks")))
-                .build();
-        } catch (IOException | JacksonException e) {
-            throw new PluginRuntimeException("Failed to read plugin manifest " + manifestUrl, e);
-        }
+    private static List<String> capabilityIds(List<PluginManifest.CapabilityRef> refs) {
+        return refs.stream().map(PluginManifest.CapabilityRef::getId).toList();
     }
 
-    private String pluginId(JsonNode root) {
-        if (root.hasNonNull("pluginId")) {
-            return root.path("pluginId").asString();
-        }
-        if (root.path("plugin").hasNonNull("id")) {
-            return root.path("plugin").path("id").asString();
-        }
-        if (root.path("metadata").hasNonNull("id")) {
-            return root.path("metadata").path("id").asString();
-        }
-        if (root.path("metadata").hasNonNull("pluginId")) {
-            return root.path("metadata").path("pluginId").asString();
-        }
-        return null;
-    }
-
-    private List<String> capabilityIds(List<PluginManifest.CapabilityRef> refs) {
-        if (refs == null || refs.isEmpty()) {
-            return List.of();
-        }
-        List<String> ids = new ArrayList<>();
-        for (PluginManifest.CapabilityRef ref : refs) {
-            if (ref != null && ref.getId() != null && !ref.getId().isBlank()) {
-                ids.add(ref.getId());
-            }
-        }
-        return ids;
-    }
-
-    /** The version a {@code brix://schemas/.../<version>} reference ends with. */
     private static String schemaRef(Map<String, Object> schema) {
-        Object ref = schema == null ? null : schema.get("schemaRef");
-        return ref instanceof String text ? text : "";
-    }
-
-    private static String schemaVersion(Map<String, Object> schema) {
-        Object ref = schema == null ? null : schema.get("schemaRef");
-        if (!(ref instanceof String text) || text.lastIndexOf('/') < 0) {
-            return "";
-        }
-        return text.substring(text.lastIndexOf('/') + 1);
-    }
-
-    private List<String> stringList(JsonNode node) {
-        if (!node.isArray()) {
-            return List.of();
-        }
-        List<String> values = new ArrayList<>();
-        for (JsonNode item : node) {
-            if (item.isString() && !item.asString().isBlank()) {
-                values.add(item.asString());
-            }
-        }
-        return values;
-    }
-
-    private List<String> ids(JsonNode node) {
-        if (!node.isArray()) {
-            return List.of();
-        }
-        List<String> values = new ArrayList<>();
-        for (JsonNode item : node) {
-            if (item.isString() && !item.asString().isBlank()) {
-                values.add(item.asString());
-            } else if (item.isObject() && item.hasNonNull("id") && !item.path("id").asString().isBlank()) {
-                values.add(item.path("id").asString());
-            } else if (item.isObject() && item.hasNonNull("name") && !item.path("name").asString().isBlank()) {
-                values.add(item.path("name").asString());
-            }
-        }
-        return values;
+        return (String) schema.get("schemaRef");
     }
 }

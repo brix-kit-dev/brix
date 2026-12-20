@@ -884,8 +884,9 @@ reason.
 ## Part 5: Plugin Manifest
 
 The manifest is `META-INF/brix/plugin-manifest.yaml` in the server module. It is the only declaration of the plugin:
-there is no `plugin-manifest.json`, no `module-manifest.yaml` and no Java configuration. It follows the structure of
-the sample plugins in `packages/@brix/samples`:
+there is no `plugin-manifest.json`, no `module-manifest.yaml` and no Java configuration. A manifest at another place,
+such as `META-INF/plugin-manifest.json`, fails the module's `ArchitectureTest`, and a host that finds one on its class
+path does not start. The manifest follows the structure of the sample plugins in `packages/@brix/samples`:
 
 ```yaml title="server/resources/META-INF/brix/plugin-manifest.yaml"
 apiVersion: brix.io/v1

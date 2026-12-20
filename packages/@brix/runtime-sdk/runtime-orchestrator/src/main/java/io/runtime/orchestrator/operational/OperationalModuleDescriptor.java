@@ -247,20 +247,6 @@ public record OperationalModuleDescriptor(
         }
 
         /**
-         * Creates a declaration without schemas, answering 200 within the host's endpoint deadline.
-         *
-         * @param endpointId stable endpoint identifier
-         * @param method HTTP method
-         * @param path normalized absolute path
-         * @param handlerId code factory identifier
-         * @param accessPolicy declared endpoint access policy
-         */
-        public EndpointDeclaration(String endpointId, String method, String path, String handlerId,
-                EndpointAccessPolicy accessPolicy) {
-            this(endpointId, method, path, handlerId, accessPolicy, EndpointContract.none());
-        }
-
-        /**
          * Returns the declared deadline policy.
          *
          * @return the policy of {@link io.runtime.orchestrator.endpoint.EndpointPolicies}

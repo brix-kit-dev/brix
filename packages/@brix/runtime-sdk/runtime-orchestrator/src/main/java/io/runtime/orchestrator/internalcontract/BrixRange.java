@@ -47,6 +47,16 @@ public final class BrixRange {
         return lowerMatches && upperMatches;
     }
 
+    /**
+     * Returns whether a text is an exact semantic version.
+     *
+     * @param version the text
+     * @return {@code true} for {@code major.minor.patch}, with or without a suffix
+     */
+    public static boolean isVersion(String version) {
+        return version != null && VERSION.matcher(version.trim()).matches();
+    }
+
     private static SemVer parseVersion(String value) {
         Matcher matcher = VERSION.matcher(requireText(value, "version"));
         if (!matcher.matches()) {

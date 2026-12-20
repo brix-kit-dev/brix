@@ -16,45 +16,98 @@
 package io.brix.architecture.guard.rules;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.tngtech.archunit.core.importer.ClassFileImporter;
+import io.brix.samples.fixturebeta.api.BetaStockQuery;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
-
+import java.util.List;
+import java.util.Map;
+import java.util.jar.JarFile;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class PluginManifestResourceRuleTest {
 
+    private static final String MANIFEST = "META-INF/brix/plugin-manifest.yaml";
+
+    private static final String PROVIDER = "META-INF/services/io.runtime.sdk.plugin.BrixPlugin";
+
     @TempDir
-    Path resourcesRoot;
+    Path directory;
 
     @Test
-    void acceptsSingleActiveManifest() throws IOException {
-        write("META-INF/brix/plugin-manifest.yaml");
+    @DisplayName("A plugin's artifact with its one manifest passes, and so does an artifact that publishes no plugin")
+    void acceptsTheOneManifest() throws IOException {
+        write(directory.resolve("server"), PROVIDER, MANIFEST);
+        write(directory.resolve("api"));
 
-        assertDoesNotThrow(() -> PluginManifestResourceRule.assertValid(resourcesRoot));
+        assertDoesNotThrow(() -> check(directory.resolve("server")));
+        assertDoesNotThrow(() -> check(directory.resolve("api")));
     }
 
     @Test
-    void rejectsMissingActiveManifest() {
-        assertFalse(PluginManifestResourceRule.validate(resourcesRoot).isEmpty());
-        assertThrows(AssertionError.class, () -> PluginManifestResourceRule.assertValid(resourcesRoot));
+    @DisplayName("A manifest at any other place fails, next to the manifest or alone, whether or not the artifact "
+        + "publishes a plugin")
+    void refusesAManifestAtAnotherPlace() throws IOException {
+        for (String place : List.of("META-INF/plugin-manifest.json", "META-INF/plugin-manifest.yaml",
+                "META-INF/plugin-manifest.yml", "META-INF/brix/plugin-manifest.json",
+                "META-INF/brix/plugin-manifest.yml")) {
+            Path module = directory.resolve(place.replace('/', '_'));
+            write(module.resolve("server"), PROVIDER, MANIFEST, place);
+            write(module.resolve("api"), place);
+
+            for (String artifact : List.of("server", "api")) {
+                AssertionError refused = assertThrows(AssertionError.class, () -> check(module.resolve(artifact)), place);
+                assertTrue(refused.getMessage().contains(artifact + "/" + place), refused.getMessage());
+            }
+        }
     }
 
     @Test
-    void rejectsLegacyManifestAlongsideActiveManifest() throws IOException {
-        write("META-INF/brix/plugin-manifest.yaml");
-        write("META-INF/plugin-manifest.json");
+    @DisplayName("A provider without the manifest fails, in a module's classes and in a JAR")
+    void refusesAProviderWithoutItsManifest() throws IOException {
+        write(directory.resolve("server"), PROVIDER);
+        Path jar = directory.resolve("server.jar");
+        try (FileSystem contents = FileSystems.newFileSystem(URI.create("jar:" + jar.toUri()), Map.of("create", "true"))) {
+            write(contents.getPath("/"), PROVIDER);
+        }
 
-        assertThrows(AssertionError.class, () -> PluginManifestResourceRule.assertValid(resourcesRoot));
+        for (Path artifact : List.of(directory.resolve("server"), jar)) {
+            AssertionError refused = assertThrows(AssertionError.class, () -> check(artifact));
+            assertTrue(refused.getMessage().contains("BrixPlugin provider without " + MANIFEST), refused.getMessage());
+            assertTrue(refused.getMessage().contains(artifact.getFileName().toString()), refused.getMessage());
+        }
     }
 
-    private void write(String relativePath) throws IOException {
-        Path file = resourcesRoot.resolve(relativePath);
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, "manifest");
+    private static void check(Path artifact) throws IOException {
+        if (Files.isDirectory(artifact)) {
+            PluginManifestResourceRule.rule().check(new ClassFileImporter().importPath(artifact));
+            return;
+        }
+        try (JarFile jar = new JarFile(artifact.toFile())) {
+            PluginManifestResourceRule.rule().check(new ClassFileImporter().importJar(jar));
+        }
+    }
+
+    /** Writes an artifact with one class and the given resources. */
+    private static void write(Path artifact, String... resources) throws IOException {
+        String classFile = BetaStockQuery.class.getName().replace('.', '/') + ".class";
+        Files.createDirectories(artifact.resolve(classFile).getParent());
+        try (InputStream compiled = BetaStockQuery.class.getClassLoader().getResourceAsStream(classFile)) {
+            Files.write(artifact.resolve(classFile), compiled.readAllBytes());
+        }
+        for (String resource : resources) {
+            Files.createDirectories(artifact.resolve(resource).getParent());
+            Files.writeString(artifact.resolve(resource), "any text");
+        }
     }
 }

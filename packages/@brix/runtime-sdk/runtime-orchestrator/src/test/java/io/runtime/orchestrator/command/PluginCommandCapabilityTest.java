@@ -85,7 +85,7 @@ class PluginCommandCapabilityTest {
                 return Optional.empty();
             }
             return Optional.of(new PluginRuntimeManager.CommandProvider("sample-orders",
-                new PluginRuntimeDescriptor.ProvidedCommand(commandType, "cancel-order.v1", "1.0.0",
+                new PluginRuntimeDescriptor.ProvidedCommand(commandType, "cancel-order.v1",
                     "command-transient-retry", "command-standard", "partition-serial", "command-envelope", accessPolicy,
                     "command-key", ownerSchema),
                 null, Cancel.class));
@@ -219,13 +219,8 @@ class PluginCommandCapabilityTest {
     }
 
     @Test
-    void anOwnerDeclaringNoSchemaOrUnknownProvidersCheckTheTypesVersion() {
-        // A descriptor built in code may name no request schema; a plugin context in a unit test knows no providers.
-        ownerSchema = "";
-
-        capability(providers).client(CANCEL);
-        assertThrows(CommandSubmitException.class,
-            () -> capability(providers).client(CommandType.of(CANCEL.commandType(), "1.1.0", Cancel.class)));
+    void withoutTheHostsProvidersTheTypesVersionIsChecked() {
+        // A plugin context in a unit test knows no providers.
         capability(null).client(CANCEL);
         assertThrows(CommandSubmitException.class,
             () -> capability(null).client(CommandType.of(CANCEL.commandType(), "1.0.0", Unmarked.class)));

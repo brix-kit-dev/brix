@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
+import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.TenantScope;
@@ -120,17 +121,18 @@ class QueryPublicationTest {
     }
 
     private static PluginRuntimeDescriptor provider() {
-        return PluginRuntimeDescriptor.builder(PROVIDER).version("1.0.0")
+        return PluginRuntimeDescriptor.builder(PROVIDER, "1.0.0")
             .providedQuery(provided(QueryPolicies.ACCESS_DECLARED_CONSUMERS, QueryPolicies.SCOPE_CALLER_TENANT))
             .build();
     }
 
     private static PluginRuntimeDescriptor consumer() {
-        return PluginRuntimeDescriptor.builder(CONSUMER).version("1.0.0")
+        return PluginRuntimeDescriptor.builder(CONSUMER, "1.0.0")
             .requiredCapabilities(List.of(QueryCapability.class.getName()))
             .consumedQuery(consumed(true, QueryPolicies.RETRY_NONE))
-            .endpoint("things.get", "GET", "/api/things/{id}",
-                TestEndpointAccessPolicies.authenticated("test-consumer:thing:read"))
+            .endpoint(new PluginRuntimeDescriptor.EndpointDeclaration("things.get", "GET", "/api/things/{id}",
+                "things.get", TestEndpointAccessPolicies.authenticated("test-consumer:thing:read"),
+                EndpointContract.none()))
             .permission("test-consumer:thing:read", List.of())
             .build();
     }

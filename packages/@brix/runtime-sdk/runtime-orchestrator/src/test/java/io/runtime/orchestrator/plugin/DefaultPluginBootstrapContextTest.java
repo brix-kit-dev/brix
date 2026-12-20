@@ -18,18 +18,17 @@ package io.runtime.orchestrator.plugin;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import java.util.List;
-
 import org.junit.jupiter.api.Test;
+
+import io.runtime.orchestrator.endpoint.EndpointContract;
+import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
 
 class DefaultPluginBootstrapContextTest {
 
     @Test
     void recordsDeclaredEndpointBinding() {
         DefaultPluginBootstrapContext context = new DefaultPluginBootstrapContext(
-            PluginRuntimeDescriptor.builder("plugin-a")
-                .endpoints(List.of("tenant.list"))
-                .build());
+            tenantList("tenant.list"));
 
         context.bindEndpoint("tenant.list", request -> "ok");
 
@@ -39,9 +38,7 @@ class DefaultPluginBootstrapContextTest {
     @Test
     void rejectsUndeclaredAndDuplicateBindings() {
         DefaultPluginBootstrapContext context = new DefaultPluginBootstrapContext(
-            PluginRuntimeDescriptor.builder("plugin-a")
-                .endpoints(List.of("tenant.list"))
-                .build());
+            tenantList("tenant.list"));
 
         assertThrows(PluginRuntimeException.class, () -> context.bindEndpoint("tenant.detail", request -> "ok"));
         context.bindEndpoint("tenant.list", request -> "ok");
@@ -52,10 +49,7 @@ class DefaultPluginBootstrapContextTest {
     void anEndpointFactoryIsRecordedUnderTheEndpointItsHandlerIdNames() {
         // Root BRX-RS-MANIFEST-011: endpoints are bound by handler id, to a factory.
         DefaultPluginBootstrapContext context = new DefaultPluginBootstrapContext(
-            PluginRuntimeDescriptor.builder("plugin-a")
-                .endpoints(List.of("tenant.list"))
-                .endpointHandler("tenant.list-handler", "tenant.list")
-                .build());
+            tenantList("tenant.list-handler"));
 
         context.bindEndpointHandlerFactory("tenant.list-handler", pluginContext -> request -> "ok");
 
@@ -64,5 +58,12 @@ class DefaultPluginBootstrapContextTest {
             () -> context.bindEndpoint("tenant.list", request -> "ok"), "one binding per endpoint");
         assertThrows(PluginRuntimeException.class,
             () -> context.bindEndpointHandlerFactory("tenant.detail-handler", pluginContext -> request -> "ok"));
+    }
+
+    private static PluginRuntimeDescriptor tenantList(String handlerId) {
+        return PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
+            .endpoint(new PluginRuntimeDescriptor.EndpointDeclaration("tenant.list", "GET", "/api/v1/tenants", handlerId,
+                TestEndpointAccessPolicies.authenticated("tenant:admin:read"), EndpointContract.none()))
+            .build();
     }
 }

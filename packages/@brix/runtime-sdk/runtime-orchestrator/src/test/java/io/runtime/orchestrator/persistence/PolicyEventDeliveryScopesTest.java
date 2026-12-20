@@ -178,7 +178,8 @@ class PolicyEventDeliveryScopesTest {
     private void subscribe(String scopePolicyRef, Consumer<Object> behaviour) {
         PluginRuntimeDescriptor.EventSubscription subscription = new PluginRuntimeDescriptor.EventSubscription(
             "first-owner-invitee-setup", EVENT_TYPE, ">=1.0.0 <2.0.0", "first-owner-invitee-setup.v1",
-            "event-standard", "persistent-inbox", scopePolicyRef);
+            "event-standard", "persistent-inbox", scopePolicyRef, "event-standard", "partition-serial",
+            "platform-identity-owner");
         EventHandler<FirstOwnerInviteeSetupCompletedEvent> handler = invocation -> {
             handled.add(TenantScopes.requested());
             behaviour.accept(invocation.event().payload());

@@ -52,7 +52,7 @@ class DefaultPluginContextTest {
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         registry.register(TestCapability.class, capability);
         DefaultPluginContext context = new DefaultPluginContext(
-            PluginRuntimeDescriptor.builder("plugin-a")
+            PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .requiredCapabilities(List.of(TestCapability.class.getSimpleName()))
                 .build(),
             registry);
@@ -64,7 +64,7 @@ class DefaultPluginContextTest {
     @Test
     void optionalCapabilityCanBeAbsentWhenDeclared() {
         DefaultPluginContext context = new DefaultPluginContext(
-            PluginRuntimeDescriptor.builder("plugin-a")
+            PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .optionalCapabilities(List.of(TestCapability.class.getName()))
                 .build(),
             new DefaultCapabilityRegistry());
@@ -75,7 +75,7 @@ class DefaultPluginContextTest {
     @Test
     void rejectsUndeclaredCapabilityAccess() {
         DefaultPluginContext context = new DefaultPluginContext(
-            PluginRuntimeDescriptor.builder("plugin-a").build(),
+            PluginRuntimeDescriptor.builder("plugin-a", "1.0.0").build(),
             new DefaultCapabilityRegistry());
 
         assertThrows(PluginRuntimeException.class, () -> context.require(TestCapability.class));
@@ -86,7 +86,7 @@ class DefaultPluginContextTest {
     void persistenceIsResolvedForThePluginOwner() {
         RecordingPersistence persistence = new RecordingPersistence();
         DefaultPluginContext context = new DefaultPluginContext(
-            PluginRuntimeDescriptor.builder("plugin-a")
+            PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .requiredCapabilities(List.of(PersistenceCapability.class.getName()))
                 .build(),
             new DefaultCapabilityRegistry(),
@@ -98,7 +98,7 @@ class DefaultPluginContextTest {
     @Test
     void requiredPersistenceWithoutOwnerUnitFails() {
         DefaultPluginContext context = new DefaultPluginContext(
-            PluginRuntimeDescriptor.builder("plugin-a")
+            PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .requiredCapabilities(List.of(PersistenceCapability.class.getName()))
                 .build(),
             new DefaultCapabilityRegistry(),
@@ -110,7 +110,7 @@ class DefaultPluginContextTest {
     @Test
     void optionalPersistenceMayBeAbsent() {
         DefaultPluginContext context = new DefaultPluginContext(
-            PluginRuntimeDescriptor.builder("plugin-a")
+            PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .optionalCapabilities(List.of(PersistenceCapability.class.getSimpleName()))
                 .build(),
             new DefaultCapabilityRegistry(),
@@ -138,11 +138,11 @@ class DefaultPluginContextTest {
             }
         };
 
-        DefaultPluginContext publisher = new DefaultPluginContext(PluginRuntimeDescriptor.builder("plugin-a")
+        DefaultPluginContext publisher = new DefaultPluginContext(PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
             .requiredCapabilities(List.of(EventBusCapability.class.getName())).build(), registry, owners);
-        DefaultPluginContext optional = new DefaultPluginContext(PluginRuntimeDescriptor.builder("plugin-b")
+        DefaultPluginContext optional = new DefaultPluginContext(PluginRuntimeDescriptor.builder("plugin-b", "1.0.0")
             .optionalCapabilities(List.of(EventBusCapability.class.getName())).build(), registry, owners);
-        DefaultPluginContext required = new DefaultPluginContext(PluginRuntimeDescriptor.builder("plugin-c")
+        DefaultPluginContext required = new DefaultPluginContext(PluginRuntimeDescriptor.builder("plugin-c", "1.0.0")
             .requiredCapabilities(List.of(EventBusCapability.class.getName())).build(), registry, owners);
 
         assertSame(outbox, QuerySideEffects.unwrap(publisher.require(EventBusCapability.class)));
@@ -169,7 +169,7 @@ class DefaultPluginContextTest {
                 return Optional.of(bus);
             }
         };
-        PluginRuntimeDescriptor descriptor = PluginRuntimeDescriptor.builder("plugin-a")
+        PluginRuntimeDescriptor descriptor = PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
             .requiredCapabilities(List.of(CommandCapability.class.getName())).build();
         DefaultPluginContext started = new DefaultPluginContext(descriptor, new DefaultCapabilityRegistry(), owners);
         DefaultPluginContext restarted = new DefaultPluginContext(descriptor, new DefaultCapabilityRegistry(), owners);

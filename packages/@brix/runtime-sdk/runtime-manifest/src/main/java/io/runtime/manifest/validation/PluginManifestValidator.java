@@ -606,7 +606,7 @@ public final class PluginManifestValidator {
             PluginManifest.CustodialWrite write = writes.get(i);
             String field = "data.custodialWrites[" + i + "]";
             requirePattern(result, field + ".table", write.getTable(), SQL_NAME_PATTERN);
-            if (!RUNTIME_CUSTODIANS.contains(write.getCustodian())) {
+            if (write.getCustodian() == null || !RUNTIME_CUSTODIANS.contains(write.getCustodian())) {
                 result.addError(field + ".custodian", "custodian must be one of " + RUNTIME_CUSTODIANS);
             }
             if (!List.of("INSERT").equals(write.getOperations())) {

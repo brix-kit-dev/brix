@@ -843,6 +843,15 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The JSON plugin manifest** (root BRX-RS-MANIFEST-001, MANIFEST-003). For an artifact without
+  `META-INF/brix/plugin-manifest.yaml` the runtime still read `META-INF/plugin-manifest.json`, which no schema checked.
+  Nothing in Brix had one. Now the YAML manifest is the only one.
+  - A host does not start with a plugin manifest at another place on its class path:
+    `META-INF/plugin-manifest.json`, `.yaml` or `.yml`, `META-INF/brix/plugin-manifest.json` or `.yml`. The failure
+    names each file. Move such a manifest to `META-INF/brix/plugin-manifest.yaml`, written to its schema, or delete it.
+  - The Architecture Guard's plugin profile fails the build of a module with such a file, and of one that publishes a
+    `BrixPlugin` without its manifest. `PluginManifestResourceRule.rule()` replaces `validate(Path)` and
+    `assertValid(Path)`, which no build called.
 - **The host's direct event bus.** infra-adapter-kafka-core's `KafkaEventBusCapability`, its bean, its helper
   `IntegrationEventMetadataSupport`, the `brix.infra.module-id` setting and the bus's meters
   `brix.event.published.total`, `brix.event.publish.error` and `brix.event.publish.duration`. Nothing in Brix

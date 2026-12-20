@@ -87,12 +87,13 @@ class OperationalModuleDescriptorTest {
             java.util.Map.of("mode", "forbidden"));
         OperationalModuleDescriptor.EndpointDeclaration entry = new OperationalModuleDescriptor.EndpointDeclaration(
             "platform.bootstrap.create.v1", "POST", "/api/platform/bootstrap/create", "platform.bootstrap.create",
-            bootstrap);
+            bootstrap, EndpointContract.none());
         assertEquals(EndpointAccessPolicy.TokenPolicy.BOOTSTRAP_SETUP, entry.accessPolicy().tokenPolicy());
 
         IllegalArgumentException elsewhere = assertThrows(IllegalArgumentException.class,
             () -> new OperationalModuleDescriptor.EndpointDeclaration(
-                "platform.tenants.create.v1", "POST", "/api/platform/tenants", "platform.tenants.create", bootstrap));
+                "platform.tenants.create.v1", "POST", "/api/platform/tenants", "platform.tenants.create", bootstrap,
+                EndpointContract.none()));
         assertTrue(elsewhere.getMessage().contains("/api/platform/bootstrap/"), elsewhere.getMessage());
         OperationalRuntimeException loaded = assertThrows(OperationalRuntimeException.class,
             () -> load(directory, """

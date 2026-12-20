@@ -125,7 +125,7 @@ For professional domain components (rich text editors, maps, charts) not covered
 ```typescript
 // eslint-disable-next-line no-restricted-imports -- RFC-2026-042 approved: react-quill for rich text
 import ReactQuill from 'react-quill';
-// Note: Wrap in dedicated file and declare in plugin-manifest.json
+// Note: Wrap in dedicated file
 ```
 
 ## Exported Constants

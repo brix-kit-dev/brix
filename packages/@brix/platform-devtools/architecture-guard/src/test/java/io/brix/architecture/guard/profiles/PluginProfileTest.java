@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.nio.file.Files;
@@ -236,6 +237,23 @@ class PluginProfileTest {
     }
 
     @Test
+    @DisplayName("The profile refuses an artifact with a plugin manifest at another place, by the one rule that looks at "
+        + "a module's files (root BRX-RS-MANIFEST-001)")
+    void refusesAPluginManifestAtAnotherPlace(@TempDir Path artifact) throws IOException {
+        String classFile = BetaStockQuery.class.getName().replace('.', '/') + ".class";
+        Files.createDirectories(artifact.resolve(classFile).getParent());
+        try (InputStream compiled = BetaStockQuery.class.getClassLoader().getResourceAsStream(classFile)) {
+            Files.write(artifact.resolve(classFile), compiled.readAllBytes());
+        }
+        assertEquals(Set.of(), rulesThatRefuse(new ClassFileImporter().importPath(artifact)));
+
+        Files.createDirectories(artifact.resolve("META-INF"));
+        Files.writeString(artifact.resolve("META-INF/plugin-manifest.json"), "{}");
+
+        assertEquals(Set.of("onePluginManifest"), rulesThatRefuse(new ClassFileImporter().importPath(artifact)));
+    }
+
+    @Test
     @DisplayName("The profile runs every one of its rules: each is a static @ArchTest field")
     void everyRuleIsAnArchTest() {
         List<Field> rules = Arrays.stream(PluginProfile.class.getDeclaredFields())
@@ -257,6 +275,17 @@ class PluginProfileTest {
         AssertionError error = assertThrows(AssertionError.class, () -> rule.check(module), refused);
         assertTrue(error.getMessage().contains("io.brix.platform.fixtureowner.config.Violates"), error.getMessage());
         assertTrue(error.getMessage().contains(refused), error.getMessage());
+    }
+
+    private static Set<String> rulesThatRefuse(JavaClasses module) {
+        Set<String> refusing = new TreeSet<>();
+        for (Field field : PluginProfile.class.getDeclaredFields()) {
+            if (ArchRule.class.isAssignableFrom(field.getType())
+                    && ruleIn(field).allowEmptyShould(true).evaluate(module).hasViolation()) {
+                refusing.add(field.getName());
+            }
+        }
+        return refusing;
     }
 
     /** The rules of the profile that pass a compliant class only because they select nothing of it. */

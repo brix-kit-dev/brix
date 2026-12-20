@@ -15,75 +15,124 @@
  */
 package io.brix.architecture.guard.rules;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
+import static com.tngtech.archunit.lang.SimpleConditionEvent.violated;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.all;
+
+import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.lang.AbstractClassesTransformer;
+import com.tngtech.archunit.lang.ArchCondition;
+import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.lang.ClassesTransformer;
+import com.tngtech.archunit.lang.ConditionEvents;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.URLConnection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
- * Resource-level guard for v3.0.10 plugin manifests.
+ * A plugin is declared by one file, {@value #ACTIVE_MANIFEST} in the artifact that publishes its {@code BrixPlugin}
+ * provider (root BRX-RS-MANIFEST-001, MANIFEST-003).
  *
- * <p>ArchUnit validates bytecode and package dependencies. Plugin manifest
- * migration also needs a file-system guard because the root blueprint requires a
- * single active YAML manifest at {@code META-INF/brix/plugin-manifest.yaml} and
- * rejects legacy JSON/YAML declarations as active sources.</p>
+ * <p>The rule looks at the files next to the classes it is given: {@code target/classes} of a module, or the JAR the
+ * classes come from. It refuses an artifact with a plugin manifest at another place, in JSON or in YAML, and an artifact
+ * that publishes a provider without its manifest. The runtime reads that one file only, and a host with a manifest at
+ * another place on its class path does not start.</p>
  *
  * @author Brix Architecture Team
  * @since 3.0.10
  */
 public final class PluginManifestResourceRule {
 
-    /**
-     * Required active plugin manifest path under a plugin-server resources root.
-     */
+    /** The place of a plugin's manifest in its artifact. */
     public static final String ACTIVE_MANIFEST = "META-INF/brix/plugin-manifest.yaml";
 
-    private static final String[] LEGACY_MANIFESTS = {
+    private static final String PLUGIN_PROVIDER = "META-INF/services/io.runtime.sdk.plugin.BrixPlugin";
+
+    private static final List<String> OTHER_PLACES = List.of(
         "META-INF/plugin-manifest.json",
         "META-INF/plugin-manifest.yaml",
-        "META-INF/plugin-manifest.yml"
-    };
+        "META-INF/plugin-manifest.yml",
+        "META-INF/brix/plugin-manifest.json",
+        "META-INF/brix/plugin-manifest.yml");
 
     private PluginManifestResourceRule() {
         throw new UnsupportedOperationException("Utility class");
     }
 
     /**
-     * Validates plugin manifest resource placement.
+     * Returns the rule.
      *
-     * @param resourcesRoot plugin-server resources root, usually {@code src/main/resources}
-     * @return immutable violation messages; empty when valid
+     * @return the rule
      */
-    public static List<String> validate(Path resourcesRoot) {
-        if (resourcesRoot == null) {
-            return List.of("Plugin resources root is required");
-        }
+    public static ArchRule rule() {
+        return all(artifacts()).should(declareTheirPluginInOnePlace())
+            .because("a plugin has one declaration, the one the runtime reads "
+                + "(root BRX-RS-MANIFEST-001, MANIFEST-003)");
+    }
 
-        List<String> violations = new ArrayList<>();
-        Path active = resourcesRoot.resolve(ACTIVE_MANIFEST);
-        if (!Files.isRegularFile(active)) {
-            violations.add("Missing active plugin manifest: " + ACTIVE_MANIFEST);
-        }
-
-        for (String legacyManifest : LEGACY_MANIFESTS) {
-            Path legacy = resourcesRoot.resolve(legacyManifest);
-            if (Files.exists(legacy)) {
-                violations.add("Legacy plugin manifest is not an active source: " + legacyManifest);
+    private static ClassesTransformer<Artifact> artifacts() {
+        return new AbstractClassesTransformer<>("artifacts") {
+            @Override
+            public Iterable<Artifact> doTransform(JavaClasses classes) {
+                Set<Artifact> artifacts = new LinkedHashSet<>();
+                for (JavaClass type : classes) {
+                    type.getSource().ifPresent(source -> artifacts.add(Artifact.of(type, source.getUri())));
+                }
+                return artifacts;
             }
-        }
-        return List.copyOf(violations);
+        };
+    }
+
+    private static ArchCondition<Artifact> declareTheirPluginInOnePlace() {
+        return new ArchCondition<>("declare their plugin in " + ACTIVE_MANIFEST + " and nowhere else") {
+            @Override
+            public void check(Artifact artifact, ConditionEvents events) {
+                for (String place : OTHER_PLACES) {
+                    if (artifact.holds(place)) {
+                        events.add(violated(artifact, "Plugin manifest at another place: " + artifact.root() + place));
+                    }
+                }
+                if (artifact.holds(PLUGIN_PROVIDER) && !artifact.holds(ACTIVE_MANIFEST)) {
+                    events.add(violated(artifact,
+                        "BrixPlugin provider without " + ACTIVE_MANIFEST + ": " + artifact.root()));
+                }
+            }
+        };
     }
 
     /**
-     * Validates plugin manifest resource placement and fails fast.
+     * Where a module's classes and resources are.
      *
-     * @param resourcesRoot plugin-server resources root
-     * @throws AssertionError when resource placement violates v3.0.10 rules
+     * @param root the URI its resource names are appended to, such as {@code jar:file:/repo/plugin.jar!/}
      */
-    public static void assertValid(Path resourcesRoot) {
-        List<String> violations = validate(resourcesRoot);
-        if (!violations.isEmpty()) {
-            throw new AssertionError(String.join(System.lineSeparator(), violations));
+    private record Artifact(String root) {
+
+        static Artifact of(JavaClass type, URI classFile) {
+            String root = classFile.toString();
+            for (int segment = type.getName().split("\\.").length; segment > 0; segment--) {
+                root = root.substring(0, root.lastIndexOf('/'));
+            }
+            return new Artifact(root + '/');
+        }
+
+        boolean holds(String resource) {
+            try {
+                URLConnection connection = URI.create(root + resource).toURL().openConnection();
+                connection.setUseCaches(false);
+                try (InputStream content = connection.getInputStream()) {
+                    return content != null;
+                }
+            } catch (FileNotFoundException absent) {
+                return false;
+            } catch (IOException unreadable) {
+                throw new UncheckedIOException("cannot read " + root + resource, unreadable);
+            }
         }
     }
 }

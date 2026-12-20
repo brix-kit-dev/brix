@@ -28,14 +28,24 @@ import java.net.URLStreamHandler;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
+import tools.jackson.dataformat.yaml.YAMLMapper;
+
 import io.runtime.manifest.validation.ManifestValidationException;
 
 class ClasspathPluginRuntimeDescriptorResolverTest {
+
+    private static final YAMLMapper YAML = YAMLMapper.builder().build();
 
     @Test
     void resolvesSameArtifactPluginManifest() {
@@ -127,6 +137,61 @@ class ClasspathPluginRuntimeDescriptorResolverTest {
     }
 
     @Test
+    void aManifestWithoutAnyOneOfItsFieldsIsRefusedWithAReasonOrRead(@TempDir Path dir) throws Exception {
+        // Root BRX-RS-MANIFEST-001: the resolver reads what the manifest's JSON Schema requires without asking whether it
+        // is there. So a field the schema comes to leave out must not reach it as a null: each field of each manifest of
+        // the repository, which together hold a declaration of every kind, is taken out once.
+        Method load = ClasspathPluginRuntimeDescriptorResolver.class.getDeclaredMethod("loadActiveDescriptor", URL.class);
+        load.setAccessible(true);
+        ClasspathPluginRuntimeDescriptorResolver resolver =
+            new ClasspathPluginRuntimeDescriptorResolver(Thread.currentThread().getContextClassLoader());
+        Set<String> declared = new TreeSet<>();
+        List<String> unforeseen = new ArrayList<>();
+        for (String module : List.of("samples/sample-orders-server", "samples/sample-shipping-server",
+                "platform-commons/packages/server/platform-auth", "platform-commons/packages/server/platform-identity",
+                "platform-commons/packages/server/platform-tenant",
+                "platform-commons/packages/server/platform-audit/platform-audit-server")) {
+            JsonNode manifest = YAML.readTree(Files.readString(
+                Path.of("../..", module, "src/main/resources/META-INF/brix/plugin-manifest.yaml")));
+            for (String field : fieldsOf(manifest, "")) {
+                declared.add(field.replaceAll("/\\d+", "/*"));
+                JsonNode without = manifest.deepCopy();
+                int name = field.lastIndexOf('/');
+                ((ObjectNode) without.at(field.substring(0, name))).remove(field.substring(name + 1));
+                Path file = Files.writeString(dir.resolve("plugin-manifest.yaml"), YAML.writeValueAsString(without));
+                try {
+                    load.invoke(resolver, file.toUri().toURL());
+                } catch (InvocationTargetException refused) {
+                    if (!(refused.getCause() instanceof ManifestValidationException)
+                            && !(refused.getCause() instanceof PluginRuntimeException)) {
+                        unforeseen.add(module + " without " + field + ": " + refused.getCause());
+                    }
+                }
+            }
+        }
+
+        assertTrue(declared.containsAll(Set.of("/endpoints/provides/*/timeout", "/queries/provides/*/response",
+            "/queries/consumes/*/required", "/commands/provides/*/request/schemaRef", "/commands/consumes/*/required",
+            "/events/publishes/*/schemaRef", "/events/subscribes/*/publisherPolicyRef", "/tasks/provides/*/transaction",
+            "/internalContracts/provides/*/replayableWrites", "/externalServices/*/authPolicyRef",
+            "/permissions/*/grants", "/capabilities/optional")), declared.toString());
+        assertEquals(List.of(), unforeseen);
+    }
+
+    /** The JSON pointer of every field at any depth. */
+    private static List<String> fieldsOf(JsonNode node, String path) {
+        List<String> fields = new ArrayList<>();
+        for (String name : node.propertyNames()) {
+            fields.add(path + "/" + name);
+            fields.addAll(fieldsOf(node.get(name), path + "/" + name));
+        }
+        for (int i = 0; node.isArray() && i < node.size(); i++) {
+            fields.addAll(fieldsOf(node.get(i), path + "/" + i));
+        }
+        return fields;
+    }
+
+    @Test
     void treatsSpringBootNestedJarManifestAsSameArtifact()
             throws NoSuchMethodException, InvocationTargetException, IllegalAccessException {
         ClasspathPluginRuntimeDescriptorResolver resolver =
@@ -147,14 +212,13 @@ class ClasspathPluginRuntimeDescriptorResolverTest {
         Method contract = ClasspathPluginRuntimeDescriptorResolver.class.getDeclaredMethod(
             "contract", String.class, io.runtime.manifest.model.PluginManifest.Route.class);
         contract.setAccessible(true);
-        io.runtime.manifest.model.PluginManifest.Route route = new io.runtime.manifest.model.PluginManifest.Route();
-        route.setEndpointId("plugin-x.read.v1");
+        io.runtime.manifest.model.PluginManifest.Route route = completeRoute();
 
         route.setTimeout(java.util.Map.of("policyRef", "interactive-read"));
         assertEquals("interactive-read",
             ((io.runtime.orchestrator.endpoint.EndpointContract) contract.invoke(null, "plugin-x", route))
                 .timeoutPolicyRef());
-        route.setTimeout(null);
+        route.setTimeout(java.util.Map.of("policyRef", "endpoint-default"));
         assertEquals("endpoint-default",
             ((io.runtime.orchestrator.endpoint.EndpointContract) contract.invoke(null, "plugin-x", route))
                 .timeoutPolicyRef());
@@ -171,9 +235,7 @@ class ClasspathPluginRuntimeDescriptorResolverTest {
         Method contract = ClasspathPluginRuntimeDescriptorResolver.class.getDeclaredMethod(
             "contract", String.class, io.runtime.manifest.model.PluginManifest.Route.class);
         contract.setAccessible(true);
-        io.runtime.manifest.model.PluginManifest.Route route = new io.runtime.manifest.model.PluginManifest.Route();
-        route.setEndpointId("plugin-x.create.v1");
-        route.setHandlerId("plugin-x.create-handler.v1");
+        io.runtime.manifest.model.PluginManifest.Route route = completeRoute();
         io.runtime.orchestrator.endpoint.EndpointContract.Replay replay =
             new io.runtime.orchestrator.endpoint.EndpointContract.Replay("plugin-x.create-handler.v1",
                 java.time.Duration.ofHours(24));
@@ -215,6 +277,18 @@ class ClasspathPluginRuntimeDescriptorResolverTest {
         assertTrue(failure.getCause() instanceof PluginRuntimeException, String.valueOf(failure.getCause()));
         assertTrue(failure.getCause().getMessage().contains("only a platform operational module may declare"),
             failure.getCause().getMessage());
+    }
+
+    /** A route with every field the manifest's schema requires of it. */
+    private static io.runtime.manifest.model.PluginManifest.Route completeRoute() {
+        io.runtime.manifest.model.PluginManifest.Route route = new io.runtime.manifest.model.PluginManifest.Route();
+        route.setEndpointId("plugin-x.create.v1");
+        route.setHandlerId("plugin-x.create-handler.v1");
+        route.setRequest(java.util.Map.of("schemaRef", "brix://schemas/plugin-x/create-thing/1.0.0"));
+        route.setResponse(java.util.Map.of("schemaRef", "brix://schemas/plugin-x/thing/1.0.0"));
+        route.setTimeout(java.util.Map.of("policyRef", "endpoint-default"));
+        route.setIdempotency(java.util.Map.of("mode", "not-applicable"));
+        return route;
     }
 
     private static URL url(String value) {

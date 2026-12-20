@@ -101,7 +101,7 @@ public final class PluginCommandCapability implements CommandCapability {
         if (declared == null) {
             throw refused(CommandSubmitException.Code.UNDECLARED_COMMAND, type, "undeclared");
         }
-        if (!declared.versionRange().isEmpty() && !BrixRange.contains(type.version(), declared.versionRange())) {
+        if (!BrixRange.contains(type.version(), declared.versionRange())) {
             throw refused(CommandSubmitException.Code.INVALID_COMMAND, type, "version-outside-declared-range");
         }
         requireRequestSchema(type);
@@ -111,17 +111,14 @@ public final class PluginCommandCapability implements CommandCapability {
     /**
      * The request type must be the one generated from the contract the sender holds (root A-22, D169). With the owner on
      * this host, whose api artifact is the only one here (LAYER-010), it carries exactly the request schema the owner
-     * declares; otherwise, or when the owner's declaration names no schema, it carries a schema of the command type's
-     * version. All plugins are known before the first starts, so the owner's declaration is there whatever the start
-     * order.
+     * declares; otherwise it carries a schema of the command type's version. All plugins are known before the first
+     * starts, so the owner's declaration is there whatever the start order.
      */
     private void requireRequestSchema(CommandType<?> type) {
         ContractSchema carried = type.requestType().getAnnotation(ContractSchema.class);
         String found = carried == null ? "none" : carried.value();
         Optional<String> declared = providers == null ? Optional.empty()
-            : providers.providerOf(type.commandType())
-                .map(provider -> provider.command().requestSchemaRef())
-                .filter(schemaRef -> !schemaRef.isEmpty());
+            : providers.providerOf(type.commandType()).map(provider -> provider.command().requestSchemaRef());
         boolean matches = carried != null && (declared.isPresent()
             ? declared.get().equals(carried.value())
             : type.version().equals(carried.value().substring(carried.value().lastIndexOf('/') + 1)));

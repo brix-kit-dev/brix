@@ -289,10 +289,9 @@ class OperationalModuleRuntimeManagerTest {
             owner -> "owner-plugin".equals(owner) ? java.util.Optional.of(new RecordingPersistence())
                 : java.util.Optional.empty());
         contracts.bindPlugin(
-            io.runtime.orchestrator.plugin.PluginRuntimeDescriptor.builder("owner-plugin")
-                .version("3.2.0")
-                .providedInternalContract("test.write", Runnable.class.getName(), "1.0.0", "test.provider", "owner-plugin",
-                    replayableWrites)
+            io.runtime.orchestrator.plugin.PluginRuntimeDescriptor.builder("owner-plugin", "3.2.0")
+                .providedInternalContract(new io.runtime.orchestrator.plugin.PluginRuntimeDescriptor.ProvidedInternalContract(
+                    "test.write", Runnable.class.getName(), "1.0.0", "test.provider", "owner-plugin", replayableWrites))
                 .build(),
             bootstrap -> bootstrap.bind("test.write", Runnable.class, context -> () -> { }),
             Set.of());
@@ -565,7 +564,8 @@ class OperationalModuleRuntimeManagerTest {
             "GET",
             "/api/platform/runtime/status",
             "runtime.status",
-            TestEndpointAccessPolicies.platform("platform:runtime:read"));
+            TestEndpointAccessPolicies.platform("platform:runtime:read"),
+            EndpointContract.none());
         return new OperationalModuleDescriptor(
             new OperationalModuleIdentity(id, "3.2.0", "runtime-tests"),
             ">=3.2.0 <4.0.0",
@@ -598,7 +598,8 @@ class OperationalModuleRuntimeManagerTest {
             "GET",
             "/api/platform/runtime/status",
             "runtime.status",
-            TestEndpointAccessPolicies.platform("platform:runtime:read"));
+            TestEndpointAccessPolicies.platform("platform:runtime:read"),
+            EndpointContract.none());
         var task = new OperationalModuleDescriptor.TaskDeclaration(
             "runtime.task.v1",
             "runtime.task",

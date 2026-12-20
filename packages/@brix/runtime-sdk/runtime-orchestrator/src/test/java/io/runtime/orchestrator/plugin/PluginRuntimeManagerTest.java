@@ -35,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointAccessDeniedException;
+import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointDispatchException;
 import io.runtime.orchestrator.endpoint.PluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
@@ -103,7 +104,7 @@ class PluginRuntimeManagerTest {
     void duplicatePluginIdFailsFast() {
         RecordingPlugin first = new RecordingPlugin();
         RecordingPlugin second = new RecordingPlugin();
-        PluginRuntimeDescriptor descriptor = PluginRuntimeDescriptor.builder("duplicate-plugin").build();
+        PluginRuntimeDescriptor descriptor = PluginRuntimeDescriptor.builder("duplicate-plugin", "1.0.0").build();
         PluginRuntimeManager manager = manager(
             List.of(first, second),
             Map.of(first, descriptor, second, descriptor),
@@ -118,7 +119,7 @@ class PluginRuntimeManagerTest {
         RecordingPlugin plugin = new RecordingPlugin();
         PluginRuntimeManager manager = manager(
             List.of(plugin),
-            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
+            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .requiredCapabilities(List.of(TestCapability.class.getSimpleName()))
                 .build()),
             new DefaultCapabilityRegistry(),
@@ -135,10 +136,10 @@ class PluginRuntimeManagerTest {
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         PluginRuntimeManager manager = manager(
             List.of(plugin),
-            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
+            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .requiredCapabilities(List.of(EventBusCapability.class.getName()))
-                .eventPublication("TenantFirstOwnerAccepted", "1.0.0", EventReliability.CRITICAL)
-                .publicationSchema("TenantFirstOwnerAccepted", "brix://schemas/plugin-a/tenant-first-owner-accepted/1.0.0")
+                .eventPublication(new PluginRuntimeDescriptor.EventPublication("TenantFirstOwnerAccepted", "1.0.0", EventReliability.CRITICAL,
+                    "brix://schemas/plugin-a/tenant-first-owner-accepted/1.0.0"))
                 .build()),
             registry,
             List.of("plugin-a"));
@@ -154,10 +155,10 @@ class PluginRuntimeManagerTest {
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         PluginRuntimeManager manager = manager(
             List.of(plugin),
-            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
+            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .data("platform_tenant", "platform_tenant_outbox", "platform_tenant_inbox")
-                .eventPublication("TenantFirstOwnerAccepted", "1.0.0", EventReliability.CRITICAL)
-                .publicationSchema("TenantFirstOwnerAccepted", "brix://schemas/plugin-a/tenant-first-owner-accepted/1.0.0")
+                .eventPublication(new PluginRuntimeDescriptor.EventPublication("TenantFirstOwnerAccepted", "1.0.0", EventReliability.CRITICAL,
+                    "brix://schemas/plugin-a/tenant-first-owner-accepted/1.0.0"))
                 .build()),
             registry,
             List.of("plugin-a"));
@@ -175,11 +176,11 @@ class PluginRuntimeManagerTest {
         registry.register(EventBusCapability.class, new NoEventBus());
         PluginRuntimeManager manager = new PluginRuntimeManager(
             () -> List.of(plugin),
-            candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a")
+            candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .requiredCapabilities(List.of(EventBusCapability.class.getName()))
                 .data("platform_tenant", "platform_tenant_outbox", "platform_tenant_inbox")
-                .eventPublication("TenantFirstOwnerAccepted", "1.0.0", EventReliability.CRITICAL)
-                .publicationSchema("TenantFirstOwnerAccepted", "brix://schemas/plugin-a/tenant-first-owner-accepted/1.0.0")
+                .eventPublication(new PluginRuntimeDescriptor.EventPublication("TenantFirstOwnerAccepted", "1.0.0", EventReliability.CRITICAL,
+                    "brix://schemas/plugin-a/tenant-first-owner-accepted/1.0.0"))
                 .build()),
             registry,
             List.of("plugin-a"));
@@ -197,11 +198,11 @@ class PluginRuntimeManagerTest {
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         PluginRuntimeManager manager = manager(
             List.of(plugin),
-            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
+            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .requiredCapabilities(List.of(EventBusCapability.class.getName()))
                 .data("platform_tenant", "platform_tenant_outbox", "platform_tenant_inbox")
-                .eventPublication("TenantFirstOwnerAccepted", "1.0.0", EventReliability.CRITICAL)
-                .publicationSchema("TenantFirstOwnerAccepted", "brix://schemas/plugin-a/tenant-first-owner-accepted/1.0.0")
+                .eventPublication(new PluginRuntimeDescriptor.EventPublication("TenantFirstOwnerAccepted", "1.0.0", EventReliability.CRITICAL,
+                    "brix://schemas/plugin-a/tenant-first-owner-accepted/1.0.0"))
                 .build()),
             registry,
             List.of("plugin-a"));
@@ -213,37 +214,16 @@ class PluginRuntimeManagerTest {
     }
 
     @Test
-    void aPublicationWithoutASchemaStopsThePluginBeforeItStarts() {
-        // RFC-019 draft MESSAGE-033 item 5 (D240): the bus checks every payload against the declared schema.
-        RecordingPlugin plugin = new RecordingPlugin();
-        PluginRuntimeManager manager = manager(
-            List.of(plugin),
-            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
-                .requiredCapabilities(List.of(EventBusCapability.class.getName()))
-                .data("platform_tenant", "platform_tenant_outbox", "platform_tenant_inbox")
-                .eventPublication("TenantFirstOwnerAccepted", "1.0.0", EventReliability.CRITICAL)
-                .build()),
-            new DefaultCapabilityRegistry(),
-            List.of("plugin-a"));
-
-        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
-        assertTrue(refused.getMessage().contains("publication 'TenantFirstOwnerAccepted' declares no schemaRef"),
-            refused.getMessage());
-        assertFalse(plugin.started);
-        assertFalse(manager.ready());
-    }
-
-    @Test
     void aPublicationWhoseSchemaDoesNotCompileStopsThePluginBeforeItStarts() {
         // D239: the schema compiles when the plugin starts, never at its first event.
         RecordingPlugin plugin = new RecordingPlugin();
         PluginRuntimeManager manager = manager(
             List.of(plugin),
-            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
+            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .requiredCapabilities(List.of(EventBusCapability.class.getName()))
                 .data("platform_tenant", "platform_tenant_outbox", "platform_tenant_inbox")
-                .eventPublication("BrokenPattern", "1.0.0", EventReliability.CRITICAL)
-                .publicationSchema("BrokenPattern", "brix://schemas/plugin-a/broken-pattern/1.0.0")
+                .eventPublication(new PluginRuntimeDescriptor.EventPublication("BrokenPattern", "1.0.0", EventReliability.CRITICAL,
+                    "brix://schemas/plugin-a/broken-pattern/1.0.0"))
                 .build()),
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
@@ -280,11 +260,11 @@ class PluginRuntimeManagerTest {
         };
         PluginRuntimeManager manager = new PluginRuntimeManager(
             () -> List.of(plugin),
-            candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a")
+            candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .requiredCapabilities(List.of(EventBusCapability.class.getName()))
                 .data("plugin_a", "plugin_a_outbox", "")
-                .eventPublication("OrderPlaced", "1.0.0", EventReliability.CRITICAL)
-                .publicationSchema("OrderPlaced", "brix://schemas/plugin-a/order-placed/1.0.0")
+                .eventPublication(new PluginRuntimeDescriptor.EventPublication("OrderPlaced", "1.0.0", EventReliability.CRITICAL,
+                    "brix://schemas/plugin-a/order-placed/1.0.0"))
                 .build()),
             registry,
             List.of("plugin-a"),
@@ -306,15 +286,9 @@ class PluginRuntimeManagerTest {
         RecordingPlugin plugin = new RecordingPlugin();
         PluginRuntimeManager manager = manager(
             List.of(plugin),
-            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
+            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .data("platform_tenant", "platform_tenant_outbox", "")
-                .eventSubscription(
-                    "tenant-first-owner-projection",
-                    "TenantFirstOwnerAccepted",
-                    ">=1.0.0 <2.0.0",
-                    "tenant-first-owner-projection.v1",
-                    "event-standard",
-                    "persistent-inbox")
+                .eventSubscription(subscription("projection.v1"))
                 .build()),
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
@@ -331,11 +305,11 @@ class PluginRuntimeManagerTest {
         plugin.eventHandlers.put("seen.v1", context -> new AcceptedHandler());
         PluginRuntimeManager manager = manager(
             List.of(plugin),
-            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
-                .eventPublication("MemberSeen", "1.0.0", EventReliability.BEST_EFFORT)
-                .publicationSchema("MemberSeen", "brix://schemas/plugin-a/member-seen/1.0.0")
-                .eventSubscription("seen", "MemberSeen", ">=1.0.0 <2.0.0", "seen.v1", "event-standard",
-                    PluginRuntimeDescriptor.EventSubscription.NO_DURABLE_IDEMPOTENCY)
+            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
+                .eventPublication(new PluginRuntimeDescriptor.EventPublication("MemberSeen", "1.0.0", EventReliability.BEST_EFFORT,
+                    "brix://schemas/plugin-a/member-seen/1.0.0"))
+                .eventSubscription(subscription("MemberSeen", "seen.v1", "plugin-a-owner", "event-standard",
+                    "partition-serial", PluginRuntimeDescriptor.EventSubscription.NO_DURABLE_IDEMPOTENCY))
                 .build()),
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
@@ -352,13 +326,14 @@ class PluginRuntimeManagerTest {
         plugin.eventHandlers.put("projection.v1", context -> new AcceptedHandler());
         PluginRuntimeManager manager = manager(
             List.of(plugin),
-            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
+            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .requiredCapabilities(List.of(EventBusCapability.class.getName()))
                 .data("platform_tenant", "platform_tenant_outbox", "platform_tenant_inbox")
-                .eventPublication("TenantFirstOwnerAccepted", "1.0.0", EventReliability.CRITICAL)
-                .publicationSchema("TenantFirstOwnerAccepted", "brix://schemas/plugin-a/tenant-first-owner-accepted/1.0.0")
-                .eventSubscription("projection", "TenantFirstOwnerAccepted", ">=1.0.0 <2.0.0", "projection.v1",
-                    "event-standard", PluginRuntimeDescriptor.EventSubscription.NO_DURABLE_IDEMPOTENCY)
+                .eventPublication(new PluginRuntimeDescriptor.EventPublication("TenantFirstOwnerAccepted", "1.0.0", EventReliability.CRITICAL,
+                    "brix://schemas/plugin-a/tenant-first-owner-accepted/1.0.0"))
+                .eventSubscription(subscription("TenantFirstOwnerAccepted", "projection.v1", "plugin-a-owner",
+                    "event-standard", "partition-serial",
+                    PluginRuntimeDescriptor.EventSubscription.NO_DURABLE_IDEMPOTENCY))
                 .build()),
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
@@ -375,10 +350,10 @@ class PluginRuntimeManagerTest {
         plugin.eventHandlers.put("projection.v1", context -> new AcceptedHandler());
         PluginRuntimeManager manager = manager(
             List.of(plugin),
-            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
+            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .data("platform_tenant", "", "platform_tenant_inbox")
-                .eventSubscription("projection", "TenantFirstOwnerAccepted", ">=1.0.0 <2.0.0", "projection.v1",
-                    "retry-forever", PluginRuntimeDescriptor.EventSubscription.PERSISTENT_INBOX)
+                .eventSubscription(subscription("TenantFirstOwnerAccepted", "projection.v1", "plugin-a-owner",
+                    "retry-forever", "partition-serial", PluginRuntimeDescriptor.EventSubscription.PERSISTENT_INBOX))
                 .build()),
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
@@ -394,11 +369,10 @@ class PluginRuntimeManagerTest {
         plugin.eventHandlers.put("projection.v1", context -> new AcceptedHandler());
         PluginRuntimeManager manager = manager(
             List.of(plugin),
-            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
+            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .data("platform_tenant", "", "platform_tenant_inbox")
-                .eventSubscription("projection", "TenantFirstOwnerAccepted", ">=1.0.0 <2.0.0", "projection.v1",
-                    "event-standard", PluginRuntimeDescriptor.EventSubscription.PERSISTENT_INBOX)
-                .subscriptionPolicies("projection.v1", "event-standard", "ten-at-once", "")
+                .eventSubscription(subscription("TenantFirstOwnerAccepted", "projection.v1", "plugin-a-owner",
+                    "event-standard", "ten-at-once", PluginRuntimeDescriptor.EventSubscription.PERSISTENT_INBOX))
                 .build()),
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
@@ -414,10 +388,9 @@ class PluginRuntimeManagerTest {
         plugin.eventHandlers.put("projection v1", context -> new AcceptedHandler());
         PluginRuntimeManager manager = manager(
             List.of(plugin),
-            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
+            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .data("platform_tenant", "", "platform_tenant_inbox")
-                .eventSubscription("projection", "TenantFirstOwnerAccepted", ">=1.0.0 <2.0.0", "projection v1",
-                    "event-standard", PluginRuntimeDescriptor.EventSubscription.PERSISTENT_INBOX)
+                .eventSubscription(subscription("projection v1"))
                 .build()),
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
@@ -483,11 +456,9 @@ class PluginRuntimeManagerTest {
         RecordingPlugin plugin = new RecordingPlugin();
         PluginRuntimeManager manager = manager(
             List.of(plugin),
-            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
+            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .data("plugin_a", "", "plugin_a_inbox")
-                .providedCommand(new PluginRuntimeDescriptor.ProvidedCommand("ReserveStock", "reserve-stock.v1", "1.0.0",
-                    "command-transient-retry", "command-standard", "partition-serial", "command-envelope",
-                    "declared-consumers", "command-key"))
+                .providedCommand(declared("ReserveStock", "reserve-stock.v1", "brix://schemas/plugin-a/reserve-stock/1.0.0"))
                 .build()),
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
@@ -516,8 +487,19 @@ class PluginRuntimeManagerTest {
             "names unknown timeout policy 'event-standard'; a command names [command-standard]");
         assertCommandRefused("command-transient-retry", "command-standard", "persistent-inbox",
             "names unknown idempotency policy 'persistent-inbox'; a command names [command-key]");
-        assertCommandRefused("command-transient-retry", "", "command-key",
-            "names no timeout policy; a command names [command-standard]");
+    }
+
+    @Test
+    void aProvidedCommandWhoseRequestSchemaHasNoVersionIsRefused() {
+        // The version of a command is the one its request schema carries; every sender's range is judged by it.
+        RecordingPlugin provider = commandProvider();
+
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class,
+            managerDeclaring(provider, "brix://schemas/plugin-a/reserve-stock")::start);
+
+        assertTrue(refused.getMessage().contains("command 'ReserveStock' names request schema "
+            + "brix://schemas/plugin-a/reserve-stock, which is not brix://schemas/.../<version>"), refused.getMessage());
+        assertFalse(provider.started);
     }
 
     private void assertCommandRefused(String retry, String timeout, String idempotency, String expected) {
@@ -531,7 +513,7 @@ class PluginRuntimeManagerTest {
 
     private static RecordingPlugin commandProvider() {
         RecordingPlugin provider = new RecordingPlugin();
-        provider.commandHandlers.put("reserve-stock.v1", context -> new ReserveHandler());
+        provider.commandHandlers.put("reserve-stock.v1", context -> new ReserveStockHandler());
         return provider;
     }
 
@@ -539,10 +521,11 @@ class PluginRuntimeManagerTest {
             String idempotency) {
         return manager(
             List.of(provider),
-            Map.of(provider, PluginRuntimeDescriptor.builder("plugin-a")
+            Map.of(provider, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .data("plugin_a", "", "plugin_a_inbox")
-                .providedCommand(new PluginRuntimeDescriptor.ProvidedCommand("ReserveStock", "reserve-stock.v1", "1.0.0",
-                    retry, timeout, "partition-serial", "command-envelope", "declared-consumers", idempotency))
+                .providedCommand(new PluginRuntimeDescriptor.ProvidedCommand("ReserveStock", "reserve-stock.v1", retry,
+                    timeout, "partition-serial", "command-envelope", "declared-consumers", idempotency,
+                    "brix://schemas/plugin-a/reserve-stock/1.0.0"))
                 .build()),
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
@@ -552,8 +535,7 @@ class PluginRuntimeManagerTest {
     void aCommandHandlerTakesTheRequestTypeOfTheSchemaThePluginDeclares() {
         // Standard-link plan queue item 20, D171: like a query handler's types, a command handler's payload type
         // carries the request schema the manifest declares.
-        RecordingPlugin provider = new RecordingPlugin();
-        provider.commandHandlers.put("reserve-stock.v1", context -> new ReserveStockHandler());
+        RecordingPlugin provider = commandProvider();
         PluginRuntimeManager manager = managerDeclaring(provider, "brix://schemas/plugin-a/reserve-stock/1.0.0");
 
         manager.start();
@@ -565,8 +547,7 @@ class PluginRuntimeManagerTest {
 
     @Test
     void aCommandHandlerOfAnotherSchemaThanThePluginDeclaresStopsThePlugin() {
-        RecordingPlugin provider = new RecordingPlugin();
-        provider.commandHandlers.put("reserve-stock.v1", context -> new ReserveStockHandler());
+        RecordingPlugin provider = commandProvider();
         PluginRuntimeManager manager = managerDeclaring(provider, "brix://schemas/plugin-a/reserve-stock/2.0.0");
 
         PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
@@ -581,8 +562,9 @@ class PluginRuntimeManagerTest {
 
     @Test
     void aCommandHandlerWhoseRequestTypeCarriesNoSchemaStopsThePlugin() {
-        PluginRuntimeManager manager = managerDeclaring(commandProvider(),
-            "brix://schemas/plugin-a/reserve-stock/1.0.0");
+        RecordingPlugin provider = new RecordingPlugin();
+        provider.commandHandlers.put("reserve-stock.v1", context -> new ReserveHandler());
+        PluginRuntimeManager manager = managerDeclaring(provider, "brix://schemas/plugin-a/reserve-stock/1.0.0");
 
         PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
 
@@ -614,7 +596,7 @@ class PluginRuntimeManagerTest {
 
     private PluginRuntimeManager managerDeclaring(RecordingPlugin provider,
             PluginRuntimeDescriptor.ProvidedCommand... commands) {
-        PluginRuntimeDescriptor.Builder descriptor = PluginRuntimeDescriptor.builder("plugin-a")
+        PluginRuntimeDescriptor.Builder descriptor = PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
             .data("plugin_a", "", "plugin_a_inbox");
         for (PluginRuntimeDescriptor.ProvidedCommand command : commands) {
             descriptor.providedCommand(command);
@@ -625,7 +607,7 @@ class PluginRuntimeManagerTest {
 
     private static PluginRuntimeDescriptor.ProvidedCommand declared(String commandType, String handlerId,
             String requestSchemaRef) {
-        return new PluginRuntimeDescriptor.ProvidedCommand(commandType, handlerId, "1.0.0", "command-transient-retry",
+        return new PluginRuntimeDescriptor.ProvidedCommand(commandType, handlerId, "command-transient-retry",
             "command-standard", "partition-serial", "command-envelope", "declared-consumers", "command-key",
             requestSchemaRef);
     }
@@ -636,7 +618,7 @@ class PluginRuntimeManagerTest {
         RecordingPlugin plugin = new RecordingPlugin();
         PluginRuntimeManager manager = manager(
             List.of(plugin),
-            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
+            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .data("plugin_a", "plugin_a_outbox", "")
                 .consumedCommand(new PluginRuntimeDescriptor.ConsumedCommand("ReserveStock", ">=1.0.0 <2.0.0", true))
                 .build()),
@@ -649,20 +631,18 @@ class PluginRuntimeManagerTest {
 
     @Test
     void aConsumerThatSendsAnotherVersionThanTheProviderTakesIsRefused() {
-        RecordingPlugin provider = new RecordingPlugin();
-        provider.commandHandlers.put("reserve-stock.v1", context -> new ReserveHandler());
+        RecordingPlugin provider = commandProvider();
         RecordingPlugin consumer = new RecordingPlugin();
         PluginRuntimeManager manager = manager(
             List.of(provider, consumer),
-            Map.of(provider, PluginRuntimeDescriptor.builder("plugin-p")
+            Map.of(provider, PluginRuntimeDescriptor.builder("plugin-p", "1.0.0")
                     .data("plugin_p", "", "plugin_p_inbox")
-                    .providedCommand(new PluginRuntimeDescriptor.ProvidedCommand("ReserveStock", "reserve-stock.v1", "2.0.0",
-                    "command-transient-retry", "command-standard", "partition-serial", "command-envelope",
-                    "declared-consumers", "command-key"))
+                    .providedCommand(declared("ReserveStock", "reserve-stock.v1",
+                        "brix://schemas/plugin-a/reserve-stock/1.0.0"))
                     .build(),
-                consumer, PluginRuntimeDescriptor.builder("plugin-c")
+                consumer, PluginRuntimeDescriptor.builder("plugin-c", "1.0.0")
                     .data("plugin_c", "plugin_c_outbox", "")
-                    .consumedCommand(new PluginRuntimeDescriptor.ConsumedCommand("ReserveStock", ">=1.0.0 <2.0.0", false))
+                    .consumedCommand(new PluginRuntimeDescriptor.ConsumedCommand("ReserveStock", ">=2.0.0 <3.0.0", false))
                     .build()),
             new DefaultCapabilityRegistry(),
             List.of());
@@ -671,8 +651,9 @@ class PluginRuntimeManagerTest {
 
         assertTrue(provider.started);
         assertFalse(consumer.started);
-        assertEquals("2.0.0", manager.commandProvider("ReserveStock").orElseThrow().command().version());
-        assertEquals(ReserveHandler.Reserve.class, manager.commandProvider("ReserveStock").orElseThrow().payloadType());
+        assertEquals("1.0.0", manager.commandProvider("ReserveStock").orElseThrow().command().version());
+        assertEquals(ReserveStockHandler.ReserveStock.class,
+            manager.commandProvider("ReserveStock").orElseThrow().payloadType());
     }
 
     @Test
@@ -682,10 +663,10 @@ class PluginRuntimeManagerTest {
         plugin.eventHandlers.put("projection.v1", context -> new AcceptedHandler());
         PluginRuntimeManager manager = manager(
             List.of(plugin),
-            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
+            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .data("platform_tenant", "platform_tenant_outbox", "platform_tenant_inbox")
-                .eventSubscription("projection", "TenantFirstOwnerAccepted", ">=1.0.0 <2.0.0", "projection.v1",
-                    "event-standard", "at-most-once")
+                .eventSubscription(subscription("TenantFirstOwnerAccepted", "projection.v1", "plugin-a-owner",
+                    "event-standard", "partition-serial", "at-most-once"))
                 .build()),
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
@@ -719,14 +700,12 @@ class PluginRuntimeManagerTest {
         // Kafka design §4.2, §4.4: the runtime creates one consumer per subscription and a topic per event type.
         RecordingPlugin plugin = new RecordingPlugin();
         plugin.eventHandlers.put("projection.v1", context -> new AcceptedHandler());
-        PluginRuntimeDescriptor descriptor = PluginRuntimeDescriptor.builder("plugin-a")
+        PluginRuntimeDescriptor descriptor = PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
             .requiredCapabilities(List.of(EventBusCapability.class.getName()))
             .data("platform_tenant", "platform_tenant_outbox", "platform_tenant_inbox")
-            .eventPublication("TenantFirstOwnerAccepted", "1.0.0", EventReliability.CRITICAL)
-            .publicationSchema("TenantFirstOwnerAccepted", "brix://schemas/plugin-a/tenant-first-owner-accepted/1.0.0")
-            .eventSubscription(
-                "projection", "TenantFirstOwnerAccepted", ">=1.0.0 <2.0.0", "projection.v1", "event-standard",
-                "persistent-inbox")
+            .eventPublication(new PluginRuntimeDescriptor.EventPublication("TenantFirstOwnerAccepted", "1.0.0", EventReliability.CRITICAL,
+                "brix://schemas/plugin-a/tenant-first-owner-accepted/1.0.0"))
+            .eventSubscription(subscription("projection.v1"))
             .build();
         PluginRuntimeManager manager = manager(
             List.of(plugin), Map.of(plugin, descriptor), new DefaultCapabilityRegistry(), List.of("plugin-a"));
@@ -772,7 +751,7 @@ class PluginRuntimeManagerTest {
         });
         PluginRuntimeManager manager = manager(
             List.of(plugin),
-            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
+            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
                 .requiredCapabilities(List.of(TestCapability.class.getSimpleName()))
                 .build()),
             registry,
@@ -792,7 +771,7 @@ class PluginRuntimeManagerTest {
         plugin.failOnStart = true;
         PluginRuntimeManager manager = manager(
             List.of(plugin),
-            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a").build()),
+            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0").build()),
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
 
@@ -807,7 +786,7 @@ class PluginRuntimeManagerTest {
         plugin.health = BrixHealth.down("down");
         PluginRuntimeManager manager = manager(
             List.of(plugin),
-            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a").build()),
+            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0").build()),
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
 
@@ -822,7 +801,7 @@ class PluginRuntimeManagerTest {
         plugin.failOnStart = true;
         PluginRuntimeManager manager = manager(
             List.of(plugin),
-            Map.of(plugin, PluginRuntimeDescriptor.builder("optional-plugin").build()),
+            Map.of(plugin, PluginRuntimeDescriptor.builder("optional-plugin", "1.0.0").build()),
             new DefaultCapabilityRegistry(),
             List.of());
 
@@ -839,9 +818,8 @@ class PluginRuntimeManagerTest {
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(java.time.Duration.ofSeconds(30));
         PluginRuntimeManager manager = new PluginRuntimeManager(
             () -> List.of(plugin),
-            candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a")
-                .endpoint("tenant.list", "GET", "/api/v1/tenants",
-                    TestEndpointAccessPolicies.authenticated("tenant:admin:read"))
+            candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
+                .endpoint(tenantList("tenant.list"))
                 .permission("tenant:admin:read", List.of())
                 .build()),
             new DefaultCapabilityRegistry(),
@@ -869,10 +847,8 @@ class PluginRuntimeManagerTest {
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(java.time.Duration.ofSeconds(30));
         PluginRuntimeManager manager = new PluginRuntimeManager(
             () -> List.of(plugin),
-            candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a")
-                .endpoint("tenant.list", "GET", "/api/v1/tenants",
-                    TestEndpointAccessPolicies.authenticated("tenant:admin:read"))
-                .endpointHandler("tenants.list-handler", "tenant.list")
+            candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
+                .endpoint(tenantList("tenants.list-handler"))
                 .permission("tenant:admin:read", List.of())
                 .build()),
             new DefaultCapabilityRegistry(),
@@ -893,9 +869,8 @@ class PluginRuntimeManagerTest {
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(java.time.Duration.ofSeconds(30));
         PluginRuntimeManager manager = new PluginRuntimeManager(
             () -> List.of(plugin),
-            candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a")
-                .endpoint("tenant.list", "GET", "/api/v1/tenants",
-                    TestEndpointAccessPolicies.authenticated("tenant:admin:read"))
+            candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
+                .endpoint(tenantList("tenant.list"))
                 .permission("tenant:admin:read", List.of(new TenantGrantTable.Grant("CUSTOMER", "TENANT")))
                 .build()),
             new DefaultCapabilityRegistry(),
@@ -915,9 +890,8 @@ class PluginRuntimeManagerTest {
         plugin.endpointId = "tenant.list";
         PluginRuntimeManager manager = manager(
             List.of(plugin),
-            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
-                .endpoint("tenant.list", "GET", "/api/v1/tenants",
-                    TestEndpointAccessPolicies.authenticated("tenant:admin:read"))
+            Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
+                .endpoint(tenantList("tenant.list"))
                 .build()),
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
@@ -940,14 +914,8 @@ class PluginRuntimeManagerTest {
             new InternalContractBinder(registry, registry, getClass().getClassLoader());
         PluginRuntimeManager manager = new PluginRuntimeManager(
             () -> List.of(plugin),
-            candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a")
-                .version("3.2.0")
-                .providedInternalContract(
-                    "test.contract",
-                    Runnable.class.getName(),
-                    "1.0.0",
-                    "test.provider",
-                    "plugin-a")
+            candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
+                .providedInternalContract(runnableContract())
                 .build()),
             registry,
             List.of("plugin-a"),
@@ -1016,9 +984,8 @@ class PluginRuntimeManagerTest {
             };
         InternalContractBinder binder =
             new InternalContractBinder(registry, registry, getClass().getClassLoader(), persistence);
-        PluginRuntimeDescriptor.Builder descriptor = PluginRuntimeDescriptor.builder("plugin-a")
-            .version("3.2.0")
-            .providedInternalContract("test.contract", Runnable.class.getName(), "1.0.0", "test.provider", "plugin-a");
+        PluginRuntimeDescriptor.Builder descriptor = PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
+            .providedInternalContract(runnableContract());
         if (declaresEventBus) {
             descriptor.requiredCapabilities(List.of(EventBusCapability.class.getName()));
         }
@@ -1114,7 +1081,7 @@ class PluginRuntimeManagerTest {
     }
 
     private static PluginRuntimeDescriptor taskDescriptor(String retryPolicy) {
-        return PluginRuntimeDescriptor.builder("plugin-a")
+        return PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
             .providedTask(new PluginRuntimeDescriptor.ProvidedTask("heartbeat", "heartbeat.v1", "task-platform",
                 "plugin-service", "every:PT1H", "task-standard", "task-no-overlap", retryPolicy, "task-instance-local",
                 PluginRuntimeDescriptor.ProvidedTask.TRANSACTION_NONE))
@@ -1162,12 +1129,11 @@ class PluginRuntimeManagerTest {
         // Standard-link plan point 10a, design D74: the fingerprint and the answer come from the typed request and response.
         RecordingPlugin plugin = new RecordingPlugin();
         plugin.endpointId = "tenant.create";
-        PluginRuntimeManager refused = manager(List.of(plugin), Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a")
-            .endpoint("tenant.create", "POST", "/api/v1/tenants",
-                TestEndpointAccessPolicies.authenticated("tenant:admin:write"),
-                new io.runtime.orchestrator.endpoint.EndpointContract("", "", 201, null,
-                    new io.runtime.orchestrator.endpoint.EndpointContract.Replay("tenant.create",
-                        java.time.Duration.ofHours(24))))
+        PluginRuntimeManager refused = manager(List.of(plugin), Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
+            .endpoint(new PluginRuntimeDescriptor.EndpointDeclaration("tenant.create", "POST", "/api/v1/tenants",
+                "tenant.create", TestEndpointAccessPolicies.authenticated("tenant:admin:write"),
+                new EndpointContract("", "", 201, null,
+                    new EndpointContract.Replay("tenant.create", java.time.Duration.ofHours(24)))))
             .permission("tenant:admin:write", List.of())
             .build()), new DefaultCapabilityRegistry(), List.of("plugin-a"));
 
@@ -1179,11 +1145,11 @@ class PluginRuntimeManagerTest {
     void aPluginRouteUnderTheOperationalNamespaceStopsTheHost() {
         // Root BRX-RS-LAYER-017, MANIFEST-023; standard-link plan L7.4.
         TypedPlugin plugin = new TypedPlugin();
-        PluginRuntimeManager refused = manager(List.of(plugin), Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-t")
-            .endpoint("plugin-t.create.v1", "POST", "/api/Platform/things",
-                io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies.anonymous("plugin-t-public"),
-                new io.runtime.orchestrator.endpoint.EndpointContract("brix://schemas/test-endpoints/create-thing-request/1.0.0",
-                    "brix://schemas/test-endpoints/thing/1.0.0", 201))
+        PluginRuntimeManager refused = manager(List.of(plugin), Map.of(plugin, PluginRuntimeDescriptor.builder("plugin-t", "1.0.0")
+            .endpoint(new PluginRuntimeDescriptor.EndpointDeclaration("plugin-t.create.v1", "POST",
+                "/api/Platform/things", "plugin-t.create.v1", TestEndpointAccessPolicies.anonymous("plugin-t-public"),
+                new EndpointContract("brix://schemas/test-endpoints/create-thing-request/1.0.0",
+                    "brix://schemas/test-endpoints/thing/1.0.0", 201)))
             .build()), new DefaultCapabilityRegistry(), List.of("plugin-t"));
 
         io.runtime.orchestrator.endpoint.EndpointDispatchException failure =
@@ -1225,7 +1191,7 @@ class PluginRuntimeManagerTest {
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         return new PluginRuntimeManager(
             () -> List.of(plugin),
-            candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-x")
+            candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-x", "1.0.0")
                 .requiredCapabilities(List.of(io.runtime.sdk.capability.ExternalHttpCapability.class.getName()))
                 .externalService(new io.runtime.orchestrator.external.ExternalServiceDeclaration(plugin.serviceId,
                     plugin.serviceId, null, "external-default", "external-no-retry", "external-standard"))
@@ -1283,24 +1249,27 @@ class PluginRuntimeManagerTest {
     }
 
     private static PluginRuntimeDescriptor typedDescriptor(String requestSchemaRef) {
-        return PluginRuntimeDescriptor.builder("plugin-t")
-            .endpoint("plugin-t.create.v1", "POST", "/api/plugin-t/things",
-                io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies.anonymous("plugin-t-public"),
-                new io.runtime.orchestrator.endpoint.EndpointContract(requestSchemaRef,
-                    "brix://schemas/test-endpoints/thing/1.0.0", 201))
+        return PluginRuntimeDescriptor.builder("plugin-t", "1.0.0")
+            .endpoint(new PluginRuntimeDescriptor.EndpointDeclaration("plugin-t.create.v1", "POST",
+                "/api/plugin-t/things", "plugin-t.create.v1", TestEndpointAccessPolicies.anonymous("plugin-t-public"),
+                new EndpointContract(requestSchemaRef, "brix://schemas/test-endpoints/thing/1.0.0", 201)))
             .build();
     }
 
     private static PluginRuntimeDescriptor replayedDescriptor(String responseSchemaRef) {
-        return PluginRuntimeDescriptor.builder("plugin-t")
-            .endpoint("plugin-t.create.v1", "POST", "/api/test/things",
-                io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies.authenticated("plugin-t:thing:create"),
-                new io.runtime.orchestrator.endpoint.EndpointContract(
-                    "brix://schemas/test-endpoints/create-thing-request/1.0.0", responseSchemaRef, 201, null,
-                    new io.runtime.orchestrator.endpoint.EndpointContract.Replay("plugin-t.create.v1",
-                        java.time.Duration.ofHours(24))))
+        return PluginRuntimeDescriptor.builder("plugin-t", "1.0.0")
+            .endpoint(new PluginRuntimeDescriptor.EndpointDeclaration("plugin-t.create.v1", "POST", "/api/test/things",
+                "plugin-t.create.v1", TestEndpointAccessPolicies.authenticated("plugin-t:thing:create"),
+                new EndpointContract("brix://schemas/test-endpoints/create-thing-request/1.0.0", responseSchemaRef, 201,
+                    null, new EndpointContract.Replay("plugin-t.create.v1", java.time.Duration.ofHours(24)))))
             .permission("plugin-t:thing:create", List.of())
             .build();
+    }
+
+    /** An endpoint without schemas. */
+    private static PluginRuntimeDescriptor.EndpointDeclaration tenantList(String handlerId) {
+        return new PluginRuntimeDescriptor.EndpointDeclaration("tenant.list", "GET", "/api/v1/tenants", handlerId,
+            TestEndpointAccessPolicies.authenticated("tenant:admin:read"), EndpointContract.none());
     }
 
     /** A plugin whose one endpoint has a typed handler. */
@@ -1370,6 +1339,11 @@ class PluginRuntimeManagerTest {
             || descriptor.optionalCapabilities().stream().anyMatch(names::contains);
     }
 
+    private static PluginRuntimeDescriptor.ProvidedInternalContract runnableContract() {
+        return new PluginRuntimeDescriptor.ProvidedInternalContract("test.contract", Runnable.class.getName(), "1.0.0",
+            "test.provider", "plugin-a", Set.of());
+    }
+
     private InternalContractProvider ownerCapabilityProvider() {
         return bootstrap -> bootstrap.bind(
             "test.contract",
@@ -1390,29 +1364,38 @@ class PluginRuntimeManagerTest {
     }
 
     private static PluginRuntimeDescriptor publisher(String pluginId, String version) {
-        return PluginRuntimeDescriptor.builder(pluginId)
+        return PluginRuntimeDescriptor.builder(pluginId, "1.0.0")
             .requiredCapabilities(List.of(EventBusCapability.class.getName()))
             .data(pluginId.replace('-', '_'), pluginId.replace('-', '_') + "_outbox", "")
-            .eventPublication("OrderPlaced", version, EventReliability.CRITICAL)
-            .publicationSchema("OrderPlaced", "brix://schemas/" + pluginId + "/order-placed/" + version)
+            .eventPublication(new PluginRuntimeDescriptor.EventPublication("OrderPlaced", version,
+                EventReliability.CRITICAL, "brix://schemas/" + pluginId + "/order-placed/" + version))
             .build();
     }
 
     private static PluginRuntimeDescriptor subscriber(String publisherPolicyRef) {
-        return PluginRuntimeDescriptor.builder("plugin-s")
+        return PluginRuntimeDescriptor.builder("plugin-s", "1.0.0")
             .data("plugin_s", "", "plugin_s_inbox")
-            .eventSubscription("projection", "OrderPlaced", ">=1.0.0 <2.0.0", "projection.v1",
-                "event-standard", PluginRuntimeDescriptor.EventSubscription.PERSISTENT_INBOX)
-            .subscriptionPolicies("projection.v1", "event-standard", "partition-serial", publisherPolicyRef)
+            .eventSubscription(subscription("OrderPlaced", "projection.v1", publisherPolicyRef, "event-standard",
+                "partition-serial", PluginRuntimeDescriptor.EventSubscription.PERSISTENT_INBOX))
             .build();
     }
 
+    /** A subscription to TenantFirstOwnerAccepted under the platform's policies. */
+    private static PluginRuntimeDescriptor.EventSubscription subscription(String handlerId) {
+        return subscription("TenantFirstOwnerAccepted", handlerId, "plugin-a-owner", "event-standard",
+            "partition-serial", PluginRuntimeDescriptor.EventSubscription.PERSISTENT_INBOX);
+    }
+
+    private static PluginRuntimeDescriptor.EventSubscription subscription(String eventType, String handlerId,
+            String publisher, String retry, String concurrency, String idempotency) {
+        return new PluginRuntimeDescriptor.EventSubscription("projection", eventType, ">=1.0.0 <2.0.0", handlerId, retry,
+            idempotency, "event-envelope", "event-standard", concurrency, publisher);
+    }
+
     private static PluginRuntimeDescriptor subscriber() {
-        return PluginRuntimeDescriptor.builder("plugin-a")
+        return PluginRuntimeDescriptor.builder("plugin-a", "1.0.0")
             .data("platform_tenant", "platform_tenant_outbox", "platform_tenant_inbox")
-            .eventSubscription(
-                "projection", "TenantFirstOwnerAccepted", ">=1.0.0 <2.0.0", "projection.v1", "event-standard",
-                "persistent-inbox")
+            .eventSubscription(subscription("projection.v1"))
             .build();
     }
 

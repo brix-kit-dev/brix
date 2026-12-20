@@ -35,6 +35,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.ResolvableType;
 
+import io.runtime.manifest.validation.PluginManifestValidator;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.EndpointRouteDeclaration;
 import io.runtime.orchestrator.external.ExternalHttpRuntime;
@@ -467,10 +468,8 @@ public final class PluginRuntimeManager {
             }
             for (PluginRuntimeDescriptor.EndpointDeclaration endpoint
                     : plugin.descriptor.endpointDeclarations().values()) {
-                if (endpoint.accessPolicy() != null) {
-                    endpoints.add(new TenantGrantTable.EndpointPolicyDeclaration(
-                        plugin.id(), endpoint.id(), endpoint.accessPolicy()));
-                }
+                endpoints.add(new TenantGrantTable.EndpointPolicyDeclaration(
+                    plugin.id(), endpoint.id(), endpoint.accessPolicy()));
             }
         }
         return TenantGrantTable.build(permissions, endpoints);
@@ -557,7 +556,7 @@ public final class PluginRuntimeManager {
             for (Map.Entry<String, CreatedEventHandler> binding : plugin.eventHandlers.entrySet()) {
                 PluginRuntimeDescriptor.EventSubscription subscription =
                     plugin.descriptor.eventSubscriptions().get(binding.getKey());
-                if (subscription != null && subscription.eventType().equals(eventType)) {
+                if (subscription.eventType().equals(eventType)) {
                     bound.add(new BoundEventHandler(plugin.id(), subscription, binding.getValue().handler(),
                         binding.getValue().payloadType()));
                 }
@@ -721,15 +720,13 @@ public final class PluginRuntimeManager {
     /**
      * A provided command's handler takes the request type generated from the schema the plugin declares (root A-22;
      * standard-link plan queue item 20, D171), as a query handler's types must ({@code QueryRuntime}): the runtime
-     * reads every command it delivers into that type. A type of another schema, or of none, stops the plugin. A
-     * manifest always declares the schema ({@code request.schemaRef} is required); a descriptor built in code may name
-     * none, and then there is nothing to compare.
+     * reads every command it delivers into that type. A type of another schema, or of none, stops the plugin.
      */
     private static void requireRequestSchema(String pluginId, PluginRuntimeDescriptor descriptor, String handlerId,
             Class<?> payloadType) {
         ContractSchema carried = payloadType.getAnnotation(ContractSchema.class);
         for (PluginRuntimeDescriptor.ProvidedCommand command : descriptor.providedCommands().values()) {
-            if (command.handlerId().equals(handlerId) && !command.requestSchemaRef().isEmpty()
+            if (command.handlerId().equals(handlerId)
                     && (carried == null || !command.requestSchemaRef().equals(carried.value()))) {
                 throw new PluginRuntimeException("The request type " + payloadType.getName() + " of command "
                     + command.commandType() + " in plugin '" + pluginId + "' carries schema "
@@ -792,8 +789,7 @@ public final class PluginRuntimeManager {
                         continue;
                     }
                     String version = declaring.get(0).descriptor.providedCommands().get(consumed.commandType()).version();
-                    if (!version.isBlank() && !consumed.versionRange().isBlank()
-                            && !BrixRange.contains(version, consumed.versionRange())) {
+                    if (!BrixRange.contains(version, consumed.versionRange())) {
                         throw new PluginRuntimeException("Plugin '" + consumer.id() + "' sends " + consumed.commandType()
                             + " " + consumed.versionRange() + ", but '" + declaring.get(0).id() + "' takes " + version);
                     }
@@ -968,7 +964,7 @@ public final class PluginRuntimeManager {
             PluginRuntimeDescriptor descriptor = descriptorResolver.resolve(plugin)
                 .orElseThrow(() -> new PluginRuntimeException("BrixPlugin provider "
                     + plugin.getClass().getName()
-                    + " has no same-artifact META-INF/plugin-manifest.yaml/yml/json"));
+                    + " has no " + PluginManifestValidator.ACTIVE_MANIFEST_RESOURCE + " in its artifact"));
             String pluginId = descriptor.identity().pluginId();
             if (plugins.containsKey(pluginId)) {
                 throw new PluginRuntimeException("Duplicate BrixPlugin pluginId discovered: " + pluginId);
@@ -1070,14 +1066,6 @@ public final class PluginRuntimeManager {
         boolean persistentPublisher = false;
         for (PluginRuntimeDescriptor.EventPublication publication
                 : plugin.descriptor.eventPublications().values()) {
-            if (publication.id().isBlank()) {
-                throw new PluginRuntimeException("Plugin '" + plugin.id()
-                    + "' declares a blank published event id");
-            }
-            if (publication.version().isBlank()) {
-                throw new PluginRuntimeException("Plugin '" + plugin.id()
-                    + "' declares event '" + publication.id() + "' without version");
-            }
             persistentPublisher = persistentPublisher || publication.requiresPersistentDelivery();
         }
 
@@ -1105,15 +1093,6 @@ public final class PluginRuntimeManager {
         }
         for (PluginRuntimeDescriptor.EventSubscription subscription
                 : plugin.descriptor.eventSubscriptions().values()) {
-            if (subscription.subscriptionId().isBlank()
-                    || subscription.eventType().isBlank()
-                    || subscription.schemaRange().isBlank()
-                    || subscription.handlerId().isBlank()
-                    || subscription.retryPolicyRef().isBlank()
-                    || subscription.idempotencyPolicyRef().isBlank()) {
-                throw new PluginRuntimeException("Plugin '" + plugin.id()
-                    + "' declares incomplete event subscription policy");
-            }
             validateIdempotencyPolicy(plugin, subscription);
             validateSubscriptionContract(plugin, subscription);
         }
@@ -1159,9 +1138,6 @@ public final class PluginRuntimeManager {
         plugin.endpointHandlers.forEach((endpointId, handler) -> {
             PluginRuntimeDescriptor.EndpointDeclaration declaration =
                 plugin.descriptor.endpointDeclarations().get(endpointId);
-            if (declaration == null) {
-                return;
-            }
             TypedEndpointRules.problem(handler, declaration.contract(), classes).ifPresent(problem -> {
                 throw new PluginRuntimeException("Plugin '" + plugin.id() + "' endpoint '" + endpointId + "' " + problem);
             });
@@ -1228,13 +1204,8 @@ public final class PluginRuntimeManager {
                         if (!pluginReady(plugin.id())) {
                             continue;
                         }
-                        plugin.tasks.forEach((handlerId, task) -> {
-                            PluginRuntimeDescriptor.ProvidedTask declaration =
-                                plugin.descriptor.providedTasks().get(handlerId);
-                            if (declaration != null) {
-                                tasks.add(new TaskProvider(plugin.id(), declaration, task));
-                            }
-                        });
+                        plugin.tasks.forEach((handlerId, task) -> tasks.add(
+                            new TaskProvider(plugin.id(), plugin.descriptor.providedTasks().get(handlerId), task)));
                     }
                     return List.copyOf(tasks);
                 }
@@ -1251,6 +1222,10 @@ public final class PluginRuntimeManager {
         String where = "Plugin '" + plugin.id() + "' command '" + command.commandType() + "'";
         requireEventName(where + " type", command.commandType());
         requireEventName(where + " handler id", command.handlerId());
+        if (!BrixRange.isVersion(command.version())) {
+            throw new PluginRuntimeException(where + " names request schema " + command.requestSchemaRef()
+                + ", which is not brix://schemas/.../<version>");
+        }
         requirePolicy(where, "retry", command.retryPolicyRef(), CommandPolicies.RETRY);
         requirePolicy(where, "timeout", command.timeoutPolicyRef(), CommandPolicies.TIMEOUT);
         requirePolicy(where, "concurrency", command.concurrencyPolicyRef(), CommandPolicies.CONCURRENCY);
@@ -1264,13 +1239,9 @@ public final class PluginRuntimeManager {
     }
 
     private static void requirePolicy(String where, String kind, String reference, Set<String> known) {
-        String names = new TreeSet<>(known).toString();
-        if (reference.isEmpty()) {
-            throw new PluginRuntimeException(where + " names no " + kind + " policy; a command names " + names);
-        }
         if (!known.contains(reference)) {
             throw new PluginRuntimeException(where + " names unknown " + kind + " policy '" + reference
-                + "'; a command names " + names);
+                + "'; a command names " + new TreeSet<>(known));
         }
     }
 
@@ -1286,23 +1257,18 @@ public final class PluginRuntimeManager {
             throw new PluginRuntimeException(where + " names unknown retry policy '" + subscription.retryPolicyRef()
                 + "'; known: " + EventPolicies.RETRY);
         }
-        PluginRuntimeDescriptor.SubscriptionPolicies policies =
-            plugin.descriptor.subscriptionPolicies().get(subscription.handlerId());
-        if (policies != null) {
-            if (!policies.timeoutPolicyRef().isEmpty() && !EventPolicies.TIMEOUT.contains(policies.timeoutPolicyRef())) {
-                throw new PluginRuntimeException(where + " names unknown timeout policy '"
-                    + policies.timeoutPolicyRef() + "'; known: " + EventPolicies.TIMEOUT);
-            }
-            if (!policies.concurrencyPolicyRef().isEmpty()
-                    && !EventPolicies.CONCURRENCY.contains(policies.concurrencyPolicyRef())) {
-                throw new PluginRuntimeException(where + " names unknown concurrency policy '"
-                    + policies.concurrencyPolicyRef() + "'; known: " + EventPolicies.CONCURRENCY);
-            }
+        if (!EventPolicies.TIMEOUT.contains(subscription.timeoutPolicyRef())) {
+            throw new PluginRuntimeException(where + " names unknown timeout policy '"
+                + subscription.timeoutPolicyRef() + "'; known: " + EventPolicies.TIMEOUT);
+        }
+        if (!EventPolicies.CONCURRENCY.contains(subscription.concurrencyPolicyRef())) {
+            throw new PluginRuntimeException(where + " names unknown concurrency policy '"
+                + subscription.concurrencyPolicyRef() + "'; known: " + EventPolicies.CONCURRENCY);
         }
     }
 
     /**
-     * Every published event type has a legal name and declares its payload's schema: a {@code schemaRef} that resolves
+     * Every published event type has a legal name, and its payload's schema, the declared {@code schemaRef}, resolves
      * to a schema file the plugin ships, names itself by that reference, is the schema of the declared version and
      * compiles under the platform's payload rules (Kafka design D24, §14 K20; standard-link plan D239, D240). The event
      * bus checks every payload of the type against it, so a plugin whose schema is missing or does not compile does
@@ -1312,11 +1278,7 @@ public final class PluginRuntimeManager {
         for (PluginRuntimeDescriptor.EventPublication publication : plugin.descriptor.eventPublications().values()) {
             String where = "Plugin '" + plugin.id() + "' publication '" + publication.id() + "'";
             requireEventName(where, publication.id());
-            String schemaRef = plugin.descriptor.publicationSchemas().get(publication.id());
-            if (schemaRef == null) {
-                throw new PluginRuntimeException(where + " declares no schemaRef: the event bus checks every payload "
-                    + "against the schema its publication declares");
-            }
+            String schemaRef = publication.schemaRef();
             String resource = EventPolicies.schemaResource(schemaRef);
             if (resource == null || !schemaRef.endsWith("/" + publication.version())) {
                 throw new PluginRuntimeException(where + " refers to schema " + schemaRef
@@ -1388,16 +1350,14 @@ public final class PluginRuntimeManager {
                     }
                     ManagedPlugin publisher = declaring.get(0);
                     String where = "Plugin '" + subscriber.id() + "' subscription '" + subscription.subscriptionId() + "'";
-                    PluginRuntimeDescriptor.SubscriptionPolicies policies =
-                        subscriber.descriptor.subscriptionPolicies().get(subscription.handlerId());
-                    if (policies != null && !policies.publisherPolicyRef().isEmpty()
-                            && !policies.publisherPolicyRef().equals(EventPolicies.publisherPolicyOf(publisher.id()))) {
+                    if (!subscription.publisherPolicyRef().equals(EventPolicies.publisherPolicyOf(publisher.id()))) {
                         throw new PluginRuntimeException(where + " trusts publisher policy '"
-                            + policies.publisherPolicyRef() + "', but " + subscription.eventType() + " is published by '"
-                            + publisher.id() + "' (" + EventPolicies.publisherPolicyOf(publisher.id()) + ")");
+                            + subscription.publisherPolicyRef() + "', but " + subscription.eventType()
+                            + " is published by '" + publisher.id() + "' ("
+                            + EventPolicies.publisherPolicyOf(publisher.id()) + ")");
                     }
                     String version = publisher.descriptor.eventPublications().get(subscription.eventType()).version();
-                    if (!version.isBlank() && !BrixRange.contains(version, subscription.schemaRange())) {
+                    if (!BrixRange.contains(version, subscription.schemaRange())) {
                         throw new PluginRuntimeException(where + " accepts " + subscription.eventType() + " "
                             + subscription.schemaRange() + ", but '" + publisher.id() + "' publishes " + version);
                     }
@@ -1573,10 +1533,6 @@ public final class PluginRuntimeManager {
             for (Map.Entry<String, EndpointHandler<?, ?>> binding : plugin.endpointHandlers.entrySet()) {
                 PluginRuntimeDescriptor.EndpointDeclaration declaration =
                     plugin.descriptor.endpointDeclarations().get(binding.getKey());
-                if (declaration == null) {
-                    throw new PluginRuntimeException("Plugin '" + plugin.id()
-                        + "' has endpoint binding without manifest declaration: " + binding.getKey());
-                }
                 routes.add(new EndpointRoute(
                     plugin.id(),
                     binding.getKey(),

@@ -412,7 +412,7 @@ class ArchitectureTest {
 `BrixArchitectureRules.pluginProfile()` refuses what the table lists. Every row but "Layers", "Other plugins" and the
 platform tenant half of "Data ownership" checks every class your test imports, whatever its package, and fails when the
 test imports none: a class is plugin code by the module it is in, not by the name of its package. So the test imports
-the module's own packages.
+the module's own packages. "Plugin manifest" looks at the module's files next to those classes.
 
 | Area | Refused | In |
 |---|---|---|
@@ -427,6 +427,7 @@ the module's own packages.
 | Exceptions | Throwing a generic `Throwable`, `Exception` or `RuntimeException` | All classes |
 | Messaging | `KafkaTemplate`, `RabbitTemplate`, `KafkaProducer`, `StreamBridge`, `JmsTemplate`, broker SDKs and listeners (Kafka, RabbitMQ, JMS), the outbox and relay implementation | All classes |
 | Runtime | The runtime's implementation, `io.runtime.orchestrator` | All classes |
+| Plugin manifest | A manifest at another place than `META-INF/brix/plugin-manifest.yaml`: `META-INF/plugin-manifest.json`, `.yaml` or `.yml`, `META-INF/brix/plugin-manifest.json` or `.yml`. A `BrixPlugin` provider whose artifact has no `META-INF/brix/plugin-manifest.yaml` (root BRX-RS-MANIFEST-001) | The module's files |
 | Spring MVC | `@RestController` and `@Controller`: the runtime's dispatcher publishes every plugin endpoint (root BRX-RS-MANIFEST-016, MANIFEST-021) | All classes, except those a module lists (see below) |
 | Security | JWT and JOSE (JJWT, Nimbus, jose4j, Spring Security's JWT and resource-server support), Auth0, Spring Security crypto, the Spring OAuth2 client | All classes, except those a module lists (see below) |
 | Layers | `..core..` depending on `..server..` or `..adapter..`; `..domain..` depending on `..service..`, `..server..`, `..adapter..`, `..repository..`, Spring Web or Spring Data; `LoggerFactory` in `..domain..` or `..entity..` | Those packages |

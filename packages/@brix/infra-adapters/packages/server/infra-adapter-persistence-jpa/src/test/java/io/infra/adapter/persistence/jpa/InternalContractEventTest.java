@@ -110,9 +110,9 @@ class InternalContractEventTest {
         registry.register(EventBusCapability.class, hostBus);
         InternalContractBinder binder = new InternalContractBinder(registry, registry, getClass().getClassLoader(), host);
         binder.bindPlugin(
-            PluginRuntimeDescriptor.builder(OWNER)
-                .version("3.2.0")
-                .providedInternalContract("test.notes", NoteDesk.class.getName(), "1.0.0", "test.notes.provider", OWNER)
+            PluginRuntimeDescriptor.builder(OWNER, "3.2.0")
+                .providedInternalContract(new PluginRuntimeDescriptor.ProvidedInternalContract("test.notes",
+                    NoteDesk.class.getName(), "1.0.0", "test.notes.provider", OWNER, Set.of()))
                 .build(),
             bootstrap -> bootstrap.bind("test.notes", NoteDesk.class, context -> new Notes(
                 context.requireOwnerCapability(PersistenceCapability.class),
