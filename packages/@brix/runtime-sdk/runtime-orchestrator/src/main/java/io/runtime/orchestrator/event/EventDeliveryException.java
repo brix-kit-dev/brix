@@ -49,21 +49,9 @@ public class EventDeliveryException extends RuntimeException {
      * @return the delivery failure
      */
     public static EventDeliveryException whileHandling(String handlerFailed, String message, RuntimeException failure) {
-        String code = databaseIsOutOfReach(failure) ? SubscriptionDelivery.OWNER_UNAVAILABLE : handlerFailed;
+        String code = Failures.carries(failure, PersistenceCapabilityException.Code.UNAVAILABLE)
+            ? SubscriptionDelivery.OWNER_UNAVAILABLE : handlerFailed;
         return new EventDeliveryException(code, message, failure, false);
-    }
-
-    private static boolean databaseIsOutOfReach(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof PersistenceCapabilityException persistence
-                    && persistence.errorCode() == PersistenceCapabilityException.Code.UNAVAILABLE) {
-                return true;
-            }
-            if (cause.getCause() == cause) {
-                break;
-            }
-        }
-        return false;
     }
 
     public String errorCode() {

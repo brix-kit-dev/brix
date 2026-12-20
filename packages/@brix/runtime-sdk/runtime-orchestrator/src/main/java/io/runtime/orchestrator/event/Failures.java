@@ -6,8 +6,10 @@
  */
 package io.runtime.orchestrator.event;
 
+import io.runtime.sdk.capability.PersistenceCapabilityException;
+
 /**
- * Tells what fails a delivery from what fails the process.
+ * Tells what fails a delivery from what fails the process, and what the database says of a failure.
  *
  * <p>Whatever a handler throws fails its delivery, Errors included: a class that cannot load, a stack overflow, a
  * failed assertion. The unit of work rolls back and the transport retries or parks the event, while the thread that
@@ -29,5 +31,24 @@ final class Failures {
         if (failure instanceof VirtualMachineError fatal && !(failure instanceof StackOverflowError)) {
             throw fatal;
         }
+    }
+
+    /**
+     * Whether the persistence adapter gave this code to the failure, or to one that caused it.
+     *
+     * @param failure what ended a unit of work
+     * @param code the adapter's code
+     * @return whether the failure carries it
+     */
+    static boolean carries(Throwable failure, PersistenceCapabilityException.Code code) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof PersistenceCapabilityException persistence && persistence.errorCode() == code) {
+                return true;
+            }
+            if (cause.getCause() == cause) {
+                break;
+            }
+        }
+        return false;
     }
 }

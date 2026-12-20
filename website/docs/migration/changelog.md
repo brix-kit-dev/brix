@@ -372,9 +372,12 @@ All notable changes to Brix Framework are documented here.
   read `SUCCEEDED` in place of `DISCARDED`. The subscriber's inbox records the discard now, and skips the message.
   - A discard is refused with `409` and `MESSAGE_DISCARD_UNRECORDED` while the subscriber cannot record it, and with
     `503` while Kafka does not give the record back; the message stays parked. Both held for commands only, the first
-    with `COMMAND_DISCARD_UNRECORDED`.
+    with `COMMAND_DISCARD_UNRECORDED`. A message whose content the subscriber's tables can never hold is let go without
+    a record: it could not have been handled either.
   - Republishing no longer brings back a message that was discarded by mistake: its publisher has to publish the change
     anew. A subscription without an inbox remembers no discard.
+  - A message discarded before this version has no such record. Do not republish it: look for `MESSAGE_DISCARDED` in the
+    platform audit of the last 28 days. While hosts of two versions run, discard at one of the new version.
 - **The runtime's artifacts say their version themselves** (root BRX-RS-CAP-016, HOST-017). An operational module's
   `runtime.supportedRange` was compared with the setting `brix.runtime-shell.runtime-version`, which could say anything
   (see Removed). It is compared with the `runtime-orchestrator` the host carries. `runtime-sdk-api` and

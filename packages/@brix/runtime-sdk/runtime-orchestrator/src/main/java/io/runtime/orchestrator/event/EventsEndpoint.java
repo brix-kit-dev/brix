@@ -28,6 +28,7 @@ import org.springframework.boot.actuate.endpoint.web.annotation.WebEndpoint;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.MessageOperationAudit;
 import io.runtime.orchestrator.outbox.MessageOperationAudit.MessageOperation;
+import io.runtime.sdk.capability.PersistenceCapabilityException;
 
 /**
  * Lists the events each subscription parked; replays them one by one or a subscription's at once, and discards them
@@ -50,8 +51,10 @@ import io.runtime.orchestrator.outbox.MessageOperationAudit.MessageOperation;
  * as for a plugin it left out, or the subscription has not parked the event, and 409 when the subscriber could not take
  * it again. A discard is first recorded by the subscriber, whose inbox then skips the event when it arrives again, and
  * a discarded command for its sender too, who then reads it as discarded (standard-link plan point 7); when that fails
- * the answer is 409 and the event stays parked. The endpoint is served on the management port, which the host does not
- * publish; a host allows the actions with {@code management.endpoint.events.access=unrestricted}.</p>
+ * the answer is 409 and the event stays parked. What the subscriber's tables refuse to hold is released without a
+ * record: a delivery writes the same record first, so it never reaches the handler. The endpoint is served on the
+ * management port, which the host does not publish; a host allows the actions with
+ * {@code management.endpoint.events.access=unrestricted}.</p>
  */
 @WebEndpoint(id = "events", defaultAccess = Access.READ_ONLY)
 public final class EventsEndpoint {
@@ -237,13 +240,19 @@ public final class EventsEndpoint {
 
     /**
      * Records the discard with the subscriber before the broker lets the event go; false when that fails, and the event
-     * stays parked.
+     * stays parked. A delivery writes the same record before it calls the handler, so what the subscriber's tables
+     * refuse to hold can never be handled: there is nothing to record, and it must not stay parked for ever.
      */
     private static boolean discarded(Target target, CanonicalOutboxMessage message, ParkedEvent parked) {
         try {
             target.delivery().discarded(target.subscription(), message, parked.errorCode());
             return true;
         } catch (RuntimeException failure) {
+            if (Failures.carries(failure, PersistenceCapabilityException.Code.DATA_INTEGRITY_VIOLATION)) {
+                log.warn("event=event.discard_not_recordable subscription={} event_id={}",
+                    target.subscription().name(), message.eventId(), failure);
+                return true;
+            }
             log.warn("event=event.discard_unrecorded subscription={} event_id={} code={}", target.subscription().name(),
                 message.eventId(), DISCARD_UNRECORDED, failure);
             return false;

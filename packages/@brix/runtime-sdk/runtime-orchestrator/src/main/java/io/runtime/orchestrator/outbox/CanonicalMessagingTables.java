@@ -84,7 +84,7 @@ public final class CanonicalMessagingTables {
         OUTBOX("outbox", OUTBOX_COLUMNS, List.of("message_id"),
             List.of(List.of("partition_key", "seq"), List.of("status", "available_at"), List.of("event_id"),
                 List.of("status", "published_at"), List.of("seq"))),
-        /** {@code {storageId}_inbox}: the deliveries the Owner's handlers have applied. */
+        /** {@code {storageId}_inbox}: the deliveries the Owner's handlers have applied, or an operator discarded. */
         INBOX("inbox", INBOX_COLUMNS, List.of("handler_id", "message_id"), List.of(List.of("processed_at"))),
         /** {@code {storageId}_command_idempotency}: the business idempotency keys of the Owner's commands. */
         COMMAND_IDEMPOTENCY("command-idempotency", IDEMPOTENCY_COLUMNS,

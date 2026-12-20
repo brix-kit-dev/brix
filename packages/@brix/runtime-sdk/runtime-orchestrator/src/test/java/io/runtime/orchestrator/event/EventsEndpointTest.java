@@ -9,6 +9,7 @@ package io.runtime.orchestrator.event;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.OffsetDateTime;
@@ -27,6 +28,7 @@ import io.runtime.orchestrator.event.conformance.RecordingMessageAudit;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.MessageOperationAudit;
 import io.runtime.orchestrator.outbox.MessageOperationAudit.MessageOperation;
+import io.runtime.sdk.capability.PersistenceCapabilityException;
 import io.runtime.sdk.command.CommandStatus;
 
 class EventsEndpointTest {
@@ -217,6 +219,51 @@ class EventsEndpointTest {
     }
 
     @Test
+    void aDiscardAnotherHostRecordsAtTheSameTimeLeavesTheEventParked() {
+        broker.park(world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
+        world.refusingInboxRecords(refusedWith(PersistenceCapabilityException.Code.UNIQUE_CONSTRAINT_VIOLATION));
+
+        WebEndpointResponse<EventsEndpoint.Outcome> discard = endpoint.discard(NAME, "event-1", "ops-alice",
+            "superseded by event-2", SecurityContext.NONE);
+
+        assertEquals(409, discard.getStatus());
+        assertTrue(broker.parked.containsKey("event-1"), "who was first decides, and the next answer tells");
+    }
+
+    @Test
+    void whatTheInboxCannotHoldIsDiscardedWithoutARecord() {
+        // Handling it begins with the same record, so it can never reach the handler: there is nothing to remember, and
+        // an operator must be able to clear it.
+        broker.park(world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
+        world.refusingInboxRecords(new IllegalStateException("wrapped",
+            refusedWith(PersistenceCapabilityException.Code.DATA_INTEGRITY_VIOLATION)));
+
+        WebEndpointResponse<EventsEndpoint.Outcome> discard = endpoint.discard(NAME, "event-1", "ops-alice",
+            "nothing the platform sent", SecurityContext.NONE);
+
+        assertEquals(200, discard.getStatus());
+        assertTrue(broker.parked.isEmpty());
+        assertFalse(world.inboxed("event-1"));
+        assertEquals(1, audit.recorded().size(), "the audit has the discard, and no failure");
+    }
+
+    @Test
+    void aDiscardThatWasRecordedButNotReleasedIsFinishedByTheNext() {
+        broker.park(world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
+        broker.failReleases = true;
+        assertThrows(IllegalStateException.class, () -> endpoint.discard(NAME, "event-1", "ops-alice",
+            "superseded by event-2", SecurityContext.NONE));
+        assertTrue(broker.parked.containsKey("event-1"));
+        broker.failReleases = false;
+
+        assertEquals(200, endpoint.discard(NAME, "event-1", "ops-alice", "again", SecurityContext.NONE).getStatus());
+
+        assertTrue(broker.parked.isEmpty());
+        assertTrue(world.inboxed("event-1"));
+        assertEquals(List.of(), world.handledIds());
+    }
+
+    @Test
     void aSubscriptionWithoutAnInboxOnlyReleasesWhatIsDiscarded() {
         // Root BRX-RS-MANIFEST-025: it recognises no event, so one that arrives again is handled.
         ConformanceWorld repeatable = ConformanceWorld.withoutInbox();
@@ -337,12 +384,18 @@ class EventsEndpointTest {
         assertEquals(List.of(), audit.recorded());
     }
 
+    /** The failure the platform's persistence adapter makes of what the database refused. */
+    private static PersistenceCapabilityException refusedWith(PersistenceCapabilityException.Code code) {
+        return new PersistenceCapabilityException(code, Map.of());
+    }
+
     /** A broker whose one subscription holds what the test parks, in order; {@code null} is a record that is no envelope. */
     private static final class ParkingBroker implements EventSubscriptionTransport {
 
         private final Map<String, CanonicalOutboxMessage> parked = new LinkedHashMap<>();
         private boolean unreadable;
         private boolean notKnown;
+        private boolean failReleases;
 
         void park(CanonicalOutboxMessage message) {
             parked.put(message.eventId(), message);
@@ -406,6 +459,9 @@ class EventsEndpointTest {
 
         @Override
         public void release(ConsumedSubscription subscription, String eventId) {
+            if (failReleases) {
+                throw new IllegalStateException("the broker did not take the release");
+            }
             parked.remove(eventId);
         }
     }

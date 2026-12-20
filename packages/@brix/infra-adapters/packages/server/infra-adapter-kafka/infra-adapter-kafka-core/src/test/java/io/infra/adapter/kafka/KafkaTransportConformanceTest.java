@@ -186,6 +186,23 @@ class KafkaTransportConformanceTest extends EventTransportConformance {
     }
 
     @Test
+    void aDiscardedEventItsSubscriptionStillRefusesIsParkedAgainAndNeverHandled() {
+        // Its version is judged before the inbox is asked, so a discard does not keep it from being parked again.
+        world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1, "2.0.0");
+        current.start();
+        await("event-1 is parked", () -> current.parkedHere().equals(List.of("event-1")));
+        assertTrue(current.discard("event-1"));
+        await("event-1 is released", () -> current.parkedHere().isEmpty());
+
+        assertTrue(current.republish("event-1"));
+
+        await("event-1 is parked again", () -> current.parkedHere().equals(List.of("event-1")));
+        assertTrue(current.discard("event-1"));
+        await("event-1 is released again", () -> current.parkedHere().isEmpty());
+        assertEquals(List.of(), world.handledIds());
+    }
+
+    @Test
     void twoHostsReplayingOneEventAtOnceDeliverItOnce() throws Exception {
         world.failing(true);
         world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1);

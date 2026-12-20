@@ -213,6 +213,7 @@ public final class ConformanceWorld {
     private volatile Duration deadline = Duration.ofSeconds(5);
     private volatile boolean databaseDown;
     private volatile RuntimeException handlerFailure;
+    private volatile RuntimeException inboxFailure;
     private volatile String commandAccessPolicy = CommandPolicies.ACCESS_DECLARED_CONSUMERS;
 
     private final UnitOfWork unitOfWork = new UnitOfWork() {
@@ -243,6 +244,9 @@ public final class ConformanceWorld {
         Transaction current = transaction.get();
         if (current == null) {
             throw new IllegalStateException("the inbox is written in the subscriber's unit of work");
+        }
+        if (inboxFailure != null) {
+            throw inboxFailure;
         }
         String key = owner + "|" + handlerId + "|" + message.eventId();
         if (inbox.contains(key) || current.inbox.contains(key)) {
@@ -701,6 +705,11 @@ public final class ConformanceWorld {
     /** Makes the subscriber's database unreachable, or reachable again: its units of work cannot begin. */
     public void subscriberDatabaseDown(boolean down) {
         this.databaseDown = down;
+    }
+
+    /** Makes the subscriber's database refuse each inbox record with this failure. */
+    public void refusingInboxRecords(RuntimeException failure) {
+        this.inboxFailure = failure;
     }
 
     /** Makes the handler fail until told otherwise. */
