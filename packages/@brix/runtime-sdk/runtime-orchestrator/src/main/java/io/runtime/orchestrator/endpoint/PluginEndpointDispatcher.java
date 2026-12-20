@@ -127,7 +127,9 @@ public interface PluginEndpointDispatcher {
      * Invokes a published endpoint with a body it reads only when it asks for it (root BRX-RS-MANIFEST-022, 3.4.0;
      * standard-link plan queue item 10, Q10b, D130): the dispatcher reads it after the call's access checks, so a call
      * they refuse never has its body read. A dispatcher that does not read bodies this way gets the body read first and
-     * passed on as before, which is what this default does.
+     * passed on as before, which is what this default does. A dispatcher that does asks for the body of every call it
+     * lets through, also of a {@code GET}: when the host cannot read a query, {@code queryParameters} is empty and the
+     * body says so.
      *
      * @param method request method
      * @param path request path as the client sent it
@@ -137,7 +139,7 @@ public interface PluginEndpointDispatcher {
      * @param headers request headers
      * @param traceIds receives the call's trace id once the route is found
      * @return handler result
-     * @throws EndpointRequestInvalidException when the body is not JSON text
+     * @throws EndpointRequestInvalidException when the body is not JSON text, or the request's query cannot be read
      * @throws EndpointMediaTypeUnsupportedException when the body's content type is not JSON
      * @throws EndpointRequestTooLargeException when the body is longer than the host takes
      * @throws EndpointRequestTimeoutException when the body does not arrive in the time the host waits for it

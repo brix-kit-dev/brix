@@ -328,10 +328,12 @@ All notable changes to Brix Framework are documented here.
   else of the host saw it. An endpoint now answers a query that cannot be read, such as `?a=%zz`, 400 with
   `endpoint.invalid_request` and one violation, path `$`, rule `query`, and only once the call has passed its access
   checks. The platform's `GlobalExceptionHandler` answers a multipart body 413 with `PLATFORM-V-002` when it is longer
-  than the `spring.servlet.multipart` limits and 400 with `PLATFORM-V-001` when it is broken. It answers the same way
-  when a Spring controller asks for a parameter that cannot be read, and logs a warning for each. When it is the host
-  that cannot keep the parts, because its disk is full for example, the answer is 500 and the log has the error. An
-  entry that asks for no parameter answers as if the query were in order.
+  than the `spring.servlet.multipart` limits or Tomcat's for parts, and 400 with `PLATFORM-V-001` when it is broken. It
+  answers the same way when a Spring controller asks for a parameter and the query, or the form sent with `POST`,
+  cannot be read, and logs a warning for each. When it is the host that cannot keep the parts, because its disk is full
+  for example, the answer is 500 and the log has the error. An entry that asks for no parameter answers as if the query
+  were in order. A host with a `PluginEndpointDispatcher` of its own that takes an `EndpointRequestBody` asks for its
+  `value()` for every call it lets through, also for a `GET`: a query that cannot be read is reported there.
 - **Every version and every version range in a manifest is read by one rule, Brix Range v1** (root BRX-RS-CAP-007 to
   CAP-010). A version is `<major>.<minor>.<patch>` with an optional prerelease label. A range is an exact version, or a
   lower and an upper bound with one space between them, such as `>=1.2.0 <2.0.0`. The manifest schemas, their checks
@@ -993,9 +995,10 @@ All notable changes to Brix Framework are documented here.
     from there declares it itself.
   - In `platform-tenant` `TenantCapabilityImpl` and the setting `brix.tenant.default-id`. A host's server has no
     `TenantCapability` any more. Nothing ever set its current tenant, so it threw or said there was none; what it did
-    know, who the caller is, code reads from `AuthCapability.getCurrentPrincipal()`, an `AuthenticatedPrincipal`:
-    `getUserId()`, `getTokenRole()`, `getTenantRoleType()` and `getTenantRefId()`. `AuthFlowCapability.loginSubject`,
-    which asked it for the tenant, fails with `AUTH_CAPABILITY_UNAVAILABLE`, no longer `AUTH_NO_TENANT_ASSOCIATION`.
+    know, who the caller is, code reads from `AuthCapability.getCurrentPrincipal()`, which is `null` without a verified
+    caller and an `AuthenticatedPrincipal` with one: `getUserId()`, `getTokenRole()`, `getTenantRoleType()` and
+    `getTenantRefId()`. `AuthFlowCapability.loginSubject`, which asked it for the tenant, fails with
+    `AUTH_CAPABILITY_UNAVAILABLE`, no longer `AUTH_NO_TENANT_ASSOCIATION`.
   - In `@brix-sdk/infra-adapter-http-web` the option `tenantIdProvider`, which sent the header `X-Tenant-ID`.
 - **The setting `brix.runtime-shell.runtime-version`** (root BRX-RS-HOST-017). Delete it: the host reads the version
   from the runtime it carries. `OperationalModuleRuntimeManager`'s constructor takes no version any more.

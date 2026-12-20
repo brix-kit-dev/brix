@@ -357,6 +357,22 @@ class EndpointRequestBodyTest {
         assertEquals(List.of("denied", "invalid", "invalid"), outcomes);
     }
 
+    @Test
+    void anyOtherFailureToReadTheQueryIsAnUnexpectedOneOfTheEndpoints() throws Exception {
+        // Standard-link plan §11.1, point 45i: Spring gives the form "a" of a DELETE a parameter without a value.
+        MockHttpServletRequest request = new MockHttpServletRequest("DELETE", TYPED) {
+            @Override
+            public Map<String, String[]> getParameterMap() {
+                return Map.of("a", new String[] {null});
+            }
+        };
+
+        ResponseEntity<Object> answer = controller(null).dispatch(request);
+
+        assertEquals(500, answer.getStatusCode().value());
+        assertEquals("platform.unknown", ((Map<?, ?>) answer.getBody()).get("errorCode"));
+    }
+
     /** A request to {@code path} whose body fails every read, as Tomcat fails a body in chunks it refuses. */
     private static MockHttpServletRequest unreadable(String path) {
         ServletInputStream body = new ServletInputStream() {

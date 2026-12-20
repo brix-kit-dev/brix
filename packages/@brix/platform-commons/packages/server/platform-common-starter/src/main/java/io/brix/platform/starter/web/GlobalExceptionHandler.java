@@ -403,7 +403,7 @@ public class GlobalExceptionHandler {
             HttpMessageNotReadableException ex, HttpServletRequest request) {
 
         HttpStatusCode refused = refusedBody(ex);
-        return unreadable(refused != null ? refused : HttpStatus.BAD_REQUEST, request);
+        return unreadable(refused != null ? refused : HttpStatus.BAD_REQUEST, ex, request);
     }
 
     /**
@@ -427,15 +427,23 @@ public class GlobalExceptionHandler {
             refused = ex instanceof InvalidParameterException parameters
                 ? HttpStatusCode.valueOf(parameters.getErrorCode()) : HttpStatus.BAD_REQUEST;
         }
-        return refused != null ? unreadable(refused, request) : handleException(ex, request);
+        return refused != null ? unreadable(refused, ex, request) : handleException(ex, request);
     }
 
     /**
      * Whether it is the request that broke. Tomcat fails then with a type of its own, also when the caller's connection
-     * is gone, or the JDK fails with characters that it cannot decode. Anything else, such as a full disk or a missing
-     * directory for uploads, is a failure of the host's.
+     * is gone; Spring or the JDK does with an illegal argument in the head of a part, or with characters that cannot be
+     * decoded; and Spring alone does when a controller that takes a file got no parts. Anything else, such as a full
+     * disk or a missing directory for uploads, is a failure of the host's.
      */
     private static boolean requestIsBroken(Throwable failure) {
+        Throwable cause = firstCause(failure);
+        return cause instanceof IllegalArgumentException || cause instanceof CharacterCodingException
+            || cause instanceof MultipartException || cause.getClass().getName().startsWith("org.apache.");
+    }
+
+    /** What failed first, but Tomcat's own word that the request is bad rather than what it heard from the socket. */
+    private static Throwable firstCause(Throwable failure) {
         Throwable cause = failure;
         for (int depth = 0; depth < 32; depth++) {
             if (cause instanceof BadRequestException || cause.getCause() == null) {
@@ -443,7 +451,7 @@ public class GlobalExceptionHandler {
             }
             cause = cause.getCause();
         }
-        return cause instanceof CharacterCodingException || cause.getClass().getName().startsWith("org.apache.");
+        return cause;
     }
 
     /**
@@ -464,10 +472,12 @@ public class GlobalExceptionHandler {
         return null;
     }
 
-    private static ResponseEntity<ApiResponse<Void>> unreadable(HttpStatusCode status, HttpServletRequest request) {
+    private static ResponseEntity<ApiResponse<Void>> unreadable(
+            HttpStatusCode status, Exception failure, HttpServletRequest request) {
         PlatformErrorCode errorCode = responseStatusErrorCode(status.value());
-        log.warn("[GlobalExceptionHandler] Request not readable: status={}, code={}, path={}",
-            status.value(), errorCode.getCode(), request.getRequestURI());
+        // The type of what failed and not its message, which can have the caller's values in it.
+        log.warn("[GlobalExceptionHandler] Request not readable: status={}, code={}, cause={}, path={}",
+            status.value(), errorCode.getCode(), firstCause(failure).getClass().getName(), request.getRequestURI());
 
         ApiResponse<Void> response = ApiResponse.failure(
             errorCode,
@@ -536,7 +546,7 @@ public class GlobalExceptionHandler {
         // A controller that reads the body itself gets the refusal of a body too long or too late as it is.
         HttpStatusCode refused = refusedBody(ex);
         if (refused != null) {
-            return unreadable(refused, request);
+            return unreadable(refused, ex, request);
         }
 
         log.error("[GlobalExceptionHandler] Unknown exception, path: {}", 

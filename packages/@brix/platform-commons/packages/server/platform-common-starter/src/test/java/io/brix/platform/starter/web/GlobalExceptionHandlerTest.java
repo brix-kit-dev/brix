@@ -20,7 +20,11 @@ import java.net.SocketException;
 import java.nio.charset.MalformedInputException;
 import java.time.Duration;
 import java.util.Map;
+import java.util.stream.Collectors;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.jayway.jsonpath.JsonPath;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;
@@ -32,7 +36,9 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.apache.catalina.connector.ClientAbortException;
 import org.apache.tomcat.util.http.InvalidParameterException;
 import org.apache.tomcat.util.http.fileupload.FileUploadException;
+import org.apache.tomcat.util.http.fileupload.impl.IOFileUploadException;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -185,30 +191,55 @@ class GlobalExceptionHandlerTest {
     void aRequestThatSpringOrTomcatCannotReadIsNoFailureOfTheHosts() throws Exception {
         // Standard-link plan §11.1, point 45i: Tomcat answered such a request itself as long as a filter of the host's
         // asked for a parameter before Spring did. Without that filter it was answered 500, with a stack trace.
-        String broken = "400 PLATFORM-V-001";
-        String hosts = "500 PLATFORM-S-001";
+        String broken = "400 PLATFORM-V-001 WARN";
+        String tooLong = "413 PLATFORM-V-002 WARN";
+        String late = "408 PLATFORM-V-003 WARN";
+        String hosts = "500 PLATFORM-S-001 ERROR with its trace";
         Map<Exception, String> answers = Map.ofEntries(
             Map.entry(new MultipartException("parts", new FileUploadException("no boundary")), broken),
             Map.entry(new MultipartException("parts", new ClientAbortException(new SocketException("reset"))), broken),
-            Map.entry(new MultipartException("parts", new Late()), "408 PLATFORM-V-003"),
-            Map.entry(new MaxUploadSizeExceededException(1), "413 PLATFORM-V-002"),
+            Map.entry(new MultipartException("the head of a part", new IllegalArgumentException("name=x;y")), broken),
+            Map.entry(new MultipartException("a controller that takes a file got no parts"), broken),
+            Map.entry(new MultipartException("parts", new Late()), late),
+            Map.entry(new MaxUploadSizeExceededException(1), tooLong),
             Map.entry(new InvalidParameterException("=x"), broken),
             Map.entry(new InvalidParameterException("a=%ff", new MalformedInputException(1)), broken),
-            Map.entry(new InvalidParameterException(new Late()), "408 PLATFORM-V-003"),
-            Map.entry(new InvalidParameterException("a form that is too long", 413), "413 PLATFORM-V-002"),
+            Map.entry(new InvalidParameterException(new Late()), late),
+            Map.entry(new InvalidParameterException("a form that is too long", 413), tooLong),
             // What broke is the host: its directory for uploads is gone, its disk is full, or its code.
             Map.entry(new MultipartException("parts", new IOException("no upload location")), hosts),
+            Map.entry(new MultipartException("parts", new IOFileUploadException("", new IOException("full"))), hosts),
             Map.entry(new MultipartException("parts", new FileNotFoundException("no permission")), hosts),
             Map.entry(new InvalidParameterException(new IOException("no upload location")), hosts),
             Map.entry(new MultipartException("parts", new NullPointerException()), hosts),
             Map.entry(new IllegalStateException("a failure of the controller's own"), hosts));
-        for (Map.Entry<Exception, String> answer : answers.entrySet()) {
-            var response = MockMvcBuilders.standaloneSetup(new Failing(answer.getKey()))
-                .setControllerAdvice(new GlobalExceptionHandler()).build()
-                .perform(post("/failing")).andReturn().getResponse();
+        Logger log = (Logger) LoggerFactory.getLogger(GlobalExceptionHandler.class);
+        ListAppender<ILoggingEvent> lines = new ListAppender<>();
+        lines.start();
+        log.addAppender(lines);
+        try {
+            for (Map.Entry<Exception, String> answer : answers.entrySet()) {
+                lines.list.clear();
+                var response = MockMvcBuilders.standaloneSetup(new Failing(answer.getKey()))
+                    .setControllerAdvice(new GlobalExceptionHandler()).build()
+                    .perform(post("/failing")).andReturn().getResponse();
 
-            String code = JsonPath.read(response.getContentAsString(), "$.code");
-            assertEquals(answer.getValue(), response.getStatus() + " " + code, answer.getKey().toString());
+                String code = JsonPath.read(response.getContentAsString(), "$.code");
+                String logged = lines.list.stream().map(line -> line.getLevel()
+                    + (line.getThrowableProxy() == null ? "" : " with its trace")).collect(Collectors.joining(", "));
+                assertEquals(answer.getValue(), response.getStatus() + " " + code + " " + logged,
+                    answer.getKey().toString());
+            }
+            // Spring takes a failure whose text has "request" and "big" in it for a body that is too long, so the line
+            // names what failed: an operator then sees the directory for uploads that cannot be written.
+            lines.list.clear();
+            new GlobalExceptionHandler().handleUnreadableRequest(
+                new MaxUploadSizeExceededException(-1, new FileNotFoundException("/mnt/big/1.tmp (Permission denied)")),
+                new MockHttpServletRequest("POST", "/files"));
+            assertEquals("[GlobalExceptionHandler] Request not readable: status=413, code=PLATFORM-V-002, "
+                + "cause=java.io.FileNotFoundException, path=/files", lines.list.get(0).getFormattedMessage());
+        } finally {
+            log.detachAppender(lines);
         }
     }
 

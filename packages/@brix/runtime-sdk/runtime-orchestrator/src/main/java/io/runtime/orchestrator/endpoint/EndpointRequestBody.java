@@ -31,8 +31,11 @@ public interface EndpointRequestBody {
      * Reads the body as the host's JSON mapper reads it, which a handler of the old shape gets: a decimal is a
      * {@code Double}.
      *
+     * <p>A dispatcher asks for it once for every call that passed its access checks, also for a {@code GET}: a query
+     * that the host cannot read is reported here (standard-link plan §11.1, point 45i).</p>
+     *
      * @return the body; {@code null} when the request has none
-     * @throws EndpointRequestInvalidException when the body is not JSON text
+     * @throws EndpointRequestInvalidException when the body is not JSON text, or the request's query cannot be read
      * @throws EndpointMediaTypeUnsupportedException when its content type is not JSON
      * @throws EndpointRequestTooLargeException when it is longer than the host takes
      * @throws EndpointRequestTimeoutException when it does not arrive in the time the host waits for it

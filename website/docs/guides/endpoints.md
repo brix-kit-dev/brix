@@ -501,10 +501,13 @@ the same end of the wait, which the platform's handler logs as a warning, not as
 call that went on asynchronously and reads its body late fails the same way, and only the platform's handler logs it,
 as a request not readable.
 
-The platform's handler answers a multipart body 413 with `PLATFORM-V-002` when it is longer than the limits, and 400
-with `PLATFORM-V-001` when it is broken. It answers a controller's call the same way when the controller asks for a
-parameter and the query or the form is broken. It logs a warning for each. When it is the host that cannot keep the
-parts, because its disk is full for example, the answer is 500 and the log has the error.
+The platform's handler answers a multipart body 413 with `PLATFORM-V-002` when it is longer than the
+`spring.servlet.multipart` limits, or has more parts, a longer head of a part or more in its fields than Tomcat takes
+(`server.tomcat.max-part-count`, `server.tomcat.max-part-header-size`, `server.tomcat.max-http-form-post-size`), and
+400 with `PLATFORM-V-001` when it is broken. It answers a controller's call the same way when the controller asks for a
+parameter and the query, or the form sent with `POST`, is broken. It logs a warning for each, which names the type of
+what failed. When it is the host that cannot keep the parts, because its disk is full for example, the answer is 500
+and the log has the error.
 
 The management port has no limits. A gateway in front of the host has a limit of its own, 1 MiB in nginx: raise both
 together, and have it receive the whole body before it passes a request on, as

@@ -11,12 +11,15 @@ import java.io.InputStreamReader;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import jakarta.servlet.MultipartConfigElement;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -84,18 +87,23 @@ class RequestBodyTest {
     @Test
     void aRequestThatCannotBeReadIsNoFailureOfTheHosts() {
         onAHost(port -> {
-            String part = "--part\r\nContent-Disposition: form-data; name=\"f\"; filename=\"f\"\r\n\r\n"
-                    + "x".repeat(2048) + "\r\n--part--\r\n";
-
             assertThat(answer(port, "GET /asking?a=b", "Accept: */*", "")).startsWith("HTTP/1.1 200").endsWith("a=b");
             assertThat(answer(port, "GET /asking?a=%zz", "Accept: */*", ""))
                     .startsWith("HTTP/1.1 400").contains("PLATFORM-V-001");
             assertThat(answer(port, "POST /asking", "Content-Type: multipart/form-data\r\nContent-Length: 1", "x"))
                     .startsWith("HTTP/1.1 400").contains("PLATFORM-V-001");
-            assertThat(answer(port, "POST /asking",
-                    "Content-Type: multipart/form-data; boundary=part\r\nContent-Length: " + part.length(), part))
+            assertThat(upload(port, "name=\"f\"; filename=\"f\"", "x".repeat(2048)))
                     .startsWith("HTTP/1.1 413").contains("PLATFORM-V-002");
+            assertThat(upload(port, "name=\"f\"; filename", "x"))
+                    .startsWith("HTTP/1.1 400").contains("PLATFORM-V-001");
         });
+    }
+
+    @Test
+    void anUploadThatTheHostCannotKeepIsAFailureOfTheHosts(@TempDir Path directory) throws IOException {
+        Path file = Files.createFile(directory.resolve("no-directory"));
+        onAHost(port -> assertThat(upload(port, "name=\"f\"; filename=\"f\"", "x"))
+                .startsWith("HTTP/1.1 500").contains("PLATFORM-S-001"), "spring.servlet.multipart.location=" + file);
     }
 
     /** What is done with a host that answers on the port. */
@@ -105,14 +113,22 @@ class RequestBodyTest {
     }
 
     /** Starts a host on a real Tomcat, which takes files of 1 KB. */
-    private static void onAHost(Calls calls) {
+    private static void onAHost(Calls calls, String... settings) {
         new WebApplicationContextRunner(AnnotationConfigServletWebServerApplicationContext::new)
                 .withPropertyValues("server.port=0", "server.shutdown=immediate",
                         "spring.servlet.multipart.max-file-size=1KB")
+                .withPropertyValues(settings)
                 .withUserConfiguration(Host.class)
                 .run(host -> calls.make(host
                         .getSourceApplicationContext(AnnotationConfigServletWebServerApplicationContext.class)
                         .getWebServer().getPort()));
+    }
+
+    /** The whole answer to a multipart body of one part with the head and the content. */
+    private static String upload(int port, String head, String content) throws IOException {
+        String body = "--part\r\nContent-Disposition: form-data; " + head + "\r\n\r\n" + content + "\r\n--part--\r\n";
+        return answer(port, "POST /asking",
+                "Content-Type: multipart/form-data; boundary=part\r\nContent-Length: " + body.length(), body);
     }
 
     /** The whole answer to a call, after which the host closes the connection. */

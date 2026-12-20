@@ -86,6 +86,7 @@ public class RuntimeShellEndpointController {
 
         @Override
         public JsonNode exact() {
+            value();
             return null;
         }
     };
@@ -169,15 +170,17 @@ public class RuntimeShellEndpointController {
         // Root BRX-RS-MANIFEST-022 (3.4.0); standard-link plan queue item 10, Q10b, D130: the body is read by the
         // dispatcher, after the access checks. A typed endpoint still reads its text with every decimal digit (D123).
         EndpointRequestBody body = new ServletRequestBody(request, json);
-        Map<String, List<String>> query = Map.of();
         try {
-            query = queryParameters(request);
-        } catch (IllegalStateException unreadable) {
-            // Servlet 6.1: the container cannot read the parameters, such as those of "?a=%zz". The caller is told once
-            // the call has passed its access checks, as about a body (standard-link plan §11.1, point 45i).
-            body = UNREADABLE_QUERY;
-        }
-        try {
+            Map<String, List<String>> query = Map.of();
+            try {
+                query = queryParameters(request);
+            } catch (IllegalStateException unreadable) {
+                // Servlet 6.1: the container cannot read the parameters, such as those of "?a=%zz". The caller is told
+                // once the call has passed its access checks, as about a body (standard-link plan §11.1, point 45i).
+                log.debug("event=endpoint.query_unreadable method={} path={} cause={}", request.getMethod(),
+                    requestPath(request), unreadable.getClass().getName());
+                body = UNREADABLE_QUERY;
+            }
             Object result = dispatcher.invoke(
                 request.getMethod(),
                 requestPath(request),
