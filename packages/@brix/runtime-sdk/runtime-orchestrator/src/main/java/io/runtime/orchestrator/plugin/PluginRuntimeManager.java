@@ -496,11 +496,11 @@ public final class PluginRuntimeManager {
     /**
      * Returns runtime readiness.
      *
-     * @return true when every required plugin is ready
+     * @return true once the host's entries are published and every required plugin is ready
      */
     public synchronized boolean ready() {
         if (!entriesPublished) {
-            return requiredPluginIds.isEmpty() && plugins.isEmpty();
+            return false;
         }
         for (String requiredPluginId : requiredPluginIds) {
             ManagedPlugin plugin = plugins.get(requiredPluginId);
@@ -1216,9 +1216,7 @@ public final class PluginRuntimeManager {
         return new TaskProviders() {
             @Override
             public boolean ready() {
-                synchronized (PluginRuntimeManager.this) {
-                    return entriesPublished && PluginRuntimeManager.this.ready();
-                }
+                return PluginRuntimeManager.this.ready();
             }
 
             @Override

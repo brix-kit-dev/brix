@@ -181,45 +181,59 @@ public final class KafkaEventBroker implements AutoCloseable {
     }
 
     /**
-     * Places every consumer group that has no committed position at the first record written at or after the time
-     * its subscription was registered (Kafka design D32, §14 K15): a new subscription, or one renamed, receives what
-     * is published from then on, not the history the topic still retains. A group with a position keeps it. Each
-     * group must have no members yet.
+     * Gives every consumer group that has no committed position its start (Kafka design D32, §14 K15); a group with a
+     * position keeps it. Each group must have no members yet.
+     * <p>A subscription registered for the first time, or renamed, receives what is published from
+     * {@code registeredAt} on, not the history the topic still retains. One that was registered before goes on with the
+     * oldest record the topic retains, and its inbox skips what it has handled: the broker forgets the position of a
+     * group that nobody consumed for its {@code offsets.retention.minutes}, seven days by default, and what waited for
+     * the subscription meanwhile must not be lost. Its parking topic tells the two apart. It does not expire, so create
+     * it after its group has its start.</p>
      *
-     * @param topicsByGroup each new subscription's consumer group and the topic it consumes
-     * @param registeredAt when the subscriptions were registered
+     * @param subscriptions the subscriptions, whose parking topics exist only if they were registered before
+     * @param registeredAt when the new ones were registered
      */
-    public void startNewGroupsAt(Map<String, String> topicsByGroup, Instant registeredAt) {
+    public void startGroups(Collection<ConsumedSubscription> subscriptions, Instant registeredAt) {
         long timeout = settings.readyCacheTtl().plusSeconds(10).toMillis();
         try {
-            for (Map.Entry<String, String> group : topicsByGroup.entrySet()) {
-                Map<TopicPartition, OffsetAndMetadata> committed = admin.listConsumerGroupOffsets(group.getKey())
+            Set<String> existing = topicNames(timeout);
+            for (ConsumedSubscription subscription : subscriptions) {
+                String group = topics.consumerGroup(subscription);
+                String name = topics.topicOf(subscription);
+                Map<TopicPartition, OffsetAndMetadata> committed = admin.listConsumerGroupOffsets(group)
                     .partitionsToOffsetAndMetadata().get(timeout, TimeUnit.MILLISECONDS);
                 if (committed.values().stream().anyMatch(Objects::nonNull)) {
                     continue;
                 }
-                TopicDescription topic = admin.describeTopics(List.of(group.getValue())).allTopicNames()
-                    .get(timeout, TimeUnit.MILLISECONDS).get(group.getValue());
-                Map<TopicPartition, OffsetSpec> atTime = new HashMap<>();
+                boolean registeredBefore = existing.contains(topics.parkingTopic(subscription));
+                TopicDescription topic = admin.describeTopics(List.of(name)).allTopicNames()
+                    .get(timeout, TimeUnit.MILLISECONDS).get(name);
+                Map<TopicPartition, OffsetSpec> wanted = new HashMap<>();
                 Map<TopicPartition, OffsetSpec> latest = new HashMap<>();
                 for (TopicPartitionInfo partition : topic.partitions()) {
-                    TopicPartition id = new TopicPartition(group.getValue(), partition.partition());
-                    atTime.put(id, OffsetSpec.forTimestamp(registeredAt.toEpochMilli()));
+                    TopicPartition id = new TopicPartition(name, partition.partition());
+                    wanted.put(id, registeredBefore ? OffsetSpec.earliest()
+                        : OffsetSpec.forTimestamp(registeredAt.toEpochMilli()));
                     latest.put(id, OffsetSpec.latest());
                 }
                 // The end first: a partition with no record at or after the time yet starts there, and a record that
                 // becomes visible between the two queries is not skipped.
                 Map<TopicPartition, ListOffsetsResult.ListOffsetsResultInfo> ends = admin.listOffsets(latest).all()
                     .get(timeout, TimeUnit.MILLISECONDS);
-                Map<TopicPartition, ListOffsetsResult.ListOffsetsResultInfo> found = admin.listOffsets(atTime).all()
+                Map<TopicPartition, ListOffsetsResult.ListOffsetsResultInfo> found = admin.listOffsets(wanted).all()
                     .get(timeout, TimeUnit.MILLISECONDS);
                 Map<TopicPartition, OffsetAndMetadata> start = new HashMap<>();
                 found.forEach((partition, info) -> start.put(partition, new OffsetAndMetadata(info.offset() >= 0
                     ? Math.min(info.offset(), ends.get(partition).offset())
                     : ends.get(partition).offset())));
-                admin.alterConsumerGroupOffsets(group.getKey(), start).all().get(timeout, TimeUnit.MILLISECONDS);
-                log.info("event=kafka.group_started group={} topic={} registered_at={} offsets={}", group.getKey(),
-                    group.getValue(), registeredAt, start.values().stream().map(OffsetAndMetadata::offset).toList());
+                admin.alterConsumerGroupOffsets(group, start).all().get(timeout, TimeUnit.MILLISECONDS);
+                List<Long> offsets = start.values().stream().map(OffsetAndMetadata::offset).toList();
+                if (registeredBefore) {
+                    log.warn("event=kafka.group_position_lost group={} topic={} offsets={}", group, name, offsets);
+                } else {
+                    log.info("event=kafka.group_started group={} topic={} registered_at={} offsets={}", group, name,
+                        registeredAt, offsets);
+                }
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -242,6 +256,11 @@ public final class KafkaEventBroker implements AutoCloseable {
         admin.close(Duration.ofSeconds(5));
     }
 
+    private Set<String> topicNames(long timeout) throws InterruptedException, ExecutionException, TimeoutException {
+        return admin.listTopics(new ListTopicsOptions().timeoutMs((int) timeout)).names()
+            .get(timeout, TimeUnit.MILLISECONDS);
+    }
+
     private void ensure(Map<String, NewTopic> wanted, boolean messageTopics) {
         wanted.keySet().removeIf(ensured::contains);
         if (wanted.isEmpty()) {
@@ -249,8 +268,7 @@ public final class KafkaEventBroker implements AutoCloseable {
         }
         long timeout = settings.adminTimeout().toMillis();
         try {
-            Set<String> existing = admin.listTopics(new ListTopicsOptions().timeoutMs((int) timeout)).names()
-                .get(timeout, TimeUnit.MILLISECONDS);
+            Set<String> existing = topicNames(timeout);
             if (messageTopics) {
                 checkPartitions(wanted.keySet().stream().filter(existing::contains).toList(), timeout);
             }

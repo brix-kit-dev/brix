@@ -318,19 +318,20 @@ All notable changes to Brix Framework are documented here.
 - **Every version and every version range in a manifest is read by one rule, Brix Range v1** (root BRX-RS-CAP-007 to
   CAP-010). A version is `<major>.<minor>.<patch>` with an optional prerelease label. A range is an exact version, or a
   lower and an upper bound with one space between them, such as `>=1.2.0 <2.0.0`. The manifest schemas, their checks
-  and the runtime had each read them their own way: `01.2.0`, a range no version fits and a range without an upper
-  bound all loaded, and the last failed only where the runtime first compared it, for an event perhaps at its first
-  delivery. A host with such a text in a `plugin-manifest.yaml` or a `platform-operational.yaml` does not start, and the
-  failure names the field.
+  and the runtime had each read them their own way: `01.2.0`, a range whose bounds are the wrong way round and a range
+  without an upper bound all loaded, and the last failed only where the runtime first compared it, for an event perhaps
+  at its first delivery. A host with such a text in a `plugin-manifest.yaml` or a `platform-operational.yaml` does not
+  start, and the failure names the field.
   - A prerelease fits only a range that names a prerelease of the same release. The runtime had ignored the label, so
     `>=1.0.0 <2.0.0` took `1.1.0-rc.1`. An event or a command of such a version is parked.
   - An event or command whose version does not read is parked at its first delivery. It had been tried again until its
     attempts were used up.
   - The `schemaRef` of a command and of an event ends in its released version, as a query's had to:
     `brix://schemas/<module>/<name>/<version>`. The `version` of a published event is that one; another was refused only
-    when the host started, not when the plugin was built.
-  - A manifest that is refused names its plugin, and a message that can never be taken is logged with the reason, in
-    `event=event.refused`.
+    when the host started, not when the plugin was built, and left out a plugin the host does not require. It stops the
+    host now, as every other fault in a manifest does.
+  - A manifest that is refused names its plugin, and a message that its subscription can never take is logged with the
+    reason, in `event=event.refused`.
   - `create-brix` takes a version and a range by the same rule, and `--runtime-range` holds `--runtime-version`.
 
   All of them are tested with the same file, `platform-devtools/schemas/brix-range.v1.vectors.json`. See
@@ -343,19 +344,28 @@ All notable changes to Brix Framework are documented here.
   An optional plugin that could not start was left out, yet the host still bound its internal contracts and still read
   its events and commands, which it could not deliver; and nothing but a line in the log said that it was missing.
   - The host subscribes to nothing for the plugin and provides none of its commands: a sender on that host gets
-    `command.provider_missing`. The messages wait in Kafka for a host that runs the plugin.
-  - What the plugin published before is still delivered, and a sender still reads what became of a command it sent.
-    When two plugins declare one event type, the one that runs is its publisher.
+    `command.provider_missing`. The messages wait in Kafka for a host that runs the plugin. What is parked for the
+    plugin is listed, replayed and discarded on such a host only.
+  - What the plugin published before is still delivered, and a sender still reads what became of a command it sent; one
+    that is parked reads as `QUEUED` where the plugin is left out. When two plugins declare one event type, the one that
+    runs is its publisher.
   - The others are judged again without it, also when it fails only in its own start: a plugin that requires one of its
     commands or queries is left out too, or stops the host when the host requires it.
-  - The internal contracts of a plugin that is left out before it starts are not bound. A host with an operational
-    module that requires one of them does not start any more: name the plugin in
+  - The internal contracts of a plugin that is left out before it starts are not bound. An operational module that
+    requires one of them fails too, and the host does not start when it requires that module: name the plugin in
     `brix.runtime-shell.required-plugins`, and the failure says why the plugin does not start.
+  - A host that requires no plugin could ask for the subscriptions before it had found its plugins, and then consumed
+    nothing until its next start. It waits for its plugins, as every other host does.
   - The gauge `brix.module.loaded` is 0 for a module that was left out and 1 for one that runs, the log names it in
     `event=module.not_loaded`, and the host's health lists an operational module that was left out as `STOPPED`. Alert
     on the gauge. A host that builds `HostBootstrapCoordinator` itself hands it a `ModuleMetrics`.
 
   See [A Plugin the Host Leaves Out](../guides/deployment.md#a-plugin-the-host-leaves-out).
+- **A subscription that was away for long goes on with what its topic still holds.** Kafka forgets the position of a
+  consumer group that nobody used for seven days (the broker's `offsets.retention.minutes`). The subscription of a
+  plugin that no host had run for that long then counted as a new one, and what had waited for it was skipped. It starts
+  with the oldest message of its topic now, its inbox skips what it has handled, and the log says so in
+  `event=kafka.group_position_lost`. A subscription that is registered for the first time still starts from then on.
 - **The runtime's artifacts say their version themselves** (root BRX-RS-CAP-016, HOST-017). An operational module's
   `runtime.supportedRange` was compared with the setting `brix.runtime-shell.runtime-version`, which could say anything
   (see Removed). It is compared with the `runtime-orchestrator` the host carries. `runtime-sdk-api` and
@@ -948,6 +958,8 @@ All notable changes to Brix Framework are documented here.
   `io.runtime.manifest.version.BrixRange` in runtime-manifest: `BrixRange.parse(range).contains(version)`. A
   `PluginRuntimeDescriptor` is built with the range of runtime versions its plugin supports, and it and
   `OperationalModuleDescriptor` hold their ranges as `BrixRange`.
+- **`PluginRuntimeManager.eventReliability(String)`**, which nothing called, and the constructor of
+  `ManifestValidationException` without the plugin's id.
 - **Capability aliases** (root BRX-RS-CAP-005): `@Capability(aliases = …)`, `CapabilityDescriptor.getAliases()` and its
   builder's `aliases(…)`; `DefaultCapabilityRegistry.getByAlias` and `registerFromAnnotation`, which nothing called. An
   adapter deletes the member; a capability is found by its contract's type.

@@ -64,8 +64,9 @@ flowchart LR
 | Delivery | CRITICAL and STANDARD events are delivered **at least once** after the publisher commits, and never if it rolls back. With a persistent inbox, each handler applies an event **once**. |
 | Order | A subscriber sees the events of **one event type with the same partition key** (the event's routing key) in publish order. While an event is retried, the later events of its key wait for it. **A parked event is the exception:** parked in the publisher's outbox or at a subscription, it holds nothing back. The later events of its key go on, and a replayed one arrives after them. There is no order across event types or keys. To order events of different types for one aggregate, or to ignore a replayed event that is older than what you have, put the aggregate's version in the payloads and compare it in the subscriber. |
 | New subscriptions | A subscription starts at the moment it is first registered. It does not receive older events; a renamed `handlerId` is a new subscription. For history, an operator republishes events that are still in the outbox (see [Operating](#operating)). |
+| Returning subscriptions | A subscription that no host ran for a while goes on where it stopped, with what its topic still holds (7 days by default). Kafka may have forgotten its position by then: it starts with the oldest event of the topic, and its inbox skips what it has applied. |
 | Failures | A handler that throws is retried with exponential backoff and jitter. After the last attempt the event is **parked** for an operator, and later events of the subscription go on. A handler that does not finish by its deadline counts as a failed attempt, even one that did its work and returned late: its writes and the inbox receipt roll back. So does a handler that cannot reach a service it calls. A command's handler can instead reject the command, which ends it without a retry (see [Providing a command](#providing-a-command)). |
-| Outages | If the subscriber's database is down or the plugin is not started, the subscription pauses. If the brokers refuse writes (too few replicas, no leader, an ACL), the events of that type wait in the outbox and the other types go on. Attempts are not used up, and the event is delivered once the cause is gone. A wait has a limit, 24 hours by default: an event that has waited that long is parked, and the later events of its key go on. While Kafka cannot be reached at all, the relay pauses: nothing is tried, so nothing is parked. |
+| Outages | If the subscriber's database is down or its plugin has not started yet, the subscription pauses. If the brokers refuse writes (too few replicas, no leader, an ACL), the events of that type wait in the outbox and the other types go on. Attempts are not used up, and the event is delivered once the cause is gone. A wait has a limit, 24 hours by default: an event that has waited that long is parked, and the later events of its key go on. While Kafka cannot be reached at all, the relay pauses: nothing is tried, so nothing is parked. |
 | Tenancy | A TENANT event is handled in its own tenant; a PLATFORM event in none. The runtime binds the producer and the tenant from the publishing unit of work. An event cannot claim another publisher or tenant. |
 | Contracts | Each event type has one publisher. Its payload has a versioned JSON schema, and subscribers name the schema range they accept. |
 
@@ -928,8 +929,10 @@ On the in-process test double only the message's key waits, with a code such as 
 `EVENT_OWNER_UNAVAILABLE`. A subscription's consumer waits in the same way: it holds back the record's partition, and
 `brix_event_retries_total` counts the tries with `code="EVENT_OWNER_UNAVAILABLE"`.
 
-Only the owner is waited for: the plugin has not started, or the persistence layer says that the database cannot be
-reached. A service the handler calls may never come back, so that is a failed attempt.
+Only the owner is waited for: the plugin has not started yet, or the persistence layer says that the database cannot be
+reached. A service the handler calls may never come back, so that is a failed attempt. A host consumes nothing for a
+plugin it left out, so no wait begins there: the messages stay in Kafka (see
+[A Plugin the Host Leaves Out](./deployment.md#a-plugin-the-host-leaves-out)).
 
 **The limit of a wait.** A message that has been refused for `brix.outbox.relay.max-wait` (24 hours by default) is parked
 with the code it waited for, and the parked alert fires. Replay it once the cause is gone. The later messages of its key
@@ -945,8 +948,9 @@ that time counts against no wait: `brix_outbox_relay_waiting` shows that.
 A record Kafka can never take, such as one too large or one whose topic name the brokers refuse, is parked at once. Any
 other send failure spends an attempt.
 
-**Parked messages.** The log has each in `event=event.parked` with its code, and one that can never be taken in
-`event=event.refused` with the reason, such as the version it carries.
+**Parked messages.** The log has each in `event=event.parked` with its code, and one that its subscription can never
+take in `event=event.refused` with the reason, such as the version it carries. A record that is no message at all has
+only its code, `EVENT_ENVELOPE_INVALID`.
 
 The management port lists parked messages. Every action needs an `operator` and a `reason`. It is
 recorded in the platform audit before it takes effect, and it is refused if the audit cannot be written:
@@ -961,11 +965,12 @@ recorded in the platform audit before it takes effect, and it is refused if the 
 | `POST /actuator/events/{subscription}` | Replay the subscription's parked events, earliest first, stopping at the first failure |
 | `DELETE /actuator/events/{subscription}/{eventId}?operator=…&reason=…` | Discard a parked event. A discarded command is first recorded for its sender, who then reads it as `DISCARDED`; if that cannot be recorded, the command stays parked |
 
-A parked event's payload stays in Kafka. Each host lists what is parked and reads a record back only to replay or
-discard it, so any host can do either, and its memory does not grow with the size of what is parked. If Kafka does not
-give the record back, the replay answers `503` with `EVENT_PARKED_UNREADABLE`, the event stays parked, and you can ask
-again. A host that has just started reads the parking topics first, and until it has read them all, these requests
-answer `503` too: an empty list always means that nothing is parked.
+A parked event's payload stays in Kafka. Each host lists what is parked for the plugins it runs and reads a record back
+only to replay or discard it, so any of them can do either, and its memory does not grow with the size of what is
+parked. If Kafka does not give the record back, the replay answers `503` with `EVENT_PARKED_UNREADABLE`, the event stays
+parked, and you can ask again. A host that has just started reads the parking topics first, and until it has read them
+all, these requests answer `503` too: an empty list always means that nothing is parked for the plugins the host runs
+(see [A Plugin the Host Leaves Out](./deployment.md#a-plugin-the-host-leaves-out)).
 
 POST bodies are `{"operator": "...", "reason": "..."}`. Event ids never change, so subscribers that already applied
 an event skip it through their inbox. A replayed message arrives after the messages of its key that went on while it
@@ -976,7 +981,9 @@ was parked.
 - Inbox, command idempotency and command outcome records are kept 30 days.
 - Endpoint answers are removed once their own retention has passed ([Repeating a call](./endpoints.md#repeating-a-call)).
   The same cleaning does it, so a host that replays results keeps the relay and its retention on.
-- Kafka topics keep 7 days.
+- Kafka topics keep 7 days. Let the broker keep the positions of its consumer groups at least as long
+  (`offsets.retention.minutes`, 7 days by default): a subscription whose position is gone reads its topic again from the
+  oldest event, `event=kafka.group_position_lost` in the log, and one without an inbox then handles events twice.
 
 The host refuses to start if the inbox retention is shorter than the outbox retention plus the broker's. Parked
 messages stay until an operator acts.

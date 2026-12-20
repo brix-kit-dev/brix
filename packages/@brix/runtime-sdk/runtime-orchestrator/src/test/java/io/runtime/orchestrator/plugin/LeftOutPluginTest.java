@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +26,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 import io.runtime.manifest.version.BrixRange;
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
@@ -68,6 +75,7 @@ class LeftOutPluginTest {
     private static final String NEEDS_NO_INBOX = PluginRuntimeDescriptor.EventSubscription.NO_DURABLE_IDEMPOTENCY;
 
     private final Map<BrixPlugin, PluginRuntimeDescriptor> installed = new LinkedHashMap<>();
+    private final List<String> stopped = new ArrayList<>();
 
     @ParameterizedTest(name = "it fails when it starts: {0}")
     @ValueSource(booleans = {false, true})
@@ -84,6 +92,27 @@ class LeftOutPluginTest {
         assertEquals(Optional.empty(), manager.commandProvider("ReserveStock"),
             "a sender is told that nobody provides the command");
         assertEquals(Set.of(), manager.eventPublications(), "a name the broker refuses would hold up every consumer");
+    }
+
+    @Test
+    @DisplayName("The log says which plugin the host runs without, and why")
+    void theLogSaysWhichPluginIsMissingAndWhy() {
+        install(messaging("plugin-a", LATER).build(), false);
+        Logger logger = (Logger) LoggerFactory.getLogger(PluginRuntimeManager.class);
+        ListAppender<ILoggingEvent> logged = new ListAppender<>();
+        logged.start();
+        logger.addAppender(logged);
+        try {
+            start(List.of());
+        } finally {
+            logger.detachAppender(logged);
+        }
+
+        List<String> warnings = logged.list.stream().filter(line -> line.getLevel() == Level.WARN)
+            .map(ILoggingEvent::getFormattedMessage).toList();
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.get(0).startsWith("event=module.not_loaded module=plugin-a reason=Plugin 'plugin-a' "
+            + "supports runtime-sdk-api >=9.0.0 <10.0.0, but this host carries "), warnings.get(0));
     }
 
     @Test
@@ -144,6 +173,9 @@ class LeftOutPluginTest {
 
         assertEquals(List.of(PluginLifecycleState.STOPPED, PluginLifecycleState.STOPPED),
             manager.states().stream().map(PluginRuntimeState::lifecycleState).toList());
+        manager.stop();
+        assertEquals(failsWhenItStarts ? List.of("plugin-a", "plugin-y") : List.of(), stopped,
+            "each that had begun to start is stopped once, and not again with its host");
     }
 
     @ParameterizedTest(name = "it fails when it starts: {0}")
@@ -216,7 +248,8 @@ class LeftOutPluginTest {
     }
 
     private void install(PluginRuntimeDescriptor descriptor, boolean failsWhenItStarts) {
-        installed.put(new TestPlugin(descriptor, failsWhenItStarts), descriptor);
+        String pluginId = descriptor.identity().pluginId();
+        installed.put(new TestPlugin(descriptor, failsWhenItStarts, () -> stopped.add(pluginId)), descriptor);
     }
 
     private PluginRuntimeManager start(List<String> required) {
@@ -228,7 +261,8 @@ class LeftOutPluginTest {
     }
 
     /** Binds a handler for each message its manifest declares. */
-    private record TestPlugin(PluginRuntimeDescriptor descriptor, boolean failsWhenItStarts) implements BrixPlugin {
+    private record TestPlugin(PluginRuntimeDescriptor descriptor, boolean failsWhenItStarts, Runnable whenStopped)
+            implements BrixPlugin {
 
         @Override
         public void configure(PluginBootstrapContext bootstrap) {
@@ -247,6 +281,7 @@ class LeftOutPluginTest {
 
         @Override
         public void onStop() {
+            whenStopped.run();
         }
 
         @Override

@@ -31,9 +31,9 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 
 /**
  * Consumes the declared subscriptions from Kafka for the runtime (Kafka design §4.2, §11.2).
- * <p>Preparing creates the event topics and the subscriptions' compacted parking topics, then starts reading
- * the parking topics. Each subscription is consumed by its own consumer group from its event type's topic,
- * reading from the earliest record when the group has no committed offset. Plugins never see any of it.</p>
+ * <p>Preparing creates the event topics, gives each subscription's consumer group its start, creates the
+ * subscriptions' compacted parking topics and starts reading them. Each subscription is consumed by its own consumer
+ * group from its event type's topic. Plugins never see any of it.</p>
  */
 public final class KafkaEventSubscriptionTransport implements EventSubscriptionTransport, AutoCloseable {
 
@@ -90,10 +90,9 @@ public final class KafkaEventSubscriptionTransport implements EventSubscriptionT
         broker.ensureEventTopics(eventTypes);
         broker.ensureCommandTopics(subscriptions.stream().filter(ConsumedSubscription::command)
             .map(ConsumedSubscription::eventType).toList());
+        // The groups first: a parking topic says that its subscription was registered before.
+        broker.startGroups(subscriptions, registeredAt.get());
         broker.ensureParkingTopics(subscriptions);
-        Map<String, String> topicsByGroup = new java.util.LinkedHashMap<>();
-        subscriptions.forEach(subscription -> topicsByGroup.put(topics.consumerGroup(subscription), topics.topicOf(subscription)));
-        broker.startNewGroupsAt(topicsByGroup, registeredAt.get());
         parking.watch(subscriptions);
     }
 

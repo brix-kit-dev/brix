@@ -38,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import io.runtime.manifest.version.BrixRange;
 import io.runtime.manifest.version.SemVer;
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
+import io.runtime.orchestrator.command.CommandProviders;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointAccessDeniedException;
 import io.runtime.orchestrator.endpoint.EndpointContract;
@@ -90,6 +91,22 @@ class PluginRuntimeManagerTest {
         assertEquals(List.of(), manager.start());
         assertTrue(manager.ready());
         assertEquals(List.of(), manager.states());
+    }
+
+    @Test
+    void aHostThatRequiresNoPluginIsNotReadyBeforeItHasStartedThem() {
+        // Root BRX-RS-HOST-008: who consumes for the plugins asks once, when they are ready, and would keep an empty
+        // list.
+        PluginRuntimeManager manager = manager(List.of(), Map.of(), new DefaultCapabilityRegistry(), List.of());
+
+        assertFalse(manager.ready());
+        assertFalse(new PluginEventSubscribers(manager).ready());
+        assertFalse(CommandProviders.of(manager).ready());
+
+        manager.start();
+        assertTrue(manager.ready());
+        manager.stop();
+        assertFalse(manager.ready());
     }
 
     @Test

@@ -46,11 +46,12 @@ import io.runtime.orchestrator.outbox.MessageOperationAudit.MessageOperation;
  * <p>Each event's replay or discard is recorded in the platform audit before it takes effect, with the operator, the
  * reason and the subscription, and is refused (503) when it cannot be recorded; a replay that then fails is recorded
  * again with its error code. The event id stays the same, so a subscriber that had already committed the event skips it
- * through its inbox (root BRX-RS-MESSAGE-028). The endpoint answers 404 when the subscription does not exist or has not
- * parked the event, and 409 when the subscriber could not take it again. A discarded command is first recorded for
- * its sender, who then reads it as discarded (standard-link plan point 7); when that fails the answer is 409 and the
- * command stays parked. It is served on the management port, which the host does not publish; a host allows the
- * actions with {@code management.endpoint.events.access=unrestricted}.</p>
+ * through its inbox (root BRX-RS-MESSAGE-028). The endpoint answers 404 when this host does not run the subscription,
+ * as for a plugin it left out, or the subscription has not parked the event, and 409 when the subscriber could not take
+ * it again. A discarded command is first recorded for its sender, who then reads it as discarded (standard-link plan
+ * point 7); when that fails the answer is 409 and the command stays parked. It is served on the management port, which
+ * the host does not publish; a host allows the actions with
+ * {@code management.endpoint.events.access=unrestricted}.</p>
  */
 @WebEndpoint(id = "events", defaultAccess = Access.READ_ONLY)
 public final class EventsEndpoint {
@@ -61,7 +62,7 @@ public final class EventsEndpoint {
     static final int STATUS_CONFLICT = 409;
     /** The platform audit could not record the action. */
     static final int STATUS_UNAVAILABLE = 503;
-    /** The subscription does not exist, or has not parked the event. */
+    /** This host does not run the subscription, or the subscription has not parked the event. */
     static final String NOT_FOUND = "EVENT_NOT_PARKED";
     /** The platform audit could not record the action. */
     static final String AUDIT_UNAVAILABLE = "MESSAGE_AUDIT_UNAVAILABLE";
