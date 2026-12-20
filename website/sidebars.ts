@@ -121,11 +121,6 @@ const sidebars: SidebarsConfig = {
         'api/java/platform-commons',
       ],
     },
-    {
-      type: 'link',
-      label: 'REST API (Swagger)',
-      href: '/api/rest',
-    },
   ],
 };
 

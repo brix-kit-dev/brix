@@ -13,6 +13,8 @@ import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.cache.CacheManager;
+import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 /**
  * What the starter puts into a host, its configurations and settings included. Whoever adds a bean or takes one out
@@ -39,11 +41,6 @@ class StarterBeansTest {
                         "autoconfigure.FlywayAutoConfiguration.pluginFlywayConfigurer",
                         "autoconfigure.JacksonAutoConfig",
                         "autoconfigure.JacksonAutoConfig.brixJsonMapperBuilderCustomizer",
-                        "autoconfigure.OpenApiAutoConfiguration",
-                        "autoconfigure.OpenApiAutoConfiguration.brixOpenAPI",
-                        "autoconfigure.OpenApiAutoConfiguration.managementApiGroup",
-                        "autoconfigure.OpenApiAutoConfiguration.publicApiGroup",
-                        "autoconfigure.OpenApiProperties",
                         "autoconfigure.PlatformCoreAutoConfiguration",
                         "autoconfigure.WebControllerAutoConfiguration",
                         "config.CorsProperties",
@@ -60,6 +57,18 @@ class StarterBeansTest {
     void aWebHostHasNoCacheForSpringsAnnotations() {
         new WebApplicationContextRunner().withUserConfiguration(Host.class).run(host ->
                 assertThat(host).hasNotFailed().doesNotHaveBean(CacheManager.class));
+    }
+
+    /**
+     * A host answers its plugins' endpoints, through the HTTP Dispatcher, and its adapters' pages. The starter and the
+     * libraries it brings add no path, such as a page that describes the host to everybody.
+     */
+    @Test
+    void aWebHostGetsNoPathFromTheStarter() {
+        new WebApplicationContextRunner().withUserConfiguration(Host.class).run(host ->
+                assertThat(host.getBean("requestMappingHandlerMapping", RequestMappingHandlerMapping.class)
+                        .getHandlerMethods().keySet())
+                        .flatExtracting(RequestMappingInfo::getPatternValues).containsOnly("/error"));
     }
 
     /** Each bean by its class, or by the configuration and the method that make it, without the starter's package. */

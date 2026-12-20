@@ -980,6 +980,15 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The interface document of a host and its Swagger UI** (root BRX-RS-LAYER-008, BRX-RS-MANIFEST-017).
+  `platform-common-starter` brought springdoc into every web host, which answered `/v3/api-docs` and what belongs to
+  it to everybody. `/swagger-ui.html` led to pages that the HTTP Dispatcher answers 404. The document described the
+  controllers of the host itself: the login pages, the browser session and the Dispatcher as one wildcard. No endpoint
+  of a plugin was in it. What those take and answer is in their manifest, with a JSON Schema for each request and
+  response.
+  - `OpenApiAutoConfiguration` and `OpenApiProperties` are gone, with the dependency on
+    `springdoc-openapi-starter-webmvc-ui`; `platform-commons` manages no version of springdoc. Nothing reads the
+    settings `brix.openapi.*` and `springdoc.*` any more: delete them.
 - **The cache behind Spring's annotations, and the starter's message source** (root BRX-RS-RESILIENCE-003).
   `platform-common-starter` put both into every web host, and nothing used them.
   - `PlatformCacheAutoConfiguration` switched `@Cacheable` and its like on for the whole host and was to keep the

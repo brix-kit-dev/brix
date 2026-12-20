@@ -76,8 +76,8 @@ public class MinioProperties {
      * Whether to verify or create the bucket during application startup.
      *
      * <p>Defaults to {@code true} for production fail-fast behavior. Set to {@code false}
-     * only for metadata-only runtime assembly such as OpenAPI generation, where the
-     * capability contract must be present but no file operation is executed.</p>
+     * only for a run that stores no file, such as a build that starts the host to see
+     * which capabilities it has.</p>
      */
     private boolean initializeBucketOnStartup = true;
 

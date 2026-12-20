@@ -177,20 +177,6 @@
             <version>3.2.0</version>
             <scope>test</scope>
         </dependency>
-        
-        <!-- =====================================================
-             OpenAPI 文档生成（Phase 5: OpenAPI 驱动的前后端契约自动化）
-             
-             提供能力：
-             - Swagger UI（/swagger-ui.html）
-             - OpenAPI JSON/YAML（/v3/api-docs）
-             - 自动扫描 @RestController 生成 API 文档
-             - 支持 @Operation、@Tag、@Schema 等标准注解
-             ===================================================== -->
-        <dependency>
-            <groupId>org.springdoc</groupId>
-            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-        </dependency>
     </dependencies>
 
     <build>

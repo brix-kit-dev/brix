@@ -74,9 +74,6 @@
         <lombok.version>1.18.46</lombok.version>
         
         <maven-surefire-plugin.version>3.5.6</maven-surefire-plugin.version>
-        
-        <!-- OpenAPI 文档生成 — springdoc 3.1.x for Spring Boot 4.0.x/4.1.x (Spring Framework 7.0.x) -->
-        <springdoc-openapi.version>3.1.1</springdoc-openapi.version>
     </properties>
 
     <!--
@@ -216,18 +213,6 @@
                 <groupId>io.jsonwebtoken</groupId>
                 <artifactId>jjwt-jackson</artifactId>
                 <version>${jjwt.version}</version>
-            </dependency>
-            
-            <!-- ========== OpenAPI 文档（Phase 5: OpenAPI 驱动的前后端契约自动化）========== -->
-            <dependency>
-                <groupId>org.springdoc</groupId>
-                <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-                <version>${springdoc-openapi.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.springdoc</groupId>
-                <artifactId>springdoc-openapi-starter-common</artifactId>
-                <version>${springdoc-openapi.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
