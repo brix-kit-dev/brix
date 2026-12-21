@@ -372,19 +372,21 @@ public final class CommandDelivery {
 
     /**
      * Records a command whose key an earlier command holds, in the provider's unit of work (standard-link plan points
-     * 7, 8): a duplicate when its payload has the holder's fingerprint, or the holder's is not known; otherwise a
-     * conflict.
+     * 7, 8): a duplicate when its payload has the holder's fingerprint, otherwise a conflict. Both name the holder
+     * (root BRX-RS-MESSAGE-014 items 3 and 4), so a key whose holder the store does not find is recorded as neither:
+     * the delivery rolls back and is tried again, and is parked while the holder stays missing (convergence list point
+     * 45n-3).
      */
     private String taken(String ownerId, String handlerId, CanonicalOutboxMessage message, String ownerScope,
             CommandMessages.Decoded decoded) {
-        Optional<OwnerCommandIdempotency.Holder> holder = idempotency.holder(ownerId, handlerId, ownerScope,
-            decoded.idempotencyKey());
-        String held = holder.map(OwnerCommandIdempotency.Holder::fingerprint).orElse(null);
-        boolean conflict = held != null && !held.equals(decoded.fingerprint());
+        OwnerCommandIdempotency.Holder holder = idempotency.holder(ownerId, handlerId, ownerScope,
+            decoded.idempotencyKey()).orElseThrow(() -> new IllegalStateException("The key of command "
+                + message.messageId() + " is taken, but the command holding it is not found"));
+        boolean conflict = !holder.fingerprint().equals(decoded.fingerprint());
         idempotency.recordOutcome(ownerId, handlerId, new CommandRecord(message.messageId(),
             conflict ? CommandStatus.State.CONFLICT : CommandStatus.State.DUPLICATE, ownerScope,
             decoded.idempotencyKey(), message.tenantId(), conflict ? CommandStatus.IDEMPOTENCY_CONFLICT : null,
-            holder.map(OwnerCommandIdempotency.Holder::commandId).orElse(null), OffsetDateTime.now(clock)));
+            holder.commandId(), OffsetDateTime.now(clock)));
         return conflict ? IDEMPOTENCY_CONFLICT : "duplicate_key";
     }
 

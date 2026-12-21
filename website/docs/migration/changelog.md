@@ -315,6 +315,24 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **Every command key keeps its fingerprint** (standard-link plan §11.1, point 45n-3). A key taken before the platform's
+  messaging tables kept the request fingerprint made every later command with that key a duplicate, whatever its
+  content. The platform schema v5 makes `request_fingerprint` of each provider's `{storageId}_command_idempotency` table
+  required (its migration V3), so every later command is a duplicate or a conflict by its content (root
+  BRX-RS-MESSAGE-014 items 2 to 4). A key taken before V2 has no fingerprint, and none can be made for it: V3 then stops
+  and changes nothing. With `brix.infra.database.migration.fail-on-error` the host does not start; without it the host
+  starts, its `brix_msg_history_{storageId}_idempotency` table shows no version 3, and a command with such a key fails
+  its delivery, saying that V3 has not run, until it is parked. V3 also stops when it waits more than 10 seconds for the
+  table's lock. Either way it runs again at the next start. A running host's retention deletes such keys once they are
+  older than the inbox retention (30 days by default); to delete them sooner, run
+  `DELETE FROM {storageId}_command_idempotency WHERE request_fingerprint IS NULL` (a later command with a deleted key
+  runs again, and the command that took it reads as unknown). A command whose key is taken, but whose holder the store
+  does not return, fails its delivery, is tried again, and is parked while the holder stays missing, instead of being
+  recorded as a duplicate that names no holder. A store of command keys returns the holder of every key it finds taken:
+  `OwnerCommandIdempotency.holder()` no longer answers empty by default, and a `Holder` names its command and its
+  fingerprint. Rolling back, a host of the previous version starts on a table that V3 changed, since Flyway ignores an
+  applied migration newer than the host's own, and writes a fingerprint for every key; a host from before V2 writes
+  none, and can no longer take a key.
 - **The runtime derives a command's idempotency scope** (standard-link plan §11.1, point 45n-2). The provider took the
   scope of a command's business key from the command, so a sender could take a key again by naming another scope. Now
   the runtime derives it from the sender, the tenant and the command type (root BRX-RS-MESSAGE-014 item 1) and reads

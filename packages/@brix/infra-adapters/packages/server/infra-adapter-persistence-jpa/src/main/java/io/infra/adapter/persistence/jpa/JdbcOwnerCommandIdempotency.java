@@ -76,11 +76,26 @@ final class JdbcOwnerCommandIdempotency implements OwnerCommandIdempotency {
 
     @Override
     public Optional<Holder> holder(String ownerId, String handlerId, String idempotencyScope, String idempotencyKey) {
-        List<Holder> holders = jdbc.query("SELECT command_id, request_fingerprint FROM " + keysOf(ownerId)
+        String table = keysOf(ownerId);
+        List<Holder> holders = jdbc.query("SELECT command_id, request_fingerprint FROM " + table
                 + " WHERE handler_id = ? AND idempotency_scope = ? AND idempotency_key = ?",
-            (row, number) -> new Holder(row.getString(1), row.getString(2)),
+            (row, number) -> heldBy(table, row.getString(1), row.getString(2)),
             handlerId, idempotencyScope, idempotencyKey);
         return holders.stream().findFirst();
+    }
+
+    /**
+     * The holder of a key. A key without a fingerprint was taken before the table's V2, and the table's V3, which makes
+     * the fingerprint required, stopped at it (convergence list point 45n-3): on a host that started without V3, a
+     * command with that key fails its delivery, saying so, until the key is gone.
+     */
+    private static Holder heldBy(String table, String commandId, String fingerprint) {
+        if (fingerprint == null) {
+            throw new IllegalStateException("Command " + commandId + " holds a key in " + table + " without a"
+                + " fingerprint, so the table's migration V3, which makes the fingerprint required, has not run;"
+                + " it runs at the next start once no such key is left");
+        }
+        return new Holder(commandId, fingerprint);
     }
 
     @Override

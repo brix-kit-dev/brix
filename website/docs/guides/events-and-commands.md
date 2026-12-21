@@ -791,8 +791,7 @@ return CompletableFuture.completedFuture(new Cancellation(status.commandId(), st
 The owner tells content apart by a fingerprint of the payload: the SHA-256 of its canonical JSON, with members sorted,
 null members left out and numbers written exactly. The same content written another way, such as members in another
 order, `1.0` for `1`, or a field left out instead of sent as null, is the same content. The version and the user the
-command was sent for do not count. A key taken before fingerprints were kept reads every later command as a
-duplicate.
+command was sent for do not count.
 
 - Only the plugin that sent a command reads its status, and only in the tenant of the call it was sent in. Anything
   else reads as `UNKNOWN`, so a plugin learns nothing about other plugins' commands.

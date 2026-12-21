@@ -79,7 +79,7 @@ class JdbcOwnerCommandIdempotencyTest {
                 handler_id VARCHAR(128) NOT NULL, idempotency_scope VARCHAR(128) NOT NULL,
                 idempotency_key VARCHAR(128) NOT NULL, command_id VARCHAR(64) NOT NULL,
                 command_type VARCHAR(128) NOT NULL, schema_version VARCHAR(16) NOT NULL, tenant_id BIGINT,
-                status VARCHAR(20) NOT NULL, request_fingerprint VARCHAR(64),
+                status VARCHAR(20) NOT NULL, request_fingerprint VARCHAR(64) NOT NULL,
                 created_at TIMESTAMP WITH TIME ZONE NOT NULL,
                 PRIMARY KEY (handler_id, idempotency_scope, idempotency_key), UNIQUE (handler_id, command_id))
             """);
@@ -112,6 +112,23 @@ class JdbcOwnerCommandIdempotencyTest {
         assertEquals(Optional.empty(), records.holder(OWNER, HANDLER, "shipping|910002|cancel", "o-7"));
         assertEquals(Optional.of(new CommandRecord("command-1", CommandStatus.State.SUCCEEDED, "shipping|910001|cancel",
             "o-7", 910001L, null, null, NOW)), records.find(OWNER, HANDLER, "command-1"));
+    }
+
+    @Test
+    void aKeyWithoutAFingerprintNamesTheMigrationThatStoppedAtIt() {
+        // Convergence list point 45n-3: V3 stops at a key taken before V2. On a host that started without V3
+        // (fail-on-error off), a command with that key fails its delivery, and the failure says why.
+        jdbc.execute("ALTER TABLE stock_command_idempotency ALTER COLUMN request_fingerprint DROP NOT NULL");
+        jdbc.update("INSERT INTO stock_command_idempotency (handler_id, idempotency_scope, idempotency_key, command_id,"
+            + " command_type, schema_version, status, created_at) VALUES (?, 'shipping|platform|cancel', 'o-7',"
+            + " 'command-0', 'Cancel', '1.0.0', 'ACCEPTED', CURRENT_TIMESTAMP)", HANDLER);
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+            () -> records.holder(OWNER, HANDLER, "shipping|platform|cancel", "o-7"));
+
+        assertTrue(refused.getMessage().contains("stock_command_idempotency without a fingerprint"),
+            refused.getMessage());
+        assertTrue(refused.getMessage().contains("migration V3"), refused.getMessage());
     }
 
     @Test
@@ -239,6 +256,7 @@ class JdbcOwnerCommandIdempotencyTest {
         String storage = "p8k" + Long.toHexString(System.nanoTime() & 0xffffffL);
         for (String migration : List.of("command-idempotency/V1__canonical_command_idempotency.sql",
                 "command-idempotency/V2__command_idempotency_fingerprint.sql",
+                "command-idempotency/V3__command_idempotency_fingerprint_required.sql",
                 "command-outcome/V1__canonical_command_outcome.sql")) {
             pg.execute(platformMigration(migration).replace("{{storageId}}", storage));
         }

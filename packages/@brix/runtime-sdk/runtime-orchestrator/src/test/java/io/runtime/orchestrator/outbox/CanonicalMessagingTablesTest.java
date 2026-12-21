@@ -120,7 +120,15 @@ class CanonicalMessagingTablesTest {
         // Idempotency design D80: the answer goes on using its own columns.
         assertTrue(migrations(CanonicalMessagingTables.Kind.ENDPOINT_IDEMPOTENCY).contains(
             "ALTER TABLE {{storageId}}_endpoint_idempotency ADD COLUMN write_result JSONB;"));
-        assertEquals(4, CanonicalMessagingTables.VERSION);
+    }
+
+    @Test
+    void everyCommandKeyKeepsItsFingerprintFromTheFifthVersion() throws IOException {
+        // Root BRX-RS-MESSAGE-014 item 2, convergence list point 45n-3: the command key table's third migration.
+        String migrations = migrations(CanonicalMessagingTables.Kind.COMMAND_IDEMPOTENCY);
+        assertTrue(migrations.contains("SET LOCAL lock_timeout = '10s';\nALTER TABLE {{storageId}}_command_idempotency"
+            + " ALTER COLUMN request_fingerprint SET NOT NULL;"), migrations);
+        assertEquals(5, CanonicalMessagingTables.VERSION);
     }
 
     /** Every migration of a table, in version order. */

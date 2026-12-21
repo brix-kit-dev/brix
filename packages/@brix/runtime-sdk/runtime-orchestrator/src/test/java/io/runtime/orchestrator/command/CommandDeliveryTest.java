@@ -238,9 +238,13 @@ class CommandDeliveryTest {
                     if (reserveFailure != null) {
                         throw reserveFailure;
                     }
-                    holders.putIfAbsent(owner + "/" + handlerId + "/" + scope + "/" + key,
-                        new OwnerCommandIdempotency.Holder(message.messageId(), fingerprint));
-                    return keys.add(owner + "/" + handlerId + "/" + scope + "/" + key);
+                    // The command that takes the key holds it; a command that finds the key taken holds nothing.
+                    String taken = owner + "/" + handlerId + "/" + scope + "/" + key;
+                    if (!keys.add(taken)) {
+                        return false;
+                    }
+                    holders.put(taken, new OwnerCommandIdempotency.Holder(message.messageId(), fingerprint));
+                    return true;
                 }
 
                 @Override
@@ -382,17 +386,32 @@ class CommandDeliveryTest {
     }
 
     @Test
-    void aKeyTakenBeforeFingerprintsWereKeptMakesEveryLaterCommandADuplicate() {
-        String taken = "app-stock/reserve-stock.v1/app-orders|platform|ReserveStock/order-7";
-        keys.add(taken);
-        holders.put(taken, new OwnerCommandIdempotency.Holder("c-0", null));
+    void aKeyWhoseHolderCannotBeFoundIsTriedAgainNotRecordedAsADuplicate() {
+        // Root BRX-RS-MESSAGE-014 items 2 and 3, convergence list point 45n-3: a duplicate names the command that holds
+        // the key, and the holder's fingerprint tells it from a conflict. A key whose holder the store cannot find is
+        // recorded as neither: the delivery rolls back and is tried again.
+        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
+        String key = "app-stock/reserve-stock.v1/app-orders|platform|ReserveStock/order-7";
+        OwnerCommandIdempotency.Holder holder = holders.remove(key);
+        unitsOfWork.clear();
 
-        delivery.deliver(command("c-2", "order-7", "app-orders", "1.0.0", null, null, new Reserve("sku-9", 9)));
+        EventDeliveryException failed = assertThrows(EventDeliveryException.class,
+            () -> delivery.deliver(command("c-2", "order-7", "app-orders", "1.0.0")));
 
-        assertEquals(CommandStatus.State.DUPLICATE, outcomes.get(0).state());
-        assertEquals("c-0", outcomes.get(0).holderCommandId());
+        assertEquals(CommandDelivery.HANDLER_FAILED, failed.errorCode());
+        assertFalse(failed.permanent());
+        assertEquals(List.of("began", "rolled back"), unitsOfWork);
+        assertFalse(inbox.contains("app-stock/reserve-stock.v1/c-2"), "not acknowledged: delivered again");
+        assertTrue(outcomes.isEmpty());
+
+        // Delivered again once the store finds the holder: a duplicate of it.
+        holders.put(key, holder);
+        delivery.deliver(command("c-2", "order-7", "app-orders", "1.0.0"));
+
+        assertEquals(1, handler.handled.size(), "only the command that took the key ran");
+        assertEquals(List.of(new CommandRecord("c-2", CommandStatus.State.DUPLICATE, "app-orders|platform|ReserveStock",
+            "order-7", null, null, "c-1", OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC))), outcomes);
         assertTrue(conflicts.isEmpty());
-        assertTrue(handler.handled.isEmpty());
     }
 
     @Test

@@ -30,9 +30,10 @@ public final class CanonicalMessagingTables {
 
     /**
      * Version of the platform schema these rules describe: 2 adds the command key's request fingerprint, 3 the endpoint
-     * idempotency table, 4 its column for the result of an operational endpoint's write.
+     * idempotency table, 4 its column for the result of an operational endpoint's write, 5 makes the command key's
+     * fingerprint required.
      */
-    public static final int VERSION = 4;
+    public static final int VERSION = 5;
 
     /**
      * Classpath directory of the PostgreSQL migrations, one subdirectory per {@link Kind}, with

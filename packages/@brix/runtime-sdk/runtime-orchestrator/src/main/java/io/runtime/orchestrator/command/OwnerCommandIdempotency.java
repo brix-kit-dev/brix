@@ -8,6 +8,7 @@ package io.runtime.orchestrator.command;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
@@ -44,16 +45,21 @@ public interface OwnerCommandIdempotency {
 
     /**
      * Returns the command that holds a key, with the fingerprint of its payload (standard-link plan points 7, 8).
+     * A command whose key is taken, but whose holder this does not return, fails its delivery, is tried again, and is
+     * parked while the holder stays missing (root BRX-RS-MESSAGE-014 item 3: a duplicate names the command holding the
+     * key).
      *
      * @param ownerId the providing plugin
      * @param handlerId the handler
      * @param idempotencyScope what the key is unique within
      * @param idempotencyKey the business key
-     * @return the holder; empty when no command holds the key, or the store does not tell
+     * @return the holder; empty when no command holds the key
+     * @throws UnsupportedOperationException by default: a store whose {@link #reserve} finds keys taken tells which
+     *     commands hold them
      */
     default Optional<Holder> holder(String ownerId, String handlerId, String idempotencyScope,
             String idempotencyKey) {
-        return Optional.empty();
+        throw new UnsupportedOperationException("This store does not tell which command holds a key");
     }
 
     /**
@@ -105,11 +111,22 @@ public interface OwnerCommandIdempotency {
     }
 
     /**
-     * The command that holds a key.
+     * The command that holds a key. Every key keeps the fingerprint of the command that took it (root
+     * BRX-RS-MESSAGE-014 item 2; convergence list point 45n-3).
      *
      * @param commandId the command
-     * @param fingerprint the fingerprint of its payload; {@code null} for a key taken before fingerprints were kept
+     * @param fingerprint the fingerprint of its payload
      */
     record Holder(String commandId, String fingerprint) {
+
+        /**
+         * Checks that the holder names its command and its fingerprint.
+         *
+         * @throws NullPointerException when either is {@code null}
+         */
+        public Holder {
+            Objects.requireNonNull(commandId, "commandId must not be null");
+            Objects.requireNonNull(fingerprint, "fingerprint must not be null");
+        }
     }
 }
