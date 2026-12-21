@@ -31,7 +31,7 @@ import io.runtime.sdk.annotation.Since;
  *   <li>Verify the caller currently holds the {@code platform-admin} role
  *       via {@link AuthContextCapability}.</li>
  *   <li>Re-issue a brand-new JWT via {@link JwtIssuerCapability} preserving
- *       {@code role=platform-admin} but carrying a {@code tenant_id} (the
+ *       {@code role=platform-admin} but carrying a {@code tid} (the
  *       tenant being viewed) and an {@code original_sub} claim recording
  *       the platform-admin identity that initiated the view session. Per
  *       <i>plan §4.3</i> {@code mid}/{@code pid} are deliberately omitted —
@@ -68,10 +68,10 @@ public interface ViewModeCapability {
      * <ul>
      *   <li>Token with {@code role=platform-admin} and no {@code original_sub}
      *       → {@link ViewMode#PLATFORM_ADMIN}</li>
-     *   <li>Token with {@code role=platform-admin}, {@code tenant_id} populated
+     *   <li>Token with {@code role=platform-admin}, {@code tid} populated
      *       and {@code original_sub} populated → {@link ViewMode#TENANT_ACTOR}
      *       (the platform admin is viewing the tenant; viewing semantics are
-     *       expressed via {@code original_sub} + {@code tenant_id}, not by
+     *       expressed via {@code original_sub} + {@code tid}, not by
      *       changing the role).</li>
      *   <li>Reserved: {@link ViewMode#TENANT_SUBJECT} is modelled for forward
      *       compatibility (C-side perspective) but currently maps to the same

@@ -82,7 +82,7 @@ export const VIEW_MODE_TENANT_SUBJECT = 'TENANT_SUBJECT' as const;
  *                       (forward-compatible; currently shares wire format with
  *                       `TENANT_ACTOR` per plan §4.3).
  *
- * The viewing semantics are expressed by the JWT carrying both `tenant_id`
+ * The viewing semantics are expressed by the JWT carrying both `tid`
  * and `original_sub` claims; `role` itself remains `platform-admin`.
  */
 export type ViewMode =

@@ -19,7 +19,7 @@ This runbook covers the v2.0 platform super-admin operating flows:
 - A formal platform super-admin becomes usable only after password setup and Google Authenticator compatible TOTP binding are both complete.
 - Setup links are delivered only through the notification capability. Production HTTP responses must only expose delivery markers such as `setupLinkSent: true`.
 - After the first formal `PLATFORM_SUPER_ADMIN` identity is active with TOTP enabled, bootstrap is permanently completed and must not be recreated by restart.
-- Platform admin tokens are `scope=PLATFORM` and do not carry `tenant_id` in the normal platform session.
+- Platform admin tokens are `scope=PLATFORM` and do not carry `tid` in the normal platform session.
 
 ## 2. Fresh Environment Bootstrap
 

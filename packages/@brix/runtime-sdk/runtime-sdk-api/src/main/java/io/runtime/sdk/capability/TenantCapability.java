@@ -40,7 +40,7 @@ import io.runtime.sdk.annotation.Since;
  *
  * <h3>Tenant Resolution Priority</h3>
  * <ol>
- *   <li>JWT {@code tenant_id} claim (highest priority, cryptographically signed)</li>
+ *   <li>JWT {@code tid} claim (highest priority, cryptographically signed)</li>
  *   <li>{@code X-Tenant-ID} HTTP header (for service-to-service calls)</li>
  *   <li>Subdomain resolution (e.g., {@code acme.brix.io} → tenant "acme")</li>
  *   <li>Default tenant fallback (configurable)</li>

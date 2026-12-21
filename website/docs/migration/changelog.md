@@ -315,6 +315,12 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A token names its tenant in `tid` only** (standard-link plan §11.1, point 45m-3). The host read a token's tenant
+  from `tenant_id`, which the multi-tenant contract does not name; the issuer wrote it next to the contract's `tid` in
+  actor and subject tokens, and alone in the platform administrator's view token. The issuer now writes `tid` only,
+  the host reads the tenant from `tid` and nothing else, and a bootstrap session that names a tenant in `tid` is
+  refused. Actor and subject tokens issued before carry `tid` too, so nobody is signed out; a token that names its
+  tenant only in `tenant_id` names none.
 - **A token names its identity and that identity's token version, an actor's or a subject's its context, and a host
   verifies tokens only with the identity and the tenant module** (standard-link plan §11.1, point 45m-2). The host
   skipped the check that a new password ends the tokens issued before it when a token had no `tv` or its `sub` was no

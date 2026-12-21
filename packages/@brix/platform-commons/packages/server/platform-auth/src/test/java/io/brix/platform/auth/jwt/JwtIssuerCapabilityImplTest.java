@@ -79,8 +79,54 @@ class JwtIssuerCapabilityImplTest {
         Map<String, Object> claims = decodePayload(token);
 
         assertEquals("PLATFORM", claims.get("scope"));
+        assertFalse(claims.containsKey("tid"));
         assertFalse(claims.containsKey("tenant_id"));
         assertEquals(PlatformPermissions.defaultPermissionsFor("PLATFORM_SUPER_ADMIN"), claims.get("permissions"));
+    }
+
+    @Test
+    void tokensNameTheirTenantInTidOnly(@TempDir Path tempDir) throws Exception {
+        // Convergence list point 45m-3 (review item A5 c): the contract names a token's tenant tid (multi-tenant §8).
+        // The issuer wrote tenant_id next to it, and the host read only tenant_id.
+        JwtProperties properties = new JwtProperties();
+        TestKeys keys = writeKeys(tempDir);
+        properties.setPrivateKeyPath(keys.privateKeyPath().toUri().toString());
+        properties.setPublicKeyPath(keys.publicKeyPath().toUri().toString());
+        JwtIssuerCapabilityImpl issuer = new JwtIssuerCapabilityImpl(properties, objectMapper);
+        JwtValidator validator = host(properties);
+        Map<String, String> tokens = Map.of(
+                "actor", issuer.issueActorAccessToken(new ActorTokenRequest(
+                        21L, "staff@example.invalid", "staff", 42L, 7L, "MEMBER",
+                        List.of("MEMBER"), List.of(), 1L, "ctx-actor", 3L)),
+                "subject", issuer.issueSubjectAccessToken(new SubjectTokenRequest(
+                        31L, "patient@example.invalid", "patient", 42L, 9L, "CUSTOMER",
+                        "Patient", 1L, "ctx-subject", 2L)));
+
+        for (Map.Entry<String, String> token : tokens.entrySet()) {
+            Map<String, Object> claims = decodePayload(token.getValue());
+            assertEquals("42", claims.get("tid"), token.getKey());
+            assertFalse(claims.containsKey("tenant_id"), token.getKey());
+            assertEquals("42", validator.validate(token.getValue()).getTenantId(), token.getKey());
+            // tid alone names the tenant: next to a tenant_id that names another, and only as a text.
+            claims.put("tenant_id", "43");
+            assertEquals("42", validator.validate(signed(keys, claims)).getTenantId(), token.getKey() + " and 43");
+            claims.put("tid", 42);
+            assertInvalid(validator, signed(keys, claims), token.getKey() + " whose tid is a number");
+            claims.put("tid", List.of("42"));
+            assertInvalid(validator, signed(keys, claims), token.getKey() + " whose tid is a list");
+            // An actor's or a subject's token that names no tenant in tid is refused, whatever tenant_id says.
+            claims.put("tid", " ");
+            assertThrows(JwtValidator.JwtValidationException.class,
+                    () -> validator.validate(signed(keys, claims)), token.getKey() + " with a blank tid");
+            claims.remove("tid");
+            assertThrows(JwtValidator.JwtValidationException.class,
+                    () -> validator.validate(signed(keys, claims)), token.getKey() + " with tenant_id only");
+        }
+        // The platform administrator's view token, which no flow issues (45v deletes it), carries no tenant_id either.
+        String view = issuer.issuePlatformAdminViewToken(new JwtIssuerCapability.PlatformAdminViewTokenRequest(
+                11L, 21L, "admin@example.invalid", "platform-admin", "PLATFORM_SUPER_ADMIN",
+                List.of("platform:tenant:read"), 1L, 42L, "platform-admin-11"));
+        assertFalse(decodePayload(view).containsKey("tenant_id"));
     }
 
     @Test
@@ -437,7 +483,7 @@ class JwtIssuerCapabilityImplTest {
                 Map.entry("role", (Object) "platform-admin"),
                 Map.entry("scope", (Object) "PLATFORM"),
                 Map.entry("jti", (Object) " "),
-                Map.entry("tenant_id", (Object) "42"),
+                Map.entry("tid", (Object) "42"),
                 Map.entry("mid", (Object) "7"))) {
             Map<String, Object> claims = bootstrapClaims(properties);
             claims.put(wrong.getKey(), wrong.getValue());
@@ -447,6 +493,12 @@ class JwtIssuerCapabilityImplTest {
         Map<String, Object> withoutJti = bootstrapClaims(properties);
         withoutJti.remove("jti");
         assertThrows(JwtValidator.JwtValidationException.class, () -> validator.validate(signed(keys, withoutJti)));
+        // tenant_id is no claim of the contract (45m-3): a session that carries it is the session and names no tenant.
+        Map<String, Object> withTenantId = bootstrapClaims(properties);
+        withTenantId.put("tenant_id", "42");
+        AuthenticatedUser session = validator.validate(signed(keys, withTenantId));
+        assertEquals("session-jti", session.getUserId());
+        assertNull(session.getTenantId());
     }
 
     @Test

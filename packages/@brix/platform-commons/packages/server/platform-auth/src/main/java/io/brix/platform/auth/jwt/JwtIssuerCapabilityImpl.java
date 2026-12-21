@@ -87,7 +87,6 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
     // ===== JWT claim keys (mirror JwtValidator) =====
     private static final String CLAIM_TOKEN_TYPE = "token_type";
     private static final String CLAIM_ROLE = "role";
-    private static final String CLAIM_TENANT_ID = "tenant_id";
     private static final String CLAIM_TID = "tid";
     private static final String CLAIM_CONTEXT_ID = "cid";
     private static final String CLAIM_MEMBER_AUTHZ_VERSION = "mver";
@@ -202,7 +201,6 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
         claims.put(CLAIM_TOKEN_TYPE, TOKEN_TYPE_ACCESS);
         claims.put(CLAIM_ROLE, ROLE_ACTOR);
         claims.put(CLAIM_SCOPE, ROLE_ACTOR);
-        claims.put(CLAIM_TENANT_ID, String.valueOf(request.tenantId()));
         claims.put(CLAIM_TID, String.valueOf(request.tenantId()));
         claims.put(CLAIM_CONTEXT_ID, request.contextId());
         claims.put(CLAIM_MEMBER_ID, String.valueOf(request.memberId()));
@@ -234,7 +232,6 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
         claims.put(CLAIM_TOKEN_TYPE, TOKEN_TYPE_ACCESS);
         claims.put(CLAIM_ROLE, ROLE_SUBJECT);
         claims.put(CLAIM_SCOPE, ROLE_SUBJECT);
-        claims.put(CLAIM_TENANT_ID, String.valueOf(request.tenantId()));
         claims.put(CLAIM_TID, String.valueOf(request.tenantId()));
         claims.put(CLAIM_CONTEXT_ID, request.contextId());
         claims.put(CLAIM_PRINCIPAL_ID, String.valueOf(request.principalId()));
@@ -267,9 +264,9 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
         claims.put(CLAIM_TOKEN_TYPE, TOKEN_TYPE_ACCESS);
         claims.put(CLAIM_ROLE, ROLE_PLATFORM_ADMIN);
         claims.put(CLAIM_SCOPE, "PLATFORM");
-        // Platform admin tokens deliberately omit tenant_id / mid / pid:
-        // - tenant_id absent → cross-tenant authority enforced by AdminGuard
-        // - mid/pid absent → not subject to TenantSqlGuardInterceptor
+        // Platform admin tokens deliberately carry no tid / mid / pid: no tenant, member or principal context.
+        // The runtime refuses a tenant context on the platform's entries (super-admin BRX-SA-AUTH-001,
+        // BRX-SA-TENANT-002).
         claims.put("admin_id", String.valueOf(request.adminId()));
         claims.put("admin_role", request.adminRole());
         // P1-5: Separate platform_role claim — distinct from generic roles list.
@@ -342,7 +339,7 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
     /**
      * Phase 2 / C-4 — Signs a platform-admin viewing token. Preserves
      * {@code role=platform-admin} (and all attendant privileges) but adds
-     * {@code tenant_id} (the tenant being viewed) and {@code original_sub}
+     * {@code tid} (the tenant being viewed) and {@code original_sub}
      * (the platform admin who initiated the view session). Deliberately
      * omits {@code mid} / {@code pid} — this is a tenant-context binding,
      * not impersonation of a specific member/principal.
@@ -374,7 +371,7 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
         claims.put(CLAIM_ROLES, List.of(request.adminRole()));
         claims.put(CLAIM_PERMISSIONS, permissionsClaim(request.permissions()));
         // C-4 specifics — tenant context + originalSub marker.
-        claims.put(CLAIM_TENANT_ID, String.valueOf(request.viewTenantId()));
+        claims.put(CLAIM_TID, String.valueOf(request.viewTenantId()));
         claims.put(CLAIM_ORIGINAL_SUB, request.originalSub());
 
         log.info("[JwtIssuerCapability] platform-admin view token issued: originalSub={}, viewTenantId={}, adminRole={}",

@@ -92,7 +92,7 @@ public interface JwtIssuerCapability {
      * 签发平台管理员令牌（无 tenant 上下文）。
      *
      * <p>用于 {@code sys_platform_admin} 表中的超级管理员 / 平台运维人员，
-     * 令牌 {@code role=platform-admin}，不携带 {@code tenant_id / mid / pid}。</p>
+     * 令牌 {@code role=platform-admin}，不携带 {@code tid / mid / pid}。</p>
      *
      * @param request 平台管理员令牌签发请求
      * @return 已签名的 JWT 字符串
@@ -454,7 +454,7 @@ public interface JwtIssuerCapability {
      * (for support / debugging) without losing platform-admin privileges.
      *
      * <p>The resulting JWT preserves {@code role=platform-admin} but adds two
-     * new claims: {@code tenant_id} (the tenant being viewed) and
+     * new claims: {@code tid} (the tenant being viewed) and
      * {@code original_sub} (the platform-admin identity that initiated the
      * view session). It deliberately omits {@code mid} / {@code pid} — the
      * admin is not impersonating a specific member, only adopting a tenant

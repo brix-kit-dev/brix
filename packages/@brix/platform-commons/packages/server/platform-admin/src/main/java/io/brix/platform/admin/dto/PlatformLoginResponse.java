@@ -30,7 +30,7 @@ import tools.jackson.databind.ser.std.ToStringSerializer;
  *
  * <h3>Token Design</h3>
  * <p>The issued JWT carries {@code scope=PLATFORM} and {@code platform_role}
- * but deliberately omits {@code tenant_id} / {@code mid} / {@code pid} claims.
+ * but deliberately omits {@code tid} / {@code mid} / {@code pid} claims.
  *
  * @param status            login outcome — one of: COMPLETE, PASSWORD_MUST_CHANGE, MFA_REQUIRED
  * @param accessToken       signed JWT (null for MFA_REQUIRED / PASSWORD_MUST_CHANGE)

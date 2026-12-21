@@ -430,7 +430,7 @@ export function createPlatformAuthService(options: PlatformAuthServiceOptions = 
      * Replace the active access token without going through the regular
      * login flow. Used by Phase 2 / C-4 ViewMode capability when the
      * platform admin switches between viewing perspectives — the backend
-     * issues a fresh JWT with new {@code tenant_id} / {@code original_sub}
+     * issues a fresh JWT with new {@code tid} / {@code original_sub}
      * claims and the Host installs it via this entry point before
      * triggering a reload.
      *

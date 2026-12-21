@@ -843,7 +843,7 @@ class IdentityProviderFlowTest {
                 case "OWNER" -> java.util.List.of("tenant:profile:read", "tenant:member:invite");
                 default -> throw new IllegalStateException("not a tenant member");
             };
-            return Map.of("tenantId", claims.get("tenant_id"), "permissions", permissions);
+            return Map.of("tenantId", claims.get("tid"), "permissions", permissions);
         }
 
         @PostMapping("/api/test/echo")

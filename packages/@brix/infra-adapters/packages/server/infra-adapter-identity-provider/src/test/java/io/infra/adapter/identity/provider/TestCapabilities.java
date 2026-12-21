@@ -235,7 +235,7 @@ class TestCapabilities {
             claims.put("token_type", "access");
             claims.put("role", "actor");
             claims.put("scope", "actor");
-            claims.put("tenant_id", String.valueOf(request.tenantId()));
+            claims.put("tid", String.valueOf(request.tenantId()));
             claims.put("cid", request.contextId());
             claims.put("mid", String.valueOf(request.memberId()));
             claims.put("mtype", request.memberType());

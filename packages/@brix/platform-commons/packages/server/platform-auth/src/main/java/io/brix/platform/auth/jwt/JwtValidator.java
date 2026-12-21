@@ -150,7 +150,8 @@ public class JwtValidator {
     private AuthenticatedUser extractUser(Claims claims) throws JwtValidationException {
         AuthenticatedUser user = new AuthenticatedUser();
         user.setUserId(claims.getSubject());
-        user.setTenantId(claims.get("tenant_id", String.class));
+        // The contract names a token's tenant tid (multi-tenant §8), and nothing else (convergence list point 45m-3).
+        user.setTenantId(claims.get("tid", String.class));
         user.setUsername(claims.get("username", String.class));
         user.setEmail(claims.get("email", String.class));
         user.setTokenVersion(claims.get("tv", Long.class));
@@ -304,7 +305,7 @@ public class JwtValidator {
         if (user.getTokenRole() != TokenRole.BOOTSTRAP
                 || !"BOOTSTRAP".equals(claims.get("scope", String.class))
                 || session == null || session.isBlank()
-                || claims.get("tenant_id") != null || claims.get("mid") != null || claims.get("pid") != null) {
+                || claims.get("tid") != null || claims.get("mid") != null || claims.get("pid") != null) {
             throw new JwtValidationException("Bootstrap setup token is not a bootstrap session",
                     JwtValidationException.Reason.INVALID);
         }
