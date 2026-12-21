@@ -304,6 +304,50 @@ class JdbcOutboxMessageStoreTest {
     }
 
     @Test
+    void aRowWithAReliabilityTheRuntimeNeverWritesToAnOutboxIsParkedAndHoldsItsKeyBackUntilThen() {
+        // Convergence list point 45o-3 (review item M4, 45n-1 review item 1): the claim took only CRITICAL and STANDARD
+        // rows, so a row written otherwise stayed pending, named in no log, and the later messages of its key went
+        // ahead of it. A BEST_EFFORT event goes to its sender without an outbox (root BRX-RS-MESSAGE-033, item 1).
+        insert("lower", "PENDING", 0, NOW.minusSeconds(1), null, "key-1", NOW.minusSeconds(40));
+        jdbcTemplate.update("UPDATE " + table + " SET reliability = 'critical' WHERE message_id = 'lower'");
+        insert("best-effort", "PENDING", 0, NOW.plusSeconds(60), null, "key-2", NOW.minusSeconds(30));
+        jdbcTemplate.update("UPDATE " + table + " SET reliability = 'BEST_EFFORT' WHERE message_id = 'best-effort'");
+        insert("behind-best-effort", "PENDING", 0, NOW.minusSeconds(1), null, "key-2", NOW.minusSeconds(20));
+        insert("after-lower", "PENDING", 0, NOW.minusSeconds(1), null, "key-1", NOW.minusSeconds(10));
+
+        // Due, the row is parked, and the later message of its key leaves in the same pass. Not due yet, the other row
+        // keeps the later message of its key behind it, as any message does.
+        assertEquals(List.of("after-lower"), claimedAt(NOW));
+        assertEquals("PARKED", queryString("status", "lower"));
+        assertEquals(JdbcOutboxMessageStore.ERROR_INVALID_ROW, queryString("last_error_code", "lower"));
+        assertEquals("PENDING", queryString("status", "best-effort"));
+        assertEquals("PENDING", queryString("status", "behind-best-effort"));
+        store.markPublished("relay-a", "after-lower", NOW);
+
+        // Once due, it is parked too. The later message came due before it, so it waits for the next pass, as behind
+        // any message (standard-link plan §10.28).
+        assertEquals(List.of(), claimedAt(NOW.plusSeconds(61)));
+        assertEquals("PARKED", queryString("status", "best-effort"));
+        assertEquals(JdbcOutboxMessageStore.ERROR_INVALID_ROW, queryString("last_error_code", "best-effort"));
+        assertEquals(List.of("behind-best-effort"), claimedAt(NOW.plusSeconds(61)));
+    }
+
+    @Test
+    void aBacklogBehindARowOfAnotherReliabilityDoesNotFillTheBatch() {
+        // Convergence list point 45o-3: behind such a row that is not due yet, the later messages of its key are no
+        // candidates, as behind any message; as candidates they would take the batch from the other keys until then.
+        insert("best-effort", "PENDING", 0, NOW.plusSeconds(60), null, "key-2", NOW.minusSeconds(50));
+        jdbcTemplate.update("UPDATE " + table + " SET reliability = 'BEST_EFFORT' WHERE message_id = 'best-effort'");
+        for (int i = 1; i <= 4; i++) {
+            insert("b-" + i, "PENDING", 0, NOW.minusSeconds(40), null, "key-2", NOW.minusSeconds(45));
+        }
+        insert("other", "PENDING", 0, NOW.minusSeconds(20), null, "key-3", NOW.minusSeconds(30));
+
+        assertEquals(List.of("other"), store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 1).stream()
+            .map(CanonicalOutboxMessage::messageId).toList());
+    }
+
+    @Test
     void aMessageHandedBackUntriedKeepsItsAttemptBudget() {
         insert("a", "PENDING", 2, NOW.minusSeconds(1), null, "key-1", NOW.minusSeconds(30));
         store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10);
@@ -590,6 +634,12 @@ class JdbcOutboxMessageStoreTest {
         assertEquals(1, snapshot.inFlightCount());
         assertEquals(1, snapshot.parkedCount());
         assertEquals(Duration.ofSeconds(60), snapshot.oldestPendingAge());
+    }
+
+    private List<String> claimedAt(OffsetDateTime now) {
+        return store.claimDue("relay-a", now, Duration.ofSeconds(30), 10).stream()
+            .map(CanonicalOutboxMessage::messageId)
+            .toList();
     }
 
     private static List<String> claim(JdbcOutboxMessageStore outbox, String relay, int batch) {

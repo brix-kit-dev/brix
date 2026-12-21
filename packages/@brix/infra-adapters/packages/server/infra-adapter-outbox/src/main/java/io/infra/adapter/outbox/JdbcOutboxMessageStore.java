@@ -42,9 +42,10 @@ import io.runtime.orchestrator.outbox.ParkedOutboxMessage;
  * <p>Messages leave in the order the database numbered them ({@code seq}, an identity column of the
  * canonical table), not by the producers' clocks. A message is claimed only while every earlier message
  * of its partition key that is still pending or in flight belongs to the same claim; the claim UPDATE
- * checks this itself, so two relays cannot split one key between them (root BRX-RS-MESSAGE-027). A claimed
- * row that does not form a canonical message is parked with {@value #ERROR_INVALID_ROW} instead of failing
- * the claim.</p>
+ * checks this itself, so two relays cannot split one key between them (root BRX-RS-MESSAGE-027). A claim does not
+ * choose rows by their reliability. A claimed row that does not form a canonical message, or holds a BEST_EFFORT
+ * one, which never goes through an outbox, is parked with {@value #ERROR_INVALID_ROW} instead of failing the claim;
+ * until then it holds the later messages of its key back as any other.</p>
  *
  * <p>A claim and a purge never wait for a row another transaction has locked, such as a message another relay is
  * claiming: they leave it out. The other one deals with it, or the next pass does.</p>
@@ -60,8 +61,11 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
     private static final String STATUS_PARKED = "PARKED";
     private static final String STATUS_DISCARDED = "DISCARDED";
 
-    /** Error code of a claimed row that does not form a canonical message. */
+    /** Error code of a claimed row that is not a canonical message the runtime writes to an outbox. */
     public static final String ERROR_INVALID_ROW = "OUTBOX_INVALID_ROW";
+
+    /** The reliabilities of the messages in an outbox, as the platform's outbox checks (root BRX-RS-MESSAGE-026). */
+    private static final Set<String> OUTBOX_RELIABILITIES = Set.of("CRITICAL", "STANDARD");
 
     /** A claim reads this many times its batch, so four relays that claim at the same moment each find a batch. */
     private static final int CANDIDATES_PER_MESSAGE = 4;
@@ -168,8 +172,7 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
             List<Candidate> candidates = jdbcTemplate.query("""
                 SELECT m.message_id, m.partition_key, m.seq
                   FROM %1$s m
-                 WHERE m.reliability IN ('CRITICAL', 'STANDARD')
-                   AND (
+                 WHERE (
                         (m.status = ? AND m.available_at <= ?)
                      OR (m.status = ? AND m.claim_until < ?)
                    )
@@ -179,7 +182,6 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
                           FROM %1$s e
                          WHERE e.partition_key = m.partition_key
                            AND e.seq < m.seq
-                           AND e.reliability IN ('CRITICAL', 'STANDARD')
                            AND (
                                 (e.status = ? AND e.available_at > ?)
                              OR (e.status = ? AND e.claim_until >= ?)
@@ -218,7 +220,6 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
                               FROM %1$s e
                              WHERE e.partition_key = ?
                                AND e.seq < ?
-                               AND e.reliability IN ('CRITICAL', 'STANDARD')
                                AND e.status IN (?, ?)
                                AND NOT (e.status = ? AND e.claim_owner = ?)
                        )
@@ -518,7 +519,7 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
 
     private CanonicalOutboxMessage loadClaimed(String relayOwner, String messageId, OffsetDateTime now) {
         try {
-            return jdbcTemplate.queryForObject("""
+            CanonicalOutboxMessage message = jdbcTemplate.queryForObject("""
                 SELECT message_id, event_id, message_kind, message_type, schema_version,
                        reliability, producer_plugin_id, scope, tenant_id, partition_key,
                        occurred_at, correlation_id, causation_id, traceparent, tracestate,
@@ -528,8 +529,15 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
                    AND status = ?
                    AND claim_owner = ?
                 """.formatted(tableName), this::mapMessage, messageId, STATUS_IN_FLIGHT, relayOwner);
+            if (message != null && !OUTBOX_RELIABILITIES.contains(message.reliability())) {
+                throw new IllegalArgumentException("reliability must be CRITICAL or STANDARD in an outbox, not "
+                    + message.reliability() + ": a BEST_EFFORT event goes to its sender without one (root"
+                    + " BRX-RS-MESSAGE-033, item 1)");
+            }
+            return message;
         } catch (IllegalArgumentException | NullPointerException invalid) {
-            // A row that is not a canonical message would otherwise roll back every claim of this outbox.
+            // A row that is not a canonical message the runtime writes to an outbox is parked: the exception would
+            // roll back every claim of this outbox.
             jdbcTemplate.update("""
                 UPDATE %s
                    SET status = ?,

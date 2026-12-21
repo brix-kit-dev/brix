@@ -10,8 +10,10 @@ canonical Outbox table.
 
 ## Responsibilities
 
-- Claim due `CRITICAL` / `STANDARD` canonical Outbox records with conditional
-  lease ownership.
+- Claim due canonical Outbox records with conditional lease ownership,
+  without choosing them by reliability; park a claimed record that is not a
+  canonical message the runtime writes to an Outbox, such as a `BEST_EFFORT`
+  one, as `OUTBOX_INVALID_ROW`.
 - Reclaim expired `IN_FLIGHT` leases.
 - Finalize `PUBLISHED`, release `PENDING` retries, and park exhausted or
   permanent failures.
@@ -25,4 +27,6 @@ canonical Outbox table.
 - Does not read business tables.
 - Does not expose Outbox or Relay APIs to plugins.
 - Does not decide event reliability; reliability is already encoded by
-  Manifest and L2B producer policy before records are committed.
+  Manifest and L2B producer policy before records are committed. A record
+  whose reliability is not `CRITICAL` or `STANDARD` is not one the runtime
+  writes to an Outbox, so it is parked.

@@ -315,6 +315,16 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **The relay no longer picks outbox rows by their reliability** (standard-link plan §11.1, point 45o-3). It claimed
+  only `CRITICAL` and `STANDARD` rows, so a row written otherwise, such as `critical` in lower case or `BEST_EFFORT`,
+  stayed pending, counted in the backlog but named in no log, and the later messages of its key went ahead of it. Now
+  the relay claims such a row when it is due and parks it as `OUTBOX_INVALID_ROW`, logging `event=outbox.parked`; until
+  then the later messages of its key wait behind it, as behind any other. A BEST_EFFORT event never goes through an
+  outbox. On PostgreSQL the platform's outboxes refuse such a row, and the older outboxes of platform-tenant and
+  platform-identity do since point 45o-1, unless that point's migration was refused: it names the first such rows.
+  Correct them and replay them, or delete them; a discarded row keeps that migration refused until the retention deletes
+  it. An Owner's own outbox that a release before point 45o-2 adopted keeps the form it had, and so do the Owners' own
+  tables on another database: there correct a parked row with SQL and replay it, or discard it.
 - **The runtime adopts only the older messaging tables of platform-tenant, platform-identity and platform-audit**
   (standard-link plan §11.1, point 45o-2). On PostgreSQL the platform creates every Owner's messaging tables with its
   own migrations, each table with a history of its own (`brix_msg_history_{storageId}_outbox` and the like). A messaging
