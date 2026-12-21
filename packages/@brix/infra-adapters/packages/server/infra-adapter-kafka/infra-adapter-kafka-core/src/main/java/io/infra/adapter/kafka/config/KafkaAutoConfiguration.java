@@ -20,7 +20,6 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 
-import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -28,12 +27,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.Environment;
-import org.springframework.kafka.core.DefaultKafkaProducerFactory;
-import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.kafka.core.ProducerFactory;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 import tools.jackson.databind.DeserializationFeature;
@@ -43,10 +40,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 import io.infra.adapter.kafka.CanonicalKafkaOutboxTransport;
 import io.infra.adapter.kafka.KafkaClientSettings;
-import io.infra.adapter.kafka.KafkaEventBroker;
 import io.infra.adapter.kafka.KafkaEventSettings;
 import io.infra.adapter.kafka.KafkaEventSubscriptionTransport;
-import io.infra.adapter.kafka.KafkaEventTopics;
 import io.infra.adapter.kafka.health.KafkaHealthIndicator;
 import io.runtime.orchestrator.event.EventSubscriptionTransport;
 import io.runtime.orchestrator.outbox.OutboxTransport;
@@ -54,8 +49,12 @@ import io.runtime.orchestrator.outbox.OutboxTransport;
 /**
  * Kafka Event Bus Auto-Configuration.
  * 
- * <p>Spring Boot auto-configuration class, responsible for initializing Kafka-related Beans.
- * Takes effect automatically when Kafka dependencies exist in classpath and Kafka connection info is configured.</p>
+ * <p>Spring Boot auto-configuration class of the canonical event bus on Kafka. Takes effect automatically when Kafka
+ * dependencies exist in classpath and Kafka connection info is configured.</p>
+ *
+ * <p>For the host its beans are the relay's transport, the subscriptions' transport and the health check. The Kafka
+ * clients they use are no beans: one more bean, internal to this package, owns them and closes them with the host
+ * (convergence list point 45p-1).</p>
  * 
  * <h3>Configuration Items</h3>
  * <table border="1">
@@ -90,18 +89,14 @@ import io.runtime.orchestrator.outbox.OutboxTransport;
 public class KafkaAutoConfiguration {
 
     /**
-     * Configure Kafka Producer Factory.
-     * 
-     * <p>Creates Kafka producer factory with serializer and producer parameter configuration.</p>
-     * 
+     * The settings of the adapter's producer: the brokers, TLS and client identity, string keys and values, the
+     * reliability and performance settings of the properties, and the delivery timeouts.
+     *
      * @param properties Kafka configuration properties
      * @param client the brokers, TLS and client identity
-     * @return ProducerFactory instance
+     * @return the producer settings
      */
-    @Bean
-    @ConditionalOnMissingBean
-    public ProducerFactory<String, String> kafkaProducerFactory(
-            KafkaEventBusProperties properties, KafkaClientSettings client) {
+    static Map<String, Object> producerConfigs(KafkaEventBusProperties properties, KafkaClientSettings client) {
         // Kafka connection, TLS and client identity
         Map<String, Object> configs = new HashMap<>(client.configs());
         
@@ -120,8 +115,7 @@ public class KafkaAutoConfiguration {
         configs.put(ProducerConfig.LINGER_MS_CONFIG, producer.getLingerMs());
         configs.put(ProducerConfig.BUFFER_MEMORY_CONFIG, producer.getBufferMemory());
         configs.putAll(deliveryTimeouts(properties.getOutbox().getPublishTimeoutMs(), producer.getLingerMs()));
-        
-        return new DefaultKafkaProducerFactory<>(configs);
+        return configs;
     }
 
     /**
@@ -149,44 +143,19 @@ public class KafkaAutoConfiguration {
     }
 
     /**
-     * The brokers, TLS and client identity every Kafka client of the adapter starts from; under the production
-     * profile ({@code prod} or {@code production}) a configuration without TLS and a client certificate, or with
-     * fewer than three replicas or two in-sync replicas per topic, or fewer than twelve partitions per event and
-     * command topic, stops the host (Kafka design D35, §14 K24; standard-link plan point 5).
+     * The adapter's Kafka clients, for the beans of this class only. Under the production profile ({@code prod} or
+     * {@code production}) a configuration without TLS and a client certificate, or with fewer than three replicas or
+     * two in-sync replicas per topic, or fewer than twelve partitions per event and command topic, stops the host
+     * (Kafka design D35, §14 K24; standard-link plan point 5).
      *
      * @param properties Kafka configuration properties
      * @param environment the active profiles
-     * @return the client settings
+     * @param context the host: its name starts the producer's client id, its meter registry times the sends
+     * @return the clients; they close with the host
      */
     @Bean
-    @ConditionalOnMissingBean
-    public KafkaClientSettings kafkaClientSettings(KafkaEventBusProperties properties, Environment environment) {
-        return KafkaClientSettings.of(properties.getBootstrapServers(), properties.getClient(), eventSettings(properties),
-            environment.matchesProfiles("prod", "production"));
-    }
-
-    /**
-     * Configure KafkaTemplate.
-     * 
-     * @param producerFactory Producer factory
-     * @return KafkaTemplate instance
-     */
-    @Bean
-    @ConditionalOnMissingBean
-    public KafkaTemplate<String, String> kafkaTemplate(ProducerFactory<String, String> producerFactory) {
-        return new KafkaTemplate<>(producerFactory);
-    }
-
-    /**
-     * Configure Kafka Admin (for Topic management).
-     * 
-     * @param client the brokers, TLS and client identity
-     * @return KafkaAdmin instance
-     */
-    @Bean
-    @ConditionalOnMissingBean
-    public KafkaAdmin kafkaAdmin(KafkaClientSettings client) {
-        return new KafkaAdmin(new HashMap<>(client.configs()));
+    KafkaClients kafkaClients(KafkaEventBusProperties properties, Environment environment, ApplicationContext context) {
+        return new KafkaClients(properties, environment, context);
     }
 
     /**
@@ -212,57 +181,22 @@ public class KafkaAutoConfiguration {
     }
 
     /**
-     * Names the canonical event bus's topics and consumer groups (Kafka design D18, D19).
-     *
-     * @param properties Kafka configuration properties
-     * @return the names
-     */
-    @Bean
-    @ConditionalOnMissingBean
-    public KafkaEventTopics kafkaEventTopics(KafkaEventBusProperties properties) {
-        return new KafkaEventTopics(properties.getTopicPrefix());
-    }
-
-    /**
-     * Probes the broker and creates the canonical event bus's topics from the manifests (Kafka design §4.4); the
-     * transport creates the topic of a type it is about to send, so nothing relies on the broker creating topics.
-     *
-     * @param properties Kafka configuration properties
-     * @param topics topic names
-     * @param client the brokers, TLS and client identity
-     * @return the broker view; it closes its admin client with the context
-     */
-    @Bean
-    @ConditionalOnMissingBean
-    public KafkaEventBroker kafkaEventBroker(
-            KafkaEventBusProperties properties, KafkaEventTopics topics, KafkaClientSettings client) {
-        return new KafkaEventBroker(Admin.create(client.configs()), topics, eventSettings(properties),
-            client.minimumPartitions(), Clock.systemUTC());
-    }
-
-    /**
      * Configures the canonical Outbox transport used by the L2B Relay. Kafka is the transport of every host and the
      * default of {@code brix.outbox.relay.transport} (standard-link plan D250), so the bean exists unless the
      * property names another transport, as an automated test does for the in-process test double.
      *
-     * @param kafkaTemplate Kafka template
-     * @param topics topic names
-     * @param broker the broker's reachability and topics
+     * @param clients the adapter's Kafka clients: the template, the topic names and the broker view
      * @param properties Kafka configuration properties
      * @return canonical outbox transport
      */
     @Bean
     @ConditionalOnMissingBean(OutboxTransport.class)
     @ConditionalOnProperty(prefix = "brix.outbox.relay", name = "transport", havingValue = "kafka", matchIfMissing = true)
-    public OutboxTransport kafkaOutboxTransport(
-            KafkaTemplate<String, String> kafkaTemplate,
-            KafkaEventTopics topics,
-            KafkaEventBroker broker,
-            KafkaEventBusProperties properties) {
+    OutboxTransport kafkaOutboxTransport(KafkaClients clients, KafkaEventBusProperties properties) {
         return new CanonicalKafkaOutboxTransport(
-            kafkaTemplate,
-            topics,
-            broker,
+            clients.template(),
+            clients.topics(),
+            clients.broker(),
             createEventObjectMapper(),
             Duration.ofMillis(properties.getOutbox().getPublishTimeoutMs()));
     }
@@ -271,27 +205,21 @@ public class KafkaAutoConfiguration {
      * Consumes the declared subscriptions from Kafka for the runtime's subscription group, with the same switch as
      * the outbox transport: events sent to Kafka are always received from it (Kafka design §4.2, §4.3).
      *
-     * @param broker the broker's reachability and topics
-     * @param topics topic names
+     * @param clients the adapter's Kafka clients: the broker view, the topic names, the template that writes parking
+     *     records and the settings the consumers start from
      * @param properties Kafka configuration properties
-     * @param kafkaTemplate writes parking records
-     * @param client the brokers, TLS and client identity
      * @return the subscription transport
      */
     @Bean
     @ConditionalOnMissingBean(EventSubscriptionTransport.class)
     @ConditionalOnProperty(prefix = "brix.outbox.relay", name = "transport", havingValue = "kafka", matchIfMissing = true)
-    public KafkaEventSubscriptionTransport kafkaEventSubscriptionTransport(
-            KafkaEventBroker broker,
-            KafkaEventTopics topics,
-            KafkaEventBusProperties properties,
-            KafkaTemplate<String, String> kafkaTemplate,
-            KafkaClientSettings client) {
-        return new KafkaEventSubscriptionTransport(broker, topics, eventSettings(properties), client.configs(),
-            kafkaTemplate, createEventObjectMapper(), Clock.systemUTC());
+    KafkaEventSubscriptionTransport kafkaEventSubscriptionTransport(
+            KafkaClients clients, KafkaEventBusProperties properties) {
+        return new KafkaEventSubscriptionTransport(clients.broker(), clients.topics(), eventSettings(properties),
+            clients.settings().configs(), clients.template(), createEventObjectMapper(), Clock.systemUTC());
     }
 
-    private static KafkaEventSettings eventSettings(KafkaEventBusProperties properties) {
+    static KafkaEventSettings eventSettings(KafkaEventBusProperties properties) {
         KafkaEventBusProperties.EventsProperties events = properties.getEvents();
         return new KafkaEventSettings(events.getPartitions(), events.getReplicationFactor(),
             events.getMinInsyncReplicas(), events.getRetention(),
@@ -304,16 +232,14 @@ public class KafkaAutoConfiguration {
      *
      * <p>Reports Kafka broker connectivity status at /actuator/health endpoint.</p>
      *
-     * @param kafkaAdmin Kafka Admin client for cluster metadata
+     * @param clients the adapter's Kafka clients, whose settings each check's admin client starts from
      * @param properties Kafka configuration properties
      * @return KafkaHealthIndicator instance
      */
     @Bean
     @ConditionalOnMissingBean(KafkaHealthIndicator.class)
-    public KafkaHealthIndicator kafkaHealthIndicator(
-            KafkaAdmin kafkaAdmin,
-            KafkaEventBusProperties properties) {
-        return new KafkaHealthIndicator(kafkaAdmin, properties.getHealth().getTimeoutSeconds());
+    KafkaHealthIndicator kafkaHealthIndicator(KafkaClients clients, KafkaEventBusProperties properties) {
+        return new KafkaHealthIndicator(clients.healthAdmin(), properties.getHealth().getTimeoutSeconds());
     }
 
 }

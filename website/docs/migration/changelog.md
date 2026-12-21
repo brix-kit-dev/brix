@@ -1224,6 +1224,14 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The Kafka adapter's clients as beans** (the event bus's row of root §4.7, BRX-RS-MANIFEST-029; standard-link plan
+  §11.1, point 45p-1). `infra-adapter-kafka-core` registered its producer factory, `KafkaTemplate`, `KafkaAdmin`,
+  `KafkaClientSettings`, `KafkaEventTopics` and `KafkaEventBroker`, so the container handed every other bean a raw
+  client of the brokers. Now one object of the adapter owns them and closes them with the host, which still gets the
+  relay's transport, the subscriptions' transport and the health check. A host that injected one of the six, or put its
+  own in the place of one, can no longer do so: it sends events through the event bus and sets the clients up with
+  `brix.infra.kafka.*`. The producer's client id (`<spring.application.name>-producer-1`) and the timer of the sends
+  (`spring.kafka.template`, named `kafkaTemplate`) are as before.
 - **`JwtValidator(JwtProperties)`** (platform-auth; standard-link plan §11.1, point 45m-2). A validator is built with
   the identity and the tenant module, whose checks end a token before it expires: `new JwtValidator(properties,
   identityAccountCapability, tenantAccessCapability)`, which refuses null for either. `SecurityServletAutoConfiguration`

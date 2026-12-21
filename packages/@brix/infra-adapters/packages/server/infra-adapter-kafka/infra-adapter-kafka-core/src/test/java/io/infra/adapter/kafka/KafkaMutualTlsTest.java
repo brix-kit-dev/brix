@@ -41,6 +41,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
+import io.infra.adapter.kafka.config.AdapterKafkaClients;
 import io.infra.adapter.kafka.config.KafkaAutoConfiguration;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxTransport;
@@ -122,7 +123,7 @@ class KafkaMutualTlsTest {
                 "brix.outbox.relay.transport=kafka")
             .run(context -> {
                 assertThat(context).hasNotFailed();
-                KafkaClientSettings client = context.getBean(KafkaClientSettings.class);
+                KafkaClientSettings client = AdapterKafkaClients.settingsOf(context);
                 assertThat(client.securityProtocol()).isEqualTo("SSL");
 
                 context.getBean(OutboxTransport.class).publish(event("event-tls-1"));

@@ -36,7 +36,7 @@ import org.springframework.kafka.test.EmbeddedKafkaKraftBroker;
 
 import tools.jackson.databind.json.JsonMapper;
 
-import io.infra.adapter.kafka.config.KafkaAutoConfiguration;
+import io.infra.adapter.kafka.config.AdapterKafkaClients;
 import io.infra.adapter.kafka.config.KafkaEventBusProperties;
 import io.runtime.orchestrator.event.conformance.InMemoryOutboxStore;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
@@ -194,8 +194,8 @@ class KafkaBrokerRefusalTest {
                 Duration.ofMillis(100), Duration.ofMillis(200), Duration.ofSeconds(10), Duration.ofSeconds(10));
             KafkaEventBusProperties properties = new KafkaEventBusProperties();
             properties.getOutbox().setPublishTimeoutMs(2000);
-            producers = new KafkaAutoConfiguration().kafkaProducerFactory(properties,
-                KafkaClientSettings.of(kafka.getBrokersAsString(), Map.of(), settings, false));
+            producers = new DefaultKafkaProducerFactory<>(AdapterKafkaClients.producerConfigs(properties,
+                KafkaClientSettings.of(kafka.getBrokersAsString(), Map.of(), settings, false)));
             admin = Admin.create(client);
             topics = new KafkaEventTopics(prefix);
             broker = new KafkaEventBroker(Admin.create(client), topics, settings, Clock.systemUTC());

@@ -12,8 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
-import io.infra.adapter.kafka.KafkaClientSettings;
-
 /**
  * A host under the production profile does not start with an insecure or unreliable Kafka configuration (root
  * BRX-RS-BOOT-003, SECURITY-006; Kafka design D35, §14.5 item 4).
@@ -68,7 +66,7 @@ class KafkaProductionProfileTest {
         host.withInitializer(context -> context.getEnvironment().setActiveProfiles("standalone"))
             .run(context -> {
                 assertThat(context).hasNotFailed();
-                assertThat(context.getBean(KafkaClientSettings.class).securityProtocol()).isEqualTo("PLAINTEXT");
+                assertThat(context.getBean(KafkaClients.class).settings().securityProtocol()).isEqualTo("PLAINTEXT");
             });
     }
 }
