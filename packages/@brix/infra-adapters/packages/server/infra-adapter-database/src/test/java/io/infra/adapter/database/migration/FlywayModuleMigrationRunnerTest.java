@@ -12,16 +12,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import javax.sql.DataSource;
 
@@ -39,6 +46,8 @@ import io.runtime.orchestrator.outbox.CanonicalMessagingTables;
  * gets its tables (Kafka design §14 K19).
  */
 class FlywayModuleMigrationRunnerTest {
+
+    private static final String POSTGRES = System.getenv("BRIX_P0_POSTGRES_URL");
 
     @TempDir
     Path roots;
@@ -132,19 +141,15 @@ class FlywayModuleMigrationRunnerTest {
     }
 
     @Test
-    void onPostgresqlThePlatformCreatesTheMessagingTablesOnceAndAdoptsTheOwnersOwn() throws Exception {
+    void onPostgresqlThePlatformCreatesTheMessagingTablesOnce() throws Exception {
         String url = System.getenv("BRIX_P0_POSTGRES_URL");
         assumeTrue(url != null && !url.isBlank(), "needs a throwaway PostgreSQL");
         DataSource dataSource = new DriverManagerDataSource(url, System.getenv("BRIX_P0_POSTGRES_USER"),
             System.getenv("BRIX_P0_POSTGRES_PASSWORD"));
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         String fresh = "k19n" + Long.toHexString(System.nanoTime() & 0xffffffL);
-        String owned = "k19o" + Long.toHexString(System.nanoTime() & 0xffffffL);
-        jdbc.execute("CREATE TABLE " + owned + "_outbox (message_id VARCHAR(64) PRIMARY KEY, note VARCHAR(20))");
-        jdbc.update("INSERT INTO " + owned + "_outbox VALUES ('kept', 'owner row')");
         ClassLoader previous = Thread.currentThread().getContextClassLoader();
-        try (URLClassLoader manifests = new URLClassLoader(new URL[] {
-                messagingManifest("fresh-owner", fresh, true), messagingManifest("owned-owner", owned, false)},
+        try (URLClassLoader manifests = new URLClassLoader(new URL[] {messagingManifest("fresh-owner", fresh, true)},
                 getClass().getClassLoader())) {
             Thread.currentThread().setContextClassLoader(manifests);
             FlywayModuleMigrationProperties properties = new FlywayModuleMigrationProperties();
@@ -158,7 +163,7 @@ class FlywayModuleMigrationRunnerTest {
             // The command key table has three migrations: V2 adds the request fingerprint (standard-link plan point 8),
             // V3 makes it required (convergence list point 45n-3).
             assertEquals(List.of("fresh-owner:outbox 1", "fresh-owner:inbox 1", "fresh-owner:command-idempotency 3",
-                    "fresh-owner:command-outcome 1", "owned-owner:outbox 0", "owned-owner:inbox 1"),
+                    "fresh-owner:command-outcome 1"),
                 first.stream()
                     .filter(result -> result.getModule().contains("-owner:"))
                     .map(result -> result.getModule() + " " + result.getMigrationsApplied())
@@ -174,20 +179,166 @@ class FlywayModuleMigrationRunnerTest {
                 fresh + "_command_idempotency"), "root BRX-RS-MESSAGE-014 item 2: every key keeps its fingerprint");
             assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM " + fresh + "_command_outcome",
                 Integer.class), "standard-link plan point 7: a provider of commands gets its outcome table");
-            assertEquals("owner row", jdbc.queryForObject("SELECT note FROM " + owned + "_outbox", String.class),
-                "an Owner's own table is adopted, not recreated");
-            assertEquals("BASELINE", jdbc.queryForObject("SELECT type FROM brix_msg_history_" + owned + "_outbox"
-                + " WHERE version = '1'", String.class));
         } finally {
             Thread.currentThread().setContextClassLoader(previous);
-            for (String storage : List.of(fresh, owned)) {
-                for (String table : List.of("_outbox", "_inbox", "_command_idempotency", "_command_outcome")) {
-                    jdbc.execute("DROP TABLE IF EXISTS " + storage + table);
-                }
-                for (String history : List.of("outbox", "inbox", "idempotency", "command_outcome")) {
-                    jdbc.execute("DROP TABLE IF EXISTS brix_msg_history_" + storage + "_" + history);
-                }
+            for (String table : List.of("_outbox", "_inbox", "_command_idempotency", "_command_outcome")) {
+                jdbc.execute("DROP TABLE IF EXISTS " + fresh + table);
             }
+            for (String history : List.of("outbox", "inbox", "idempotency", "command_outcome")) {
+                jdbc.execute("DROP TABLE IF EXISTS brix_msg_history_" + fresh + "_" + history);
+            }
+        }
+    }
+
+    @Test
+    void onPostgresqlAMessagingTableThePlatformDidNotCreateIsRefused() throws Exception {
+        // Convergence list point 45o-2 (root BRX-RS-MESSAGE-023, MESSAGE-026): the platform creates the messaging
+        // tables itself, and adopts only the older tables of three platform modules, each from its own Owner.
+        assumeTrue(POSTGRES != null && !POSTGRES.isBlank(), "needs a throwaway PostgreSQL");
+        JdbcTemplate admin = new JdbcTemplate(postgres(null));
+        String schema = "k45o" + Long.toHexString(System.nanoTime() & 0xffffffL);
+        admin.execute("CREATE SCHEMA " + schema);
+        try {
+            DataSource dataSource = postgres(schema);
+            JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+            // An Owner's own outbox; an outbox of platform-audit, which has no older one; platform-tenant's older
+            // outbox, under another Owner; platform-audit's older inbox.
+            List<String> there = List.of("owned_outbox", "platform_audit_outbox", "platform_tenant_outbox",
+                "platform_audit_inbox");
+            for (String table : there) {
+                jdbc.execute("CREATE TABLE " + table + " (message_id VARCHAR(64) PRIMARY KEY, note VARCHAR(20))");
+                jdbc.update("INSERT INTO " + table + " VALUES ('kept', 'owner row')");
+            }
+            URL[] manifests = {messagingManifest("owned-owner", "owned", false),
+                messagingManifest("platform-audit", "platform_audit", false),
+                messagingManifest("imposter", "platform_tenant", false)};
+            FlywayModuleMigrationProperties properties = new FlywayModuleMigrationProperties();
+
+            List<FlywayModuleMigrationRunner.ModuleMigrationResult> results =
+                migrate(dataSource, properties, manifests);
+
+            // Without fail-on-error each of them is refused, and the other tables are created or adopted.
+            assertEquals(List.of("imposter:outbox refused", "imposter:inbox 1", "owned-owner:outbox refused",
+                "owned-owner:inbox 1", "platform-audit:outbox refused", "platform-audit:inbox 0"), applied(results));
+            for (FlywayModuleMigrationRunner.ModuleMigrationResult result : results) {
+                assertTrue(result.isSuccess() || result.getErrorMessage().contains(" is there without its migration"
+                    + " history brix_msg_history_") && result.getErrorMessage().contains("restore its history"),
+                    result.getErrorMessage());
+            }
+            for (String table : there) {
+                assertEquals("owner row", jdbc.queryForObject("SELECT note FROM " + table, String.class), table);
+            }
+            assertEquals(List.of("brix_msg_history_owned_inbox", "brix_msg_history_platform_audit_inbox",
+                    "brix_msg_history_platform_tenant_inbox"),
+                jdbc.queryForList("SELECT tablename::text FROM pg_tables WHERE schemaname = ?"
+                    + " AND tablename LIKE 'brix_msg_history_%' ORDER BY tablename", String.class, schema),
+                "the refused tables have no history");
+
+            properties.setFailOnError(true);
+            FlywayModuleMigrationException stopped = assertThrows(FlywayModuleMigrationException.class,
+                () -> migrate(dataSource, properties, manifests));
+
+            assertTrue(stopped.getMessage().contains("outbox of 'imposter'")
+                && stopped.getMessage().contains("platform_tenant_outbox")
+                && stopped.getMessage().contains("named after its storage id 'platform_tenant'"), stopped.getMessage());
+
+            // Once an Owner's own table is gone, the platform creates it.
+            jdbc.execute("DROP TABLE owned_outbox");
+            properties.setFailOnError(false);
+            assertEquals(List.of("imposter:outbox refused", "imposter:inbox 0", "owned-owner:outbox 1",
+                    "owned-owner:inbox 0", "platform-audit:outbox refused", "platform-audit:inbox 0"),
+                applied(migrate(dataSource, properties, manifests)));
+        } finally {
+            admin.execute("DROP SCHEMA " + schema + " CASCADE");
+        }
+    }
+
+    @Test
+    void onPostgresqlAHostThatStartsWhileAnotherCreatesTheTablesRefusesNone() throws Exception {
+        // Review of point 45o-2: Flyway commits a table's history before the table's V1 creates it. Here another host
+        // creates the outbox and its history just before this one looks for the outbox: this one sees the history as
+        // well, and goes on from it.
+        assumeTrue(POSTGRES != null && !POSTGRES.isBlank(), "needs a throwaway PostgreSQL");
+        JdbcTemplate admin = new JdbcTemplate(postgres(null));
+        String schema = "k45o" + Long.toHexString(System.nanoTime() & 0xffffffL);
+        admin.execute("CREATE SCHEMA " + schema);
+        try {
+            DataSource dataSource = postgres(schema);
+            FlywayModuleMigrationProperties properties = new FlywayModuleMigrationProperties();
+            properties.setFailOnError(true);
+            AtomicReference<List<String>> other = new AtomicReference<>();
+            DataSource racing = beforeLookingFor("rc_outbox", dataSource,
+                () -> other.set(applied(new FlywayModuleMigrationRunner(dataSource, properties).getResults())));
+
+            List<String> first = applied(migrate(racing, properties, messagingManifest("racer", "rc", false)));
+
+            assertEquals(List.of("racer:outbox 1", "racer:inbox 1"), other.get(), "the other host created both");
+            assertEquals(List.of("racer:outbox 0", "racer:inbox 0"), first);
+        } finally {
+            admin.execute("DROP SCHEMA " + schema + " CASCADE");
+        }
+    }
+
+    @Test
+    void onPostgresqlATableIsThereOnlyUnderItsVeryName() throws Exception {
+        // Review of point 45o-2: DatabaseMetaData.getTables takes LIKE patterns, in which '_' stands for any one
+        // character. A table whose name, or whose schema's name, differs there from the one looked for is another
+        // table: neither adopted nor refused.
+        assumeTrue(POSTGRES != null && !POSTGRES.isBlank(), "needs a throwaway PostgreSQL");
+        JdbcTemplate admin = new JdbcTemplate(postgres(null));
+        String suffix = Long.toHexString(System.nanoTime() & 0xffffffL);
+        String schema = "k45o_" + suffix;
+        String sibling = "k45ox" + suffix;
+        admin.execute("CREATE SCHEMA " + schema);
+        try {
+            admin.execute("CREATE SCHEMA " + sibling);
+            admin.execute("CREATE TABLE " + schema + ".lkxe_outbox (message_id VARCHAR(64) PRIMARY KEY)");
+            admin.execute("CREATE TABLE " + sibling + ".lk_e_inbox (message_id VARCHAR(64) PRIMARY KEY)");
+            FlywayModuleMigrationProperties properties = new FlywayModuleMigrationProperties();
+            properties.setFailOnError(true);
+
+            assertEquals(List.of("look-alike:outbox 1", "look-alike:inbox 1"),
+                applied(migrate(postgres(schema), properties, messagingManifest("look-alike", "lk_e", false))));
+            assertEquals(List.of("lk_e_inbox", "lk_e_outbox", "lkxe_outbox"), admin.queryForList("SELECT"
+                + " tablename::text FROM pg_tables WHERE schemaname = ? AND tablename LIKE 'lk%' ORDER BY tablename",
+                String.class, schema));
+        } finally {
+            admin.execute("DROP SCHEMA IF EXISTS " + sibling + " CASCADE");
+            admin.execute("DROP SCHEMA " + schema + " CASCADE");
+        }
+    }
+
+    @Test
+    void onPostgresqlATableAnEarlierReleaseAdoptedStaysAdopted() throws Exception {
+        // Review of point 45o-2: before it, the runtime adopted at the platform schema's V1 any messaging table that
+        // was there without its history. Such a table has its history now, and the runtime goes on from it.
+        assumeTrue(POSTGRES != null && !POSTGRES.isBlank(), "needs a throwaway PostgreSQL");
+        JdbcTemplate admin = new JdbcTemplate(postgres(null));
+        String schema = "k45o" + Long.toHexString(System.nanoTime() & 0xffffffL);
+        admin.execute("CREATE SCHEMA " + schema);
+        try {
+            DataSource dataSource = postgres(schema);
+            JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+            jdbc.execute("CREATE TABLE owned_outbox (message_id VARCHAR(64) PRIMARY KEY, note VARCHAR(20))");
+            jdbc.update("INSERT INTO owned_outbox VALUES ('kept', 'owner row')");
+            Flyway.configure()
+                .dataSource(dataSource)
+                .locations("classpath:" + CanonicalMessagingTables.Kind.OUTBOX.migrations())
+                .table("brix_msg_history_owned_outbox")
+                .baselineVersion("1")
+                .baselineDescription("adopted from the migrations of owned-owner")
+                .load()
+                .baseline();
+            FlywayModuleMigrationProperties properties = new FlywayModuleMigrationProperties();
+            properties.setFailOnError(true);
+
+            assertEquals(List.of("owned-owner:outbox 0", "owned-owner:inbox 1"),
+                applied(migrate(dataSource, properties, messagingManifest("owned-owner", "owned", false))));
+            assertEquals("owner row", jdbc.queryForObject("SELECT note FROM owned_outbox", String.class));
+            assertEquals(List.of("1 BASELINE"), jdbc.queryForList("SELECT version || ' ' || type"
+                + " FROM brix_msg_history_owned_outbox ORDER BY installed_rank", String.class));
+        } finally {
+            admin.execute("DROP SCHEMA " + schema + " CASCADE");
         }
     }
 
@@ -427,6 +578,72 @@ class FlywayModuleMigrationRunnerTest {
             """.formatted(pluginId, storageId, "required".equals(idempotency)
                 ? "required\n        retentionPolicyRef: idempotency-24h" : idempotency));
         return root.toUri().toURL();
+    }
+
+    /** The throwaway PostgreSQL database, in this schema when one is given. */
+    private static DataSource postgres(String schema) {
+        String url = schema == null ? POSTGRES : POSTGRES + (POSTGRES.contains("?") ? "&" : "?") + "currentSchema="
+            + schema;
+        return new DriverManagerDataSource(url, System.getenv("BRIX_P0_POSTGRES_USER"),
+            System.getenv("BRIX_P0_POSTGRES_PASSWORD"));
+    }
+
+    /** Runs the migrations of these manifests, as a host that has them on its class path does. */
+    private List<FlywayModuleMigrationRunner.ModuleMigrationResult> migrate(DataSource dataSource,
+            FlywayModuleMigrationProperties properties, URL... manifests) throws IOException {
+        ClassLoader previous = Thread.currentThread().getContextClassLoader();
+        try (URLClassLoader loader = new URLClassLoader(manifests, getClass().getClassLoader())) {
+            Thread.currentThread().setContextClassLoader(loader);
+            return new FlywayModuleMigrationRunner(dataSource, properties).getResults();
+        } finally {
+            Thread.currentThread().setContextClassLoader(previous);
+        }
+    }
+
+    /** Each messaging table's result: the migrations applied to it, or "refused". */
+    private static List<String> applied(List<FlywayModuleMigrationRunner.ModuleMigrationResult> results) {
+        return results.stream()
+            .filter(result -> result.getModule().contains(":"))
+            .map(result -> result.getModule() + " " + (result.isSuccess() ? result.getMigrationsApplied() : "refused"))
+            .toList();
+    }
+
+    /** A data source that runs {@code meanwhile} once, just before the first look for the table {@code table}. */
+    private static DataSource beforeLookingFor(String table, DataSource target, Runnable meanwhile) {
+        AtomicBoolean ran = new AtomicBoolean();
+        return proxy(DataSource.class, (source, method, args) -> {
+            Object result = invoke(target, method, args);
+            if (!(result instanceof Connection connection)) {
+                return result;
+            }
+            return proxy(Connection.class, (proxy, call, callArgs) -> {
+                Object value = invoke(connection, call, callArgs);
+                if (!(value instanceof DatabaseMetaData metaData)) {
+                    return value;
+                }
+                return proxy(DatabaseMetaData.class, (meta, look, lookArgs) -> {
+                    if (look.getName().equals("getTables") && lookArgs[2] instanceof String pattern
+                            && pattern.replace(metaData.getSearchStringEscape(), "").equals(table)
+                            && ran.compareAndSet(false, true)) {
+                        meanwhile.run();
+                    }
+                    return invoke(metaData, look, lookArgs);
+                });
+            });
+        });
+    }
+
+    private static <T> T proxy(Class<T> type, InvocationHandler handler) {
+        return type.cast(Proxy.newProxyInstance(FlywayModuleMigrationRunnerTest.class.getClassLoader(),
+            new Class<?>[] {type}, handler));
+    }
+
+    private static Object invoke(Object target, Method method, Object[] args) throws Throwable {
+        try {
+            return method.invoke(target, args);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
+        }
     }
 
     private URL messagingManifest(String pluginId, String storageId, boolean provides) throws IOException {

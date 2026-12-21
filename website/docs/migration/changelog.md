@@ -315,6 +315,22 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **The runtime adopts only the older messaging tables of platform-tenant, platform-identity and platform-audit**
+  (standard-link plan §11.1, point 45o-2). On PostgreSQL the platform creates every Owner's messaging tables with its
+  own migrations, each table with a history of its own (`brix_msg_history_{storageId}_outbox` and the like). A messaging
+  table that was there without that history was adopted at the platform schema's version 1, whatever its form. Now only
+  five are: the outbox and inbox of platform-tenant and of platform-identity and the inbox of platform-audit, each from
+  its own Owner; these modules created them before the platform created such tables, and their own migrations give them
+  the platform's form (point 45o-1). Any other messaging table that is there without its history is refused (root
+  BRX-RS-MESSAGE-023, MESSAGE-026): its migration fails, names the table and changes nothing. With
+  `brix.infra.database.migration.fail-on-error` the host does not start; without it the host starts, and the Owner's
+  start check sees the table as it is. If the platform created the table and its history was lost, restore the history
+  from a backup. Otherwise copy its rows elsewhere if they are needed, drop the table and start again: the platform then
+  creates it, and the rows can be copied back. A database whose messaging tables the platform created or adopted before
+  has their histories and needs nothing. Rolling back to the previous version would adopt a refused table again. The
+  comment at the top of the platform's V1 scripts still says that an Owner's own table is kept; released scripts do not
+  change. Other databases are unchanged: there the Owners bring their own tables.
+
 - **The outboxes and inboxes of platform-tenant, platform-identity and platform-audit are the platform's tables**
   (standard-link plan §11.1, point 45o-1). These modules created their messaging tables with migrations of their own,
   before the platform created such tables, and the runtime adopts them at the platform schema's version 1. They differed

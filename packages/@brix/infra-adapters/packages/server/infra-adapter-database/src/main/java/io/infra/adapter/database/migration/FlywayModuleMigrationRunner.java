@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.sql.Connection;
+import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -26,7 +27,9 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 import javax.sql.DataSource;
 
@@ -74,6 +77,18 @@ import io.runtime.orchestrator.outbox.CanonicalMessagingTables;
 public class FlywayModuleMigrationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(FlywayModuleMigrationRunner.class);
+
+    /**
+     * The messaging tables platform modules created with migrations of their own, before the platform created such
+     * tables, by Owner. Their Owners' own migrations, which run first, give them the platform's form (convergence
+     * list point 45o-1), and the platform adopts them at its V1. It creates every other messaging table itself, and
+     * refuses one that is there without the history of its migrations (root BRX-RS-MESSAGE-023, MESSAGE-026;
+     * convergence list point 45o-2).
+     */
+    static final Map<String, Set<String>> OLDER_TABLES = Map.of(
+        "platform-tenant", Set.of("platform_tenant_outbox", "platform_tenant_inbox"),
+        "platform-identity", Set.of("platform_identity_outbox", "platform_identity_inbox"),
+        "platform-audit", Set.of("platform_audit_inbox"));
 
     private final DataSource dataSource;
     private final FlywayModuleMigrationProperties properties;
@@ -155,7 +170,7 @@ public class FlywayModuleMigrationRunner {
         }
 
         // Kafka design §14 K19: the platform creates each Owner's messaging tables after the Owner's own migrations,
-        // which may already have created them.
+        // which created the older tables of three platform modules (OLDER_TABLES).
         for (MessagingMigration migration : messagingOn(messaging)) {
             ModuleMigrationResult result = migrateMessaging(migration);
             results.add(result);
@@ -241,6 +256,11 @@ public class FlywayModuleMigrationRunner {
             return kind.tableOf(storageId);
         }
 
+        /** Whether it is one of the older tables the platform adopts ({@link #OLDER_TABLES}). */
+        boolean older() {
+            return OLDER_TABLES.getOrDefault(pluginId, Set.of()).contains(table());
+        }
+
         /** The Flyway location of the table's migrations. */
         String location() {
             return "classpath:" + kind.migrations();
@@ -285,10 +305,23 @@ public class FlywayModuleMigrationRunner {
         String module = migration.pluginId() + ":" + migration.kind().part();
         long start = System.currentTimeMillis();
         try {
-            boolean adopt = !tableExists(migration.history()) && tableExists(migration.table());
-            // A new history starts below V1, so V1 creates the table; an Owner's own migrations that already created
-            // it at the platform schema v1 start the history at V1 (MessagingTableCheck verifies the table when the
-            // Owner starts), and later platform versions migrate it from there.
+            // Flyway commits a table's history before the table's V1 creates it. Looking at the table first, then at
+            // its history, a host never takes a table another host is creating for one without a history.
+            boolean adopt = tableExists(migration.table()) && !tableExists(migration.history());
+            if (adopt && !migration.older()) {
+                throw new IllegalStateException("The table " + migration.table() + " is there without its migration"
+                    + " history " + migration.history() + ": the platform's migrations did not create it, or its"
+                    + " history was lost. The platform creates the messaging tables of '" + migration.pluginId()
+                    + "' itself, named after its storage id '" + migration.storageId() + "' (root"
+                    + " BRX-RS-MESSAGE-023, MESSAGE-026), and adopts only the older tables of "
+                    + String.join(", ", new TreeSet<>(OLDER_TABLES.keySet())) + ". If the platform created it and"
+                    + " its history was lost, restore its history from a backup. Otherwise copy its rows elsewhere if"
+                    + " they are needed, drop it and start again: the platform then creates it, and the rows can be"
+                    + " copied back.");
+            }
+            // A new history starts below V1, so V1 creates the table. An older table starts its history at V1: its
+            // Owner's own migrations created it and gave it the platform's form; later platform versions migrate it
+            // from there.
             Flyway flyway = Flyway.configure()
                     .dataSource(dataSource)
                     .locations(migration.location())
@@ -321,11 +354,26 @@ public class FlywayModuleMigrationRunner {
     }
 
     private boolean tableExists(String table) throws SQLException {
-        try (Connection connection = dataSource.getConnection();
-                ResultSet tables = connection.getMetaData().getTables(connection.getCatalog(), connection.getSchema(),
-                    table, new String[] {"TABLE"})) {
-            return tables.next();
+        try (Connection connection = dataSource.getConnection()) {
+            DatabaseMetaData metaData = connection.getMetaData();
+            String escape = metaData.getSearchStringEscape();
+            try (ResultSet tables = metaData.getTables(connection.getCatalog(), exactly(connection.getSchema(), escape),
+                    exactly(table, escape), new String[] {"TABLE"})) {
+                return tables.next();
+            }
         }
+    }
+
+    /**
+     * The pattern with which {@link DatabaseMetaData#getTables} matches only this name. In its patterns '_' stands for
+     * any one character and '%' for any characters: {@code ab_c_outbox} alone would also match the table
+     * {@code abxc_outbox}.
+     */
+    static String exactly(String name, String escape) {
+        if (name == null || escape == null || escape.isEmpty()) {
+            return name;
+        }
+        return name.replace(escape, escape + escape).replace("_", escape + "_").replace("%", escape + "%");
     }
 
     /**

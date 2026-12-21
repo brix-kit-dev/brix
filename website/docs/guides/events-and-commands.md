@@ -865,7 +865,10 @@ its key. What became of a command that took no key (a duplicate, a conflict or a
 
 Your `data.migrationLocation` holds only your business tables. At startup the runtime checks every messaging table's
 columns, keys and indexes, and refuses a plugin whose tables differ. The platform migrations are for PostgreSQL, the
-reference database.
+reference database. There the runtime refuses a messaging table that is already there without the platform's migration
+history; it takes over only five older tables of three platform modules. The refused table's migration fails and names
+it, and with `brix.infra.database.migration.fail-on-error` the host does not start. Copy its rows elsewhere if you need
+them, drop it and start again: the platform then creates it, and you can copy the rows back.
 
 Business tables follow the persistence rules:
 - every row names its `tenant_id`;

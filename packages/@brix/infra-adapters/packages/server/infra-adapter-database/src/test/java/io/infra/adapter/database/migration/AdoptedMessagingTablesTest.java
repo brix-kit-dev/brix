@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -21,6 +22,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
@@ -104,6 +106,62 @@ class AdoptedMessagingTablesTest {
                 assertEquals(columns, columns(own, table), table);
             }
         }
+    }
+
+    @Test
+    void onANewDatabaseTheRunnerAdoptsExactlyTheseTables() throws Exception {
+        // Convergence list point 45o-2: with the modules' manifests and migrations, in the standalone host's order and
+        // with fail-on-error, the runner adopts these tables after their Owners' migrations, and no other.
+        String own = schema();
+        jdbc.execute("CREATE SCHEMA " + own);
+        DataSource inSchema = new DriverManagerDataSource(URL + (URL.contains("?") ? "&" : "?") + "currentSchema="
+            + own, System.getenv("BRIX_P0_POSTGRES_USER"), System.getenv("BRIX_P0_POSTGRES_PASSWORD"));
+        List<String> order = List.of("platform-auth", "platform-identity", "platform-audit", "platform-tenant");
+        List<java.net.URL> resources = new ArrayList<>();
+        for (String module : List.of("platform-auth", "platform-identity", "platform-audit/platform-audit-server",
+                "platform-tenant")) {
+            resources.add(repository().resolve("packages/@brix/platform-commons/packages/server").resolve(module)
+                .resolve("src/main/resources").toUri().toURL());
+        }
+        FlywayModuleMigrationProperties properties = new FlywayModuleMigrationProperties();
+        properties.setModules(order);
+        properties.setFailOnError(true);
+        List<FlywayModuleMigrationRunner.ModuleMigrationResult> first;
+        List<FlywayModuleMigrationRunner.ModuleMigrationResult> second;
+        ClassLoader previous = Thread.currentThread().getContextClassLoader();
+        try (URLClassLoader modules = new URLClassLoader(resources.toArray(java.net.URL[]::new),
+                getClass().getClassLoader())) {
+            Thread.currentThread().setContextClassLoader(modules);
+            first = new FlywayModuleMigrationRunner(inSchema, properties).getResults();
+            second = new FlywayModuleMigrationRunner(inSchema, properties).getResults();
+        } finally {
+            Thread.currentThread().setContextClassLoader(previous);
+        }
+
+        // An adopted table's history starts with a baseline at V1, which names its Owner; the platform creates every
+        // other table, whose history starts below V1.
+        Map<String, String> adopted = new TreeMap<>();
+        for (String history : jdbc.queryForList("SELECT tablename::text FROM pg_tables WHERE schemaname = ?"
+                + " AND tablename LIKE 'brix\\_msg\\_history\\_%'", String.class, own)) {
+            String start = jdbc.queryForObject("SELECT version || ' ' || type || ' ' || description FROM " + own + "."
+                + history + " ORDER BY installed_rank LIMIT 1", String.class);
+            if (!start.startsWith("0 BASELINE ")) {
+                adopted.put(history, start);
+            }
+        }
+        assertEquals(Map.of(
+            "brix_msg_history_platform_tenant_outbox", "1 BASELINE adopted from the migrations of platform-tenant",
+            "brix_msg_history_platform_tenant_inbox", "1 BASELINE adopted from the migrations of platform-tenant",
+            "brix_msg_history_platform_identity_outbox", "1 BASELINE adopted from the migrations of platform-identity",
+            "brix_msg_history_platform_identity_inbox", "1 BASELINE adopted from the migrations of platform-identity",
+            "brix_msg_history_platform_audit_inbox", "1 BASELINE adopted from the migrations of platform-audit"),
+            adopted);
+        assertEquals(order, first.stream().map(FlywayModuleMigrationRunner.ModuleMigrationResult::getModule)
+            .filter(module -> !module.contains(":")).toList(), "the modules' own migrations ran first");
+        assertEquals(List.of(), second.stream()
+            .filter(result -> !result.isSuccess() || result.getMigrationsApplied() != 0)
+            .map(FlywayModuleMigrationRunner.ModuleMigrationResult::getModule)
+            .toList(), "a second start changes nothing");
     }
 
     @Test
