@@ -315,6 +315,18 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A token names its type, and every token but the identity token its role** (standard-link plan §11.1, point
+  45m-1). The host read a token without `token_type` as an access token and one without `role` as an actor's: a
+  signed token that named neither but carried an actor's audience and scope passed as an actor's access token, and the
+  identity token, which names no role, reported `actor`. A type or a role the host does not know escaped its token
+  filter as an exception. Such tokens are now refused like any other invalid token, and the call goes on without a
+  verified caller: a token without `token_type`, with a type or a role the host does not know, or without `role` when
+  it is no identity token, and an identity token that names a role. For an identity token,
+  `AuthenticatedPrincipal.getTokenRole()` is `null` and `CallerIdentity.principalRole()` empty, where both said
+  `actor`, and a handler's `tokenRole()` is empty; platform-auth's `TokenType.fromValue` and `TokenRole.fromValue` no
+  longer read `null` as `ACCESS` and `ACTOR`. The access, MFA-challenge and bootstrap tokens the platform issues name
+  both, and the identity token its type, as before; the OIDC ID token, which is no bearer token, names neither and is
+  refused, as before.
 - **A handler gets no request header** (standard-link plan §11.1, point 45l). `EndpointInvocation.headers()` held every
   header of the call but credentials and trace headers: among them `x-forwarded-for` and `x-real-ip`, which the caller
   or a proxy writes, and the runtime's own `x-auth-*`; a `setup-token` entry got `Authorization` as well. It is empty

@@ -144,7 +144,7 @@ class RuntimeShellEndpointControllerTest {
                 "1001",
                 null,
                 "owner@example.test",
-                "actor",
+                null,
                 "identity",
                 Set.of("first_owner_accept")));
 
@@ -155,7 +155,8 @@ class RuntimeShellEndpointControllerTest {
             "X-Auth-Allowed-Action", List.of("spoof"))));
 
         assertEquals(List.of("owner@example.test"), dispatcher.headers.get("x-auth-identity-email"));
-        assertEquals(List.of("actor"), dispatcher.headers.get("x-auth-token-role"));
+        // An identity token names no role (convergence list point 45m-1), and the one the caller wrote is dropped.
+        assertFalse(dispatcher.headers.containsKey("x-auth-token-role"));
         assertEquals(List.of("identity"), dispatcher.headers.get("x-auth-token-type"));
         assertEquals(List.of("first_owner_accept"), dispatcher.headers.get("x-auth-allowed-action"));
     }

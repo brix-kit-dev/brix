@@ -84,12 +84,9 @@ public enum TokenRole {
      *
      * @param value claim 字符串值
      * @return 对应的 TokenRole
-     * @throws IllegalArgumentException 如果值无法识别
+     * @throws IllegalArgumentException 如果没有值或值无法识别：身份令牌不写角色，别的令牌都写明角色（收敛清单 45m-1）
      */
     public static TokenRole fromValue(String value) {
-        if (value == null) {
-            return ACTOR; // 向后兼容：无 role claim 的旧 Token 视为 ACTOR
-        }
         for (TokenRole role : values()) {
             if (role.value.equals(value)) {
                 return role;

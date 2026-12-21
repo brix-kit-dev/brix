@@ -287,8 +287,7 @@ class EndpointAccessPolicyTest {
         assertEquals(Set.of(TokenPolicy.PLATFORM_TOKEN), accepting("platform-admin", "access", "PLATFORM"));
         assertEquals(Set.of(TokenPolicy.TENANT_ACTOR), accepting("actor", "access", "actor"));
         assertEquals(Set.of(TokenPolicy.TENANT_SUBJECT), accepting("subject", "access", "subject"));
-        // The identity token a login issues names no role, which the host's filter reports as an actor's.
-        assertEquals(Set.of(TokenPolicy.IDENTITY_TOKEN), accepting("actor", "identity", "identity"));
+        // The identity token a login issues names no role (convergence list point 45m-1).
         assertEquals(Set.of(TokenPolicy.IDENTITY_TOKEN), accepting(null, "identity", "identity"));
         // Super-admin SA-7; standard-link plan point 10b-7a (D97).
         assertEquals(Set.of(TokenPolicy.BOOTSTRAP_SETUP), accepting("bootstrap", "BOOTSTRAP_SETUP", "BOOTSTRAP"));

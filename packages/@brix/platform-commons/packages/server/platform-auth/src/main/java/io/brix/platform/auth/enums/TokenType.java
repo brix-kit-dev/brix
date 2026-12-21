@@ -84,12 +84,9 @@ public enum TokenType {
      *
      * @param value claim 字符串值
      * @return 对应的 TokenType
-     * @throws IllegalArgumentException 如果值无法识别
+     * @throws IllegalArgumentException 如果没有值或值无法识别：签发方签的每个 Bearer 令牌都写明类型（收敛清单 45m-1）
      */
     public static TokenType fromValue(String value) {
-        if (value == null) {
-            return ACCESS; // 向后兼容：无 token_type claim 的旧 Token 视为 ACCESS
-        }
         for (TokenType type : values()) {
             if (type.value.equals(value)) {
                 return type;

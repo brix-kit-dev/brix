@@ -97,7 +97,7 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
             Arguments.of("bootstrap setup token",
                 caller("1001", null, "bootstrap", "BOOTSTRAP_SETUP", "BOOTSTRAP", TENANT_CREATE)),
             Arguments.of("identity token",
-                caller("1001", null, "actor", "identity", "identity", TENANT_CREATE)),
+                caller("1001", null, null, "identity", "identity", TENANT_CREATE)),
             Arguments.of("actor access token of a tenant context",
                 caller("1001", "42", "actor", "access", "actor", TENANT_CREATE)),
             Arguments.of("subject access token of a tenant context",
@@ -153,7 +153,7 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
         assertDenied(403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED,
             caller("1001", null, "platform-admin", "access", "PLATFORM"));
         assertDenied(403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED,
-            caller("2001", null, "actor", "identity", "identity"));
+            caller("2001", null, null, "identity", "identity"));
     }
 
     @Test
@@ -298,7 +298,7 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
         assertDenied(401, EndpointAccessDeniedException.AUTHENTICATION_REQUIRED, Map.of());
         assertDenied(403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED, platformToken(BOOTSTRAP_CREATE));
         assertDenied(403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED,
-            caller("1001", null, "actor", "identity", "identity", BOOTSTRAP_CREATE));
+            caller("1001", null, null, "identity", "identity", BOOTSTRAP_CREATE));
         assertDenied(403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED,
             caller("1001", "42", "actor", "access", "actor", BOOTSTRAP_CREATE));
         assertDenied(403, EndpointAccessDeniedException.PERMISSION_DENIED,
@@ -325,7 +325,7 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
         assertDenied(403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED,
             tenantCaller("42", "subject", "CUSTOMER", "9"));
 
-        assertEquals("handled", invoke(caller("1001", null, "actor", "identity", "identity")));
+        assertEquals("handled", invoke(caller("1001", null, null, "identity", "identity")));
         assertEquals(Optional.of("1001"), handler.invocations.get(0).actorId());
     }
 

@@ -20,7 +20,7 @@ import io.runtime.sdk.annotation.Since;
  *
  * @param pluginId the calling plugin
  * @param principalId the verified user the caller acts for, if any
- * @param principalRole that user's token role ({@code actor}, {@code subject} or {@code platform}), if any
+ * @param principalRole that user's token role (actor, subject, platform-admin or bootstrap); none for an identity token
  * @author Runtime SDK Team
  * @since 3.3.0
  */

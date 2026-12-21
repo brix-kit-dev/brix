@@ -32,7 +32,8 @@ public interface AuthenticatedPrincipal extends TenantAwarePrincipal {
      * Returns the authenticated token role such as {@code actor},
      * {@code subject}, {@code platform-admin}, or {@code bootstrap}.
      *
-     * @return token role value, or {@code null} when not available
+     * @return token role value; {@code null} when the token names none, as an identity token does (convergence list
+     *         point 45m-1)
      */
     String getTokenRole();
 

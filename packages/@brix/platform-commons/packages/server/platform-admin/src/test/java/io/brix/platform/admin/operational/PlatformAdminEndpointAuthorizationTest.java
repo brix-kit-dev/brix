@@ -167,7 +167,7 @@ class PlatformAdminEndpointAuthorizationTest {
         assertDenied(endpointId, 403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED,
             caller(null, "bootstrap", "BOOTSTRAP_SETUP", "BOOTSTRAP", allPermissions));
         assertDenied(endpointId, 403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED,
-            caller(null, "actor", "identity", "identity", List.of()));
+            caller(null, null, "identity", "identity", List.of()));
         assertDenied(endpointId, 403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED,
             caller("42", "actor", "access", "actor", allPermissions));
         assertDenied(endpointId, 403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED,
@@ -234,7 +234,7 @@ class PlatformAdminEndpointAuthorizationTest {
         assertDenied(CREATE_FIRST_ADMIN, 403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED,
             caller(null, "platform-admin", "mfa_challenge", "PLATFORM", everything));
         assertDenied(CREATE_FIRST_ADMIN, 403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED,
-            caller(null, "actor", "identity", "identity", everything));
+            caller(null, null, "identity", "identity", everything));
         assertDenied(CREATE_FIRST_ADMIN, 403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED,
             caller("42", "actor", "access", "actor", everything));
         assertDenied(CREATE_FIRST_ADMIN, 403, EndpointAccessDeniedException.TENANT_CONTEXT_FORBIDDEN,
@@ -325,7 +325,9 @@ class PlatformAdminEndpointAuthorizationTest {
         if (tenantId != null) {
             headers.put("x-tenant-id", List.of(tenantId));
         }
-        headers.put("x-auth-token-role", List.of(tokenRole));
+        if (tokenRole != null) {
+            headers.put("x-auth-token-role", List.of(tokenRole));
+        }
         headers.put("x-auth-token-type", List.of(tokenType));
         headers.put("x-auth-token-scope", List.of(tokenScope));
         if (!permissions.isEmpty()) {

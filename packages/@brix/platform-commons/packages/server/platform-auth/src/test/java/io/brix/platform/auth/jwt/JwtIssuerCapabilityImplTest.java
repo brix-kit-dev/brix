@@ -3,6 +3,7 @@ package io.brix.platform.auth.jwt;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -147,12 +148,101 @@ class JwtIssuerCapabilityImplTest {
                 new IdentityTokenRequest(21L, "owner@example.invalid", "owner", 1L)));
 
         assertEquals("21", user.getUserId());
-        // What the runtime's identity-token policy asks for, and the role the host's filter reports for a token that
-        // names none.
+        // What the runtime's identity-token policy asks for. An identity token names no role, and the host reads none
+        // into it (convergence list point 45m-1).
         assertEquals(TokenType.IDENTITY, user.getTokenType());
         assertEquals("identity", user.getScope());
-        assertEquals(TokenRole.ACTOR, user.getTokenRole());
+        assertNull(user.getTokenRole());
         assertTrue(user.getAllowedActions().contains("first_owner_accept"));
+    }
+
+    @Test
+    void aTokenThatNamesNoTypeOrNoRoleIsRefusedAndNotReadAsAnActorsAccessToken(@TempDir Path tempDir)
+            throws Exception {
+        // Convergence list point 45m-1 (review item A5 a): every token the issuer signs names its type, and every one
+        // but the identity token its role. The host read a token without them as an actor's access token.
+        JwtProperties properties = new JwtProperties();
+        TestKeys keys = writeKeys(tempDir);
+        properties.setPrivateKeyPath(keys.privateKeyPath().toUri().toString());
+        properties.setPublicKeyPath(keys.publicKeyPath().toUri().toString());
+        JwtIssuerCapabilityImpl issuer = new JwtIssuerCapabilityImpl(properties, objectMapper);
+        JwtValidator validator = new JwtValidator(properties);
+        Map<String, String> tokens = Map.of(
+                "actor", issuer.issueActorAccessToken(new ActorTokenRequest(
+                        21L, "staff@example.invalid", "staff", 42L, 7L, "MEMBER",
+                        List.of("MEMBER"), List.of(), 1L, "ctx-actor", 3L)),
+                "subject", issuer.issueSubjectAccessToken(new SubjectTokenRequest(
+                        31L, "patient@example.invalid", "patient", 42L, 9L, "CUSTOMER",
+                        "Patient", 1L, "ctx-subject", 2L)),
+                "platform", issuer.issuePlatformAdminToken(new PlatformAdminTokenRequest(
+                        11L, 42L, "admin@example.invalid", "platform-admin", "PLATFORM_SUPER_ADMIN",
+                        List.of("platform:admin:read"), 7L)),
+                "mfa", issuer.issuePlatformMfaChallengeToken(new JwtIssuerCapability.PlatformMfaChallengeTokenRequest(
+                        11L, 42L, "admin@example.invalid", "platform-admin", "PLATFORM_SUPER_ADMIN", 7L)),
+                "bootstrap", issuer.issueBootstrapSetupToken(new JwtIssuerCapability.BootstrapSetupTokenRequest(
+                        0L, 0L, "bootstrap@local.invalid", "Bootstrap Setup", List.of("bootstrap:status"),
+                        1L, 300L, "session-jti")));
+
+        for (Map.Entry<String, String> token : tokens.entrySet()) {
+            assertNotNull(validator.validate(token.getValue()), token.getKey() + " as issued");
+            for (String claim : List.of("token_type", "role")) {
+                Map<String, Object> claims = decodePayload(token.getValue());
+                claims.remove(claim);
+                assertInvalid(validator, signed(keys, claims), token.getKey() + " without " + claim);
+            }
+        }
+        // The identity token names its type only, and without it is no token the host knows either.
+        Map<String, Object> identity = decodePayload(issuer.issueIdentityToken(
+                new IdentityTokenRequest(21L, "owner@example.invalid", "owner", 1L)));
+        identity.remove("token_type");
+        assertInvalid(validator, signed(keys, identity), "identity without token_type");
+    }
+
+    @Test
+    void aTokenThatNamesATypeOrARoleTheHostDoesNotKnowIsAnInvalidToken(@TempDir Path tempDir) throws Exception {
+        // Convergence list point 45m-1: the host let such a token through as an IllegalArgumentException, which its
+        // token filter does not catch, so the call failed instead of going on without a verified caller.
+        JwtProperties properties = new JwtProperties();
+        TestKeys keys = writeKeys(tempDir);
+        properties.setPrivateKeyPath(keys.privateKeyPath().toUri().toString());
+        properties.setPublicKeyPath(keys.publicKeyPath().toUri().toString());
+        JwtIssuerCapabilityImpl issuer = new JwtIssuerCapabilityImpl(properties, objectMapper);
+        JwtValidator validator = new JwtValidator(properties);
+        String actor = issuer.issueActorAccessToken(new ActorTokenRequest(
+                21L, "staff@example.invalid", "staff", 42L, 7L, "MEMBER",
+                List.of("MEMBER"), List.of(), 1L, "ctx-actor", 3L));
+
+        List<Map.Entry<String, Object>> unknowns = List.of(Map.entry("token_type", "superuser"),
+                Map.entry("role", "root"), Map.entry("token_type", 7), Map.entry("role", List.of("actor")));
+        for (Map.Entry<String, Object> unknown : unknowns) {
+            Map<String, Object> claims = decodePayload(actor);
+            claims.put(unknown.getKey(), unknown.getValue());
+            assertInvalid(validator, signed(keys, claims), unknown.toString());
+        }
+    }
+
+    @Test
+    void anIdentityTokenThatNamesARoleIsRefused(@TempDir Path tempDir) throws Exception {
+        // Convergence list point 45m-1: an identity token is for no tenant role yet, so it names none (multi-tenant
+        // §8), and the host does not take one that does as an actor's or anybody's.
+        JwtProperties properties = new JwtProperties();
+        TestKeys keys = writeKeys(tempDir);
+        properties.setPrivateKeyPath(keys.privateKeyPath().toUri().toString());
+        properties.setPublicKeyPath(keys.publicKeyPath().toUri().toString());
+        JwtIssuerCapabilityImpl issuer = new JwtIssuerCapabilityImpl(properties, objectMapper);
+        JwtValidator validator = new JwtValidator(properties);
+        Map<String, Object> claims = decodePayload(issuer.issueIdentityToken(
+                new IdentityTokenRequest(21L, "owner@example.invalid", "owner", 1L)));
+
+        assertEquals(TokenType.IDENTITY, validator.validate(signed(keys, claims)).getTokenType());
+        claims.put("role", "actor");
+        assertInvalid(validator, signed(keys, claims), "identity with a role");
+    }
+
+    private static void assertInvalid(JwtValidator validator, String token, String what) {
+        JwtValidator.JwtValidationException refused = assertThrows(JwtValidator.JwtValidationException.class,
+                () -> validator.validate(token), what);
+        assertEquals(JwtValidator.JwtValidationException.Reason.INVALID, refused.getReason(), what);
     }
 
     @Test

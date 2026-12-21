@@ -55,11 +55,11 @@ class PlatformTenantEndpointContractTest {
     private static final String SCHEMAS = "brix://schemas/platform-tenant/";
     private static final String TENANT_PROFILE_READ = "tenant:profile:read";
     /**
-     * What the host's token filter says about the identity token of a login transaction. The token names no role, which
-     * the filter reports as an actor's.
+     * What the host's token filter says about the identity token of a login transaction, which names no role
+     * (convergence list point 45m-1).
      */
-    private static final Map<String, String> INVITEE = Map.of("x-actor-id", "900", "x-auth-token-role", "actor",
-        "x-auth-token-type", "identity", "x-auth-token-scope", "identity", "x-auth-allowed-action",
+    private static final Map<String, String> INVITEE = Map.of("x-actor-id", "900", "x-auth-token-type", "identity",
+        "x-auth-token-scope", "identity", "x-auth-allowed-action",
         AcceptFirstOwnerInvitationHandler.FIRST_OWNER_ACCEPT_ACTION);
 
     @Test

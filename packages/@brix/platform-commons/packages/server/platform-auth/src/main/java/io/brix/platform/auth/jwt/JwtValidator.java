@@ -162,13 +162,10 @@ public class JwtValidator {
 
         // ===== Phase 2: 双轨 claim 解析 =====
 
-        // Token type (向后兼容：无 token_type 的旧 Token 视为 ACCESS)
-        String tokenTypeStr = claims.get("token_type", String.class);
-        user.setTokenType(TokenType.fromValue(tokenTypeStr));
-
-        // Token role (向后兼容：无 role 的旧 Token 视为 ACTOR)
-        String roleStr = claims.get("role", String.class);
-        user.setTokenRole(TokenRole.fromValue(roleStr));
+        // Every bearer token the issuer signs names its type, and every one but the identity token its role: one
+        // without them is refused, not read as an actor's access token (convergence list point 45m-1).
+        user.setTokenType(tokenType(claims));
+        user.setTokenRole(tokenRole(claims, user.getTokenType()));
         validateAudience(claims, user.getTokenType(), user.getTokenRole());
         boolean bootstrapSession = user.getTokenType() == TokenType.BOOTSTRAP_SETUP;
         if (bootstrapSession) {
@@ -248,6 +245,37 @@ public class JwtValidator {
         }
 
         return user;
+    }
+
+    /** The token's type: a token that names none, or one the host does not know, is invalid. */
+    private static TokenType tokenType(Claims claims) throws JwtValidationException {
+        try {
+            return TokenType.fromValue(claims.get("token_type", String.class));
+        } catch (IllegalArgumentException e) {
+            throw new JwtValidationException("Token names no type the host knows",
+                    JwtValidationException.Reason.INVALID);
+        }
+    }
+
+    /**
+     * The token's role. An identity token names none, for it is for no tenant yet (multi-tenant §8), and one that names
+     * a role is invalid. Every other token names a role the host knows.
+     */
+    private static TokenRole tokenRole(Claims claims, TokenType tokenType) throws JwtValidationException {
+        String role = claims.get("role", String.class);
+        if (tokenType == TokenType.IDENTITY) {
+            if (role != null) {
+                throw new JwtValidationException("An identity token names no role",
+                        JwtValidationException.Reason.INVALID);
+            }
+            return null;
+        }
+        try {
+            return TokenRole.fromValue(role);
+        } catch (IllegalArgumentException e) {
+            throw new JwtValidationException("Token names no role the host knows",
+                    JwtValidationException.Reason.INVALID);
+        }
     }
 
     /**

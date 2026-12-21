@@ -127,7 +127,7 @@ class EndpointAccessBeforeRequestTest {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher();
         Map<Map<String, List<String>>, String> platformEntry = new LinkedHashMap<>();
         // An identity token is not a platform token.
-        platformEntry.put(caller("2001", null, "actor", "identity", "identity", CREATE_THING),
+        platformEntry.put(caller("2001", null, null, "identity", "identity", CREATE_THING),
             EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED);
         // A platform token that carries a tenant context, on an entry that forbids one.
         platformEntry.put(caller("1001", "42", "platform-admin", "access", "PLATFORM", CREATE_THING),
@@ -199,7 +199,7 @@ class EndpointAccessBeforeRequestTest {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher();
 
         MockHttpServletResponse anonymous = send(dispatcher, null);
-        MockHttpServletResponse identity = send(dispatcher, new Auth("2001", "actor", "identity", "identity", Set.of()));
+        MockHttpServletResponse identity = send(dispatcher, new Auth("2001", null, "identity", "identity", Set.of()));
         MockHttpServletResponse unprivileged = send(dispatcher,
             new Auth("1001", "platform-admin", "access", "PLATFORM", Set.of(READ_THINGS)));
         MockHttpServletResponse granted = send(dispatcher,
@@ -291,7 +291,9 @@ class EndpointAccessBeforeRequestTest {
         if (tenantId != null) {
             headers.put("x-tenant-id", List.of(tenantId));
         }
-        headers.put("x-auth-token-role", List.of(tokenRole));
+        if (tokenRole != null) {
+            headers.put("x-auth-token-role", List.of(tokenRole));
+        }
         headers.put("x-auth-token-type", List.of(tokenType));
         headers.put("x-auth-token-scope", List.of(tokenScope));
         if (permissions.length > 0) {

@@ -35,7 +35,7 @@ import io.brix.platform.auth.enums.TokenType;
  * <ul>
  *   <li>{@link #memberId} / {@link #memberType} — Actor Token (B 端，mid/mtype)</li>
  *   <li>{@link #principalId} / {@link #principalType} — Subject Token (C 端，pid/ptype)</li>
- *   <li>{@link #tokenRole} — actor 或 subject，mid 与 pid 互斥</li>
+ *   <li>{@link #tokenRole} — actor、subject、platform-admin 或 bootstrap，身份令牌没有；mid 与 pid 互斥</li>
  *   <li>{@link #tokenType} — ACCESS / IDENTITY / REFRESH</li>
  *   <li>{@link #allowedActions} — Identity Token 的操作白名单</li>
  * </ul>
@@ -119,9 +119,9 @@ public class AuthenticatedUser implements Serializable {
     private String principalType;
 
     /**
-     * Token 角色类型 (role claim) — actor 或 subject。
+     * Token 角色类型 (role claim) — actor、subject、platform-admin 或 bootstrap。
      *
-     * <p>标识当前 Token 的双轨身份类型。
+     * <p>标识当前 Token 的双轨身份类型。身份令牌不写角色，这里是 {@code null}（收敛清单 45m-1）。
      */
     private TokenRole tokenRole;
 
