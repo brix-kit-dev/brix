@@ -60,8 +60,9 @@ import io.runtime.sdk.plugin.TraceContext;
  * <p>The command is admitted only from a plugin that declares it under {@code commands.consumes}, and only in a
  * schema version of the provider's major. In the provider's unit of work, bound to the command's tenant, the
  * runtime writes the provider's inbox record {@code (handlerId, commandId)} and its business idempotency record
- * {@code (handlerId, idempotencyScope, idempotencyKey)} before the handler runs: a redelivered command, or a second
- * command with a key already taken, commits without running the handler again (MESSAGE-014). The second is recorded
+ * {@code (handlerId, idempotencyScope, idempotencyKey)}, whose scope it derives from the sender, the tenant and the
+ * command type (MESSAGE-014 item 1), before the handler runs: a redelivered command, or a second command with a key
+ * already taken, commits without running the handler again (MESSAGE-014). The second is recorded
  * for its sender (standard-link plan points 7, 8): as a duplicate of the command holding the key when its payload has
  * the holder's fingerprint, otherwise as a conflict, which is neither retried nor parked. The unit of work lasts no
  * longer than the time left before the delivery's deadline, and a handler that finishes after the deadline rolls it
@@ -305,9 +306,10 @@ public final class CommandDelivery {
         @SuppressWarnings("unchecked")
         CommandHandler<Object> handler = (CommandHandler<Object>) provider.handler();
         TenantScope scope = message.tenantId() == null ? TenantScope.none() : TenantScope.tenant(message.tenantId());
-        // A key is unique for its sender and tenant: other senders or tenants never take it (plan D54).
+        // A key is unique for its sender, tenant and type: other senders or tenants never take it (plan D54), and the
+        // sender names no scope (root BRX-RS-MESSAGE-014 item 1; convergence list point 45n-2).
         String ownerScope = CommandPolicies.ownerScope(message.producerPluginId(), message.tenantId(),
-            decoded.idempotencyScope());
+            message.messageType());
         // What the handler threw to reject the command; the runtime's own steps never reject (standard-link plan
         // point 9).
         AtomicReference<BrixException> rejection = new AtomicReference<>();
@@ -415,8 +417,8 @@ public final class CommandDelivery {
      * Records that an operator discarded a command the provider's consumer had parked: the inbox record, so that it
      * does not run when it arrives again, and the outcome, so that its sender reads it as discarded (standard-link plan
      * point 7). Both are written in one unit of work of the provider, in the command's tenant. A command that ran after
-     * all keeps the outcome it has. One whose payload names no idempotency key can never run and cannot be matched to
-     * its sender's scope, so nothing is recorded for it.
+     * all keeps the outcome it has. One whose payload names no idempotency key can never run and has no key to be
+     * recorded under, so nothing is recorded for it.
      *
      * @param pluginId the providing plugin
      * @param handlerId the provider's handler id
@@ -425,15 +427,15 @@ public final class CommandDelivery {
      * @throws RuntimeException when the provider cannot record it now
      */
     public void discarded(String pluginId, String handlerId, CanonicalOutboxMessage message, String errorCode) {
-        Optional<IdempotencyContext> key = CommandMessages.idempotency(message.payload());
+        Optional<String> key = CommandMessages.idempotencyKey(message.payload());
         if (key.isEmpty()) {
             log.warn("event=command.discard_unrecorded type={} command_id={} handler={} owner={}",
                 message.messageType(), message.messageId(), handlerId, pluginId);
             return;
         }
         CommandRecord discarded = new CommandRecord(message.messageId(), CommandStatus.State.DISCARDED,
-            CommandPolicies.ownerScope(message.producerPluginId(), message.tenantId(), key.get().scope()),
-            key.get().key(), message.tenantId(), errorCode, null, OffsetDateTime.now(clock));
+            CommandPolicies.ownerScope(message.producerPluginId(), message.tenantId(), message.messageType()),
+            key.get(), message.tenantId(), errorCode, null, OffsetDateTime.now(clock));
         TenantScope scope = message.tenantId() == null ? TenantScope.none() : TenantScope.tenant(message.tenantId());
         // The work returns the record, never null: a provider's default unit of work treats null as not run.
         TenantScopes.within(scope, () -> owners.readWrite(pluginId, deadline, () -> {
@@ -462,7 +464,7 @@ public final class CommandDelivery {
             traceparent,
             span.tracestate(),
             message.partitionKey(),
-            decoded.idempotencyScope(),
+            message.messageType(),
             decoded.idempotencyKey(),
             decoded.payload(),
             decoded.actorId());
@@ -473,7 +475,7 @@ public final class CommandDelivery {
             : AccessDecision.none();
         return new CommandInvocation<>(envelope, admitted, new TraceContext(traceparent, span.tracestate()),
             now.plus(deadline), () -> stopped || cancelled.get(),
-            new IdempotencyContext(decoded.idempotencyScope(), decoded.idempotencyKey()),
+            new IdempotencyContext(message.messageType(), decoded.idempotencyKey()),
             Math.max(1, message.attemptCount()));
     }
 

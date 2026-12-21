@@ -10,9 +10,9 @@ import java.util.Objects;
 
 /**
  * What a plugin submits (root BRX-RS-MESSAGE-010): the command type its manifest declares under
- * {@code commands.consumes}, the payload, and the business idempotency scope and key. The provider runs one
- * command per {@code (idempotencyScope, idempotencyKey)}; a second submission with the same key is acknowledged
- * without running again (MESSAGE-014).
+ * {@code commands.consumes}, the payload, and the business idempotency key. The provider runs one command per key of
+ * the same sender, tenant and command type, a scope the runtime derives (MESSAGE-014 item 1); a second submission
+ * with the same key is acknowledged without running again.
  *
  * <p>A command for a tenant names it with {@link #forTenant(String)}, a tenant the submitter's unit of work
  * reaches; otherwise it is a platform command. Commands of one partition key are delivered in order; the key
@@ -20,7 +20,8 @@ import java.util.Objects;
  *
  * @param commandType the declared command type
  * @param payload the typed payload
- * @param idempotencyScope what the idempotency key is unique within, such as an aggregate type
+ * @param idempotencyScope required, but not read: the runtime derives the scope of the key, and a sender names none
+ *     (convergence list point 45n-2)
  * @param idempotencyKey the business key
  * @param tenantId the tenant, or {@code null} for a platform command
  * @param partitionKey the ordering key, or {@code null} for the idempotency key
@@ -53,7 +54,7 @@ public record CommandRequest<C>(
      *
      * @param commandType the declared command type
      * @param payload the typed payload
-     * @param idempotencyScope what the key is unique within
+     * @param idempotencyScope required, but not read (see the type's description)
      * @param idempotencyKey the business key
      * @param <C> payload type
      * @return the request

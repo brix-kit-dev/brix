@@ -302,6 +302,19 @@ class OwnerCommandBusTest {
     }
 
     @Test
+    void theColumnCarriesTheCommandTypeAsItsScopeAndNotOneTheSenderNamed() {
+        // Root BRX-RS-MESSAGE-014 item 1, convergence list point 45n-2: the sender names no scope. The column carries
+        // the type for a host of the version before, which reads it; this runtime derives the scope and reads none.
+        CommandSubmission submitted = bus.submit(
+            CommandRequest.of("ReserveStock", new Reserve("sku-1"), "order", "o-8"));
+
+        String column = jdbc.queryForObject("SELECT payload FROM " + outbox + " WHERE message_id = ?", String.class,
+            submitted.commandId());
+        assertTrue(column.contains("\"idempotencyScope\":\"ReserveStock\""), column);
+        assertFalse(column.contains("\"idempotencyScope\":\"order\""), column);
+    }
+
+    @Test
     void aCommandOutsideAnyTransactionIsWrittenOnItsOwn() {
         CommandSubmission submitted = bus.submit(CommandRequest.of("ReserveStock", new Reserve("sku-1"), "order", "o-8"));
 

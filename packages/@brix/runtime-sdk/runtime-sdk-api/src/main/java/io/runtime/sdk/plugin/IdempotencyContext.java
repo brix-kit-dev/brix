@@ -21,7 +21,8 @@ import io.runtime.sdk.annotation.Since;
  *   one gets its answer again; a call that fails takes no key (standard-link plan point 10a).</li>
  * </ul>
  *
- * @param scope what the key is unique within: the scope the sender named, the task id, or the caller and tenant
+ * @param scope what the key is unique within: the command type (with the sender and the tenant, which the runtime
+ *     adds; a sender names no scope), the task id, or the caller and tenant
  * @param key the key: the sender's business key, the trigger id, or the caller's key
  * @since 3.3.0
  */

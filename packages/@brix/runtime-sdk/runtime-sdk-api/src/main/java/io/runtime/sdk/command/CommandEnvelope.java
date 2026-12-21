@@ -30,7 +30,8 @@ import io.runtime.sdk.event.EventScope;
  * @param traceparent W3C trace context
  * @param tracestate optional W3C trace state
  * @param partitionKey stable ordering key
- * @param idempotencyScope business idempotency scope
+ * @param idempotencyScope the command type: with the sender and the tenant, what the business key is unique within,
+ *     as the runtime derives it (MESSAGE-014 item 1)
  * @param idempotencyKey business idempotency key retained across retry and replay
  * @param payload typed command payload
  * @param actorId the user the sender acted for, when the owner accepts the command only on behalf of a user

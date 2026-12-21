@@ -18,7 +18,7 @@ import io.runtime.sdk.command.CommandStatus;
  * @param commandId the command
  * @param state {@code SUCCEEDED} for the command that holds its key; otherwise {@code DUPLICATE}, {@code CONFLICT},
  *     {@code REJECTED} or {@code DISCARDED}
- * @param idempotencyScope the provider's scope of the key, made of the sender, the tenant and the sender's scope
+ * @param idempotencyScope the provider's scope of the key, made of the sender, the tenant and the command type
  *     (plan D54); it tells who may read the record
  * @param idempotencyKey the sender's key
  * @param tenantId the command's tenant, or {@code null} for a platform command

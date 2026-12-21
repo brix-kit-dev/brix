@@ -134,17 +134,18 @@ public final class CommandPolicies {
     }
 
     /**
-     * Returns the scope a business key is unique within at the owner: the sender, the tenant and the scope the sender
-     * named. Keys of different senders or tenants never meet (standard-link plan D54). A combination longer than the
-     * column is replaced by its SHA-256, which stays unique.
+     * Returns the scope a business key is unique within at the owner, as the runtime derives it: the sender, the tenant
+     * and the command type (root BRX-RS-MESSAGE-014 item 1). The sender names none (convergence list point 45n-2), and
+     * keys of different senders or tenants never meet (standard-link plan D54). A combination longer than the column is
+     * replaced by its SHA-256, which stays unique.
      *
      * @param producerPluginId the sending plugin, as the runtime recorded it
      * @param tenantId the command's tenant, or {@code null} for a platform command
-     * @param senderScope the scope the sender named
+     * @param commandType the command type
      * @return the scope to deduplicate by
      */
-    public static String ownerScope(String producerPluginId, Long tenantId, String senderScope) {
+    public static String ownerScope(String producerPluginId, Long tenantId, String commandType) {
         return IdempotencyScopes.bounded(
-            producerPluginId + "|" + (tenantId == null ? "platform" : tenantId) + "|" + senderScope);
+            producerPluginId + "|" + (tenantId == null ? "platform" : tenantId) + "|" + commandType);
     }
 }

@@ -347,7 +347,7 @@ class CommandDeliveryTest {
         assertEquals(1, handler.handled.size());
         assertTrue(inbox.contains("app-stock/reserve-stock.v1/c-2"), "the second command is still acknowledged");
         // Standard-link plan point 7: its sender reads it as a duplicate of the command holding the key.
-        assertEquals(List.of(new CommandRecord("c-2", CommandStatus.State.DUPLICATE, "app-orders|platform|order",
+        assertEquals(List.of(new CommandRecord("c-2", CommandStatus.State.DUPLICATE, "app-orders|platform|ReserveStock",
             "order-7", null, null, "c-1", OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC))), outcomes);
     }
 
@@ -359,7 +359,7 @@ class CommandDeliveryTest {
         delivery.deliver(command("c-2", "order-7", "app-orders", "1.0.0", null, null, new Reserve("sku-1", 3)));
 
         assertEquals(1, handler.handled.size());
-        assertEquals(List.of(new CommandRecord("c-2", CommandStatus.State.CONFLICT, "app-orders|platform|order",
+        assertEquals(List.of(new CommandRecord("c-2", CommandStatus.State.CONFLICT, "app-orders|platform|ReserveStock",
             "order-7", null, CommandStatus.IDEMPOTENCY_CONFLICT, "c-1", OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC))),
             outcomes);
         assertEquals(List.of("app-stock/reserve-stock.v1"), conflicts);
@@ -370,7 +370,7 @@ class CommandDeliveryTest {
     void theSameContentWrittenAnotherWayIsADuplicate() {
         delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
         String reordered = "{\"idempotencyKey\": \"order-7\", \"payload\": {\"quantity\": 2, \"sku\": \"sku-1\"},"
-            + " \"idempotencyScope\": \"order\"}";
+            + " \"idempotencyScope\": \"ReserveStock\"}";
         CanonicalOutboxMessage first = command("c-2", "order-7", "app-orders", "1.0.0");
         delivery.deliver(new CanonicalOutboxMessage(first.messageId(), first.eventId(), first.messageKind(),
             first.messageType(), first.schemaVersion(), first.reliability(), first.producerPluginId(), first.scope(),
@@ -383,7 +383,7 @@ class CommandDeliveryTest {
 
     @Test
     void aKeyTakenBeforeFingerprintsWereKeptMakesEveryLaterCommandADuplicate() {
-        String taken = "app-stock/reserve-stock.v1/app-orders|platform|order/order-7";
+        String taken = "app-stock/reserve-stock.v1/app-orders|platform|ReserveStock/order-7";
         keys.add(taken);
         holders.put(taken, new OwnerCommandIdempotency.Holder("c-0", null));
 
@@ -401,8 +401,8 @@ class CommandDeliveryTest {
         delivery.discarded("app-stock", "reserve-stock.v1", command("c-3", "order-9", "app-orders", "1.0.0", 42L,
             null), "COMMAND_HANDLER_FAILED");
 
-        assertEquals(List.of(new CommandRecord("c-3", CommandStatus.State.DISCARDED, "app-orders|42|order", "order-9",
-            42L, "COMMAND_HANDLER_FAILED", null, OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC))), outcomes);
+        assertEquals(List.of(new CommandRecord("c-3", CommandStatus.State.DISCARDED, "app-orders|42|ReserveStock",
+            "order-9", 42L, "COMMAND_HANDLER_FAILED", null, OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC))), outcomes);
         assertEquals(Set.of("app-stock/reserve-stock.v1/c-3"), inbox, "with the record that keeps it from running");
         assertEquals(List.of("began", "committed"), unitsOfWork);
         assertEquals(List.of(Duration.ofSeconds(15)), timeouts);
@@ -523,8 +523,8 @@ class CommandDeliveryTest {
         assertEquals(List.of("began", "rolled back", "began", "committed"), unitsOfWork);
         assertEquals(List.of(Duration.ofSeconds(15), Duration.ofSeconds(15)), timeouts,
             "each lasts no longer than the time left before the deadline");
-        assertEquals(List.of(new CommandRecord("c-1", CommandStatus.State.REJECTED, "app-orders|42|order", "order-7",
-            42L, "stock.out_of_stock", null, OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC))), outcomes);
+        assertEquals(List.of(new CommandRecord("c-1", CommandStatus.State.REJECTED, "app-orders|42|ReserveStock",
+            "order-7", 42L, "stock.out_of_stock", null, OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC))), outcomes);
         assertEquals(Set.of("app-stock/reserve-stock.v1/c-1"), inbox);
         assertTrue(keys.isEmpty(), "a rejected command holds no key");
     }
@@ -544,7 +544,7 @@ class CommandDeliveryTest {
 
         assertEquals(List.of("c-2"), handler.handled.stream().map(invocation -> invocation.command().commandId())
             .toList(), "the key was free");
-        assertEquals(Set.of("app-stock/reserve-stock.v1/app-orders|platform|order/order-7"), keys);
+        assertEquals(Set.of("app-stock/reserve-stock.v1/app-orders|platform|ReserveStock/order-7"), keys);
     }
 
     @Test
@@ -587,8 +587,8 @@ class CommandDeliveryTest {
         delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0", 42L, null));
 
         assertEquals(List.of("began", "rolled back", "began", "committed"), unitsOfWork);
-        assertEquals(List.of(new CommandRecord("c-1", CommandStatus.State.REJECTED, "app-orders|42|order", "order-7",
-            42L, code.wireCode(), null, OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC))), outcomes);
+        assertEquals(List.of(new CommandRecord("c-1", CommandStatus.State.REJECTED, "app-orders|42|ReserveStock",
+            "order-7", 42L, code.wireCode(), null, OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC))), outcomes);
         assertTrue(keys.isEmpty(), "a rejected command holds no key");
     }
 
@@ -629,8 +629,9 @@ class CommandDeliveryTest {
         delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0", 42L, null));
 
         assertEquals(List.of("began", "rolled back", "began", "committed"), unitsOfWork);
-        assertEquals(List.of(new CommandRecord("c-1", CommandStatus.State.REJECTED, "app-orders|42|order", "order-7",
-            42L, denial.errorCode().wireCode(), null, OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC))), outcomes);
+        assertEquals(List.of(new CommandRecord("c-1", CommandStatus.State.REJECTED, "app-orders|42|ReserveStock",
+            "order-7", 42L, denial.errorCode().wireCode(), null, OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC))),
+            outcomes);
         assertTrue(keys.isEmpty(), "a rejected command holds no key");
     }
 
@@ -785,7 +786,61 @@ class CommandDeliveryTest {
 
         assertEquals(List.of("c-1", "c-2", "c-3"), handler.handled.stream()
             .map(invocation -> invocation.command().commandId()).toList());
-        assertTrue(keys.contains("app-stock/reserve-stock.v1/app-orders|42|order/order-7"), keys.toString());
+        assertTrue(keys.contains("app-stock/reserve-stock.v1/app-orders|42|ReserveStock/order-7"), keys.toString());
+    }
+
+    @Test
+    void aSenderCannotNameTheScopeOfItsKey() {
+        // Root BRX-RS-MESSAGE-014 item 1, convergence list point 45n-2: the runtime derives the scope from the sender,
+        // the tenant and the command type. A column that names another scope, as a sender could write one before,
+        // takes no key of its own: the second command is a duplicate of the first, the third, with other content, a
+        // conflict.
+        delivery.deliver(withScope(command("c-1", "order-7", "app-orders", "1.0.0"), "order"));
+        delivery.deliver(withScope(command("c-2", "order-7", "app-orders", "1.0.0"), "another-order"));
+        delivery.deliver(withScope(
+            command("c-3", "order-7", "app-orders", "1.0.0", null, null, new Reserve("sku-1", 3)), "a-third-order"));
+
+        assertEquals(List.of("c-1"), handler.handled.stream().map(invocation -> invocation.command().commandId())
+            .toList());
+        OffsetDateTime now = OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC);
+        assertEquals(List.of(
+            new CommandRecord("c-2", CommandStatus.State.DUPLICATE, "app-orders|platform|ReserveStock", "order-7", null,
+                null, "c-1", now),
+            new CommandRecord("c-3", CommandStatus.State.CONFLICT, "app-orders|platform|ReserveStock", "order-7", null,
+                CommandStatus.IDEMPOTENCY_CONFLICT, "c-1", now)), outcomes);
+    }
+
+    @Test
+    void theHandlerSeesTheCommandTypeAsTheScopeOfItsKey() {
+        delivery.deliver(withScope(command("c-1", "order-7", "app-orders", "1.0.0"), "order"));
+
+        CommandInvocation<Reserve> invocation = handler.handled.get(0);
+        assertEquals("ReserveStock", invocation.command().idempotencyScope());
+        assertEquals("ReserveStock", invocation.idempotency().scope());
+        assertEquals("order-7", invocation.idempotency().key());
+    }
+
+    @Test
+    void aCommandWhoseColumnNamesNoScopeRuns() {
+        // The runtime reads no scope from the column (convergence list point 45n-2).
+        delivery.deliver(withScope(command("c-1", "order-7", "app-orders", "1.0.0"), null));
+
+        assertEquals(List.of("c-1"), handler.handled.stream().map(invocation -> invocation.command().commandId())
+            .toList());
+        assertTrue(keys.contains("app-stock/reserve-stock.v1/app-orders|platform|ReserveStock/order-7"),
+            keys.toString());
+    }
+
+    @Test
+    void aDiscardedCommandIsRecordedUnderTheScopeTheRuntimeDerives() {
+        delivery.discarded("app-stock", "reserve-stock.v1",
+            withScope(command("c-3", "order-9", "app-orders", "1.0.0", 42L, null), "order"), "COMMAND_HANDLER_FAILED");
+        // A column with its key but no scope was not recorded: its key could not be matched to a scope.
+        delivery.discarded("app-stock", "reserve-stock.v1",
+            withScope(command("c-4", "order-10", "app-orders", "1.0.0", 42L, null), null), "COMMAND_HANDLER_FAILED");
+
+        assertEquals(List.of("c-3 app-orders|42|ReserveStock", "c-4 app-orders|42|ReserveStock"),
+            outcomes.stream().map(outcome -> outcome.commandId() + " " + outcome.idempotencyScope()).toList());
     }
 
     @Test
@@ -809,7 +864,7 @@ class CommandDeliveryTest {
         CommandInvocation<Reserve> invocation = handler.handled.get(0);
         assertEquals("u-1", invocation.command().actorId());
         assertEquals(Set.of("stock:reserve"), invocation.access().permissions());
-        assertEquals(new IdempotencyContext("order", "order-7"), invocation.idempotency());
+        assertEquals(new IdempotencyContext("ReserveStock", "order-7"), invocation.idempotency());
     }
 
     @Test
@@ -834,7 +889,19 @@ class CommandDeliveryTest {
             Long tenantId, String actorId, Reserve payload) {
         return new CanonicalOutboxMessage(commandId, commandId, "COMMAND", "ReserveStock", version, "STANDARD", producer,
             tenantId == null ? "PLATFORM" : "TENANT", tenantId, key, OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC),
-            commandId, null, null, null, CommandMessages.encode(payload, "order", key, actorId), 1);
+            commandId, null, null, null, CommandMessages.encode(payload, "ReserveStock", key, actorId), 1);
+    }
+
+    /** The command with a column that names {@code scope} as its idempotency scope, or names none when it is null. */
+    private static CanonicalOutboxMessage withScope(CanonicalOutboxMessage command, String scope) {
+        String written = "\"idempotencyScope\":\"ReserveStock\",";
+        assertTrue(command.payload().contains(written), command.payload());
+        String column = command.payload().replace(written,
+            scope == null ? "" : "\"idempotencyScope\":\"" + scope + "\",");
+        return new CanonicalOutboxMessage(command.messageId(), command.eventId(), command.messageKind(),
+            command.messageType(), command.schemaVersion(), command.reliability(), command.producerPluginId(),
+            command.scope(), command.tenantId(), command.partitionKey(), command.occurredAt(), command.correlationId(),
+            command.causationId(), command.traceparent(), command.tracestate(), column, command.attemptCount());
     }
 
     /** A clock the test moves forward, as time passes while a synchronous handler runs. */

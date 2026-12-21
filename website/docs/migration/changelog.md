@@ -315,6 +315,16 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **The runtime derives a command's idempotency scope** (standard-link plan §11.1, point 45n-2). The provider took the
+  scope of a command's business key from the command, so a sender could take a key again by naming another scope. Now
+  the runtime derives it from the sender, the tenant and the command type (root BRX-RS-MESSAGE-014 item 1) and reads
+  no scope from the command: `CommandRequest.idempotencyScope()` is not read, and a handler's
+  `CommandEnvelope.idempotencyScope()` and `IdempotencyContext.scope()` are the command type. The generated clients
+  always named the type, so nothing changes for them. A caller of the deprecated
+  `CommandCapability.submit(CommandRequest)` whose request named another scope folds it into the key: a key taken
+  under another scope before the upgrade is not found after it. No caller in either repository named one. The command
+  still carries the type as `idempotencyScope`, which this runtime does not read, for a host that goes back to the
+  version before.
 - **The runtime fills in no partition key, time or event id** (standard-link plan §11.1, point 45n-1). An event whose
   `getRoutingKey()` was null or blank went out with its event id as the partition key, and a BEST_EFFORT event without
   its time with the time it was sent. Both are now refused in the publish call with `event.invalid`
@@ -1119,7 +1129,8 @@ All notable changes to Brix Framework are documented here.
   BRX-RS-MANIFEST-026). Declare it under `tasks.provides`.
 - `CommandCapability.submit(CommandRequest)`: it takes a string command type and a tenant the caller names. Submit
   the owner's generated `CommandType` through `CommandCapability.client(...)`. The plugin profile refuses it. It
-  works as before until 4.0.0, and the first time a plugin uses it after it starts, the host logs one WARN
+  works until 4.0.0, ignoring the scope its request names (point 45n-2), and the first time a plugin uses it after it
+  starts, the host logs one WARN
   `event=command.deprecated_submit` naming the plugin and the command type.
 - `TenantDirectoryCapability`: no runtime implements it. Ask the typed query `platform-tenant.tenant-reference` from
   `platform-tenant-api` whether a member or principal belongs to the caller's tenant.

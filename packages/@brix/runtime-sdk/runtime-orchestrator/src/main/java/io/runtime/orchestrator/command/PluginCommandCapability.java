@@ -45,9 +45,9 @@ import io.runtime.sdk.query.ContractSchema;
  * <p>A client reads the status of the commands this plugin submitted, in the tenant of the current call (standard-link
  * plan point 7): from the owner's records, the commands the owner parked, and this plugin's own outbox.</p>
  *
- * <p>The deprecated string submission, {@link #submit(CommandRequest)}, works as before until 4.0.0. The first time a
- * plugin uses it after it starts, a WARN names the plugin and the command type, so that a plugin that runs no
- * architecture guard learns it too (standard-link plan queue item 20, D170).</p>
+ * <p>The deprecated string submission, {@link #submit(CommandRequest)}, works until 4.0.0 but ignores the scope its
+ * request names (convergence list point 45n-2). The first time a plugin uses it after it starts, a WARN names the
+ * plugin and the command type, so that a plugin without the architecture guard learns it too (queue item 20, D170).</p>
  */
 public final class PluginCommandCapability implements CommandCapability {
 

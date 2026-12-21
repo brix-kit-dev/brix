@@ -222,7 +222,7 @@ class PayloadHostSettingsTest {
         TenantScopes.within(TenantScope.tenant(Long.parseLong(TENANT)), () -> persistence.unitOfWork().required(() -> {
             owners.eventBusFor(OWNER).orElseThrow().publishIntegration(new ChargeRecordedEvent());
             owners.eventBusFor(OWNER).orElseThrow().publishIntegration(new ChargeNoticedEvent());
-            return commands.send(CommandRequest.of("ReserveStock", PayloadVectors.CHARGE, "order", "o-7")
+            return commands.send(CommandRequest.of("ReserveStock", PayloadVectors.CHARGE, "ReserveStock", "o-7")
                 .forTenant(TENANT), "1.1.0", null);
         }));
 
@@ -231,7 +231,7 @@ class PayloadHostSettingsTest {
             payloads.put(String.valueOf(row.get("message_kind")), String.valueOf(row.get("payload"))));
         assertEquals(PayloadVectors.CHARGE_JSON, payloads.get("EVENT"), "the event the outbox records");
         assertEquals("{\"payload\":" + PayloadVectors.CHARGE_JSON
-            + ",\"idempotencyScope\":\"order\",\"idempotencyKey\":\"o-7\"}", payloads.get("COMMAND"),
+            + ",\"idempotencyScope\":\"ReserveStock\",\"idempotencyKey\":\"o-7\"}", payloads.get("COMMAND"),
             "the command the outbox records");
         assertEquals(1, bestEffort.size());
         assertEquals(PayloadVectors.CHARGE_JSON, bestEffort.get(0).payload(), "the BEST_EFFORT event sent");

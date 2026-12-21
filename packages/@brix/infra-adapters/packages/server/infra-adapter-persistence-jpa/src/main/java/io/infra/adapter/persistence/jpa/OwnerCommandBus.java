@@ -234,7 +234,9 @@ final class OwnerCommandBus implements CommandCapability, CommandSender, SentCom
                 "limit", String.valueOf(PayloadLimit.MAX_BYTES)), null);
         }
         try {
-            return CommandMessages.encode(request.payload(), request.idempotencyScope(), request.idempotencyKey(),
+            // The sender names no scope: the provider's runtime derives it from the sender, the tenant and the type,
+            // and the column carries the type only for a host of the version before (convergence list point 45n-2).
+            return CommandMessages.encode(request.payload(), request.commandType(), request.idempotencyKey(),
                 actorId);
         } catch (JacksonException unwritable) {
             throw invalid(request, unwritable);

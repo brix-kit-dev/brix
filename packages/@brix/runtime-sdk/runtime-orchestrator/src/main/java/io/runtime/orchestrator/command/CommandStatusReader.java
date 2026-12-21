@@ -82,8 +82,8 @@ public final class CommandStatusReader implements CommandStatuses {
             Optional<CommandRecord> record = store == null ? Optional.empty()
                 : store.find(ownerId, handlerId, commandId);
             if (record.isPresent()) {
-                // A typed client's scope is its command type (PluginCommandCapability), so the sender and tenant
-                // that ask make the scope the record must carry.
+                // The runtime derives a command's scope from its sender, tenant and type (CommandPolicies), so the
+                // sender and tenant that ask make the scope the record must carry.
                 String scope = CommandPolicies.ownerScope(senderId, tenantId, commandType);
                 return scope.equals(record.get().idempotencyScope()) ? statusOf(record.get())
                     : CommandStatus.unknown(commandId);
