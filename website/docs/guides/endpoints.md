@@ -342,11 +342,11 @@ final class PlaceOrder implements TypedEndpointHandler<PlaceOrderRequest, Placed
 - Do the work synchronously and return a completed stage, or return a stage that completes later. The runtime commits
   your unit of work when it completes in time, and rolls back when it completes exceptionally or after the deadline.
 - Long work checks `request.cancellation().isCancelled()`: the runtime sets it at the deadline.
-- `request.headers()` has no `Authorization`, `Proxy-Authorization`, `traceparent`, `tracestate`, `baggage` or
-  `x-trace-id`: the runtime has verified the caller and holds the trace. Read the caller from `actorId()`, the tenant
-  from `tenantId()` and the trace id from `traceId()`. The one exception is the token of a `setup-token` entry, the
-  platform's old setup that the hosted setup page replaces, which the handler hands to the token's data owner to verify
-  and spend.
+- `request.headers()` is empty. A header is the caller's word, or a proxy's, and the runtime hands you what it verified
+  instead, typed: the caller in `actorId()`, the tenant in `tenantId()`, what the token allows in `allowedActions()`,
+  the caller's address in `callerAddress()` and the trace id in `traceId()`. A `setup-token` entry, the platform's old
+  setup that the hosted setup page replaces, takes its one-time token as a field of its request, from the query string
+  or the body, and hands it to the token's data owner to verify and spend.
 
 ### Failures
 

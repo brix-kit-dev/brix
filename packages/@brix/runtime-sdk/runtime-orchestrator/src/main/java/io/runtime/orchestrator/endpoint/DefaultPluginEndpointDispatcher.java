@@ -58,9 +58,9 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * <p>Standard-link plan L7.4 to L7.6: a request goes to the most specific matching template
  * ({@link EndpointPathTemplate}); each call starts a server span in a new trace ({@link EndpointTracing}), gets the
  * deadline of its endpoint's timeout policy and waits for none of the endpoint's limited permits
- * ({@link EndpointPolicies}). A handler sees no credentials and no trace headers, except the token of a
- * {@code setup-token} entry (the legacy platform setup of exemption EX-2026-002), which it hands to the token's data
- * owner to verify and spend. A bootstrap entry gets the verified session as its caller (point 10b-7a).</p>
+ * ({@link EndpointPolicies}). A handler gets no request header: what it may know of the call comes typed, as the
+ * runtime verified it, and a {@code setup-token} entry takes its one-time token as a field of its request
+ * (convergence list point 45l). A bootstrap entry gets the verified session as its caller (point 10b-7a).</p>
  *
  * <p>Standard-link plan point 10a: an endpoint that declares {@code idempotency.mode: required} keeps its answer with
  * its business write, and a repeated call gets it again without running the handler ({@link EndpointReplay}).</p>
@@ -81,11 +81,7 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
     private static final String TENANT_REF_HEADER = "x-auth-tenant-ref-id";
     private static final String ALLOWED_ACTION_HEADER = "x-auth-allowed-action";
     private static final String CALLER_ADDRESS_HEADER = "x-caller-address";
-    private static final String AUTHORIZATION_HEADER = "authorization";
     private static final String TRACEPARENT_HEADER = "traceparent";
-    /** What a handler never sees (root BRX-RS-MANIFEST-022: plugins do not parse credentials or trace headers). */
-    private static final Set<String> HIDDEN_HEADERS = Set.of("proxy-authorization", TRACEPARENT_HEADER, "tracestate",
-        "baggage", "x-trace-id", CALLER_ADDRESS_HEADER);
     private static final String MDC_TRACEPARENT = "traceparent";
     private static final String MDC_TRACE_ID = "traceId";
 
@@ -325,7 +321,8 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
                 request,
                 match.pathVariables(),
                 queryParameters,
-                handlerHeaders(headers, route),
+                // No header of the call: what the handler may know of it comes typed (convergence list point 45l).
+                Map.of(),
                 firstHeader(headers, TENANT_HEADER),
                 firstHeader(headers, ACTOR_HEADER),
                 firstHeader(headers, IDENTITY_EMAIL_HEADER),
@@ -388,21 +385,6 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
             }
             return answer;
         };
-    }
-
-    /**
-     * The headers a handler sees: no credentials and no trace headers, except the token of a legacy setup-token
-     * entry, whose data owner verifies and spends it.
-     */
-    private static Map<String, List<String>> handlerHeaders(Map<String, List<String>> headers, EndpointRoute route) {
-        boolean ownerVerifiedToken =
-            route.accessPolicy().authentication() == EndpointAccessPolicy.AuthenticationMode.SETUP_TOKEN;
-        Map<String, List<String>> visible = new LinkedHashMap<>(headers);
-        visible.keySet().removeAll(HIDDEN_HEADERS);
-        if (!ownerVerifiedToken) {
-            visible.remove(AUTHORIZATION_HEADER);
-        }
-        return Map.copyOf(visible);
     }
 
     /**

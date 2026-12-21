@@ -288,7 +288,7 @@ public record EndpointAccessPolicy(
     public enum TokenPolicy {
         /** None: the platform has approved the endpoint without a verified caller. */
         APPROVED_ANONYMOUS("approved-anonymous", AuthenticationMode.ANONYMOUS),
-        /** A one-time setup token, which the runtime hands on and the identity owner verifies (EX-2026-002). */
+        /** A one-time setup token, which the request carries and the identity owner verifies (EX-2026-002). */
         PLATFORM_SETUP_TOKEN("platform-setup-token", AuthenticationMode.SETUP_TOKEN),
         /** Formal platform access token: role {@code platform-admin}, type {@code access}, scope {@code PLATFORM}. */
         PLATFORM_TOKEN("platform-token", AuthenticationMode.REQUIRED),

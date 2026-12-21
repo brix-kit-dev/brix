@@ -33,7 +33,8 @@ import java.util.Set;
  * @param body schema-validated request body, or {@code null}
  * @param pathVariables path variables resolved from the manifest route template
  * @param queryParameters query parameters keyed by name
- * @param headers request headers keyed by lower-case name
+ * @param headers empty: a handler gets no header of the call, and what it may know of the call comes typed, as the
+ *        runtime verified it (convergence list point 45l)
  * @param tenantId resolved tenant context, when the route policy requires one
  * @param actorId authenticated actor, when available
  * @param identityEmail authenticated identity email, when available

@@ -17,7 +17,6 @@ import static org.mockito.Mockito.when;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -121,9 +120,9 @@ class PlatformTenantPluginTest {
             (EndpointHandler<EndpointInvocation<AcceptFirstOwnerInvitationRequest>, ?>) configured()
                 .endpointHandlerFactories().get(PlatformTenantPlugin.ENDPOINT_FIRST_OWNER_ACCEPT).create(context);
         EndpointInvocation<AcceptFirstOwnerInvitationRequest> invitee = new EndpointInvocation<>(
-            new AcceptFirstOwnerInvitationRequest("raw-invite-token"), Map.of(), Map.of(),
-            Map.of("x-auth-allowed-action", List.of("first_owner_accept")),
-            Optional.empty(), Optional.of("900"), Optional.of("trace-1"), Instant.now().plusSeconds(30));
+            new AcceptFirstOwnerInvitationRequest("raw-invite-token"), Map.of(), Map.of(), Map.of(),
+            Optional.empty(), Optional.of("900"), Optional.empty(), Optional.empty(), Optional.empty(),
+            Set.of("first_owner_accept"), Optional.of("trace-1"), Instant.now().plusSeconds(30));
 
         IllegalStateException unbound = assertThrows(IllegalStateException.class, () -> handler.handle(invitee));
 

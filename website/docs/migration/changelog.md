@@ -315,6 +315,14 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A handler gets no request header** (standard-link plan §11.1, point 45l). `EndpointInvocation.headers()` held every
+  header of the call but credentials and trace headers: among them `x-forwarded-for` and `x-real-ip`, which the caller
+  or a proxy writes, and the runtime's own `x-auth-*`; a `setup-token` entry got `Authorization` as well. It is empty
+  now, for every entry. What a handler may know of the call comes typed, as the runtime verified it: `actorId()`,
+  `tenantId()`, `tokenRole()`, `tokenType()`, `allowedActions()`, `callerAddress()` and `traceId()`. A handler that
+  read a header reads the typed value instead: platform-tenant's acceptance of a first owner's invitation reads
+  `allowedActions()`. The platform's setup entries take their one-time token as a field of the request, from the query
+  string or the body, as they did before.
 - **A schema's `\s` is ECMA-262's white space, as JSON Schema says** (standard-link plan §11.1, point 45k-4c). In a
   `pattern`, `\s` matched only the six ASCII white-space characters, as Java reads it, so `"pattern": "\\S"` let a
   value of full-width spaces (U+3000) through: the platform's login took such a `loginId` and answered 401

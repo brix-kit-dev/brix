@@ -36,7 +36,6 @@ public final class AcceptFirstOwnerInvitationHandler
         implements TypedEndpointHandler<AcceptFirstOwnerInvitationRequest, FirstOwnerAcceptanceDto> {
 
     static final String FIRST_OWNER_ACCEPT_ACTION = "first_owner_accept";
-    private static final String ALLOWED_ACTION_HEADER = "x-auth-allowed-action";
 
     private final Supplier<TenantAdministration> tenantAdministrationSupplier;
 
@@ -97,8 +96,12 @@ public final class AcceptFirstOwnerInvitationHandler
         return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
     }
 
+    /**
+     * What the verified token allows, as the runtime hands it, typed: a request header is not the token's word, and the
+     * handler gets none (convergence list point 45l).
+     */
     private static Set<String> allowedActions(EndpointInvocation<?> invocation) {
-        return invocation.headers().getOrDefault(ALLOWED_ACTION_HEADER, java.util.List.of())
+        return invocation.allowedActions()
             .stream()
             .map(AcceptFirstOwnerInvitationHandler::normalize)
             .collect(Collectors.toUnmodifiableSet());

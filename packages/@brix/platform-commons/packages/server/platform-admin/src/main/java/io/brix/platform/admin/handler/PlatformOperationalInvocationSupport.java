@@ -63,13 +63,4 @@ final class PlatformOperationalInvocationSupport {
         }
         return "platform-identity:" + platformActorId;
     }
-
-    static String requiredBearerToken(EndpointInvocation<?> invocation) {
-        return invocation.headers().getOrDefault("authorization", java.util.List.of()).stream()
-            .filter(value -> value != null && value.regionMatches(true, 0, "Bearer ", 0, 7))
-            .map(value -> value.substring(7).trim())
-            .filter(value -> !value.isBlank())
-            .findFirst()
-            .orElseThrow(() -> new IllegalArgumentException("bearer token is required"));
-    }
 }

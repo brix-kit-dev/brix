@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -147,12 +148,18 @@ class EndpointEntryDispatcherTest {
     }
 
     @Test
-    void handlersSeeNoCredentialsOrTraceHeadersExceptATokenItsDataOwnerVerifies() {
+    void aHandlerGetsNoRequestHeaderASetupTokenEntryIncluded() {
+        // Convergence list point 45l (the 2026-12-19 review's E14; 45c-5's review, item 17): what a handler may know of
+        // a call comes typed. A header is the caller's word, a proxy's or the runtime's own, and no plugin parses
+        // credentials, tenant or trace headers (root BRX-RS-MANIFEST-022). A setup-token entry takes its one-time
+        // token as a field of its request.
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
         Map<String, Map<String, List<String>>> seen = new ConcurrentHashMap<>();
+        Map<String, Set<String>> allowed = new ConcurrentHashMap<>();
         dispatcher.replaceSnapshot(List.of(
             route("plain", "GET", "/api/x/plain", EndpointPolicies.TIMEOUT_DEFAULT, invocation -> {
                 seen.put("plain", invocation.headers());
+                allowed.put("plain", invocation.allowedActions());
                 return "ok";
             }),
             new EndpointRoute("platform-admin", "setup", "GET", "/api/platform/auth/setup/validate",
@@ -163,21 +170,27 @@ class EndpointEntryDispatcherTest {
                     seen.put("setup", invocation.headers());
                     return "ok";
                 }), TestEndpointContracts.any())));
-        Map<String, List<String>> headers = Map.of(
-            "Authorization", List.of("Bearer one-time"),
-            "proxy-authorization", List.of("Basic cHJveHk="),
-            "traceparent", List.of(CALLER_TRACEPARENT),
-            "tracestate", List.of("vendor=1"),
-            "baggage", List.of("user=someone"),
-            "x-trace-id", List.of("client-chosen"),
-            "accept-language", List.of("ja"));
+        Map<String, List<String>> headers = Map.ofEntries(
+            Map.entry("Authorization", List.of("Bearer one-time")),
+            Map.entry("proxy-authorization", List.of("Basic cHJveHk=")),
+            Map.entry("traceparent", List.of(CALLER_TRACEPARENT)),
+            Map.entry("tracestate", List.of("vendor=1")),
+            Map.entry("baggage", List.of("user=someone")),
+            Map.entry("x-trace-id", List.of("client-chosen")),
+            Map.entry("x-forwarded-for", List.of("198.51.100.7")),
+            Map.entry("x-real-ip", List.of("198.51.100.7")),
+            Map.entry("forwarded", List.of("for=198.51.100.7;proto=https")),
+            Map.entry("x-auth-allowed-action", List.of("first_owner_accept")),
+            Map.entry("accept-language", List.of("ja")),
+            Map.entry("user-agent", List.of("curl/8.5.0")));
 
         dispatcher.invoke("GET", "/api/x/plain", NO_BODY, Map.of(), headers, NO_TRACE);
         dispatcher.invoke("GET", "/api/platform/auth/setup/validate", NO_BODY, Map.of(), headers, NO_TRACE);
 
-        assertEquals(Map.of("accept-language", List.of("ja")), seen.get("plain"));
-        assertEquals(Map.of("accept-language", List.of("ja"), "authorization", List.of("Bearer one-time")),
-            seen.get("setup"));
+        assertEquals(Map.of(), seen.get("plain"));
+        assertEquals(Set.of("first_owner_accept"), allowed.get("plain"),
+            "the actions the controller wrote from the verified token come typed");
+        assertEquals(Map.of(), seen.get("setup"), "a setup-token entry gets no header either");
     }
 
     @Test
@@ -206,8 +219,7 @@ class EndpointEntryDispatcherTest {
             "x-auth-permission", List.of("bootstrap:status", "bootstrap:session", "bootstrap:create-first-admin"),
             "accept-language", List.of("ja")), NO_TRACE);
 
-        assertFalse(seen.get("bootstrap").containsKey("authorization"), "the handler never sees the session token");
-        assertEquals(List.of("ja"), seen.get("bootstrap").get("accept-language"));
+        assertEquals(Map.of(), seen.get("bootstrap"), "the handler sees neither the session token nor another header");
         assertEquals(List.of(Optional.of("session-jti")), callers);
     }
 

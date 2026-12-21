@@ -76,6 +76,21 @@ class AcceptFirstOwnerInvitationHandlerTest {
     }
 
     @Test
+    void aRequestHeaderThatNamesTheActionAllowsNothing() {
+        // Convergence list point 45l: what the verified token allows comes typed; a header is not the token's word.
+        EndpointInvocation<AcceptFirstOwnerInvitationRequest> headerOnly = new EndpointInvocation<>(
+            new AcceptFirstOwnerInvitationRequest("raw-invite-token"), Map.of(), Map.of(),
+            Map.of("x-auth-allowed-action", List.of(AcceptFirstOwnerInvitationHandler.FIRST_OWNER_ACCEPT_ACTION)),
+            Optional.empty(), Optional.of("900"), Optional.of("trace-1"), Instant.now().plusSeconds(30));
+
+        PlatformTenantEndpointException refused = assertThrows(PlatformTenantEndpointException.class,
+            () -> handler.handle(headerOnly));
+
+        assertEquals("platform-tenant.first_owner_actor_identity_required", refused.errorCode().wireCode());
+        verifyNoInteractions(tenantAdministration);
+    }
+
+    @Test
     void whatTheRuntimeGuaranteesIsCheckedAsAnInvariant() {
         // Standard-link queue item 39, 39c, D263: the runtime refuses each of these before the handler
         // (PlatformTenantEndpointContractTest, PlatformTenantPluginTest); a call that still gets here is the platform's
@@ -119,13 +134,18 @@ class AcceptFirstOwnerInvitationHandlerTest {
             Optional<String> actorId,
             Optional<String> tenantId,
             Set<String> allowedActions) {
+        // What the runtime verified comes typed, and the handler gets no request header (convergence list point 45l).
         return new EndpointInvocation<>(
             body,
             Map.of(),
             Map.of(),
-            Map.of("x-auth-allowed-action", List.copyOf(allowedActions)),
+            Map.of(),
             tenantId,
             actorId,
+            Optional.empty(),
+            Optional.empty(),
+            Optional.empty(),
+            allowedActions,
             Optional.of("trace-1"),
             Instant.now().plusSeconds(30));
     }
