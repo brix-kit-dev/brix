@@ -315,6 +315,15 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A token names its identity and that identity's token version, an actor's or a subject's its context, and a host
+  verifies tokens only with the identity and the tenant module** (standard-link plan §11.1, point 45m-2). The host
+  skipped the check that a new password ends the tokens issued before it when a token had no `tv` or its `sub` was no
+  number, and the check that a disabled member or principal ends theirs when an actor's or a subject's access token
+  had no `cid`. Without the identity or the tenant module it skipped them for every token, without a word. Such tokens
+  are now refused like any other invalid token: a token without `tv`, or whose `sub` is no number, unless it is the
+  bootstrap session, which no identity stands behind; and an actor's or a subject's access token without `cid`. A
+  host that verifies tokens without either module does not start (see `JwtValidator(JwtProperties)` under Removed).
+  The tokens the platform issues carry these claims, as before.
 - **A token names its type, and every token but the identity token its role** (standard-link plan §11.1, point
   45m-1). The host read a token without `token_type` as an access token and one without `role` as an actor's: a
   signed token that named neither but carried an actor's audience and scope passed as an actor's access token, and the
@@ -1121,6 +1130,11 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **`JwtValidator(JwtProperties)`** (platform-auth; standard-link plan §11.1, point 45m-2). A validator is built with
+  the identity and the tenant module, whose checks end a token before it expires: `new JwtValidator(properties,
+  identityAccountCapability, tenantAccessCapability)`, which refuses null for either. `SecurityServletAutoConfiguration`
+  takes both as required beans: a host that verifies tokens (`platform.security.jwt.enabled`, on unless set to
+  `false`) does not start without them, and one that verifies none starts without them.
 - **`ManagedTask.run()`** (root BRX-RS-MANIFEST-027; standard-link plan §11.1, point 45k-3). `execute(TaskInvocation)`
   is the one method of `ManagedTask` and has no default that falls back on `run()`: a task implements it, or does not
   compile. The runtime's startup check for a task that implements neither method is gone with it. A task compiled

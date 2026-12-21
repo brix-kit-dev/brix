@@ -15,7 +15,6 @@
  */
 package io.brix.platform.auth.servlet;
 
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -90,23 +89,21 @@ public class SecurityServletAutoConfiguration {
      * JWT validator using RS256 public-key verification.
      * Only created when JWT is explicitly enabled (default: true).
      *
-     * <p>A3: wires {@link IdentityAccountCapability} and
-     * {@link TenantAccessCapability} (if available) to validate token version
-     * and context authorization version on every request.</p>
+     * <p>It checks every token with the identity and the tenant module: each token's version (A3), and each actor's
+     * and subject's context with its authorization version (multi-tenant §8.1 item 5). A host that verifies tokens
+     * without either module does not start (convergence list point 45m-2).</p>
      *
-     * @param properties              JWT configuration (key path, issuer, audience, clock skew)
-     * @param identityAccountProvider optional A3 identity account capability
-     * @param tenantAccessProvider optional context authorization capability
+     * @param properties                JWT configuration (key path, issuer, audience, clock skew)
+     * @param identityAccountCapability the identity module's token versions
+     * @param tenantAccessCapability    the tenant module's contexts and their authorization versions
      * @return a configured JwtValidator
      */
     @Bean
     @ConditionalOnProperty(prefix = "platform.security.jwt", name = "enabled", havingValue = "true", matchIfMissing = true)
     public JwtValidator jwtValidator(JwtProperties properties,
-                                     ObjectProvider<IdentityAccountCapability> identityAccountProvider,
-                                     ObjectProvider<TenantAccessCapability> tenantAccessProvider) {
-        return new JwtValidator(properties,
-                identityAccountProvider.getIfAvailable(),
-                tenantAccessProvider.getIfAvailable());
+                                     IdentityAccountCapability identityAccountCapability,
+                                     TenantAccessCapability tenantAccessCapability) {
+        return new JwtValidator(properties, identityAccountCapability, tenantAccessCapability);
     }
 
     /**

@@ -26,6 +26,7 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 import org.slf4j.Logger;
@@ -64,23 +65,30 @@ public class JwtValidator {
 
     private final JwtProperties properties;
     private final PublicKey publicKey;
-    /** Optional — when present, {@code tv} claim is validated against DB per A3. */
+    /** Checks each token's {@code tv} against its identity's token version (A3). */
     private final IdentityAccountCapability identityAccountCapability;
-    /** Optional — when present, context authz version is validated against DB. */
+    /** Checks each actor's and subject's context, and its authorization version (multi-tenant §8.2). */
     private final TenantAccessCapability tenantAccessCapability;
 
-    public JwtValidator(JwtProperties properties) {
-        this(properties, null, null);
-    }
-
+    /**
+     * A validator checks every token with the identity and the tenant module, whose checks end a token before it
+     * expires: a new password, a member or a principal disabled (multi-tenant §8.1 item 5). Without either it is not
+     * built, so a host that verifies tokens without them does not start (convergence list point 45m-2).
+     *
+     * @param properties JWT configuration
+     * @param identityAccountCapability the identity module's token versions
+     * @param tenantAccessCapability the tenant module's contexts and their authorization versions
+     */
     public JwtValidator(
             JwtProperties properties,
             IdentityAccountCapability identityAccountCapability,
             TenantAccessCapability tenantAccessCapability) {
+        this.identityAccountCapability = Objects.requireNonNull(identityAccountCapability,
+                "a host that verifies tokens needs the identity module");
+        this.tenantAccessCapability = Objects.requireNonNull(tenantAccessCapability,
+                "a host that verifies tokens needs the tenant module");
         this.properties = properties;
         this.publicKey = loadPublicKey(properties.getPublicKeyPath());
-        this.identityAccountCapability = identityAccountCapability;
-        this.tenantAccessCapability = tenantAccessCapability;
     }
 
     /**
@@ -212,39 +220,47 @@ public class JwtValidator {
         String originalSub = claims.get("original_sub", String.class);
         user.setOriginalSub(originalSub);
 
-        // A3: validate per-user token version against identity DB to detect revoked tokens.
-        // Only performed when IdentityAccountCapability is wired (safety net for tests). A bootstrap session has no
-        // identity behind it (super-admin 4.0.1 BRX-SA-BOOT-003): its owner checks the session when it is used.
-        if (identityAccountCapability != null && !bootstrapSession) {
-            String subjectId = claims.getSubject();
-            Long tokenVersion = claims.get("tv", Long.class);
-            if (subjectId != null && tokenVersion != null) {
-                try {
-                    long identityId = Long.parseLong(subjectId);
-                    long currentVersion = identityAccountCapability.getTokenVersion(identityId);
-                    if (tokenVersion < currentVersion) {
-                        logger.warn("[A3] Token version stale: jwt.tv={}, db.tv={}, identityId={}",
-                                tokenVersion, currentVersion, identityId);
-                        throw new JwtValidationException(
-                                "Token has been invalidated (password was changed)",
-                                JwtValidationException.Reason.INVALID);
-                    }
-                } catch (NumberFormatException e) {
-                    // sub is not a numeric identity ID (e.g. OAuth sub) — skip TV check
-                } catch (IllegalArgumentException e) {
-                    // identity not found in DB — treat as invalid
-                    logger.warn("[A3] Identity not found during token-version check: sub={}", subjectId);
-                    throw new JwtValidationException(
-                            "Identity not found",
-                            JwtValidationException.Reason.INVALID);
-                }
-            }
+        // A3: every token but the bootstrap session names its identity and that identity's token version, which a new
+        // password raises. A bootstrap session has no identity behind it (super-admin 4.0.1 BRX-SA-BOOT-003): its
+        // owner checks the session when it is used.
+        if (!bootstrapSession) {
+            validateTokenVersion(claims);
         }
-        if (tenantAccessCapability != null) {
-            validateContextAuthzVersion(claims, user);
-        }
+        validateContextAuthzVersion(claims, user);
 
         return user;
+    }
+
+    /**
+     * The token names its identity by number and that identity's token version, and is no older than it (A3). A token
+     * without them is refused, not let through unchecked (convergence list point 45m-2).
+     */
+    private void validateTokenVersion(Claims claims) throws JwtValidationException {
+        String subjectId = claims.getSubject();
+        Long tokenVersion = claims.get("tv", Long.class);
+        long identityId;
+        try {
+            identityId = Long.parseLong(String.valueOf(subjectId));
+        } catch (NumberFormatException e) {
+            throw new JwtValidationException("Token names no identity", JwtValidationException.Reason.INVALID);
+        }
+        if (tokenVersion == null) {
+            throw new JwtValidationException("Token names no token version", JwtValidationException.Reason.INVALID);
+        }
+        long currentVersion;
+        try {
+            currentVersion = identityAccountCapability.getTokenVersion(identityId);
+        } catch (IllegalArgumentException e) {
+            logger.warn("[A3] Identity not found during token-version check: sub={}", subjectId);
+            throw new JwtValidationException("Identity not found", JwtValidationException.Reason.INVALID);
+        }
+        if (tokenVersion < currentVersion) {
+            logger.warn("[A3] Token version stale: jwt.tv={}, db.tv={}, identityId={}",
+                    tokenVersion, currentVersion, identityId);
+            throw new JwtValidationException(
+                    "Token has been invalidated (password was changed)",
+                    JwtValidationException.Reason.INVALID);
+        }
     }
 
     /** The token's type: a token that names none, or one the host does not know, is invalid. */
@@ -317,6 +333,11 @@ public class JwtValidator {
         }
     }
 
+    /**
+     * An actor's or a subject's access token names its context, by which the tenant owner finds the member or the
+     * principal and checks it is still active, at the token's authorization version (multi-tenant §8.1 item 5, §8.2).
+     * A token without its context is refused, not let through unchecked (convergence list point 45m-2).
+     */
     private void validateContextAuthzVersion(Claims claims, AuthenticatedUser user)
             throws JwtValidationException {
         if (user.getTokenType() != TokenType.ACCESS) {
@@ -324,6 +345,9 @@ public class JwtValidator {
         }
         String contextId = claims.get("cid", String.class);
         if (contextId == null || contextId.isBlank()) {
+            if (user.getTokenRole() == TokenRole.ACTOR || user.getTokenRole() == TokenRole.SUBJECT) {
+                throw new JwtValidationException("Token names no context", JwtValidationException.Reason.INVALID);
+            }
             return;
         }
         // The context is resolved inside the token's tenant (multi-tenant §6.4); a token whose

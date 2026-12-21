@@ -7,6 +7,7 @@
 package io.brix.platform.auth.servlet;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -25,6 +26,8 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 
 import io.brix.platform.auth.jwt.JwtValidator;
 import io.runtime.sdk.capability.AuthCapability;
+import io.runtime.sdk.capability.IdentityAccountCapability;
+import io.runtime.sdk.capability.TenantAccessCapability;
 
 class SecurityServletAutoConfigurationTest {
 
@@ -32,12 +35,7 @@ class SecurityServletAutoConfigurationTest {
     void registersSecurityContextFilterWithJwtValidatorInServletRuntime(@TempDir Path tempDir) throws Exception {
         TestKeys keys = writeKeys(tempDir);
 
-        new WebApplicationContextRunner()
-                .withConfiguration(AutoConfigurations.of(SecurityServletAutoConfiguration.class))
-                .withPropertyValues(
-                        "platform.security.jwt.private-key-path=" + keys.privateKeyPath().toUri(),
-                        "platform.security.jwt.public-key-path=" + keys.publicKeyPath().toUri())
-                .run(context -> {
+        withTheIdentityAndTenantModules(runner(keys)).run(context -> {
                     assertThat(context).hasSingleBean(JwtValidator.class);
                     assertThat(context).hasSingleBean(AuthCapability.class);
                     assertThat(context).hasBean("securityContextFilter");
@@ -55,12 +53,7 @@ class SecurityServletAutoConfigurationTest {
     @Test
     void definesOnlyTheCallersContextAndAuthorizesNothing(@TempDir Path tempDir) throws Exception {
         TestKeys keys = writeKeys(tempDir);
-        new WebApplicationContextRunner()
-                .withConfiguration(AutoConfigurations.of(SecurityServletAutoConfiguration.class))
-                .withPropertyValues(
-                        "platform.security.jwt.private-key-path=" + keys.privateKeyPath().toUri(),
-                        "platform.security.jwt.public-key-path=" + keys.publicKeyPath().toUri())
-                .run(context -> {
+        withTheIdentityAndTenantModules(runner(keys)).run(context -> {
                     ConfigurableListableBeanFactory factory = context.getBeanFactory();
                     String configuration = SecurityServletAutoConfiguration.class.getName();
                     assertThat(Arrays.stream(factory.getBeanDefinitionNames())
@@ -71,6 +64,49 @@ class SecurityServletAutoConfigurationTest {
                                     "simpleAuthContextCapability",
                                     "securityContextFilter");
                 });
+    }
+
+    /**
+     * Convergence list point 45m-2 (finding N12 of 45i's review): a host that verified tokens without the identity or
+     * the tenant module skipped, without a word, the checks that end a token before it expires. It does not start.
+     */
+    @Test
+    void aHostWithoutTheIdentityOrTheTenantModuleDoesNotStart(@TempDir Path tempDir) throws Exception {
+        TestKeys keys = writeKeys(tempDir);
+        runner(keys)
+                .withBean(TenantAccessCapability.class, () -> mock(TenantAccessCapability.class))
+                .run(context -> assertThat(context).hasFailed().getFailure()
+                        .hasStackTraceContaining(IdentityAccountCapability.class.getName()));
+        runner(keys)
+                .withBean(IdentityAccountCapability.class, () -> mock(IdentityAccountCapability.class))
+                .run(context -> assertThat(context).hasFailed().getFailure()
+                        .hasStackTraceContaining(TenantAccessCapability.class.getName()));
+    }
+
+    /** Only a host that verifies tokens needs the two modules: one that verifies none starts without them. */
+    @Test
+    void aHostThatVerifiesNoTokensStartsWithoutTheIdentityAndTenantModules(@TempDir Path tempDir) throws Exception {
+        runner(writeKeys(tempDir))
+                .withPropertyValues("platform.security.jwt.enabled=false")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).doesNotHaveBean(JwtValidator.class);
+                    assertThat(context).doesNotHaveBean("securityContextFilter");
+                });
+    }
+
+    private static WebApplicationContextRunner runner(TestKeys keys) {
+        return new WebApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(SecurityServletAutoConfiguration.class))
+                .withPropertyValues(
+                        "platform.security.jwt.private-key-path=" + keys.privateKeyPath().toUri(),
+                        "platform.security.jwt.public-key-path=" + keys.publicKeyPath().toUri());
+    }
+
+    private static WebApplicationContextRunner withTheIdentityAndTenantModules(WebApplicationContextRunner runner) {
+        return runner
+                .withBean(IdentityAccountCapability.class, () -> mock(IdentityAccountCapability.class))
+                .withBean(TenantAccessCapability.class, () -> mock(TenantAccessCapability.class));
     }
 
     private static TestKeys writeKeys(Path tempDir) throws Exception {
