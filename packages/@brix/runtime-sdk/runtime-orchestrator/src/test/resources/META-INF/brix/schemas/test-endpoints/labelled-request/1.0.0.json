@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/test-endpoints/labelled-request/1.0.0",
+  "title": "A request with a map: its keys are the caller's, not the schema's",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "labels": { "type": "object", "additionalProperties": { "type": "string" } }
+  }
+}

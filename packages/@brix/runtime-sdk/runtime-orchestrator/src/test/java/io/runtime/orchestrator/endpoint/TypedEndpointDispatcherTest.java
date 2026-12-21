@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicReference;
@@ -163,6 +164,25 @@ class TypedEndpointDispatcherTest {
         assertFalse(refused.violations().toString().contains("50"), refused.violations().toString());
         assertFalse(refused.violations().toString().contains("red"), refused.violations().toString());
         assertNull(received.get());
+    }
+
+    @Test
+    void aMemberNameTheSchemaDoesNotDeclareIsWrittenStarAndEachViolationIsListedOnce() {
+        // Convergence list point 45k-4a (45k-1's review, finding 6): a map's keys are the caller's, as an event
+        // payload's are (root BRX-RS-MESSAGE-033 item 4), so the answer neither repeats them nor lists a rule once for
+        // each of them.
+        DefaultPluginEndpointDispatcher dispatcher = dispatcher(route("POST", "/api/test/labels",
+            TestEndpointHandlers.typed(invocation -> Map.of()),
+            new EndpointContract(LABELLED, TestEndpointContracts.ANY_ANSWER, 200)));
+
+        EndpointRequestInvalidException refused = assertThrows(EndpointRequestInvalidException.class,
+            () -> dispatcher.invoke("POST", "/api/test/labels",
+                bodyOf(Map.of("labels", Map.of("secret-a", 1, "secret-b", 2), "secret-c", "x")), Map.of(), Map.of(),
+                NO_TRACE));
+
+        assertEquals(2, refused.violations().size(), refused.violations().toString());
+        assertEquals(Set.of(Map.of("path", "/labels/*", "rule", "type"), Map.of("path", "", "rule",
+            "additionalProperties")), Set.copyOf(refused.violations()));
     }
 
     @Test
@@ -344,6 +364,7 @@ class TypedEndpointDispatcherTest {
     private static final String CREATE = "brix://schemas/test-endpoints/create-thing-request/1.0.0";
     private static final String THING = "brix://schemas/test-endpoints/thing/1.0.0";
     private static final String LIST = "brix://schemas/test-endpoints/list-things-request/1.0.0";
+    private static final String LABELLED = "brix://schemas/test-endpoints/labelled-request/1.0.0";
     private static final String ABSENT = "brix://schemas/test-endpoints/absent/1.0.0";
     private static final String NO_REQUEST = "brix://schemas/test-endpoints/no-request/1.0.0";
     private static final String BY_ID = "brix://schemas/test-endpoints/thing-by-id-request/1.0.0";

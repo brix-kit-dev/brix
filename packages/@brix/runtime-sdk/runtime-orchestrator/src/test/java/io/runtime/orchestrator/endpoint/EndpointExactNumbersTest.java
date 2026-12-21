@@ -154,6 +154,16 @@ class EndpointExactNumbersTest {
     }
 
     @Test
+    void aNumberTooLongUnderANameTheSchemaDoesNotDeclareIsWrittenStarAndListedOnce() {
+        // Convergence list point 45k-4a (45k-1's review, finding 6): the names are the caller's, and a body of a
+        // thousand of them had a thousand violations, each repeating its name.
+        EndpointRequestInvalidException refused = assertThrows(EndpointRequestInvalidException.class,
+            () -> post(dispatcher(), "{\"amount\": 1, \"secret-a\": 1e999999999, \"secret-b\": 1e999999999}", null));
+
+        assertEquals(List.of(Map.of("path", "/*", "rule", "type")), refused.violations());
+    }
+
+    @Test
     void aQueryParameterIsHeldToTheSameLength() {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher(new EndpointRoute("test-plugin", "test.payments.v1",
             "GET", PATH, TestEndpointAccessPolicies.anonymous(), new Pay(),

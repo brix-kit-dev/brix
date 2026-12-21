@@ -7,9 +7,11 @@
 package io.runtime.orchestrator.endpoint;
 
 import java.math.BigDecimal;
-import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.UnaryOperator;
 
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
@@ -55,12 +57,14 @@ final class EndpointNumbers {
      *
      * @param request the request
      * @param maxDigits the limit
-     * @return JSON pointers to those numbers; empty when there is none
+     * @param token writes a member name into a path: {@code *} for one the request schema does not declare
+     *     (convergence list point 45k-4a)
+     * @return JSON pointers to those numbers, each once; empty when there is none
      */
-    static List<String> tooLong(JsonNode request, int maxDigits) {
-        List<String> paths = new ArrayList<>();
-        collect(request, "", maxDigits, paths);
-        return paths;
+    static List<String> tooLong(JsonNode request, int maxDigits, UnaryOperator<String> token) {
+        Set<String> paths = new LinkedHashSet<>();
+        collect(request, "", maxDigits, token, paths);
+        return List.copyOf(paths);
     }
 
     /**
@@ -75,24 +79,20 @@ final class EndpointNumbers {
         return Math.max(value.precision() - scale, 0) + Math.max(scale, 0);
     }
 
-    private static void collect(JsonNode node, String path, int maxDigits, List<String> paths) {
+    private static void collect(JsonNode node, String path, int maxDigits, UnaryOperator<String> token,
+            Set<String> paths) {
         if (node.isBigDecimal()) {
             if (writtenOut(node.decimalValue()) > maxDigits) {
                 paths.add(path);
             }
         } else if (node.isObject()) {
             for (Map.Entry<String, JsonNode> property : node.properties()) {
-                collect(property.getValue(), path + "/" + referenceToken(property.getKey()), maxDigits, paths);
+                collect(property.getValue(), path + "/" + token.apply(property.getKey()), maxDigits, token, paths);
             }
         } else if (node.isArray()) {
             for (int index = 0; index < node.size(); index++) {
-                collect(node.get(index), path + "/" + index, maxDigits, paths);
+                collect(node.get(index), path + "/" + index, maxDigits, token, paths);
             }
         }
-    }
-
-    /** A property name as a JSON pointer writes it (RFC 6901). */
-    private static String referenceToken(String name) {
-        return name.replace("~", "~0").replace("/", "~1");
     }
 }

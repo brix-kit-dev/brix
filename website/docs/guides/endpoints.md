@@ -408,7 +408,7 @@ The runtime's own answers:
 
 | Code | Status | When |
 |---|---|---|
-| `endpoint.invalid_request` | 400 | The request breaks its schema, has a number too long written out, its body is not JSON text, or its query cannot be read, such as `?a=%zz`. The body lists `violations`, each a `path` and a `rule`, never a value; a body that is not JSON text has one, path `$`, rule `json`, and a query that cannot be read one, path `$`, rule `query`. |
+| `endpoint.invalid_request` | 400 | The request breaks its schema, has a number too long written out, its body is not JSON text, or its query cannot be read, such as `?a=%zz`. The body lists `violations`, each a `path` and a `rule`, never a value, and each once. A `path` names only what the schema declares: a member name it does not declare, such as a map's key, is written `*`. A body that is not JSON text has one violation, path `$`, rule `json`, and a query that cannot be read one, path `$`, rule `query`. |
 | `endpoint.request_too_large` | 413 | The body is longer than the host takes, 1 MiB unless it sets another limit. Keep large content in `FileStorageCapability` and send its path. |
 | `endpoint.request_timeout` | 408 | The body did not arrive in the time the host waits for it, 30 s in all unless it sets another time. The handler did not run; the call may be sent again. |
 | `endpoint.rejected` | 503 | The endpoint already runs as many calls as the host allows |

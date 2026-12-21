@@ -315,6 +315,12 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A refused request's violations name only what its schema declares, and each once** (standard-link plan §11.1,
+  point 45k-4a). In the `violations` of `endpoint.invalid_request`, a member name that the request schema, and the
+  schemas it refers to, do not declare is written `*`, as in an event payload's violations (root
+  BRX-RS-MESSAGE-033 item 4). Such a name is a map's key or a member the schema does not take. A violation is listed
+  once, however many members break its rule there. `{"a": 1e5000, "b": 1e5000}` now gets one violation, path `/*`,
+  rule `type`, where it got two that repeated the caller's names. Members the schema declares are written as before.
 - **An endpoint answers in JSON, whatever the caller's `Accept` says** (standard-link plan §11.1, point 45k-2c). The
   host answered a call once its handler had run and its writes had committed, and only then let the caller's `Accept`
   header choose the answer's type. A caller that asked for a type the host has none of, such as `image/png`, got 406

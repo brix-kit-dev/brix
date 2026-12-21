@@ -127,7 +127,7 @@ final class TypedEndpoints {
         }
         pathVariables.forEach((name, value) -> request.set(name, parameter(schema, name, List.of(value))));
         // D124: before anything works on its numbers, the schema check's multipleOf and the fingerprint among them.
-        List<String> tooLong = EndpointNumbers.tooLong(request, maxDigits);
+        List<String> tooLong = EndpointNumbers.tooLong(request, maxDigits, schema::token);
         if (!tooLong.isEmpty()) {
             throw new EndpointRequestInvalidException(tooLong.stream()
                 .map(path -> Map.of("path", path, "rule", "type"))

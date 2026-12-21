@@ -14,6 +14,7 @@ import java.math.BigInteger;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
+import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -156,6 +157,21 @@ public final class PayloadSchemas {
             throw new IllegalArgumentException("the schema " + location + " does not compile: " + failure.getMessage(),
                 failure);
         }
+    }
+
+    /**
+     * Returns the member names schema documents declare under {@code properties} or {@code required}, in any of their
+     * subschemas: the names a violation may show. Any other member name, such as a map's key, is the instance's data,
+     * which a violation writes {@code *}. An endpoint's request and answer are held to the same rule (convergence list
+     * point 45k-4a).
+     *
+     * @param documents the schema documents: a schema and those it refers to
+     * @return the names
+     */
+    public static Set<String> declaredNames(Collection<JsonNode> documents) {
+        Set<String> names = new HashSet<>();
+        documents.forEach(document -> eachSchema(document, schema -> declared(schema, names)));
+        return Set.copyOf(names);
     }
 
     /**

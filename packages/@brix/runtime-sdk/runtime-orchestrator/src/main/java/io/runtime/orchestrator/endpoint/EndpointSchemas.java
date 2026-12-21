@@ -13,16 +13,20 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaLocation;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SpecificationVersion;
+import com.networknt.schema.path.NodePath;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import io.runtime.orchestrator.event.EventPolicies;
+import io.runtime.orchestrator.event.PayloadSchemas;
 
 /**
  * The schemas of endpoint contracts, read from the class path and compiled once (root BRX-RS-MANIFEST-022;
@@ -48,14 +52,28 @@ final class EndpointSchemas {
      *
      * @param schema the compiled schema
      * @param node the schema document, whose top-level properties type the query and path parameters
+     * @param names the member names it and the schemas it refers to declare: the names a violation may show
      */
-    record Compiled(Schema schema, JsonNode node) {
+    record Compiled(Schema schema, JsonNode node, Set<String> names) {
+
+        /**
+         * Returns a member name as a violation's path writes it: a JSON Pointer token (RFC 6901) when the schema
+         * declares the name, and {@code *} when it does not, since the name is then the caller's data, as an event
+         * payload's is (root BRX-RS-MESSAGE-033 item 4; convergence list point 45k-4a).
+         *
+         * @param name the member name
+         * @return its token
+         */
+        String token(String name) {
+            return names.contains(name) ? name.replace("~", "~0").replace("/", "~1") : "*";
+        }
     }
 
     /**
      * One rule an instance breaks.
      *
-     * @param path where, as a JSON path into the instance
+     * @param path where, as a JSON Pointer into the instance in which a member name the schema does not declare, such
+     *     as a map's key, is {@code *}
      * @param rule the schema keyword, such as {@code required} or {@code maximum}
      */
     record Violation(String path, String rule) {
@@ -76,12 +94,14 @@ final class EndpointSchemas {
                 throw EndpointSchemaFiles.notThere(ref);
             }
             JsonNode node = json.readTree(text);
-            return new Compiled(registry.getSchema(SchemaLocation.of(ref), node), node);
+            Set<String> names = PayloadSchemas.declaredNames(EndpointSchemaFiles.withReferred(ref, classes).values()
+                .stream().flatMap(Optional::stream).toList());
+            return new Compiled(registry.getSchema(SchemaLocation.of(ref), node), node, names);
         });
     }
 
     /**
-     * Returns the rules an instance breaks, without its values.
+     * Returns the rules an instance breaks, without its values, each once.
      *
      * @param schema the schema
      * @param instance the instance
@@ -89,9 +109,18 @@ final class EndpointSchemas {
      */
     static List<Violation> violations(Compiled schema, JsonNode instance) {
         return schema.schema().validate(instance).stream()
-            .map(error -> new Violation(error.getInstanceLocation().toString(), error.getKeyword()))
+            .map(error -> new Violation(path(schema, error.getInstanceLocation()), error.getKeyword()))
             .distinct()
             .toList();
+    }
+
+    private static String path(Compiled schema, NodePath at) {
+        StringBuilder path = new StringBuilder();
+        for (int index = 0; index < at.getNameCount(); index++) {
+            Object element = at.getElement(index);
+            path.append('/').append(element instanceof String name ? schema.token(name) : String.valueOf(element));
+        }
+        return path.toString();
     }
 
     private String source(String iri) {
