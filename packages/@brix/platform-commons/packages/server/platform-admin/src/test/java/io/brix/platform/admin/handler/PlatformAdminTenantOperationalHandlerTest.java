@@ -6,6 +6,8 @@
  */
 package io.brix.platform.admin.handler;
 
+import static io.brix.platform.admin.TestEndpointCalls.NO_TRACE;
+import static io.brix.platform.admin.TestEndpointCalls.bodyOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -397,12 +399,12 @@ class PlatformAdminTenantOperationalHandlerTest {
             endpoint.path(), endpoint.accessPolicy(), handler,
             new EndpointContract(contract.requestSchemaRef(), contract.responseSchemaRef(), contract.status(),
                 contract.timeoutPolicyRef()))));
-        return dispatcher.invoke(endpoint.method(), path, request, query, Map.of(
+        return dispatcher.invoke(endpoint.method(), path, bodyOf(request), query, Map.of(
             "x-actor-id", List.of("1001"),
             "x-auth-token-role", List.of("platform-admin"),
             "x-auth-token-type", List.of("access"),
             "x-auth-token-scope", List.of("PLATFORM"),
-            "x-auth-permission", List.of(permission)));
+            "x-auth-permission", List.of(permission)), NO_TRACE);
     }
 
     private OperationalModuleDescriptor.EndpointDeclaration endpoint(String endpointId) {

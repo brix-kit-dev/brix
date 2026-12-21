@@ -19,11 +19,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
-
-import tools.jackson.databind.JsonNode;
-
-import io.runtime.sdk.plugin.EndpointInvocation;
 
 /**
  * Runtime-owned dispatcher for manifest-declared plugin endpoints.
@@ -55,86 +50,18 @@ public interface PluginEndpointDispatcher {
     }
 
     /**
-     * Invokes a published endpoint.
+     * Invokes a published endpoint (root BRX-RS-MANIFEST-022, 3.4.0; standard-link plan queue item 10, Q10b, D130). Its
+     * body comes unread, and the dispatcher reads it after the call's access checks, so a call they refuse never has
+     * its body read. It reads the body of every call it lets through, also of a {@code GET}: when the host cannot read
+     * a query, {@code queryParameters} is empty and the body says so. This is the one way in: the dispatcher takes no
+     * body read already (convergence list point 45k-2b-2).
      *
-     * @param method request method
-     * @param path normalized request path
-     * @param body request body
-     * @param queryParameters query parameters
-     * @param headers request headers
-     * @return handler result
-     */
-    Object invoke(
-            String method,
-            String path,
-            Object body,
-            Map<String, List<String>> queryParameters,
-            Map<String, List<String>> headers);
-
-    /**
-     * Invokes a published endpoint and reports the trace id the runtime gave the call (root BRX-RS-ERROR-013): the
-     * caller writes it into the error envelope and its log lines. A dispatcher that makes no trace ids reports none.
+     * <p>It reports the trace id it gave the call (root BRX-RS-ERROR-013): the caller writes it into the error envelope
+     * and its log lines. A dispatcher that makes no trace ids reports none.</p>
      *
      * @param method request method
      * @param path request path as the client sent it
-     * @param body request body
-     * @param queryParameters query parameters
-     * @param headers request headers
-     * @param traceIds receives the call's trace id once the route is found
-     * @return handler result
-     * @since 3.3.0
-     */
-    default Object invoke(
-            String method,
-            String path,
-            Object body,
-            Map<String, List<String>> queryParameters,
-            Map<String, List<String>> headers,
-            Consumer<String> traceIds) {
-        return invoke(method, path, body, queryParameters, headers);
-    }
-
-    /**
-     * Invokes a published endpoint whose JSON body the caller also read with every decimal digit (root
-     * BRX-RS-MANIFEST-022; standard-link plan queue item 7, D123). A typed handler's request is built from
-     * {@code exactBody}, so its schema check, its idempotency fingerprint and its {@code B} see the numbers the client
-     * wrote; a handler of the old shape gets {@code body}, as it always has. A dispatcher that types no requests ignores
-     * {@code exactBody}.
-     *
-     * @param method request method
-     * @param path request path as the client sent it
-     * @param body request body as the host's JSON mapper read it
-     * @param exactBody reads the same body into a tree that keeps every decimal digit; {@code null} when the request has
-     *     no JSON body
-     * @param queryParameters query parameters
-     * @param headers request headers
-     * @param traceIds receives the call's trace id once the route is found
-     * @return handler result
-     * @since 3.3.0
-     */
-    default Object invoke(
-            String method,
-            String path,
-            Object body,
-            Supplier<JsonNode> exactBody,
-            Map<String, List<String>> queryParameters,
-            Map<String, List<String>> headers,
-            Consumer<String> traceIds) {
-        return invoke(method, path, body, queryParameters, headers, traceIds);
-    }
-
-    /**
-     * Invokes a published endpoint with a body it reads only when it asks for it (root BRX-RS-MANIFEST-022, 3.4.0;
-     * standard-link plan queue item 10, Q10b, D130): the dispatcher reads it after the call's access checks, so a call
-     * they refuse never has its body read. A dispatcher that does not read bodies this way gets the body read first and
-     * passed on as before, which is what this default does. A dispatcher that does asks for the body of every call it
-     * lets through, also of a {@code GET}: when the host cannot read a query, {@code queryParameters} is empty and the
-     * body says so.
-     *
-     * @param method request method
-     * @param path request path as the client sent it
-     * @param body the request's body, not read yet; {@code null} for none, so that a call that passes a {@code null}
-     *     body to the overload before it keeps its meaning
+     * @param body the request's body, not read yet; one that reads as {@code null} when the request has none
      * @param queryParameters query parameters
      * @param headers request headers
      * @param traceIds receives the call's trace id once the route is found
@@ -145,16 +72,13 @@ public interface PluginEndpointDispatcher {
      * @throws EndpointRequestTimeoutException when the body does not arrive in the time the host waits for it
      * @since 3.4.0
      */
-    default Object invoke(
+    Object invoke(
             String method,
             String path,
             EndpointRequestBody body,
             Map<String, List<String>> queryParameters,
             Map<String, List<String>> headers,
-            Consumer<String> traceIds) {
-        Object value = body == null ? null : body.value();
-        return invoke(method, path, value, value == null ? null : body::exact, queryParameters, headers, traceIds);
-    }
+            Consumer<String> traceIds);
 
     /**
      * Returns the current immutable route snapshot.
@@ -185,9 +109,10 @@ public interface PluginEndpointDispatcher {
             public Object invoke(
                     String method,
                     String path,
-                    Object body,
+                    EndpointRequestBody body,
                     Map<String, List<String>> queryParameters,
-                    Map<String, List<String>> headers) {
+                    Map<String, List<String>> headers,
+                    Consumer<String> traceIds) {
                 throw new EndpointDispatchException("No Runtime Shell endpoint dispatcher is configured");
             }
 

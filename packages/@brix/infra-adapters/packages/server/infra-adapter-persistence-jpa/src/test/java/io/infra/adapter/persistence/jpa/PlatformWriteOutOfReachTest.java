@@ -15,6 +15,8 @@
  */
 package io.infra.adapter.persistence.jpa;
 
+import static io.infra.adapter.persistence.jpa.TestEndpointCalls.EMPTY_OBJECT;
+import static io.infra.adapter.persistence.jpa.TestEndpointCalls.NO_TRACE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -224,8 +226,8 @@ class PlatformWriteOutOfReachTest {
         });
 
         whileThePoolIsExhausted(() -> assertThrows(CommandSubmitException.class,
-            () -> dispatcher.invoke("POST", PATH, Map.of(), Map.of(), Map.of())));
-        dispatcher.invoke("POST", PATH, Map.of(), Map.of(), Map.of());
+            () -> dispatcher.invoke("POST", PATH, EMPTY_OBJECT, Map.of(), Map.of(), NO_TRACE)));
+        dispatcher.invoke("POST", PATH, EMPTY_OBJECT, Map.of(), Map.of(), NO_TRACE);
 
         // It was 500 before item 42.
         assertEquals(List.of("503 command.outbox_append_failed", "200 null"), answered);

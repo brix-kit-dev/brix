@@ -34,12 +34,13 @@ import tools.jackson.databind.ObjectReader;
  * (root BRX-RS-MANIFEST-022, 3.4.0; standard-link plan queue item 10, Q10b, D130 to D132).
  *
  * <p>It reads JSON only, {@code application/json} and {@code application/*+json}, and as Spring's JSON converter read
- * it before: with the host's mapper, in the charset the content type names (UTF-8 when it names none), an empty body
- * being no body. A typed endpoint's tree keeps every decimal digit (queue item 7, D123). A body that is not JSON text
- * is an invalid request (D131). A body of another content type is not read (D132): a {@code POST}, {@code PUT} or
+ * it before: in the charset the content type names (UTF-8 when it names none), an empty body being no body. It reads
+ * the text once, into a tree that keeps every decimal digit (queue item 7, D123; convergence list point 45k-2b-2). A
+ * body that is not JSON text, such as one of white space only, is an invalid request (D131); the JSON text {@code null}
+ * is a body, which is not an object. A body of another content type is not read (D132): a {@code POST}, {@code PUT} or
  * {@code PATCH} with one fails, as one with a {@code Content-Type} that does not parse, or with a body and no
- * {@code Content-Type}, does; any other method's body is ignored, as Spring ignored it. A body longer than the host takes
- * fails as too large (D280), and one that does not arrive in the time the host waits for it as late (D281; both
+ * {@code Content-Type}, does; any other method's body is ignored, as Spring ignored it. A body longer than the host
+ * takes fails as too large (D280), and one that does not arrive in the time the host waits for it as late (D281; both
  * {@link RequestBodyLimitFilter}). A body that cannot be read, such as one whose chunks the servlet container refuses,
  * is an invalid request whether or not the request names a content type: the call does not go on as one without a
  * body.</p>
@@ -63,12 +64,9 @@ final class ServletRequestBody implements EndpointRequestBody {
     private static final List<Map<String, String>> NOT_JSON = List.of(Map.of("path", "$", "rule", "json"));
 
     private final HttpServletRequest request;
-    private final ObjectReader host;
     private final ObjectReader exact;
     private boolean read;
-    private Object value;
-    private byte[] text;
-    private Charset charset;
+    private JsonNode tree;
 
     /**
      * Creates the body of a request; nothing is read yet.
@@ -78,33 +76,19 @@ final class ServletRequestBody implements EndpointRequestBody {
      */
     ServletRequestBody(HttpServletRequest request, ObjectMapper json) {
         this.request = Objects.requireNonNull(request, "request must not be null");
-        this.host = Objects.requireNonNull(json, "json must not be null").readerFor(Object.class);
-        this.exact = EndpointNumbers.exactReader(json);
+        this.exact = EndpointNumbers.exactReader(Objects.requireNonNull(json, "json must not be null"));
     }
 
     @Override
-    public Object value() {
+    public JsonNode read() {
         if (!read) {
-            value = readValue();
+            tree = readTree();
             read = true;
         }
-        return value;
+        return tree;
     }
 
-    @Override
-    public JsonNode exact() {
-        if (value() == null || text == null) {
-            return null;
-        }
-        try {
-            return FOUND_IN_THE_BYTES.contains(charset.name()) ? exact.readTree(text)
-                : exact.readTree(new InputStreamReader(new ByteArrayInputStream(text), charset));
-        } catch (JacksonException notJson) {
-            throw new EndpointRequestInvalidException(NOT_JSON);
-        }
-    }
-
-    private Object readValue() {
+    private JsonNode readTree() {
         String method = method(request);
         String header = request.getContentType();
         MediaType type;
@@ -118,14 +102,19 @@ final class ServletRequestBody implements EndpointRequestBody {
             if (bytes.length == 0) {
                 return null;
             }
-            text = bytes;
-            charset = type.getCharset() != null ? type.getCharset() : StandardCharsets.UTF_8;
+            Charset charset = type.getCharset() != null ? type.getCharset() : StandardCharsets.UTF_8;
+            JsonNode body;
             try {
-                return FOUND_IN_THE_BYTES.contains(charset.name()) ? host.readValue(bytes)
-                    : host.readValue(new InputStreamReader(new ByteArrayInputStream(bytes), charset));
+                body = FOUND_IN_THE_BYTES.contains(charset.name()) ? exact.readTree(bytes)
+                    : exact.readTree(new InputStreamReader(new ByteArrayInputStream(bytes), charset));
             } catch (JacksonException notJson) {
                 throw new EndpointRequestInvalidException(NOT_JSON);
             }
+            if (body == null || body.isMissingNode()) {
+                // White space only: no JSON text.
+                throw new EndpointRequestInvalidException(NOT_JSON);
+            }
+            return body;
         }
         if (!BODY_METHODS.contains(method)) {
             return null;

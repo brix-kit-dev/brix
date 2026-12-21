@@ -6,6 +6,8 @@
  */
 package io.runtime.orchestrator.endpoint;
 
+import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_TRACE;
+import static io.runtime.orchestrator.endpoint.TestEndpointCalls.bodyOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -84,7 +86,8 @@ class EndpointReplayTest {
 
     @Test
     void theFirstCallRunsTheHandlerAndKeepsItsAnswerWithItsWork() {
-        EndpointResponse answer = (EndpointResponse) dispatcher().invoke("POST", PATH, LAMP, Map.of(), caller("k-1"));
+        EndpointResponse answer = (EndpointResponse) dispatcher().invoke("POST", PATH, bodyOf(LAMP), Map.of(),
+            caller("k-1"), NO_TRACE);
 
         assertEquals(201, answer.status());
         assertEquals("t-1", ((JsonNode) answer.body()).get("id").asString());
@@ -102,7 +105,7 @@ class EndpointReplayTest {
 
     @Test
     void theHandlerSeesTheKeyOfItsCall() {
-        dispatcher().invoke("POST", PATH, LAMP, Map.of(), caller("k-1"));
+        dispatcher().invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller("k-1"), NO_TRACE);
 
         assertEquals(Optional.of(new IdempotencyContext("42|u-1", "k-1")), handled.get(0).idempotency());
     }
@@ -110,10 +113,10 @@ class EndpointReplayTest {
     @Test
     void aRepeatedCallGetsTheFirstAnswerAgainWithoutRunningTheHandler() {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher();
-        dispatcher.invoke("POST", PATH, LAMP, Map.of(), caller("k-1"));
+        dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller("k-1"), NO_TRACE);
 
         EndpointReplay.Replayed again = assertInstanceOf(EndpointReplay.Replayed.class,
-            dispatcher.invoke("POST", PATH, LAMP, Map.of(), caller("k-1")));
+            dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller("k-1"), NO_TRACE));
 
         assertEquals(201, again.status());
         assertEquals("t-1", ((JsonNode) again.body()).get("id").asString());
@@ -127,9 +130,10 @@ class EndpointReplayTest {
         Map<String, Object> first = new LinkedHashMap<>();
         first.put("name", "lamp");
         first.put("size", null);
-        dispatcher.invoke("POST", PATH, first, Map.of(), caller("k-1"));
+        dispatcher.invoke("POST", PATH, bodyOf(first), Map.of(), caller("k-1"), NO_TRACE);
 
-        Object second = dispatcher.invoke("POST", PATH, Map.of("name", "lamp"), Map.of(), caller("k-1"));
+        Object second = dispatcher.invoke("POST", PATH, bodyOf(Map.of("name", "lamp")), Map.of(), caller("k-1"),
+            NO_TRACE);
 
         assertInstanceOf(EndpointReplay.Replayed.class, second);
         assertEquals(1, handled.size());
@@ -138,10 +142,11 @@ class EndpointReplayTest {
     @Test
     void otherContentUnderAKeyIsRefusedBeforeTheHandler() {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher();
-        dispatcher.invoke("POST", PATH, LAMP, Map.of(), caller("k-1"));
+        dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller("k-1"), NO_TRACE);
 
         EndpointIdempotencyRefusedException refused = assertThrows(EndpointIdempotencyRefusedException.class,
-            () -> dispatcher.invoke("POST", PATH, Map.of("name", "desk", "size", 2), Map.of(), caller("k-1")));
+            () -> dispatcher.invoke("POST", PATH, bodyOf(Map.of("name", "desk", "size", 2)), Map.of(), caller("k-1"),
+                NO_TRACE));
 
         assertEquals(422, EndpointFailures.of(refused).status());
         assertEquals("endpoint.idempotency_conflict", refused.errorCode().wireCode());
@@ -153,7 +158,7 @@ class EndpointReplayTest {
         records.anotherCallRunning = true;
 
         EndpointIdempotencyRefusedException refused = assertThrows(EndpointIdempotencyRefusedException.class,
-            () -> dispatcher().invoke("POST", PATH, LAMP, Map.of(), caller("k-1")));
+            () -> dispatcher().invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller("k-1"), NO_TRACE));
 
         assertEquals(409, EndpointFailures.of(refused).status());
         assertEquals("endpoint.idempotency_in_progress", refused.errorCode().wireCode());
@@ -164,7 +169,7 @@ class EndpointReplayTest {
     @Test
     void aCallWithoutAKeyNeverReachesItsUnitOfWork() {
         EndpointIdempotencyRefusedException refused = assertThrows(EndpointIdempotencyRefusedException.class,
-            () -> dispatcher().invoke("POST", PATH, LAMP, Map.of(), caller(null)));
+            () -> dispatcher().invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller(null), NO_TRACE));
 
         assertEquals(400, EndpointFailures.of(refused).status());
         assertEquals("endpoint.idempotency_key_required", refused.errorCode().wireCode());
@@ -176,7 +181,7 @@ class EndpointReplayTest {
     @ValueSource(strings = {"with space", "ключ", " "})
     void aKeyOfOtherCharactersIsRefused(String key) {
         EndpointIdempotencyRefusedException refused = assertThrows(EndpointIdempotencyRefusedException.class,
-            () -> dispatcher().invoke("POST", PATH, LAMP, Map.of(), caller(key)));
+            () -> dispatcher().invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller(key), NO_TRACE));
 
         assertEquals(400, EndpointFailures.of(refused).status());
         assertEquals(0, unitOfWork.began);
@@ -186,22 +191,23 @@ class EndpointReplayTest {
     void aKeyFitsItsColumn() {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher();
 
-        dispatcher.invoke("POST", PATH, LAMP, Map.of(), caller("k".repeat(128)));
+        dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller("k".repeat(128)), NO_TRACE);
 
         assertThrows(EndpointIdempotencyRefusedException.class,
-            () -> dispatcher.invoke("POST", PATH, LAMP, Map.of(), caller("k".repeat(129))));
+            () -> dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller("k".repeat(129)), NO_TRACE));
         assertEquals(1, handled.size());
     }
 
     @Test
     void aKeyBelongsToItsTenantAndItsCaller() {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher();
-        dispatcher.invoke("POST", PATH, LAMP, Map.of(), caller("k-1"));
+        dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller("k-1"), NO_TRACE);
 
-        dispatcher.invoke("POST", PATH, LAMP, Map.of(), caller("u-2", "42", "k-1"));
-        dispatcher.invoke("POST", PATH, LAMP, Map.of(), caller("u-1", "43", "k-1"));
+        dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller("u-2", "42", "k-1"), NO_TRACE);
+        dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller("u-1", "43", "k-1"), NO_TRACE);
         dispatcher(route(contract(201), TestEndpointAccessPolicies.platform(CREATE)), Duration.ofSeconds(5)).invoke(
-            "POST", PATH, LAMP, Map.of(), withKey(TestEndpointAccessPolicies.platformCaller("u-1", CREATE), "k-1"));
+            "POST", PATH, bodyOf(LAMP), Map.of(),
+            withKey(TestEndpointAccessPolicies.platformCaller("u-1", CREATE), "k-1"), NO_TRACE);
 
         assertEquals(4, handled.size());
         assertTrue(records.committed.keySet().stream().anyMatch(key -> key.scope().equals("platform|u-1")),
@@ -210,7 +216,7 @@ class EndpointReplayTest {
 
     @Test
     void aCallerTooLongForTheScopeColumnIsKeptAsItsHash() {
-        dispatcher().invoke("POST", PATH, LAMP, Map.of(), caller("u".repeat(200), "42", "k-1"));
+        dispatcher().invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller("u".repeat(200), "42", "k-1"), NO_TRACE);
 
         String scope = records.committed.keySet().iterator().next().scope();
         assertTrue(scope.startsWith("sha256:") && scope.length() <= 128, scope);
@@ -221,11 +227,12 @@ class EndpointReplayTest {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher();
         failure.set(new EndpointHandlingException(409, "things.taken", "things.taken"));
         assertThrows(EndpointHandlingException.class,
-            () -> dispatcher.invoke("POST", PATH, LAMP, Map.of(), caller("k-1")));
+            () -> dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller("k-1"), NO_TRACE));
         assertTrue(records.committed.isEmpty());
 
         failure.set(null);
-        EndpointResponse answer = (EndpointResponse) dispatcher.invoke("POST", PATH, LAMP, Map.of(), caller("k-1"));
+        EndpointResponse answer = (EndpointResponse) dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(),
+            caller("k-1"), NO_TRACE);
 
         assertEquals(201, answer.status());
         assertEquals(2, handled.size());
@@ -238,13 +245,14 @@ class EndpointReplayTest {
             Duration.ofMillis(200));
         delay.set(Duration.ofMillis(300));
         assertThrows(EndpointDeadlineExceededException.class,
-            () -> dispatcher.invoke("POST", PATH, LAMP, Map.of(), caller("k-1")));
+            () -> dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller("k-1"), NO_TRACE));
         assertTrue(records.committed.isEmpty());
         assertTrue(handled.get(0).cancellation().isCancelled());
         assertEquals(List.of("deadline_exceeded"), outcomes);
 
         delay.set(Duration.ZERO);
-        EndpointResponse answer = (EndpointResponse) dispatcher.invoke("POST", PATH, LAMP, Map.of(), caller("k-1"));
+        EndpointResponse answer = (EndpointResponse) dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(),
+            caller("k-1"), NO_TRACE);
 
         assertEquals(201, answer.status());
         assertEquals(2, handled.size());
@@ -257,7 +265,7 @@ class EndpointReplayTest {
         Map<String, Object> large = Map.of("name", "x".repeat(EndpointReplay.MAX_BODY_BYTES));
 
         IllegalStateException failed = assertThrows(IllegalStateException.class,
-            () -> dispatcher.invoke("POST", PATH, large, Map.of(), caller("k-1")));
+            () -> dispatcher.invoke("POST", PATH, bodyOf(large), Map.of(), caller("k-1"), NO_TRACE));
 
         assertTrue(failed.getMessage().contains("65536"), failed.getMessage());
         assertTrue(records.committed.isEmpty());
@@ -269,7 +277,7 @@ class EndpointReplayTest {
         String envelope = "{\"id\":\"t-1\",\"name\":\"\"}";
         Map<String, Object> largest = Map.of("name", "x".repeat(EndpointReplay.MAX_BODY_BYTES - envelope.length()));
 
-        dispatcher().invoke("POST", PATH, largest, Map.of(), caller("k-1"));
+        dispatcher().invoke("POST", PATH, bodyOf(largest), Map.of(), caller("k-1"), NO_TRACE);
 
         assertEquals(EndpointReplay.MAX_BODY_BYTES, records.committed.values().iterator().next().body().length());
     }
@@ -277,10 +285,10 @@ class EndpointReplayTest {
     @Test
     void anAnswerWithoutABodyIsReplayedWithoutOne() {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher(contract(204));
-        dispatcher.invoke("POST", PATH, LAMP, Map.of(), caller("k-1"));
+        dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller("k-1"), NO_TRACE);
 
         EndpointReplay.Replayed again = assertInstanceOf(EndpointReplay.Replayed.class,
-            dispatcher.invoke("POST", PATH, LAMP, Map.of(), caller("k-1")));
+            dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller("k-1"), NO_TRACE));
 
         assertEquals(204, again.status());
         assertNull(again.body());
@@ -288,7 +296,8 @@ class EndpointReplayTest {
 
     @Test
     void anEndpointThatDoesNotReplayTakesNoKey() {
-        dispatcher(new EndpointContract(REQUEST, THING, 201)).invoke("POST", PATH, LAMP, Map.of(), caller("k-1"));
+        dispatcher(new EndpointContract(REQUEST, THING, 201)).invoke("POST", PATH, bodyOf(LAMP), Map.of(),
+            caller("k-1"), NO_TRACE);
 
         assertEquals(Optional.empty(), handled.get(0).idempotency());
         assertTrue(records.committed.isEmpty());
@@ -299,7 +308,7 @@ class EndpointReplayTest {
     void theCallerIsCheckedBeforeTheKey() {
         // Root BRX-RS-MANIFEST-022: authentication comes before the idempotency admission.
         assertThrows(EndpointAccessDeniedException.class,
-            () -> dispatcher().invoke("POST", PATH, LAMP, Map.of(), Map.of()));
+            () -> dispatcher().invoke("POST", PATH, bodyOf(LAMP), Map.of(), Map.of(), NO_TRACE));
     }
 
     @Test

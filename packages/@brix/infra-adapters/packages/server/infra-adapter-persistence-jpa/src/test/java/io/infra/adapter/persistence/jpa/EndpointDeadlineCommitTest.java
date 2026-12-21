@@ -6,6 +6,8 @@
  */
 package io.infra.adapter.persistence.jpa;
 
+import static io.infra.adapter.persistence.jpa.TestEndpointCalls.EMPTY_OBJECT;
+import static io.infra.adapter.persistence.jpa.TestEndpointCalls.NO_TRACE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -125,7 +127,7 @@ class EndpointDeadlineCommitTest {
     }
 
     private static Object post(DefaultPluginEndpointDispatcher dispatcher) {
-        return dispatcher.invoke("POST", PATH, Map.of(), Map.of(), Map.of());
+        return dispatcher.invoke("POST", PATH, EMPTY_OBJECT, Map.of(), Map.of(), NO_TRACE);
     }
 
     private long count() {

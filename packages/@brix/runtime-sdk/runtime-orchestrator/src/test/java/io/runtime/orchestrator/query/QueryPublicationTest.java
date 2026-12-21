@@ -6,6 +6,8 @@
  */
 package io.runtime.orchestrator.query;
 
+import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_BODY;
+import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_TRACE;
 import static io.runtime.orchestrator.query.QueryFixtures.CONSUMER;
 import static io.runtime.orchestrator.query.QueryFixtures.FIND_THING;
 import static io.runtime.orchestrator.query.QueryFixtures.PROVIDER;
@@ -69,7 +71,8 @@ class QueryPublicationTest {
         manager.start();
 
         assertEquals(Map.of("id", "7", "name", "thing"),
-            TestEndpointHandlers.body(dispatcher.invoke("GET", "/api/things/7", null, Map.of(), TENANT_REQUEST)));
+            TestEndpointHandlers.body(dispatcher.invoke("GET", "/api/things/7", NO_BODY, Map.of(), TENANT_REQUEST,
+                NO_TRACE)));
         assertEquals(TenantScope.tenant(100L), handler.scopes.get(0), "in the caller's tenant");
         assertEquals("1001", handler.seen.get(0).caller().principalId().orElseThrow(), "for the caller's user");
         assertTrue(manager.ready());
@@ -102,7 +105,7 @@ class QueryPublicationTest {
 
         assertTrue(manager.ready());
         BrixQueryException missing = assertThrows(BrixQueryException.class,
-            () -> dispatcher.invoke("GET", "/api/things/7", null, Map.of(), TENANT_REQUEST));
+            () -> dispatcher.invoke("GET", "/api/things/7", NO_BODY, Map.of(), TENANT_REQUEST, NO_TRACE));
         assertEquals(BrixQueryException.Code.PROVIDER_MISSING, missing.code());
     }
 

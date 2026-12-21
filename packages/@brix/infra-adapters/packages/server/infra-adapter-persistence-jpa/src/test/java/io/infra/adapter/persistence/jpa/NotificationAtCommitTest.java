@@ -6,6 +6,8 @@
  */
 package io.infra.adapter.persistence.jpa;
 
+import static io.infra.adapter.persistence.jpa.TestEndpointCalls.EMPTY_OBJECT;
+import static io.infra.adapter.persistence.jpa.TestEndpointCalls.NO_TRACE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -238,13 +240,13 @@ class NotificationAtCommitTest {
     }
 
     private static Object post(DefaultPluginEndpointDispatcher dispatcher) {
-        return dispatcher.invoke("POST", PATH, Map.of(), Map.of(), Map.of(
+        return dispatcher.invoke("POST", PATH, EMPTY_OBJECT, Map.of(), Map.of(
             "x-actor-id", List.of("u-1"),
             "x-auth-token-role", List.of("platform-admin"),
             "x-auth-token-type", List.of("access"),
             "x-auth-token-scope", List.of("PLATFORM"),
             "x-auth-permission", List.of(PERMISSION),
-            "Idempotency-Key", List.of("key-1")));
+            "Idempotency-Key", List.of("key-1")), NO_TRACE);
     }
 
     /** Keeps the endpoint's answer by JDBC in the owner's unit of work, as the runtime's store does. */

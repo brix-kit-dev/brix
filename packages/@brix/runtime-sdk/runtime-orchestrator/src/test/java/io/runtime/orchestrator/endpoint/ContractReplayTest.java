@@ -6,6 +6,8 @@
  */
 package io.runtime.orchestrator.endpoint;
 
+import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_TRACE;
+import static io.runtime.orchestrator.endpoint.TestEndpointCalls.bodyOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -454,7 +456,7 @@ class ContractReplayTest {
         if (key != null) {
             headers.put("Idempotency-Key", List.of(key));
         }
-        return dispatcher.invoke("POST", PATH, body, Map.of(), headers);
+        return dispatcher.invoke("POST", PATH, bodyOf(body), Map.of(), headers, NO_TRACE);
     }
 
     private DefaultPluginEndpointDispatcher dispatcher() {

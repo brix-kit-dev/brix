@@ -6,6 +6,8 @@
  */
 package io.brix.platform.admin.operational;
 
+import static io.brix.platform.admin.TestEndpointCalls.NO_TRACE;
+import static io.brix.platform.admin.TestEndpointCalls.bodyOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -351,7 +353,7 @@ class PlatformAdminTypedEntriesTest {
     private Object call(String endpointId, Object body, Map<String, List<String>> query,
             Map<String, List<String>> caller) {
         OperationalModuleDescriptor.EndpointDeclaration endpoint = descriptor.endpoints().get(endpointId);
-        return dispatcher.invoke(endpoint.method(), endpoint.path(), body, query, caller);
+        return dispatcher.invoke(endpoint.method(), endpoint.path(), bodyOf(body), query, caller, NO_TRACE);
     }
 
     private void refused(String endpointId, Object body, Map<String, List<String>> query,

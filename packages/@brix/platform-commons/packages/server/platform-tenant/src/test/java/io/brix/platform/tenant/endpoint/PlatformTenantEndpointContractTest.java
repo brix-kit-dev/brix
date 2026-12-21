@@ -5,6 +5,9 @@
  */
 package io.brix.platform.tenant.endpoint;
 
+import static io.brix.platform.tenant.endpoint.TestEndpointCalls.NO_BODY;
+import static io.brix.platform.tenant.endpoint.TestEndpointCalls.NO_TRACE;
+import static io.brix.platform.tenant.endpoint.TestEndpointCalls.bodyOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -111,8 +114,8 @@ class PlatformTenantEndpointContractTest {
             "x-auth-token-role", "actor", "x-auth-token-type", "access", "x-auth-token-scope", "actor",
             "x-auth-tenant-role-type", "OWNER", "x-auth-tenant-ref-id", "7"));
 
-        EndpointResponse answer = (EndpointResponse) dispatcher.invoke("GET", "/api/tenant/session", null, Map.of(),
-            owner);
+        EndpointResponse answer = (EndpointResponse) dispatcher.invoke("GET", "/api/tenant/session", NO_BODY, Map.of(),
+            owner, NO_TRACE);
 
         assertEquals(200, answer.status());
         JsonNode body = (JsonNode) answer.body();
@@ -122,7 +125,7 @@ class PlatformTenantEndpointContractTest {
         assertEquals(TENANT_PROFILE_READ, body.get("permissions").get(0).asString());
         assertEquals("TENANT", body.get("scopes").get(TENANT_PROFILE_READ).asString());
         assertThrows(EndpointRequestInvalidException.class, () -> dispatcher.invoke("GET", "/api/tenant/session",
-            null, Map.of("member", List.of("8")), owner));
+            NO_BODY, Map.of("member", List.of("8")), owner, NO_TRACE));
     }
 
     @Test
@@ -143,8 +146,8 @@ class PlatformTenantEndpointContractTest {
         Map<String, List<String>> invitee = headers(INVITEE);
 
         EndpointResponse answer = (EndpointResponse) dispatcher.invoke("POST",
-            "/api/tenant/first-owner-invitations/accept", Map.of("invitationToken", "raw-invite-token"), Map.of(),
-            invitee);
+            "/api/tenant/first-owner-invitations/accept", bodyOf(Map.of("invitationToken", "raw-invite-token")),
+            Map.of(), invitee, NO_TRACE);
 
         assertEquals(200, answer.status());
         JsonNode body = (JsonNode) answer.body();
@@ -154,7 +157,8 @@ class PlatformTenantEndpointContractTest {
         for (Map<String, Object> broken : List.<Map<String, Object>>of(Map.of("invitationToken", ""),
                 Map.of("token", "raw-invite-token"), Map.of())) {
             assertThrows(EndpointRequestInvalidException.class, () -> dispatcher.invoke("POST",
-                "/api/tenant/first-owner-invitations/accept", broken, Map.of(), invitee), broken.toString());
+                "/api/tenant/first-owner-invitations/accept", bodyOf(broken), Map.of(), invitee, NO_TRACE),
+                broken.toString());
         }
     }
 
@@ -255,12 +259,12 @@ class PlatformTenantEndpointContractTest {
     }
 
     private static Object accept(DefaultPluginEndpointDispatcher dispatcher, Object body, Map<String, String> caller) {
-        return dispatcher.invoke("POST", "/api/tenant/first-owner-invitations/accept", body, Map.of(),
-            headers(caller));
+        return dispatcher.invoke("POST", "/api/tenant/first-owner-invitations/accept", bodyOf(body), Map.of(),
+            headers(caller), NO_TRACE);
     }
 
     private static Object session(DefaultPluginEndpointDispatcher dispatcher, Map<String, String> caller) {
-        return dispatcher.invoke("GET", "/api/tenant/session", null, Map.of(), headers(caller));
+        return dispatcher.invoke("GET", "/api/tenant/session", NO_BODY, Map.of(), headers(caller), NO_TRACE);
     }
 
     private static void assertRefused(String code, int status, org.junit.jupiter.api.function.Executable call) {

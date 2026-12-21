@@ -6,6 +6,9 @@
  */
 package io.runtime.orchestrator.endpoint;
 
+import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_BODY;
+import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_TRACE;
+import static io.runtime.orchestrator.endpoint.TestEndpointCalls.bodyText;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -158,19 +161,19 @@ class EndpointExactNumbersTest {
 
         EndpointRequestInvalidException refused = assertTimeoutPreemptively(Duration.ofSeconds(10),
             () -> assertThrows(EndpointRequestInvalidException.class,
-                () -> dispatcher.invoke("GET", PATH, null, Map.of("amount", List.of("1e999999999")), Map.of())));
+                () -> dispatcher.invoke("GET", PATH, NO_BODY, Map.of("amount", List.of("1e999999999")), Map.of(),
+                    NO_TRACE)));
 
         assertEquals(List.of(Map.of("path", "/amount", "rule", "type")), refused.violations());
     }
 
-    /** Calls as the runtime's controller does: the body as the host's mapper reads it, and its text read exactly. */
+    /** Calls as the runtime's controller does: with the body's text, not read yet. */
     private static Object post(DefaultPluginEndpointDispatcher dispatcher, String text, String key) {
         Map<String, List<String>> headers = new HashMap<>(TestEndpointAccessPolicies.tenantOwner("u-1", "42"));
         if (key != null) {
             headers.put("Idempotency-Key", List.of(key));
         }
-        return dispatcher.invoke("POST", PATH, JSON.readValue(text, Object.class),
-            () -> EndpointNumbers.exactReader(JSON).readTree(text), Map.of(), headers, traceId -> { });
+        return dispatcher.invoke("POST", PATH, bodyText(text), Map.of(), headers, NO_TRACE);
     }
 
     private Payment payment() {

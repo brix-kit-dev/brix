@@ -6,6 +6,8 @@
  */
 package io.brix.platform.admin.handler;
 
+import static io.brix.platform.admin.TestEndpointCalls.NO_TRACE;
+import static io.brix.platform.admin.TestEndpointCalls.bodyOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -117,12 +119,13 @@ class CreateFirstAdminEndpointTest {
                 endpoint.path(), endpoint.accessPolicy(), new CreateFirstAdminHandler(context),
                 new EndpointContract(contract.requestSchemaRef(), contract.responseSchemaRef(), contract.status(),
                         contract.timeoutPolicyRef()))));
-        return dispatcher.invoke(endpoint.method(), endpoint.path(), request, Map.of(), Map.of(
+        return dispatcher.invoke(endpoint.method(), endpoint.path(), bodyOf(request), Map.of(), Map.of(
                 "x-actor-id", List.of("session-jti"),
                 "x-auth-token-role", List.of("bootstrap"),
                 "x-auth-token-type", List.of("BOOTSTRAP_SETUP"),
                 "x-auth-token-scope", List.of("BOOTSTRAP"),
-                "x-auth-permission", List.of("bootstrap:status", "bootstrap:session", "bootstrap:create-first-admin")));
+                "x-auth-permission", List.of("bootstrap:status", "bootstrap:session", "bootstrap:create-first-admin")),
+            NO_TRACE);
     }
 
     private OperationalModuleDescriptor.EndpointDeclaration endpoint() {

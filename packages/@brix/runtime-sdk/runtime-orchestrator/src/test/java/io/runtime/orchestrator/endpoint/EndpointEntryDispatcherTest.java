@@ -6,6 +6,9 @@
  */
 package io.runtime.orchestrator.endpoint;
 
+import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_BODY;
+import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_TRACE;
+import static io.runtime.orchestrator.endpoint.TestEndpointCalls.bodyOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -168,8 +171,8 @@ class EndpointEntryDispatcherTest {
             "x-trace-id", List.of("client-chosen"),
             "accept-language", List.of("ja"));
 
-        dispatcher.invoke("GET", "/api/x/plain", null, Map.of(), headers);
-        dispatcher.invoke("GET", "/api/platform/auth/setup/validate", null, Map.of(), headers);
+        dispatcher.invoke("GET", "/api/x/plain", NO_BODY, Map.of(), headers, NO_TRACE);
+        dispatcher.invoke("GET", "/api/platform/auth/setup/validate", NO_BODY, Map.of(), headers, NO_TRACE);
 
         assertEquals(Map.of("accept-language", List.of("ja")), seen.get("plain"));
         assertEquals(Map.of("accept-language", List.of("ja"), "authorization", List.of("Bearer one-time")),
@@ -193,14 +196,14 @@ class EndpointEntryDispatcherTest {
                 return "ok";
             }), TestEndpointContracts.any())));
 
-        dispatcher.invoke("POST", "/api/platform/bootstrap/create-first-admin", Map.of(), Map.of(), Map.of(
+        dispatcher.invoke("POST", "/api/platform/bootstrap/create-first-admin", bodyOf(Map.of()), Map.of(), Map.of(
             "authorization", List.of("Bearer the-session-token"),
             "x-actor-id", List.of("session-jti"),
             "x-auth-token-role", List.of("bootstrap"),
             "x-auth-token-type", List.of("BOOTSTRAP_SETUP"),
             "x-auth-token-scope", List.of("BOOTSTRAP"),
             "x-auth-permission", List.of("bootstrap:status", "bootstrap:session", "bootstrap:create-first-admin"),
-            "accept-language", List.of("ja")));
+            "accept-language", List.of("ja")), NO_TRACE);
 
         assertFalse(seen.get("bootstrap").containsKey("authorization"), "the handler never sees the session token");
         assertEquals(List.of("ja"), seen.get("bootstrap").get("accept-language"));
@@ -222,7 +225,7 @@ class EndpointEntryDispatcherTest {
             })));
         AtomicReference<String> reported = new AtomicReference<>();
 
-        dispatcher.invoke("GET", "/api/x/traced", null, Map.of(), Map.of(
+        dispatcher.invoke("GET", "/api/x/traced", NO_BODY, Map.of(), Map.of(
             "traceparent", List.of(CALLER_TRACEPARENT), "x-trace-id", List.of("client-chosen")), reported::set);
 
         TraceContext own = tracing.spans.get(0).trace();
@@ -287,7 +290,7 @@ class EndpointEntryDispatcherTest {
     }
 
     private static Object get(DefaultPluginEndpointDispatcher dispatcher, String path) {
-        return TestEndpointHandlers.body(dispatcher.invoke("GET", path, null, Map.of(), Map.of()));
+        return TestEndpointHandlers.body(dispatcher.invoke("GET", path, NO_BODY, Map.of(), Map.of(), NO_TRACE));
     }
 
     private static void assertWithin(Instant value, Instant from, Instant to) {

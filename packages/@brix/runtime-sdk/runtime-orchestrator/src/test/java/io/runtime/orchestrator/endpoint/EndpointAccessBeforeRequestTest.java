@@ -23,7 +23,6 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -302,44 +301,41 @@ class EndpointAccessBeforeRequestTest {
     }
 
     /**
-     * A request whose every part counts the reads made of it: the body as the host's mapper read it, its exact text
-     * (queue item 7, D123) and the query parameters.
+     * A request whose every part counts the reads made of it: its body, which comes unread (convergence list point
+     * 45k-2b-2), and the query parameters.
      */
     private static final class Request {
 
         private final AtomicInteger reads = new AtomicInteger();
         private final String label;
-        private final Object body;
-        private final JsonNode exact;
+        private final JsonNode body;
         private final Map<String, List<String>> query;
 
-        private Request(String label, Object body, JsonNode exact, Map<String, List<String>> query) {
+        private Request(String label, JsonNode body, Map<String, List<String>> query) {
             this.label = label;
-            this.body = body instanceof Map<?, ?> map ? new Counted<>(map, reads) : body;
-            this.exact = exact;
+            this.body = body;
             this.query = new Counted<>(query, reads);
         }
 
         static Request body(Object body) {
-            return new Request("body " + body, body, JSON.valueToTree(body), Map.of());
+            return new Request("body " + body, JSON.valueToTree(body), Map.of());
         }
 
         static Request exact(JsonNode exact) {
-            return new Request("exact body " + exact.toString().length() + " characters", Map.of("size", 1), exact,
-                Map.of());
+            return new Request("exact body " + exact.toString().length() + " characters", exact, Map.of());
         }
 
         static Request query(Map<String, List<String>> query) {
-            return new Request("query " + query, null, null, query);
+            return new Request("query " + query, null, query);
         }
 
         Object send(DefaultPluginEndpointDispatcher dispatcher, String method, String path,
                 Map<String, List<String>> headers) {
-            Supplier<JsonNode> exactBody = exact == null ? null : () -> {
+            EndpointRequestBody counted = () -> {
                 reads.incrementAndGet();
-                return exact;
+                return body;
             };
-            return dispatcher.invoke(method, path, body, exactBody, query, headers, traceId -> { });
+            return dispatcher.invoke(method, path, counted, query, headers, traceId -> { });
         }
 
         int reads() {

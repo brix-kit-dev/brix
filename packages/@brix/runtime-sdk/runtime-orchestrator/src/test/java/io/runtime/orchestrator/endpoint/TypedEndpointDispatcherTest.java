@@ -6,6 +6,9 @@
  */
 package io.runtime.orchestrator.endpoint;
 
+import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_BODY;
+import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_TRACE;
+import static io.runtime.orchestrator.endpoint.TestEndpointCalls.bodyOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -69,7 +72,7 @@ class TypedEndpointDispatcherTest {
             new EndpointContract(CREATE, THING, 201)));
 
         EndpointResponse response = (EndpointResponse) dispatcher.invoke("POST", "/api/test/things",
-            Map.of("name", "lamp", "size", 2, "tags", List.of("a")), Map.of(), Map.of());
+            bodyOf(Map.of("name", "lamp", "size", 2, "tags", List.of("a"))), Map.of(), Map.of(), NO_TRACE);
 
         assertEquals(new CreateThing("lamp", 2, List.of("a")), received.get().body());
         assertEquals(201, response.status());
@@ -83,8 +86,8 @@ class TypedEndpointDispatcherTest {
             new EndpointContract(CREATE, THING, 201)));
 
         EndpointRequestInvalidException refused = assertThrows(EndpointRequestInvalidException.class,
-            () -> dispatcher.invoke("POST", "/api/test/things", Map.of("name", "", "size", 50, "colour", "red"),
-                Map.of(), Map.of()));
+            () -> dispatcher.invoke("POST", "/api/test/things", bodyOf(Map.of("name", "", "size", 50, "colour", "red")),
+                Map.of(), Map.of(), NO_TRACE));
 
         List<String> rules = refused.violations().stream().map(violation -> violation.get("rule")).sorted().toList();
         assertEquals(List.of("additionalProperties", "maximum", "minLength"), rules);
@@ -100,7 +103,8 @@ class TypedEndpointDispatcherTest {
             new ListHandler(), new EndpointContract(LIST, TestEndpointContracts.ANY_ANSWER, 200)));
 
         dispatcher.invoke("GET", "/api/test/owners/o-1/things",
-            null, Map.of("page", List.of("2"), "size", List.of("5"), "sort", List.of("name,desc")), Map.of());
+            NO_BODY, Map.of("page", List.of("2"), "size", List.of("5"), "sort", List.of("name,desc")), Map.of(),
+            NO_TRACE);
 
         ListThings request = (ListThings) received.get().body();
         assertEquals(new ListThings("o-1", 2, 5, List.of("name,desc")), request);
@@ -108,9 +112,9 @@ class TypedEndpointDispatcherTest {
         assertEquals(5, page.offset());
         assertTrue(page.sort().get(0).descending());
         assertThrows(EndpointRequestInvalidException.class, () -> dispatcher.invoke("GET",
-            "/api/test/owners/o-1/things", null, Map.of("size", List.of("500")), Map.of()));
+            "/api/test/owners/o-1/things", NO_BODY, Map.of("size", List.of("500")), Map.of(), NO_TRACE));
         assertThrows(EndpointRequestInvalidException.class, () -> dispatcher.invoke("GET",
-            "/api/test/owners/o-1/things", null, Map.of("page", List.of("two")), Map.of()));
+            "/api/test/owners/o-1/things", NO_BODY, Map.of("page", List.of("two")), Map.of(), NO_TRACE));
     }
 
     @Test
@@ -122,7 +126,7 @@ class TypedEndpointDispatcherTest {
             new EndpointContract(ABSENT, THING, 201)));
 
         IllegalStateException failure = assertThrows(IllegalStateException.class, () -> dispatcher.invoke("POST",
-            "/api/test/things", Map.of("name", "lamp", "size", 2), Map.of(), Map.of()));
+            "/api/test/things", bodyOf(Map.of("name", "lamp", "size", 2)), Map.of(), Map.of(), NO_TRACE));
 
         assertTrue(failure.getMessage().contains(ABSENT), failure.getMessage());
         assertNull(received.get());
@@ -134,7 +138,7 @@ class TypedEndpointDispatcherTest {
             new EndpointContract(CREATE, ABSENT, 201)));
 
         IllegalStateException failure = assertThrows(IllegalStateException.class, () -> dispatcher.invoke("POST",
-            "/api/test/things", Map.of("name", "lamp", "size", 2), Map.of(), Map.of()));
+            "/api/test/things", bodyOf(Map.of("name", "lamp", "size", 2)), Map.of(), Map.of(), NO_TRACE));
 
         assertTrue(failure.getMessage().contains(ABSENT), failure.getMessage());
         assertNull(received.get());
@@ -148,7 +152,7 @@ class TypedEndpointDispatcherTest {
             new EndpointContract(NO_REQUEST, THING, 200)));
 
         assertThrows(EndpointResponseInvalidException.class,
-            () -> dispatcher.invoke("POST", "/api/test/things", Map.of(), Map.of(), Map.of()));
+            () -> dispatcher.invoke("POST", "/api/test/things", bodyOf(Map.of()), Map.of(), Map.of(), NO_TRACE));
         assertFalse(boundary.committed);
     }
 
@@ -161,8 +165,8 @@ class TypedEndpointDispatcherTest {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher(route("DELETE", "/api/test/things/{id}", remove,
             new EndpointContract(BY_ID, TestEndpointContracts.NO_CONTENT, 204)));
 
-        EndpointResponse response = (EndpointResponse) dispatcher.invoke("DELETE", "/api/test/things/t-9", null,
-            Map.of(), Map.of());
+        EndpointResponse response = (EndpointResponse) dispatcher.invoke("DELETE", "/api/test/things/t-9", NO_BODY,
+            Map.of(), Map.of(), NO_TRACE);
 
         assertEquals("t-9", ((JsonNode) received.get().body()).get("id").asString());
         assertEquals(204, response.status());
@@ -181,7 +185,7 @@ class TypedEndpointDispatcherTest {
             new EndpointContract(NO_REQUEST, THING, 200))));
 
         assertThrows(EndpointDeadlineExceededException.class,
-            () -> dispatcher.invoke("GET", "/api/test/slow", null, Map.of(), Map.of()));
+            () -> dispatcher.invoke("GET", "/api/test/slow", NO_BODY, Map.of(), Map.of(), NO_TRACE));
         assertTrue(received.get().cancellation().isCancelled());
         assertFalse(boundary.committed);
     }
@@ -200,7 +204,7 @@ class TypedEndpointDispatcherTest {
             new EndpointContract(NO_REQUEST, THING, 200))));
 
         assertThrows(EndpointDeadlineExceededException.class,
-            () -> dispatcher.invoke("POST", "/api/test/late", Map.of(), Map.of(), Map.of()));
+            () -> dispatcher.invoke("POST", "/api/test/late", bodyOf(Map.of()), Map.of(), Map.of(), NO_TRACE));
         assertTrue(received.get().cancellation().isCancelled());
         assertFalse(boundary.committed);
     }
@@ -219,7 +223,7 @@ class TypedEndpointDispatcherTest {
             new EndpointContract(NO_REQUEST, THING, 200))));
 
         assertThrows(EndpointDeadlineExceededException.class,
-            () -> dispatcher.invoke("POST", "/api/test/late", Map.of(), Map.of(), Map.of()));
+            () -> dispatcher.invoke("POST", "/api/test/late", bodyOf(Map.of()), Map.of(), Map.of(), NO_TRACE));
         assertTrue(received.get().cancellation().isCancelled());
     }
 
@@ -234,7 +238,7 @@ class TypedEndpointDispatcherTest {
         dispatcher.replaceSnapshot(List.of(route("POST", "/api/test/prompt", prompt,
             new EndpointContract(NO_REQUEST, THING, 200))));
 
-        dispatcher.invoke("POST", "/api/test/prompt", Map.of(), Map.of(), Map.of());
+        dispatcher.invoke("POST", "/api/test/prompt", bodyOf(Map.of()), Map.of(), Map.of(), NO_TRACE);
 
         assertFalse(received.get().cancellation().isCancelled());
         assertTrue(boundary.committed);

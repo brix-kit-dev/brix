@@ -15,6 +15,8 @@
  */
 package io.runtime.orchestrator.plugin;
 
+import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_BODY;
+import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_TRACE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -954,10 +956,10 @@ class PluginRuntimeManagerTest {
         assertEquals(1, dispatcher.routes().size());
         EndpointAccessDeniedException denied = assertThrows(
             EndpointAccessDeniedException.class,
-            () -> dispatcher.invoke("GET", "/api/v1/tenants", null, Map.of(), Map.of()));
+            () -> dispatcher.invoke("GET", "/api/v1/tenants", NO_BODY, Map.of(), Map.of(), NO_TRACE));
         assertEquals(401, denied.status());
-        assertAnsweredThing(dispatcher.invoke("GET", "/api/v1/tenants", null, Map.of(),
-            TestEndpointAccessPolicies.tenantOwner("1001", "42")));
+        assertAnsweredThing(dispatcher.invoke("GET", "/api/v1/tenants", NO_BODY, Map.of(),
+            TestEndpointAccessPolicies.tenantOwner("1001", "42"), NO_TRACE));
     }
 
     @Test
@@ -977,8 +979,8 @@ class PluginRuntimeManagerTest {
 
         manager.start();
 
-        assertAnsweredThing(dispatcher.invoke("GET", "/api/v1/tenants", null, Map.of(),
-            TestEndpointAccessPolicies.tenantOwner("1001", "42")));
+        assertAnsweredThing(dispatcher.invoke("GET", "/api/v1/tenants", NO_BODY, Map.of(),
+            TestEndpointAccessPolicies.tenantOwner("1001", "42"), NO_TRACE));
     }
 
     @Test

@@ -15,6 +15,8 @@
  */
 package io.infra.adapter.persistence.jpa;
 
+import static io.infra.adapter.persistence.jpa.TestEndpointCalls.EMPTY_OBJECT;
+import static io.infra.adapter.persistence.jpa.TestEndpointCalls.NO_TRACE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -358,7 +360,7 @@ class UnitOfWorkPastDeadlineTest {
         });
 
         PersistenceCapabilityException late = assertThrows(PersistenceCapabilityException.class,
-            () -> dispatcher.invoke("POST", PATH, Map.of(), Map.of(), Map.of()));
+            () -> dispatcher.invoke("POST", PATH, EMPTY_OBJECT, Map.of(), Map.of(), NO_TRACE));
 
         assertTimeout(late);
         assertEquals(Optional.empty(), unitOfWork.readOnly(() -> notes.findById(4L)));
@@ -374,7 +376,7 @@ class UnitOfWorkPastDeadlineTest {
         });
 
         assertTimeout(assertThrows(PersistenceCapabilityException.class,
-            () -> dispatcher.invoke("POST", PATH, Map.of(), Map.of(), Map.of())));
+            () -> dispatcher.invoke("POST", PATH, EMPTY_OBJECT, Map.of(), Map.of(), NO_TRACE)));
     }
 
     /** Runs {@code late} as the first statement of a unit of work past its deadline, which holds no connection yet. */

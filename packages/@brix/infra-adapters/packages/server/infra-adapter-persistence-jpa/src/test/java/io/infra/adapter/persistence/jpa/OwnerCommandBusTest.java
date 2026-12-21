@@ -6,6 +6,8 @@
  */
 package io.infra.adapter.persistence.jpa;
 
+import static io.infra.adapter.persistence.jpa.TestEndpointCalls.EMPTY_OBJECT;
+import static io.infra.adapter.persistence.jpa.TestEndpointCalls.NO_TRACE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -281,7 +283,8 @@ class OwnerCommandBusTest {
                 Map.of("resourcePolicyRef", "public-data"), Map.of("mode", "forbidden")), handler,
             TestEndpointSchemas.any())));
 
-        assertRefusedAtOnce(() -> dispatcher.invoke("POST", "/api/test/stock", Map.of(), Map.of(), Map.of()));
+        assertRefusedAtOnce(() -> dispatcher.invoke("POST", "/api/test/stock", EMPTY_OBJECT, Map.of(), Map.of(),
+            NO_TRACE));
     }
 
     /** {@code handled} waits for the receipt of a command it sent: refused long before its 20 s deadline, nothing kept. */

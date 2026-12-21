@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
 import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
@@ -46,6 +47,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.util.unit.DataSize;
 
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
+import io.runtime.orchestrator.endpoint.EndpointRequestBody;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.PluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.RequestBodyLimitFilter;
@@ -282,9 +284,10 @@ class RuntimeShellBootstrapAutoConfigurationTest {
         public Object invoke(
                 String method,
                 String path,
-                Object body,
+                EndpointRequestBody body,
                 Map<String, List<String>> queryParameters,
-                Map<String, List<String>> headers) {
+                Map<String, List<String>> headers,
+                Consumer<String> traceIds) {
             this.headers = headers;
             return Map.of(
                     "ok", true,

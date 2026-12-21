@@ -315,6 +315,17 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A dispatcher has one way in, and a request body is read once** (standard-link plan §11.1, point 45k-2b-2). The
+  runtime read a JSON body twice, with the host's mapper and again with every decimal digit, and its dispatcher took a
+  body read already through three more `invoke` methods, which only tests and a host's own dispatcher used.
+  - `PluginEndpointDispatcher` has one `invoke`, which takes an `EndpointRequestBody` not read yet and a receiver for
+    the call's trace id. The `invoke` methods that took a body read already, and their defaults, are gone; a host's
+    own dispatcher implements the one that is left.
+  - `EndpointRequestBody` has one method, `read()`, which reads the body into a tree that keeps every decimal digit.
+    `value()`, `exact()` and `EndpointRequestBody.read(Object, Supplier)` are gone.
+  - The JSON text `null` is a body that is not an object, as a list or a number is: a `POST`, `PUT` or `PATCH` with it
+    is answered 400 `endpoint.invalid_request` (`$`, `type`). It was taken for a request without a body.
+
 - **Every endpoint names both its schemas, and the runtime checks every call against them** (standard-link plan
   §11.1, point 45k-2b-1). A blank schema reference, or a schema the class path did not hold when a call came, left that
   side of the call unchecked, and the check for a secret or credential in a replayed answer skipped a schema it did not

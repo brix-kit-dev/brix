@@ -21,7 +21,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.function.Supplier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -85,16 +84,15 @@ final class TypedEndpoints {
      * @param route the route
      * @param handler its handler
      * @param method the request's method
-     * @param body the request body, or {@code null}
-     * @param exactBody reads the body's JSON text with every decimal digit; {@code null}, or a reading of
-     *     {@code null}, when the caller has no text
+     * @param body the request body as {@link EndpointRequestBody#read()} reads it, with every decimal digit;
+     *     {@code null} when the request has none
      * @param query the query parameters
      * @param pathVariables the path variables
      * @return the request
      * @throws EndpointRequestInvalidException when it breaks the request schema or does not read as {@code B}
      */
-    Input input(EndpointRoute route, TypedEndpointHandler<?, ?> handler, String method, Object body,
-            Supplier<JsonNode> exactBody, Map<String, List<String>> query, Map<String, String> pathVariables) {
+    Input input(EndpointRoute route, TypedEndpointHandler<?, ?> handler, String method, JsonNode body,
+            Map<String, List<String>> query, Map<String, String> pathVariables) {
         EndpointContract contract = route.contract();
         // Convergence list point 45k-2b-1: both schemas come first. The runtime starts no endpoint without them, so one
         // that is not there is its own mistake: the call fails before the handler runs, and nothing goes unchecked.
@@ -104,13 +102,12 @@ final class TypedEndpoints {
         if (BODY_METHODS.contains(method)) {
             if (body != null) {
                 // Standard-link plan queue item 7, D123: the numbers the client wrote, not their nearest doubles. A body
-                // that came read already, without its text, is all there is.
-                JsonNode exact = exactBody != null ? exactBody.get() : null;
-                JsonNode tree = exact != null ? exact : json.valueToTree(body);
-                if (!tree.isObject()) {
+                // that is not an object, the JSON text null among them, is not a request (convergence list point
+                // 45k-2b-2).
+                if (!body.isObject()) {
                     throw invalid("$", "type");
                 }
-                request.setAll((ObjectNode) tree);
+                request.setAll((ObjectNode) body);
             }
         } else if (query != null) {
             query.forEach((name, values) -> request.set(name, parameter(schema, name, values)));

@@ -6,8 +6,6 @@
  */
 package io.runtime.orchestrator.endpoint;
 
-import java.util.function.Supplier;
-
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -22,14 +20,16 @@ import tools.jackson.databind.JsonNode;
  * {@link EndpointRequestTooLargeException} (D280), and one that does not arrive in the time the host waits for it with
  * {@link EndpointRequestTimeoutException} (D281).</p>
  *
+ * <p>It is read once, into the tree the handler's request is built from, which keeps every decimal digit the client
+ * wrote (queue item 7, D123). The dispatcher takes no body read already (convergence list point 45k-2b-2).</p>
+ *
  * @author Runtime SDK Team
  * @since 3.4.0
  */
 public interface EndpointRequestBody {
 
     /**
-     * Reads the body as the host's JSON mapper reads it, which a handler of the old shape gets: a decimal is a
-     * {@code Double}.
+     * Reads the body into a tree that keeps every decimal digit the client wrote (queue item 7, D123).
      *
      * <p>A dispatcher asks for it once for every call that passed its access checks, also for a {@code GET}: a query
      * that the host cannot read is reported here (standard-link plan §11.1, point 45i).</p>
@@ -40,34 +40,5 @@ public interface EndpointRequestBody {
      * @throws EndpointRequestTooLargeException when it is longer than the host takes
      * @throws EndpointRequestTimeoutException when it does not arrive in the time the host waits for it
      */
-    Object value();
-
-    /**
-     * Reads the body into a tree that keeps every decimal digit the client wrote (queue item 7, D123), which a typed
-     * handler's request is built from. It is asked for only after {@link #value()} has read the body.
-     *
-     * @return the tree; {@code null} when the body came already read, without its text
-     */
-    JsonNode exact();
-
-    /**
-     * Returns a body read already, as a dispatcher that takes one passes it on.
-     *
-     * @param value the body as the host's JSON mapper read it, or {@code null}
-     * @param exact reads the same text with every decimal digit; {@code null} when there is no text
-     * @return the body
-     */
-    static EndpointRequestBody read(Object value, Supplier<JsonNode> exact) {
-        return new EndpointRequestBody() {
-            @Override
-            public Object value() {
-                return value;
-            }
-
-            @Override
-            public JsonNode exact() {
-                return exact == null ? null : exact.get();
-            }
-        };
-    }
+    JsonNode read();
 }

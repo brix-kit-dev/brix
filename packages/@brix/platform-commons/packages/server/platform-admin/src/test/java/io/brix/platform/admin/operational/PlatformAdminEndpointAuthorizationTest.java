@@ -1,5 +1,7 @@
 package io.brix.platform.admin.operational;
 
+import static io.brix.platform.admin.TestEndpointCalls.NO_TRACE;
+import static io.brix.platform.admin.TestEndpointCalls.bodyOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -261,8 +263,8 @@ class PlatformAdminEndpointAuthorizationTest {
     private Object invoke(String endpointId, Map<String, List<String>> caller) {
         OperationalModuleDescriptor.EndpointDeclaration endpoint = descriptor.endpoints().get(endpointId);
         String path = endpoint.path().replaceAll("\\{[^/]+}", "7");
-        EndpointResponse answer = (EndpointResponse) dispatcher.invoke(endpoint.method(), path, Map.of(), Map.of(),
-            caller);
+        EndpointResponse answer = (EndpointResponse) dispatcher.invoke(endpoint.method(), path, bodyOf(Map.of()),
+            Map.of(), caller, NO_TRACE);
         return ((JsonNode) answer.body()).asString();
     }
 

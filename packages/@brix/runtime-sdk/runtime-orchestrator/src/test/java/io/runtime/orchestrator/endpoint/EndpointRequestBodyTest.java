@@ -18,10 +18,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import java.io.IOException;
+import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -167,6 +169,41 @@ class EndpointRequestBodyTest {
         assertEquals(nothing, plainBody.getAndSet(null));
         assertInvalid(send(runtime(null), get(PLAIN).contentType(MediaType.APPLICATION_JSON).content("{\"a\": ")),
             "a GET's JSON body that is not JSON text");
+    }
+
+    @Test
+    void theJsonTextNullIsABodyThatIsNotAnObjectNotARequestWithoutABody() throws Exception {
+        // Convergence list point 45k-2b-2: a body is read once, into the tree that keeps every decimal digit, and null
+        // is not an object, as a list or a number is not. The host's mapper read it as no body before.
+        for (String path : List.of(TYPED, PLAIN)) {
+            for (String text : List.of("null", " null ", "[]", "1")) {
+                MockHttpServletResponse answer = send(runtime(null),
+                    post(path).contentType(MediaType.APPLICATION_JSON).content(text));
+
+                assertEquals(400, answer.getStatus(), path + " " + text);
+                JsonNode body = JSON.readTree(answer.getContentAsString());
+                assertEquals(EndpointRequestInvalidException.CODE, body.get("errorCode").asString(), path + " " + text);
+                assertEquals(List.of(Map.of("path", "$", "rule", "type")),
+                    JSON.convertValue(body.get("violations"), List.class), path + " " + text);
+            }
+        }
+        assertEquals(0, handled.get());
+    }
+
+    @Test
+    void aDispatcherIsCalledOneWayWithTheBodyNotReadYet() {
+        // Convergence list point 45k-2b-2: no way in takes a body read already, and a body has one reading, the tree
+        // that keeps every decimal digit.
+        List<String> ways = Arrays.stream(PluginEndpointDispatcher.class.getMethods())
+            .filter(method -> method.getName().equals("invoke"))
+            .map(method -> Arrays.stream(method.getParameterTypes()).map(Class::getSimpleName).toList().toString())
+            .toList();
+        assertEquals(List.of("[String, String, EndpointRequestBody, Map, Map, Consumer]"), ways);
+        List<String> readings = Arrays.stream(EndpointRequestBody.class.getMethods())
+            .filter(method -> !Modifier.isStatic(method.getModifiers()))
+            .map(method -> method.getName() + ": " + method.getReturnType().getSimpleName())
+            .toList();
+        assertEquals(List.of("read: JsonNode"), readings);
     }
 
     @Test
@@ -435,36 +472,6 @@ class EndpointRequestBodyTest {
         request.setContentType(MediaType.APPLICATION_JSON_VALUE);
         request.setContent(content);
         return request;
-    }
-
-    @Test
-    void aDispatcherOfAHostsOwnGetsTheBodyReadFirstAsBefore() throws Exception {
-        // A host that provides its own PluginEndpointDispatcher keeps working (root BRX-RS-CAP-019).
-        AtomicReference<Object> received = new AtomicReference<>();
-        PluginEndpointDispatcher own = new PluginEndpointDispatcher() {
-            @Override
-            public void replaceSnapshot(java.util.Collection<EndpointRoute> routes) {
-            }
-
-            @Override
-            public Object invoke(String method, String path, Object body, Map<String, List<String>> queryParameters,
-                    Map<String, List<String>> headers) {
-                received.set(body);
-                return Map.of("ok", true);
-            }
-
-            @Override
-            public List<EndpointRoute> routes() {
-                return List.of();
-            }
-        };
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(new RuntimeShellEndpointController(own, () -> null, JSON)).build();
-
-        assertEquals(200, send(mvc, post(PLAIN).contentType(MediaType.APPLICATION_JSON)
-            .content("{\"amount\": 2.5}")).getStatus());
-        assertEquals(Map.of("amount", 2.5), received.get());
-        assertEquals(400, send(mvc, post(PLAIN).contentType(MediaType.APPLICATION_JSON).content("{")).getStatus());
-        assertEquals(415, send(mvc, post(PLAIN).contentType(MediaType.TEXT_PLAIN).content("x")).getStatus());
     }
 
     @Test

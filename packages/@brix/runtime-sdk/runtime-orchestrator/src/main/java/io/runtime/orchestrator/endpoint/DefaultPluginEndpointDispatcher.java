@@ -207,55 +207,13 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
     public Object invoke(
             String method,
             String path,
-            Object body,
-            Map<String, List<String>> queryParameters,
-            Map<String, List<String>> headers) {
-        return invoke(method, path, body, queryParameters, headers, traceId -> { });
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public Object invoke(
-            String method,
-            String path,
-            Object body,
-            Map<String, List<String>> queryParameters,
-            Map<String, List<String>> headers,
-            Consumer<String> traceIds) {
-        return invoke(method, path, body, null, queryParameters, headers, traceIds);
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public Object invoke(
-            String method,
-            String path,
-            Object body,
-            Supplier<JsonNode> exactBody,
-            Map<String, List<String>> queryParameters,
-            Map<String, List<String>> headers,
-            Consumer<String> traceIds) {
-        return invoke(method, path, EndpointRequestBody.read(body, exactBody), queryParameters, headers, traceIds);
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public Object invoke(
-            String method,
-            String path,
             EndpointRequestBody body,
             Map<String, List<String>> queryParameters,
             Map<String, List<String>> headers,
             Consumer<String> traceIds) {
+        // Convergence list point 45k-2b-2: the one way in, with the body not read yet.
+        Objects.requireNonNull(body, "body must not be null");
         Objects.requireNonNull(traceIds, "traceIds must not be null");
-        // A caller that passes a null body to invoke(..., traceIds) lands here: no body, as before.
-        EndpointRequestBody requestBody = body != null ? body : EndpointRequestBody.read(null, null);
         String normalizedMethod = normalizeMethod(method);
         String requestPath = requirePath(path);
         Map<String, List<String>> normalizedHeaders = normalizeHeaders(headers);
@@ -283,7 +241,7 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
         boolean replayed = false;
         try {
             traceIds.accept(traceId);
-            Object result = dispatch(current, match, normalizedMethod, requestBody,
+            Object result = dispatch(current, match, normalizedMethod, body,
                 queryParameters != null ? queryParameters : Map.of(), normalizedHeaders, deadline, trace, traceId);
             status = result instanceof EndpointResponse response ? response.status() : 200;
             if (result instanceof EndpointReplay.Replayed again) {
@@ -338,10 +296,11 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
 
         // Root BRX-RS-MANIFEST-022: only then is the request normalized, its body read first (queue item 10, Q10b, D130):
         // a body that is not JSON text is an invalid request (D131), one of another content type is not read (D132).
-        // The request is then checked against its schema: every handler is typed (convergence list point 45k-2a).
-        Object value = body.value();
-        TypedEndpoints.Input input = typed.input(route, route.handler(), method, value,
-            value == null ? null : body::exact, queryParameters, match.pathVariables());
+        // It is read once, keeping every decimal digit (D123; convergence list point 45k-2b-2). The request is then
+        // checked against its schema: every handler is typed (convergence list point 45k-2a).
+        JsonNode sent = body.read();
+        TypedEndpoints.Input input = typed.input(route, route.handler(), method, sent, queryParameters,
+            match.pathVariables());
         Object request = input.value();
         JsonNode requestTree = input.tree();
 

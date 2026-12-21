@@ -8,10 +8,13 @@ package io.runtime.orchestrator.endpoint;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.time.Duration;
 import java.util.Collection;
@@ -23,10 +26,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import io.runtime.sdk.capability.AuthenticatedPrincipal;
 import io.runtime.sdk.capability.AuthCapability;
@@ -480,6 +490,47 @@ class RuntimeShellEndpointControllerTest {
         assertEquals(Map.of("errorCode", "endpoint.rejected", "message", "endpoint.rejected"), rejected.getBody());
     }
 
+    @Test
+    void aDispatcherOfAHostsOwnGetsTheBodyUnreadAndItReadsAsTheRuntimeReadsIt() throws Exception {
+        // A host may provide its own PluginEndpointDispatcher: the controller calls it the one way, with the body not
+        // read yet (convergence list point 45k-2b-2). Its reading keeps every decimal digit and fails as the runtime's.
+        AtomicReference<JsonNode> received = new AtomicReference<>();
+        PluginEndpointDispatcher own = new PluginEndpointDispatcher() {
+            @Override
+            public void replaceSnapshot(Collection<EndpointRoute> routes) {
+            }
+
+            @Override
+            public Object invoke(String method, String path, EndpointRequestBody body,
+                    Map<String, List<String>> queryParameters, Map<String, List<String>> headers,
+                    Consumer<String> traceIds) {
+                received.set(body.read());
+                return Map.of("ok", true);
+            }
+
+            @Override
+            public List<EndpointRoute> routes() {
+                return List.of();
+            }
+        };
+        RuntimeShellEndpointController controller = new RuntimeShellEndpointController(own, () -> null,
+            JsonMapper.builder().build());
+
+        assertEquals(200, controller.dispatch(post("application/json", "{\"amount\": 2.5}")).getStatusCode().value());
+        assertTrue(received.get().get("amount").isBigDecimal(), received.get().toString());
+        assertEquals(new BigDecimal("2.5"), received.get().get("amount").decimalValue());
+        assertEquals(400, controller.dispatch(post("application/json", "{")).getStatusCode().value());
+        assertThrows(HttpMediaTypeNotSupportedException.class, () -> controller.dispatch(post("text/plain", "x")));
+    }
+
+    /** A {@code POST} with a body, as a servlet container hands it over. */
+    private static MockHttpServletRequest post(String contentType, String content) {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/test/plain");
+        request.setContentType(contentType);
+        request.setContent(content.getBytes(StandardCharsets.UTF_8));
+        return request;
+    }
+
     private static ResponseEntity<Object> dispatchThrowing(RuntimeException failure) {
         PluginEndpointDispatcher dispatcher = new PluginEndpointDispatcher() {
             @Override
@@ -487,8 +538,9 @@ class RuntimeShellEndpointControllerTest {
             }
 
             @Override
-            public Object invoke(String method, String path, Object body, Map<String, List<String>> queryParameters,
-                    Map<String, List<String>> headers) {
+            public Object invoke(String method, String path, EndpointRequestBody body,
+                    Map<String, List<String>> queryParameters, Map<String, List<String>> headers,
+                    Consumer<String> traceIds) {
                 throw failure;
             }
 
@@ -562,9 +614,10 @@ class RuntimeShellEndpointControllerTest {
         public Object invoke(
                 String method,
                 String path,
-                Object body,
+                EndpointRequestBody body,
                 Map<String, List<String>> queryParameters,
-                Map<String, List<String>> headers) {
+                Map<String, List<String>> headers,
+                Consumer<String> traceIds) {
             this.headers = headers;
             return answer;
         }

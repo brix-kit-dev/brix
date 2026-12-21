@@ -36,7 +36,6 @@ import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -78,17 +77,8 @@ public class RuntimeShellEndpointController {
     private static final String COOKIE_HEADER = "cookie";
 
     /** The body of a call whose query cannot be read: it fails as a body that is not JSON text does. */
-    private static final EndpointRequestBody UNREADABLE_QUERY = new EndpointRequestBody() {
-        @Override
-        public Object value() {
-            throw new EndpointRequestInvalidException(List.of(Map.of("path", "$", "rule", "query")));
-        }
-
-        @Override
-        public JsonNode exact() {
-            value();
-            return null;
-        }
+    private static final EndpointRequestBody UNREADABLE_QUERY = () -> {
+        throw new EndpointRequestInvalidException(List.of(Map.of("path", "$", "rule", "query")));
     };
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(RuntimeShellEndpointController.class);
@@ -168,7 +158,7 @@ public class RuntimeShellEndpointController {
     public ResponseEntity<Object> dispatch(HttpServletRequest request) throws HttpMediaTypeNotSupportedException {
         AtomicReference<String> traceId = new AtomicReference<>();
         // Root BRX-RS-MANIFEST-022 (3.4.0); standard-link plan queue item 10, Q10b, D130: the body is read by the
-        // dispatcher, after the access checks. A typed endpoint still reads its text with every decimal digit (D123).
+        // dispatcher, after the access checks, once, with every decimal digit (D123; convergence list point 45k-2b-2).
         EndpointRequestBody body = new ServletRequestBody(request, json);
         try {
             Map<String, List<String>> query = Map.of();

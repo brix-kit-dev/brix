@@ -21,10 +21,10 @@ For each request, in this order (root BRX-RS-MANIFEST-022):
 3. Checks the caller, the tenant context and the permissions the manifest names. It looks only at what the host
    verified about the caller, never at the request. A call it refuses gets 401 or 403, whatever its request
    ([Failures](#failures)).
-4. Builds the request. Only now does it read the body, which has to be JSON: `application/json` or
-   `application/*+json`. The request is the body of a `POST`, `PUT` or `PATCH`, or the query parameters of any other
-   method, together with the path variables. It checks them against the request schema. A request that breaks it never
-   reaches your handler.
+4. Builds the request. Only now does it read the body, once, with every decimal digit; the body has to be JSON:
+   `application/json` or `application/*+json`. The request is the body of a `POST`, `PUT` or `PATCH`, which has to be
+   a JSON object (`null`, a list or a number is not one), or the query parameters of any other method, together with
+   the path variables. It checks them against the request schema. A request that breaks it never reaches your handler.
 5. Takes one of the endpoint's permits, or answers 503 at once when all are taken ([Deadlines and
    limits](#deadlines-and-limits)).
 6. On an endpoint that [replays its results](#repeating-a-call), checks the call's key.

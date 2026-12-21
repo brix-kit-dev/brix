@@ -6,6 +6,8 @@
  */
 package io.runtime.orchestrator.endpoint;
 
+import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_TRACE;
+import static io.runtime.orchestrator.endpoint.TestEndpointCalls.bodyOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -183,8 +185,8 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
             TestEndpointContracts.any())), grants());
 
         assertEquals("handled", TestEndpointHandlers.body(bounded.invoke("POST", "/api/platform/tenants",
-            Map.of("code", "acme"), Map.of(),
-            tenantCaller("42", "actor", "MEMBER", "77"))));
+            bodyOf(Map.of("code", "acme")), Map.of(),
+            tenantCaller("42", "actor", "MEMBER", "77"), NO_TRACE)));
         assertEquals(List.of(Optional.of("42")), boundaryTenants);
     }
 
@@ -390,8 +392,8 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
     }
 
     private Object invoke(Map<String, List<String>> headers) {
-        return TestEndpointHandlers.body(
-            dispatcher.invoke("POST", "/api/platform/tenants", Map.of("code", "acme"), Map.of(), headers));
+        return TestEndpointHandlers.body(dispatcher.invoke("POST", "/api/platform/tenants",
+            bodyOf(Map.of("code", "acme")), Map.of(), headers, NO_TRACE));
     }
 
     private void assertDenied(int status, String errorCode, Map<String, List<String>> headers) {
