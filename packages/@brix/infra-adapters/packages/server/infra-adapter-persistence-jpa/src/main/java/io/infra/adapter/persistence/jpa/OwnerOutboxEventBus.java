@@ -57,6 +57,10 @@ import io.runtime.sdk.event.IntegrationEvent;
  * at once. A TENANT event may only name a tenant the transaction already reaches: subscribers run in that
  * tenant's scope, so the producer must not choose it freely. The relay delivers the committed rows.</p>
  *
+ * <p>The envelope carries the event's own partition key, its {@link IntegrationEvent#getRoutingKey()}, and its own
+ * time: the bus refuses an event of any reliability that names either not, and fills neither in (root
+ * BRX-RS-MESSAGE-021; convergence list point 45n-1).</p>
+ *
  * <p>Every payload is measured, as the platform's codec writes it and as the transports carry it, and then checked
  * against the schema the manifest declares for its event type, before a CRITICAL or STANDARD event is written to the
  * outbox and before a BEST_EFFORT one is handed to its sender (standard-link plan D239, D240, D242; RFC-019 draft
@@ -150,8 +154,16 @@ final class OwnerOutboxEventBus implements EventBusCapability {
             throw refused(EventPublishException.Code.UNDECLARED_EVENT, event, "not_declared", null);
         }
         EventReliability reliability = reliability(event, publication);
+        String partitionKey = event.getRoutingKey();
+        if (partitionKey == null || partitionKey.isBlank()) {
+            throw refused(EventPublishException.Code.INVALID_EVENT, event, "partition_key_missing", null);
+        }
+        Instant occurredAt = event.getTimestamp();
+        if (occurredAt == null) {
+            throw refused(EventPublishException.Code.INVALID_EVENT, event, "occurred_at_missing", null);
+        }
         if (reliability == EventReliability.BEST_EFFORT) {
-            publishBestEffort(event, eventType, publication);
+            publishBestEffort(event, eventType, publication, partitionKey, occurredAt);
             return;
         }
         if (outbox == null) {
@@ -185,8 +197,8 @@ final class OwnerOutboxEventBus implements EventBusCapability {
             ownerId,
             scope.name(),
             tenantId,
-            firstText(event.getRoutingKey(), event.getEventId()),
-            Timestamp.from(event.getTimestamp()),
+            partitionKey,
+            Timestamp.from(occurredAt),
             firstText(event.getCorrelationId(), MDC.get(MDC_CORRELATION_ID), event.getEventId()),
             event.getCausationId(),
             traceparent(event.getTraceId()),
@@ -202,7 +214,8 @@ final class OwnerOutboxEventBus implements EventBusCapability {
      * outbox's events: the envelope is the runtime's, not what the event says about itself (multi-tenant §10).
      * Inside a transaction the event leaves after it commits, and not at all when it rolls back.
      */
-    private void publishBestEffort(IntegrationEvent event, String eventType, PluginManifest.EventPublish publication) {
+    private void publishBestEffort(IntegrationEvent event, String eventType, PluginManifest.EventPublish publication,
+            String partitionKey, Instant occurredAt) {
         EventScope scope = event.scope();
         Long tenantId = null;
         if (scope == EventScope.TENANT) {
@@ -216,7 +229,6 @@ final class OwnerOutboxEventBus implements EventBusCapability {
             throw refused(EventPublishException.Code.INVALID_EVENT, event, "scope_invalid", null);
         }
         String payload = checkedPayload(event);
-        Instant now = clock.instant();
         CanonicalOutboxMessage message = new CanonicalOutboxMessage(
             event.getEventId(),
             event.getEventId(),
@@ -227,8 +239,8 @@ final class OwnerOutboxEventBus implements EventBusCapability {
             ownerId,
             scope.name(),
             tenantId,
-            firstText(event.getRoutingKey(), event.getEventId()),
-            OffsetDateTime.ofInstant(event.getTimestamp() != null ? event.getTimestamp() : now, ZoneOffset.UTC),
+            partitionKey,
+            OffsetDateTime.ofInstant(occurredAt, ZoneOffset.UTC),
             firstText(event.getCorrelationId(), MDC.get(MDC_CORRELATION_ID), event.getEventId()),
             event.getCausationId(),
             traceparent(event.getTraceId()),
@@ -282,7 +294,8 @@ final class OwnerOutboxEventBus implements EventBusCapability {
 
     private EventReliability reliability(IntegrationEvent event, PluginManifest.EventPublish publication) {
         try {
-            return EventReliability.valueOf(publication.getReliability().toUpperCase(Locale.ROOT));
+            // As the manifest writes it, which its check takes in capitals only (convergence list point 45n-1).
+            return EventReliability.valueOf(publication.getReliability());
         } catch (RuntimeException invalid) {
             throw refused(EventPublishException.Code.UNDECLARED_EVENT, event, "reliability_invalid", null);
         }

@@ -73,7 +73,8 @@ final class CanonicalEnvelopeCodec {
      *
      * @param value the record value
      * @return the message, whose payload is as the payload codec writes it
-     * @throws IllegalArgumentException when the value is not a canonical envelope
+     * @throws IllegalArgumentException when the value is not a canonical envelope, also when a member is of another
+     *     JSON type than the codec writes, such as a tenant written as a string (convergence list point 45n-1)
      */
     CanonicalOutboxMessage read(String value) {
         if (value == null) {
@@ -115,7 +116,14 @@ final class CanonicalEnvelopeCodec {
 
     private static String text(JsonNode envelope, String field) {
         JsonNode value = envelope.get(field);
-        return value == null || value.isNull() ? null : value.asString();
+        if (value == null || value.isNull()) {
+            return null;
+        }
+        // The codec writes every member but the tenant and the payload as a string (convergence list point 45n-1).
+        if (!value.isString()) {
+            throw new IllegalArgumentException(field + " is not a string");
+        }
+        return value.stringValue();
     }
 
     private static Long tenant(JsonNode envelope) {
@@ -123,13 +131,10 @@ final class CanonicalEnvelopeCodec {
         if (value == null || value.isNull()) {
             return null;
         }
-        if (value.isIntegralNumber()) {
-            return value.longValue();
+        // The codec writes the tenant as a whole number (convergence list point 45n-1).
+        if (!value.isIntegralNumber() || !value.canConvertToLong()) {
+            throw new IllegalArgumentException("tenantId is not a whole number of 64 bits");
         }
-        try {
-            return Long.valueOf(value.asString());
-        } catch (NumberFormatException invalid) {
-            throw new IllegalArgumentException("tenantId is not a number", invalid);
-        }
+        return value.longValue();
     }
 }

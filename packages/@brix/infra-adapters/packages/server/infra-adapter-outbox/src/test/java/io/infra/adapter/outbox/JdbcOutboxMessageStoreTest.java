@@ -282,6 +282,27 @@ class JdbcOutboxMessageStoreTest {
     }
 
     @Test
+    void aRowWithoutItsEventIdOrWithAKindOrAScopeTheRuntimeNeverWritesIsParked() {
+        // Convergence list point 45n-1 (review item M5): the message id stood in for a blank event id, and any kind and
+        // scope were taken; the older outboxes of platform-tenant and platform-identity allow a GLOBAL scope.
+        insert("no-event-id", "PENDING", 0, NOW.minusSeconds(1), null, "key-1", NOW.minusSeconds(40));
+        jdbcTemplate.update("UPDATE " + table + " SET event_id = '' WHERE message_id = 'no-event-id'");
+        insert("global", "PENDING", 0, NOW.minusSeconds(1), null, "key-2", NOW.minusSeconds(30));
+        jdbcTemplate.update("UPDATE " + table + " SET scope = 'GLOBAL', tenant_id = NULL WHERE message_id = 'global'");
+        insert("lower-kind", "PENDING", 0, NOW.minusSeconds(1), null, "key-3", NOW.minusSeconds(20));
+        jdbcTemplate.update("UPDATE " + table + " SET message_kind = 'event' WHERE message_id = 'lower-kind'");
+        insert("good", "PENDING", 0, NOW.minusSeconds(1), null, "key-4", NOW.minusSeconds(10));
+
+        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10);
+
+        assertEquals(List.of("good"), claimed.stream().map(CanonicalOutboxMessage::messageId).toList());
+        for (String parked : List.of("no-event-id", "global", "lower-kind")) {
+            assertEquals("PARKED", queryString("status", parked), parked);
+            assertEquals(JdbcOutboxMessageStore.ERROR_INVALID_ROW, queryString("last_error_code", parked), parked);
+        }
+    }
+
+    @Test
     void aMessageHandedBackUntriedKeepsItsAttemptBudget() {
         insert("a", "PENDING", 2, NOW.minusSeconds(1), null, "key-1", NOW.minusSeconds(30));
         store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10);

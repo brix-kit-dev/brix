@@ -8,6 +8,7 @@ package io.runtime.orchestrator.outbox;
 
 import java.time.OffsetDateTime;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Immutable canonical message claimed by the L2B outbox relay.
@@ -38,17 +39,27 @@ public record CanonicalOutboxMessage(
         String payload,
         int attemptCount) {
 
+    private static final Set<String> KINDS = Set.of("EVENT", "COMMAND");
+    private static final Set<String> RELIABILITIES = Set.of("CRITICAL", "STANDARD", "BEST_EFFORT");
+    private static final Set<String> SCOPES = Set.of("TENANT", "PLATFORM");
+
     /**
-     * Creates and validates a canonical outbox message.
+     * Creates a canonical outbox message as the runtime writes it, and fills nothing in (root BRX-RS-MESSAGE-021).
+     *
+     * @throws IllegalArgumentException when an id, the type, the version, the producer, the partition key, the
+     *     correlation or the payload is blank, the kind, the reliability or the scope is not one the runtime writes,
+     *     spelled as it writes them, the tenant does not match the scope, or the attempt count is negative
+     * @throws NullPointerException when the time is {@code null}
      */
     public CanonicalOutboxMessage {
         requireText(messageId, "messageId");
-        requireText(messageKind, "messageKind");
+        requireText(eventId, "eventId");
+        requireOneOf(messageKind, KINDS, "messageKind");
         requireText(messageType, "messageType");
         requireText(schemaVersion, "schemaVersion");
-        requireText(reliability, "reliability");
+        requireOneOf(reliability, RELIABILITIES, "reliability");
         requireText(producerPluginId, "producerPluginId");
-        requireText(scope, "scope");
+        requireOneOf(scope, SCOPES, "scope");
         requireText(partitionKey, "partitionKey");
         requireText(correlationId, "correlationId");
         requireText(payload, "payload");
@@ -62,7 +73,6 @@ public record CanonicalOutboxMessage(
         if (attemptCount < 0) {
             throw new IllegalArgumentException("attemptCount must be >= 0");
         }
-        eventId = hasText(eventId) ? eventId : messageId;
     }
 
     /**
@@ -79,6 +89,12 @@ public record CanonicalOutboxMessage(
         return new CanonicalOutboxMessage(messageId, eventId, messageKind, messageType, schemaVersion, reliability,
             producerPluginId, scope, tenantId, partitionKey, occurredAt, correlationId, causationId, newTraceparent,
             newTracestate, payload, attemptCount);
+    }
+
+    private static void requireOneOf(String value, Set<String> known, String field) {
+        if (value == null || !known.contains(value)) {
+            throw new IllegalArgumentException(field + " must be one of " + known.stream().sorted().toList());
+        }
     }
 
     private static void requireText(String value, String field) {

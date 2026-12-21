@@ -13,7 +13,6 @@ import java.time.OffsetDateTime;
 import java.util.EnumSet;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -456,15 +455,13 @@ public final class CommandDelivery {
             message.schemaVersion(),
             message.occurredAt().toInstant(),
             message.producerPluginId(),
-            EventScope.valueOf(message.scope().toUpperCase(Locale.ROOT)),
+            EventScope.valueOf(message.scope()),
             message.tenantId() == null ? null : String.valueOf(message.tenantId()),
-            message.correlationId() == null || message.correlationId().isBlank() ? message.messageId()
-                : message.correlationId(),
+            message.correlationId(),
             message.causationId(),
             traceparent,
             span.tracestate(),
-            message.partitionKey() == null || message.partitionKey().isBlank() ? message.messageId()
-                : message.partitionKey(),
+            message.partitionKey(),
             decoded.idempotencyScope(),
             decoded.idempotencyKey(),
             decoded.payload(),

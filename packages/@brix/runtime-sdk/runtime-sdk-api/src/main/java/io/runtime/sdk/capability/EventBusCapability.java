@@ -62,7 +62,8 @@ import io.runtime.sdk.annotation.Since;
  * {@link EventPublishException} and a stable code of {@link EventPublishException.Code}: an undeclared type
  * ({@code event.undeclared}), a CRITICAL or STANDARD event outside a writable unit of work of the plugin
  * ({@code event.no_active_transaction}), a tenant the unit of work does not reach ({@code event.tenant_unreached}), an
- * event that cannot be published this way ({@code event.invalid}), a payload that is missing, does not write or read
+ * event that cannot be published this way, such as one without its partition key or its time ({@code event.invalid}),
+ * a payload that is missing, does not write or read
  * back, or breaks the JSON Schema the manifest declares for the event type ({@code event.payload_invalid}), or a
  * payload over 262,144 UTF-8 bytes ({@code event.payload_too_large}): the runtime measures every payload, as it
  * writes it and as the transports carry it, and then checks it against that schema (standard-link plan D239, D240,

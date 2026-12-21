@@ -51,7 +51,8 @@ public class EventPublishException extends BrixException {
     public enum Code implements ErrorCode {
         /**
          * The event cannot be published this way: a domain event, a scope that is neither TENANT nor PLATFORM, a
-         * PLATFORM event that names a tenant, or a TENANT event whose tenant is not a number; on the host's direct bus,
+         * PLATFORM event that names a tenant, a TENANT event whose tenant is not a number, or an event without its
+         * partition key (a routing key that is null or blank) or its time; on the host's direct bus,
          * gone since 3.3.0, also an event without a tenant, one that made no valid envelope, or one whose record the
          * broker could never take ({@link ErrorCategory#INTERNAL}).
          */

@@ -12,7 +12,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -300,7 +299,7 @@ public final class EventDelivery {
                 + message.messageType() + " " + message.schemaVersion(), null);
         }
         if (!subscriber.subscription().persistentInbox()
-                && !EventReliability.BEST_EFFORT.name().equalsIgnoreCase(message.reliability())) {
+                && !EventReliability.BEST_EFFORT.name().equals(message.reliability())) {
             throw permanent(RELIABILITY_UNSUPPORTED, subscriber.subscription().handlerId() + " keeps no inbox, so it takes"
                 + " BEST_EFFORT events only, not " + message.messageType() + " " + message.reliability(), null);
         }
@@ -405,14 +404,14 @@ public final class EventDelivery {
             message.schemaVersion(),
             message.occurredAt().toInstant(),
             message.producerPluginId(),
-            EventScope.valueOf(message.scope().toUpperCase(Locale.ROOT)),
+            EventScope.valueOf(message.scope()),
             message.tenantId() == null ? null : String.valueOf(message.tenantId()),
-            message.correlationId() == null || message.correlationId().isBlank() ? message.eventId() : message.correlationId(),
+            message.correlationId(),
             message.causationId(),
             traceparent,
-            message.partitionKey() == null || message.partitionKey().isBlank() ? message.eventId() : message.partitionKey(),
+            message.partitionKey(),
             payload,
-            EventReliability.valueOf(message.reliability().toUpperCase(Locale.ROOT)));
+            EventReliability.valueOf(message.reliability()));
         Instant now = clock.instant();
         return new EventInvocation<>(envelope,
             new PublisherDecision(message.producerPluginId(), bound.subscription().publisherPolicyRef()),

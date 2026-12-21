@@ -283,8 +283,9 @@ public abstract class IntegrationEvent implements Serializable {
      * 
      * <p>Used for message partitioning, ensures ordered consumption of related events.
      * Recommended format: {aggregateType}.{aggregateId}, e.g., "user.12345"</p>
-     * 
-     * @return routing key, cannot be null
+     *
+     * @return the partition key, neither null nor blank: the runtime refuses an event without one with
+     *     {@code event.invalid} and does not take the event id instead (convergence list point 45n-1)
      */
     public abstract String getRoutingKey();
 

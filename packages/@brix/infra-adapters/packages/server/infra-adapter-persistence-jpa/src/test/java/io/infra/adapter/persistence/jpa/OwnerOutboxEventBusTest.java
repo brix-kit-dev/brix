@@ -19,6 +19,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -110,7 +111,7 @@ class OwnerOutboxEventBusTest {
 
         @Override
         public String getRoutingKey() {
-            return "";
+            return "member-8";
         }
 
         @Override
@@ -178,6 +179,40 @@ class OwnerOutboxEventBusTest {
         @Override
         public Object payload() {
             return Map.of("memberId", 9);
+        }
+    }
+
+    /** The declared MemberAccepted or BEST_EFFORT Heartbeat with the partition key and the time it says it has. */
+    static final class EnvelopedEvent extends IntegrationEvent {
+        private final String type;
+        private final String routingKey;
+        private final boolean timed;
+
+        EnvelopedEvent(String type, String tenantId, String routingKey, boolean timed) {
+            super(OWNER, tenantId);
+            this.type = type;
+            this.routingKey = routingKey;
+            this.timed = timed;
+        }
+
+        @Override
+        public String eventTypeId() {
+            return type;
+        }
+
+        @Override
+        public String getRoutingKey() {
+            return routingKey;
+        }
+
+        @Override
+        public Instant getTimestamp() {
+            return timed ? super.getTimestamp() : null;
+        }
+
+        @Override
+        public Object payload() {
+            return "MemberAccepted".equals(type) ? Map.of("memberId", 10) : Map.of();
         }
     }
 
@@ -321,7 +356,7 @@ class OwnerOutboxEventBusTest {
         Map<String, Object> row = jdbc.queryForMap("SELECT scope, tenant_id, partition_key FROM " + outbox);
         assertEquals(EventScope.PLATFORM.name(), row.get("scope"));
         assertNull(row.get("tenant_id"));
-        assertEquals(event.getEventId(), row.get("partition_key"), "the event id when the event names no partition");
+        assertEquals("member-8", row.get("partition_key"));
     }
 
     @Test
@@ -377,18 +412,53 @@ class OwnerOutboxEventBusTest {
 
     @Test
     void aReliabilityTheBusDoesNotKnowIsRefused() {
-        PluginManifest.EventPublish sometimes = new PluginManifest.EventPublish();
-        sometimes.setEventType("MemberAccepted");
-        sometimes.setVersion("1.2.0");
-        sometimes.setReliability("SOMETIMES");
-        sometimes.setSchemaRef("brix://schemas/test-owner/member-accepted/1.2.0");
-        OwnerOutboxEventBus unknown = new OwnerOutboxEventBus(OWNER, outbox, List.of(sometimes), SCHEMAS, dataSource,
-            Clock.fixed(NOW, ZoneOffset.UTC));
-        MemberAcceptedEvent event = new MemberAcceptedEvent("910001");
+        // "critical" too: the bus reads the manifest's value as written, which the manifest's check takes in capitals
+        // only (convergence list point 45n-1, review item M5).
+        for (String reliability : List.of("SOMETIMES", "critical")) {
+            PluginManifest.EventPublish declared = new PluginManifest.EventPublish();
+            declared.setEventType("MemberAccepted");
+            declared.setVersion("1.2.0");
+            declared.setReliability(reliability);
+            declared.setSchemaRef("brix://schemas/test-owner/member-accepted/1.2.0");
+            OwnerOutboxEventBus unknown = new OwnerOutboxEventBus(OWNER, outbox, List.of(declared), SCHEMAS,
+                dataSource, Clock.fixed(NOW, ZoneOffset.UTC));
+            MemberAcceptedEvent event = new MemberAcceptedEvent("910001");
 
-        assertRefused(Code.UNDECLARED_EVENT, event, "reliability_invalid", () -> inUnitOfWork(OWNER, false,
-            TenantScope.tenant(910001L), status -> unknown.publishIntegration(event)), "a reliability it does not know");
+            assertRefused(Code.UNDECLARED_EVENT, event, "reliability_invalid", () -> inUnitOfWork(OWNER, false,
+                TenantScope.tenant(910001L), status -> unknown.publishIntegration(event)), reliability);
+        }
         assertEquals(0, rows());
+    }
+
+    @Test
+    void anEventWithoutItsPartitionKeyOrItsTimeIsRefusedBeforeAnythingIsWrittenOrSent() {
+        // Convergence list point 45n-1 (review item M5): the bus wrote the event id as the partition key of an event
+        // that named none, and the time it sent a BEST_EFFORT event that named no time of its own; the envelope
+        // carries the event's own (root BRX-RS-MESSAGE-021).
+        List<CanonicalOutboxMessage> sent = new ArrayList<>();
+        OwnerOutboxEventBus bestEffortBus = busSendingTo(sent::add);
+        for (String key : Arrays.asList(null, "", " ")) {
+            EnvelopedEvent critical = new EnvelopedEvent("MemberAccepted", "910001", key, true);
+            assertRefused(Code.INVALID_EVENT, critical, "partition_key_missing", () -> inUnitOfWork(OWNER, false,
+                TenantScope.tenant(910001L), status -> bus.publishIntegration(critical)), "CRITICAL keyed " + key);
+            EnvelopedEvent bestEffort = new EnvelopedEvent("Heartbeat", null, key, true);
+            assertRefused(Code.INVALID_EVENT, bestEffort, "partition_key_missing",
+                () -> bestEffortBus.publishIntegration(bestEffort), "BEST_EFFORT keyed " + key);
+        }
+        EnvelopedEvent untimed = new EnvelopedEvent("MemberAccepted", "910001", "member-10", false);
+        assertRefused(Code.INVALID_EVENT, untimed, "occurred_at_missing", () -> inUnitOfWork(OWNER, false,
+            TenantScope.tenant(910001L), status -> bus.publishIntegration(untimed)), "CRITICAL without its time");
+        EnvelopedEvent untimedBestEffort = new EnvelopedEvent("Heartbeat", null, "heartbeat", false);
+        assertRefused(Code.INVALID_EVENT, untimedBestEffort, "occurred_at_missing",
+            () -> bestEffortBus.publishIntegration(untimedBestEffort), "BEST_EFFORT without its time");
+        assertEquals(0, rows());
+        assertEquals(List.of(), sent);
+
+        EnvelopedEvent named = new EnvelopedEvent("MemberAccepted", "910001", "member-10", true);
+        inUnitOfWork(OWNER, false, TenantScope.tenant(910001L), status -> bus.publishIntegration(named));
+        assertEquals("member-10", jdbc.queryForObject("SELECT partition_key FROM " + outbox, String.class));
+        bestEffortBus.publishIntegration(new EnvelopedEvent("Heartbeat", null, "heartbeat", true));
+        assertEquals("heartbeat", sent.get(0).partitionKey());
     }
 
     @Test

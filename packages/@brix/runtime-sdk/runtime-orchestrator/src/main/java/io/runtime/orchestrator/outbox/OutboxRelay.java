@@ -55,7 +55,6 @@ import io.runtime.orchestrator.tracing.MessageTracing;
 public final class OutboxRelay implements AutoCloseable {
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(OutboxRelay.class);
-    private static final String ERROR_INVALID_ENVELOPE = "OUTBOX_INVALID_ENVELOPE";
     private static final String ERROR_UNEXPECTED = "OUTBOX_UNEXPECTED";
     private static final int MAX_RELAY_OWNER_LENGTH = 64;
 
@@ -219,7 +218,6 @@ public final class OutboxRelay implements AutoCloseable {
             }
             OutboxTransportException failure = null;
             try {
-                validateEnvelope(message);
                 send(message);
             } catch (OutboxTransportException ex) {
                 failure = ex;
@@ -323,23 +321,6 @@ public final class OutboxRelay implements AutoCloseable {
                 span.failed(failure);
                 throw failure;
             }
-        }
-    }
-
-    private void validateEnvelope(CanonicalOutboxMessage message) {
-        if ("TENANT".equals(message.scope()) && message.tenantId() == null) {
-            throw new OutboxTransportException(
-                ERROR_INVALID_ENVELOPE,
-                "TENANT scoped message requires tenantId",
-                null,
-                true);
-        }
-        if ("PLATFORM".equals(message.scope()) && message.tenantId() != null) {
-            throw new OutboxTransportException(
-                ERROR_INVALID_ENVELOPE,
-                "PLATFORM scoped message must not carry tenantId",
-                null,
-                true);
         }
     }
 

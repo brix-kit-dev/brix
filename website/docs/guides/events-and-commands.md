@@ -331,7 +331,7 @@ public final class SampleOrderPlaced extends IntegrationEvent {
 
 - `eventTypeId()` returns the `eventType` the manifest declares under `events.publishes`.
 - `getRoutingKey()` is the partition key: a subscriber sees the `SampleOrderPlaced` events of one order in publish
-  order.
+  order. It must not be null or blank: the runtime refuses such an event, it does not take the event id instead.
 - `payload()` is what subscribers receive: the api record that the schema describes.
 - The constructor is package-private, so only the core creates the event.
 
@@ -373,7 +373,7 @@ handler that runs into one is retried and then parked:
 | `event.undeclared` | The event type is not under your `events.publishes` (`not_declared`), its `reliability` is not one the runtime knows (`reliability_invalid`), or a CRITICAL or STANDARD event has no `data.outbox` to go to (`no_outbox`) | 500 |
 | `event.no_active_transaction` | A CRITICAL or STANDARD event outside your unit of work (`no_unit_of_work`) or in a read-only one (`read_only`; a GET endpoint runs read-only), or a TENANT BEST_EFFORT event outside your unit of work (`no_unit_of_work`) | 500 |
 | `event.tenant_unreached` | A TENANT event names a tenant your unit of work does not reach (`tenant_unreached`) | 500 |
-| `event.invalid` | A domain event (`domain_event`): domain events stay inside your plugin. A PLATFORM event that names a tenant (`platform_with_tenant`), a TENANT event whose tenant is not a number (`tenant_not_numeric`), or an event whose `scope()` is neither (`scope_invalid`) | 500 |
+| `event.invalid` | A domain event (`domain_event`): domain events stay inside your plugin. A PLATFORM event that names a tenant (`platform_with_tenant`), a TENANT event whose tenant is not a number (`tenant_not_numeric`), an event whose `scope()` is neither (`scope_invalid`), an event whose `getRoutingKey()` is null or blank (`partition_key_missing`), or one whose `getTimestamp()` is null (`occurred_at_missing`) | 500 |
 | `event.payload_invalid` | The event has no `payload()` (`payload_missing`), its payload does not write, such as a getter that throws (`payload_unwritable`), it does not read back, such as a number of more than 1,000 digits (`payload_unreadable`), or it breaks its schema (`schema_violation`, see [How the runtime checks a payload](#how-the-runtime-checks-a-payload)) | 500 |
 | `event.payload_too_large` | The payload takes more than 262,144 UTF-8 bytes, as written or as carried (`payload_too_large`, see [How large a payload may be](#how-large-a-payload-may-be)) | 500 |
 
@@ -954,8 +954,9 @@ A record Kafka can never take, such as one too large or one whose topic name the
 other send failure spends an attempt.
 
 **Parked messages.** The log has each in `event=event.parked` with its code, and one that its subscription can never
-take in `event=event.refused` with the reason, such as the version it carries. A record that is no message at all has
-only its code, `EVENT_ENVELOPE_INVALID`.
+take in `event=event.refused` with the reason, such as the version it carries. A record that is no message at all, also
+one whose members are not of the JSON types the runtime writes, such as a tenant written as a string, has only its code,
+`EVENT_ENVELOPE_INVALID`.
 
 The management port lists parked messages. Every action needs an `operator` and a `reason`. It is
 recorded in the platform audit before it takes effect, and it is refused if the audit cannot be written:

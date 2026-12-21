@@ -315,6 +315,18 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **The runtime fills in no partition key, time or event id** (standard-link plan §11.1, point 45n-1). An event whose
+  `getRoutingKey()` was null or blank went out with its event id as the partition key, and a BEST_EFFORT event without
+  its time with the time it was sent. Both are now refused in the publish call with `event.invalid`
+  (`partition_key_missing`, `occurred_at_missing`), whatever the reliability, before anything is written or sent; a
+  CRITICAL or STANDARD event without its time failed with a `NullPointerException` before. A message without its event
+  id no longer takes its message id instead, and its kind, scope and reliability are read only as the runtime writes
+  them, in capitals. So the relay parks an outbox row with a blank event id, or with the `GLOBAL` scope that the older
+  outboxes of platform-tenant and platform-identity allow, as `OUTBOX_INVALID_ROW` when it claims it, instead of
+  sending it; and the consumer parks a Kafka record like that, or one whose tenant is written as a string or whose
+  other members are not strings, as `EVENT_ENVELOPE_INVALID`, instead of reading it. The correlation and the trace
+  context the runtime gives a message that names none are as before. The platform's events and commands carry all of
+  these, as written, so nothing changes for them.
 - **A token names its tenant in `tid` only** (standard-link plan §11.1, point 45m-3). The host read a token's tenant
   from `tenant_id`, which the multi-tenant contract does not name; the issuer wrote it next to the contract's `tid` in
   actor and subject tokens, and alone in the platform administrator's view token. The issuer now writes `tid` only,

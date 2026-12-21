@@ -10,6 +10,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.OffsetDateTime;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.cfg.DateTimeFeature;
@@ -116,6 +120,62 @@ class CanonicalEnvelopeCodecTest {
             + "\"partitionKey\":\"k\",\"occurredAt\":\"2026-10-29T09:00:00Z\",\"correlationId\":\"c\",\"payload\":{}}"))
             .as("a TENANT envelope needs its tenant")
             .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aValueOfAnotherJsonTypeIsRefusedNotConverted() {
+        // Convergence list point 45n-1 (review item M5): the codec has written the tenant as a whole number and the
+        // other members as strings since its first version, and read a tenant written as a string, or a member
+        // written as a number or a boolean, as text.
+        assertThat(envelopes.read(record("tenantId", "910001")).tenantId()).isEqualTo(910001L);
+        for (String tenant : List.of("\"910001\"", "910001.5", "9223372036854775808", "true")) {
+            assertThatThrownBy(() -> envelopes.read(record("tenantId", tenant))).as("tenant " + tenant)
+                .isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThatThrownBy(() -> envelopes.read(record("messageId", "7"))).as("a message id that is a number")
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> envelopes.read(record("causationId", "true"))).as("a causation that is a boolean")
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aRecordWithoutItsEventIdOrWithAValueTheRuntimeNeverWritesIsRefused() {
+        // Convergence list point 45n-1 (review item M5): the message id stood in for a missing event id, and the
+        // deliveries read a kind, scope or reliability in any case.
+        for (String eventId : List.of("null", "\"\"")) {
+            assertThatThrownBy(() -> envelopes.read(record("eventId", eventId))).as("event id " + eventId)
+                .isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThatThrownBy(() -> envelopes.read(record("messageKind", "\"event\""))).as("a kind in lower case")
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> envelopes.read(record("scope", "\"tenant\""))).as("a scope in lower case")
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> envelopes.read(record("reliability", "\"critical\"")))
+            .as("a reliability in lower case").isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /** A TENANT record as the codec writes it, with one member's value replaced by the given JSON. */
+    private static String record(String member, String value) {
+        Map<String, String> members = new LinkedHashMap<>();
+        members.put("messageId", "\"msg-5\"");
+        members.put("eventId", "\"evt-5\"");
+        members.put("messageKind", "\"EVENT\"");
+        members.put("eventType", "\"T\"");
+        members.put("schemaVersion", "\"1.0.0\"");
+        members.put("reliability", "\"CRITICAL\"");
+        members.put("producerPluginId", "\"p\"");
+        members.put("scope", "\"TENANT\"");
+        members.put("tenantId", "910001");
+        members.put("partitionKey", "\"k\"");
+        members.put("occurredAt", "\"2026-10-29T09:00:00Z\"");
+        members.put("correlationId", "\"c\"");
+        members.put("causationId", "null");
+        members.put("traceparent", "null");
+        members.put("tracestate", "null");
+        members.put("payload", "{}");
+        members.put(member, value);
+        return members.entrySet().stream().map(entry -> "\"" + entry.getKey() + "\":" + entry.getValue())
+            .collect(Collectors.joining(",", "{", "}"));
     }
 
     private static CanonicalOutboxMessage message(String payload) {
