@@ -284,7 +284,8 @@ class JdbcOutboxMessageStoreTest {
     @Test
     void aRowWithoutItsEventIdOrWithAKindOrAScopeTheRuntimeNeverWritesIsParked() {
         // Convergence list point 45n-1 (review item M5): the message id stood in for a blank event id, and any kind and
-        // scope were taken; the older outboxes of platform-tenant and platform-identity allow a GLOBAL scope.
+        // scope were taken; the older outboxes of platform-tenant and platform-identity allowed a GLOBAL scope until
+        // point 45o-1.
         insert("no-event-id", "PENDING", 0, NOW.minusSeconds(1), null, "key-1", NOW.minusSeconds(40));
         jdbcTemplate.update("UPDATE " + table + " SET event_id = '' WHERE message_id = 'no-event-id'");
         insert("global", "PENDING", 0, NOW.minusSeconds(1), null, "key-2", NOW.minusSeconds(30));

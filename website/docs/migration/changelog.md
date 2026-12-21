@@ -315,6 +315,27 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **The outboxes and inboxes of platform-tenant, platform-identity and platform-audit are the platform's tables**
+  (standard-link plan §11.1, point 45o-1). These modules created their messaging tables with migrations of their own,
+  before the platform created such tables, and the runtime adopts them at the platform schema's version 1. They differed
+  from the platform's tables: defaults for the kind, the version, the reliability, the producer, the scope, the status
+  and the times, a scope check that also allowed `GLOBAL`, no reliability check, another name for the outbox's primary
+  key, indexes on the claim and on an inbox record's tenant that the platform does not have, and comments on
+  platform-tenant's two tables. New migrations of these modules, one table each (platform-tenant V004 to V006,
+  platform-identity V006 and V007, platform-audit V007), make them the tables the platform creates (root
+  BRX-RS-MESSAGE-023, MESSAGE-026). Only the order of the columns stays: an outbox's `seq` comes last, and nothing reads
+  or writes these tables by position. platform-tenant's V006 drops `platform_tenant_command_idempotency`, which an
+  earlier command store wrote and nothing reads: once platform-tenant provides a command, the platform creates the table
+  of that name itself. An outbox row whose scope is not `TENANT` or `PLATFORM`, or whose reliability is not `CRITICAL`
+  or `STANDARD`, stops that outbox's migration, which names the first 20 such rows, until an operator corrects or
+  deletes them with SQL; the runtime never writes such a row, and one an operator discards stays until the retention
+  deletes it. To find them, run `SELECT message_id FROM platform_tenant_outbox WHERE scope NOT IN ('TENANT', 'PLATFORM')
+  OR reliability NOT IN ('CRITICAL', 'STANDARD')`, and the same on `platform_identity_outbox`. A migration also stops
+  when it waits more than 10 seconds for its table's lock; it takes no other table's. Either way that migration changes
+  nothing, those before it stay, and it runs again at the next start. With `brix.infra.database.migration.fail-on-error`
+  the host does not start; without it the host starts on the tables as they are. The previous version runs on the new
+  tables, since the runtime writes every column.
+
 - **Every command key keeps its fingerprint** (standard-link plan §11.1, point 45n-3). A key taken before the platform's
   messaging tables kept the request fingerprint made every later command with that key a duplicate, whatever its
   content. The platform schema v5 makes `request_fingerprint` of each provider's `{storageId}_command_idempotency` table

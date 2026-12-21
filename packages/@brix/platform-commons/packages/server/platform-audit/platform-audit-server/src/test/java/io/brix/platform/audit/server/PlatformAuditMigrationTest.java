@@ -182,8 +182,11 @@ class PlatformAuditMigrationTest {
             "status:character varying:NO",
             "tenant_id:bigint:YES");
 
-        String receipt = "INSERT INTO platform_audit_inbox (handler_id, message_id, message_type)"
-            + " VALUES ('identity-audit-fact-record.v1', 'event-1', 'IdentityAuditFactRecorded')";
+        // The runtime writes every column (convergence list point 45o-1: the inbox has no defaults).
+        String receipt = "INSERT INTO platform_audit_inbox (handler_id, message_id, message_kind, message_type,"
+            + " schema_version, tenant_id, status, processed_at, created_at)"
+            + " VALUES ('identity-audit-fact-record.v1', 'event-1', 'EVENT', 'IdentityAuditFactRecorded', '1.0.0',"
+            + " NULL, 'PROCESSED', now(), now())";
         try (Statement statement = connection.createStatement()) {
             statement.executeUpdate(receipt);
             assertThatThrownBy(() -> statement.executeUpdate(receipt))
