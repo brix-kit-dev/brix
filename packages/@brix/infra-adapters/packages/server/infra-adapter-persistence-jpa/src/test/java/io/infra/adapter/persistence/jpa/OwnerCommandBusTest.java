@@ -8,6 +8,7 @@ package io.infra.adapter.persistence.jpa;
 
 import static io.infra.adapter.persistence.jpa.TestEndpointCalls.EMPTY_OBJECT;
 import static io.infra.adapter.persistence.jpa.TestEndpointCalls.NO_TRACE;
+import static io.infra.adapter.persistence.jpa.TestEndpointCalls.typed;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -276,8 +277,8 @@ class OwnerCommandBusTest {
         };
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(20), boundary,
             JsonMapper.builder().build());
-        TypedEndpointHandler<JsonNode, Map<String, String>> handler = invocation ->
-            reserve().durableReceipt().thenApply(done -> Map.of("commandId", done.commandId()));
+        TypedEndpointHandler<JsonNode, Map<String, String>> handler = typed(invocation ->
+            reserve().durableReceipt().thenApply(done -> Map.of("commandId", done.commandId())));
         dispatcher.replaceSnapshot(List.of(new EndpointRoute(OWNER, "test.stock.reserve.v1", "POST", "/api/test/stock",
             EndpointAccessPolicy.fromDeclaration(Map.of("mode", "anonymous", "policyRef", "approved-anonymous"),
                 Map.of("resourcePolicyRef", "public-data"), Map.of("mode", "forbidden")), handler,

@@ -49,6 +49,7 @@ import io.runtime.orchestrator.endpoint.EndpointDispatchException;
 import io.runtime.orchestrator.endpoint.EndpointPolicies;
 import io.runtime.orchestrator.endpoint.PluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
+import io.runtime.orchestrator.endpoint.TestEndpointHandlers;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
 import io.runtime.orchestrator.event.PluginEventSubscribers;
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
@@ -1508,8 +1509,7 @@ class PluginRuntimeManagerTest {
         @Override
         public void configure(PluginBootstrapContext bootstrap) {
             bootstrap.bindEndpointHandlerFactory("plugin-t.create.v1", context ->
-                (io.runtime.sdk.plugin.TypedEndpointHandler<Object, Object>) invocation ->
-                    CompletableFuture.completedFuture(Map.of("id", "t-1", "name", "x")));
+                TestEndpointHandlers.typed(invocation -> Map.of("id", "t-1", "name", "x")));
         }
 
         @Override
@@ -1685,8 +1685,8 @@ class PluginRuntimeManagerTest {
         private boolean failOnStart;
         private BrixHealth health = BrixHealth.up();
         private String endpointId;
-        private EndpointHandler<?, ?> endpointHandler = (TypedEndpointHandler<Object, Object>) invocation ->
-            CompletableFuture.completedFuture(Map.of("id", "t-1", "name", "tenants"));
+        private EndpointHandler<?, ?> endpointHandler =
+            TestEndpointHandlers.typed(invocation -> Map.of("id", "t-1", "name", "tenants"));
         private PluginContext endpointContext;
 
         @Override

@@ -17,6 +17,7 @@ package io.infra.adapter.persistence.jpa;
 
 import static io.infra.adapter.persistence.jpa.TestEndpointCalls.EMPTY_OBJECT;
 import static io.infra.adapter.persistence.jpa.TestEndpointCalls.NO_TRACE;
+import static io.infra.adapter.persistence.jpa.TestEndpointCalls.typed;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -31,7 +32,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
@@ -79,6 +82,7 @@ import io.runtime.sdk.capability.UnitOfWork;
 import io.runtime.sdk.command.CommandRequest;
 import io.runtime.sdk.error.BrixException;
 import io.runtime.sdk.error.PolicyAuditException;
+import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.TraceContext;
 import io.runtime.sdk.plugin.TypedEndpointHandler;
 
@@ -299,7 +303,9 @@ class PlatformWriteOutOfReachTest {
 
     /** The host's dispatcher with one endpoint of this owner; records the status and the code it answers. */
     private DefaultPluginEndpointDispatcher dispatcher(List<String> answered,
-            TypedEndpointHandler<JsonNode, Map<String, Integer>> handler) {
+            Function<EndpointInvocation<JsonNode>, CompletionStage<Map<String, Integer>>> work) {
+        // Convergence list point 45k-2b-3: a class that names its request type; the runtime starts no lambda.
+        TypedEndpointHandler<JsonNode, Map<String, Integer>> handler = typed(work);
         EndpointTracing tracing = (route, caller) -> {
             TraceContext trace = EndpointTracing.EndpointSpan.untraced().trace();
             return new EndpointTracing.EndpointSpan() {

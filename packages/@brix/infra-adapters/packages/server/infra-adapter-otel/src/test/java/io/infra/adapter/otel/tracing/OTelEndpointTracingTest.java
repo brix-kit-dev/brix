@@ -20,10 +20,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+
+import tools.jackson.databind.JsonNode;
 
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanKind;
@@ -39,6 +41,7 @@ import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.EndpointTracing;
 import io.runtime.orchestrator.endpoint.EndpointTracing.EndpointSpan;
+import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
@@ -120,9 +123,17 @@ class OTelEndpointTracingTest {
         return new EndpointRoute("sample-orders", "sample-orders.show.v1", "GET", "/api/sample-orders/orders/{orderId}",
             EndpointAccessPolicy.fromDeclaration(Map.of("mode", "anonymous", "policyRef", "approved-anonymous"),
                 Map.of("resourcePolicyRef", "public-data"), Map.of("mode", "forbidden")),
-            (TypedEndpointHandler<Object, Object>) invocation -> CompletableFuture.completedFuture(null),
+            new NeverCalled(),
             // Never dispatched: the span needs only the route's names.
             new EndpointContract("brix://schemas/sample-orders/show-order-request/1.0.0",
                 "brix://schemas/sample-orders/order/1.0.0", 200));
+    }
+
+    /** Names its request type, as every handler the runtime starts does (convergence list point 45k-2b-3). */
+    private static final class NeverCalled implements TypedEndpointHandler<JsonNode, Object> {
+        @Override
+        public CompletionStage<Object> handle(EndpointInvocation<JsonNode> invocation) {
+            throw new AssertionError("the span needs only the route's names");
+        }
     }
 }

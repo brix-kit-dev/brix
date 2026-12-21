@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -36,6 +37,7 @@ import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.EndpointRouteDeclaration;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptorLoader;
+import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
 import io.runtime.sdk.plugin.TypedEndpointHandler;
 import tools.jackson.databind.JsonNode;
@@ -279,9 +281,13 @@ class PlatformAdminEndpointAuthorizationTest {
                 endpoint.method(),
                 endpoint.path(),
                 endpoint.accessPolicy(),
-                (TypedEndpointHandler<Object, Object>) invocation -> {
-                    counter.incrementAndGet();
-                    return CompletableFuture.completedFuture("handled:" + endpoint.endpointId());
+                // Convergence list point 45k-2b-3: a class that names its request type; the runtime starts no lambda.
+                new TypedEndpointHandler<JsonNode, Object>() {
+                    @Override
+                    public CompletionStage<Object> handle(EndpointInvocation<JsonNode> invocation) {
+                        counter.incrementAndGet();
+                        return CompletableFuture.completedFuture("handled:" + endpoint.endpointId());
+                    }
                 },
                 // Who may call is the subject, not what: any request, and an answer with a body to read.
                 new EndpointContract(ANY_REQUEST, ANY_ANSWER, 200)));

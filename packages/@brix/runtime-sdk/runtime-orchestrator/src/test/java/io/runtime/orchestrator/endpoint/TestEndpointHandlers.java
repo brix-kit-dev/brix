@@ -7,6 +7,7 @@
 package io.runtime.orchestrator.endpoint;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.function.Function;
 
 import io.runtime.sdk.plugin.EndpointInvocation;
@@ -14,6 +15,7 @@ import io.runtime.sdk.plugin.EndpointResponse;
 import io.runtime.sdk.plugin.TypedEndpointHandler;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Typed handlers for the runtime's tests, and what the runtime answers for them: the runtime runs only typed handlers
@@ -28,13 +30,15 @@ public final class TestEndpointHandlers {
 
     /**
      * A typed handler that answers at once with what {@code answer} returns, or throws what it throws. Its class names
-     * no request type, so it gets the request as the JSON object the runtime built.
+     * {@code ObjectNode} as its request type, so it gets the request as the JSON object the runtime built and checked:
+     * the runtime starts no handler whose class names none, such as a lambda (convergence list point 45k-2b-3).
      *
      * @param answer the handler's work
      * @return the handler
      */
-    public static TypedEndpointHandler<Object, Object> typed(Function<EndpointInvocation<Object>, Object> answer) {
-        return invocation -> CompletableFuture.completedFuture(answer.apply(invocation));
+    public static TypedEndpointHandler<ObjectNode, Object> typed(
+            Function<EndpointInvocation<ObjectNode>, Object> answer) {
+        return new Typed(answer);
     }
 
     /**
@@ -49,5 +53,20 @@ public final class TestEndpointHandlers {
             throw new AssertionError("the runtime answers a typed handler with an EndpointResponse, not " + answer);
         }
         return response.body() instanceof JsonNode tree ? JSON.treeToValue(tree, Object.class) : response.body();
+    }
+
+    /** The handler {@link #typed(Function)} returns: a class, which names its request type. */
+    private static final class Typed implements TypedEndpointHandler<ObjectNode, Object> {
+
+        private final Function<EndpointInvocation<ObjectNode>, Object> answer;
+
+        Typed(Function<EndpointInvocation<ObjectNode>, Object> answer) {
+            this.answer = answer;
+        }
+
+        @Override
+        public CompletionStage<Object> handle(EndpointInvocation<ObjectNode> invocation) {
+            return CompletableFuture.completedFuture(answer.apply(invocation));
+        }
     }
 }

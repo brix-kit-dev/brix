@@ -21,6 +21,11 @@ import io.runtime.sdk.annotation.Since;
  * error body: an expected failure throws a {@link io.runtime.sdk.error.BrixException} whose code names its
  * {@link io.runtime.sdk.error.ErrorCategory}.</p>
  *
+ * <p>The runtime reads the request into {@code B}, the type argument the implementing class gives this interface, in
+ * its {@code implements} clause or through a superclass or an interface, so a handler is a class that names it:
+ * {@code Void} for a request without parameters. The runtime starts no handler whose class names none, such as a
+ * lambda or a method reference, and none that names {@code Object}.</p>
+ *
  * <p>In 4.0 {@link EndpointHandler} takes this shape and this interface becomes its deprecated alias, so a handler
  * written against it does not change.</p>
  *
@@ -29,7 +34,6 @@ import io.runtime.sdk.annotation.Since;
  * @since 3.3.0
  */
 @Since("3.3.0")
-@FunctionalInterface
 public interface TypedEndpointHandler<B, R> extends EndpointHandler<EndpointInvocation<B>, CompletionStage<R>> {
 
     /**

@@ -6,14 +6,13 @@
  */
 package io.runtime.orchestrator.endpoint;
 
-import java.lang.reflect.ParameterizedType;
-import java.lang.reflect.Type;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
@@ -26,11 +25,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JavaType;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.cfg.EnumFeature;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.type.TypeFactory;
 
 import io.runtime.sdk.plugin.EndpointResponse;
 import io.runtime.sdk.plugin.TypedEndpointHandler;
@@ -44,8 +45,10 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  *   method, together with the path variables, as one JSON object. Parameters are typed by the request schema's
  *   properties: integers, numbers, booleans and arrays of them. Its numbers are the ones the client wrote: a decimal
  *   keeps every digit, and none is longer written out than the host's parser takes one (queue item 7, D123, D124).
- *   The object is checked against the request schema, then read into the handler's {@code B}; a class names {@code B}
- *   in its {@code implements} clause, a lambda gets the JSON object.</li>
+ *   The object is checked against the request schema, then read into the handler's {@code B}: the type its class
+ *   names, in its {@code implements} clause or through a superclass or an interface. {@code Void} names a request
+ *   without parameters, {@code JsonNode} or {@code ObjectNode} the object itself. The runtime starts no handler whose
+ *   class names none, such as a lambda, and none that names {@code Object} (convergence list point 45k-2b-3).</li>
  *   <li>The response: the handler's {@code R}, checked against the response schema, with the declared status; a
  *   {@code 204} has no body.</li>
  * </ul>
@@ -57,11 +60,12 @@ final class TypedEndpoints {
 
     private static final Logger log = LoggerFactory.getLogger(TypedEndpoints.class);
     private static final Set<String> BODY_METHODS = Set.of("POST", "PUT", "PATCH");
+    private static final TypeFactory TYPES = TypeFactory.createDefaultInstance();
 
     private final ObjectMapper json;
     private final EndpointSchemas schemas;
     private final int maxDigits;
-    private final Map<Class<?>, Type> inputs = new ConcurrentHashMap<>();
+    private final Map<Class<?>, JavaType> inputs = new ConcurrentHashMap<>();
 
     TypedEndpoints(ObjectMapper json, ClassLoader classes) {
         this.json = Objects.requireNonNull(json, "json must not be null");
@@ -90,6 +94,8 @@ final class TypedEndpoints {
      * @param pathVariables the path variables
      * @return the request
      * @throws EndpointRequestInvalidException when it breaks the request schema or does not read as {@code B}
+     * @throws IllegalStateException when a schema is not on the class path, or the handler's class names no request
+     *     type: the runtime starts neither
      */
     Input input(EndpointRoute route, TypedEndpointHandler<?, ?> handler, String method, JsonNode body,
             Map<String, List<String>> query, Map<String, String> pathVariables) {
@@ -98,6 +104,13 @@ final class TypedEndpoints {
         // that is not there is its own mistake: the call fails before the handler runs, and nothing goes unchecked.
         EndpointSchemas.Compiled schema = schemas.schema(contract.requestSchemaRef());
         schemas.schema(contract.responseSchemaRef());
+        // Convergence list point 45k-2b-3: so does the handler's request type. A handler whose class names none gets
+        // no request it did not name, and does not run.
+        JavaType type = inputs.computeIfAbsent(handler.getClass(), named -> requestType(named).orElse(null));
+        if (type == null) {
+            throw new IllegalStateException("Endpoint '" + route.endpointId() + "' " + namesNoRequestType(handler)
+                + "; the runtime starts no such handler");
+        }
         ObjectNode request = json.createObjectNode();
         if (BODY_METHODS.contains(method)) {
             if (body != null) {
@@ -126,12 +139,11 @@ final class TypedEndpoints {
                 .map(violation -> Map.of("path", violation.path(), "rule", violation.rule()))
                 .toList());
         }
-        Type type = inputs.computeIfAbsent(handler.getClass(), TypedEndpoints::inputType);
-        if (type == JsonNode.class || type == ObjectNode.class || type == Object.class) {
+        if (type.hasRawClass(JsonNode.class) || type.hasRawClass(ObjectNode.class)) {
             return new Input(request, request);
         }
         try {
-            return new Input(json.readerFor(json.constructType(type))
+            return new Input(json.readerFor(type)
                 .with(EnumFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL)
                 .readValue(request), request);
         } catch (JacksonException | IllegalArgumentException unreadable) {
@@ -248,17 +260,28 @@ final class TypedEndpoints {
         return new EndpointRequestInvalidException(List.of(Map.of("path", path, "rule", rule)));
     }
 
-    /** The {@code B} a handler class names in its {@code implements} clause; a JSON object when it names none. */
-    static Type inputType(Class<?> handler) {
-        for (Class<?> type = handler; type != null && type != Object.class; type = type.getSuperclass()) {
-            for (Type implemented : type.getGenericInterfaces()) {
-                if (implemented instanceof ParameterizedType parameterized
-                        && parameterized.getRawType() == TypedEndpointHandler.class) {
-                    Type input = parameterized.getActualTypeArguments()[0];
-                    return input instanceof Class<?> || input instanceof ParameterizedType ? input : JsonNode.class;
-                }
-            }
-        }
-        return JsonNode.class;
+    /**
+     * The {@code B} a handler's class names, in its {@code implements} clause or through a superclass or an interface,
+     * as Jackson resolves it (convergence list point 45k-2b-3).
+     *
+     * @param handler the handler's class
+     * @return its request type; empty when the class names none, as a lambda's or a method reference's does, or names
+     *     {@code Object}, which an unbound type variable is too
+     */
+    static Optional<JavaType> requestType(Class<?> handler) {
+        JavaType[] named = TYPES.findTypeParameters(TYPES.constructType(handler), TypedEndpointHandler.class);
+        return named.length == 0 || named[0].hasRawClass(Object.class) ? Optional.empty() : Optional.of(named[0]);
+    }
+
+    /**
+     * Says that a handler's class names no request type, as the rest of a sentence that begins with its endpoint.
+     *
+     * @param handler the handler
+     * @return the words
+     */
+    static String namesNoRequestType(Object handler) {
+        return "has a handler whose class names no request type (" + handler.getClass().getName() + "): the runtime "
+            + "reads the request into the B of TypedEndpointHandler<B, R>, so it starts only a class that names a B "
+            + "other than Object, Void for a request without parameters; a lambda or a method reference names none";
     }
 }

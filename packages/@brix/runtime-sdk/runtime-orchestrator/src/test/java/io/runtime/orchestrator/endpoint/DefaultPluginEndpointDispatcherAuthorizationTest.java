@@ -30,6 +30,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import tools.jackson.databind.JsonNode;
+
 import io.runtime.sdk.plugin.AccessDecision;
 import io.runtime.sdk.plugin.AccessScope;
 import io.runtime.sdk.plugin.EndpointInvocation;
@@ -436,12 +438,12 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
         }
     }
 
-    private static final class RecordingHandler implements TypedEndpointHandler<Object, Object> {
+    private static final class RecordingHandler implements TypedEndpointHandler<JsonNode, Object> {
 
-        private final List<EndpointInvocation<Object>> invocations = new ArrayList<>();
+        private final List<EndpointInvocation<JsonNode>> invocations = new ArrayList<>();
 
         @Override
-        public CompletionStage<Object> handle(EndpointInvocation<Object> invocation) {
+        public CompletionStage<Object> handle(EndpointInvocation<JsonNode> invocation) {
             invocations.add(invocation);
             return CompletableFuture.completedFuture("handled");
         }

@@ -24,10 +24,10 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * invariants: a call it gets without either is the platform's own error, answered 500 {@code platform.unknown}
  * (standard-link queue item 39, 39c, D263).</p>
  */
-public final class TenantSessionHandler implements TypedEndpointHandler<Object, TenantSessionDto> {
+public final class TenantSessionHandler implements TypedEndpointHandler<Void, TenantSessionDto> {
 
     @Override
-    public CompletionStage<TenantSessionDto> handle(EndpointInvocation<Object> invocation) {
+    public CompletionStage<TenantSessionDto> handle(EndpointInvocation<Void> invocation) {
         String tenantId = invocation.tenantId().orElseThrow(() -> new IllegalStateException(
                 "The runtime handed the tenant session no tenant context, which the endpoint requires"));
         String memberType = invocation.access().tenantRoleType().orElseThrow(() -> new IllegalStateException(

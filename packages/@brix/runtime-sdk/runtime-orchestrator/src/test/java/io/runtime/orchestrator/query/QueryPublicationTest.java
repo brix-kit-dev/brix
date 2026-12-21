@@ -24,7 +24,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
 
 import org.junit.jupiter.api.Test;
 
@@ -45,7 +44,6 @@ import io.runtime.sdk.plugin.BrixHealth;
 import io.runtime.sdk.plugin.BrixPlugin;
 import io.runtime.sdk.plugin.PluginBootstrapContext;
 import io.runtime.sdk.plugin.PluginContext;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 import io.runtime.sdk.query.BrixQueryException;
 import io.runtime.sdk.query.QueryClient;
 
@@ -196,13 +194,13 @@ class QueryPublicationTest {
             bootstrap.bindEndpointHandlerFactory("things.get", context -> {
                 QueryClient<QueryFixtures.FindThing, Optional<QueryFixtures.Thing>> things =
                     context.require(QueryCapability.class).client(FIND_THING);
-                return (TypedEndpointHandler<Object, Object>) invocation -> {
+                return TestEndpointHandlers.typed(invocation -> {
                     String id = invocation.pathVariables().get("id");
                     String name = things.execute(new QueryFixtures.FindThing(id))
                         .map(QueryFixtures.Thing::name)
                         .orElse("none");
-                    return CompletableFuture.completedFuture(Map.of("id", id, "name", name));
-                };
+                    return Map.of("id", id, "name", name);
+                });
             });
         }
 

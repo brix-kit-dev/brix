@@ -35,6 +35,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.sdk.error.BrixException;
@@ -81,7 +82,7 @@ class EndpointEntryDispatcherTest {
             new EndpointPolicies.Limits(Duration.ofSeconds(30), Duration.ofSeconds(2), Duration.ofSeconds(4), 64),
             EndpointTracing.NOOP, EndpointMetrics.NOOP);
         Map<String, Instant> deadlines = new ConcurrentHashMap<>();
-        Function<EndpointInvocation<Object>, Object> record = invocation -> {
+        Function<EndpointInvocation<ObjectNode>, Object> record = invocation -> {
             deadlines.put(invocation.pathVariables().get("name"), invocation.deadline());
             return "ok";
         };
@@ -284,7 +285,7 @@ class EndpointEntryDispatcherTest {
     }
 
     private static EndpointRoute route(String endpointId, String method, String path, String timeoutPolicy,
-            Function<EndpointInvocation<Object>, Object> handler) {
+            Function<EndpointInvocation<ObjectNode>, Object> handler) {
         return new EndpointRoute("example", endpointId, method, path, TestEndpointAccessPolicies.anonymous(),
             TestEndpointHandlers.typed(handler), TestEndpointContracts.any(timeoutPolicy));
     }

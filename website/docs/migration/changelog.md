@@ -315,6 +315,18 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **An endpoint handler is a class that names its request type** (standard-link plan §11.1, point 45k-2b-3). The
+  runtime read the request into the type a handler's class named in its own `implements` clause, and handed the JSON
+  object to any other handler: a lambda, one that named `Object`, and one that named its type only through a
+  superclass or an interface, which then failed with a `ClassCastException`.
+  - `TypedEndpointHandler` is no longer a `@FunctionalInterface`. A handler is a class that names `B`, in its
+    `implements` clause or through a superclass or an interface, as Jackson resolves it. `Void` names a request without
+    parameters, `JsonNode` or `ObjectNode` the checked request object itself.
+  - A plugin or a platform operational module whose handler's class names no `B`, such as a lambda or a method
+    reference, or names `Object`, does not start. The message names the endpoint and the handler's class.
+  - A handler that names `B` through a superclass or an interface gets its request as `B`.
+  - platform-tenant's `TenantSessionHandler` names `Void`, as platform-admin's handlers without parameters do.
+
 - **A dispatcher has one way in, and a request body is read once** (standard-link plan §11.1, point 45k-2b-2). The
   runtime read a JSON body twice, with the host's mapper and again with every decimal digit, and its dispatcher took a
   body read already through three more `invoke` methods, which only tests and a host's own dispatcher used.

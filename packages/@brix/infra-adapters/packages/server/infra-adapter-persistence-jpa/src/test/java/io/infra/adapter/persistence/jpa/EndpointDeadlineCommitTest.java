@@ -8,6 +8,7 @@ package io.infra.adapter.persistence.jpa;
 
 import static io.infra.adapter.persistence.jpa.TestEndpointCalls.EMPTY_OBJECT;
 import static io.infra.adapter.persistence.jpa.TestEndpointCalls.NO_TRACE;
+import static io.infra.adapter.persistence.jpa.TestEndpointCalls.typed;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -16,6 +17,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.AfterEach;
@@ -35,6 +38,7 @@ import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.OwnerUnitOfWorkEndpointBoundary;
 import io.runtime.orchestrator.persistence.TenantScope;
 import io.runtime.sdk.capability.PersistenceCapability;
+import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
@@ -102,7 +106,10 @@ class EndpointDeadlineCommitTest {
         assertEquals(1L, count());
     }
 
-    private DefaultPluginEndpointDispatcher dispatcher(TypedEndpointHandler<JsonNode, Map<String, Integer>> handler) {
+    private DefaultPluginEndpointDispatcher dispatcher(
+            Function<EndpointInvocation<JsonNode>, CompletionStage<Map<String, Integer>>> work) {
+        // Convergence list point 45k-2b-3: a class that names its request type; the runtime starts no lambda.
+        TypedEndpointHandler<JsonNode, Map<String, Integer>> handler = typed(work);
         PersistenceCapability owner = environment.persistence;
         OwnerPersistenceProvider host = new OwnerPersistenceProvider() {
             @Override

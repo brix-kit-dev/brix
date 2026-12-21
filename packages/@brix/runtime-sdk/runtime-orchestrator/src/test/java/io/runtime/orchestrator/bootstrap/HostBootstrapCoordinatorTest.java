@@ -18,7 +18,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -34,6 +33,7 @@ import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointDispatchException;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
+import io.runtime.orchestrator.endpoint.TestEndpointHandlers;
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
 import io.runtime.orchestrator.operational.OperationalBootstrapContext;
 import io.runtime.orchestrator.operational.OperationalContext;
@@ -49,7 +49,6 @@ import io.runtime.sdk.plugin.BrixHealth;
 import io.runtime.sdk.plugin.BrixPlugin;
 import io.runtime.sdk.plugin.PluginBootstrapContext;
 import io.runtime.sdk.plugin.PluginContext;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 class HostBootstrapCoordinatorTest {
 
@@ -209,7 +208,7 @@ class HostBootstrapCoordinatorTest {
         @Override
         public void configure(PluginBootstrapContext bootstrap) {
             bootstrap.bindEndpointHandlerFactory("plugin-a.status",
-                context -> (TypedEndpointHandler<Object, Object>) request -> CompletableFuture.completedFuture("ok"));
+                context -> TestEndpointHandlers.typed(request -> "ok"));
         }
 
         @Override
@@ -235,7 +234,7 @@ class HostBootstrapCoordinatorTest {
         @Override
         public void configure(OperationalBootstrapContext bootstrap) {
             bootstrap.bindEndpointHandlerFactory("runtime.status",
-                context -> request -> CompletableFuture.completedFuture("ok"));
+                context -> TestEndpointHandlers.typed(request -> "ok"));
         }
 
         @Override

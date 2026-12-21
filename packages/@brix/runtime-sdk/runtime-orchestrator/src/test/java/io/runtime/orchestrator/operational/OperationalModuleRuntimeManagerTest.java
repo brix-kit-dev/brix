@@ -22,6 +22,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import tools.jackson.databind.JsonNode;
+
 import io.runtime.manifest.version.ArtifactVersion;
 import io.runtime.manifest.version.BrixRange;
 import io.runtime.orchestrator.bootstrap.HostRuntimeOperationalView;
@@ -112,8 +114,7 @@ class OperationalModuleRuntimeManagerTest {
         PlatformOperationalModule provider = new PlatformOperationalModule() {
             @Override
             public void configure(OperationalBootstrapContext bootstrap) {
-                bootstrap.bindEndpointHandlerFactory("runtime.status",
-                    context -> request -> CompletableFuture.completedFuture("ok"));
+                bootstrap.bindEndpointHandlerFactory("runtime.status", context -> typed());
             }
 
             @Override
@@ -195,7 +196,7 @@ class OperationalModuleRuntimeManagerTest {
             public void configure(OperationalBootstrapContext bootstrap) {
                 bootstrap.bindEndpointHandlerFactory("runtime.status", context -> {
                     factoryInvoked.set(true);
-                    return request -> CompletableFuture.completedFuture("ok");
+                    return typed();
                 });
             }
 
@@ -232,7 +233,7 @@ class OperationalModuleRuntimeManagerTest {
         // Root BRX-RS-HOST-014; idempotency design D78: the dispatcher checks requests and responses against them.
         EndpointContract contract = new EndpointContract("brix://schemas/test-endpoints/create-thing-request/1.0.0",
             "brix://schemas/test-endpoints/thing/1.0.0", 201);
-        OperationalModuleRuntimeManager manager = moduleWith(contract, request -> CompletableFuture.completedFuture("ok"));
+        OperationalModuleRuntimeManager manager = moduleWith(contract, typed());
 
         manager.prepare();
         manager.startPrepared();
@@ -278,8 +279,7 @@ class OperationalModuleRuntimeManagerTest {
     void anEndpointThatAnswersNoBodyStartsWithItsResponseSchema() {
         EndpointContract contract = new EndpointContract("brix://schemas/test-endpoints/create-thing-request/1.0.0",
             "brix://schemas/test-endpoints/no-content/1.0.0", 204);
-        OperationalModuleRuntimeManager manager =
-            moduleWith(contract, request -> CompletableFuture.completedFuture(null));
+        OperationalModuleRuntimeManager manager = moduleWith(contract, typed());
 
         manager.prepare();
         manager.startPrepared();
@@ -311,8 +311,16 @@ class OperationalModuleRuntimeManagerTest {
         assertTrue(failure.getMessage().contains("declares no replayableWrites"), failure.getMessage());
     }
 
-    private static TypedEndpointHandler<Object, Object> typed() {
-        return request -> CompletableFuture.completedFuture("ok");
+    private static TypedEndpointHandler<JsonNode, Object> typed() {
+        return new AnswersOk();
+    }
+
+    /** A handler whose class names its request type: the runtime starts no lambda (convergence list point 45k-2b-3). */
+    private static final class AnswersOk implements TypedEndpointHandler<JsonNode, Object> {
+        @Override
+        public CompletionStage<Object> handle(EndpointInvocation<JsonNode> invocation) {
+            return CompletableFuture.completedFuture("ok");
+        }
     }
 
     /** A module whose endpoint writes through a contract of a plugin, which declares {@code replayableWrites}. */
@@ -379,12 +387,12 @@ class OperationalModuleRuntimeManagerTest {
     }
 
     private OperationalRuntimeException startFails(EndpointContract contract) {
-        OperationalModuleRuntimeManager manager = moduleWith(contract, request -> CompletableFuture.completedFuture("ok"));
+        OperationalModuleRuntimeManager manager = moduleWith(contract, typed());
         manager.prepare();
         return assertThrows(OperationalRuntimeException.class, manager::startPrepared);
     }
 
-    private OperationalModuleRuntimeManager moduleWith(EndpointContract contract, TypedEndpointHandler<Object, Object> handler) {
+    private OperationalModuleRuntimeManager moduleWith(EndpointContract contract, TypedEndpointHandler<?, ?> handler) {
         var endpoint = new OperationalModuleDescriptor.EndpointDeclaration(
             "runtime.status.v1",
             "POST",
@@ -709,7 +717,7 @@ class OperationalModuleRuntimeManagerTest {
         };
     }
 
-    private static final class CloseableEndpoint implements TypedEndpointHandler<Object, Object>, AutoCloseable {
+    private static final class CloseableEndpoint implements TypedEndpointHandler<JsonNode, Object>, AutoCloseable {
         private final List<String> closeOrder;
         private final String name;
 
@@ -719,7 +727,7 @@ class OperationalModuleRuntimeManagerTest {
         }
 
         @Override
-        public CompletionStage<Object> handle(EndpointInvocation<Object> invocation) {
+        public CompletionStage<Object> handle(EndpointInvocation<JsonNode> invocation) {
             return CompletableFuture.completedFuture("ok");
         }
 

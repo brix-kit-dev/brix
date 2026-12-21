@@ -54,6 +54,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import io.runtime.sdk.capability.AuthCapability;
 import io.runtime.sdk.capability.AuthenticatedPrincipal;
@@ -552,7 +553,7 @@ class EndpointRequestBodyTest {
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(
             EndpointPolicies.Limits.defaults(Duration.ofSeconds(5)), EndpointInvocationBoundary.direct(), JSON, tracing,
             metrics);
-        TypedEndpointHandler<Object, Object> plain = TestEndpointHandlers.typed(invocation -> {
+        TypedEndpointHandler<ObjectNode, Object> plain = TestEndpointHandlers.typed(invocation -> {
             handled.incrementAndGet();
             plainBody.set(invocation.body());
             return Map.of("ok", true);

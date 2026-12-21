@@ -325,7 +325,10 @@ final class PlaceOrder implements TypedEndpointHandler<PlaceOrderRequest, Placed
   cents. An `integer` property refuses `2.0000000000000001`, and `multipleOf` checks the digits sent. A number whose
   exponent would make it longer, written out, than the host's parser takes one (1000 digits by default), such as
   `1e5000`, breaks the rule `type`.
-- Name `B` in the `implements` clause. A lambda handler gets the request as a `JsonNode`.
+- Write the handler as a class that names `B`, in its `implements` clause or through a superclass or an interface:
+  the runtime reads the request into it. Name `Void` for a request without parameters, and `JsonNode` or `ObjectNode`
+  to take the checked request object itself. A lambda or a method reference names no `B`, and neither does `Object`:
+  the runtime does not start such a handler.
 - The tenant and the caller are the ones the runtime verified: `tenantId()`, `actorId()`, `access()`. Never take them
   from the request.
 - Do the work synchronously and return a completed stage, or return a stage that completes later. The runtime commits
@@ -549,10 +552,11 @@ The schema's `enum` lists the sort orders your query supports, so a caller canno
 
 ## Only typed handlers start
 
-The runtime starts an endpoint only when its handler is a `TypedEndpointHandler<B, R>` and its request and response
-schemas, with every schema they refer to, are on the plugin's class path, the response schema of an endpoint that
-answers `204` too: an empty one, as every answer without a body names. A plugin that binds a handler of another shape,
-such as a plain `EndpointHandler` written before 3.3.0, does not start, and the message names the endpoint. A handler
+The runtime starts an endpoint only when its handler is a `TypedEndpointHandler<B, R>` whose class names `B`, and its
+request and response schemas, with every schema they refer to, are on the plugin's class path, the response schema of
+an endpoint that answers `204` too: an empty one, as every answer without a body names. A plugin that binds a handler
+of another shape, such as a plain `EndpointHandler` written before 3.3.0, or a lambda, does not start, and the message
+names the endpoint. A handler
 that chose its own status with `EndpointHandlingException` throws a `BrixException` whose code declares its category
 instead, as [Failures](#failures) shows; the exception is deprecated since 3.3.0 and removed in 4.0.0. In 4.0
 `EndpointHandler` takes the shape of `TypedEndpointHandler`, which then becomes its deprecated alias. A handler written

@@ -48,7 +48,7 @@ class TenantSessionHandlerTest {
                 new AccessDecision(Set.of(), Map.of(), Optional.of("MEMBER"), Optional.of("7")))));
     }
 
-    private static EndpointInvocation<Object> invocation(Optional<String> tenantId, AccessDecision access) {
+    private static EndpointInvocation<Void> invocation(Optional<String> tenantId, AccessDecision access) {
         return new EndpointInvocation<>(null, Map.of(), Map.of(), Map.of(), tenantId, Optional.of("21"),
                 Optional.empty(), Optional.of("actor"), Optional.of("access"), Set.of(), Optional.empty(),
                 Instant.now().plusSeconds(30), access);
