@@ -9,6 +9,7 @@ package io.runtime.orchestrator.endpoint;
 import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_BODY;
 import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_TRACE;
 import static io.runtime.orchestrator.endpoint.TestEndpointCalls.bodyOf;
+import static io.runtime.orchestrator.endpoint.TestEndpointCalls.bodyText;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -183,6 +184,52 @@ class TypedEndpointDispatcherTest {
         assertEquals(2, refused.violations().size(), refused.violations().toString());
         assertEquals(Set.of(Map.of("path", "/labels/*", "rule", "type"), Map.of("path", "", "rule",
             "additionalProperties")), Set.copyOf(refused.violations()));
+    }
+
+    @Test
+    void textPostgreSqlCannotStoreIsRefusedWhereverTheRequestHasItAndNeverReachesTheHandler() {
+        // Convergence list point 45k-4b (§10.221): a text column refuses U+0000, and the driver writes half of a
+        // surrogate pair as '?', so such a call failed with 500 or stored other text than it answered. A pair is text.
+        DefaultPluginEndpointDispatcher dispatcher = dispatcher(route("POST", "/api/test/things", new CreateHandler(),
+            new EndpointContract(CREATE, THING, 201)));
+
+        EndpointRequestInvalidException refused = assertThrows(EndpointRequestInvalidException.class,
+            () -> dispatcher.invoke("POST", "/api/test/things", bodyText("{\"name\": \"a\\u0000b\", \"size\": 2, "
+                + "\"tags\": [\"\\ud83d\\ude00\", \"x\\ud800\", \"\\udc00\\ud800\"]}"), Map.of(), Map.of(), NO_TRACE));
+
+        assertEquals(List.of(Map.of("path", "/name", "rule", "type"), Map.of("path", "/tags/1", "rule", "type"),
+            Map.of("path", "/tags/2", "rule", "type")), refused.violations());
+        assertNull(received.get());
+    }
+
+    @Test
+    void aMemberNamePostgreSqlCannotStoreIsRefusedAtItsObjectWithoutTheName() {
+        // Convergence list point 45k-4b: a map's key is stored too, in a JSON column; the name is the caller's.
+        DefaultPluginEndpointDispatcher dispatcher = dispatcher(route("POST", "/api/test/labels",
+            TestEndpointHandlers.typed(invocation -> Map.of()),
+            new EndpointContract(LABELLED, TestEndpointContracts.ANY_ANSWER, 200)));
+
+        EndpointRequestInvalidException refused = assertThrows(EndpointRequestInvalidException.class,
+            () -> dispatcher.invoke("POST", "/api/test/labels",
+                bodyText("{\"labels\": {\"a\\u0000\": \"x\", \"b\": \"\\udfff\"}}"), Map.of(), Map.of(), NO_TRACE));
+
+        assertEquals(List.of(Map.of("path", "/labels", "rule", "propertyNames"),
+            Map.of("path", "/labels/*", "rule", "type")), refused.violations());
+    }
+
+    @Test
+    void aQueryParameterOrAPathVariablePostgreSqlCannotStoreIsRefusedToo() {
+        DefaultPluginEndpointDispatcher dispatcher = dispatcher(route("GET", "/api/test/owners/{owner}/things",
+            new ListHandler(), new EndpointContract(LIST, TestEndpointContracts.ANY_ANSWER, 200)));
+
+        EndpointRequestInvalidException refused = assertThrows(EndpointRequestInvalidException.class,
+            () -> dispatcher.invoke("GET", "/api/test/owners/o\0/things", NO_BODY,
+                Map.of("sort", List.of("name\0")), Map.of(), NO_TRACE));
+
+        assertEquals(Set.of(Map.of("path", "/sort/0", "rule", "type"), Map.of("path", "/owner", "rule", "type")),
+            Set.copyOf(refused.violations()));
+        assertEquals(2, refused.violations().size(), refused.violations().toString());
+        assertNull(received.get());
     }
 
     @Test

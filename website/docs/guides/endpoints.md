@@ -326,6 +326,9 @@ final class PlaceOrder implements TypedEndpointHandler<PlaceOrderRequest, Placed
   cents. An `integer` property refuses `2.0000000000000001`, and `multipleOf` checks the digits sent. A number whose
   exponent would make it longer, written out, than the host's parser takes one (1000 digits by default), such as
   `1e5000`, breaks the rule `type`.
+- Text is what PostgreSQL can store. A string with the character U+0000, or with half of a surrogate pair, breaks the
+  rule `type` wherever the request has it: in the body, a query parameter or a path variable. A member name with one
+  breaks the rule `propertyNames`, at the object that has it. A whole pair, such as an emoji, is text.
 - Write the handler as a class that names `B`, in its `implements` clause or through a superclass or an interface:
   the runtime reads the request into it. Name `Void` for a request without parameters, and `JsonNode` or `ObjectNode`
   to take the checked request object itself. A lambda or a method reference names no `B`, and neither does `Object`:
@@ -408,7 +411,7 @@ The runtime's own answers:
 
 | Code | Status | When |
 |---|---|---|
-| `endpoint.invalid_request` | 400 | The request breaks its schema, has a number too long written out, its body is not JSON text, or its query cannot be read, such as `?a=%zz`. The body lists `violations`, each a `path` and a `rule`, never a value, and each once. A `path` names only what the schema declares: a member name it does not declare, such as a map's key, is written `*`. A body that is not JSON text has one violation, path `$`, rule `json`, and a query that cannot be read one, path `$`, rule `query`. |
+| `endpoint.invalid_request` | 400 | The request breaks its schema, has a number too long written out or text PostgreSQL cannot store, its body is not JSON text, or its query cannot be read, such as `?a=%zz`. The body lists `violations`, each a `path` and a `rule`, never a value, and each once. A `path` names only what the schema declares: a member name it does not declare, such as a map's key, is written `*`. A body that is not JSON text has one violation, path `$`, rule `json`, and a query that cannot be read one, path `$`, rule `query`. |
 | `endpoint.request_too_large` | 413 | The body is longer than the host takes, 1 MiB unless it sets another limit. Keep large content in `FileStorageCapability` and send its path. |
 | `endpoint.request_timeout` | 408 | The body did not arrive in the time the host waits for it, 30 s in all unless it sets another time. The handler did not run; the call may be sent again. |
 | `endpoint.rejected` | 503 | The endpoint already runs as many calls as the host allows |

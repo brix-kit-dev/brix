@@ -133,6 +133,13 @@ final class TypedEndpoints {
                 .map(path -> Map.of("path", path, "rule", "type"))
                 .toList());
         }
+        // Convergence list point 45k-4b: text PostgreSQL cannot store, before a handler stores it.
+        List<EndpointSchemas.Violation> unstorable = EndpointText.unstorable(request, schema::token);
+        if (!unstorable.isEmpty()) {
+            throw new EndpointRequestInvalidException(unstorable.stream()
+                .map(violation -> Map.of("path", violation.path(), "rule", violation.rule()))
+                .toList());
+        }
         List<EndpointSchemas.Violation> violations = EndpointSchemas.violations(schema, request);
         if (!violations.isEmpty()) {
             throw new EndpointRequestInvalidException(violations.stream()

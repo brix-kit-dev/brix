@@ -315,6 +315,12 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A request with text PostgreSQL cannot store is refused with 400** (standard-link plan §11.1, point 45k-4b). A
+  string with the character U+0000 answered 500 `persistence.data_integrity_violation` once a handler stored it.
+  Half of a surrogate pair, such as `\ud800`, was stored as `?` while the answer showed it as sent. The runtime now
+  refuses both when it checks the request, before the handler runs: `endpoint.invalid_request`, rule `type` at the
+  string, in the body, a query parameter or a path variable. A member name with one breaks the rule `propertyNames`,
+  at the object that has it. A whole pair, such as an emoji, is text as before.
 - **A refused request's violations name only what its schema declares, and each once** (standard-link plan §11.1,
   point 45k-4a). In the `violations` of `endpoint.invalid_request`, a member name that the request schema, and the
   schemas it refers to, do not declare is written `*`, as in an event payload's violations (root
