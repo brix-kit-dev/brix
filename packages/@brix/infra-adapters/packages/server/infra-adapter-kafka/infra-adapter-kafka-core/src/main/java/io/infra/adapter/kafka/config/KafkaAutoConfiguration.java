@@ -31,7 +31,6 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.Environment;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.scheduling.annotation.EnableScheduling;
 
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ObjectMapper;
@@ -85,7 +84,6 @@ import io.runtime.orchestrator.outbox.OutboxTransport;
 @ConditionalOnClass(KafkaTemplate.class)
 @ConditionalOnProperty(name = "brix.infra.kafka.enabled", havingValue = "true", matchIfMissing = true)
 @EnableConfigurationProperties(KafkaEventBusProperties.class)
-@EnableScheduling
 public class KafkaAutoConfiguration {
 
     /**

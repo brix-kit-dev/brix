@@ -1224,6 +1224,13 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The Kafka adapter's switch for Spring's scheduling** (root BRX-RS-MANIFEST-029, BRX-RS-MANIFEST-030; standard-link
+  plan §11.1, point 45p-2). `KafkaAutoConfiguration` carried `@EnableScheduling`, so in every host with the Kafka
+  adapter Spring ran each bean's `@Scheduled` methods, a plugin's too, on a scheduler the runtime neither knows nor
+  stops. No class of the runtime or of the modules in a host has such a method, so a host loses only Spring Boot's
+  unused scheduler (`taskScheduler`). A plugin's periodic work is a task the runtime runs, see
+  [Tasks](../guides/tasks.md). The three metric collectors of `platform-observability`, which no host uses, would not
+  run any more; the module goes with point 45w.
 - **The Kafka adapter's clients as beans** (the event bus's row of root §4.7, BRX-RS-MANIFEST-029; standard-link plan
   §11.1, point 45p-1). `infra-adapter-kafka-core` registered its producer factory, `KafkaTemplate`, `KafkaAdmin`,
   `KafkaClientSettings`, `KafkaEventTopics` and `KafkaEventBroker`, so the container handed every other bean a raw
