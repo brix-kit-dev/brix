@@ -76,8 +76,7 @@ bootstrap.bindTaskFactory("sample-orders.heartbeat.v1", context -> new Heartbeat
   task runs as, the scope, the deadline, the cancellation signal and the attempt.
 - Do long work in steps and check `invocation.cancellation().isCancelled()` between them.
 - To fail, throw or complete the stage exceptionally.
-- A task written before 3.3.0 implements `run()`, which is deprecated. The runtime refuses, at startup, a task that
-  implements neither method. `ManagedTask` is no longer a functional interface, so implement it in a class.
+- `execute` is the one method of `ManagedTask`, and every task implements it.
 
 A task runs in the platform scope, as your plugin. It reaches your plugin's global tables and no tenant's data. It can
 call queries that are valid in the platform scope, publish events and send commands. Tasks that run once per tenant

@@ -38,6 +38,7 @@ import io.runtime.sdk.internalcontract.InternalContractProvider;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.ManagedTask;
 import io.runtime.sdk.plugin.PluginLifecycleState;
+import io.runtime.sdk.plugin.TaskInvocation;
 import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 class OperationalModuleRuntimeManagerTest {
@@ -747,7 +748,8 @@ class OperationalModuleRuntimeManagerTest {
         }
 
         @Override
-        public void run() {
+        public CompletionStage<Void> execute(TaskInvocation invocation) {
+            return CompletableFuture.completedFuture(null);
         }
 
         @Override

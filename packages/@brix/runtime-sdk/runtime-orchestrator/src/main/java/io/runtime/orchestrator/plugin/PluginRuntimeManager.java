@@ -76,7 +76,6 @@ import io.runtime.sdk.plugin.ManagedTask;
 import io.runtime.sdk.plugin.PluginContext;
 import io.runtime.sdk.plugin.PluginLifecycleState;
 import io.runtime.sdk.plugin.QueryHandler;
-import io.runtime.sdk.plugin.TaskInvocation;
 import io.runtime.sdk.plugin.TypedEndpointHandler;
 import io.runtime.sdk.query.ContractSchema;
 
@@ -1031,7 +1030,7 @@ public final class PluginRuntimeManager {
             plugin.queries = queries.bind(plugin.descriptor, queryHandlers);
             Map<String, ManagedTask> tasks = new LinkedHashMap<>(bootstrapContext.tasks());
             tasks.putAll(create(plugin.id(), "task", bootstrapContext.taskFactories(), context));
-            plugin.tasks = executableTasks(plugin.id(), tasks);
+            plugin.tasks = Map.copyOf(tasks);
             BrixHealth health = pluginHealth(plugin);
             plugin.state = state(plugin, PluginLifecycleState.STARTED, false, health, health.message());
             if (isRequired(plugin) && !health.isReadyStatus()) {
@@ -1185,28 +1184,6 @@ public final class PluginRuntimeManager {
         if (!unbound.isEmpty()) {
             throw new PluginRuntimeException("Plugin '" + plugin.id() + "' declares tasks whose factories it does not "
                 + "bind in configure: " + unbound);
-        }
-    }
-
-    /**
-     * A task implements {@code execute(TaskInvocation)} or, written before 3.3.0, {@code run()}; one that implements
-     * neither is refused at startup (standard-link plan D56).
-     */
-    private static Map<String, ManagedTask> executableTasks(String pluginId, Map<String, ManagedTask> tasks) {
-        tasks.forEach((handlerId, task) -> {
-            if (!overrides(task.getClass(), "execute", TaskInvocation.class) && !overrides(task.getClass(), "run")) {
-                throw new PluginRuntimeException("Task '" + handlerId + "' of plugin '" + pluginId + "' ("
-                    + task.getClass().getName() + ") implements neither execute(TaskInvocation) nor run()");
-            }
-        });
-        return Map.copyOf(tasks);
-    }
-
-    private static boolean overrides(Class<?> type, String name, Class<?>... parameters) {
-        try {
-            return type.getMethod(name, parameters).getDeclaringClass() != ManagedTask.class;
-        } catch (NoSuchMethodException absent) {
-            return false;
         }
     }
 

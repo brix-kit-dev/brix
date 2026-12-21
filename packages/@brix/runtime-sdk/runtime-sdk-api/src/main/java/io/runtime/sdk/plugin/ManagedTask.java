@@ -6,7 +6,6 @@
  */
 package io.runtime.sdk.plugin;
 
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 /**
@@ -14,8 +13,8 @@ import java.util.concurrent.CompletionStage;
  * standard-link plan L6). The runtime runs it in its module's unit of work, cancels it at its deadline and records
  * how it ended; a run ends when the returned stage completes.
  *
- * <p>Implement {@link #execute(TaskInvocation)}. A task written before 3.3.0 implements {@link #run()}; the runtime
- * refuses, at startup, a task that implements neither.</p>
+ * <p>{@link #execute(TaskInvocation)} is its one method, which every task implements (convergence list point
+ * 45k-3).</p>
  *
  * @author Runtime SDK Team
  * @since 3.0.10
@@ -29,20 +28,5 @@ public interface ManagedTask {
      * @return completes when the run has finished; completes exceptionally when it failed
      * @since 3.3.0
      */
-    default CompletionStage<Void> execute(TaskInvocation invocation) {
-        run();
-        return CompletableFuture.completedFuture(null);
-    }
-
-    /**
-     * Executes one run, without its invocation.
-     *
-     * @deprecated since 3.3.0, for removal in 4.0.0: implement {@link #execute(TaskInvocation)}, which receives the
-     *     trigger, deadline and cancellation of the run (root BRX-RS-MANIFEST-027)
-     */
-    @Deprecated(since = "3.3.0", forRemoval = true)
-    default void run() {
-        throw new UnsupportedOperationException(getClass().getName()
-            + " implements neither execute(TaskInvocation) nor run()");
-    }
+    CompletionStage<Void> execute(TaskInvocation invocation);
 }

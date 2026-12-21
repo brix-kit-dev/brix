@@ -1216,19 +1216,6 @@ class PluginRuntimeManagerTest {
     }
 
     @Test
-    void aTaskThatImplementsNeitherExecuteNorRunIsRefused() {
-        // Standard-link plan D56: ManagedTask's two methods are default ones, so the runtime checks.
-        RecordingPlugin plugin = new RecordingPlugin();
-        plugin.tasks.put("heartbeat.v1", context -> new ManagedTask() {
-        });
-        PluginRuntimeManager manager = manager(List.of(plugin),
-            Map.of(plugin, taskDescriptor("task-no-retry")), new DefaultCapabilityRegistry(), List.of("plugin-a"));
-
-        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
-        assertTrue(refused.getMessage().contains("implements neither"), refused.getMessage());
-    }
-
-    @Test
     void theTasksOfStartedPluginsAreOfferedToTheSchedulerOnceTheEntriesArePublished() {
         RecordingPlugin plugin = new RecordingPlugin();
         HeartbeatTask heartbeat = new HeartbeatTask();

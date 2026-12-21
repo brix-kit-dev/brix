@@ -1017,8 +1017,7 @@ All notable changes to Brix Framework are documented here.
   answered 200 with an empty one, and takes no query parameters; a retry under its key hears 204 again, not that the
   invitation is no longer revokable. platform-tenant's FIRST_OWNER acceptance replays its answer, under the hash of the invitation token.
 - **`ManagedTask.execute(TaskInvocation)`** (root BRX-RS-MANIFEST-027). The run receives its trigger, deadline,
-  cancellation and attempt. `ManagedTask` is no longer a functional interface: implement `execute` in a class. A
-  compiled task that implements `run()` still runs, and a task that implements neither method is refused at startup.
+  cancellation and attempt. It is the one method of `ManagedTask`: `run()` is gone (see Removed).
   `tasks.provides[].transaction` (`required`, `read-only`, `none`) picks the unit of work.
 - **Enums are open** (root BRX-RS-CAP-021). A minor version may add enum values at the end. When a command or event
   arrives with a value the receiver's type does not know, the runtime reads it as null: an optional property is
@@ -1050,7 +1049,6 @@ All notable changes to Brix Framework are documented here.
 - `io.runtime.sdk.annotation.EventHandler`: nothing reads it. Declare the subscription in the manifest and bind an
   `io.runtime.sdk.plugin.EventHandler` with `bindEventHandlerFactory`.
 - The instance binds `bindEndpoint`, `bindQueryHandler`, `bindCommandHandler` and `bindTask`: use the factory binds.
-- `ManagedTask.run()`: implement `execute(TaskInvocation)`.
 - `SchedulingCapability` and `RuntimeContext.getScheduling()`: a task comes only from the manifest (root
   BRX-RS-MANIFEST-026). Declare it under `tasks.provides`.
 - `CommandCapability.submit(CommandRequest)`: it takes a string command type and a tenant the caller names. Submit
@@ -1083,6 +1081,11 @@ All notable changes to Brix Framework are documented here.
   `EndpointHandlingExceptionUsersTest` fails the build when another main source of the repository names it.
 
 ### 🗑️ Removed
+
+- **`ManagedTask.run()`** (root BRX-RS-MANIFEST-027; standard-link plan §11.1, point 45k-3). `execute(TaskInvocation)`
+  is the one method of `ManagedTask` and has no default that falls back on `run()`: a task implements it, or does not
+  compile. The runtime's startup check for a task that implements neither method is gone with it. A task compiled
+  against an earlier SDK that implements only `run()` fails at its first run: build it again, implementing `execute`.
 
 - **Four exceptions of `platform-common` that nothing threw** (root BRX-RS-LAYER-008): `PlatformException`,
   `MissingRequiredCapabilityException`, `TenantRequiredException` and `TenantNotFoundException` in

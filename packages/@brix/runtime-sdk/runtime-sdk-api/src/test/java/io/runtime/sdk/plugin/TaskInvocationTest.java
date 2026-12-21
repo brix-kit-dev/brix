@@ -10,8 +10,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.time.Instant;
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -45,26 +47,16 @@ class TaskInvocationTest {
     }
 
     @Test
-    void aTaskWrittenAgainstRunStillRunsThroughExecute() {
-        List<String> runs = new ArrayList<>();
-        @SuppressWarnings("removal")
-        ManagedTask legacy = new ManagedTask() {
-            @Override
-            public void run() {
-                runs.add("run");
-            }
-        };
+    void aTaskHasOneMethodExecuteWhichItImplements() throws NoSuchMethodException {
+        // Root BRX-RS-MANIFEST-027; convergence list point 45k-3: run(), written before 3.3.0, is gone, and execute
+        // has no default that falls back on it, so a task that does not implement execute does not compile.
+        List<String> methods = Arrays.stream(ManagedTask.class.getDeclaredMethods())
+            .filter(method -> !method.isSynthetic())
+            .map(Method::getName)
+            .toList();
 
-        assertTrue(legacy.execute(invocation("sample.heartbeat", "t", 1)).toCompletableFuture().isDone());
-        assertEquals(List.of("run"), runs);
-    }
-
-    @Test
-    void aTaskThatImplementsNeitherMethodFailsWhenItRuns() {
-        ManagedTask empty = new ManagedTask() {
-        };
-
-        assertThrows(UnsupportedOperationException.class, () -> empty.execute(invocation("sample.heartbeat", "t", 1)));
+        assertEquals(List.of("execute"), methods);
+        assertTrue(Modifier.isAbstract(ManagedTask.class.getMethod("execute", TaskInvocation.class).getModifiers()));
     }
 
     @Test
