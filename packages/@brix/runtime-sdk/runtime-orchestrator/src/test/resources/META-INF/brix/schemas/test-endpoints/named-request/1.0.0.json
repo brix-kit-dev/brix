@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/test-endpoints/named-request/1.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name"],
+  "properties": {
+    "name": { "type": "string", "pattern": "\\S" },
+    "nickname": { "type": "string", "pattern": "^[^\\s]+$" }
+  }
+}

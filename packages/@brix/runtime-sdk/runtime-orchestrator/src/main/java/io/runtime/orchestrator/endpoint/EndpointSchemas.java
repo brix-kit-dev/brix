@@ -20,6 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaLocation;
 import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SchemaRegistryConfig;
 import com.networknt.schema.SpecificationVersion;
 import com.networknt.schema.path.NodePath;
 import tools.jackson.databind.JsonNode;
@@ -27,6 +28,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import io.runtime.orchestrator.event.EventPolicies;
 import io.runtime.orchestrator.event.PayloadSchemas;
+import io.runtime.orchestrator.event.SchemaPatterns;
 
 /**
  * The schemas of endpoint contracts, read from the class path and compiled once (root BRX-RS-MANIFEST-022;
@@ -34,6 +36,11 @@ import io.runtime.orchestrator.event.PayloadSchemas;
  * it makes to another one, resolves to {@code META-INF/brix/schemas/<plugin>/<name>/<version>.json}.
  */
 final class EndpointSchemas {
+
+    /** The library's settings, but a pattern reads as JSON Schema says ({@link SchemaPatterns}; point 45k-4c). */
+    private static final SchemaRegistryConfig CONFIG = SchemaRegistryConfig.builder(SchemaRegistryConfig.getInstance())
+        .regularExpressionFactory(SchemaPatterns.INSTANCE)
+        .build();
 
     private final ClassLoader classes;
     private final ObjectMapper json;
@@ -44,7 +51,7 @@ final class EndpointSchemas {
         this.classes = Objects.requireNonNull(classes, "classes must not be null");
         this.json = Objects.requireNonNull(json, "json must not be null");
         this.registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
-            builder -> builder.schemas(this::source));
+            builder -> builder.schemaRegistryConfig(CONFIG).schemas(this::source));
     }
 
     /**

@@ -39,7 +39,6 @@ import com.networknt.schema.keyword.Keyword;
 import com.networknt.schema.keyword.UnknownKeywordFactory;
 import com.networknt.schema.path.NodePath;
 import com.networknt.schema.path.PathType;
-import com.networknt.schema.regex.JDKRegularExpressionFactory;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -58,8 +57,8 @@ import tools.jackson.databind.node.ObjectNode;
  *       RFC 3339 full-date; an integer whose {@code format} is {@code int32} lies within 32 signed bits, and one whose
  *       {@code format} is {@code int64} or absent within 64, as the contract generator types it;</li>
  *   <li>a keyword that starts with {@code x-brix-} is an annotation: it changes no result and is not logged;</li>
- *   <li>every other keyword means what JSON Schema says: {@code pattern} is not anchored, {@code maxLength} counts
- *       code points;</li>
+ *   <li>every other keyword means what JSON Schema says: {@code pattern} is not anchored and reads {@code \s} as
+ *       ECMA-262 does ({@link SchemaPatterns}), {@code maxLength} counts code points;</li>
  *   <li>a {@code $ref} names a brix schema on the class path, or a place in its own document; every schema it
  *       refers to compiles with it, so a reference that leads nowhere stops the plugin, never an event.</li>
  * </ul>
@@ -87,7 +86,7 @@ public final class PayloadSchemas {
     private static final SchemaRegistryConfig CONFIG = SchemaRegistryConfig.builder()
         .formatAssertionsEnabled(true)
         .pathType(PathType.JSON_POINTER)
-        .regularExpressionFactory(JDKRegularExpressionFactory.getInstance())
+        .regularExpressionFactory(SchemaPatterns.INSTANCE)
         .typeLoose(false)
         .failFast(false)
         .preloadSchema(true)

@@ -11,7 +11,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
@@ -27,6 +29,7 @@ import tools.jackson.databind.JsonNode;
 class PayloadSchemasTest {
 
     private static final String ORDER = "brix://schemas/test-payloads/order/1.0.0";
+    private static final String WHITE_SPACE = "brix://schemas/test-payloads/white-space/1.0.0";
     private static final String VALID = "\"id\":9223372036854775807,\"small\":2147483647,"
         + "\"at\":\"2026-12-10T12:00:00.123456789+09:00\",\"day\":\"2026-12-31\"";
 
@@ -90,6 +93,30 @@ class PayloadSchemasTest {
             "maxLength counts code points: three, of five UTF-16 units");
         assertEquals(List.of("/code maxLength"), violations("{" + VALID + ",\"code\":\"1234\"}"));
         assertEquals(List.of("/code pattern"), violations("{" + VALID + ",\"code\":\"abc\"}"));
+    }
+
+    @Test
+    void aPatternReadsWhiteSpaceAsEcma262DoesAsJsonSchemaSays() {
+        // Convergence list point 45k-4c: \s is ECMA-262's WhiteSpace and LineTerminator, not Java's six ASCII
+        // characters, so a pattern means here what it means to the console and to any other JSON Schema validator.
+        PayloadSchemas.Compiled spaced = PayloadSchemas.compile(classes(), WHITE_SPACE);
+        IntStream whiteSpace = IntStream.concat(IntStream.of(0x9, 0xb, 0xc, 0xfeff, 0x20, 0xa0, 0x1680, 0x202f,
+            0x205f, 0x3000, 0xa, 0xd, 0x2028, 0x2029), IntStream.rangeClosed(0x2000, 0x200a));
+        List<String> misread = new ArrayList<>();
+        whiteSpace.filter(point -> !spaced.violations(space(point)).isEmpty())
+            .forEach(point -> misread.add(Integer.toHexString(point) + " is white space"));
+        IntStream.of(0x85, 0x180e, 0x200b, 0x1c, 0x61).filter(point -> spaced.violations(space(point)).isEmpty())
+            .forEach(point -> misread.add(Integer.toHexString(point) + " is not"));
+        assertEquals(List.of(), misread);
+
+        // \S and \s in a class read alike; an escaped backslash before an s is a backslash and an s.
+        List<PayloadSchemas.Violation> found = spaced.violations(tree(
+            "{\"name\":\"\\u3000\\u00a0\",\"word\":\"a\\u3000b\",\"literal\":\"\\\\s\"}"));
+        assertEquals(java.util.Set.of(new PayloadSchemas.Violation("/name", "pattern"),
+            new PayloadSchemas.Violation("/word", "pattern")), java.util.Set.copyOf(found));
+        assertEquals(2, found.size(), found.toString());
+        assertEquals(List.of(), spaced.violations(tree(
+            "{\"name\":\"a\\u3000\",\"word\":\"ab\",\"literal\":\"\\\\s\"}")));
     }
 
     @Test
@@ -201,6 +228,10 @@ class PayloadSchemasTest {
 
     private List<String> violations(String payload) {
         return order.violations(tree(payload)).stream().map(PayloadSchemas.Violation::toString).toList();
+    }
+
+    private static JsonNode space(int point) {
+        return tree("{\"space\":\"\\u%04x\"}".formatted(point));
     }
 
     private static JsonNode tree(String json) {

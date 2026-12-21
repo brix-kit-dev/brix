@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/test-payloads/white-space/1.0.0",
+  "title": "PayloadSchemasTest: a pattern reads \\s and \\S as ECMA-262 does",
+  "type": "object",
+  "properties": {
+    "space": { "type": "string", "pattern": "^\\s$" },
+    "name": { "type": "string", "pattern": "\\S" },
+    "word": { "type": "string", "pattern": "^[^\\s@]+$" },
+    "literal": { "type": "string", "pattern": "^\\\\s$" }
+  }
+}

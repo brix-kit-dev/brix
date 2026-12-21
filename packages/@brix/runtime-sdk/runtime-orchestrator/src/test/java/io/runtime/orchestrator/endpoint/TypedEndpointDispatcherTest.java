@@ -233,6 +233,26 @@ class TypedEndpointDispatcherTest {
     }
 
     @Test
+    void aRequestSchemasPatternReadsWhiteSpaceAsEcma262Does() {
+        // Convergence list point 45k-4c (45k-1's review, finding 3): "\\S" refused a name of ASCII spaces only, so
+        // one of full-width spaces reached the handler. JSON Schema reads a pattern's \s as ECMA-262 does.
+        DefaultPluginEndpointDispatcher dispatcher = dispatcher(route("POST", "/api/test/names",
+            TestEndpointHandlers.typed(invocation -> Map.of()),
+            new EndpointContract(NAMED, TestEndpointContracts.ANY_ANSWER, 200)));
+
+        EndpointRequestInvalidException refused = assertThrows(EndpointRequestInvalidException.class,
+            () -> dispatcher.invoke("POST", "/api/test/names",
+                bodyText("{\"name\": \"\\u3000\\u2003\", \"nickname\": \"a\\u00a0b\"}"), Map.of(), Map.of(), NO_TRACE));
+        assertEquals(Set.of(Map.of("path", "/name", "rule", "pattern"), Map.of("path", "/nickname", "rule", "pattern")),
+            Set.copyOf(refused.violations()));
+        assertEquals(2, refused.violations().size(), refused.violations().toString());
+
+        EndpointResponse answered = (EndpointResponse) dispatcher.invoke("POST", "/api/test/names",
+            bodyText("{\"name\": \"a\\u3000\", \"nickname\": \"ab\"}"), Map.of(), Map.of(), NO_TRACE);
+        assertEquals(200, answered.status());
+    }
+
+    @Test
     void aGetReadsItsQueryParametersAndPathVariablesTypedByTheSchema() {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher(route("GET", "/api/test/owners/{owner}/things",
             new ListHandler(), new EndpointContract(LIST, TestEndpointContracts.ANY_ANSWER, 200)));
@@ -412,6 +432,7 @@ class TypedEndpointDispatcherTest {
     private static final String THING = "brix://schemas/test-endpoints/thing/1.0.0";
     private static final String LIST = "brix://schemas/test-endpoints/list-things-request/1.0.0";
     private static final String LABELLED = "brix://schemas/test-endpoints/labelled-request/1.0.0";
+    private static final String NAMED = "brix://schemas/test-endpoints/named-request/1.0.0";
     private static final String ABSENT = "brix://schemas/test-endpoints/absent/1.0.0";
     private static final String NO_REQUEST = "brix://schemas/test-endpoints/no-request/1.0.0";
     private static final String BY_ID = "brix://schemas/test-endpoints/thing-by-id-request/1.0.0";

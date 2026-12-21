@@ -329,6 +329,10 @@ final class PlaceOrder implements TypedEndpointHandler<PlaceOrderRequest, Placed
 - Text is what PostgreSQL can store. A string with the character U+0000, or with half of a surrogate pair, breaks the
   rule `type` wherever the request has it: in the body, a query parameter or a path variable. A member name with one
   breaks the rule `propertyNames`, at the object that has it. A whole pair, such as an emoji, is text.
+- In a request schema's `pattern`, `\s` is ECMA-262's white space, as JSON Schema says: tab, vertical tab, form feed,
+  U+FEFF, every Unicode space separator (such as the space, U+00A0 and U+3000 IDEOGRAPHIC SPACE) and the line
+  terminators LF, CR, U+2028 and U+2029. `\S` is any other character, so `"pattern": "\\S"` refuses a name of
+  full-width spaces with the rule `pattern`.
 - Write the handler as a class that names `B`, in its `implements` clause or through a superclass or an interface:
   the runtime reads the request into it. Name `Void` for a request without parameters, and `JsonNode` or `ObjectNode`
   to take the checked request object itself. A lambda or a method reference names no `B`, and neither does `Object`:

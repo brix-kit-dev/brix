@@ -268,7 +268,10 @@ same on every host, and neither a host nor a plugin can turn them off:
   has no `format`, within 64, as the generated contract types read it.
 - A keyword that starts with `x-brix-`, such as `x-brix-classification`, is an annotation: it changes no result.
 - Every other keyword means what JSON Schema says: `pattern` is not anchored (write `^...$` to match the whole
-  string), and `maxLength` counts characters as code points.
+  string), and `maxLength` counts characters as code points. In a `pattern`, `\s` is ECMA-262's white space, as JSON
+  Schema says: tab, vertical tab, form feed, U+FEFF, every Unicode space separator (such as the space, U+00A0 and
+  U+3000 IDEOGRAPHIC SPACE) and the line terminators LF, CR, U+2028 and U+2029. `\S` is any other character, so
+  `"pattern": "\\S"` refuses a value of full-width spaces.
 - A `$ref` names another brix schema on the class path (`brix://schemas/...`, or relative to the schema's `$id`) or
   a place in its own document (`#/$defs/...`). The schemas a schema refers to compile with it when your plugin
   starts, so a reference that leads nowhere stops the plugin, not an event.

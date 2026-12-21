@@ -315,6 +315,13 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A schema's `\s` is ECMA-262's white space, as JSON Schema says** (standard-link plan §11.1, point 45k-4c). In a
+  `pattern`, `\s` matched only the six ASCII white-space characters, as Java reads it, so `"pattern": "\\S"` let a
+  value of full-width spaces (U+3000) through: the platform's login took such a `loginId` and answered 401
+  `AUTH_INVALID_CREDENTIALS` instead of 400. Both validators, for endpoint requests and for event payloads, now read
+  `\s` as JSON Schema says, the ECMA-262 way: tab, vertical tab, form feed, U+FEFF, every Unicode space separator
+  (such as U+00A0 and U+3000) and the line terminators LF, CR, U+2028 and U+2029; `\S` is any other character. A
+  request or a payload that a pattern now refuses breaks the rule `pattern`, as before.
 - **A request with text PostgreSQL cannot store is refused with 400** (standard-link plan §11.1, point 45k-4b). A
   string with the character U+0000 answered 500 `persistence.data_integrity_violation` once a handler stored it.
   Half of a surrogate pair, such as `\ud800`, was stored as `?` while the answer showed it as sent. The runtime now
