@@ -315,6 +315,15 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **An endpoint answers in JSON, whatever the caller's `Accept` says** (standard-link plan §11.1, point 45k-2c). The
+  host answered a call once its handler had run and its writes had committed, and only then let the caller's `Accept`
+  header choose the answer's type. A caller that asked for a type the host has none of, such as `image/png`, got 406
+  for a call that had done its work; a refused call got 406 too, or a 401 without a body when the header could not be
+  read, such as `Accept: foo`.
+  - Every answer with a body is `application/json`: the handler's, a replayed one, a refusal or a failure, and the
+    result of a host's own `PluginEndpointDispatcher`. An answer without one, a `204`, has no content type. It is the
+    rule the host answers what Spring refuses by since point 45j-4.
+
 - **An endpoint handler is a class that names its request type** (standard-link plan §11.1, point 45k-2b-3). The
   runtime read the request into the type a handler's class named in its own `implements` clause, and handed the JSON
   object to any other handler: a lambda, one that named `Object`, and one that named its type only through a

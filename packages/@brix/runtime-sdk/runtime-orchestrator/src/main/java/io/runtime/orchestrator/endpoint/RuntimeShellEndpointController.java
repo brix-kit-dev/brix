@@ -29,6 +29,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -55,6 +56,11 @@ import io.runtime.sdk.plugin.EndpointResponse;
  * <p>It reads no request body (root BRX-RS-MANIFEST-022, 3.4.0; standard-link
  * plan queue item 10, Q10b, D130): the body goes to the dispatcher unread, which
  * reads it only once the call has passed its access checks.</p>
+ *
+ * <p>Its answers are JSON, whatever the caller's {@code Accept} header says
+ * (convergence list point 45k-2c), as the host's answers to what Spring refuses
+ * are (D306): it answers once the handler has run and its writes have committed,
+ * so the header never turns a call's answer into a 406.</p>
  *
  * @author Runtime SDK Team
  * @since 3.0.10
@@ -179,13 +185,13 @@ public class RuntimeShellEndpointController {
                 trustedInvocationHeaders(headers(request), request.getRemoteAddr()),
                 traceId::set);
             if (result instanceof EndpointResponse response) {
-                return ResponseEntity.status(HttpStatusCode.valueOf(response.status())).body(response.body());
+                return json(ResponseEntity.status(HttpStatusCode.valueOf(response.status())), response.body());
             }
             if (result instanceof EndpointReplay.Replayed replayed) {
-                return ResponseEntity.status(HttpStatusCode.valueOf(replayed.status()))
-                    .header(EndpointReplay.REPLAYED_HEADER, "true").body(replayed.body());
+                return json(ResponseEntity.status(HttpStatusCode.valueOf(replayed.status()))
+                    .header(EndpointReplay.REPLAYED_HEADER, "true"), replayed.body());
             }
-            return ResponseEntity.ok(result);
+            return json(ResponseEntity.ok(), result);
         } catch (EndpointDispatchException e) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, e.getMessage(), e);
         } catch (EndpointMediaTypeUnsupportedException e) {
@@ -217,7 +223,16 @@ public class RuntimeShellEndpointController {
         if (traceId != null) {
             body.put("traceId", traceId);
         }
-        return ResponseEntity.status(HttpStatusCode.valueOf(failure.status())).body(body);
+        return json(ResponseEntity.status(HttpStatusCode.valueOf(failure.status())), body);
+    }
+
+    /**
+     * An answer in JSON, whatever the caller's {@code Accept} header says (convergence list point 45k-2c): with its
+     * content type set, Spring writes the body as JSON and does not read the header. An answer without a body, such
+     * as a {@code 204}, has no content type.
+     */
+    private static ResponseEntity<Object> json(ResponseEntity.BodyBuilder answer, Object body) {
+        return body == null ? answer.build() : answer.contentType(MediaType.APPLICATION_JSON).body(body);
     }
 
     /** Returns the HTTP status of an error category. */

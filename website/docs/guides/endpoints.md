@@ -33,7 +33,8 @@ For each request, in this order (root BRX-RS-MANIFEST-022):
 8. On such an endpoint, takes the key. A repeated call gets the first answer here, and your handler does not run.
 9. Calls your handler and waits for its answer, no longer than the deadline.
 10. Checks the answer against the response schema and the deadline once more, commits, and answers with the status
-    the manifest declares.
+    the manifest declares. The answer is JSON whatever the caller's `Accept` says, as every refusal and failure is: by
+    now your handler's writes have committed. An answer without a body, a `204`, has no content type.
 
 ## Declaring an endpoint
 
