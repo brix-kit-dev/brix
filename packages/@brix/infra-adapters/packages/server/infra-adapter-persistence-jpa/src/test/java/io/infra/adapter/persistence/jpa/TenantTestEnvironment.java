@@ -65,6 +65,7 @@ final class TenantTestEnvironment implements AutoCloseable {
     final TransactionTemplate transactions;
     final JpaOwnerPersistence persistence;
     final CapturingVerifier statements = new CapturingVerifier();
+    final OwnerTenantTables tables;
     private final OwnerPersistenceValidator validator;
 
     TenantTestEnvironment() {
@@ -103,8 +104,9 @@ final class TenantTestEnvironment implements AutoCloseable {
             .collect(Collectors.toUnmodifiableSet());
         validator = OwnerPersistenceValidator.create(
             OWNER, Set.copyOf(types), entityManagerFactory, dataSource, true, globalTables, Set.of());
+        tables = validator.tenantTables();
         OwnerUnitOfWork unitOfWork = new OwnerUnitOfWork(OWNER, entityManagerFactory, sharedEntityManager,
-            transactionManager, JpaTestEnvironment.TRANSACTION_TIMEOUT, failureTranslator, validator.tenantTables());
+            transactionManager, JpaTestEnvironment.TRANSACTION_TIMEOUT, failureTranslator, tables);
         persistence = new JpaOwnerPersistence(
             OWNER, type -> OWNER, sharedEntityManager, validator, unitOfWork, failureTranslator);
     }

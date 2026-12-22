@@ -114,14 +114,14 @@ class NestedUnitsOfWorkTest {
         JpaTransactionManager transactions = new JpaTransactionManager(entityManagerFactory);
         EntityManager shared = SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory);
         PersistenceFailureTranslator translator = new PersistenceFailureTranslator(new HibernateJpaDialect());
-        unitOfWork = new OwnerUnitOfWork(OWNER, entityManagerFactory, shared, transactions,
-            JpaTestEnvironment.TRANSACTION_TIMEOUT, translator, OwnerTenantTables.none(OWNER));
-        othersUnitOfWork = new OwnerUnitOfWork(OTHER_OWNER, entityManagerFactory, shared, transactions,
-            JpaTestEnvironment.TRANSACTION_TIMEOUT, translator, OwnerTenantTables.none(OTHER_OWNER));
         validator = OwnerPersistenceValidator.create(OWNER, Set.of(OwnedNote.class), entityManagerFactory, pool, true,
             JpaTestEnvironment.GLOBAL_TABLES, Set.of());
         otherValidator = OwnerPersistenceValidator.create(OTHER_OWNER, Set.of(ForeignNote.class), entityManagerFactory,
             pool, true, JpaTestEnvironment.GLOBAL_TABLES, Set.of());
+        unitOfWork = new OwnerUnitOfWork(OWNER, entityManagerFactory, shared, transactions,
+            JpaTestEnvironment.TRANSACTION_TIMEOUT, translator, validator.tenantTables());
+        othersUnitOfWork = new OwnerUnitOfWork(OTHER_OWNER, entityManagerFactory, shared, transactions,
+            JpaTestEnvironment.TRANSACTION_TIMEOUT, translator, otherValidator.tenantTables());
         notes = new JpaOwnerPersistence(OWNER, type -> OWNER, shared, validator, unitOfWork, translator)
             .repository(OwnedNoteRepository.class);
         othersNotes = new JpaOwnerPersistence(OTHER_OWNER, type -> OTHER_OWNER, shared, otherValidator,

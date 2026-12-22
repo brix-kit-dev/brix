@@ -71,15 +71,18 @@ public class PersistenceCapabilityException extends BrixException {
         ENTITY_NOT_FOUND("persistence.entity_not_found", ErrorCategory.NOT_FOUND),
         /** The database cannot be reached or refused the connection. */
         UNAVAILABLE("persistence.unavailable", ErrorCategory.UNAVAILABLE),
-        /** Repository access happened outside a unit of work of the repository's owner: a defect. */
+        /**
+         * Repository access happened outside a unit of work of the repository's owner, or a statement of the ORM
+         * outside every owner's: a defect.
+         */
         UNIT_OF_WORK_MISSING("persistence.unit_of_work_missing", ErrorCategory.INTERNAL),
         /** A write was attempted inside a read-only scope: a defect. */
         READ_ONLY_VIOLATION("persistence.read_only_violation", ErrorCategory.INTERNAL),
         /** Tenant data was reached without a tenant scope bound by the runtime (root BRX-RS-DATA-040): a defect. */
         TENANT_SCOPE_REQUIRED("persistence.tenant_scope_required", ErrorCategory.INTERNAL),
         /**
-         * A statement or a write left the tenant scope bound to the unit of work: a defect of the statement, not a
-         * denial, which would tell the caller that the row exists.
+         * A statement or a write left the tenant scope bound to the unit of work, or reached a table that its owner
+         * does not map: a defect of the statement, not a denial, which would tell the caller that the row exists.
          */
         TENANT_SCOPE_VIOLATION("persistence.tenant_scope_violation", ErrorCategory.INTERNAL),
         /** The requested repository violates the owner boundary or the persistence API whitelist: a defect. */

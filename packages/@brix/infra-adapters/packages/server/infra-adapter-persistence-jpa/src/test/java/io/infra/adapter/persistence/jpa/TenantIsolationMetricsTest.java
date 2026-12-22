@@ -101,12 +101,13 @@ class TenantIsolationMetricsTest {
     }
 
     @Test
-    void aStatementOutsideOwnerUnitsIsCountedAsLegacy() {
+    void aStatementOutsideEveryUnitOfWorkIsCounted() {
         assertThrows(RuntimeException.class, () -> environment.transactions.execute(status ->
             environment.sharedEntityManager.createQuery("select d from P0Doc d", P0Doc.class).getResultList()));
 
         assertEquals(1.0, registry.get(TenantIsolationMetrics.VIOLATIONS)
-            .tags("owner", "legacy", "scope", "none", "reason", "legacy-statement", "code", VIOLATION)
+            .tags("owner", "none", "scope", "none", "reason", "outside-unit-of-work",
+                "code", "persistence.unit_of_work_missing")
             .counter().count());
         assertEquals(1.0, total(TenantIsolationMetrics.VIOLATIONS));
     }

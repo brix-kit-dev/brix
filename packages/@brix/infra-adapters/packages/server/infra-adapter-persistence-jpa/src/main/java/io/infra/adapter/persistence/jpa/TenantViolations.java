@@ -46,8 +46,8 @@ final class TenantViolations {
         /** A policy or a platform operation reached more tenants than it may bind. */
         TENANT_BINDING("tenant-binding"),
 
-        /** A statement outside owner units of work lacked its tenant condition. */
-        LEGACY_STATEMENT("legacy-statement");
+        /** A statement or an entity write ran outside every owner's unit of work. */
+        OUTSIDE_UNIT_OF_WORK("outside-unit-of-work");
 
         private final String label;
 
@@ -58,6 +58,19 @@ final class TenantViolations {
         String label() {
             return label;
         }
+    }
+
+    /**
+     * The error of an access that no owner's unit of work encloses, so that no owner and no tenant answer for it.
+     *
+     * @param access what ran, for the cause
+     * @return the error, with the owner {@code none}
+     */
+    static PersistenceCapabilityException outsideEveryUnitOfWork(String access) {
+        return new PersistenceCapabilityException(
+            PersistenceCapabilityException.Code.UNIT_OF_WORK_MISSING,
+            Map.of("owner", "none"),
+            new IllegalStateException(access + " outside every owner's unit of work"));
     }
 
     /**

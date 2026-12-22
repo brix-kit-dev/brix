@@ -420,21 +420,35 @@ class TenantIsolationConformanceTest {
 
     // ------------------------------------------------------------------ outside owner units
 
+    /** Root BRX-RS-DATA-028: not even with a tenant condition of its own, and not of a global table either. */
     @Test
-    void statementsOutsideOwnerUnitsKeepTheLegacyRules() {
-        assertCode(Code.TENANT_SCOPE_VIOLATION, () -> environment.transactions.execute(status ->
-            environment.sharedEntityManager.createQuery("select d from P0Doc d", P0Doc.class).getResultList()));
-        assertEquals(2, (int) environment.transactions.execute(status -> environment.sharedEntityManager
-            .createQuery("select d from P0Doc d where d.tenantId = 1", P0Doc.class).getResultList().size()));
-        assertEquals(2, (int) environment.transactions.execute(status -> environment.sharedEntityManager
-            .createQuery("select t from P0Tenant t", P0Tenant.class).getResultList().size()));
+    void noStatementRunsOutsideAnOwnersUnitOfWork() {
+        for (String query : List.of("select d from P0Doc d", "select d from P0Doc d where d.tenantId = 1",
+                "select t from P0Tenant t", "select g from P0Global g")) {
+            assertCode(Code.UNIT_OF_WORK_MISSING, () -> environment.transactions.execute(status ->
+                environment.sharedEntityManager.createQuery(query, Object.class).getResultList()));
+        }
+        for (String update : List.of("update P0Doc d set d.title = 'x' where d.tenantId = 1",
+                "delete from P0Global g")) {
+            assertCode(Code.UNIT_OF_WORK_MISSING, () -> environment.transactions.execute(status ->
+                environment.sharedEntityManager.createQuery(update).executeUpdate()));
+        }
     }
 
-    /** Its statements passed on any condition while platform-auth stored the older login's refresh tokens there. */
     @Test
-    void theOlderLoginsRefreshTokensAreNoExceptionOutsideOwnerUnits() {
-        assertCode(Code.TENANT_SCOPE_VIOLATION, () -> environment.transactions.execute(status ->
-            environment.sharedEntityManager.createNativeQuery("select token_id from auth_refresh_token")
+    void noEntityIsWrittenOutsideAnOwnersUnitOfWork() {
+        assertCode(Code.UNIT_OF_WORK_MISSING, () -> environment.transactions.execute(status -> {
+            environment.sharedEntityManager.persist(new P0Global(99L, "written by nobody"));
+            environment.sharedEntityManager.flush();
+            return null;
+        }));
+        assertFalse(environment.read(tenants(T1), () -> globals.existsById(99L)));
+    }
+
+    @Test
+    void aStatementOnATableTheOwnerDoesNotMapIsRefused() {
+        assertCode(Code.TENANT_SCOPE_VIOLATION, () -> environment.read(tenants(T1), () ->
+            environment.sharedEntityManager.createNativeQuery("select f.id from others_table f where f.tenant_id = 1")
                 .getResultList()));
     }
 

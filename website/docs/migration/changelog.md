@@ -313,13 +313,33 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **Hibernate reaches the database only inside an owner's unit of work, and only the owner's tables** (root
+  BRX-RS-DATA-028, BRX-RS-DATA-040; multi-tenant §6.1; standard-link plan §11.1, point 45r-1). The persistence adapter
+  let statements outside a unit of work through by the rules of an older guard: every insert, every statement that wrote
+  a `tenant_id =` of its own, and nearly every `sys_` table without any condition; an entity written there was not
+  checked at all. The same held inside a unit of work for a table that its owner does not map. No module of either
+  repository did any of this.
+  - A statement or an entity write outside every owner's unit of work now fails with
+    `persistence.unit_of_work_missing`. `brix.tenant.isolation.violations` counts it with the owner `none` and the
+    reason `outside-unit-of-work`; the reason `legacy-statement` and the owner `legacy` are gone.
+  - Inside a unit of work, a statement or an entity write on a table that the owner does not map fails with
+    `persistence.tenant_scope_violation`. For a statement this goes by its words and is the line behind the check of
+    every repository at start, which keeps queries to the owner's entities.
+  - A plugin does not start with a mapping that needs a table beside its entity's, for links or values: a
+    `@ManyToMany`, any `@JoinTable`, a `@OneToMany` with neither `mappedBy` nor `@JoinColumn`. The tenant filter does
+    not see such a table. Map the link as an entity with its `tenant_id`.
+  - A host's own access through Hibernate, with repositories or an entity manager of its own or on a second
+    persistence unit, has no owner and is refused as well. So is every access through Hibernate in a host that sets
+    `brix.persistence.enabled` to `false` or brings its own `OwnerPersistenceProvider`: such a host has no owner's unit
+    of work of the adapter's.
 - **A host refuses to start while its container holds a plugin's own Spring Data repository** (root BRX-RS-DATA-025,
   BRX-RS-DATA-026; standard-link plan §11.1, point 45p-3b). A repository that the container built worked on the host's
   own persistence unit, outside the plugin's units of work and the tenant they bind; only the architecture guard's
   plugin profile kept such a repository out of plugin code, at build time. The check of the next entry looks for them
   too: a bean that Spring Data built from a plugin's interface, a proxy of one, or a plugin's class that implements one
   by hand stops the host, and the message names each bean, its class and its plugin. The host's own repositories do not
-  count. A plugin gets its repositories from `PersistenceCapability`
+  stop it (what they reach is in the entry on units of work above). A plugin gets its repositories from
+  `PersistenceCapability`
   ([Repositories](../guides/backend-development.md#repositories)).
   - Spring Boot looks for repositories in the packages below a host's application class. A host whose class stands above
     a plugin's packages, such as `com.example` above `com.example.orders`, is refused as well: move the application
@@ -1251,8 +1271,6 @@ All notable changes to Brix Framework are documented here.
     `io.brix.platform.auth.ticket`. A host has no bean of either any more, and `platform-auth` needs no Spring Data.
     In a host where nothing else asked for repositories or an entity scan, Spring Boot's own scans now look for both in
     the packages of the host's application class.
-  - `infra-adapter-persistence-jpa`'s exception for the table `auth_refresh_token`: outside an owner's unit of work a
-    statement on it needs a condition on `tenant_id`, like one on any other table without an exception.
   - `JwtIssuerCapability.AUDIENCE_REFRESH` and `platform-auth`'s `TokenType.REFRESH`: the platform signs no refresh
     token, so a token that calls itself one is refused like any other of an unknown type.
   - The tables `auth_refresh_token` and `auth_context_selection_ticket` stay for now: the host's earlier version checks

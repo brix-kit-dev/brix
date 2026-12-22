@@ -28,7 +28,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class PersistenceProperties {
 
     /**
-     * Whether owner persistence units are provided at all.
+     * Whether owner persistence units are provided at all. Without them no owner has a unit of work, and Hibernate
+     * reaches the database in one only: the tenant isolation has no switch and refuses every other statement.
      */
     private boolean enabled = true;
 

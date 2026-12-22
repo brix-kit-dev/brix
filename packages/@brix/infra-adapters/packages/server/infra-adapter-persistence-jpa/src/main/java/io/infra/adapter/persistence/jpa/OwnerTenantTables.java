@@ -16,6 +16,7 @@
 package io.infra.adapter.persistence.jpa;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -39,7 +40,9 @@ import io.runtime.sdk.capability.PersistenceCapabilityException;
  *
  * <p>A table with {@code tenant_id} is a tenant table and must not allow nulls there. A table
  * without it must be a listed global table or an outbox or inbox the owner declares. Anything
- * else fails startup, so a business table that lost its tenant column cannot pass as global.</p>
+ * else fails startup, so a business table that lost its tenant column cannot pass as global. So
+ * does a table that a mapping needs beside its entity's, for links or values: the tenant filter
+ * sees entities only.</p>
  */
 final class OwnerTenantTables {
 
@@ -56,15 +59,34 @@ final class OwnerTenantTables {
     private final String ownerId;
     private final Map<String, Kind> tables;
     private final Map<String, String> tenantAttributes;
+    private final Set<String> otherOwners;
 
-    private OwnerTenantTables(String ownerId, Map<String, Kind> tables, Map<String, String> tenantAttributes) {
+    private OwnerTenantTables(String ownerId, Map<String, Kind> tables, Map<String, String> tenantAttributes,
+            Set<String> otherOwners) {
         this.ownerId = ownerId;
         this.tables = Map.copyOf(tables);
         this.tenantAttributes = Map.copyOf(tenantAttributes);
+        this.otherOwners = Set.copyOf(otherOwners);
     }
 
     static OwnerTenantTables none(String ownerId) {
-        return new OwnerTenantTables(ownerId, Map.of(), Map.of());
+        return new OwnerTenantTables(ownerId, Map.of(), Map.of(), Set.of());
+    }
+
+    /**
+     * Returns the same tables, knowing which others the shared persistence unit maps.
+     *
+     * @param unitTables every table the shared unit maps, this owner's included
+     * @return the tables of this owner among those of the unit
+     */
+    OwnerTenantTables within(Set<String> unitTables) {
+        Set<String> others = new LinkedHashSet<>();
+        for (String table : unitTables) {
+            if (kindOf(table).isEmpty()) {
+                others.add(normalize(table));
+            }
+        }
+        return new OwnerTenantTables(ownerId, tables, tenantAttributes, others);
     }
 
     /**
@@ -117,12 +139,26 @@ final class OwnerTenantTables {
                 throw rejected(ownerId, type.getName() + " maps table " + table
                     + ", which has no tenant_id and is not a registered global table (multi-tenant §6.1)");
             }
+            if (persister.getTableNames().length > 1) {
+                throw besideTheEntitys(ownerId, type.getName(), persister.getTableNames()[1]);
+            }
             Kind previous = tables.putIfAbsent(table, kind);
             if (previous != null && previous != kind) {
                 throw rejected(ownerId, "table " + table + " is mapped both as " + previous + " and " + kind);
             }
         }
-        return new OwnerTenantTables(ownerId, tables, tenantAttributes);
+        sessionFactory.getMappingMetamodel().forEachCollectionDescriptor(collection -> {
+            if (!collection.isOneToMany()) {
+                throw besideTheEntitys(ownerId, collection.getRole(), collection.getTableName());
+            }
+        });
+        return new OwnerTenantTables(ownerId, tables, tenantAttributes, Set.of());
+    }
+
+    private static PersistenceCapabilityException besideTheEntitys(String ownerId, String mapping, String table) {
+        return rejected(ownerId, mapping + " maps table " + normalize(table) + " beside its entity's, for links or "
+            + "values; the tenant filter does not see such a table (multi-tenant §6.1, T-1): map it as an entity with "
+            + "its tenant_id");
     }
 
     String ownerId() {
@@ -137,6 +173,16 @@ final class OwnerTenantTables {
      */
     Optional<Kind> kindOf(String table) {
         return Optional.ofNullable(tables.get(normalize(table)));
+    }
+
+    /**
+     * Returns whether another owner of the shared persistence unit maps the table.
+     *
+     * @param table table name in any case
+     * @return {@code true} for a table of another owner's
+     */
+    boolean isAnotherOwners(String table) {
+        return otherOwners.contains(normalize(table));
     }
 
     boolean isTenantTable(String table) {

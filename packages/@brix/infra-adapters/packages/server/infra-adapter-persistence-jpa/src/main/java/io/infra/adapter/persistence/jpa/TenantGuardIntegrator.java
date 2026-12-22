@@ -47,8 +47,8 @@ import io.runtime.sdk.capability.PersistenceCapabilityException;
  * <p>Hibernate writes managed entities by primary key, without a tenant predicate, so these
  * listeners carry the isolation of inserts, updates and deletes: the row must belong to a bound
  * tenant and must not move to another one. A violation raises an error rather than vetoing,
- * because a vetoed insert would be dropped silently. Outside an owner unit of work the
- * listeners do nothing; the statement verifier's legacy rules cover those statements.</p>
+ * because a vetoed insert would be dropped silently. Outside an owner's unit of work every write
+ * is refused, and inside one a write to a table that the owner does not map.</p>
  */
 public final class TenantGuardIntegrator implements Integrator {
 
@@ -70,29 +70,28 @@ public final class TenantGuardIntegrator implements Integrator {
 
         @Override
         public boolean onPreInsert(PreInsertEvent event) {
-            current().ifPresent(state -> {
-                String table = OwnerTenantTables.tableOf(event.getPersister());
-                if (TenantIsolationRegister.TENANT_REGISTRY_TABLE.equals(table) && event.getId() instanceof Long id) {
-                    state.bindCreated(id);
-                }
-                checkWrite(state, event.getPersister(), table, event.getId(), event.getState(), null, "insert");
-            });
+            String table = OwnerTenantTables.tableOf(event.getPersister());
+            TenantScopeState state = writing(table, "insert");
+            if (TenantIsolationRegister.TENANT_REGISTRY_TABLE.equals(table) && event.getId() instanceof Long id) {
+                state.bindCreated(id);
+            }
+            checkWrite(state, event.getPersister(), table, event.getId(), event.getState(), null, "insert");
             return false;
         }
 
         @Override
         public boolean onPreUpdate(PreUpdateEvent event) {
-            current().ifPresent(state -> checkWrite(state, event.getPersister(),
-                OwnerTenantTables.tableOf(event.getPersister()), event.getId(), event.getState(), event.getOldState(),
-                "update"));
+            String table = OwnerTenantTables.tableOf(event.getPersister());
+            checkWrite(writing(table, "update"), event.getPersister(), table, event.getId(), event.getState(),
+                event.getOldState(), "update");
             return false;
         }
 
         @Override
         public boolean onPreDelete(PreDeleteEvent event) {
-            current().ifPresent(state -> checkWrite(state, event.getPersister(),
-                OwnerTenantTables.tableOf(event.getPersister()), event.getId(), event.getDeletedState(), null,
-                "delete"));
+            String table = OwnerTenantTables.tableOf(event.getPersister());
+            checkWrite(writing(table, "delete"), event.getPersister(), table, event.getId(), event.getDeletedState(),
+                null, "delete");
             return false;
         }
 
@@ -120,6 +119,13 @@ public final class TenantGuardIntegrator implements Integrator {
             return scope == null ? Optional.empty() : Optional.of(scope.tenancy());
         }
 
+        /** The scope of the owner's unit of work that writes; without one the write is refused. */
+        private static TenantScopeState writing(String table, String operation) {
+            return current().orElseThrow(() -> TenantViolations.report(
+                TenantViolations.outsideEveryUnitOfWork("an entity " + operation),
+                TenantViolations.Reason.OUTSIDE_UNIT_OF_WORK, "table=" + table + " operation=" + operation));
+        }
+
         private static void checkWrite(
                 TenantScopeState state,
                 EntityPersister persister,
@@ -144,12 +150,13 @@ public final class TenantGuardIntegrator implements Integrator {
                 Object[] values,
                 Object[] previousValues,
                 String operation) {
-            Optional<OwnerTenantTables.Kind> kind = state.tables().kindOf(table);
-            if (kind.isEmpty() || kind.get() == OwnerTenantTables.Kind.GLOBAL) {
+            OwnerTenantTables.Kind kind = state.tables().kindOf(table).orElseThrow(() ->
+                state.violation(operation + " of " + table + ", which the owner does not map"));
+            if (kind == OwnerTenantTables.Kind.GLOBAL) {
                 return;
             }
             Object tenant = tenantOf(persister, id, values);
-            if (kind.get() == OwnerTenantTables.Kind.CUSTODIAN) {
+            if (kind == OwnerTenantTables.Kind.CUSTODIAN) {
                 if (tenant != null && !state.tenants().contains(tenant)) {
                     throw state.violation(operation + " of a custodian record of another tenant into " + table);
                 }

@@ -82,7 +82,7 @@ public final class TenantIsolationMetrics {
         /**
          * Counts one refused access.
          *
-         * @param owner data owner, or {@code legacy} outside owner units of work
+         * @param owner data owner, or {@code none} outside every owner's unit of work
          * @param scope scope kind: {@code tenant}, {@code policy:<id>}, {@code platform-operation} or {@code none}
          * @param reason the check that refused it
          * @param code stable error code

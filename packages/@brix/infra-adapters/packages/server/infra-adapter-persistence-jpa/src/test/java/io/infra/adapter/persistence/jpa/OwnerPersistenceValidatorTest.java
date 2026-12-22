@@ -28,6 +28,8 @@ import io.infra.adapter.persistence.jpa.fixture.UnsafeClearRepository;
 import io.infra.adapter.persistence.jpa.rejected.FormulaNote;
 import io.infra.adapter.persistence.jpa.rejected.GeneratedNote;
 import io.infra.adapter.persistence.jpa.rejected.LinkedNote;
+import io.infra.adapter.persistence.jpa.rejected.LinkingNote;
+import io.infra.adapter.persistence.jpa.rejected.PointingNote;
 import io.infra.adapter.persistence.jpa.rejected.SchemaPinnedNote;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
 
@@ -102,6 +104,15 @@ class OwnerPersistenceValidatorTest {
     @Test
     void vendorAnnotationOutsideTheWhitelistIsRejected() {
         assertRejected(() -> validator(Set.of(FormulaNote.class), false), "@Formula");
+    }
+
+    /** Multi-tenant §6.1: a table without tenant_id that is no registered global table fails the start. */
+    @Test
+    void aTableOfLinksBesideTheEntitysOwnIsRejected() {
+        assertRejected(() -> validator(Set.of(LinkingNote.class), false),
+            "LinkingNote.related maps table note_link beside its entity's, for links or values");
+        assertRejected(() -> validator(Set.of(PointingNote.class), false),
+            "PointingNote maps table note_parent beside its entity's, for links or values");
     }
 
     @Test

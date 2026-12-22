@@ -145,16 +145,16 @@ class UnitOfWorkPastDeadlineTest {
         JpaTransactionManager transactionManager = new JpaTransactionManager(entityManagerFactory);
         shared = SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory);
         PersistenceFailureTranslator translator = new PersistenceFailureTranslator(new HibernateJpaDialect());
-        unitOfWork = new OwnerUnitOfWork(OWNER, entityManagerFactory, shared, transactionManager,
-            JpaTestEnvironment.TRANSACTION_TIMEOUT, translator, OwnerTenantTables.none(OWNER));
         validator = OwnerPersistenceValidator.create(OWNER, Set.of(OwnedNote.class), entityManagerFactory, pool, true,
             JpaTestEnvironment.GLOBAL_TABLES, Set.of());
+        unitOfWork = new OwnerUnitOfWork(OWNER, entityManagerFactory, shared, transactionManager,
+            JpaTestEnvironment.TRANSACTION_TIMEOUT, translator, validator.tenantTables());
         persistence = new JpaOwnerPersistence(OWNER, type -> OWNER, shared, validator, unitOfWork, translator);
         otherValidator = OwnerPersistenceValidator.create(OTHER_OWNER, Set.of(ForeignNote.class), entityManagerFactory,
             pool, true, JpaTestEnvironment.GLOBAL_TABLES, Set.of());
         otherOwner = new JpaOwnerPersistence(OTHER_OWNER, type -> OTHER_OWNER, shared, otherValidator,
             new OwnerUnitOfWork(OTHER_OWNER, entityManagerFactory, shared, transactionManager,
-                JpaTestEnvironment.TRANSACTION_TIMEOUT, translator, OwnerTenantTables.none(OTHER_OWNER)), translator);
+                JpaTestEnvironment.TRANSACTION_TIMEOUT, translator, otherValidator.tenantTables()), translator);
         notes = persistence.repository(OwnedNoteRepository.class);
         unitOfWork.required(() -> notes.save(new OwnedNote(1L, "n-1", "committed")));
         unitOfWork.required(() -> notes.save(new OwnedNote(2L, "n-2", "committed")));

@@ -528,6 +528,7 @@ The persistence adapter checks every entity when the plugin starts, and refuses 
 | No `@GeneratedValue`. Take ids from `IdGeneratorCapability.generate()`. | Ids do not depend on the database. The samples parse the generated string to a `long`. |
 | Implement `Persistable` and report `isNew()` | The id is set before the first save, so Spring Data must be told to insert rather than merge |
 | Every business table has a non-null `tenant_id`, set when the row is created | Tenant isolation. A table without `tenant_id` fails startup unless the platform registers it as global. |
+| No table beside an entity's own: no `@ManyToMany`, no `@JoinTable`, no `@OneToMany` without `mappedBy` or `@JoinColumn`. Map a link as an entity with its `tenant_id` | The tenant filter sees entities only, so a table of links or values fails startup like any other table without `tenant_id` |
 | No schema or catalog in `@Table` | The adapter binds the plugin's schema |
 | No Hibernate annotations except `@JdbcTypeCode(SqlTypes.JSON)`; no native queries or native mappings | The plugin stays portable across supported databases |
 | Only your own entities | No association to, and no JPQL about, another plugin's entities |

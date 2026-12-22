@@ -295,7 +295,7 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
             transactionManager,
             transactionTimeout,
             failureTranslator,
-            validator.tenantTables());
+            validator.tenantTables().within(Set.copyOf(entityTables().values())));
         log.info("Owner persistence unit '{}' ready with {} managed types and tenant tables {} (storageId={})",
             owner.ownerId(), ownerTypes.size(), validator.tenantTables().tenantTables(), owner.storageId());
         return new JpaOwnerPersistence(

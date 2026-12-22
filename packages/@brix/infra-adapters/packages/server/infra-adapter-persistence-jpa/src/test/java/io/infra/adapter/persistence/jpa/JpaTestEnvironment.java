@@ -70,7 +70,12 @@ final class JpaTestEnvironment implements AutoCloseable {
         this.failureTranslator = new PersistenceFailureTranslator(new HibernateJpaDialect());
     }
 
+    /** The unit of work of an owner that maps no table. */
     OwnerUnitOfWork unitOfWork(String ownerId) {
+        return unitOfWork(ownerId, OwnerTenantTables.none(ownerId));
+    }
+
+    private OwnerUnitOfWork unitOfWork(String ownerId, OwnerTenantTables tables) {
         return new OwnerUnitOfWork(
             ownerId,
             entityManagerFactory,
@@ -78,7 +83,7 @@ final class JpaTestEnvironment implements AutoCloseable {
             transactionManager,
             TRANSACTION_TIMEOUT,
             failureTranslator,
-            OwnerTenantTables.none(ownerId));
+            tables);
     }
 
     JpaOwnerPersistence persistence(String ownerId, Set<Class<?>> ownerTypes) {
@@ -89,11 +94,12 @@ final class JpaTestEnvironment implements AutoCloseable {
             type -> ownerId,
             sharedEntityManager,
             validator,
-            unitOfWork(ownerId),
+            unitOfWork(ownerId, validator.tenantTables()),
             failureTranslator);
     }
 
     long count(Class<?> entity) {
+        // This environment has no statement verifier: it would refuse a statement outside a unit of work.
         return new TransactionTemplate(transactionManager).execute(status -> sharedEntityManager
             .createQuery("select count(e) from " + entity.getSimpleName() + " e", Long.class)
             .getSingleResult());

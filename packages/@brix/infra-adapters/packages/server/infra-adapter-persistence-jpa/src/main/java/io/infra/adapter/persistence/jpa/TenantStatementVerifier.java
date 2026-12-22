@@ -42,9 +42,12 @@ import io.runtime.sdk.capability.PersistenceCapabilityException;
  * primary key are checked by {@link TenantGuardIntegrator}; {@code insert ... select} into a
  * tenant table is refused. A tenant table the scope does not reach is refused outright.</p>
  *
- * <p>Statements outside owner units of work keep the rules the platform-tenant guard applied
- * before. They came from modules that created Spring Data repositories themselves; the last of
- * these is gone (convergence list point 45q-3), and point 45r deletes the rules.</p>
+ * <p>Outside an owner's unit of work every statement is refused, whatever it reads (root
+ * BRX-RS-DATA-028, BRX-RS-DATA-040). Inside one a statement on a table that the owner does not map
+ * is refused as far as the statement's words tell it: what keeps queries to the owner's entities is
+ * the check of every repository at start, and this is the line behind it. The runtime's own records
+ * (outbox, inbox, idempotency, audit, task claims) are written with JDBC, which Hibernate and so
+ * this verifier do not see.</p>
  */
 public final class TenantStatementVerifier implements StatementInspector {
 
@@ -59,7 +62,7 @@ public final class TenantStatementVerifier implements StatementInspector {
     private static final Set<String> NOT_ALIASES = Set.of(
         "where", "set", "on", "join", "left", "right", "inner", "outer", "cross", "full", "group", "order",
         "having", "limit", "offset", "fetch", "for", "union", "values", "select", "natural", "using", "as",
-        "of", "with", "returning", "default", "lateral", "except", "intersect", "window", "nowait", "skip");
+        "of", "with", "returning", "default", "lateral", "except", "intersect", "window", "nowait", "skip", "wait");
 
     private final transient ConcurrentMap<String, Boolean> verified = new ConcurrentHashMap<>();
 
@@ -70,8 +73,9 @@ public final class TenantStatementVerifier implements StatementInspector {
         }
         OwnerTransactionScope owner = OwnerTransactionScope.current();
         if (owner == null) {
-            LegacyRules.check(sql);
-            return sql;
+            throw TenantViolations.report(
+                TenantViolations.outsideEveryUnitOfWork("a statement"),
+                TenantViolations.Reason.OUTSIDE_UNIT_OF_WORK, "sql=" + fingerprint(sql));
         }
         TenantScopeState state = owner.tenancy();
         String cacheKey = signature(state) + '\n' + sql;
@@ -91,18 +95,31 @@ public final class TenantStatementVerifier implements StatementInspector {
         String kind = firstKeyword(text);
         boolean insertSelect = "insert".equals(kind) && Pattern.compile("\\bselect\\b").matcher(text).find();
         List<Reference> references = references(text);
-        boolean ownerStatement = references.stream()
-            .anyMatch(reference -> state.tables().kindOf(OwnerTenantTables.normalize(reference.table())).isPresent());
-        if (!ownerStatement && !references.isEmpty()) {
-            // Another module's statement while this owner's transaction is bound, e.g. in an
-            // after-commit callback: it keeps the rules it had outside owner units of work.
-            LegacyRules.check(sql);
-            return;
-        }
         try {
+            requireOwnTables(references, state);
             verifyOwnerStatement(text, kind, insertSelect, references, state);
         } catch (PersistenceCapabilityException violation) {
             throw TenantViolations.report(violation, TenantViolations.Reason.STATEMENT, "sql=" + fingerprint(sql));
+        }
+    }
+
+    /**
+     * Refuses a statement on a table the owner does not map. Beside a table of the owner's, what follows
+     * {@code from} need not be a table, as in {@code extract(year from ...)}: there only a table that another
+     * owner maps is refused. What follows {@code join}, {@code update} or {@code into} is one, unless it is a
+     * word of the language, as in {@code join lateral} or {@code for update of}.
+     */
+    private static void requireOwnTables(List<Reference> references, TenantScopeState state) {
+        boolean own = references.stream().anyMatch(reference -> state.tables().kindOf(reference.table()).isPresent());
+        for (Reference reference : references) {
+            String table = OwnerTenantTables.normalize(reference.table());
+            if (state.tables().kindOf(table).isPresent()) {
+                continue;
+            }
+            boolean aTable = !"from".equals(reference.keyword()) && !NOT_ALIASES.contains(table);
+            if (!own || aTable || state.tables().isAnotherOwners(table)) {
+                throw state.violation("statement on " + table + ", which the owner does not map");
+            }
         }
     }
 
@@ -199,62 +216,5 @@ public final class TenantStatementVerifier implements StatementInspector {
     }
 
     private record Reference(String keyword, String table, String alias) {
-    }
-
-    /** The platform-tenant guard's rules, for statements outside owner units of work. */
-    static final class LegacyRules {
-
-        private static final Set<String> WHITELIST = Set.of(
-            "sys_tenant", "sys_identity", "sys_platform_admin", "sys_platform_config", "sys_installation_quota",
-            "sys_platform_audit_log", "flyway_schema_history", "hibernate_sequence", "hibernate_sequences");
-        private static final Pattern SELECT_TABLE = Pattern.compile(
-            "\\bFROM\\s+([a-zA-Z_][a-zA-Z0-9_]*(?:\\.[a-zA-Z_][a-zA-Z0-9_]*)?)", Pattern.CASE_INSENSITIVE);
-        private static final Pattern UPDATE_TABLE = Pattern.compile(
-            "\\bUPDATE\\s+([a-zA-Z_][a-zA-Z0-9_]*(?:\\.[a-zA-Z_][a-zA-Z0-9_]*)?)", Pattern.CASE_INSENSITIVE);
-        private static final Pattern DELETE_TABLE = Pattern.compile(
-            "\\bDELETE\\s+FROM\\s+([a-zA-Z_][a-zA-Z0-9_]*(?:\\.[a-zA-Z_][a-zA-Z0-9_]*)?)", Pattern.CASE_INSENSITIVE);
-        private static final Pattern TENANT_CONDITION = Pattern.compile(
-            "\\bWHERE\\b[^;]*\\btenant_id\\s*=", Pattern.CASE_INSENSITIVE);
-
-        private LegacyRules() {
-        }
-
-        static void check(String sql) {
-            String statement = sql.trim();
-            String upper = statement.toUpperCase(Locale.ROOT);
-            Pattern tablePattern;
-            if (upper.startsWith("SELECT")) {
-                tablePattern = SELECT_TABLE;
-            } else if (upper.startsWith("UPDATE")) {
-                tablePattern = UPDATE_TABLE;
-            } else if (upper.startsWith("DELETE")) {
-                tablePattern = DELETE_TABLE;
-            } else {
-                return;
-            }
-            Matcher matcher = tablePattern.matcher(statement);
-            if (!matcher.find()) {
-                return;
-            }
-            String table = OwnerTenantTables.normalize(matcher.group(1));
-            if (WHITELIST.contains(table) || !requiresTenantFilter(table)
-                    || TENANT_CONDITION.matcher(statement).find()) {
-                return;
-            }
-            throw TenantViolations.report(
-                new PersistenceCapabilityException(
-                    PersistenceCapabilityException.Code.TENANT_SCOPE_VIOLATION,
-                    Map.of("owner", "legacy"),
-                    new IllegalStateException("statement on " + table + " lacks a tenant_id condition")),
-                TenantViolations.Reason.LEGACY_STATEMENT,
-                "table=" + table + " sql=" + fingerprint(sql));
-        }
-
-        private static boolean requiresTenantFilter(String table) {
-            if (table.startsWith("biz_") || "sys_tenant_member".equals(table) || "sys_tenant_principal".equals(table)) {
-                return true;
-            }
-            return !table.startsWith("sys_") && !table.startsWith("flyway_") && !table.startsWith("hibernate_");
-        }
     }
 }
