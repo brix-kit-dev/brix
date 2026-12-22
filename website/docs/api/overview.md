@@ -85,10 +85,8 @@ interface CacheCapability extends Capability {
 
 ```java
 // Java
-public interface EventBusCapability extends Capability {
-    void publish(DomainEvent event);
-    void publish(IntegrationEvent event);
-    <T> void subscribe(String topic, Class<T> eventType, Consumer<T> handler);
+public interface EventBusCapability {
+    void publishIntegration(IntegrationEvent event);
 }
 ```
 
@@ -209,7 +207,6 @@ io.brix.runtime.sdk
 │   ├── LockCapability.java
 │   └── SchedulerCapability.java
 ├── event/                      # Event types
-│   ├── DomainEvent.java
 │   └── IntegrationEvent.java
 └── exception/                  # Standard exceptions
     ├── CapabilityException.java

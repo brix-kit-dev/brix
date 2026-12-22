@@ -29,7 +29,6 @@ import io.brix.samples.orders.internal.SampleOrderAdministrationException;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.UnitOfWork;
-import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.IntegrationEvent;
 
 /**
@@ -104,11 +103,6 @@ class OrderCorrectionsTest {
 
     private EventBusCapability bus() {
         return new EventBusCapability() {
-            @Override
-            public void publish(DomainEvent event) {
-                throw new UnsupportedOperationException("a contract announces integration events");
-            }
-
             @Override
             public void publishIntegration(IntegrationEvent event) {
                 published.add(event);

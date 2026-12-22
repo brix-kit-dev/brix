@@ -6,7 +6,6 @@ import java.util.List;
 import io.brix.platform.identity.event.IdentityAuditFact;
 import io.brix.platform.identity.event.IdentityAuditFactRecordedEvent;
 import io.runtime.sdk.capability.EventBusCapability;
-import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.IntegrationEvent;
 
 /**
@@ -38,11 +37,6 @@ final class RecordedAuditFacts implements EventBusCapability {
     /** The published facts' actions, in order. */
     List<String> actions() {
         return facts().stream().map(IdentityAuditFact::action).toList();
-    }
-
-    @Override
-    public void publish(DomainEvent event) {
-        throw new AssertionError("the identity outbox records integration events only");
     }
 
     @Override

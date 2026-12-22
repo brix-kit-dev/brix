@@ -69,6 +69,6 @@ public final class EventsViaCapabilityRule {
         return noClasses()
                 .should().beAssignableTo(ArchitectureLayers.APPLICATION_EVENT)
                 .because("Extending ApplicationEvent is forbidden. " +
-                        "Use DomainEvent or IntegrationEvent from runtime-sdk-api");
+                        "Use IntegrationEvent from runtime-sdk-api");
     }
 }

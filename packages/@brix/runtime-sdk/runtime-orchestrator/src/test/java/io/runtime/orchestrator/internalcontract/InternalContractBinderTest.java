@@ -33,7 +33,6 @@ import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.orchestrator.query.QuerySideEffects;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
-import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.IntegrationEvent;
 import io.runtime.sdk.internalcontract.InternalContractProvider;
 import io.runtime.sdk.plugin.AccessDecision;
@@ -410,11 +409,6 @@ class InternalContractBinderTest {
 
         private RecordingEventBus(RecordingPersistence persistence) {
             this.persistence = persistence;
-        }
-
-        @Override
-        public void publish(DomainEvent event) {
-            throw new UnsupportedOperationException("integration events only");
         }
 
         @Override

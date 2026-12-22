@@ -47,7 +47,6 @@ import io.runtime.orchestrator.query.QueryPolicies;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.command.CommandStatus;
-import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.EventReliability;
 import io.runtime.sdk.event.IntegrationEvent;
 import io.runtime.sdk.plugin.BrixHealth;
@@ -319,10 +318,6 @@ class LeftOutPluginTest {
         @Override
         public Optional<EventBusCapability> eventBusFor(String ownerModuleId) {
             return Optional.of(this);
-        }
-
-        @Override
-        public void publish(DomainEvent event) {
         }
 
         @Override

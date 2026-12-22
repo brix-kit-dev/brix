@@ -585,10 +585,6 @@ class OperationalModuleRuntimeManagerTest {
                 });
         io.runtime.sdk.capability.EventBusCapability bus = new io.runtime.sdk.capability.EventBusCapability() {
             @Override
-            public void publish(io.runtime.sdk.event.DomainEvent event) {
-            }
-
-            @Override
             public void publishIntegration(io.runtime.sdk.event.IntegrationEvent event) {
             }
         };

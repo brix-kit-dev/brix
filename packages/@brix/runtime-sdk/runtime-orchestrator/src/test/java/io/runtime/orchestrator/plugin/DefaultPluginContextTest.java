@@ -37,7 +37,6 @@ import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.registry.CapabilityDescriptor;
 import io.runtime.sdk.command.CommandType;
-import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.IntegrationEvent;
 import io.runtime.sdk.query.ContractSchema;
 
@@ -213,10 +212,6 @@ class DefaultPluginContextTest {
     }
 
     private static final class SilentBus implements EventBusCapability {
-        @Override
-        public void publish(DomainEvent event) {
-        }
-
         @Override
         public void publishIntegration(IntegrationEvent event) {
         }

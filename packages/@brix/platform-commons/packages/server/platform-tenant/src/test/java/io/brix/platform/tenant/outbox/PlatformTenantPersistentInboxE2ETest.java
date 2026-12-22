@@ -85,7 +85,6 @@ import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.UnitOfWork;
-import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.IntegrationEvent;
 
 /**
@@ -408,11 +407,6 @@ class PlatformTenantPersistentInboxE2ETest {
      * host (Kafka design §13 K9); that adapter is not on this module's classpath.
      */
     private final class OwnerOutbox implements EventBusCapability {
-
-        @Override
-        public void publish(DomainEvent event) {
-            throw new UnsupportedOperationException("the owner outbox records integration events only");
-        }
 
         @Override
         public void publishIntegration(IntegrationEvent event) {

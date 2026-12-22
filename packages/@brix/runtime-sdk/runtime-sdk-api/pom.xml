@@ -36,7 +36,7 @@
         This module defines all contract interfaces between modules and the Runtime Shell, including:
         - v3.0.10 plugin SPI contracts (BrixPlugin, PluginContext, PluginBootstrapContext)
         - Core capability interfaces (EventBus, StateStore, AuthContext, etc.)
-        - Event base classes (DomainEvent, IntegrationEvent)
+        - The event base class (IntegrationEvent)
         - Legacy runtime context compatibility API (RuntimeContext)
         - Host abstract interface
         - Module annotations (@Module, @EventHandler)

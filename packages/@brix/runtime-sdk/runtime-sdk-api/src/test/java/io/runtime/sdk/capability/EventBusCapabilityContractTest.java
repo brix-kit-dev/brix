@@ -22,15 +22,25 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
 import io.runtime.sdk.event.EventEnvelope;
 import io.runtime.sdk.event.EventReliability;
 import io.runtime.sdk.event.EventScope;
+import io.runtime.sdk.event.IntegrationEvent;
 
 class EventBusCapabilityContractTest {
+
+    @Test
+    void aPluginPublishesIntegrationEventsAndNothingElse() {
+        // Root §6.1, convergence list point 45t-2: a domain event stays inside its plugin, so no bus takes one.
+        assertEquals(List.of(List.of(IntegrationEvent.class)), Arrays.stream(EventBusCapability.class.getMethods())
+            .map(method -> List.of(method.getParameterTypes())).toList());
+    }
 
     @Test
     void eventReliabilityContractUsesThreeManifestLevels() {

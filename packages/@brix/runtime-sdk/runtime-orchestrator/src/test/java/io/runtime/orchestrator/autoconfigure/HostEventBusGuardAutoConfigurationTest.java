@@ -31,7 +31,6 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.context.annotation.Conditional;
 
 import io.runtime.sdk.capability.EventBusCapability;
-import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.IntegrationEvent;
 
 /**
@@ -97,10 +96,6 @@ class HostEventBusGuardAutoConfigurationTest {
     }
 
     private static final class SilentBus implements EventBusCapability {
-        @Override
-        public void publish(DomainEvent event) {
-        }
-
         @Override
         public void publishIntegration(IntegrationEvent event) {
         }

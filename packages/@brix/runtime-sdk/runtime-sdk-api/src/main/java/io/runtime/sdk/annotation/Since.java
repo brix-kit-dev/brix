@@ -49,9 +49,6 @@ import java.lang.annotation.Target;
  * public interface EventBusCapability {
  *
  *     @Since("3.0.0")
- *     void publish(DomainEvent event);
- *
- *     @Since("3.1.0")
  *     void publishIntegration(IntegrationEvent event);
  * }
  * }</pre>

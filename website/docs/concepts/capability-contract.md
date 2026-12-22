@@ -27,9 +27,6 @@ them in its manifest and binds an `EventHandler`. See [Events and Commands](../g
 ```java
 public interface EventBusCapability {
 
-    /** Publishes an event inside the publisher (not carried between plugins by the owner outbox bus). */
-    void publish(DomainEvent event);
-
     /**
      * Publishes an integration event the plugin declares under events.publishes. CRITICAL and STANDARD events go
      * to the plugin's outbox in its current unit of work; BEST_EFFORT events are sent after it commits.

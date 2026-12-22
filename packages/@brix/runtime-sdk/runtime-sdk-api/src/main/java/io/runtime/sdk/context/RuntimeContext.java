@@ -191,7 +191,7 @@ public interface RuntimeContext {
     /**
      * Get EventBus capability
      * 
-     * <p>Used for publishing domain events and integration events. Equivalent to
+     * <p>Used for publishing integration events. Equivalent to
      * {@code getCapabilityRequired(EventBusCapability.class)}, which throws: no host has an event bus since 3.3.0.</p>
      * 
      * @return EventBus capability instance, never returns null

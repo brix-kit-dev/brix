@@ -1289,7 +1289,7 @@ All notable changes to Brix Framework are documented here.
   safe parameters and cause (root BRX-RS-ERROR-013). `getEventId()` returns `null` for a refusal with a code: read the
   id from the event you published; the runtime logs it with the refusal.
 - `EventSerializationException` (infra-adapter-kafka-core), for removal in 4.0.0: nothing throws it any more.
-- `RuntimeContext.getEventBus()`, `Host.getEventBus()`, and `AbstractModule`'s `getEventBus()`, `publishEvent` and
+- `RuntimeContext.getEventBus()`, `Host.getEventBus()`, and `AbstractModule`'s `getEventBus()` and
   `publishIntegrationEvent`, for removal in 4.0.0: publish through the `EventBusCapability` the plugin's
   `PluginContext` gives it, `context.require(EventBusCapability.class)`, the plugin's own bus. The plugin profile
   already refuses a call (`NoLegacyEventBusRule`), and nothing in Brix calls them any more.
@@ -1302,6 +1302,10 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **`EventBusCapability.publish(DomainEvent)` and `DomainEvent`** (root §6.1; standard-link plan §11.1, point 45t-2). A
+  domain event stays inside its plugin, and the runtime refused every one with `event.invalid`. Call your own code for
+  what only your plugin needs to know, and publish an `IntegrationEvent` for the rest. `AbstractModule.publishEvent`,
+  deprecated since 3.3.0, goes with it, and a test double of the bus implements `publishIntegration` only.
 - **`CommandCapability.submit(CommandRequest)` and `CommandRequest`** (root A-22, BRX-RS-MESSAGE-009; standard-link plan
   §11.1, point 45t-1). They named a command by a string and a tenant by hand. The runtime then guessed the contract
   version from the manifest's range, and checked neither the request's schema nor whether the owner is on the host and

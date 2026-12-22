@@ -19,7 +19,6 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
-import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.IntegrationEvent;
 import io.runtime.sdk.host.Host;
 import io.runtime.sdk.support.AbstractModule;
@@ -41,8 +40,6 @@ class LegacyEventBusDeprecationTest {
         methods.put("RuntimeContext.getEventBus()", RuntimeContext.class.getDeclaredMethod("getEventBus"));
         methods.put("Host.getEventBus()", Host.class.getDeclaredMethod("getEventBus"));
         methods.put("AbstractModule.getEventBus()", AbstractModule.class.getDeclaredMethod("getEventBus"));
-        methods.put("AbstractModule.publishEvent(DomainEvent)",
-                AbstractModule.class.getDeclaredMethod("publishEvent", DomainEvent.class));
         methods.put("AbstractModule.publishIntegrationEvent(IntegrationEvent)",
                 AbstractModule.class.getDeclaredMethod("publishIntegrationEvent", IntegrationEvent.class));
 

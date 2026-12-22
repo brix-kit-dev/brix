@@ -20,7 +20,6 @@ package io.runtime.sdk.event;
  * 
  * <p>This package defines core classes of the Runtime Shell event model:</p>
  * <ul>
- *   <li>{@link DomainEvent} - Domain event base class, for module internal events</li>
  *   <li>{@link IntegrationEvent} - Integration event base class, for cross-module/cross-system communication</li>
  * </ul>
  * 

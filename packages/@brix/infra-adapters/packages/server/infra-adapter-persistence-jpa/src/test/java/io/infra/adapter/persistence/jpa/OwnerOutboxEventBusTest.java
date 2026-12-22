@@ -56,7 +56,6 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.persistence.TenantScope;
 import io.runtime.sdk.capability.EventPublishException;
 import io.runtime.sdk.capability.EventPublishException.Code;
-import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.EventScope;
 import io.runtime.sdk.event.IntegrationEvent;
 
@@ -389,24 +388,6 @@ class OwnerOutboxEventBusTest {
         UndeclaredEvent undeclared = new UndeclaredEvent();
         assertRefused(Code.UNDECLARED_EVENT, undeclared, "not_declared", () -> inUnitOfWork(OWNER, false,
             TenantScope.none(), status -> bus.publishIntegration(undeclared)), "not under events.publishes");
-
-        DomainEvent domain = new DomainEvent() {
-            @Override
-            public String getAggregateId() {
-                return "member-7";
-            }
-
-            @Override
-            public String getAggregateType() {
-                return "member";
-            }
-        };
-        Refusal refusal = refusal(() -> inUnitOfWork(OWNER, false, TenantScope.none(), status -> bus.publish(domain)),
-            "a domain event");
-        assertSame(Code.INVALID_EVENT, refusal.exception().errorCode());
-        assertEquals(Map.of(), refusal.exception().safeParameters(), "a domain event declares no type");
-        assertEquals(List.of(warning(Code.INVALID_EVENT, domain.getEventType(), domain.getEventId(), "domain_event")),
-            refusal.warnings(), "the log names its class");
         assertEquals(0, rows());
     }
 

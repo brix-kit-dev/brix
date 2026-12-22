@@ -673,10 +673,10 @@ mockCache.get.mockResolvedValue({ key: 'value' });
 
 ```java
 // Capture published events
-ArgumentCaptor<DomainEvent> captor = ArgumentCaptor.forClass(DomainEvent.class);
-verify(eventBus, times(2)).publish(captor.capture());
+ArgumentCaptor<IntegrationEvent> captor = ArgumentCaptor.forClass(IntegrationEvent.class);
+verify(eventBus, times(2)).publishIntegration(captor.capture());
 
-List<DomainEvent> events = captor.getAllValues();
+List<IntegrationEvent> events = captor.getAllValues();
 assertThat(events).hasSize(2);
 ```
 

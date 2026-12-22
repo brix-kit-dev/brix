@@ -34,7 +34,7 @@
         Kafka EventBus Core Adapter (Open Source)
         
         Provides the core EventBusCapability implementation based on Apache Kafka, including:
-        - Event publishing (domain events + integration events)
+        - Event publishing (integration events)
         - Automatic topic resolution and routing
         - Consumer auto-registration (based on Manifest declarations)
         - Externalized configuration properties

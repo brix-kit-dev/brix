@@ -37,7 +37,6 @@ import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.EventPublishException;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.TenantTarget;
-import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.IntegrationEvent;
 
 /**
@@ -206,11 +205,6 @@ class InternalContractEventTest {
     private static final class RecordingBus implements EventBusCapability {
 
         private int published;
-
-        @Override
-        public void publish(DomainEvent event) {
-            published++;
-        }
 
         @Override
         public void publishIntegration(IntegrationEvent event) {

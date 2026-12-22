@@ -50,7 +50,6 @@ import io.runtime.sdk.capability.ObservabilityCapability;
 import io.runtime.sdk.capability.StateStoreCapability;
 import io.runtime.sdk.capability.registry.Capability;
 import io.runtime.sdk.capability.registry.CapabilityRegistry;
-import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.IntegrationEvent;
 
 class CapabilityAutoConfigurationTest {
@@ -189,10 +188,6 @@ class CapabilityAutoConfigurationTest {
     }
 
     private static final class NoEventBus implements EventBusCapability {
-        @Override
-        public void publish(DomainEvent event) {
-        }
-
         @Override
         public void publishIntegration(IntegrationEvent event) {
         }

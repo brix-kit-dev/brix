@@ -41,7 +41,6 @@ import io.runtime.orchestrator.event.PayloadSchemas;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.EventPublishException;
-import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.EventReliability;
 import io.runtime.sdk.event.EventScope;
 import io.runtime.sdk.event.IntegrationEvent;
@@ -133,16 +132,6 @@ final class OwnerOutboxEventBus implements EventBusCapability {
         this.schemas = compile(ownerId, this.publications.values(), schemaClasses);
         this.jdbc = new JdbcTemplate(Objects.requireNonNull(dataSource, "dataSource must not be null"));
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
-    }
-
-    @Override
-    public void publish(DomainEvent event) {
-        Objects.requireNonNull(event, "event must not be null");
-        // Domain events stay inside their plugin (root §6.1). A domain event has no declared type, so the exception
-        // names none; the log names its class.
-        logRefusal(EventPublishException.Code.INVALID_EVENT, event.getEventType(), event.getEventId(), "domain_event",
-            null);
-        throw new EventPublishException(EventPublishException.Code.INVALID_EVENT, Map.of(), null);
     }
 
     @Override

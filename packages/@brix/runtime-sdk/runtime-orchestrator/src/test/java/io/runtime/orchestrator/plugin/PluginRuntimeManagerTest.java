@@ -69,7 +69,6 @@ import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.QueryCapability;
 import io.runtime.sdk.capability.registry.CapabilityDescriptor;
-import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.EventReliability;
 import io.runtime.sdk.event.IntegrationEvent;
 import io.runtime.sdk.internalcontract.InternalContractProvider;
@@ -1181,11 +1180,6 @@ class PluginRuntimeManagerTest {
 
     /** An event bus that takes nothing. */
     private static final class NoEventBus implements EventBusCapability {
-
-        @Override
-        public void publish(io.runtime.sdk.event.DomainEvent event) {
-            throw new UnsupportedOperationException();
-        }
 
         @Override
         public void publishIntegration(io.runtime.sdk.event.IntegrationEvent event) {

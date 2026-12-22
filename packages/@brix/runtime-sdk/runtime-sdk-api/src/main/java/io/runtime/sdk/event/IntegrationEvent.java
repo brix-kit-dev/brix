@@ -27,8 +27,8 @@ import jakarta.annotation.Nonnull;
  * Integration Event Base Class
  * 
  * <p>Integration events are used for asynchronous communication across modules and systems,
- * serving as the core decoupling mechanism between modules.
- * Unlike DomainEvent, IntegrationEvent defines integration contracts requiring stricter version management.</p>
+ * serving as the core decoupling mechanism between modules. What a plugin tells only itself is no event of the
+ * platform's: the runtime takes integration events and nothing else (root §6.1).</p>
  * 
  * <h3>Design Principles</h3>
  * <ul>
@@ -36,15 +36,6 @@ import jakarta.annotation.Nonnull;
  *   <li><b>Backward Compatibility</b>: New fields should have defaults, removed fields must be deprecated first</li>
  *   <li><b>Idempotent Consumption</b>: Consumers must support repeated consumption</li>
  * </ul>
- * 
- * <h3>Difference from DomainEvent</h3>
- * <table border="1">
- *   <tr><th>Feature</th><th>DomainEvent</th><th>IntegrationEvent</th></tr>
- *   <tr><td>Scope</td><td>Internal module</td><td>Cross-module/cross-system</td></tr>
- *   <tr><td>Semantics</td><td>Business semantics</td><td>Integration contract</td></tr>
- *   <tr><td>Version Management</td><td>Relaxed</td><td>Strict</td></tr>
- *   <tr><td>Schema Requirements</td><td>Optional</td><td>Must define</td></tr>
- * </table>
  * 
  * <h3>Routing and Contract</h3>
  * <p>The publishing plugin declares the event type under {@code events.publishes} in its manifest, with a JSON schema
@@ -86,7 +77,6 @@ import jakarta.annotation.Nonnull;
  *
  * @author Runtime SDK Team
  * @since 3.0.0
- * @see DomainEvent
  */
 public abstract class IntegrationEvent implements Serializable {
 

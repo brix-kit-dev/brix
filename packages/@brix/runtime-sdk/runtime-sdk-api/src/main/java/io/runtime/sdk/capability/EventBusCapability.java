@@ -15,7 +15,6 @@
  */
 package io.runtime.sdk.capability;
 
-import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.IntegrationEvent;
 
 import io.runtime.sdk.annotation.Since;
@@ -79,31 +78,10 @@ import io.runtime.sdk.annotation.Since;
  *
  * @author Runtime SDK Team
  * @since 3.0.0
- * @see DomainEvent
  * @see IntegrationEvent
  */
 @Since("3.0.0")
 public interface EventBusCapability {
-
-    /**
-     * Publish domain event
-     *
-     * <p>Domain events propagate within the module, used for event-driven
-     * architecture in Domain-Driven Design. The Runtime Shell may convert
-     * specific domain events to integration events and route to other modules.</p>
-     *
-     * <h4>Delivery Guarantees</h4>
-     * <ul>
-     *   <li>Within module: sync/async depends on Host configuration</li>
-     *   <li>Cross-module: determined by Runtime Shell whether to convert to IntegrationEvent</li>
-     * </ul>
-     *
-     * @param event The domain event to publish, must not be null
-     * @throws NullPointerException if event is null
-     * @throws EventPublishException with the code {@code event.invalid} from a bus that keeps domain events inside
-     *     their plugin, as the runtime's buses do
-     */
-    void publish(DomainEvent event);
 
     /**
      * Publish integration event
