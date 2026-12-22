@@ -315,6 +315,16 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A host refuses to start while it holds a plugin's own Spring controller or `@Scheduled` method** (root
+  BRX-RS-MANIFEST-021, BRX-RS-MANIFEST-026; standard-link plan §11.1, point 45p-3a). Spring MVC served any controller
+  bean beside the runtime's dispatcher, under no policy a manifest declares, and Spring's scheduling, wherever something
+  switched it on, ran any bean's `@Scheduled` method beside the runtime's tasks; only the architecture guard's plugin
+  profile kept them out of plugin code, at build time. Now every host checks its container once every singleton
+  exists, before the web server takes a request: a bean whose class comes from a plugin's artifact, the one that
+  packages the plugin's manifest or one the manifest lists under `modules`, and that is a controller or has a
+  `@Scheduled` method stops it, and the message names each such bean, its class and its plugin
+  (`PluginSpringBeanGuardAutoConfiguration`). The host's own controllers do not count. A plugin declares its endpoints
+  and its tasks in its manifest instead ([Endpoints](../guides/endpoints.md), [Tasks](../guides/tasks.md)).
 - **The relay no longer picks outbox rows by their reliability** (standard-link plan §11.1, point 45o-3). It claimed
   only `CRITICAL` and `STANDARD` rows, so a row written otherwise, such as `critical` in lower case or `BEST_EFFORT`,
   stayed pending, counted in the backlog but named in no log, and the later messages of its key went ahead of it. Now

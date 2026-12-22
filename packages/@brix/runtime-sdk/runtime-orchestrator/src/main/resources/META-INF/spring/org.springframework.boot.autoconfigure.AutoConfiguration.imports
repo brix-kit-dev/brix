@@ -1,5 +1,6 @@
 io.runtime.orchestrator.autoconfigure.CapabilityAutoConfiguration
 io.runtime.orchestrator.autoconfigure.HostEventBusGuardAutoConfiguration
+io.runtime.orchestrator.autoconfigure.PluginSpringBeanGuardAutoConfiguration
 io.runtime.orchestrator.bootstrap.RuntimeShellBootstrapAutoConfiguration
 io.runtime.orchestrator.outbox.OutboxRelayAutoConfiguration
 io.runtime.orchestrator.persistence.TenantIsolationAutoConfiguration

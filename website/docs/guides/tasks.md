@@ -16,7 +16,8 @@ The runtime's scheduler runs it at each trigger:
 
 A task comes only from your manifest. Do not create schedulers, timers or threads, and do not use Spring
 `@Scheduled`, Quartz or `SchedulingCapability`, which is deprecated. The architecture guard's plugin profile refuses
-them ([Standard Architecture Rules](./testing.md#standard-architecture-rules)).
+them ([Standard Architecture Rules](./testing.md#standard-architecture-rules)), and a host does not start while a
+class of your plugin's with a `@Scheduled` method is a bean in its container.
 
 `sample-orders` has a task, `sample-orders.heartbeat`, and `sample-e2e` runs it end to end on two hosts.
 

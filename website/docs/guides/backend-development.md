@@ -344,6 +344,7 @@ Each factory gets its own instance. A service holds only its capabilities, so th
 
 A plugin does not write `@RestController`, `@RequestMapping` or any other Spring MVC code. It declares each HTTP
 endpoint in its manifest, and the runtime's dispatcher publishes the route, checks the caller and calls the handler.
+A host does not start while a controller of a plugin's is a bean in its container.
 
 ### 1. Declare the endpoint
 
