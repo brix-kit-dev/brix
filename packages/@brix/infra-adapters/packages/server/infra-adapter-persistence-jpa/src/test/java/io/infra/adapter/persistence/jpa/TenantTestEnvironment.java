@@ -103,7 +103,7 @@ final class TenantTestEnvironment implements AutoCloseable {
         Set<String> globalTables = Stream.concat(TenantIsolationRegister.GLOBAL_TABLES.stream(), Stream.of("p0_global"))
             .collect(Collectors.toUnmodifiableSet());
         validator = OwnerPersistenceValidator.create(
-            OWNER, Set.copyOf(types), entityManagerFactory, dataSource, true, globalTables, Set.of());
+            OWNER, Set.copyOf(types), entityManagerFactory, dataSource, true, globalTables, Map.of());
         tables = validator.tenantTables();
         OwnerUnitOfWork unitOfWork = new OwnerUnitOfWork(OWNER, entityManagerFactory, sharedEntityManager,
             transactionManager, JpaTestEnvironment.TRANSACTION_TIMEOUT, failureTranslator, tables);

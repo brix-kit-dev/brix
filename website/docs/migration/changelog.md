@@ -313,6 +313,16 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A plugin does not start with an entity on a table of messages** (root BRX-RS-MESSAGE-023; multi-tenant §6.1;
+  standard-link plan §11.1, point 45r-3). The persistence adapter took an owner's entity on its own outbox or inbox for
+  a custodian's record: it needed no `tenant_id`, and a row that named no tenant could be written without a bound one.
+  That served the outbox and inbox entities of `platform-tenant` for a few days in October 2026; since then the runtime
+  alone reads and writes these tables, with JDBC. An entity on another plugin's outbox passed as an ordinary table.
+  Either could write a message past the checks of the event bus.
+  - The platform keeps every table name it derives from the `data.storageId` of a plugin on the host's class path,
+    whether that plugin needs the table yet or not: `<storageId>_outbox`, `_inbox`, `_command_idempotency`,
+    `_command_outcome`, `_task_run` and `_endpoint_idempotency`. The adapter refuses an entity on any of them, the
+    plugin's own or another's, and names the table and whose name it is. Rename a business table that has such a name.
 - **A host's persistence unit maps only the entities of owners that declare `PersistenceCapability`** (root
   BRX-RS-DATA-027; standard-link plan §11.1, point 45r-2). The persistence adapter had the packages of the owners'
   entities scanned, and with them the packages that an `@EntityScan` named or, without one, those of the host's

@@ -530,6 +530,7 @@ The persistence adapter checks every entity when the plugin starts, and refuses 
 | Implement `Persistable` and report `isNew()` | The id is set before the first save, so Spring Data must be told to insert rather than merge |
 | Every business table has a non-null `tenant_id`, set when the row is created | Tenant isolation. A table without `tenant_id` fails startup unless the platform registers it as global. |
 | No table beside an entity's own: no `@ManyToMany`, no `@JoinTable`, no `@OneToMany` without `mappedBy` or `@JoinColumn`. Map a link as an entity with its `tenant_id` | The tenant filter sees entities only, so a table of links or values fails startup like any other table without `tenant_id` |
+| No entity on a table whose name the platform keeps, yours or another plugin's, used or not: `<storageId>_outbox`, `_inbox` and [the others](./events-and-commands.md#tables-what-the-platform-creates-for-you) | Only the runtime reads and writes them. An entity could write a message past the checks of the event bus |
 | No schema or catalog in `@Table` | The adapter binds the plugin's schema |
 | No Hibernate annotations except `@JdbcTypeCode(SqlTypes.JSON)`; no native queries or native mappings | The plugin stays portable across supported databases |
 | Only your own entities | No association to, and no JPQL about, another plugin's entities |
@@ -696,7 +697,8 @@ CREATE INDEX idx_sample_orders_order_tenant ON sample_orders_order (tenant_id, p
 ```
 
 - Create only your business tables. The platform creates `<storageId>_outbox`, `<storageId>_inbox`,
-  `<storageId>_command_idempotency`, `<storageId>_command_outcome` and `<storageId>_endpoint_idempotency` itself; see
+  `<storageId>_command_idempotency`, `<storageId>_command_outcome`, `<storageId>_endpoint_idempotency` and
+  `<storageId>_task_run` itself; see
   [what the platform creates](./events-and-commands.md#tables-what-the-platform-creates-for-you).
 - Never change a migration that has run in a shared environment. Add a new version. Make breaking changes in steps
   (expand, migrate, contract).

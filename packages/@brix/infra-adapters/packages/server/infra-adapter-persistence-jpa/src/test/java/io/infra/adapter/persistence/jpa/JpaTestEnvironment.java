@@ -88,7 +88,7 @@ final class JpaTestEnvironment implements AutoCloseable {
 
     JpaOwnerPersistence persistence(String ownerId, Set<Class<?>> ownerTypes) {
         OwnerPersistenceValidator validator = OwnerPersistenceValidator.create(
-            ownerId, ownerTypes, entityManagerFactory, dataSource, true, GLOBAL_TABLES, Set.of());
+            ownerId, ownerTypes, entityManagerFactory, dataSource, true, GLOBAL_TABLES, Map.of());
         return new JpaOwnerPersistence(
             ownerId,
             type -> ownerId,

@@ -289,7 +289,7 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
             type -> owners.ownerOf(type).orElseThrow().ownerId());
         OwnerPersistenceValidator validator = OwnerPersistenceValidator.create(
             owner.ownerId(), ownerTypes, entityManagerFactory, dataSource, validateSchema,
-            globalTables, owner.custodianTables());
+            globalTables, owners.messagingTables());
         validators.put(owner.ownerId(), validator);
         OwnerUnitOfWork unitOfWork = new OwnerUnitOfWork(
             owner.ownerId(),

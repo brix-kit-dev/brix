@@ -23,7 +23,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -39,6 +38,7 @@ import io.runtime.manifest.loader.ManifestLoadException;
 import io.runtime.manifest.loader.PluginManifestLoader;
 import io.runtime.manifest.model.PluginManifest;
 import io.runtime.manifest.validation.PluginManifestValidator;
+import io.runtime.orchestrator.outbox.CanonicalMessagingTables;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 
@@ -80,6 +80,23 @@ final class OwnerDirectory {
             origin -> manifestLoader.findActiveFromClasspath(type)
                 .or(() -> manifestLoader.findListingManifest(location, loader, scan().manifests()))
                 .map(OwnerDeclaration::of));
+    }
+
+    /**
+     * Returns the canonical messaging tables of every active owner, each with its owner's id: all the names the
+     * platform derives from a {@code data.storageId} (root BRX-RS-MESSAGE-023), whether the owner needs the table yet
+     * or not.
+     */
+    Map<String, String> messagingTables() {
+        Map<String, String> tables = new LinkedHashMap<>();
+        for (OwnerDeclaration owner : scan().owners().values()) {
+            if (owner.storageId() != null) {
+                for (CanonicalMessagingTables.Kind kind : CanonicalMessagingTables.Kind.values()) {
+                    tables.put(kind.tableOf(owner.storageId()), owner.ownerId());
+                }
+            }
+        }
+        return tables;
     }
 
     /**
@@ -350,29 +367,15 @@ final class OwnerDirectory {
      * @param ownerId plugin id
      * @param storageId manifest {@code data.storageId}, or {@code null} when the plugin owns no data
      * @param declaresPersistence whether the manifest declares {@link PersistenceCapability}
-     * @param custodianTables manifest {@code data.outbox} and {@code data.inbox} tables
      */
-    record OwnerDeclaration(
-            String ownerId, String storageId, boolean declaresPersistence, Set<String> custodianTables) {
-
-        OwnerDeclaration {
-            custodianTables = Set.copyOf(custodianTables);
-        }
+    record OwnerDeclaration(String ownerId, String storageId, boolean declaresPersistence) {
 
         static OwnerDeclaration of(PluginManifest manifest) {
             PluginManifest.DataSection data = manifest.getData();
-            Set<String> custodianTables = new LinkedHashSet<>();
-            if (data != null) {
-                Stream.of(data.getOutbox(), data.getInbox())
-                    .filter(table -> table != null && !table.isBlank())
-                    .map(OwnerTenantTables::normalize)
-                    .forEach(custodianTables::add);
-            }
             return new OwnerDeclaration(
                 manifest.getMetadata().getPluginId(),
                 data == null ? null : data.getStorageId(),
-                declaresPersistence(manifest),
-                custodianTables);
+                declaresPersistence(manifest));
         }
 
         private static boolean declaresPersistence(PluginManifest manifest) {

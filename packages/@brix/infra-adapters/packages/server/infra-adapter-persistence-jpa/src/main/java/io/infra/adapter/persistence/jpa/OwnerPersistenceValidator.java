@@ -122,7 +122,7 @@ final class OwnerPersistenceValidator implements AutoCloseable {
      * @param dataSource data source used for schema validation
      * @param validateSchema whether the owner's tables are checked against the database
      * @param globalTables tables without {@code tenant_id} that multi-tenant §6.1 registers
-     * @param custodianTables outbox and inbox tables the owner's manifest declares
+     * @param messagingTables every owner's canonical messaging tables, each with its owner's id
      * @return the validator
      */
     static OwnerPersistenceValidator create(
@@ -132,7 +132,7 @@ final class OwnerPersistenceValidator implements AutoCloseable {
             DataSource dataSource,
             boolean validateSchema,
             Set<String> globalTables,
-            Set<String> custodianTables) {
+            Map<String, String> messagingTables) {
         Objects.requireNonNull(ownerId, "ownerId must not be null");
         Set<Class<?>> types = Set.copyOf(Objects.requireNonNull(ownerTypes, "ownerTypes must not be null"));
         types.forEach(type -> checkManagedType(ownerId, type));
@@ -156,7 +156,7 @@ final class OwnerPersistenceValidator implements AutoCloseable {
         EntityManagerFactory validation = factory.getObject();
         OwnerTenantTables tenantTables;
         try {
-            tenantTables = OwnerTenantTables.classify(ownerId, types, validation, globalTables, custodianTables);
+            tenantTables = OwnerTenantTables.classify(ownerId, types, validation, globalTables, messagingTables);
         } catch (RuntimeException failure) {
             validation.close();
             throw failure;

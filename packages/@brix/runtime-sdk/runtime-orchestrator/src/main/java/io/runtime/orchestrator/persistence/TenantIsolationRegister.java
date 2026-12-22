@@ -16,8 +16,8 @@ public final class TenantIsolationRegister {
     public static final String TENANT_COLUMN = "tenant_id";
 
     /**
-     * Global tables, one by one (§6.1, red line T-15). A table without {@code tenant_id} that is not
-     * listed here, and is not an outbox or inbox its owner declares, fails startup.
+     * Global tables, one by one (§6.1, red line T-15). An entity's table without {@code tenant_id} that is
+     * not listed here fails startup.
      */
     public static final Set<String> GLOBAL_TABLES = Set.of(
         "sys_tenant",

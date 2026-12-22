@@ -39,10 +39,10 @@ import io.runtime.sdk.capability.PersistenceCapabilityException;
  * How the tenant filter treats each table of one owner (multi-tenant 5.1.2 §6.1).
  *
  * <p>A table with {@code tenant_id} is a tenant table and must not allow nulls there. A table
- * without it must be a listed global table or an outbox or inbox the owner declares. Anything
- * else fails startup, so a business table that lost its tenant column cannot pass as global. So
- * does a table that a mapping needs beside its entity's, for links or values: the tenant filter
- * sees entities only.</p>
+ * without it must be a listed global table. Anything else fails startup, so a business table that
+ * lost its tenant column cannot pass as global. So does a table that a mapping needs beside its
+ * entity's, for links or values, which the tenant filter does not see, and an entity on a table of
+ * messages, which only the runtime writes.</p>
  */
 final class OwnerTenantTables {
 
@@ -51,9 +51,7 @@ final class OwnerTenantTables {
         /** Rows belong to one tenant each; reads and writes stay inside the bound tenants. */
         TENANT,
         /** Platform-wide rows listed in §6.1. */
-        GLOBAL,
-        /** Outbox or inbox records the owner declares; the tenant column is optional. */
-        CUSTODIAN
+        GLOBAL
     }
 
     private final String ownerId;
@@ -96,7 +94,7 @@ final class OwnerTenantTables {
      * @param ownerTypes the owner's managed types
      * @param entityManagerFactory persistence unit that maps the types
      * @param globalTables §6.1 global tables
-     * @param custodianTables outbox and inbox tables the owner declares
+     * @param messagingTables every owner's canonical messaging tables, each with its owner's id
      * @return the classification
      * @throws PersistenceCapabilityException when a table cannot be classified
      */
@@ -105,7 +103,7 @@ final class OwnerTenantTables {
             Set<Class<?>> ownerTypes,
             EntityManagerFactory entityManagerFactory,
             Set<String> globalTables,
-            Set<String> custodianTables) {
+            Map<String, String> messagingTables) {
         Map<String, Kind> tables = new LinkedHashMap<>();
         Map<String, String> tenantAttributes = new LinkedHashMap<>();
         SessionFactoryImplementor sessionFactory = entityManagerFactory.unwrap(SessionFactoryImplementor.class);
@@ -117,10 +115,13 @@ final class OwnerTenantTables {
             EntityPersister persister = sessionFactory.getMappingMetamodel().getEntityDescriptor(type);
             String table = tableOf(persister);
             Optional<BasicValuedModelPart> tenantColumn = tenantColumn(persister);
+            if (messagingTables.containsKey(table)) {
+                throw rejected(ownerId, type.getName() + " maps table " + table + ", a name the platform keeps for the "
+                    + "messages and records of '" + messagingTables.get(table) + "', used or not; only the runtime "
+                    + "reads and writes such a table (root BRX-RS-MESSAGE-023)");
+            }
             Kind kind;
-            if (custodianTables.contains(table)) {
-                kind = Kind.CUSTODIAN;
-            } else if (tenantColumn.isPresent()) {
+            if (tenantColumn.isPresent()) {
                 if (tenantColumn.get().isNullable()) {
                     throw rejected(ownerId, type.getName() + " maps a nullable tenant_id; tenant tables need "
                         + "tenant_id NOT NULL (multi-tenant T-1)");

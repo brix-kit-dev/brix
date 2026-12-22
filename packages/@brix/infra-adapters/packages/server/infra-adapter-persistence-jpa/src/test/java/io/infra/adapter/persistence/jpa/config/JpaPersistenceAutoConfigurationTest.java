@@ -13,10 +13,16 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfigurationPackage;
@@ -30,6 +36,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 
+import io.infra.adapter.persistence.jpa.config.foreign.MailOutboxRow;
+import io.infra.adapter.persistence.jpa.config.outbox.OutboxRow;
 import io.infra.adapter.persistence.jpa.config.tenant.TenantRecord;
 import io.infra.adapter.persistence.jpa.config.tenant.TenantRecordRepository;
 import io.runtime.orchestrator.autoconfigure.HostEventBusGuardAutoConfiguration;
@@ -151,6 +159,61 @@ class JpaPersistenceAutoConfigurationTest {
     }
 
     @Test
+    void anOwnerWithAnEntityOnItsOutboxGetsNoPersistence() {
+        assertRefused(jpaRunner.withUserConfiguration(EntityOnTheOutbox.class),
+            OutboxRow.class.getName() + " maps table test_owner_outbox");
+    }
+
+    @Test
+    void anOwnerWithAnEntityOnAnotherPluginsOutboxGetsNoPersistence(@TempDir Path mail) throws IOException {
+        // The other plugin declares no persistence, and its manifest is all that is here of it.
+        Path manifests = Files.createDirectories(mail.resolve("META-INF/brix"));
+        Files.writeString(manifests.resolve("plugin-manifest.yaml"), """
+            apiVersion: brix.io/v1
+            kind: Plugin
+            metadata:
+              pluginId: app-mail
+              name: app-mail
+              version: 3.3.0
+              vendor: Brix
+              license: Apache-2.0
+            runtime:
+              compiledAgainst: 3.2.0
+              supportedRange: ">=3.2.0 <4.0.0"
+            modules:
+              - groupId: io.brix
+                artifactId: mail-server
+                version: 3.3.0
+                moduleKind: plugin-server
+            endpoints: {provides: []}
+            capabilities: {required: [], optional: []}
+            queries: {provides: [], consumes: []}
+            commands: {provides: [], consumes: []}
+            events: {publishes: [], subscribes: []}
+            tasks: {provides: []}
+            data: {storageId: mail, migrationLocation: db/migration/mail}
+            """);
+        try (URLClassLoader artifacts =
+                new URLClassLoader(new URL[] {mail.toUri().toURL()}, getClass().getClassLoader())) {
+            assertRefused(
+                jpaRunner.withUserConfiguration(EntityOnAnothersOutbox.class).withClassLoader(artifacts),
+                MailOutboxRow.class.getName() + " maps table mail_outbox");
+        }
+    }
+
+    private static void assertRefused(ApplicationContextRunner runner, String reason) {
+        runner.run(context -> {
+            OwnerPersistenceProvider owners = context.getBean(OwnerPersistenceProvider.class);
+
+            PersistenceCapabilityException refused =
+                assertThrows(PersistenceCapabilityException.class, () -> owners.forOwner("test-owner"));
+
+            assertEquals(PersistenceCapabilityException.Code.REPOSITORY_REJECTED, refused.code());
+            assertTrue(refused.getCause().getMessage().contains(reason), refused.getCause().getMessage());
+        });
+    }
+
+    @Test
     void unknownOwnersHaveNoPersistence() {
         contextRunner.run(context ->
             assertFalse(context.getBean(OwnerPersistenceProvider.class).forOwner("not-a-plugin").isPresent()));
@@ -197,6 +260,16 @@ class JpaPersistenceAutoConfigurationTest {
     @Configuration(proxyBeanMethods = false)
     @AutoConfigurationPackage(basePackages = "com.example.host")
     static class ApplicationInAPackageOfItsOwn {
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EntityScan(basePackageClasses = OutboxRow.class)
+    static class EntityOnTheOutbox {
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EntityScan(basePackageClasses = MailOutboxRow.class)
+    static class EntityOnAnothersOutbox {
     }
 
     @Configuration(proxyBeanMethods = false)

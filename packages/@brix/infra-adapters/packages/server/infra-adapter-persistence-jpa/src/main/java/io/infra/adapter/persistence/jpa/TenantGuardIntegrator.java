@@ -156,12 +156,6 @@ public final class TenantGuardIntegrator implements Integrator {
                 return;
             }
             Object tenant = tenantOf(persister, id, values);
-            if (kind == OwnerTenantTables.Kind.CUSTODIAN) {
-                if (tenant != null && !state.tenants().contains(tenant)) {
-                    throw state.violation(operation + " of a custodian record of another tenant into " + table);
-                }
-                return;
-            }
             if (!state.mayWrite(table)) {
                 throw state.tenants().isEmpty()
                     ? state.required(operation + " of " + table + " without a bound tenant")

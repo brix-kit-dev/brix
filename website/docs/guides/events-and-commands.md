@@ -856,6 +856,11 @@ its own versioned migrations, after your migrations and in its own schema histor
 | `data.inbox` | `<storageId>_inbox` |
 | `commands.provides` | `<storageId>_command_idempotency` and `<storageId>_command_outcome` |
 | An endpoint with `idempotency.mode: required`, or an internal contract with `replayableWrites` | `<storageId>_endpoint_idempotency` ([Repeating a call](./endpoints.md#repeating-a-call)) |
+| `tasks.provides` | `<storageId>_task_run` |
+
+The platform keeps these names for the `storageId` of every plugin on the host, whether the plugin needs the table yet
+or not, and only the runtime reads and writes the tables. A plugin with an entity on one of its own or of another
+plugin's does not start: give a business table another name.
 
 A plugin that sends commands declares `data.outbox`; one that provides them declares `data.inbox`.
 

@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Map;
 import java.util.Set;
 
 import org.junit.jupiter.api.AfterEach;
@@ -115,6 +116,15 @@ class OwnerPersistenceValidatorTest {
             "PointingNote maps table note_parent beside its entity's, for links or values");
     }
 
+    /** Convergence list point 45r-3: a table of the runtime's is taken for no table of an owner's, whatever it maps. */
+    @Test
+    void anEntityOnATableOfMessagesIsRejected() {
+        assertRejected(() -> OwnerPersistenceValidator.create("owner-a", Set.of(OwnedNote.class),
+                environment.entityManagerFactory, environment.dataSource, false, JpaTestEnvironment.GLOBAL_TABLES,
+                Map.of("owned_note", "owner-b")),
+            "OwnedNote maps table owned_note, a name the platform keeps for the messages and records of 'owner-b'");
+    }
+
     @Test
     void mappingWithoutAMigratedTableIsRejected() {
         assertDoesNotThrow(() -> validator(Set.of(OwnedNote.class, ForeignNote.class), true).close());
@@ -141,7 +151,7 @@ class OwnerPersistenceValidatorTest {
     private OwnerPersistenceValidator validator(Set<Class<?>> ownerTypes, boolean validateSchema) {
         return OwnerPersistenceValidator.create(
             "owner-a", ownerTypes, environment.entityManagerFactory, environment.dataSource, validateSchema,
-            JpaTestEnvironment.GLOBAL_TABLES, Set.of());
+            JpaTestEnvironment.GLOBAL_TABLES, Map.of());
     }
 
     private static void assertRejected(Executable executable, String reason) {
