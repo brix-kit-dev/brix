@@ -43,7 +43,8 @@ class CommandCapabilityContractTest {
             "tenant-100",
             "tenant-member",
             "idem-1",
-            "payload"));
+            "payload",
+            null));
 
         assertEquals("tenantId must not be blank", error.getMessage());
     }
@@ -65,9 +66,15 @@ class CommandCapabilityContractTest {
             "platform",
             "platform",
             "idem-1",
-            "payload"));
+            "payload",
+            null));
 
         assertEquals("tenantId must be empty for PLATFORM scoped commands", error.getMessage());
+    }
+
+    @Test
+    void theRuntimeSaysForWhomACommandWasSentOrThatItWasForNobody() {
+        assertEquals(1, CommandEnvelope.class.getConstructors().length, "no envelope leaves the user out unsaid");
     }
 
     @Test
@@ -111,7 +118,6 @@ class CommandCapabilityContractTest {
         Map<CommandSubmitException.Code, ErrorCategory> expected = new EnumMap<>(CommandSubmitException.Code.class);
         expected.put(CommandSubmitException.Code.ACCESS_DENIED, ErrorCategory.DENIED);
         expected.put(CommandSubmitException.Code.PROVIDER_MISSING, ErrorCategory.UNAVAILABLE);
-        expected.put(CommandSubmitException.Code.HANDLER_OFFLINE, ErrorCategory.UNAVAILABLE);
         for (CommandSubmitException.Code defect : EnumSet.of(CommandSubmitException.Code.INVALID_COMMAND,
                 CommandSubmitException.Code.NO_ACTIVE_TRANSACTION, CommandSubmitException.Code.TRANSACTION_ROLLED_BACK,
                 CommandSubmitException.Code.OUTBOX_APPEND_FAILED, CommandSubmitException.Code.UNDECLARED_COMMAND,

@@ -679,8 +679,7 @@ class CommandDeliveryTest {
     void anyOtherCommandQueryEventNotificationOrAuditFailureTheHandlerRunsIntoIsRetried(BrixException failure) {
         // Queue item 38, D225-D227: an owner or a provider that is not there now, a message the channel did not take,
         // a passed deadline and the defects are tried again and parked in the end; of these codes only DENIED rejects.
-        // Queue item 37, D241: so is an event the bus refuses, the handler's own defect or a broker that did not take
-        // it now.
+        // Queue item 37, D241: so is an event the bus refuses, the handler's own defect.
         handler.failure = failure;
 
         EventDeliveryException failed = assertThrows(EventDeliveryException.class,

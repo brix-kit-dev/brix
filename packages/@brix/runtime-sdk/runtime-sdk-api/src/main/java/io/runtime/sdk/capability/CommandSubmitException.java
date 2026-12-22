@@ -68,10 +68,6 @@ public class CommandSubmitException extends BrixException {
         OUTBOX_APPEND_FAILED("command.outbox_append_failed", ErrorCategory.INTERNAL),
 
         /**
-         * Runtime rejected delivery because the command handler is unavailable ({@link ErrorCategory#UNAVAILABLE}).
-         */
-        HANDLER_OFFLINE("command.handler_offline", ErrorCategory.UNAVAILABLE),
-        /**
          * The submitter's manifest does not declare the command type under commands.consumes
          * ({@link ErrorCategory#INTERNAL}).
          */

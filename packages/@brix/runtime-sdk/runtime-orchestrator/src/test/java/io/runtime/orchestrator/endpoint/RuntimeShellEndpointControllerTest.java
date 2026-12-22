@@ -360,7 +360,6 @@ class RuntimeShellEndpointControllerTest {
         Map<CommandSubmitException.Code, Integer> commands = new EnumMap<>(CommandSubmitException.Code.class);
         commands.put(CommandSubmitException.Code.ACCESS_DENIED, 403);
         commands.put(CommandSubmitException.Code.PROVIDER_MISSING, 503);
-        commands.put(CommandSubmitException.Code.HANDLER_OFFLINE, 503);
         for (CommandSubmitException.Code defect : EnumSet.of(CommandSubmitException.Code.INVALID_COMMAND,
                 CommandSubmitException.Code.PAYLOAD_TOO_LARGE, CommandSubmitException.Code.NO_ACTIVE_TRANSACTION,
                 CommandSubmitException.Code.TRANSACTION_ROLLED_BACK, CommandSubmitException.Code.OUTBOX_APPEND_FAILED,
@@ -395,25 +394,15 @@ class RuntimeShellEndpointControllerTest {
     @Test
     void aRefusedEventAnswersWithItsCodeAtTheStatusOfItsCategory() throws Exception {
         // Standard-link plan queue item 37, D241: a refused publish is the plugin's own defect and answers 500 with the
-        // event's code, where it answered 500 platform.unknown before, a payload over the limit too (D242); the direct
-        // bus's broker that did not take an event now is unavailable (503).
-        Map<EventPublishException.Code, Integer> events = new EnumMap<>(EventPublishException.Code.class);
-        events.put(EventPublishException.Code.SEND_FAILED, 503);
-        for (EventPublishException.Code defect : EnumSet.of(EventPublishException.Code.INVALID_EVENT,
-                EventPublishException.Code.UNDECLARED_EVENT, EventPublishException.Code.NO_ACTIVE_TRANSACTION,
-                EventPublishException.Code.TENANT_UNREACHED, EventPublishException.Code.PAYLOAD_INVALID,
-                EventPublishException.Code.PAYLOAD_TOO_LARGE, EventPublishException.Code.PUBLISH_FAILED)) {
-            events.put(defect, 500);
-        }
-        assertEquals(EnumSet.allOf(EventPublishException.Code.class), EnumSet.copyOf(events.keySet()));
-        events.forEach((code, status) -> {
+        // event's code, where it answered 500 platform.unknown before, a payload over the limit too (D242).
+        for (EventPublishException.Code code : EventPublishException.Code.values()) {
             ResponseEntity<Object> failed = dispatchThrowing(new EventPublishException(code,
                 Map.of("eventType", "SampleOrderPlaced"), new IllegalStateException("internal detail")));
 
-            assertEquals(status, failed.getStatusCode().value(), code.name());
+            assertEquals(500, failed.getStatusCode().value(), code.name());
             assertEquals(Map.of("errorCode", code.wireCode(), "message", code.wireCode()), failed.getBody(),
                 "the code, never the safe parameters or the cause");
-        });
+        }
     }
 
     @Test

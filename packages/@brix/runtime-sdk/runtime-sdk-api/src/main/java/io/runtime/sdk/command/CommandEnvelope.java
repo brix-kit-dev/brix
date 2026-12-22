@@ -82,17 +82,6 @@ public record CommandEnvelope<C>(
         }
     }
 
-    /**
-     * Creates an envelope without the user it was sent on behalf of, as runtimes before 3.3.0 did.
-     */
-    public CommandEnvelope(String commandId, String commandType, String schemaVersion, Instant submittedAt,
-            String producerPluginId, EventScope scope, String tenantId, String correlationId, String causationId,
-            String traceparent, String tracestate, String partitionKey, String idempotencyScope, String idempotencyKey,
-            C payload) {
-        this(commandId, commandType, schemaVersion, submittedAt, producerPluginId, scope, tenantId, correlationId,
-            causationId, traceparent, tracestate, partitionKey, idempotencyScope, idempotencyKey, payload, null);
-    }
-
     private static String requireText(String value, String field) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(field + " must not be blank");

@@ -834,7 +834,7 @@ All notable changes to Brix Framework are documented here.
 - **Command, query, notification and policy audit failures answer at the status of their category.** Every code of
   `CommandSubmitException`, `BrixQueryException`, `NotificationException` and `PolicyAuditException` declares its
   category, so every code of the API now does, and a test fails a code that does not. `command.access_denied` is
-  `DENIED` (403, was 500); `command.provider_missing` and `command.handler_offline` are `UNAVAILABLE` (503, was 500);
+  `DENIED` (403, was 500); `command.provider_missing` is `UNAVAILABLE` (503, was 500);
   `notification.delivery.failed`, a message the mail server refused, failed or timed out, and
   `notification.delivery.unavailable` are `UNAVAILABLE` (503, was 500), like `external_http.failed`. A refusal of the
   plugin's own request (`command.invalid`, `command.undeclared`, `query.invalid_request`,
@@ -881,8 +881,7 @@ All notable changes to Brix Framework are documented here.
   of `EventPublishException.Code`, each with its category: `event.invalid`, `event.undeclared`,
   `event.no_active_transaction`, `event.tenant_unreached` and `event.payload_invalid` are the publishing plugin's
   defect (`INTERNAL`) and answer 500 with the code, where every refused publish answered 500 `platform.unknown`
-  before; `event.send_failed`, the host's direct bus whose broker did not take an event now, is `UNAVAILABLE` (503,
-  was 500). The exception carries the code, the event type as `eventType` and the cause; its message is the code.
+  before. The exception carries the code, the event type as `eventType` and the cause; its message is the code.
   The bus logs why in one WARN line, `event=event.publish_refused`, with the code, the owner, the event type, the event
   id and a reason token, never a value of the event. On the direct bus `KafkaEventBusCapability`, an event without a
   tenant raises `event.invalid` instead of an `IllegalArgumentException`, a payload that does not write
@@ -1282,11 +1281,6 @@ All notable changes to Brix Framework are documented here.
 - In TypeScript, for removal in 4.0.0: `AuthCapability.hasRole`, `hasAnyRole` and `hasAllRoles` (web; `hasRole` on
   mobile), `useAuth()`'s `hasRole` and `hasAnyRole`, `PermissionGate`'s `role` and `anyRoles` props, and `useRole`.
   Use `hasPermission`, `hasAnyPermission`, `hasAllPermissions`, the gate's permission props and `usePermission`.
-- `EventPublishException`'s three constructors that take a text, and `getEventId()`, for removal in 4.0.0. The
-  constructors make the code `event.publish_failed` and do not keep the text: an exception carries only its code,
-  safe parameters and cause (root BRX-RS-ERROR-013). `getEventId()` returns `null` for a refusal with a code: read the
-  id from the event you published; the runtime logs it with the refusal.
-- `EventSerializationException` (infra-adapter-kafka-core), for removal in 4.0.0: nothing throws it any more.
 - `RuntimeContext.getEventBus()`, `Host.getEventBus()`, and `AbstractModule`'s `getEventBus()` and
   `publishIntegrationEvent`, for removal in 4.0.0: publish through the `EventBusCapability` the plugin's
   `PluginContext` gives it, `context.require(EventBusCapability.class)`, the plugin's own bus. The plugin profile
@@ -1300,6 +1294,12 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **Error codes, constructors and an exception that nothing raised** (root BRX-RS-ERROR-007, ERROR-013; standard-link
+  plan §11.1, point 45t-5). `command.handler_offline` (`CommandSubmitException.Code.HANDLER_OFFLINE`): an owner that is
+  not on the host is `command.provider_missing`. `event.send_failed` came from the host's direct bus, gone too, and
+  `event.publish_failed` only from the three constructors of `EventPublishException` that took a text and dropped it;
+  they are gone with `getEventId()`: read the id from the event you published. `CommandEnvelope` has no constructor
+  without the user a command was sent for, and infra-adapter-kafka-core no `EventSerializationException`.
 - **An event's own correlation, causation and trace** (root BRX-RS-MESSAGE-021; standard-link plan §11.1, point 45t-4).
   `getCorrelationId`, `getCausationId` and `getTraceId` of `IntegrationEvent` are gone with their setters. The runtime
   takes the trace of an event or a command, `tracestate` included, from the call it runs, and starts a new one outside
@@ -1541,7 +1541,6 @@ All notable changes to Brix Framework are documented here.
   `IntegrationEventMetadataSupport`, the `brix.infra.module-id` setting and the bus's meters
   `brix.event.published.total`, `brix.event.publish.error` and `brix.event.publish.duration`. Nothing in Brix
   published through it any more: every plugin publishes through its own Owner bus (standard-link plan D249).
-  `EventPublishException.Code.SEND_FAILED` (`event.send_failed`) stays in the API, but no bus raises it now.
 - **The in-memory and webhook event buses.** infra-adapter-simple's `InMemoryEventBusCapability` and its
   `brix.infra.simple.event-bus.*` settings, and the whole `infra-adapter-webhook` module (`HttpWebhookEventBus`, its
   signing and retries, `brix.infra.webhook.*`). Both were built only when a host switched them on, and no host did.
