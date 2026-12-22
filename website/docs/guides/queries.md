@@ -420,9 +420,9 @@ one keeps it while it calls another plugin, whose own unit of work needs a secon
   deadlines. The first time it happens, the host logs `event=connection_pool.nesting_not_covered`. Let the caller call
   both owners, or send a command. Two owners do not write for each other either: each could hold rows that the other
   one's call waits for, and PostgreSQL cannot see such a circle, as half of it is in the host.
-- **No open session in view.** Set `spring.jpa.open-in-view=false` in the host. At Spring Boot's default, a request
-  that a controller of your own answers keeps its first connection until the answer is written, however slowly the
-  client reads, and what it starts afterwards needs another one.
+- **No open session in view.** Set `spring.jpa.open-in-view=false` in the host; it does not start otherwise. At Spring
+  Boot's default, the owners' units of work in one request would share a persistence context and a connection, and the
+  connection would stay taken until the answer is written, however slowly the client reads.
 - **Waits are bounded.** A query's provider waits for a connection no longer than the query's deadline. When none comes
   in time, the call fails within its deadline: `query.deadline_exceeded` when the wait used up the deadline, or a
   transient `query.provider_failed` when the pool's own timeout ended it first.
@@ -432,7 +432,7 @@ one keeps it while it calls another plugin, whose own unit of work needs a secon
   query, so add them when you size the pool for a number of requests at once. The database has to let every host open its
   whole pool, so PostgreSQL's `max_connections` covers all of them.
 
-`brix.persistence.lazy-connections: false` turns all of this off, except the check at startup.
+`brix.persistence.lazy-connections: false` turns all of this off, except the checks at startup.
 
 ## Testing
 

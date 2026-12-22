@@ -42,8 +42,8 @@ import io.runtime.sdk.capability.UnitOfWork;
  * <p>Work joins the current transaction only when that transaction belongs to the same owner.
  * Otherwise the current transaction, whichever owner or framework started it, is suspended and a new
  * local transaction with a fresh persistence context is started, so two owners never share a physical
- * transaction, connection or persistence context. An entity manager kept open for the request
- * (open-session-in-view) is detached for the same reason.</p>
+ * transaction, connection or persistence context. Work is refused while an entity manager is open
+ * for the whole request (open-session-in-view), for the same reason.</p>
  *
  * <p>Read-only scopes fail with {@link PersistenceCapabilityException.Code#READ_ONLY_VIOLATION} when
  * the work tries to write, including changing an entity it loaded, instead of silently dropping the
@@ -171,7 +171,7 @@ final class OwnerUnitOfWork implements UnitOfWork {
         long deadline = System.nanoTime() + timeout.toNanos();
         // A new transaction binds the scope the runtime requested; a joined one keeps its own.
         TenantScopeState tenancy = new TenantScopeState(TenantScopes.requested(), tenantTables);
-        EntityManagerHolder requestEntityManager = detachRequestEntityManager();
+        refuseEntityManagerOfTheRequest();
         boolean succeeded = false;
         try {
             T result = transactions.execute(status -> {
@@ -200,9 +200,6 @@ final class OwnerUnitOfWork implements UnitOfWork {
             if (crossTenantAccess.isPresent()) {
                 TenantIsolationMetrics.policyUse(ownerId, crossTenantAccess.get(), succeeded);
             }
-            if (requestEntityManager != null) {
-                TransactionSynchronizationManager.bindResource(entityManagerFactory, requestEntityManager);
-            }
         }
     }
 
@@ -223,24 +220,24 @@ final class OwnerUnitOfWork implements UnitOfWork {
     }
 
     /**
-     * An entity manager bound outside any transaction belongs to the request, not to this owner. It
-     * is detached so the owner transaction gets its own persistence context, and rebound afterwards.
+     * An entity manager bound outside any transaction is open for the whole request. This owner's
+     * transaction would take it over, and after it the next owner's in the request, with the
+     * persistence context and the connection. A Host that opens one the usual way does not start;
+     * this refuses any other way.
      *
      * <p>A holder still synchronized with a transaction belongs to a transaction that is
      * completing: a commit callback, such as an after-commit event listener, starts this unit of
-     * work. It stays bound so that Spring suspends it with its connection. Spring reports no actual
+     * work, and Spring suspends the holder with its connection. Spring reports no actual
      * transaction there once an earlier unit of work of the same callback has finished.</p>
      */
-    private EntityManagerHolder detachRequestEntityManager() {
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            return null;
+    private void refuseEntityManagerOfTheRequest() {
+        Object bound = TransactionSynchronizationManager.getResource(entityManagerFactory);
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                && bound instanceof EntityManagerHolder holder && !holder.isSynchronizedWithTransaction()) {
+            throw new IllegalStateException("An entity manager is open for the whole request, which the units of work"
+                + " of '" + ownerId + "' and of other owners would share: remove from the Host what opens it, such as"
+                + " an OpenEntityManagerInViewFilter");
         }
-        Object resource = TransactionSynchronizationManager.getResource(entityManagerFactory);
-        if (resource instanceof EntityManagerHolder holder && !holder.isSynchronizedWithTransaction()) {
-            TransactionSynchronizationManager.unbindResource(entityManagerFactory);
-            return holder;
-        }
-        return null;
     }
 
     /**

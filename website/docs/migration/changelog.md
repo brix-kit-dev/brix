@@ -313,6 +313,14 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A host that keeps an entity manager open for every request does not start** (root BRX-RS-DATA-028, BRX-RS-DATA-029;
+  standard-link plan §11.1, point 45s-3). Spring Boot does so in a web host unless `spring.jpa.open-in-view` is `false`.
+  The persistence adapter put such an entity manager aside before each unit of work and brought it back afterwards.
+  That code is gone, and the adapter refuses a host with an `OpenEntityManagerInViewInterceptor` or
+  `OpenEntityManagerInViewFilter` bean. Set `spring.jpa.open-in-view` to `false`, as the hosts and samples of the
+  platform do already, and remove a bean of these types that is the host's own. A host that opens one another way, such
+  as by a `FilterRegistrationBean`, starts, and every unit of work in such a request is refused. No entity of the
+  platform's has a lazily loaded association that could miss it.
 - **A host checks where its plugins keep their migrations** (standard-link plan §11.1, point 45s-2). Flyway only warned
   about a `data.migrationLocation` that is not on the class path, and the plugin's tables were not created. A location
   above another plugin's, such as `db/migration`, took in that plugin's scripts too, since Flyway reads every directory

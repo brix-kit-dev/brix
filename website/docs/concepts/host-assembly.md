@@ -126,7 +126,8 @@ packages below it, and a host does not start while its container holds a plugin'
 repository.
 
 A host has no JPA entities of its own. Its persistence unit maps those of the plugins and platform modules whose
-manifests declare `PersistenceCapability`; no package is scanned for entities, and an `@EntityScan` adds none.
+manifests declare `PersistenceCapability`; no package is scanned for entities, and an `@EntityScan` adds none. A host
+with the persistence adapter sets `spring.jpa.open-in-view` to `false`: it does not start at Spring Boot's default.
 
 ### application.yml
 

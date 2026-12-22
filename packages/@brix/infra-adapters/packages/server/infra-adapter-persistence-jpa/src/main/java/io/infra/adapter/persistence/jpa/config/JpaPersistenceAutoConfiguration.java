@@ -16,6 +16,7 @@
 package io.infra.adapter.persistence.jpa.config;
 
 import java.lang.reflect.Member;
+import java.util.List;
 
 import javax.sql.DataSource;
 
@@ -24,6 +25,7 @@ import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.cfg.AvailableSettings;
 import org.hibernate.engine.spi.SessionImplementor;
 import org.springframework.beans.factory.InjectionPoint;
+import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.config.ConfigurableBeanFactory;
@@ -74,9 +76,15 @@ import io.runtime.sdk.capability.PersistenceCapability;
 @EnableConfigurationProperties(PersistenceProperties.class)
 public class JpaPersistenceAutoConfiguration {
 
+    /** What keeps an entity manager open for a whole request. Without Spring Web on the class path neither loads. */
+    private static final List<String> OPEN_IN_VIEW = List.of(
+        "org.springframework.orm.jpa.support.OpenEntityManagerInViewInterceptor",
+        "org.springframework.orm.jpa.support.OpenEntityManagerInViewFilter");
+
     /**
      * Owner persistence registry, also exposed to the runtime as {@link OwnerPersistenceProvider}.
      *
+     * @param beans the Host's beans, which must not keep an entity manager open for every request
      * @param entityManagerFactory shared persistence unit
      * @param transactionManager JPA transaction manager of the shared persistence unit
      * @param dataSource data source of the shared persistence unit
@@ -86,11 +94,13 @@ public class JpaPersistenceAutoConfiguration {
     @Bean(destroyMethod = "close")
     @ConditionalOnMissingBean(OwnerPersistenceProvider.class)
     public OwnerPersistenceUnits ownerPersistenceUnits(
+            ListableBeanFactory beans,
             EntityManagerFactory entityManagerFactory,
             PlatformTransactionManager transactionManager,
             DataSource dataSource,
             PersistenceProperties properties,
             ObjectProvider<BestEffortEventSender> bestEffort) {
+        refuseOpenEntityManagerInView(beans);
         if (!(transactionManager instanceof JpaTransactionManager jpaTransactionManager)) {
             throw new IllegalStateException("Owner persistence requires a JpaTransactionManager, found "
                 + transactionManager.getClass().getName());
@@ -103,6 +113,23 @@ public class JpaPersistenceAutoConfiguration {
             properties.isSchemaValidation(),
             ClassUtils.getDefaultClassLoader())
             .sendingBestEffortEventsWith(bestEffort::getIfAvailable);
+    }
+
+    /**
+     * Refuses a Host that keeps an entity manager open for every request, as Spring Boot does unless told otherwise.
+     * The owners' units of work in one request would share its persistence context and its connection (root
+     * BRX-RS-DATA-028, DATA-029), and the connection would stay taken until the answer is written. A Host that opens
+     * one another way, such as by a registration of the filter, starts, and the first unit of work is refused.
+     */
+    private static void refuseOpenEntityManagerInView(ListableBeanFactory beans) {
+        for (String type : OPEN_IN_VIEW) {
+            if (ClassUtils.isPresent(type, null)
+                    && beans.getBeanNamesForType(ClassUtils.resolveClassName(type, null), true, false).length > 0) {
+                throw new IllegalStateException("The Host keeps an entity manager open for every request, by an "
+                    + ClassUtils.getShortName(type) + ", which its owners' units of work would share: set"
+                    + " spring.jpa.open-in-view to false, and remove a bean of this type that is the Host's own");
+            }
+        }
     }
 
     /**

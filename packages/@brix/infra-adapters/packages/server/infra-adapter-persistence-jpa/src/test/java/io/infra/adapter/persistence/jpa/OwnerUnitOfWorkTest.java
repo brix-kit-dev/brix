@@ -7,7 +7,6 @@
 package io.infra.adapter.persistence.jpa;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -19,7 +18,6 @@ import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.orm.jpa.EntityManagerFactoryUtils;
 import org.springframework.orm.jpa.EntityManagerHolder;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -133,17 +131,18 @@ class OwnerUnitOfWorkTest {
     }
 
     @Test
-    void requestEntityManagerIsNeverSharedWithAnOwnerTransaction() {
+    void noWorkRunsWhileAnEntityManagerIsOpenForTheWholeRequest() {
+        // Convergence list point 45s-3: as a filter of the host's own opens one, which the check at start does not see.
         EntityManager requestEntityManager = environment.entityManagerFactory.createEntityManager();
         TransactionSynchronizationManager.bindResource(
             environment.entityManagerFactory, new EntityManagerHolder(requestEntityManager));
         try {
-            EntityManager used = unitOfWork.required(() -> EntityManagerFactoryUtils
-                .getTransactionalEntityManager(environment.entityManagerFactory));
+            IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> unitOfWork.required(() -> notes.save(new OwnedNote(1L, "n-1", "shared"))));
 
-            assertNotSame(requestEntityManager, used);
-            assertSame(requestEntityManager, ((EntityManagerHolder) TransactionSynchronizationManager
-                .getResource(environment.entityManagerFactory)).getEntityManager());
+            assertTrue(refused.getMessage().startsWith("An entity manager is open for the whole request"),
+                refused.getMessage());
+            assertThrows(IllegalStateException.class, () -> unitOfWork.readOnly(() -> notes.findByCode("n-1")));
         } finally {
             TransactionSynchronizationManager.unbindResource(environment.entityManagerFactory);
             requestEntityManager.close();

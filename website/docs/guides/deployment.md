@@ -317,6 +317,9 @@ spring:
       minimum-idle: 5
       idle-timeout: 300000
 
+  jpa:
+    open-in-view: false   # with the persistence adapter the host does not start without it
+
 brix:
   adapters:
     cache:
