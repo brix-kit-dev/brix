@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.Function;
@@ -32,10 +33,10 @@ import javax.sql.DataSource;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
-import jakarta.persistence.metamodel.EntityType;
 import jakarta.persistence.metamodel.ManagedType;
 
 import org.hibernate.engine.spi.SessionFactoryImplementor;
+import org.hibernate.metamodel.MappingMetamodel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.orm.jpa.EntityManagerFactoryInfo;
@@ -71,7 +72,8 @@ import io.runtime.sdk.capability.PersistenceCapabilityException;
  *
  * <p>A table belongs to one owner: an owner's unit is refused when another owner's entity maps one of
  * its tables (root BRX-RS-DATA-001, DATA-027). A registered custodian writes columns of another owner's
- * table without mapping it.</p>
+ * table without mapping it. The shared unit holds the entities of owners that declare persistence and no
+ * other: the Host does not start with one that nobody answers for.</p>
  */
 public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, AutoCloseable {
 
@@ -141,6 +143,7 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
             entityManagerFactory instanceof EntityManagerFactoryInfo info && info.getJpaDialect() != null
                 ? info.getJpaDialect()
                 : new HibernateJpaDialect());
+        requireAnOwnerOfEveryEntity();
     }
 
     /**
@@ -283,7 +286,7 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
     private JpaOwnerPersistence create(OwnerDeclaration owner) {
         Set<Class<?>> ownerTypes = managedTypesOf(owner.ownerId());
         requireOneOwnerPerTable(owner.ownerId(), entityTables(),
-            type -> owners.ownerOf(type).map(OwnerDeclaration::ownerId));
+            type -> owners.ownerOf(type).orElseThrow().ownerId());
         OwnerPersistenceValidator validator = OwnerPersistenceValidator.create(
             owner.ownerId(), ownerTypes, entityManagerFactory, dataSource, validateSchema,
             globalTables, owner.custodianTables());
@@ -307,6 +310,29 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
             failureTranslator);
     }
 
+    /**
+     * Refuses a shared unit with an entity that no owner's unit takes in and checks (root BRX-RS-DATA-027): of an
+     * artifact that no active manifest is packaged with or lists, or of an owner that declares no persistence.
+     */
+    private void requireAnOwnerOfEveryEntity() {
+        Set<String> strangers = new TreeSet<>();
+        // Hibernate's own model: the JPA metamodel leaves out an entity that a mapping file declares without a class.
+        MappingMetamodel model = entityManagerFactory.unwrap(SessionFactoryImplementor.class).getMappingMetamodel();
+        model.forEachEntityDescriptor(entity -> {
+            Optional<OwnerDeclaration> owner = owners.ownerOf(entity.getMappedClass());
+            if (owner.filter(OwnerDeclaration::declaresPersistence).isEmpty()) {
+                strangers.add(entity.getEntityName() + " (" + owner
+                    .map(plugin -> "the manifest of '" + plugin.ownerId() + "' does not declare PersistenceCapability")
+                    .orElse("no active plugin manifest is packaged with it or lists its artifact") + ")");
+            }
+        });
+        if (!strangers.isEmpty()) {
+            throw new IllegalStateException("The Host's persistence unit holds entities no data owner answers for: "
+                + strangers + ". It takes only the entities of owners whose manifest declares PersistenceCapability "
+                + "(root BRX-RS-DATA-027)");
+        }
+    }
+
     private Set<Class<?>> managedTypesOf(String ownerId) {
         Set<Class<?>> types = new LinkedHashSet<>();
         for (ManagedType<?> managedType : entityManagerFactory.getMetamodel().getManagedTypes()) {
@@ -323,14 +349,9 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
 
     /** Every entity of the shared persistence unit and the table it maps. */
     private Map<Class<?>, String> entityTables() {
-        SessionFactoryImplementor sessionFactory = entityManagerFactory.unwrap(SessionFactoryImplementor.class);
         Map<Class<?>, String> tables = new LinkedHashMap<>();
-        for (EntityType<?> entity : sessionFactory.getJpaMetamodel().getEntities()) {
-            Class<?> type = entity.getJavaType();
-            if (type != null) {
-                tables.put(type, OwnerTenantTables.tableOf(sessionFactory.getMappingMetamodel().getEntityDescriptor(type)));
-            }
-        }
+        entityManagerFactory.unwrap(SessionFactoryImplementor.class).getMappingMetamodel()
+            .forEachEntityDescriptor(entity -> tables.put(entity.getMappedClass(), OwnerTenantTables.tableOf(entity)));
         return tables;
     }
 
@@ -339,25 +360,25 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
      *
      * @param ownerId the owner whose unit is being created
      * @param entityTables every entity and the table it maps
-     * @param ownerOf the owner of an entity, empty when no plugin manifest packages it
+     * @param ownerOf the owner of an entity
      * @throws PersistenceCapabilityException when another owner maps one of the owner's tables
      */
     static void requireOneOwnerPerTable(
             String ownerId,
             Map<Class<?>, String> entityTables,
-            Function<Class<?>, Optional<String>> ownerOf) {
+            Function<Class<?>, String> ownerOf) {
         Map<String, Class<?>> ownTables = new LinkedHashMap<>();
         entityTables.forEach((type, table) -> {
-            if (ownerOf.apply(type).filter(ownerId::equals).isPresent()) {
+            if (ownerOf.apply(type).equals(ownerId)) {
                 ownTables.putIfAbsent(table, type);
             }
         });
         entityTables.forEach((type, table) -> {
-            Optional<String> other = ownerOf.apply(type).filter(owner -> !owner.equals(ownerId));
+            String owner = ownerOf.apply(type);
             Class<?> own = ownTables.get(table);
-            if (other.isPresent() && own != null) {
+            if (!owner.equals(ownerId) && own != null) {
                 throw rejected(Map.of("owner", ownerId), table + " is mapped by " + own.getName() + " of '" + ownerId
-                    + "' and by " + type.getName() + " of '" + other.get() + "'; a table belongs to one owner");
+                    + "' and by " + type.getName() + " of '" + owner + "'; a table belongs to one owner");
             }
         });
     }

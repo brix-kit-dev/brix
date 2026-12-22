@@ -17,21 +17,11 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.BeanFactory;
-import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
-import org.springframework.beans.factory.support.BeanDefinitionRegistry;
-import org.springframework.beans.factory.support.BeanDefinitionRegistryPostProcessor;
-import org.springframework.boot.autoconfigure.AutoConfigurationPackages;
-import org.springframework.boot.persistence.autoconfigure.EntityScanPackages;
-import org.springframework.core.Ordered;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.core.type.AnnotationMetadata;
 import org.springframework.core.type.classreading.CachingMetadataReaderFactory;
 import org.springframework.core.type.classreading.MetadataReaderFactory;
-import org.springframework.util.ClassUtils;
 
 import io.runtime.manifest.loader.PluginManifestLoader;
 import io.runtime.manifest.model.PluginManifest;
@@ -39,21 +29,12 @@ import io.runtime.manifest.validation.PluginManifestValidator;
 import io.runtime.sdk.capability.PersistenceCapability;
 
 /**
- * Registers the entities of every Owner whose manifest declares {@link PersistenceCapability} (root
- * BRX-RS-DATA-027; Kafka design §14 K18), so a plugin needs no Spring {@code @EntityScan} of its own.
- *
- * <p>An Owner's classes are those packaged with its manifest and those of the artifacts its manifest lists
- * under {@code modules}, the same rule the owner directory uses to tell which Owner a class belongs to.
- * Their packages that hold a JPA entity, embeddable, mapped superclass or converter are added to the
- * entity scan. When no {@code @EntityScan} had been declared, the Host's auto-configuration packages stay
- * scanned too, as Spring Boot would have scanned them.</p>
- *
- * @author Brix Platform Authors
- * @since 3.3.0
+ * The mapped types of every Owner whose manifest declares {@link PersistenceCapability} (root BRX-RS-DATA-027; Kafka
+ * design §14 K18): the entities, embeddables, mapped superclasses and converters among the classes packaged with its
+ * manifest and those of the artifacts its manifest lists under {@code modules}, the same rule the owner directory uses
+ * to tell which Owner a class belongs to.
  */
-public final class ManifestEntityPackages implements BeanDefinitionRegistryPostProcessor, Ordered {
-
-    private static final Logger log = LoggerFactory.getLogger(ManifestEntityPackages.class);
+final class ManifestEntities {
 
     private static final List<String> MAPPING_ANNOTATIONS = List.of(
         "jakarta.persistence.Entity",
@@ -61,51 +42,20 @@ public final class ManifestEntityPackages implements BeanDefinitionRegistryPostP
         "jakarta.persistence.MappedSuperclass",
         "jakarta.persistence.Converter");
 
-    private final ClassLoader classLoader;
-
-    /**
-     * Creates the registrar.
-     *
-     * @param classLoader where the plugin manifests and classes are
-     */
-    public ManifestEntityPackages(ClassLoader classLoader) {
-        this.classLoader = Objects.requireNonNull(classLoader, "classLoader must not be null");
-    }
-
-    @Override
-    public void postProcessBeanDefinitionRegistry(BeanDefinitionRegistry registry) {
-        Set<String> packages = entityPackages(classLoader);
-        if (packages.isEmpty()) {
-            return;
-        }
-        if (!registry.containsBeanDefinition(EntityScanPackages.class.getName())
-                && registry instanceof BeanFactory beanFactory && AutoConfigurationPackages.has(beanFactory)) {
-            packages.addAll(AutoConfigurationPackages.get(beanFactory));
-        }
-        log.info("event=persistence.entity_packages packages={}", packages);
-        EntityScanPackages.register(registry, packages);
-    }
-
-    @Override
-    public void postProcessBeanFactory(ConfigurableListableBeanFactory beanFactory) {
-    }
-
-    @Override
-    public int getOrder() {
-        return Ordered.LOWEST_PRECEDENCE;
+    private ManifestEntities() {
     }
 
     /**
-     * Returns the packages that hold the mapped types of the Owners declaring persistence.
+     * Returns the names of the Owners' mapped types.
      *
      * @param classLoader where the plugin manifests and classes are
-     * @return package names
+     * @return class names
      */
-    static Set<String> entityPackages(ClassLoader classLoader) {
+    static Set<String> of(ClassLoader classLoader) {
         PluginManifestLoader loader = new PluginManifestLoader();
         PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver(classLoader);
         MetadataReaderFactory readers = new CachingMetadataReaderFactory(resolver);
-        Set<String> packages = new TreeSet<>();
+        Set<String> types = new TreeSet<>();
         try {
             for (URL resource : Collections.list(classLoader.getResources(PluginManifestValidator.ACTIVE_MANIFEST_RESOURCE))) {
                 PluginManifest manifest;
@@ -119,7 +69,7 @@ public final class ManifestEntityPackages implements BeanDefinitionRegistryPostP
                     for (Resource type : resolver.getResources(root + "**/*.class")) {
                         AnnotationMetadata metadata = readers.getMetadataReader(type).getAnnotationMetadata();
                         if (MAPPING_ANNOTATIONS.stream().anyMatch(metadata::hasAnnotation)) {
-                            packages.add(ClassUtils.getPackageName(metadata.getClassName()));
+                            types.add(metadata.getClassName());
                         }
                     }
                 }
@@ -127,7 +77,7 @@ public final class ManifestEntityPackages implements BeanDefinitionRegistryPostP
         } catch (IOException e) {
             throw new IllegalStateException("Failed to read the plugin manifests for their entities", e);
         }
-        return packages;
+        return types;
     }
 
     private static Set<String> roots(ClassLoader classLoader, URL manifestResource, PluginManifest manifest)

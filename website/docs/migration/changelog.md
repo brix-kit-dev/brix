@@ -313,6 +313,17 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A host's persistence unit maps only the entities of owners that declare `PersistenceCapability`** (root
+  BRX-RS-DATA-027; standard-link plan §11.1, point 45r-2). The persistence adapter had the packages of the owners'
+  entities scanned, and with them the packages that an `@EntityScan` named or, without one, those of the host's
+  application class. An entity from there was mapped even when its artifact belonged to no plugin manifest, or to one
+  that declares no persistence: no owner's checks at start saw it.
+  - The adapter now names the classes itself, one by one: the entities, embeddables, mapped superclasses and converters
+    in the artifacts of the owners' manifests. No package is scanned for entities any more, so an `@EntityScan`, a
+    `ManagedClassNameFilter` and the place of the host's application class have no effect. A host with a Spring Data JPA
+    repository of its own stops at start: Hibernate calls its entity "Not a managed type".
+  - A host refuses to start while its persistence unit holds another entity all the same, by a mapping file or because
+    the host makes the unit itself. The message names each entity and what is missing.
 - **Hibernate reaches the database only inside an owner's unit of work, and only the owner's tables** (root
   BRX-RS-DATA-028, BRX-RS-DATA-040; multi-tenant §6.1; standard-link plan §11.1, point 45r-1). The persistence adapter
   let statements outside a unit of work through by the rules of an older guard: every insert, every statement that wrote
@@ -337,9 +348,9 @@ All notable changes to Brix Framework are documented here.
   own persistence unit, outside the plugin's units of work and the tenant they bind; only the architecture guard's
   plugin profile kept such a repository out of plugin code, at build time. The check of the next entry looks for them
   too: a bean that Spring Data built from a plugin's interface, a proxy of one, or a plugin's class that implements one
-  by hand stops the host, and the message names each bean, its class and its plugin. The host's own repositories do not
-  stop it (what they reach is in the entry on units of work above). A plugin gets its repositories from
-  `PersistenceCapability`
+  by hand stops the host, and the message names each bean, its class and its plugin. A host's own repositories are not
+  its concern: they have no entity to work on (the entry on the persistence unit above). A plugin gets its repositories
+  from `PersistenceCapability`
   ([Repositories](../guides/backend-development.md#repositories)).
   - Spring Boot looks for repositories in the packages below a host's application class. A host whose class stands above
     a plugin's packages, such as `com.example` above `com.example.orders`, is refused as well: move the application
@@ -1269,8 +1280,8 @@ All notable changes to Brix Framework are documented here.
   tickets of its own. The public types are removed without a deprecation, under exemption EX-2026-022.
   - `RefreshTokenCapability`, with `platform-auth`'s packages `io.brix.platform.auth.refresh` and
     `io.brix.platform.auth.ticket`. A host has no bean of either any more, and `platform-auth` needs no Spring Data.
-    In a host where nothing else asked for repositories or an entity scan, Spring Boot's own scans now look for both in
-    the packages of the host's application class.
+    In a host where nothing else asked for repositories, Spring Boot's own scan now looks for them in the packages of
+    the host's application class.
   - `JwtIssuerCapability.AUDIENCE_REFRESH` and `platform-auth`'s `TokenType.REFRESH`: the platform signs no refresh
     token, so a token that calls itself one is refused like any other of an unknown type.
   - The tables `auth_refresh_token` and `auth_context_selection_ticket` stay for now: the host's earlier version checks

@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Optional;
 import java.util.function.Function;
 
 import org.junit.jupiter.api.Test;
@@ -22,10 +21,7 @@ import io.runtime.sdk.capability.PersistenceCapabilityException;
  */
 class OwnerTableOwnershipTest {
 
-    private static final Function<Class<?>, Optional<String>> OWNERS = type ->
-        type == OwnedNote.class ? Optional.of("owner-a")
-            : type == ForeignNote.class ? Optional.of("owner-b")
-            : Optional.empty();
+    private static final Function<Class<?>, String> OWNERS = type -> type == ForeignNote.class ? "owner-b" : "owner-a";
 
     @Test
     void aTableAnotherOwnerAlsoMapsIsRefused() {
@@ -45,14 +41,13 @@ class OwnerTableOwnershipTest {
     }
 
     @Test
-    void distinctTablesAndEntitiesWithoutAnOwnerAreAccepted() {
+    void anOwnersOwnEntitiesMayShareATable() {
         Map<Class<?>, String> tables = new LinkedHashMap<>();
         tables.put(OwnedNote.class, "owned_note");
         tables.put(ForeignNote.class, "foreign_note");
         tables.put(LinkedNote.class, "owned_note");
 
-        assertDoesNotThrow(() -> OwnerPersistenceUnits.requireOneOwnerPerTable("owner-a", tables, OWNERS),
-            "an entity no plugin manifest packages belongs to no owner");
+        assertDoesNotThrow(() -> OwnerPersistenceUnits.requireOneOwnerPerTable("owner-a", tables, OWNERS));
         assertDoesNotThrow(() -> OwnerPersistenceUnits.requireOneOwnerPerTable("owner-b", tables, OWNERS));
     }
 }

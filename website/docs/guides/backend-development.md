@@ -468,7 +468,8 @@ else:
 
 ### Entities
 
-Entities live in the core artifact:
+Entities live in the core artifact. The persistence adapter finds them by the manifest, which lists that artifact under
+`modules` and declares `PersistenceCapability`:
 
 ```java title="sample-orders-core: SampleOrder.java (excerpt)"
 @Entity

@@ -125,6 +125,9 @@ Keep the class in a package of its own, as here. Spring Boot looks for component
 packages below it, and a host does not start while its container holds a plugin's controller, `@Scheduled` method or
 repository.
 
+A host has no JPA entities of its own. Its persistence unit maps those of the plugins and platform modules whose
+manifests declare `PersistenceCapability`; no package is scanned for entities, and an `@EntityScan` adds none.
+
 ### application.yml
 
 All configuration is declarative:

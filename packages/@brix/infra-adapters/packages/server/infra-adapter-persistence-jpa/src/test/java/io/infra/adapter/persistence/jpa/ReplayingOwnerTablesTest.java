@@ -10,7 +10,9 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.net.URL;
@@ -23,6 +25,7 @@ import java.util.UUID;
 import jakarta.persistence.EntityManagerFactory;
 
 import org.h2.jdbcx.JdbcDataSource;
+import org.hibernate.engine.spi.SessionFactoryImplementor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.orm.jpa.JpaTransactionManager;
@@ -85,6 +88,8 @@ class ReplayingOwnerTablesTest {
         JdbcDataSource h2 = new JdbcDataSource();
         h2.setURL("jdbc:h2:mem:replaying-" + UUID.randomUUID() + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
         EntityManagerFactory factory = mock(EntityManagerFactory.class);
+        when(factory.unwrap(SessionFactoryImplementor.class))
+            .thenReturn(mock(SessionFactoryImplementor.class, RETURNS_DEEP_STUBS));
         return new OwnerPersistenceUnits(factory, new JpaTransactionManager(factory), h2, Duration.ofSeconds(5), true,
             manifests);
     }
