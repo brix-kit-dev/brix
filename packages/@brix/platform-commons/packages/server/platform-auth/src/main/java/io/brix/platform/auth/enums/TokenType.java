@@ -24,7 +24,7 @@ package io.brix.platform.auth.enums;
  * <h3>B2B2C 多租户认证流程中的 Token 类型</h3>
  * <ul>
  *   <li>{@link #ACCESS} — 完整访问令牌，含 tid/mid 或 pid，可访问业务 API</li>
- *   <li>{@link #IDENTITY} — 临时身份令牌（5min），仅含 sub，用于租户选择阶段</li>
+ *   <li>{@link #IDENTITY} — 临时身份令牌（5min），仅含 sub，只在认证服务内部使用</li>
  *   <li>{@link #REFRESH} — 刷新令牌，用于轮转换发新 Access Token</li>
  *   <li>{@link #BOOTSTRAP_SETUP} — dedicated first-admin setup token</li>
  *   <li>{@link #MFA_CHALLENGE} — password-verified platform MFA challenge token</li>
@@ -43,11 +43,10 @@ public enum TokenType {
     ACCESS("access"),
 
     /**
-     * 临时身份令牌 — 仅用于租户选择阶段。
+     * 临时身份令牌 — 只说是谁，不带租户，只在认证服务内部使用。
      *
      * <p>有效期 5 分钟，仅含 {@code sub}（identity_id），
-     * 通过 {@code allowed_actions} claim 限制可调用的端点
-     * （select-tenant、register-tenant）。
+     * 通过 {@code allowed_actions} claim 限制能用它做什么。
      */
     IDENTITY("identity"),
 

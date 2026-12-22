@@ -29,8 +29,8 @@ internalContracts:
       privilegeAllowlistRef: platform-admin.identity-administration
     - contractId: brix.internal.platform.auth-flow
       contractType: io.runtime.sdk.capability.AuthFlowCapability
-      # 2.0.0 (standard-link plan point 45c-3, D288): the second step's command names the caller's address.
-      versionRange: ">=2.0.0 <3.0.0"
+      # 3.0.0 (convergence list point 45q-2, D331): only the two steps of the platform console's own login are left.
+      versionRange: ">=3.0.0 <4.0.0"
       required: true
       privilegeAllowlistRef: platform-admin.auth-flow
     # super-admin §5, §6 and multi-tenant T-3: the console's audit query and the audit of

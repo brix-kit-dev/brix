@@ -67,7 +67,6 @@ export interface PlatformLoginTotpRequest {
 
 export interface PlatformLoginTotpResponse {
   accessToken: string;
-  refreshToken?: string;
   tokenType?: 'Bearer';
   expiresInSeconds?: number;
   expiresIn?: number;

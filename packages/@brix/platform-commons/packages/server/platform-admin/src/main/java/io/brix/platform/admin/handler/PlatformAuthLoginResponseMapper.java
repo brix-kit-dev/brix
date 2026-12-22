@@ -24,7 +24,6 @@ final class PlatformAuthLoginResponseMapper {
         return new PlatformLoginResponse(
                 result.status().name(),
                 result.accessToken(),
-                result.refreshToken(),
                 result.expiresIn() == null ? 0L : result.expiresIn(),
                 result.primaryRole(),
                 nullSafe(result.permissions()),

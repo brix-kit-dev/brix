@@ -61,8 +61,7 @@ public class JwtProperties {
     /**
      * Identity Token lifetime in seconds (default 5 minutes).
      *
-     * <p>Identity Token 是多租户登录第一阶段的过渡令牌，仅允许
-     * {@code select-tenant} / {@code register-tenant} 两个动作，
+     * <p>Identity Token 只说是谁、不带租户，只在认证服务内部使用，
      * 故有效期必须远短于 Access Token。</p>
      *
      * @since 3.2.0

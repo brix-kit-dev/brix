@@ -34,7 +34,7 @@ import io.runtime.sdk.annotation.Since;
  * <ul>
  *   <li><b>Actor Access Token</b> — B 端成员令牌，包含 {@code mid/mtype/role=actor} 声明</li>
  *   <li><b>Subject Access Token</b> — C 端主体令牌，包含 {@code pid/ptype/role=subject} 声明</li>
- *   <li><b>Identity Token</b> — 多租户登录第一阶段的过渡令牌（短命，仅允许 select-tenant）</li>
+ *   <li><b>Identity Token</b> — 只说是谁、不带租户的临时令牌（短命，只在认证服务内部使用）</li>
  *   <li><b>Platform Admin Token</b> — 平台管理员令牌（{@code role=platform-admin}，无 tenantId）</li>
  * </ul>
  *
@@ -78,10 +78,9 @@ public interface JwtIssuerCapability {
     String issueSubjectAccessToken(SubjectTokenRequest request);
 
     /**
-     * 签发 Identity Token（多租户登录第一阶段）。
+     * 签发 Identity Token：只说是谁，不带租户，短命，只在认证服务内部使用。
      *
-     * <p>典型用法：用户拥有多个租户时，登录第一步只验证全局凭证，
-     * 然后签发短命 Identity Token，前端凭此调用 {@code selectTenant} 完成第二步。</p>
+     * <p>典型用法：受邀人在托管登录里接受 FIRST_OWNER 邀请时，托管登录用它向邀请的 Owner 证明这是谁。</p>
      *
      * @param request Identity 令牌签发请求
      * @return 已签名的 JWT 字符串
@@ -362,7 +361,7 @@ public interface JwtIssuerCapability {
     }
 
     /**
-     * Identity Token 签发请求（多租户选择阶段使用）。
+     * Identity Token 签发请求。
      *
      * @param identityId   全局身份 ID
      * @param email        用户邮箱

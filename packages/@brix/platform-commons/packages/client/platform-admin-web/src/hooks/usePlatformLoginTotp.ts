@@ -78,7 +78,6 @@ function toAuthSessionInstallCredentials(
   return {
     provider: AuthSessionInstallProvider,
     token,
-    refreshToken: readOptionalText(res.refreshToken),
     contextKind: 'platform',
     subjectId,
     username: readOptionalText(res.username),

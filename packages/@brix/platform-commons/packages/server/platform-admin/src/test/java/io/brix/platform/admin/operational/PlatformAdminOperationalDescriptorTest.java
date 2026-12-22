@@ -62,10 +62,10 @@ class PlatformAdminOperationalDescriptorTest {
                 && "io.brix.platform.identity.internal.PlatformIdentityAdministration".equals(contract.contractType())
                 && BrixRange.parse(">=1.1.0 <2.0.0").equals(contract.versionRange())
                 && contract.versionRange().contains(PlatformIdentityAdministration.CONTRACT_VERSION)));
-        // Standard-link plan point 45c-3, D288: contract 2.0.0 gave the second step's command the caller's address.
+        // Convergence list point 45q-2, D331: 3.0.0 is only the two steps of the platform console's own login.
         assertTrue(descriptor.requiredContracts().stream()
             .anyMatch(contract -> "brix.internal.platform.auth-flow".equals(contract.contractId())
-                && BrixRange.parse(">=2.0.0 <3.0.0").equals(contract.versionRange())));
+                && BrixRange.parse(">=3.0.0 <4.0.0").equals(contract.versionRange())));
         // super-admin §5, §6 and multi-tenant T-3: the audit query and the audit of platform-admin's writes.
         assertTrue(descriptor.requiredContracts().stream()
             .anyMatch(contract -> "brix.internal.platform.audit".equals(contract.contractId())

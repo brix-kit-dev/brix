@@ -34,7 +34,6 @@ import tools.jackson.databind.ser.std.ToStringSerializer;
  *
  * @param status            login outcome — one of: COMPLETE, PASSWORD_MUST_CHANGE, MFA_REQUIRED
  * @param accessToken       signed JWT (null for MFA_REQUIRED / PASSWORD_MUST_CHANGE)
- * @param refreshToken      opaque refresh token (null for non-COMPLETE statuses)
  * @param expiresIn         access token TTL in seconds
  * @param platformRole      role string (PLATFORM_SUPER_ADMIN)
  * @param permissions       permission code list embedded in the JWT
@@ -50,7 +49,6 @@ import tools.jackson.databind.ser.std.ToStringSerializer;
 public record PlatformLoginResponse(
         String status,
         String accessToken,
-        String refreshToken,
         long expiresIn,
         String platformRole,
         List<String> permissions,

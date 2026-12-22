@@ -46,7 +46,6 @@ describe('usePlatformLoginTotp', () => {
   it('installs the completed platform session through AuthCapability', async () => {
     mocks.loginTotp.mockResolvedValue({
       accessToken: 'access-token',
-      refreshToken: 'refresh-token',
       expiresIn: 3600,
       platformRole: 'PLATFORM_SUPER_ADMIN',
       permissions: ['platform:tenant:read'],
@@ -73,7 +72,6 @@ describe('usePlatformLoginTotp', () => {
     expect(mocks.capabilityLogin).toHaveBeenCalledWith({
       provider: AuthSessionInstallProvider,
       token: 'access-token',
-      refreshToken: 'refresh-token',
       contextKind: 'platform',
       subjectId: '42',
       username: undefined,

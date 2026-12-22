@@ -119,9 +119,7 @@ public final class PlatformAdminMfaVerification implements MfaLoginSupport {
         return new LoginResult(
                 LoginStatus.COMPLETE,
                 accessToken,
-                null,
                 issuer.getAccessTokenExpirationSeconds(),
-                null,
                 null,
                 identity.id(),
                 identity.username(),

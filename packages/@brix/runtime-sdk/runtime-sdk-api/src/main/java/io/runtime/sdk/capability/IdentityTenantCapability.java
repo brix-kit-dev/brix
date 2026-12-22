@@ -62,7 +62,7 @@ public interface IdentityTenantCapability {
     /**
      * 根据身份 ID 查找全局身份。
      *
-     * <p>用于 selectTenant / refreshToken 等需要重新读取身份状态但
+     * <p>用于需要重新读取身份状态但
      * 不依赖邮箱的服务端流程，典型地需要读取 {@code passwordMustChange} 以
      * 在最终开套响应中传递强制改密标志。
      *
@@ -145,7 +145,7 @@ public interface IdentityTenantCapability {
      * </ul>
      *
      * <p><b>安全</b>：调用方负责使用 {@link PasswordCapability#hash(String)} 生成 BCrypt
-     * 哈希；此方法不再校验明文长度 / 格式，也不验证旧密码（由 {@link AuthFlowCapability#changePassword} 编排）。
+     * 哈希；此方法不再校验明文长度 / 格式，也不验证旧密码（由调用方验证）。
      *
      * @param identityId      身份 ID
      * @param newPasswordHash 新密码哈希（已通过 {@link PasswordCapability} 加密）
@@ -212,8 +212,7 @@ public interface IdentityTenantCapability {
      * 查询指定身份是否为活跃的平台管理员（S3 — PlatformAdmin 登录路径）。
      *
      * <p>查询 {@code sys_platform_admin}，仅返回 {@code status=ACTIVE} 的记录。
-     * 用于 {@link AuthFlowCapability#login} 在密码校验通过后判定是否走"无租户"
-     * Platform Admin Token 路径。
+     * 用于平台管理控制台自己的登录（{@link AuthFlowCapability#loginPlatformAdmin}）。
      *
      * @param identityId 身份 ID
      * @return 平台管理员记录；若不是平台管理员或已停用，返回 {@link Optional#empty()}

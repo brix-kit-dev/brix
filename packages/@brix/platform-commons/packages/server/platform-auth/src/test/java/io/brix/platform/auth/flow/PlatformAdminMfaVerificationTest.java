@@ -1,7 +1,6 @@
 package io.brix.platform.auth.flow;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -59,7 +58,6 @@ class PlatformAdminMfaVerificationTest {
 
         assertEquals(LoginStatus.COMPLETE, result.status());
         assertEquals("access-token", result.accessToken());
-        assertNull(result.refreshToken());
         assertEquals(3600L, result.expiresIn());
         assertEquals(ROLE, result.primaryRole());
         assertEquals(PlatformPermissions.defaultPermissionsFor(ROLE), result.permissions());

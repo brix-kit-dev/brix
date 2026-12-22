@@ -34,7 +34,8 @@ class PlatformAuthFlowOperationalDescriptorTest {
         var contract = descriptor.providedContracts().get(0);
         assertEquals("brix.internal.platform.auth-flow", contract.contractId());
         assertEquals(AuthFlowCapability.class.getName(), contract.contractType());
-        assertEquals("2.0.0", contract.contractVersion());
+        // 3.0.0 (convergence list point 45q-2): only the two steps of the platform console's own login are left.
+        assertEquals("3.0.0", contract.contractVersion());
         assertEquals("platform-commons", contract.owner());
     }
 

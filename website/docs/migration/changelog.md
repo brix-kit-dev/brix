@@ -1233,6 +1233,26 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The older password login** (identity-auth BRX-IA-FLOW-006; standard-link plan §11.1, point 45q-2).
+  `AuthFlowCapability` still had entries that take anybody's password on the way to a tenant's token, and one that
+  changes a password. Nothing called them, and none got as far as such a token any more: each ended in a call to the
+  tenant module that names no tenant, which the runtime refuses, or asked for a current tenant, which a host no longer
+  has. Staff sign in through the hosted login, which has one-time tickets and refresh tokens of its own. The platform
+  console's own login stays, `loginPlatformAdmin` and `mfaVerify`. The public types are removed without a deprecation,
+  under exemption EX-2026-022.
+  - The methods `login`, `loginActor`, `loginSubject`, `selectTenant`, `selectContext`, `refreshToken` and
+    `changePassword`, with `SelectTenantCommand`, `SelectContextCommand`, `RefreshCommand`, `ChangePasswordCommand`,
+    `TenantOption`, `LoginStatus.SELECT_TENANT`, the members `refreshToken` and `tenantOptions` of `LoginResult`, and
+    the constructor `LoginCommand(String, String)`, which left out the caller's address.
+  - The seven codes of `AuthFlowException` that only these methods used, `AUTH_NO_TENANT_ASSOCIATION`,
+    `AUTH_TENANT_ACCESS_DENIED`, `AUTH_INVALID_REFRESH_TOKEN`, `AUTH_OLD_PASSWORD_MISMATCH`,
+    `AUTH_PASSWORD_POLICY_VIOLATION`, `AUTH_IDENTITY_NOT_FOUND` and `AUTH_CONTEXT_SELECTION_TICKET_INVALID`, with its
+    constructor that takes a cause, and `STALE_AUTHZ_VERSION`, which nothing used.
+  - `platform-auth`'s `RbacResolver`, which it looked up in the host's container for the roles and permissions of a
+    tenant login. No module had one.
+  - The internal contract `brix.internal.platform.auth-flow`, whose type `AuthFlowCapability` is, is 3.0.0, and
+    platform-admin requires `>=3.0.0 <4.0.0`. A platform administrator who has to change the password first is answered
+    with `expiresIn` 0, no longer with the lifetime of an identity token that no answer carried.
 - **Sign-in with a Google ID token** (identity-auth BRX-IA-CRED-006; standard-link plan §11.1, point 45q-1).
   `platform-auth` exchanged an ID token from Google for platform tokens through `OAuth2FederationCapability`. No plugin
   or host called it, and it could no longer finish: it found the account's tenants with a call that the runtime refuses
@@ -1310,7 +1330,7 @@ All notable changes to Brix Framework are documented here.
   - `platform-common-starter` and `platform-tenant` no longer bring `spring-boot-starter-aspectj`. A module with an
     aspect of its own declares it itself.
 - **The tenant and user a request names itself, and the headers for outbound calls** (root BRX-RS-MANIFEST-022,
-  SECURITY-006). Nothing used them but `AuthFlowCapability.loginSubject`, which nothing calls. A handler reads the
+  SECURITY-006). Nothing used them but a method of the older password login, which is gone, too. A handler reads the
   tenant and the caller the runtime verified from its invocation, such as `request.tenantId()`.
   - In `platform-common-starter` the package `io.brix.platform.starter.header` (`TenantHeaderFilter`,
     `TenantContextHolder`, `PlatformHeaders`, `TraceHeaderInterceptor`, `ApiKeyAuthInterceptor`,
@@ -1326,8 +1346,7 @@ All notable changes to Brix Framework are documented here.
     `TenantCapability` any more. Nothing ever set its current tenant, so it threw or said there was none; what it did
     know, who the caller is, code reads from `AuthCapability.getCurrentPrincipal()`, which is `null` without a verified
     caller and an `AuthenticatedPrincipal` with one: `getUserId()`, `getTokenRole()`, `getTenantRoleType()` and
-    `getTenantRefId()`. `AuthFlowCapability.loginSubject`, which asked it for the tenant, fails with
-    `AUTH_CAPABILITY_UNAVAILABLE`, no longer `AUTH_NO_TENANT_ASSOCIATION`.
+    `getTenantRefId()`.
   - In `@brix-sdk/infra-adapter-http-web` the option `tenantIdProvider`, which sent the header `X-Tenant-ID`.
 - **The setting `brix.runtime-shell.runtime-version`** (root BRX-RS-HOST-017). Delete it: the host reads the version
   from the runtime it carries. `OperationalModuleRuntimeManager`'s constructor takes no version any more.
@@ -1489,8 +1508,7 @@ All notable changes to Brix Framework are documented here.
     `PASSED` clears the count of failures and records the login, and `UNAVAILABLE` says that the host cannot check
     codes. `verifyTotp` stays for the logins that count for themselves.
   - The constructor `AuthFlowCapability.MfaVerifyCommand(String, String)`: the command names the caller's address as its
-    third component, as `LoginCommand` does; it may be `null`. The internal contract `brix.internal.platform.auth-flow`,
-    whose type this is, is 2.0.0 and platform-admin requires `>=2.0.0 <3.0.0`.
+    third component, as `LoginCommand` does; it may be `null`.
 - **Checking a code without its time step** (standard-link plan point 45c-4, D289; see Fixed), without a deprecation as
   well, under the same exemption. `TotpCapability.validateCode(String, String)`: `matchTimeStep(String, String)` checks
   the code and returns the time step it belongs to, which whoever accepts the code records, so that it works once. An

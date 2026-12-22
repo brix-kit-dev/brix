@@ -41,18 +41,11 @@ final class PlatformEndpointErrors {
         }
         return switch (code) {
             case AuthFlowException.CODE_INVALID_CREDENTIALS,
-                 AuthFlowException.CODE_INVALID_REFRESH_TOKEN,
-                 AuthFlowException.CODE_IDENTITY_NOT_FOUND,
-                 AuthFlowException.CODE_MFA_REQUIRED,
-                 AuthFlowException.CODE_CONTEXT_SELECTION_TICKET_INVALID -> 401;
-            case AuthFlowException.CODE_ACCOUNT_DISABLED,
-                 AuthFlowException.CODE_TENANT_ACCESS_DENIED,
-                 AuthFlowException.CODE_NO_TENANT_ASSOCIATION -> 403;
+                 AuthFlowException.CODE_MFA_REQUIRED -> 401;
+            case AuthFlowException.CODE_ACCOUNT_DISABLED -> 403;
             case AuthFlowException.CODE_PENDING_SETUP,
                  AuthFlowException.CODE_MFA_SETUP_REQUIRED -> 422;
             case AuthFlowException.CODE_ACCOUNT_LOCKED -> 423;
-            case AuthFlowException.CODE_OLD_PASSWORD_MISMATCH,
-                 AuthFlowException.CODE_PASSWORD_POLICY_VIOLATION -> 400;
             case AuthFlowException.CODE_CAPABILITY_UNAVAILABLE -> 503;
             default -> 401;
         };

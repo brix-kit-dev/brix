@@ -248,8 +248,8 @@ class PlatformAdminTypedEntriesTest {
 
     @Test
     void aPlatformLoginIsTriedOnlyForARequestItsSchemaAllows() {
-        when(authFlow.loginPlatformAdmin(any())).thenReturn(new LoginResult(LoginStatus.MFA_REQUIRED, null, null, null,
-            "challenge-token", null, 42L, "Platform Admin", "admin@example.invalid", "PLATFORM_SUPER_ADMIN",
+        when(authFlow.loginPlatformAdmin(any())).thenReturn(new LoginResult(LoginStatus.MFA_REQUIRED, null, null,
+            "challenge-token", 42L, "Platform Admin", "admin@example.invalid", "PLATFORM_SUPER_ADMIN",
             List.of("PLATFORM_SUPER_ADMIN"), List.of("platform:tenant:read"), false, true));
         Map<String, Object> request = Map.of("loginId", "admin@example.invalid", "password", "Password!2026");
 
@@ -269,10 +269,26 @@ class PlatformAdminTypedEntriesTest {
         verify(authFlow).loginPlatformAdmin(any());
     }
 
+    /** Such an answer said how long an identity token lasts that it did not carry (convergence list point 45q-2). */
+    @Test
+    void whoeverMustChangeThePasswordFirstIsToldSoWithoutAnyToken() {
+        when(authFlow.loginPlatformAdmin(any())).thenReturn(new LoginResult(LoginStatus.PASSWORD_MUST_CHANGE, null,
+            null, null, 42L, "Platform Admin", "admin@example.invalid", null, List.of(), List.of(), true, false));
+
+        JsonNode answer = answer(call(LOGIN, Map.of("loginId", "admin@example.invalid", "password", "Password!2026"),
+            Map.of(), Map.of()));
+
+        assertEquals("PASSWORD_MUST_CHANGE", answer.get("status").asString());
+        assertTrue(answer.get("mustChangePassword").asBoolean());
+        assertEquals(0, answer.get("expiresIn").asLong());
+        assertFalse(answer.has("accessToken"));
+        assertFalse(answer.has("mfaChallengeToken"));
+    }
+
     @Test
     void theSecondStepOfALoginIsTriedOnlyForASixDigitCode() {
         when(authFlow.mfaVerify(any())).thenReturn(new LoginResult(LoginStatus.COMPLETE, "access-token",
-            "refresh-token", 3600L, null, null, 42L, "Platform Admin", "admin@example.invalid", "PLATFORM_SUPER_ADMIN",
+            3600L, null, 42L, "Platform Admin", "admin@example.invalid", "PLATFORM_SUPER_ADMIN",
             List.of("PLATFORM_SUPER_ADMIN"), List.of("platform:tenant:read", "platform:audit:read"), false, false));
         Map<String, Object> request = Map.of("mfaChallengeToken", "challenge-token", "totpCode", "123456");
 
@@ -289,7 +305,6 @@ class PlatformAdminTypedEntriesTest {
         JsonNode answer = answer(call(LOGIN_TOTP, request, Map.of(), Map.of()));
         assertEquals("COMPLETE", answer.get("status").asString());
         assertEquals("access-token", answer.get("accessToken").asString());
-        assertEquals("refresh-token", answer.get("refreshToken").asString());
         assertEquals(3600, answer.get("expiresIn").asLong());
         assertEquals(2, answer.get("permissions").size());
         assertFalse(answer.has("mfaChallengeToken"));

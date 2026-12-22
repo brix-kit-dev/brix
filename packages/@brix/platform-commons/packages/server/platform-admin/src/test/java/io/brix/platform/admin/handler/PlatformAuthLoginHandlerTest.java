@@ -53,9 +53,7 @@ class PlatformAuthLoginHandlerTest {
                 LoginStatus.MFA_REQUIRED,
                 null,
                 null,
-                null,
                 "challenge-token",
-                null,
                 42L,
                 "Platform Admin",
                 "admin@example.com",
@@ -82,9 +80,7 @@ class PlatformAuthLoginHandlerTest {
         when(authFlow.mfaVerify(any())).thenReturn(new LoginResult(
                 LoginStatus.COMPLETE,
                 "access-token",
-                "refresh-token",
                 3600L,
-                null,
                 null,
                 42L,
                 "Platform Admin",
@@ -102,7 +98,6 @@ class PlatformAuthLoginHandlerTest {
         verify(authFlow).mfaVerify(new MfaVerifyCommand("challenge-token", "123456", "203.0.113.10"));
         assertEquals("COMPLETE", response.status());
         assertEquals("access-token", response.accessToken());
-        assertEquals("refresh-token", response.refreshToken());
         assertEquals(3600L, response.expiresIn());
         assertNull(response.mfaChallengeToken());
     }

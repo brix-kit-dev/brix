@@ -133,8 +133,8 @@ public class AuthenticatedUser implements Serializable {
     /**
      * 允许的操作列表 (allowed_actions claim)。
      *
-     * <p>仅 Identity Token 使用，限制可调用的端点
-     * （例如 "select-tenant"、"register-tenant"）。
+     * <p>仅 Identity Token 使用，限制能用它做什么
+     * （例如 "first_owner_accept"）。
      */
     private List<String> allowedActions = new ArrayList<>();
 

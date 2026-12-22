@@ -20,169 +20,51 @@ import java.util.List;
 import io.runtime.sdk.annotation.Since;
 
 /**
- * 登录与会话编排能力契约（Layer 2A）。
+ * The platform console's own login, until identity-auth M1 slice 4 replaces it with the hosted login.
  *
- * <p>Brix Platform 多租户登录流程的统一编排入口，由 Layer 2C
- * （{@code platform-auth}）提供默认实现。该契约取代历史上散落在
- * {@code app-identity} 插件内的 {@code AuthService}，符合蓝图约束 1/2/3。</p>
+ * <p>A platform administrator signs in in two steps: {@link #loginPlatformAdmin(LoginCommand)} checks the password and
+ * answers with a short-lived challenge, {@link #mfaVerify(MfaVerifyCommand)} checks the code of the authenticator app
+ * and answers with the access token. Failures of both steps count together and lock this login for a while
+ * ({@link AuthFlowException#CODE_ACCOUNT_LOCKED}).</p>
  *
- * <h3>登录两阶段模型</h3>
- * <ol>
- *   <li><b>Stage 1 - login</b>: 验证全局凭证（{@code sys_identity}），
- *       根据租户关联数量返回：
- *       <ul>
- *         <li>0 关联 → 错误</li>
- *         <li>1 关联 → 直接签发 Access Token（{@link LoginStatus#COMPLETE}）</li>
- *         <li>多关联 → 签发 Identity Token + 租户列表（{@link LoginStatus#SELECT_TENANT}）</li>
- *         <li>平台管理员 → 必须通过 {@link #loginPlatformAdmin(LoginCommand)} 使用独立入口登录</li>
- *       </ul>
- *   </li>
- *   <li><b>Stage 2 - selectTenant</b>: 凭 Identity Token + tenantId 完成 Access Token 签发</li>
- * </ol>
+ * <p>Everybody else signs in through the hosted login of the identity protocol surface, with authorization code and
+ * PKCE: no entry takes a password and returns tokens for a tenant (identity-auth {@code BRX-IA-FLOW-006}, IA-1).</p>
  *
- * <h3>架构合规</h3>
- * <ul>
- *   <li>仅依赖 JDK 类型 + Runtime SDK 内部能力，{@code runtime-sdk-api} 零运行时依赖原则不被打破</li>
- *   <li>不暴露 Spring / OpenAPI / Servlet 类型，REST DTO 转换由 Layer 2C/3 适配</li>
- *   <li>异常通过 {@link AuthFlowException} 统一抛出，承载错误码 + 安全可读消息</li>
- * </ul>
+ * <p>{@code platform-auth} implements it, and {@code platform-auth-operational} hands it to platform-admin as the
+ * internal contract {@code brix.internal.platform.auth-flow}. It names JDK types only; failures are
+ * {@link AuthFlowException}s with a code and a message that is safe to show.</p>
  *
  * @author Brix Platform Team
  * @since 3.2.0
  * @see JwtIssuerCapability
  * @see IdentityAccountCapability
- * @see TenantAccessCapability
  */
 @Since("3.2.0")
 public interface AuthFlowCapability {
 
     /**
-     * 多租户登录（Stage 1）。
+     * The first step: checks a platform administrator's password.
      *
-     * @param command 登录命令
-     * @return 登录结果（COMPLETE 或 SELECT_TENANT）
-     * @throws AuthFlowException 凭证错误 / 账户禁用 / 无租户关联等
-     */
-    LoginResult login(LoginCommand command);
-
-    /**
-     * B-side Actor login entry point.
+     * <p>The implementation validates the credentials, verifies that the identity is an active platform administrator
+     * and answers with a challenge for the second step, never with an access token. The right password of somebody who
+     * is no platform administrator is answered like a wrong password.</p>
      *
-     * <p>Actor login may enumerate active tenant memberships for the authenticated
-     * identity and return context selection tickets when more than one membership
-     * is available. It must not include C-side Subject contexts.</p>
-     *
-     * @param command login command
-     * @return login result
-     * @throws AuthFlowException when authentication fails or no active Actor context exists
-     * @since 3.2.2
-     * @deprecated Since 3.2.0 (identity-auth M1 slice 3). Staff sign in through the hosted login of
-     *             the identity protocol surface with authorization code + PKCE; no endpoint takes a
-     *             password and returns tokens any more (identity-auth {@code BRX-IA-FLOW-006}, IA-1).
-     *             Scheduled for removal in the next major version.
-     */
-    @Deprecated(since = "3.2.0", forRemoval = true)
-    default LoginResult loginActor(LoginCommand command) {
-        return login(command);
-    }
-
-    /**
-     * C-side Subject login entry point.
-     *
-     * <p>Subject login is tenant-bound. Implementations must only discover the
-     * Subject context in the current tenant context and must not enumerate Actor
-     * memberships or cross-tenant Subject contexts.</p>
-     *
-     * @param command login command
-     * @return login result
-     * @throws AuthFlowException when authentication fails or no active Subject context exists
-     * @since 3.2.2
-     */
-    default LoginResult loginSubject(LoginCommand command) {
-        return login(command);
-    }
-
-    /**
-     * Platform administrator login through the isolated platform entry point.
-     *
-     * <p>This method is intentionally separate from {@link #login(LoginCommand)} so
-     * the tenant login endpoint can never issue a PLATFORM-scoped token. The
-     * implementation must validate credentials, verify that the identity is an
-     * active platform administrator, and issue a token whose scope is determined
-     * by the token claims rather than by any boolean response flag.</p>
-     *
-     * @param command login command
-     * @return platform login result
-     * @throws AuthFlowException when credentials are invalid or the identity is not an active platform administrator
+     * @param command login id, password and the caller's address
+     * @return {@link LoginStatus#MFA_REQUIRED} with the challenge, or {@link LoginStatus#PASSWORD_MUST_CHANGE}
+     * @throws AuthFlowException when credentials are invalid, the identity is no active platform administrator, or too
+     *         many failures lock the login
      */
     LoginResult loginPlatformAdmin(LoginCommand command);
 
     /**
-     * 多租户选择（Stage 2）。
+     * The second step: checks the code of the authenticator app against the first step's challenge.
      *
-     * @param identityId 已通过 Identity Token 验证的身份 ID
-     * @param command    租户选择命令
-     * @return 登录结果（必为 COMPLETE）
-     * @throws AuthFlowException 无目标租户访问权限等
-     */
-    LoginResult selectTenant(Long identityId, SelectTenantCommand command);
-
-    /**
-     * Selects a tenant context using an opaque one-time selection ticket.
+     * <p>A wrong code counts as a failed login like a wrong password; while too many failures lock the login, both
+     * steps are refused ({@link AuthFlowException#CODE_ACCOUNT_LOCKED}).</p>
      *
-     * <p>The ticket is produced during {@link #loginActor(LoginCommand)} or the
-     * legacy multi-context login flow. It is bound to the Identity Token {@code jti}
-     * and is consumed exactly once.</p>
-     *
-     * @param identityId authenticated identity ID from the Identity Token
-     * @param command selection command carrying the one-time ticket and identity token jti
-     * @return completed login result
-     * @throws AuthFlowException when the ticket is expired, replayed, or belongs to another identity token
-     * @since 3.2.2
-     */
-    default LoginResult selectContext(Long identityId, SelectContextCommand command) {
-        throw new AuthFlowException(
-                AuthFlowException.CODE_CONTEXT_SELECTION_TICKET_INVALID,
-                "Context selection ticket is not supported by this auth flow implementation");
-    }
-
-    /**
-     * 刷新 Access Token。
-     *
-     * @param command 刷新命令
-     * @return 新的登录结果
-     * @throws AuthFlowException Refresh Token 无效 / 已撤销 / 已过期
-     */
-    LoginResult refreshToken(RefreshCommand command);
-
-    /**
-     * 修改自身密码（已登录用户主动修改 / 强制改密回执）。
-     *
-     * <p>实现必须：
-     * <ul>
-     *   <li>校验 {@code oldPassword} 与 {@code sys_identity.password_hash} 匹配</li>
-     *   <li>清除 {@code passwordMustChange} 标志</li>
-     *   <li>更新 {@code password_updated_at}</li>
-     *   <li>递增 {@code token_version}（使所有已颁发的旧令牌失效）</li>
-     *   <li>失败次数计数器重置</li>
-     * </ul>
-     * </p>
-     *
-     * @param command 改密命令
-     * @throws AuthFlowException 旧密码错误 / 新密码不符合策略 / 身份不存在
-     */
-    void changePassword(ChangePasswordCommand command);
-
-    /**
-     * MFA 二次验证（A1 — 登录第二步，当 {@link LoginStatus#MFA_REQUIRED} 时调用）。
-     *
-     * <p>客户端持 MFA 挑战令牌（{@code challengeToken}）+ OTP 码调用本接口。
-     * 验证通过后颁发正式 Access Token。错码和错密码一样算一次登录失败，
-     * 失败太多时这两步都被拒绝（{@link AuthFlowException#CODE_ACCOUNT_LOCKED}）。</p>
-     *
-     * @param command MFA 验证命令
-     * @return 最终登录结果（必为 {@link LoginStatus#COMPLETE}）
-     * @throws AuthFlowException MFA 验证失败 / 令牌无效
+     * @param command the challenge, the code and the caller's address
+     * @return {@link LoginStatus#COMPLETE} with the access token
+     * @throws AuthFlowException when the challenge or the code is not accepted
      * @since 3.2.1
      */
     LoginResult mfaVerify(MfaVerifyCommand command);
@@ -192,48 +74,11 @@ public interface AuthFlowCapability {
     /**
      * 登录命令。
      *
-     * @param loginId  登录标识（邮箱 / 用户名 — 多租户路径强制邮箱）
+     * @param loginId  登录标识（邮箱）
      * @param password 明文密码
      * @param clientIp 客户端 IP（可为 {@code null}，用于审计 / 风控）
      */
-    record LoginCommand(String loginId, String password, String clientIp) {
-        /** 简化构造，不带 clientIp。 */
-        public LoginCommand(String loginId, String password) {
-            this(loginId, password, null);
-        }
-    }
-
-    /**
-     * 租户选择命令。
-     *
-     * @param tenantId 目标租户 ID
-     */
-    record SelectTenantCommand(Long tenantId) {}
-
-    /**
-     * Context selection command.
-     *
-     * @param selectionTicket opaque one-time ticket returned in {@link TenantOption#selectionTicket()}
-     * @param identityTokenJti JWT ID of the Identity Token used to authorize the selection
-     * @since 3.2.2
-     */
-    record SelectContextCommand(String selectionTicket, String identityTokenJti) {}
-
-    /**
-     * 刷新令牌命令。
-     *
-     * @param refreshToken Refresh Token 字符串
-     */
-    record RefreshCommand(String refreshToken) {}
-
-    /**
-     * 改密命令。
-     *
-     * @param identityId  身份 ID（来自当前 Access Token）
-     * @param oldPassword 旧密码（明文）
-     * @param newPassword 新密码（明文）
-     */
-    record ChangePasswordCommand(Long identityId, String oldPassword, String newPassword) {}
+    record LoginCommand(String loginId, String password, String clientIp) {}
 
     /**
      * MFA 验证命令。
@@ -250,13 +95,10 @@ public interface AuthFlowCapability {
      * 登录结果状态。
      */
     enum LoginStatus {
-        /** 登录完成，{@code accessToken} 与 {@code refreshToken} 有效。 */
+        /** 登录完成，{@code accessToken} 有效。 */
         COMPLETE,
-        /** 需要选择租户，{@code identityToken} 与 {@code tenantOptions} 有效。 */
-        SELECT_TENANT,
         /**
-         * 必须修改密码后才能使用系统（Bootstrap / 管理员重置场景）。
-         * {@code accessToken} 为 {@code null}，客户端必须先完成改密再重新登录。
+         * 必须先改密码（Bootstrap / 管理员重置场景）：没有任何令牌，这次登录到此为止。
          * @since 3.2.1
          */
         PASSWORD_MUST_CHANGE,
@@ -271,15 +113,12 @@ public interface AuthFlowCapability {
     /**
      * 登录结果统一记录。
      *
-     * <p>对前端的契约：根据 {@link #status()} 字段分支取值；
-     * REST DTO ({@code LoginResponse}) 直接由本记录映射。</p>
+     * <p>根据 {@link #status()} 分支取值。</p>
      *
      * @param status              登录状态
      * @param accessToken         Access Token（COMPLETE 时有效）
-     * @param refreshToken        Refresh Token（COMPLETE 时有效）
-     * @param expiresIn           Access Token 有效期（秒）
-     * @param identityToken       Identity Token（SELECT_TENANT 时有效）
-     * @param tenantOptions       租户选项列表（SELECT_TENANT 时有效）
+     * @param expiresIn           有效期（秒）：COMPLETE 时是 Access Token 的，MFA_REQUIRED 时是挑战令牌的
+     * @param identityToken       第二步用的挑战令牌（MFA_REQUIRED 时有效）
      * @param identityId          身份 ID
      * @param displayName         显示名称（可为 {@code null}）
      * @param email               邮箱
@@ -292,10 +131,8 @@ public interface AuthFlowCapability {
     record LoginResult(
             LoginStatus status,
             String accessToken,
-            String refreshToken,
             Long expiresIn,
             String identityToken,
-            List<TenantOption> tenantOptions,
             Long identityId,
             String displayName,
             String email,
@@ -303,33 +140,8 @@ public interface AuthFlowCapability {
             List<String> roles,
             List<String> permissions,
             boolean mustChangePassword,
-                boolean mfaRequired
+            boolean mfaRequired
     ) {}
-
-    /**
-     * 租户选项（多租户选择阶段返回）。
-     *
-     * @param tenantId      租户 ID
-     * @param tenantCode    租户编码
-     * @param tenantName    租户名称
-     * @param roleType      角色类型（{@code actor} / {@code subject}）
-     * @param role          B 端 memberType 或 C 端 principalType
-     * @param lastAccessAt  最后访问时间（ISO-8601 字符串，可为 {@code null}）
-     */
-    record TenantOption(
-            Long tenantId,
-            String tenantCode,
-            String tenantName,
-            String roleType,
-            String role,
-            String lastAccessAt,
-            String selectionTicket
-    ) {
-        public TenantOption(Long tenantId, String tenantCode, String tenantName,
-                            String roleType, String role, String lastAccessAt) {
-            this(tenantId, tenantCode, tenantName, roleType, role, lastAccessAt, null);
-        }
-    }
 
     // ========== 异常 ==========
 
@@ -351,38 +163,17 @@ public interface AuthFlowCapability {
         public static final String CODE_ACCOUNT_LOCKED = "AUTH_ACCOUNT_LOCKED";
         /** 错误码常量：身份存在但尚未完成 setup，不能走标准登录。 */
         public static final String CODE_PENDING_SETUP = "AUTH_PENDING_SETUP";
-        /** 错误码常量：身份存在但无任何活跃租户关联。 */
-        public static final String CODE_NO_TENANT_ASSOCIATION = "AUTH_NO_TENANT_ASSOCIATION";
-        /** 错误码常量：所选租户无访问权限。 */
-        public static final String CODE_TENANT_ACCESS_DENIED = "AUTH_TENANT_ACCESS_DENIED";
-        /** 错误码常量：Refresh Token 无效 / 过期 / 已撤销。 */
-        public static final String CODE_INVALID_REFRESH_TOKEN = "AUTH_INVALID_REFRESH_TOKEN";
-        /** 错误码常量：旧密码错误。 */
-        public static final String CODE_OLD_PASSWORD_MISMATCH = "AUTH_OLD_PASSWORD_MISMATCH";
-        /** 错误码常量：新密码不符合策略。 */
-        public static final String CODE_PASSWORD_POLICY_VIOLATION = "AUTH_PASSWORD_POLICY_VIOLATION";
-        /** 错误码常量：身份未找到（仅在已登录上下文中抛出，登录时统一返回 INVALID_CREDENTIALS）。 */
-        public static final String CODE_IDENTITY_NOT_FOUND = "AUTH_IDENTITY_NOT_FOUND";
-        /** 错误码常量：未启用多租户能力 / 配置缺失。 */
+        /** 错误码常量：这个 Host 查不了动态码（缺少校验能力或配置）。 */
         public static final String CODE_CAPABILITY_UNAVAILABLE = "AUTH_CAPABILITY_UNAVAILABLE";
         /** 错误码常量：MFA 验证失败（OTP 码错误 / 令牌过期）。 */
         public static final String CODE_MFA_REQUIRED = "AUTH_MFA_REQUIRED";
         /** 错误码常量：账户要求 MFA 但尚未完成 MFA 注册 — 需先完成 MFA 设置。 */
         public static final String CODE_MFA_SETUP_REQUIRED = "AUTH_MFA_SETUP_REQUIRED";
-        /** Error code for an expired, replayed, malformed, or cross-token context selection ticket. */
-        public static final String CODE_CONTEXT_SELECTION_TICKET_INVALID = "AUTH_CONTEXT_SELECTION_TICKET_INVALID";
-        /** Error code for a token whose membership/principal authorization version is stale. */
-        public static final String CODE_STALE_AUTHZ_VERSION = "STALE_AUTHZ_VERSION";
 
         private final String errorCode;
 
         public AuthFlowException(String errorCode, String message) {
             super(message);
-            this.errorCode = errorCode;
-        }
-
-        public AuthFlowException(String errorCode, String message, Throwable cause) {
-            super(message, cause);
             this.errorCode = errorCode;
         }
 
