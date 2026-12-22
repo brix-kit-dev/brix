@@ -44,6 +44,11 @@ class HostMigrationSettingsTest {
     void aHostWithOnePlugin() throws Exception {
         database = new DriverManagerDataSource("jdbc:h2:mem:settings-" + System.nanoTime() + ";DB_CLOSE_DELAY=-1",
             "sa", "");
+        manifest("db/migration/app-orders");
+        script("app-orders", CREATE_ORDERS);
+    }
+
+    private void manifest(String location) throws Exception {
         Path manifests = Files.createDirectories(classes.resolve("META-INF/brix"));
         Files.writeString(manifests.resolve("plugin-manifest.yaml"), """
             apiVersion: brix.io/v1
@@ -68,9 +73,8 @@ class HostMigrationSettingsTest {
             commands: {provides: [], consumes: []}
             events: {publishes: [], subscribes: []}
             tasks: {provides: []}
-            data: {storageId: orders, migrationLocation: db/migration/app-orders}
-            """);
-        script("app-orders", CREATE_ORDERS);
+            data: {storageId: orders, migrationLocation: %s}
+            """.formatted(location));
     }
 
     @Test
@@ -88,6 +92,23 @@ class HostMigrationSettingsTest {
 
         assertRefused(start("brix.infra.database.migration.fail-on-error=true",
             "brix.infra.database.migration.validate-on-migrate=false"), "app-orders");
+    }
+
+    @Test
+    void aMigrationLocationThatIsNotThereStopsTheHost() throws Exception {
+        // Convergence list point 45s-2: Flyway only warned, and the plugin went on without its tables.
+        manifest("db/migration/app-oders");
+
+        assertRefused(start(), "app-orders");
+        assertEquals(List.of(), tables());
+    }
+
+    @Test
+    void aMigrationLocationWithoutAScriptIsFine() throws Exception {
+        manifest("db/migration/none-yet");
+        Files.createDirectories(classes.resolve("db/migration/none-yet"));
+
+        assertNull(start());
     }
 
     @Test

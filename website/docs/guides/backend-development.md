@@ -681,6 +681,10 @@ history apart from other plugins'. A script that fails, or that changed after it
 requires the plugin or not. A host whose schema somebody else creates sets `brix.infra.database.migration.enabled` to
 `false`.
 
+Give the plugin a directory of its own, and keep it even while it has no script: a host does not start when the location
+is missing. Flyway reads every directory below a location, so a host does not start with a location that takes in
+another plugin's scripts either, as `db/migration` does.
+
 ```sql title="sample-orders-server: db/migration/sample-orders/V1__sample_orders.sql"
 -- sample-orders' business table. The outbox (sample_orders_outbox) is not created here: the platform creates it
 -- from its versioned messaging migrations because the manifest declares data.outbox.

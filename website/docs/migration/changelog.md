@@ -313,6 +313,14 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A host checks where its plugins keep their migrations** (standard-link plan §11.1, point 45s-2). Flyway only warned
+  about a `data.migrationLocation` that is not on the class path, and the plugin's tables were not created. A location
+  above another plugin's, such as `db/migration`, took in that plugin's scripts too, since Flyway reads every directory
+  below it, and `/` took in the platform's.
+  - A host does not start when a plugin's location is missing, or takes in the scripts of another plugin or of the
+    platform; the message names both. A location without a script is fine. Give each plugin a directory of its own, such
+    as `db/migration/<pluginId>`.
+  - `create-brix` gives a new plugin that directory, with a README in it.
 - **A host takes its migrations from the manifests on its class path, and does not start when one fails** (root
   BRX-RS-DATA-031; standard-link plan §11.1, point 45s-1). The database adapter kept an older way beside the manifests:
   a list of modules in the host's settings, each with its scripts under `db/migration/<module>`, and a dozen switches.

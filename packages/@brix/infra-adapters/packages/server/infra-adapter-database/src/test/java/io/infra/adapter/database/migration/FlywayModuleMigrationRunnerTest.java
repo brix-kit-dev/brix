@@ -80,6 +80,37 @@ class FlywayModuleMigrationRunnerTest {
     }
 
     @Test
+    void anOwnersLocationHoldsNobodyElsesScripts() throws IOException {
+        // Convergence list point 45s-2: Flyway reads every directory below a location.
+        URL orders = manifest("app-orders", "app_orders", "db/migration/app-orders");
+        for (String shared : List.of("db/migration", "/db/migration/", "db/migration/app-orders", "db/**/app-*")) {
+            String refused = refused(manifest("app-all", "app_all", shared), orders);
+
+            assertTrue(refused.startsWith("The data.migrationLocation of 'app-all', classpath:")
+                && refused.contains("takes in the scripts of 'app-orders' in classpath:db/migration/app-orders"),
+                refused);
+        }
+        for (String everything : List.of("/", "'classpath:'", "META-INF/brix")) {
+            String refused = refused(manifest("app-all", "app_all", everything));
+
+            assertTrue(refused.contains("takes in the scripts of 'the platform' in classpath:META-INF/brix/messaging"),
+                refused);
+        }
+        // A name that only begins like another's is another directory.
+        try (URLClassLoader manifests = new URLClassLoader(new URL[] {
+                manifest("app-order", "app_order", "db/migration/app-order"), orders}, null)) {
+            assertEquals(2, FlywayModuleMigrationRunner.ownerMigrations(manifests).size());
+        }
+    }
+
+    private static String refused(URL... manifests) throws IOException {
+        try (URLClassLoader loader = new URLClassLoader(manifests, null)) {
+            return assertThrows(FlywayModuleMigrationException.class,
+                () -> FlywayModuleMigrationRunner.ownerMigrations(loader)).getMessage();
+        }
+    }
+
+    @Test
     void anOwnerGetsTheMessagingTablesItsManifestNeeds() throws IOException {
         try (URLClassLoader manifests = new URLClassLoader(new URL[] {
                 messagingManifest("shop", "shop", true),
@@ -480,6 +511,7 @@ class FlywayModuleMigrationRunnerTest {
         Path root = roots.resolve(pluginId + "-replaying");
         Path manifest = root.resolve("META-INF/brix/plugin-manifest.yaml");
         Files.createDirectories(manifest.getParent());
+        Files.createDirectories(root.resolve("db/migration/" + pluginId));
         Files.writeString(manifest, """
             apiVersion: brix.io/v1
             kind: Plugin
@@ -616,6 +648,7 @@ class FlywayModuleMigrationRunnerTest {
         Path root = roots.resolve(pluginId + "-messaging");
         Path manifest = root.resolve("META-INF/brix/plugin-manifest.yaml");
         Files.createDirectories(manifest.getParent());
+        Files.createDirectories(root.resolve("db/migration/" + pluginId));
         String commands = provides ? """
               provides:
                 - commandType: ReserveStock
@@ -696,6 +729,7 @@ class FlywayModuleMigrationRunnerTest {
         Path root = roots.resolve(pluginId);
         Path manifest = root.resolve("META-INF/brix/plugin-manifest.yaml");
         Files.createDirectories(manifest.getParent());
+        Files.createDirectories(root.resolve("db/migration/" + pluginId));
         Files.writeString(manifest, """
             apiVersion: brix.io/v1
             kind: Plugin

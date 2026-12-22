@@ -40,6 +40,10 @@ try {
   assert(files.some((file) => file.endsWith('META-INF/brix/platform-operational.yaml')));
   assert(files.some((file) => file.endsWith('ui-manifest.yaml')));
   assert(files.some((file) => file.endsWith('phase7-migration-plan.yaml')));
+  // The directory data.migrationLocation names is there: a host does not start without it (convergence list 45s-2).
+  assert(files.some((file) =>
+    file.includes('app-phase7-plugin-server/src/main/resources/db/migration/app-phase7-plugin/')),
+    'the plugin has its migration directory');
 
   for (const file of files) {
     const content = await readFile(file, 'utf-8');

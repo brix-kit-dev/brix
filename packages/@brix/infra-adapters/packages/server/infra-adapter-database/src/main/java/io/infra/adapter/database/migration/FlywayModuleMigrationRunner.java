@@ -23,6 +23,7 @@ import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -310,6 +311,7 @@ public class FlywayModuleMigrationRunner {
      *
      * @param classLoader where to look for manifests
      * @return the migrations, by plugin id
+     * @throws FlywayModuleMigrationException when an Owner's location takes in scripts that are not its own
      */
     static List<Migration> ownerMigrations(ClassLoader classLoader) {
         PluginManifestLoader loader = new PluginManifestLoader();
@@ -331,7 +333,35 @@ public class FlywayModuleMigrationRunner {
         } catch (IOException e) {
             throw new FlywayModuleMigrationException("Failed to read the plugin manifests for their migrations", e);
         }
+        requireApart(declared.values());
         return new ArrayList<>(declared.values());
+    }
+
+    /**
+     * Refuses an Owner whose location takes in scripts that are not its own. Flyway reads every directory below a
+     * location, and each script belongs to one schema history: {@code db/migration} would take in every module's
+     * scripts, and {@code /} the platform's as well.
+     */
+    private static void requireApart(Collection<Migration> owners) {
+        List<Migration> all = new ArrayList<>(owners);
+        all.add(new Migration("the platform", "classpath:" + CanonicalMessagingTables.MIGRATIONS, ""));
+        for (Migration owner : owners) {
+            for (Migration other : all) {
+                if (other != owner && directory(other.location()).startsWith(directory(owner.location()))) {
+                    throw new FlywayModuleMigrationException("The data.migrationLocation of '" + owner.module() + "', "
+                        + owner.location() + ", takes in the scripts of '" + other.module() + "' in " + other.location()
+                        + ": Flyway reads every directory below a location. Name a directory that only '"
+                        + owner.module() + "' keeps scripts in", null);
+                }
+            }
+        }
+    }
+
+    /** The directory a location names, up to a wildcard, with a slash at its end; empty for the whole class path. */
+    private static String directory(String location) {
+        String path = location.substring(location.indexOf(':') + 1).replaceFirst("[^/]*[*?].*", "")
+            .replaceFirst("^/+", "");
+        return path.isEmpty() || path.endsWith("/") ? path : path + "/";
     }
 
     private static String location(String location) {
@@ -356,6 +386,7 @@ public class FlywayModuleMigrationRunner {
             Flyway flyway = Flyway.configure()
                     .dataSource(dataSource)
                     .locations(migration.location())
+                    .failOnMissingLocations(true)
                     .table(migration.table())
                     .baselineOnMigrate(true)
                     .baselineVersion("0")

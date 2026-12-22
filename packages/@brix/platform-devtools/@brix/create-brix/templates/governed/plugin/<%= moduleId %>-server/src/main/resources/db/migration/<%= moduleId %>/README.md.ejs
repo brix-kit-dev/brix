@@ -1,0 +1,8 @@
+# Migrations of <%= moduleId %>
+
+Flyway scripts for this plugin's business tables: `V1__description.sql`, `V2__...`. The host runs them before the plugin
+starts and keeps their history in `flyway_schema_history_<%= storageId %>`. The platform creates the messaging tables
+`<%= storageId %>_outbox`, `<%= storageId %>_inbox` and the others itself.
+
+Keep this directory, with or without a script: `data.migrationLocation` in the plugin manifest names it, and a host does
+not start when it is missing.
