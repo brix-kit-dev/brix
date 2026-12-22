@@ -93,7 +93,7 @@ class OwnerCommandBusTest {
     record Amount(BigDecimal value) {
     }
 
-    private static final CommandType<Reserve> RESERVE_STOCK = CommandType.of("ReserveStock", "1.2.0", Reserve.class);
+    private static final CommandType<Reserve> RESERVE_STOCK = CommandType.of("stock.hold", "1.2.0", Reserve.class);
 
     private JdbcDataSource h2;
     private JdbcTemplate jdbc;
@@ -139,7 +139,7 @@ class OwnerCommandBusTest {
         Map<String, Object> row = jdbc.queryForMap("SELECT * FROM " + outbox + " WHERE message_id = ?",
             submitted[0].commandId());
         assertEquals("COMMAND", row.get("message_kind"));
-        assertEquals("ReserveStock", row.get("message_type"));
+        assertEquals("stock.hold", row.get("message_type"));
         assertEquals("1.2.0", row.get("schema_version"), "the version of the generated type");
         assertEquals(OWNER, row.get("producer_plugin_id"));
         assertEquals("TENANT", row.get("scope"));
@@ -275,7 +275,7 @@ class OwnerCommandBusTest {
             JsonMapper.builder().build());
         TypedEndpointHandler<JsonNode, Map<String, String>> handler = typed(invocation ->
             reserve().durableReceipt().thenApply(done -> Map.of("commandId", done.commandId())));
-        dispatcher.replaceSnapshot(List.of(new EndpointRoute(OWNER, "test.stock.reserve.v1", "POST", "/api/test/stock",
+        dispatcher.replaceSnapshot(List.of(new EndpointRoute(OWNER, "test.stock.hold.v1", "POST", "/api/test/stock",
             EndpointAccessPolicy.fromDeclaration(Map.of("mode", "anonymous", "policyRef", "approved-anonymous"),
                 Map.of("resourcePolicyRef", "public-data"), Map.of("mode", "forbidden")), handler,
             TestEndpointSchemas.any())));
@@ -305,7 +305,7 @@ class OwnerCommandBusTest {
 
         String column = jdbc.queryForObject("SELECT payload FROM " + outbox + " WHERE message_id = ?", String.class,
             submitted.commandId());
-        assertTrue(column.contains("\"idempotencyScope\":\"ReserveStock\""), column);
+        assertTrue(column.contains("\"idempotencyScope\":\"stock.hold\""), column);
     }
 
     @Test
@@ -348,13 +348,13 @@ class OwnerCommandBusTest {
         String commandId = submitted[0].commandId();
         OffsetDateTime queued = NOW.atOffset(ZoneOffset.UTC);
 
-        assertEquals(Optional.of(new SentCommand(commandId, "ReserveStock", "PENDING", 910001L, null, queued)),
+        assertEquals(Optional.of(new SentCommand(commandId, "stock.hold", "PENDING", 910001L, null, queued)),
             bus.sent(commandId));
 
         OffsetDateTime parked = queued.plusMinutes(3);
         jdbc.update("UPDATE " + outbox + " SET status = 'PARKED', last_error_code = 'COMMAND_HANDLER_FAILED',"
             + " available_at = ? WHERE message_id = ?", parked, commandId);
-        assertEquals(Optional.of(new SentCommand(commandId, "ReserveStock", "PARKED", 910001L, "COMMAND_HANDLER_FAILED",
+        assertEquals(Optional.of(new SentCommand(commandId, "stock.hold", "PARKED", 910001L, "COMMAND_HANDLER_FAILED",
             parked)), bus.sent(commandId));
 
         jdbc.update("UPDATE " + outbox + " SET message_kind = 'EVENT' WHERE message_id = ?", commandId);
@@ -439,7 +439,7 @@ class OwnerCommandBusTest {
             status -> bus.send(command(oneByteMore, "order-7", null))));
 
         assertEquals(CommandSubmitException.Code.PAYLOAD_TOO_LARGE, refused.errorCode());
-        assertEquals(Map.of("commandType", "ReserveStock", "size", "262145", "limit", "262144"),
+        assertEquals(Map.of("commandType", "stock.hold", "size", "262145", "limit", "262144"),
             refused.safeParameters());
         assertNull(refused.getCause());
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM " + outbox, Integer.class));
@@ -470,7 +470,7 @@ class OwnerCommandBusTest {
             () -> bus.send(command(new Amount(new BigDecimal("1E+1000")), "order-7", null)));
 
         assertEquals(CommandSubmitException.Code.INVALID_COMMAND, refused.errorCode());
-        assertEquals(Map.of("commandType", "ReserveStock"), refused.safeParameters());
+        assertEquals(Map.of("commandType", "stock.hold"), refused.safeParameters());
         assertNull(refused.getCause(), "the cause may quote the payload");
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM " + outbox, Integer.class));
     }
@@ -479,7 +479,7 @@ class OwnerCommandBusTest {
         CommandSubmitException refused = assertThrows(CommandSubmitException.class,
             () -> refusing.send(command(new Reserve("sku-1"), "order-7", null)));
         assertEquals(CommandSubmitException.Code.OUTBOX_APPEND_FAILED, refused.errorCode());
-        assertEquals("ReserveStock", refused.safeParameters().get("commandType"));
+        assertEquals("stock.hold", refused.safeParameters().get("commandType"));
         return refused.safeParameters().get("reason");
     }
 

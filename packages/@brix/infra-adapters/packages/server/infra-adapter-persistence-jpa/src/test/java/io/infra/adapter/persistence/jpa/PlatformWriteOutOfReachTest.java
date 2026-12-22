@@ -235,7 +235,7 @@ class PlatformWriteOutOfReachTest {
     }
 
     private Object sendACommand() {
-        return commands.send(new OutgoingCommand(CommandType.of("ReserveStock", "1.1.0", Reserve.class),
+        return commands.send(new OutgoingCommand(CommandType.of("stock.hold", "1.1.0", Reserve.class),
             new Reserve("sku-1"), UUID.randomUUID().toString(), null, null, null));
     }
 
@@ -348,7 +348,7 @@ class PlatformWriteOutOfReachTest {
         EndpointAccessPolicy anonymous = EndpointAccessPolicy.fromDeclaration(
             Map.of("mode", "anonymous", "policyRef", "approved-anonymous"),
             Map.of("resourcePolicyRef", "public-data"), Map.of("mode", "forbidden"));
-        dispatcher.replaceSnapshot(List.of(new EndpointRoute(OWNER, "test.stock.reserve.v1", "POST", PATH, anonymous,
+        dispatcher.replaceSnapshot(List.of(new EndpointRoute(OWNER, "test.stock.hold.v1", "POST", PATH, anonymous,
             handler, TestEndpointSchemas.any())));
         return dispatcher;
     }

@@ -43,7 +43,11 @@ class CommandTypeTest {
 
     @Test
     void anIllegalNameOrVersionIsRefused() {
-        assertThrows(IllegalArgumentException.class, () -> CommandType.of("has space", "1.0.0", Cancel.class));
+        // The provider's plugin id comes first, as in a query's name (convergence list point 45t-6).
+        for (String name : List.of("has space", "CancelOrder", "cancel-order", "sample-orders.CancelOrder",
+                "sample_orders.cancel", "sample-orders.", "sample-orders." + "c".repeat(87))) {
+            assertThrows(IllegalArgumentException.class, () -> CommandType.of(name, "1.0.0", Cancel.class), name);
+        }
         assertThrows(IllegalArgumentException.class, () -> CommandType.of("a.b", "1.0", Cancel.class));
     }
 

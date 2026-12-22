@@ -555,6 +555,9 @@ and `sample-orders` cancels the order.
 }
 ```
 
+A command's name is `<your plugin id>.<name>` in lower case, like a query's: no two plugins can provide one name, and a
+sender sees whose data it asks to change. The manifest check refuses any other.
+
 The request schema goes under `META-INF/brix/schemas/<plugin>/<name>/<version>.json`, like every other schema:
 
 ```json title="sample-orders-api/src/main/resources/META-INF/brix/schemas/sample-orders/cancel-order/1.0.0.json"

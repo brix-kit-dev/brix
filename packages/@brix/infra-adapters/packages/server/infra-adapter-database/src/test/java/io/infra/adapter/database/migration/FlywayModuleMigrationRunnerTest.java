@@ -651,9 +651,9 @@ class FlywayModuleMigrationRunnerTest {
         Files.createDirectories(root.resolve("db/migration/" + pluginId));
         String commands = provides ? """
               provides:
-                - commandType: ReserveStock
+                - commandType: %1$s.reserve-stock
                   request:
-                    schemaRef: brix://schemas/%s/reserve-stock/1.0.0
+                    schemaRef: brix://schemas/%1$s/reserve-stock/1.0.0
                   handlerId: reserve-stock.v1
                   scopePolicyRef: command-envelope
                   accessPolicyRef: declared-consumers

@@ -309,6 +309,10 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A command is named by the plugin that provides it** (standard-link plan §11.1, point 45t-6): `<pluginId>.<name>` in
+  lower case, as a query is and as the contract generator already asked. A manifest that provides a command of another
+  name, or sends one whose name has no plugin id, is refused, and so is such a `CommandType`. Rename the command in its
+  contract file and in both manifests. The commands of Brix have such names.
 - **A host that keeps an entity manager open for every request does not start** (root BRX-RS-DATA-028, BRX-RS-DATA-029;
   standard-link plan §11.1, point 45s-3). Spring Boot does so in a web host unless `spring.jpa.open-in-view` is `false`.
   The persistence adapter put such an entity manager aside before each unit of work and brought it back afterwards.

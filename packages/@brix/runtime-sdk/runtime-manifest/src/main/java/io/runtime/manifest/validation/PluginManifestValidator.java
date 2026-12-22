@@ -64,7 +64,9 @@ public final class PluginManifestValidator {
     private static final String PERSISTENCE = "io.runtime.sdk.capability.PersistenceCapability";
 
     private static final Pattern PLUGIN_ID_PATTERN = Pattern.compile("^[a-z][a-z0-9-]*$");
-    private static final Pattern QUERY_TYPE_PATTERN = Pattern.compile("^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$");
+    /** A query's or a command's name: the provider's plugin id, a dot, and a name. */
+    private static final Pattern CONTRACT_NAME_PATTERN =
+        Pattern.compile("^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$");
     private static final Pattern STORAGE_ID_PATTERN = Pattern.compile("^[a-z][a-z0-9_]{0,30}$");
     private static final Pattern SQL_NAME_PATTERN = Pattern.compile("^[a-z][a-z0-9_]{0,62}$");
     private static final Pattern ACTION_PATTERN = Pattern.compile("^[A-Z][A-Z0-9_]{0,63}$");
@@ -203,7 +205,7 @@ public final class PluginManifestValidator {
                 result.addError(prefix, "Query provider is required");
                 continue;
             }
-            requirePattern(result, prefix + ".queryType", ref.getQueryType(), QUERY_TYPE_PATTERN);
+            requirePattern(result, prefix + ".queryType", ref.getQueryType(), CONTRACT_NAME_PATTERN);
             if (pluginId != null && ref.getQueryType() != null && !ref.getQueryType().startsWith(pluginId + ".")) {
                 result.addError(prefix + ".queryType", "A provided query is named <pluginId>.<name>: "
                     + ref.getQueryType());
@@ -236,7 +238,7 @@ public final class PluginManifestValidator {
                 result.addError(prefix, "Query consumer is required");
                 continue;
             }
-            requirePattern(result, prefix + ".queryType", ref.getQueryType(), QUERY_TYPE_PATTERN);
+            requirePattern(result, prefix + ".queryType", ref.getQueryType(), CONTRACT_NAME_PATTERN);
             if (ref.getQueryType() != null && !consumed.add(ref.getQueryType())) {
                 result.addError(prefix + ".queryType", "Duplicate consumed query type: " + ref.getQueryType());
             }
@@ -282,15 +284,16 @@ public final class PluginManifestValidator {
     }
 
     /**
-     * Commands are named by their type (root BRX-RS-MESSAGE-010). A provider handles them in its own transaction,
-     * so it keeps an inbox and requires persistence (MESSAGE-014); a consumer writes them to its own outbox
-     * (MESSAGE-011).
+     * Commands are named by their type (root BRX-RS-MESSAGE-010), which starts with the provider's plugin id as a
+     * query's does. A provider handles them in its own transaction, so it keeps an inbox and requires persistence
+     * (MESSAGE-014); a consumer writes them to its own outbox (MESSAGE-011).
      */
     private void validateCommands(PluginManifest manifest, ValidationResult result) {
         List<PluginManifest.ContractRef> provides = manifest.getCommands() != null
             ? manifest.getCommands().getProvides() : List.of();
         List<PluginManifest.ContractRef> consumes = manifest.getCommands() != null
             ? manifest.getCommands().getConsumes() : List.of();
+        String pluginId = manifest.getMetadata() != null ? manifest.getMetadata().getPluginId() : null;
         Set<String> provided = new HashSet<>();
         Set<String> handlers = new HashSet<>();
         for (int i = 0; i < provides.size(); i++) {
@@ -300,7 +303,11 @@ public final class PluginManifestValidator {
                 result.addError(prefix, "Command provider is required");
                 continue;
             }
-            requirePresent(result, prefix + ".commandType", ref.getCommandType());
+            requirePattern(result, prefix + ".commandType", ref.getCommandType(), CONTRACT_NAME_PATTERN);
+            if (pluginId != null && ref.getCommandType() != null && !ref.getCommandType().startsWith(pluginId + ".")) {
+                result.addError(prefix + ".commandType", "A provided command is named <pluginId>.<name>: "
+                    + ref.getCommandType());
+            }
             requirePresent(result, prefix + ".handlerId", ref.getHandlerId());
             if (ref.getCommandType() != null && !provided.add(ref.getCommandType())) {
                 result.addError(prefix + ".commandType", "Duplicate provided command type: " + ref.getCommandType());
@@ -325,7 +332,7 @@ public final class PluginManifestValidator {
                 result.addError(prefix, "Command consumer is required");
                 continue;
             }
-            requirePresent(result, prefix + ".commandType", ref.getCommandType());
+            requirePattern(result, prefix + ".commandType", ref.getCommandType(), CONTRACT_NAME_PATTERN);
             if (ref.getCommandType() != null && !consumed.add(ref.getCommandType())) {
                 result.addError(prefix + ".commandType", "Duplicate consumed command type: " + ref.getCommandType());
             }

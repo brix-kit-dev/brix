@@ -164,6 +164,24 @@ class PluginManifestLoaderTest {
     }
 
     @Test
+    void aCommandIsNamedByThePluginThatProvidesIt() {
+        // Convergence list point 45t-6: as a query is, so no two plugins can provide a command of one name.
+        for (String name : java.util.List.of("other-plugin.reserve-stock", "ReserveStock", "reserve-stock")) {
+            assertThatThrownBy(() -> loader.loadFromString(commandProviderManifest()
+                    .replace("commandType: sample-plugin.reserve-stock", "commandType: " + name)))
+                .as(name)
+                .isInstanceOf(ManifestValidationException.class)
+                .hasMessageContaining("commands.provides[0].commandType")
+                .hasMessageContaining("A provided command is named <pluginId>.<name>: " + name);
+        }
+        assertThatThrownBy(() -> loader.loadFromString(commandSenderManifest()
+                .replace("commandType: other-plugin.ship-order", "commandType: ShipOrder")))
+            .isInstanceOf(ManifestValidationException.class)
+            .hasMessageContaining("commands.consumes[0].commandType")
+            .hasMessageContaining("Invalid value: ShipOrder");
+    }
+
+    @Test
     void aCommandProviderKeepsAnInbox() {
         assertThatThrownBy(() -> loader.loadFromString(commandProviderManifest()
                 .replace("  inbox: platform_tenant_inbox\n", "")))
@@ -177,7 +195,7 @@ class PluginManifestLoaderTest {
                 .replace("  outbox: platform_tenant_outbox\n", "")
                 .replace("  consumes: []\nevents:", """
                   consumes:
-                    - commandType: ShipOrder
+                    - commandType: other-plugin.ship-order
                       versionRange: ">=1.0.0 <2.0.0"
                       required: true
                 events:""")))
@@ -568,7 +586,7 @@ class PluginManifestLoaderTest {
             """);
     }
 
-    /** The command provider's manifest, also sending ShipOrder: a sender names the type, its range and required. */
+    /** The command provider's manifest, also sending a command: a sender names the type, its range and required. */
     private String commandSenderManifest() {
         return commandProviderManifest()
             .replace("capabilities:\n  required:\n",
@@ -576,7 +594,7 @@ class PluginManifestLoaderTest {
                     + "      version: \">=3.3.0 <4.0.0\"\n")
             .replace("  consumes: []\nevents:", """
                   consumes:
-                    - commandType: ShipOrder
+                    - commandType: other-plugin.ship-order
                       versionRange: ">=1.0.0 <2.0.0"
                       required: true
                 events:""");
@@ -603,7 +621,7 @@ class PluginManifestLoaderTest {
         return subscriberManifest().replace("commands:\n  provides: []\n", """
             commands:
               provides:
-                - commandType: ReserveStock
+                - commandType: sample-plugin.reserve-stock
                   request:
                     schemaRef: brix://schemas/sample-plugin/reserve-stock/1.0.0
                   handlerId: reserve-stock.v1

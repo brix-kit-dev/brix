@@ -336,8 +336,8 @@ class JdbcOwnerCommandIdempotencyTest {
     }
 
     private static CanonicalOutboxMessage command(String commandId, Long tenantId) {
-        return new CanonicalOutboxMessage(commandId, commandId, "COMMAND", "ReserveStock", "1.0.0", "STANDARD",
-            "shipping", tenantId == null ? "PLATFORM" : "TENANT", tenantId, "o-7",
+        return new CanonicalOutboxMessage(commandId, commandId, "COMMAND", "stock-owner.reserve-stock", "1.0.0",
+            "STANDARD", "shipping", tenantId == null ? "PLATFORM" : "TENANT", tenantId, "o-7",
             Instant.parse("2026-11-04T02:59:00Z").atOffset(ZoneOffset.UTC), "correlation-" + commandId, null, null,
             null, "{}", 0);
     }
@@ -376,7 +376,7 @@ class JdbcOwnerCommandIdempotencyTest {
               consumes: []
             commands:
               provides:
-                - commandType: ReserveStock
+                - commandType: stock-owner.reserve-stock
                   request:
                     schemaRef: brix://schemas/stock-owner/reserve-stock/1.0.0
                   handlerId: reserve-stock.v1

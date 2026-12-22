@@ -25,8 +25,8 @@ import io.runtime.sdk.annotation.Since;
 @Since("3.3.0")
 public final class CommandType<C> {
 
-    /** Command names: letters, digits, dots, underscores and hyphens, as message topics allow them. */
-    public static final Pattern NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,99}");
+    /** Command names: the provider's plugin id, a dot, and the command's name, as a query's. */
+    public static final Pattern NAME = Pattern.compile("[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+");
 
     private static final Pattern VERSION = Pattern.compile("(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)");
 
@@ -45,7 +45,7 @@ public final class CommandType<C> {
      * {@link io.runtime.sdk.query.GeneratedContractConstants}; the guard's plugin profile refuses it in any other
      * plugin class (root A-22).
      *
-     * @param commandType the command's name
+     * @param commandType the command's name, {@code <plugin-id>.<name>} in lower case, 100 characters at most
      * @param version the contract version, {@code major.minor.patch}
      * @param requestType the generated request type
      * @param <C> request type
@@ -110,8 +110,8 @@ public final class CommandType<C> {
     }
 
     private static String requireName(String name) {
-        if (name == null || !NAME.matcher(name).matches()) {
-            throw new IllegalArgumentException("commandType must match " + NAME.pattern() + ": " + name);
+        if (name == null || !NAME.matcher(name).matches() || name.length() > 100) {
+            throw new IllegalArgumentException("commandType must be '<plugin-id>.<name>' in lower case: " + name);
         }
         return name;
     }
