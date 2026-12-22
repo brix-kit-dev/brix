@@ -206,8 +206,7 @@ All notable changes to Brix Framework are documented here.
   entities, declares Spring Data repository interfaces queried in JPQL, takes them from `PersistenceCapability` and
   works in its unit of work; keys come from `IdGeneratorCapability`; the runtime registers the owner's entities from
   the manifest, binds the owner's schema, runs the migrations and turns failures into `PersistenceCapabilityException`
-  codes. No plugin module of either repository used any of the others; platform-auth lists 2 classes for each of the
-  three rules, the enterprise plugins 13, 33 and 25.
+  codes. No plugin module of either repository uses any of the others.
 - **A plugin's api module has a profile of its own** (root BRX-RS-MANIFEST-006). `BrixArchitectureRules.pluginApiProfile()`
   runs every rule of the plugin profile and `ApiContractRule.onlyContractTypes`: an api class uses only the JDK's
   `java` packages, the L2A contract (`io.runtime.sdk`) and the classes of its own module, the ones its test imports.
@@ -1233,6 +1232,20 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The older login's refresh tokens and selection tickets** (root BRX-RS-DATA-025; standard-link plan §11.1, point
+  45q-3). `platform-auth` kept both in tables of its own, through Spring Data repositories that the host's container
+  built. Nothing used them since the older password login went (below). The hosted login has refresh tokens and one-time
+  tickets of its own. The public types are removed without a deprecation, under exemption EX-2026-022.
+  - `RefreshTokenCapability`, with `platform-auth`'s packages `io.brix.platform.auth.refresh` and
+    `io.brix.platform.auth.ticket`. A host has no bean of either any more, and `platform-auth` needs no Spring Data.
+    In a host where nothing else asked for repositories or an entity scan, Spring Boot's own scans now look for both in
+    the packages of the host's application class.
+  - `infra-adapter-persistence-jpa`'s exception for the table `auth_refresh_token`: outside an owner's unit of work a
+    statement on it needs a condition on `tenant_id`, like one on any other table without an exception.
+  - `JwtIssuerCapability.AUDIENCE_REFRESH` and `platform-auth`'s `TokenType.REFRESH`: the platform signs no refresh
+    token, so a token that calls itself one is refused like any other of an unknown type.
+  - The tables `auth_refresh_token` and `auth_context_selection_ticket` stay for now: the host's earlier version checks
+    at start that they are there. Nothing reads or writes them.
 - **The older password login** (identity-auth BRX-IA-FLOW-006; standard-link plan §11.1, point 45q-2).
   `AuthFlowCapability` still had entries that take anybody's password on the way to a tenant's token, and one that
   changes a password. Nothing called them, and none got as far as such a token any more: each ended in a call to the

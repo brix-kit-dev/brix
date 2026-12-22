@@ -18,14 +18,13 @@ package io.brix.platform.auth.enums;
 /**
  * JWT Token 类型枚举。
  *
- * <p>区分 Access Token、Identity Token 和 Refresh Token 的用途，
- * 通过 JWT claim {@code token_type} 携带。
+ * <p>区分平台签发的几种 JWT 的用途，通过 JWT claim {@code token_type} 携带。
+ * 其中没有刷新令牌：托管登录现在签的刷新令牌是它自己保管的随机值。
  *
  * <h3>B2B2C 多租户认证流程中的 Token 类型</h3>
  * <ul>
  *   <li>{@link #ACCESS} — 完整访问令牌，含 tid/mid 或 pid，可访问业务 API</li>
  *   <li>{@link #IDENTITY} — 临时身份令牌（5min），仅含 sub，只在认证服务内部使用</li>
- *   <li>{@link #REFRESH} — 刷新令牌，用于轮转换发新 Access Token</li>
  *   <li>{@link #BOOTSTRAP_SETUP} — dedicated first-admin setup token</li>
  *   <li>{@link #MFA_CHALLENGE} — password-verified platform MFA challenge token</li>
  * </ul>
@@ -49,13 +48,6 @@ public enum TokenType {
      * 通过 {@code allowed_actions} claim 限制能用它做什么。
      */
     IDENTITY("identity"),
-
-    /**
-     * 刷新令牌 — 用于 Token 轮转。
-     *
-     * <p>绑定 device_id，支持 Family 机制检测重放攻击。
-     */
-    REFRESH("refresh"),
 
     /** Dedicated Bootstrap Setup token, not a PLATFORM login token. */
     BOOTSTRAP_SETUP("BOOTSTRAP_SETUP"),

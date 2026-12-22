@@ -42,9 +42,9 @@ import io.runtime.sdk.capability.PersistenceCapabilityException;
  * primary key are checked by {@link TenantGuardIntegrator}; {@code insert ... select} into a
  * tenant table is refused. A tenant table the scope does not reach is refused outright.</p>
  *
- * <p>Statements outside owner units of work come from modules that still create Spring Data
- * repositories themselves. They keep the rules the platform-tenant guard applied before, until
- * the last such module moves to {@code PersistenceCapability}.</p>
+ * <p>Statements outside owner units of work keep the rules the platform-tenant guard applied
+ * before. They came from modules that created Spring Data repositories themselves; the last of
+ * these is gone (convergence list point 45q-3), and point 45r deletes the rules.</p>
  */
 public final class TenantStatementVerifier implements StatementInspector {
 
@@ -206,8 +206,7 @@ public final class TenantStatementVerifier implements StatementInspector {
 
         private static final Set<String> WHITELIST = Set.of(
             "sys_tenant", "sys_identity", "sys_platform_admin", "sys_platform_config", "sys_installation_quota",
-            "sys_platform_audit_log", "auth_refresh_token", "flyway_schema_history", "hibernate_sequence",
-            "hibernate_sequences");
+            "sys_platform_audit_log", "flyway_schema_history", "hibernate_sequence", "hibernate_sequences");
         private static final Pattern SELECT_TABLE = Pattern.compile(
             "\\bFROM\\s+([a-zA-Z_][a-zA-Z0-9_]*(?:\\.[a-zA-Z_][a-zA-Z0-9_]*)?)", Pattern.CASE_INSENSITIVE);
         private static final Pattern UPDATE_TABLE = Pattern.compile(

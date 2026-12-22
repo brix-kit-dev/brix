@@ -430,6 +430,14 @@ class TenantIsolationConformanceTest {
             .createQuery("select t from P0Tenant t", P0Tenant.class).getResultList().size()));
     }
 
+    /** Its statements passed on any condition while platform-auth stored the older login's refresh tokens there. */
+    @Test
+    void theOlderLoginsRefreshTokensAreNoExceptionOutsideOwnerUnits() {
+        assertCode(Code.TENANT_SCOPE_VIOLATION, () -> environment.transactions.execute(status ->
+            environment.sharedEntityManager.createNativeQuery("select token_id from auth_refresh_token")
+                .getResultList()));
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private <T> T inT1(Supplier<T> work) {

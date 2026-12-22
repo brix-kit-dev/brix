@@ -270,6 +270,25 @@ class JwtIssuerCapabilityImplTest {
     }
 
     @Test
+    void aTokenThatCallsItselfARefreshTokenIsRefused(@TempDir Path tempDir) throws Exception {
+        // Convergence list point 45q-3: the platform signs no refresh token, the hosted login's are random values it
+        // keeps itself. The host took a signed token of that type for a verified caller.
+        JwtProperties properties = new JwtProperties();
+        TestKeys keys = writeKeys(tempDir);
+        properties.setPrivateKeyPath(keys.privateKeyPath().toUri().toString());
+        properties.setPublicKeyPath(keys.publicKeyPath().toUri().toString());
+        JwtIssuerCapabilityImpl issuer = new JwtIssuerCapabilityImpl(properties, objectMapper);
+        JwtValidator validator = host(properties);
+        Map<String, Object> claims = decodePayload(issuer.issuePlatformAdminToken(new PlatformAdminTokenRequest(
+                11L, 42L, "admin@example.invalid", "platform-admin", "PLATFORM_SUPER_ADMIN",
+                List.of("platform:admin:read"), 7L)));
+
+        assertEquals(TokenType.ACCESS, validator.validate(signed(keys, claims)).getTokenType());
+        claims.put("token_type", "refresh");
+        assertInvalid(validator, signed(keys, claims), "a signed refresh token");
+    }
+
+    @Test
     void anIdentityTokenThatNamesARoleIsRefused(@TempDir Path tempDir) throws Exception {
         // Convergence list point 45m-1: an identity token is for no tenant role yet, so it names none (multi-tenant
         // §8), and the host does not take one that does as an actor's or anybody's.

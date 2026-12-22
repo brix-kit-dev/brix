@@ -87,6 +87,16 @@ class PlatformAuthPluginTest {
                 .toList(), "platform-auth registers no auto-configuration of sign-in with Google"));
     }
 
+    /** The refresh tokens and selection tickets of the older login are gone with their stores (point 45q-3). */
+    @Test
+    void bringsNoStoreOfRefreshTokensOrSelectionTickets() {
+        assertEquals(List.of(), ImportCandidates.load(AutoConfiguration.class, getClass().getClassLoader())
+            .getCandidates().stream()
+            .filter(name -> name.startsWith("io.brix.platform.auth.refresh.")
+                || name.startsWith("io.brix.platform.auth.ticket."))
+            .toList());
+    }
+
     @Test
     void pluginBindsNoRuntimeEntryAndStartsWithoutCapabilities() {
         PlatformAuthPlugin plugin = new PlatformAuthPlugin();

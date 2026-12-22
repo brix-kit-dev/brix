@@ -58,8 +58,6 @@ public interface JwtIssuerCapability {
     String AUDIENCE_SUBJECT = "brix-subject";
     /** Identity-token audience. */
     String AUDIENCE_IDENTITY = "brix-identity";
-    /** Refresh-token audience. */
-    String AUDIENCE_REFRESH = "brix-refresh";
 
     /**
      * 签发 B 端 Actor Access Token。
