@@ -18,9 +18,6 @@ import java.util.Optional;
 @FunctionalInterface
 public interface SentCommands {
 
-    /** A sender whose outbox tells nothing. */
-    SentCommands NONE = commandId -> Optional.empty();
-
     /**
      * Finds a command in the sender's outbox.
      *

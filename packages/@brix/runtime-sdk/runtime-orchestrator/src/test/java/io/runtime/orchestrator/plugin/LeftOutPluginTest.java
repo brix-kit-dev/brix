@@ -40,7 +40,6 @@ import io.runtime.orchestrator.command.CommandProviders;
 import io.runtime.orchestrator.command.CommandRecord;
 import io.runtime.orchestrator.command.CommandStatusReader;
 import io.runtime.orchestrator.command.OwnerCommandIdempotency;
-import io.runtime.orchestrator.command.SentCommands;
 import io.runtime.orchestrator.endpoint.PluginEndpointDispatcher;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
@@ -131,7 +130,7 @@ class LeftOutPluginTest {
             new CommandStatusReader(CommandProviders.of(start(List.of())), RecordsOfPluginA::new, () -> null);
 
         assertEquals(CommandStatus.State.SUCCEEDED,
-            statuses.status("plugin-y", "ReserveStock", 42L, "c-1", SentCommands.NONE).state());
+            statuses.status("plugin-y", "ReserveStock", 42L, "c-1", id -> Optional.empty()).state());
     }
 
     @Test

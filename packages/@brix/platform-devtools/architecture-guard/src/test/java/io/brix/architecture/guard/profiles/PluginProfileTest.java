@@ -42,7 +42,6 @@ import io.brix.samples.fixturecommands.api.FixtureCommands;
 import io.brix.samples.fixturecommands.api.FixtureQueries;
 import io.brix.samples.fixturecommands.api.HandWrittenCommands;
 import io.brix.samples.fixturecommands.core.ReadsContractTypes;
-import io.brix.samples.fixturecommands.core.SubmitsStringCommand;
 import io.brix.samples.fixturecommands.core.SubmitsTypedCommand;
 import io.brix.samples.fixturepersistence.core.InBillingSchema;
 import io.brix.samples.fixturepersistence.core.NativeOrders;
@@ -87,25 +86,6 @@ class PluginProfileTest {
         var classes = new ClassFileImporter().importClasses(AuthorizesOnPermission.class);
 
         assertDoesNotThrow(() -> PluginProfile.noRoleNameChecks.check(classes));
-    }
-
-    @Test
-    @DisplayName("A plugin that sends a command through the string gateway fails (root A-22)")
-    void rejectsPluginThatSubmitsAStringCommand() {
-        var classes = new ClassFileImporter().importClasses(SubmitsStringCommand.class);
-
-        AssertionError error = assertThrows(AssertionError.class,
-            () -> PluginProfile.noStringCommandGateway.check(classes));
-        assertTrue(error.getMessage().contains(SubmitsStringCommand.class.getName()), error.getMessage());
-    }
-
-    @Test
-    @DisplayName("A plugin that sends a command with the client of the owner's generated type passes")
-    void acceptsPluginThatSubmitsATypedCommand() {
-        var classes = new ClassFileImporter()
-            .importClasses(SubmitsTypedCommand.class, FixtureCommands.class, CancelBooking.class);
-
-        assertDoesNotThrow(() -> PluginProfile.noStringCommandGateway.check(classes));
     }
 
     @Test
@@ -261,8 +241,7 @@ class PluginProfileTest {
             .toList();
 
         assertFalse(rules.isEmpty());
-        for (String name : List.of("noStringCommandGateway", "noHandMadeQueryOrCommandTypes", "noReflection",
-                "noUnmanagedThreads")) {
+        for (String name : List.of("noHandMadeQueryOrCommandTypes", "noReflection", "noUnmanagedThreads")) {
             assertTrue(rules.stream().anyMatch(field -> field.getName().equals(name)), name + " in " + rules);
         }
         for (Field field : rules) {

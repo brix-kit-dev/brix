@@ -26,7 +26,6 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -64,7 +63,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import io.infra.adapter.persistence.jpa.custodial.PolicyAuditRow;
 import io.runtime.manifest.loader.PluginManifestLoader;
-import io.runtime.manifest.model.PluginManifest;
+import io.runtime.orchestrator.command.OutgoingCommand;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointMetrics;
@@ -79,7 +78,7 @@ import io.runtime.sdk.capability.CommandSubmitException;
 import io.runtime.sdk.capability.IdGeneratorCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.UnitOfWork;
-import io.runtime.sdk.command.CommandRequest;
+import io.runtime.sdk.command.CommandType;
 import io.runtime.sdk.error.BrixException;
 import io.runtime.sdk.error.PolicyAuditException;
 import io.runtime.sdk.plugin.EndpointInvocation;
@@ -156,10 +155,7 @@ class PlatformWriteOutOfReachTest {
             SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory), transactions,
             JpaTestEnvironment.TRANSACTION_TIMEOUT, new PersistenceFailureTranslator(new HibernateJpaDialect()),
             OwnerTenantTables.none(OWNER));
-        Map<String, PluginManifest.ContractRef> sent = new LinkedHashMap<>();
-        new PluginManifestLoader().loadActiveFromClasspath(PlatformWriteOutOfReachTest.class).getCommands()
-            .getConsumes().forEach(ref -> sent.put(ref.getCommandType(), ref));
-        commands = new OwnerCommandBus(OWNER, OUTBOX, sent, pool, Clock.systemUTC());
+        commands = new OwnerCommandBus(OWNER, OUTBOX, pool, Clock.systemUTC());
         audit = new JdbcPolicyAuditWriter(new OwnerDirectory(getClass().getClassLoader(), new PluginManifestLoader()),
             entityManagerFactory, transactions, pool, AMPLE, this::numericIds);
         // Both writers read the database's product once, on their first write.
@@ -239,8 +235,8 @@ class PlatformWriteOutOfReachTest {
     }
 
     private Object sendACommand() {
-        return commands.submit(
-            CommandRequest.of("ReserveStock", new Reserve("sku-1"), "order", UUID.randomUUID().toString()));
+        return commands.send(new OutgoingCommand(CommandType.of("ReserveStock", "1.1.0", Reserve.class),
+            new Reserve("sku-1"), UUID.randomUUID().toString(), null, null, null));
     }
 
     private Object recordAPolicyUse() {

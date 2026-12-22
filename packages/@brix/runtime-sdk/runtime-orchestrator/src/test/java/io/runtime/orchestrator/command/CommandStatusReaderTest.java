@@ -183,7 +183,7 @@ class CommandStatusReaderTest {
     void whatNoSourceKnowsIsUnknown() {
         assertEquals(CommandStatus.unknown("c-15"), read("c-15"));
         assertEquals(CommandStatus.unknown("c-15"), new CommandStatusReader(providers, () -> null, () -> null)
-            .status(SENDER, TYPE, 42L, "c-15", SentCommands.NONE), "a host without records or a broker");
+            .status(SENDER, TYPE, 42L, "c-15", id -> Optional.empty()), "a host without records or a broker");
         assertThrows(IllegalArgumentException.class, () -> read(" "));
     }
 

@@ -12,7 +12,7 @@ import java.util.Objects;
 import io.runtime.sdk.event.EventScope;
 
 /**
- * Immutable typed command envelope submitted through {@code CommandCapability}.
+ * What the runtime puts around a command a plugin submits, and hands to the provider's handler.
  *
  * <p>The envelope carries command identity, schema, scope, trace and
  * idempotency metadata. It deliberately contains no outbox table, relay,

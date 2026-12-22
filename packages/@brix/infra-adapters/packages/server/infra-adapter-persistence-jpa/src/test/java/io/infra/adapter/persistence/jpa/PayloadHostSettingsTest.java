@@ -42,6 +42,7 @@ import tools.jackson.databind.json.JsonMapper;
 import io.infra.adapter.persistence.jpa.config.JpaPersistenceAutoConfiguration;
 import io.infra.adapter.persistence.jpa.config.TenantStatementVerifierAutoConfiguration;
 import io.runtime.orchestrator.command.CommandSender;
+import io.runtime.orchestrator.command.OutgoingCommand;
 import io.runtime.orchestrator.event.BestEffortEventSender;
 import io.runtime.orchestrator.event.conformance.PayloadVectors;
 import io.runtime.orchestrator.event.conformance.PayloadWiring;
@@ -50,7 +51,7 @@ import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.TenantScope;
 import io.runtime.orchestrator.persistence.TenantScopes;
 import io.runtime.sdk.capability.PersistenceCapability;
-import io.runtime.sdk.command.CommandRequest;
+import io.runtime.sdk.command.CommandType;
 import io.runtime.sdk.event.IntegrationEvent;
 
 /**
@@ -217,13 +218,13 @@ class PayloadHostSettingsTest {
             + " created_at TIMESTAMP WITH TIME ZONE NOT NULL)");
         OwnerPersistenceProvider owners = context.getBean(OwnerPersistenceProvider.class);
         PersistenceCapability persistence = owners.forOwner(OWNER).orElseThrow();
-        CommandSender commands = (CommandSender) owners.commandBusFor(OWNER).orElseThrow();
+        CommandSender commands = owners.commandBusFor(OWNER).orElseThrow();
 
         TenantScopes.within(TenantScope.tenant(Long.parseLong(TENANT)), () -> persistence.unitOfWork().required(() -> {
             owners.eventBusFor(OWNER).orElseThrow().publishIntegration(new ChargeRecordedEvent());
             owners.eventBusFor(OWNER).orElseThrow().publishIntegration(new ChargeNoticedEvent());
-            return commands.send(CommandRequest.of("ReserveStock", PayloadVectors.CHARGE, "ReserveStock", "o-7")
-                .forTenant(TENANT), "1.1.0", null);
+            return commands.send(new OutgoingCommand(CommandType.of("ReserveStock", "1.1.0", Object.class),
+                PayloadVectors.CHARGE, "o-7", null, TENANT, null));
         }));
 
         Map<String, String> payloads = new java.util.HashMap<>();

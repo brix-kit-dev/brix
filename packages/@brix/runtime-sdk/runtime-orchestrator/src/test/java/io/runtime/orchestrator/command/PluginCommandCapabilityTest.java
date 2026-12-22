@@ -8,7 +8,6 @@ package io.runtime.orchestrator.command;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -19,25 +18,18 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicBoolean;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
 
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
 import io.runtime.orchestrator.plugin.TestRanges;
-import io.runtime.sdk.capability.CommandCapability;
 import io.runtime.sdk.capability.CommandReceipt;
 import io.runtime.sdk.capability.CommandSubmission;
 import io.runtime.sdk.capability.CommandSubmitException;
-import io.runtime.sdk.command.CommandRequest;
+import io.runtime.sdk.command.CommandClient;
 import io.runtime.sdk.command.CommandStatus;
 import io.runtime.sdk.command.CommandType;
 import io.runtime.sdk.plugin.AccessDecision;
@@ -63,8 +55,6 @@ class PluginCommandCapabilityTest {
     private static final CommandType<Cancel> CANCEL = CommandType.of("sample-orders.cancel-order", "1.0.0", Cancel.class);
 
     private final RecordingBus bus = new RecordingBus();
-    /** The flag of the plugin's context, which every capability of the plugin shares. */
-    private final AtomicBoolean warned = new AtomicBoolean();
     private String accessPolicy = "declared-consumers";
     private String ownerSchema = "brix://schemas/sample-orders/cancel-order/1.0.0";
     private boolean providerPresent = true;
@@ -113,21 +103,16 @@ class PluginCommandCapabilityTest {
         CommandSubmission submission = RuntimeInvocations.within(call(InvocationScope.tenant("42"), null, Set.of()),
             () -> capability(providers).client(CANCEL).submit(new Cancel("o-7"), "o-7"));
 
-        Sent sent = bus.sent.get(0);
         assertEquals("c-1", submission.commandId());
-        assertEquals("sample-orders.cancel-order", sent.request().commandType());
-        assertEquals("42", sent.request().tenantId());
-        assertEquals("sample-orders.cancel-order", sent.request().idempotencyScope());
-        assertEquals("o-7", sent.request().idempotencyKey());
-        assertEquals("1.0.0", sent.version());
-        assertNull(sent.actorId());
+        assertEquals(List.of(new OutgoingCommand(CANCEL, new Cancel("o-7"), "o-7", "o-7", "42", null)), bus.sent);
+        assertEquals("1.0.0", bus.sent.get(0).type().version());
     }
 
     @Test
     void outsideAnyCallTheCommandIsAPlatformCommand() {
         capability(providers).client(CANCEL).submit(new Cancel("o-7"), "o-7");
 
-        assertNull(bus.sent.get(0).request().tenantId());
+        assertNull(bus.sent.get(0).tenantId());
     }
 
     @Test
@@ -294,85 +279,39 @@ class PluginCommandCapabilityTest {
     }
 
     @Test
-    @SuppressWarnings("removal")
-    void theStringSubmissionStillReachesTheBus() {
-        CommandRequest<Cancel> request = CommandRequest.of(CANCEL.commandType(), new Cancel("o-7"), "order", "o-7");
-
-        capability(providers).submit(request);
-
-        assertSame(request, bus.submitted.get(0));
-    }
-
-    @Test
-    @SuppressWarnings("removal")
-    void aPluginIsWarnedOnceThatItUsesTheStringSubmission() {
-        // D170: one WARN for the plugin, whichever of its capabilities submits; every submission goes on as before.
-        List<String> warnings = warnings(() -> {
-            capability(providers).submit(CommandRequest.of(CANCEL.commandType(), new Cancel("o-7"), "order", "o-7"));
-            capability(providers).submit(CommandRequest.of(CANCEL.commandType(), new Cancel("o-8"), "order", "o-8"));
-        });
-
-        assertEquals(List.of("event=command.deprecated_submit sender=sample-shipping type=sample-orders.cancel-order "
-            + "removed_in=4.0.0 instead=CommandCapability.client(CommandType)"), warnings);
-        assertEquals(2, bus.submitted.size());
-    }
-
-    @Test
-    @SuppressWarnings("removal")
-    void aRefusedStringSubmissionIsWarnedToo() {
-        CommandCapability refusing = new CommandCapability() {
-            @Override
-            @SuppressWarnings("removal")
-            public <C> CommandSubmission submit(CommandRequest<C> request) {
-                throw new CommandSubmitException(CommandSubmitException.Code.UNDECLARED_COMMAND, Map.of(), null);
-            }
-        };
-        PluginCommandCapability capability = new PluginCommandCapability("sample-shipping", refusing, Map.of(), null,
-            warned);
-        CommandRequest<Cancel> request = CommandRequest.of(CANCEL.commandType(), new Cancel("o-7"), "order", "o-7");
-
-        List<String> warnings = warnings(
-            () -> assertThrows(CommandSubmitException.class, () -> capability.submit(request)));
-
-        assertEquals(1, warnings.size());
-    }
-
-    @Test
-    void aTypedClientIsNotWarned() {
-        List<String> warnings = warnings(() -> capability(providers).client(CANCEL).submit(new Cancel("o-7"), "o-7"));
-
-        assertEquals(List.of(), warnings);
-        assertEquals(1, bus.sent.size());
-    }
-
-    @Test
-    void anOrderingKeyIsPassedOn() {
+    void anOrderingKeyIsPassedOnAndTheBusinessKeyOrdersWithoutOne() {
         capability(providers).client(CANCEL).submit(new Cancel("o-7"), "o-7", "customer-3");
+        capability(providers).client(CANCEL).submit(new Cancel("o-8"), "o-8", " ");
 
-        assertEquals("customer-3", bus.sent.get(0).request().partitionKey());
-        assertTrue(bus.submitted.isEmpty());
+        assertEquals(List.of("customer-3", "o-8"), bus.sent.stream().map(OutgoingCommand::partitionKey).toList());
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void onlyTheTypesOwnRequestIsSent() {
+        CommandClient client = capability(providers).client(CANCEL);
+
+        for (Object request : new Object[] {null, new Unmarked("o-7")}) {
+            CommandSubmitException refused =
+                assertThrows(CommandSubmitException.class, () -> client.submit(request, "o-7"));
+            assertEquals(CommandSubmitException.Code.INVALID_COMMAND, refused.errorCode());
+        }
+        assertEquals(List.of(), bus.sent);
+    }
+
+    @Test
+    void aCommandNeedsItsBusinessKey() {
+        assertThrows(IllegalArgumentException.class,
+            () -> capability(providers).client(CANCEL).submit(new Cancel("o-7"), " "));
+
+        assertEquals(List.of(), bus.sent);
     }
 
     private PluginCommandCapability capability(CommandProviders known) {
         return new PluginCommandCapability("sample-shipping", bus,
             Map.of(CANCEL.commandType(), new PluginRuntimeDescriptor.ConsumedCommand(CANCEL.commandType(),
                 TestRanges.V1, false)),
-            known, warned);
-    }
-
-    /** The WARN lines the capability logs while the work runs. */
-    private static List<String> warnings(Runnable work) {
-        Logger logger = (Logger) LoggerFactory.getLogger(PluginCommandCapability.class);
-        ListAppender<ILoggingEvent> logged = new ListAppender<>();
-        logged.start();
-        logger.addAppender(logged);
-        try {
-            work.run();
-        } finally {
-            logger.detachAppender(logged);
-        }
-        return logged.list.stream().filter(event -> event.getLevel() == Level.WARN)
-            .map(ILoggingEvent::getFormattedMessage).toList();
+            known);
     }
 
     private static RuntimeInvocation call(InvocationScope scope, String user, Set<String> permissions) {
@@ -383,36 +322,21 @@ class PluginCommandCapabilityTest {
             Optional.empty(), Instant.now().plusSeconds(5), CancellationSignal.none(), 0);
     }
 
-    private record Sent(CommandRequest<?> request, String version, String actorId) {
-    }
-
     /** An outbox bus that records what it is given. */
-    private static final class RecordingBus implements CommandCapability, CommandSender, SentCommands {
+    private static final class RecordingBus implements CommandSender {
 
-        final List<Sent> sent = new ArrayList<>();
-        final List<CommandRequest<?>> submitted = new ArrayList<>();
-
-        @Override
-        @SuppressWarnings("removal")
-        public <C> CommandSubmission submit(CommandRequest<C> request) {
-            submitted.add(request);
-            return submission();
-        }
+        final List<OutgoingCommand> sent = new ArrayList<>();
 
         @Override
-        public CommandSubmission send(CommandRequest<?> request, String schemaVersion, String actorId) {
-            sent.add(new Sent(request, schemaVersion, actorId));
-            return submission();
+        public CommandSubmission send(OutgoingCommand command) {
+            sent.add(command);
+            return new CommandSubmission("c-1", CompletableFuture.completedFuture(
+                new CommandReceipt("c-1", command.commandType(), Instant.EPOCH, CommandReceipt.Status.QUEUED)));
         }
 
         @Override
         public Optional<SentCommand> sent(String commandId) {
             return Optional.empty();
-        }
-
-        private static CommandSubmission submission() {
-            return new CommandSubmission("c-1", CompletableFuture.completedFuture(
-                new CommandReceipt("c-1", "sample-orders.cancel-order", Instant.EPOCH, CommandReceipt.Status.QUEUED)));
         }
     }
 }

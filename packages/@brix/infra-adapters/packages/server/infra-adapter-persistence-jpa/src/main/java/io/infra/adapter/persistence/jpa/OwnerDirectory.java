@@ -134,21 +134,6 @@ final class OwnerDirectory {
     }
 
     /**
-     * Returns the commands the owner's manifest declares under {@code commands.consumes}, by command type.
-     */
-    Map<String, PluginManifest.ContractRef> consumedCommandsOf(String ownerId) {
-        Map<String, PluginManifest.ContractRef> consumed = new LinkedHashMap<>();
-        manifestOf(ownerId)
-            .map(PluginManifest::getCommands)
-            .map(PluginManifest.ContractSection::getConsumes)
-            .orElse(List.of())
-            .stream()
-            .filter(ref -> ref != null && ref.getCommandType() != null)
-            .forEach(ref -> consumed.put(ref.getCommandType(), ref));
-        return consumed;
-    }
-
-    /**
      * Returns the work of the active owners that holds a pooled connection while it runs: one relay per outbox, and
      * one consumer per event subscription and per provided command.
      */

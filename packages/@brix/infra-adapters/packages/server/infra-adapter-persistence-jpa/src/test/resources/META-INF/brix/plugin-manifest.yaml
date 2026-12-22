@@ -31,11 +31,7 @@ queries:
   consumes: []
 commands:
   provides: []
-  # OwnerCommandBusTest: a command the owner submits.
-  consumes:
-    - commandType: ReserveStock
-      versionRange: ">=1.1.0 <2.0.0"
-      required: false
+  consumes: []
 events:
   # OwnerOutboxEventBusTest: what the owner's outbox accepts.
   publishes:

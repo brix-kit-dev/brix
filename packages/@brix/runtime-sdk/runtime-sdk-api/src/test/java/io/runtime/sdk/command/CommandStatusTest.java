@@ -12,11 +12,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
 
 import org.junit.jupiter.api.Test;
-
-import io.runtime.sdk.capability.CommandSubmission;
 
 /**
  * A command's status as its sender reads it (root BRX-RS-MESSAGE-013; standard-link plan point 7).
@@ -45,14 +42,5 @@ class CommandStatusTest {
         assertThrows(IllegalArgumentException.class, () -> new CommandStatus(" ", CommandStatus.State.QUEUED, null,
             null, null));
         assertThrows(IllegalArgumentException.class, () -> new CommandStatus("command-1", null, null, null, null));
-    }
-
-    @Test
-    void aClientThatIsNotTheRuntimesCannotReadAStatus() {
-        // CAP-019: the method came as a default, so clients written before it still compile.
-        CommandClient<String> client = (command, idempotencyKey, partitionKey) ->
-            new CommandSubmission("command-1", CompletableFuture.completedFuture(null));
-
-        assertThrows(UnsupportedOperationException.class, () -> client.status("command-1"));
     }
 }

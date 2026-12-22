@@ -55,8 +55,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import io.runtime.manifest.loader.PluginManifestLoader;
-import io.runtime.manifest.model.PluginManifest;
+import io.runtime.orchestrator.command.OutgoingCommand;
 import io.runtime.orchestrator.command.SentCommand;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
@@ -69,7 +68,7 @@ import io.runtime.orchestrator.persistence.TenantScope;
 import io.runtime.sdk.capability.CommandReceipt;
 import io.runtime.sdk.capability.CommandSubmission;
 import io.runtime.sdk.capability.CommandSubmitException;
-import io.runtime.sdk.command.CommandRequest;
+import io.runtime.sdk.command.CommandType;
 import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
@@ -94,8 +93,9 @@ class OwnerCommandBusTest {
     record Amount(BigDecimal value) {
     }
 
+    private static final CommandType<Reserve> RESERVE_STOCK = CommandType.of("ReserveStock", "1.2.0", Reserve.class);
+
     private JdbcDataSource h2;
-    private Map<String, PluginManifest.ContractRef> consumed;
     private JdbcTemplate jdbc;
     private TransactionTemplate transactions;
     private OwnerCommandBus bus;
@@ -117,9 +117,6 @@ class OwnerCommandBusTest {
             + " claim_until TIMESTAMP WITH TIME ZONE, published_at TIMESTAMP WITH TIME ZONE, last_error_code VARCHAR(128),"
             + " created_at TIMESTAMP WITH TIME ZONE NOT NULL)");
         transactions = new TransactionTemplate(new DataSourceTransactionManager(h2));
-        consumed = new java.util.LinkedHashMap<>();
-        new PluginManifestLoader().loadActiveFromClasspath(OwnerCommandBusTest.class).getCommands().getConsumes()
-            .forEach(ref -> consumed.put(ref.getCommandType(), ref));
         bus = busOn(h2, outbox);
     }
 
@@ -133,8 +130,7 @@ class OwnerCommandBusTest {
         CommandSubmission[] submitted = new CommandSubmission[1];
 
         inUnitOfWork(TenantScope.tenant(910001L), status -> {
-            submitted[0] = bus.submit(CommandRequest.of("ReserveStock", new Reserve("sku-1"), "order", "order-7")
-                .forTenant("910001"));
+            submitted[0] = bus.send(command(new Reserve("sku-1"), "order-7", "910001"));
             assertTrue(!submitted[0].durableReceipt().toCompletableFuture().isDone(), "not before the commit");
         });
 
@@ -144,7 +140,7 @@ class OwnerCommandBusTest {
             submitted[0].commandId());
         assertEquals("COMMAND", row.get("message_kind"));
         assertEquals("ReserveStock", row.get("message_type"));
-        assertEquals("1.1.0", row.get("schema_version"), "the lower bound of the versions the owner sends");
+        assertEquals("1.2.0", row.get("schema_version"), "the version of the generated type");
         assertEquals(OWNER, row.get("producer_plugin_id"));
         assertEquals("TENANT", row.get("scope"));
         assertEquals(910001L, ((Number) row.get("tenant_id")).longValue());
@@ -157,7 +153,7 @@ class OwnerCommandBusTest {
         CommandSubmission[] submitted = new CommandSubmission[1];
 
         inUnitOfWork(TenantScope.none(), status -> {
-            submitted[0] = bus.submit(CommandRequest.of("ReserveStock", new Reserve("sku-1"), "order", "order-7"));
+            submitted[0] = bus.send(command(new Reserve("sku-1"), "order-7", null));
             status.setRollbackOnly();
         });
 
@@ -298,25 +294,34 @@ class OwnerCommandBusTest {
     }
 
     private CommandSubmission reserve() {
-        return bus.submit(CommandRequest.of("ReserveStock", new Reserve("sku-1"), "order", "order-7"));
+        return bus.send(command(new Reserve("sku-1"), "order-7", null));
     }
 
     @Test
-    void theColumnCarriesTheCommandTypeAsItsScopeAndNotOneTheSenderNamed() {
+    void theColumnCarriesTheCommandTypeAsItsScope() {
         // Root BRX-RS-MESSAGE-014 item 1, convergence list point 45n-2: the sender names no scope. The column carries
         // the type for a host of the version before, which reads it; this runtime derives the scope and reads none.
-        CommandSubmission submitted = bus.submit(
-            CommandRequest.of("ReserveStock", new Reserve("sku-1"), "order", "o-8"));
+        CommandSubmission submitted = bus.send(command(new Reserve("sku-1"), "o-8", null));
 
         String column = jdbc.queryForObject("SELECT payload FROM " + outbox + " WHERE message_id = ?", String.class,
             submitted.commandId());
         assertTrue(column.contains("\"idempotencyScope\":\"ReserveStock\""), column);
-        assertFalse(column.contains("\"idempotencyScope\":\"order\""), column);
+    }
+
+    @Test
+    void theRowCarriesTheOrderingKeyAndTheUserTheSenderActsFor() {
+        CommandSubmission submitted = bus.send(
+            new OutgoingCommand(RESERVE_STOCK, new Reserve("sku-1"), "o-8", "customer-3", null, "u-1"));
+
+        Map<String, Object> row = jdbc.queryForMap("SELECT partition_key, payload FROM " + outbox
+            + " WHERE message_id = ?", submitted.commandId());
+        assertEquals("customer-3", row.get("partition_key"));
+        assertTrue(String.valueOf(row.get("payload")).contains("\"actorId\":\"u-1\""), row::toString);
     }
 
     @Test
     void aCommandOutsideAnyTransactionIsWrittenOnItsOwn() {
-        CommandSubmission submitted = bus.submit(CommandRequest.of("ReserveStock", new Reserve("sku-1"), "order", "o-8"));
+        CommandSubmission submitted = bus.send(command(new Reserve("sku-1"), "o-8", null));
 
         assertEquals(CommandReceipt.Status.QUEUED, submitted.durableReceipt().toCompletableFuture().join().status());
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM " + outbox, Integer.class));
@@ -326,8 +331,8 @@ class OwnerCommandBusTest {
     void aSentCommandIsFoundInTheOwnersOutboxWithItsTenantAndTheTimeOfItsStatus() {
         // Standard-link plan point 7: the sender's status starts from its own outbox.
         CommandSubmission[] submitted = new CommandSubmission[1];
-        inUnitOfWork(TenantScope.tenant(910001L), status -> submitted[0] = bus.submit(
-            CommandRequest.of("ReserveStock", new Reserve("sku-1"), "order", "order-7").forTenant("910001")));
+        inUnitOfWork(TenantScope.tenant(910001L),
+            status -> submitted[0] = bus.send(command(new Reserve("sku-1"), "order-7", "910001")));
         String commandId = submitted[0].commandId();
         OffsetDateTime queued = NOW.atOffset(ZoneOffset.UTC);
 
@@ -346,29 +351,27 @@ class OwnerCommandBusTest {
     }
 
     @Test
-    void anUndeclaredCommandIsRefused() {
-        CommandSubmitException refused = assertThrows(CommandSubmitException.class,
-            () -> bus.submit(CommandRequest.of("ShipOrder", new Reserve("sku-1"), "order", "order-7")));
-
-        assertEquals(CommandSubmitException.Code.UNDECLARED_COMMAND, refused.errorCode());
-    }
-
-    @Test
     void aCommandForATenantTheUnitOfWorkDoesNotReachIsRefused() {
-        assertThrows(CommandSubmitException.class, () -> inUnitOfWork(TenantScope.tenant(910001L), status ->
-            bus.submit(CommandRequest.of("ReserveStock", new Reserve("sku-1"), "order", "order-7").forTenant("910002"))));
+        CommandSubmitException refused = assertThrows(CommandSubmitException.class,
+            () -> inUnitOfWork(TenantScope.tenant(910001L),
+                status -> bus.send(command(new Reserve("sku-1"), "order-7", "910002"))));
+
+        assertEquals(CommandSubmitException.Code.TENANT_UNREACHED, refused.errorCode());
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM " + outbox, Integer.class));
     }
 
     @Test
     void aCommandInsideAnotherOwnersTransactionIsRefused() {
         // Root BRX-RS-DATA-008: one transaction writes one owner's data.
-        assertThrows(CommandSubmitException.class, () -> transactions.executeWithoutResult(status -> {
-            OwnerTransactionScope.open("another-owner", false, status,
-                new TenantScopeState(TenantScope.none(), OwnerTenantTables.none("another-owner")), aMinuteFromNow(),
-                () -> { });
-            bus.submit(CommandRequest.of("ReserveStock", new Reserve("sku-1"), "order", "order-7"));
-        }));
+        CommandSubmitException refused = assertThrows(CommandSubmitException.class,
+            () -> transactions.executeWithoutResult(status -> {
+                OwnerTransactionScope.open("another-owner", false, status,
+                    new TenantScopeState(TenantScope.none(), OwnerTenantTables.none("another-owner")),
+                    aMinuteFromNow(), () -> { });
+                bus.send(command(new Reserve("sku-1"), "order-7", null));
+            }));
+
+        assertEquals(CommandSubmitException.Code.NO_ACTIVE_TRANSACTION, refused.errorCode());
     }
 
     @Test
@@ -421,7 +424,7 @@ class OwnerCommandBusTest {
         Reserve oneByteMore = new Reserve(ConformanceWorld.textOfBytes(PayloadLimit.MAX_BYTES + 1 - 10));
         CommandSubmitException refused = assertThrows(CommandSubmitException.class, () -> inUnitOfWork(
             TenantScope.none(),
-            status -> bus.submit(CommandRequest.of("ReserveStock", oneByteMore, "order", "order-7"))));
+            status -> bus.send(command(oneByteMore, "order-7", null))));
 
         assertEquals(CommandSubmitException.Code.PAYLOAD_TOO_LARGE, refused.errorCode());
         assertEquals(Map.of("commandType", "ReserveStock", "size", "262145", "limit", "262144"),
@@ -431,7 +434,7 @@ class OwnerCommandBusTest {
 
         Reserve exactly = new Reserve(ConformanceWorld.textOfBytes(PayloadLimit.MAX_BYTES - 10));
         inUnitOfWork(TenantScope.none(),
-            status -> bus.submit(CommandRequest.of("ReserveStock", exactly, "order", "order-8")));
+            status -> bus.send(command(exactly, "order-8", null)));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM " + outbox, Integer.class),
             "a payload of exactly the limit is written, with its key and scope around it");
     }
@@ -440,8 +443,8 @@ class OwnerCommandBusTest {
     void aCommandIsMeasuredAsTheTransportsCarryIt() {
         // D242: Java writes 1.0E300 in 7 bytes, the transports carry its 301 digits, so these 900 take 7,212 bytes as
         // written and 271,812 as carried.
-        CommandSubmitException refused = assertThrows(CommandSubmitException.class, () -> bus.submit(
-            CommandRequest.of("ReserveStock", new Readings(Collections.nCopies(900, 1.0E300)), "order", "order-7")));
+        CommandSubmitException refused = assertThrows(CommandSubmitException.class,
+            () -> bus.send(command(new Readings(Collections.nCopies(900, 1.0E300)), "order-7", null)));
 
         assertEquals(CommandSubmitException.Code.PAYLOAD_TOO_LARGE, refused.errorCode());
         assertEquals(String.valueOf(13 + 900 * 301 + 899), refused.safeParameters().get("size"));
@@ -451,8 +454,8 @@ class OwnerCommandBusTest {
     @Test
     void aCommandWhosePayloadDoesNotReadBackIsInvalid() {
         // D242: the codec writes a number of any length, its reader, and so the provider, takes 1,000 digits at most.
-        CommandSubmitException refused = assertThrows(CommandSubmitException.class, () -> bus.submit(
-            CommandRequest.of("ReserveStock", new Amount(new BigDecimal("1E+1000")), "order", "order-7")));
+        CommandSubmitException refused = assertThrows(CommandSubmitException.class,
+            () -> bus.send(command(new Amount(new BigDecimal("1E+1000")), "order-7", null)));
 
         assertEquals(CommandSubmitException.Code.INVALID_COMMAND, refused.errorCode());
         assertEquals(Map.of("commandType", "ReserveStock"), refused.safeParameters());
@@ -462,14 +465,19 @@ class OwnerCommandBusTest {
 
     private static String refusedReason(OwnerCommandBus refusing) {
         CommandSubmitException refused = assertThrows(CommandSubmitException.class,
-            () -> refusing.submit(CommandRequest.of("ReserveStock", new Reserve("sku-1"), "order", "order-7")));
+            () -> refusing.send(command(new Reserve("sku-1"), "order-7", null)));
         assertEquals(CommandSubmitException.Code.OUTBOX_APPEND_FAILED, refused.errorCode());
         assertEquals("ReserveStock", refused.safeParameters().get("commandType"));
         return refused.safeParameters().get("reason");
     }
 
     private OwnerCommandBus busOn(DataSource dataSource, String table) {
-        return new OwnerCommandBus(OWNER, table, consumed, dataSource, Clock.fixed(NOW, ZoneOffset.UTC));
+        return new OwnerCommandBus(OWNER, table, dataSource, Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    /** What a client of the generated type hands over, whatever the payload. */
+    private static OutgoingCommand command(Object payload, String key, String tenantId) {
+        return new OutgoingCommand(RESERVE_STOCK, payload, key, null, tenantId, null);
     }
 
     private void inUnitOfWork(TenantScope scope, java.util.function.Consumer<TransactionStatus> work) {

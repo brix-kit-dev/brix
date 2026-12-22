@@ -155,13 +155,6 @@ public class PluginProfile {
     static final ArchRule noLegacyEventBus = NoLegacyEventBusRule.rule();
 
     /**
-     * No string command gateway: no {@code CommandRequest}, no {@code CommandCapability.submit(CommandRequest)}; a
-     * command goes through the client of the owner's generated {@code CommandType} (root A-22)
-     */
-    @ArchTest
-    static final ArchRule noStringCommandGateway = GeneratedContractClientsRule.noStringCommandGateway();
-
-    /**
      * No hand-made query or command types: {@code CommandType.of}, {@code QueryType.of} and {@code QueryType.optional}
      * only in the constants classes the contract generator writes, marked {@code @GeneratedContractConstants} (root
      * A-22)

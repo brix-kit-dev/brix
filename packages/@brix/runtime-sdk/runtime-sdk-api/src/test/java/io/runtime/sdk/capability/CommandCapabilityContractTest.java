@@ -10,14 +10,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 
+import io.runtime.sdk.command.CommandClient;
 import io.runtime.sdk.command.CommandEnvelope;
-import io.runtime.sdk.command.CommandRequest;
 import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.event.EventScope;
 
@@ -83,13 +86,18 @@ class CommandCapabilityContractTest {
     }
 
     @Test
-    void aRequestNamesItsTypePayloadAndIdempotencyKey() {
-        CommandRequest<String> request = CommandRequest.of("ReserveStock", "sku-1", "order", "order-7")
-            .forTenant("910001");
+    void theOwnersGeneratedTypeIsTheOnlyWayToACommand() {
+        // Root A-22, convergence list point 45t-1: a plugin names no command as a string, and no tenant.
+        assertEquals(List.of("client(CommandType)"), signatures(CommandCapability.class));
+        assertEquals(List.of("status(String)", "submit(Object,String)", "submit(Object,String,String)"),
+            signatures(CommandClient.class));
+    }
 
-        assertEquals("910001", request.tenantId());
-        assertEquals(null, request.partitionKey());
-        assertThrows(IllegalArgumentException.class, () -> CommandRequest.of("ReserveStock", "sku-1", "order", " "));
+    private static List<String> signatures(Class<?> type) {
+        return Arrays.stream(type.getMethods())
+            .map(method -> method.getName() + Arrays.stream(method.getParameterTypes()).map(Class::getSimpleName)
+                .collect(Collectors.joining(",", "(", ")")))
+            .sorted().toList();
     }
 
     @Test

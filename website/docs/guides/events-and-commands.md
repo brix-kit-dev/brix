@@ -750,16 +750,6 @@ return CompletableFuture.completedFuture(new RefusedShipment(orderId, cancellati
     `status(...)` answers `QUEUED`.
 - A query is read-only. It cannot send a command.
 
-`CommandCapability.submit(CommandRequest)`, which takes the command type as a string and a tenant you name, is
-deprecated and will be removed in 4.0. The guard's plugin profile refuses it (root A-22): a class that uses
-`CommandRequest`, or calls or references that method, fails your architecture test. Until 4.0 it still works. The
-first time a plugin uses it after it starts, the host logs one WARN, so a plugin that runs no architecture test learns
-it too:
-
-```
-event=command.deprecated_submit sender=<your plugin> type=<command type> removed_in=4.0.0 instead=CommandCapability.client(CommandType)
-```
-
 ### Reading a command's status
 
 The receipt only says that the command is queued. To learn what the owner did with it, read its status with the same
@@ -1035,5 +1025,4 @@ is only reported, with `event=kafka.topic_partitions_below_setting`.
   transaction commits.
 - Do own your payload records and schemas. Don't depend on another plugin's classes.
 - Don't use an event as a command. If you need someone to change their data, send them a command.
-- Do send commands with the owner's generated `CommandType` and a business key of what the command is about. Don't
-  build a `CommandRequest` with a string type: it is deprecated, and the plugin profile refuses it.
+- Do send commands with the owner's generated `CommandType` and a business key of what the command is about.

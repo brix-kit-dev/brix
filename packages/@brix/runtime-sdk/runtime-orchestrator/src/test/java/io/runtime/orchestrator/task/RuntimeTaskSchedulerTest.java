@@ -32,7 +32,9 @@ import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
 
 import io.runtime.orchestrator.command.CommandSender;
+import io.runtime.orchestrator.command.OutgoingCommand;
 import io.runtime.orchestrator.command.PluginCommandCapability;
+import io.runtime.orchestrator.command.SentCommand;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
@@ -40,11 +42,9 @@ import io.runtime.orchestrator.persistence.RecordingPersistence;
 import io.runtime.orchestrator.persistence.TenantScope;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.orchestrator.plugin.TestRanges;
-import io.runtime.sdk.capability.CommandCapability;
 import io.runtime.sdk.capability.CommandReceipt;
 import io.runtime.sdk.capability.CommandSubmission;
 import io.runtime.sdk.command.CommandClient;
-import io.runtime.sdk.command.CommandRequest;
 import io.runtime.sdk.command.CommandType;
 import io.runtime.sdk.plugin.ExecutionIdentity;
 import io.runtime.sdk.plugin.InvocationScope;
@@ -264,11 +264,11 @@ class RuntimeTaskSchedulerTest {
     void aTaskSendsACommandAsAPlatformCommandOfItsModule() {
         // Standard-link plan L6.5: the run's invocation is bound, so a task's clients act for the module, in the
         // platform scope.
-        List<CommandRequest<?>> sent = new CopyOnWriteArrayList<>();
+        List<OutgoingCommand> sent = new CopyOnWriteArrayList<>();
         CommandType<Cancel> cancel = CommandType.of("sample-shipping.recall", "1.0.0", Cancel.class);
         CommandClient<Cancel> recalls = new PluginCommandCapability(MODULE, new Bus(sent),
             Map.of(cancel.commandType(), new PluginRuntimeDescriptor.ConsumedCommand(cancel.commandType(),
-                TestRanges.V1, false)), null, new AtomicBoolean()).client(cancel);
+                TestRanges.V1, false)), null).client(cancel);
         TaskProvider sender = new TaskProvider(MODULE, task(TaskPolicies.RETRY_NONE, TaskPolicies.IDEMPOTENCY_LOCAL, null),
             new ManagedTask() {
                 @Override
@@ -291,19 +291,18 @@ class RuntimeTaskSchedulerTest {
     }
 
     /** An outbox that records what it is given. */
-    private record Bus(List<CommandRequest<?>> sent) implements CommandCapability, CommandSender {
+    private record Bus(List<OutgoingCommand> sent) implements CommandSender {
 
         @Override
-        @SuppressWarnings("removal")
-        public <C> CommandSubmission submit(CommandRequest<C> request) {
-            return send(request, "1.0.0", null);
+        public CommandSubmission send(OutgoingCommand command) {
+            sent.add(command);
+            return new CommandSubmission("c-1", CompletableFuture.completedFuture(new CommandReceipt("c-1",
+                command.commandType(), Instant.EPOCH, CommandReceipt.Status.QUEUED)));
         }
 
         @Override
-        public CommandSubmission send(CommandRequest<?> request, String schemaVersion, String actorId) {
-            sent.add(request);
-            return new CommandSubmission("c-1", CompletableFuture.completedFuture(new CommandReceipt("c-1",
-                request.commandType(), Instant.EPOCH, CommandReceipt.Status.QUEUED)));
+        public Optional<SentCommand> sent(String commandId) {
+            return Optional.empty();
         }
     }
 

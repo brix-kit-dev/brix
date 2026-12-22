@@ -147,10 +147,6 @@ All notable changes to Brix Framework are documented here.
   call to `hasRole`, `hasAnyRole` or `hasAllRoles`, `useRole` from `@brix-sdk/platform-auth-ui-web`, and the `role`
   and `anyRoles` props of `PermissionGate` (frontend BRX-FE-ROUTE-002), in every package whose ESLint config parses
   its TypeScript.
-- **Plugins send commands only through the generated client** (root A-22, BRX-RS-MESSAGE-009).
-  `GeneratedContractClientsRule.noStringCommandGateway`, in the plugin profile, refuses a class that uses
-  `CommandRequest`, or calls or references `CommandCapability.submit(CommandRequest)`: the string command gateway is
-  the runtime's. No plugin of either repository used it.
 - **Plugins take query and command types from the generated constants** (root A-22). The SDK annotation
   `io.runtime.sdk.query.GeneratedContractConstants` (class retention) marks the constants classes the contract
   generator writes, such as `SampleShippingQueries` and `SampleOrdersCommands`.
@@ -472,13 +468,11 @@ All notable changes to Brix Framework are documented here.
 - **The runtime derives a command's idempotency scope** (standard-link plan §11.1, point 45n-2). The provider took the
   scope of a command's business key from the command, so a sender could take a key again by naming another scope. Now
   the runtime derives it from the sender, the tenant and the command type (root BRX-RS-MESSAGE-014 item 1) and reads
-  no scope from the command: `CommandRequest.idempotencyScope()` is not read, and a handler's
-  `CommandEnvelope.idempotencyScope()` and `IdempotencyContext.scope()` are the command type. The generated clients
-  always named the type, so nothing changes for them. A caller of the deprecated
-  `CommandCapability.submit(CommandRequest)` whose request named another scope folds it into the key: a key taken
-  under another scope before the upgrade is not found after it. No caller in either repository named one. The command
-  still carries the type as `idempotencyScope`, which this runtime does not read, for a host that goes back to the
-  version before.
+  no scope from the command: a handler's `CommandEnvelope.idempotencyScope()` and `IdempotencyContext.scope()` are the
+  command type. The generated clients always named the type, so nothing changes for them. A key that the string
+  submission, removed below, took under another scope before the upgrade is not found after it; no caller in either
+  repository named one. The command still carries the type as `idempotencyScope`, which this runtime does not read, for
+  a host that goes back to the version before.
 - **The runtime fills in no partition key, time or event id** (standard-link plan §11.1, point 45n-1). An event whose
   `getRoutingKey()` was null or blank went out with its event id as the partition key, and a BEST_EFFORT event without
   its time with the time it was sent. Both are now refused in the publish call with `event.invalid`
@@ -1281,11 +1275,6 @@ All notable changes to Brix Framework are documented here.
 - The instance binds `bindEndpoint`, `bindQueryHandler`, `bindCommandHandler` and `bindTask`: use the factory binds.
 - `SchedulingCapability` and `RuntimeContext.getScheduling()`: a task comes only from the manifest (root
   BRX-RS-MANIFEST-026). Declare it under `tasks.provides`.
-- `CommandCapability.submit(CommandRequest)`: it takes a string command type and a tenant the caller names. Submit
-  the owner's generated `CommandType` through `CommandCapability.client(...)`. The plugin profile refuses it. It
-  works until 4.0.0, ignoring the scope its request names (point 45n-2), and the first time a plugin uses it after it
-  starts, the host logs one WARN
-  `event=command.deprecated_submit` naming the plugin and the command type.
 - `TenantDirectoryCapability`: no runtime implements it. Ask the typed query `platform-tenant.tenant-reference` from
   `platform-tenant-api` whether a member or principal belongs to the caller's tenant.
 - `HttpCapability`: it takes any URL. Declare the service under `externalServices` and call it through
@@ -1313,6 +1302,14 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **`CommandCapability.submit(CommandRequest)` and `CommandRequest`** (root A-22, BRX-RS-MESSAGE-009; standard-link plan
+  §11.1, point 45t-1). They named a command by a string and a tenant by hand. The runtime then guessed the contract
+  version from the manifest's range, and checked neither the request's schema nor whether the owner is on the host and
+  lets the user send the command. Send a command with `CommandCapability.client(...)` and the owner's generated
+  `CommandType`; `client` and `CommandClient.status` are abstract now, so a test double implements both. In the
+  Runtime's own interfaces `OwnerPersistenceProvider.commandBusFor` returns the `CommandSender`, whose `send` takes an
+  `OutgoingCommand` and which is a `SentCommands` as well. The guard's rule
+  `GeneratedContractClientsRule.noStringCommandGateway` goes with what it refused.
 - **The switches that turned the owners' persistence checks off** (root BRX-RS-DATA-031, BRX-RS-DATA-035; standard-link
   plan §11.1, point 45s-4). `brix.persistence.enabled` and `brix.persistence.schema-validation` have no effect any more;
   remove them. A host with the persistence adapter gives every owner its unit of work and checks its tables against the

@@ -7,22 +7,19 @@
 package io.runtime.orchestrator.command;
 
 import io.runtime.sdk.capability.CommandSubmission;
-import io.runtime.sdk.command.CommandRequest;
 
 /**
- * The owner outbox bus a typed command client writes through (standard-link plan L4.2): unlike
- * {@code CommandCapability.submit}, it records the contract version of the sender's generated type and the user the
- * sender acted for.
+ * A plugin's own outbox, as its typed command clients write to it and find their commands in it (root
+ * BRX-RS-MESSAGE-011; standard-link plan L4.2, point 7). A plugin never gets it: it sends through
+ * {@link PluginCommandCapability}, which checks the command first.
  */
-public interface CommandSender {
+public interface CommandSender extends SentCommands {
 
     /**
      * Writes a command to the sender's outbox.
      *
-     * @param request the command, its business key and its tenant
-     * @param schemaVersion the contract version of the sender's generated type
-     * @param actorId the user the sender acted for, or {@code null}
+     * @param command the command
      * @return the command id and its durable receipt
      */
-    CommandSubmission send(CommandRequest<?> request, String schemaVersion, String actorId);
+    CommandSubmission send(OutgoingCommand command);
 }

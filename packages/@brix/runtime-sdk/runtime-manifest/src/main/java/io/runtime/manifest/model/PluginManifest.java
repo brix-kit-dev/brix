@@ -607,7 +607,6 @@ public class PluginManifest {
         private String schema;
         private Map<String, Object> request;
         private Map<String, Object> response;
-        private String version;
         private String versionRange;
         private Boolean required;
         private String handler;
@@ -668,14 +667,6 @@ public class PluginManifest {
 
         public void setResponse(Map<String, Object> response) {
             this.response = response;
-        }
-
-        public String getVersion() {
-            return version;
-        }
-
-        public void setVersion(String version) {
-            this.version = version;
         }
 
         public String getVersionRange() {

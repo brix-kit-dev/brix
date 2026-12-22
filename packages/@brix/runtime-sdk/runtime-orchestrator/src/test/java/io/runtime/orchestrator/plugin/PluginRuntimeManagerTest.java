@@ -42,6 +42,7 @@ import io.runtime.manifest.version.BrixRange;
 import io.runtime.manifest.version.SemVer;
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
 import io.runtime.orchestrator.command.CommandProviders;
+import io.runtime.orchestrator.command.CommandSender;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointAccessDeniedException;
 import io.runtime.orchestrator.endpoint.EndpointContract;
@@ -191,8 +192,8 @@ class PluginRuntimeManagerTest {
             }
 
             @Override
-            public Optional<CommandCapability> commandBusFor(String ownerModuleId) {
-                return given(ownerModuleId, mock(CommandCapability.class));
+            public Optional<CommandSender> commandBusFor(String ownerModuleId) {
+                return given(ownerModuleId, mock(CommandSender.class));
             }
 
             private <T> Optional<T> given(String ownerModuleId, T capability) {

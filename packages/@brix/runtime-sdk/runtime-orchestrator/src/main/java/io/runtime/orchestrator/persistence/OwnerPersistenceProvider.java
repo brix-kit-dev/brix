@@ -17,7 +17,7 @@ package io.runtime.orchestrator.persistence;
 
 import java.util.Optional;
 
-import io.runtime.sdk.capability.CommandCapability;
+import io.runtime.orchestrator.command.CommandSender;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 
@@ -61,13 +61,14 @@ public interface OwnerPersistenceProvider {
     }
 
     /**
-     * Returns the owner's command capability, which writes its commands to its own outbox (root
+     * Returns the bus an owner's typed command clients write to: it puts each command in the owner's own outbox (root
      * BRX-RS-MESSAGE-011; Kafka design §14 K22).
      *
      * @param ownerModuleId owner module id
-     * @return the owner's command capability, or empty when the owner declares none
+     * @return the owner's command bus, or empty when the owner declares no
+     *         {@link io.runtime.sdk.capability.CommandCapability} or no persistence adapter is assembled
      */
-    default Optional<CommandCapability> commandBusFor(String ownerModuleId) {
+    default Optional<CommandSender> commandBusFor(String ownerModuleId) {
         return Optional.empty();
     }
 

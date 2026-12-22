@@ -15,34 +15,31 @@
  */
 package io.runtime.orchestrator.plugin;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import java.util.List;
 import java.util.Optional;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
 
 import io.runtime.orchestrator.query.QuerySideEffects;
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
-import io.runtime.orchestrator.command.PluginCommandCapability;
+import io.runtime.orchestrator.command.CommandSender;
+import io.runtime.orchestrator.command.OutgoingCommand;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.RecordingPersistence;
 import io.runtime.sdk.capability.CommandCapability;
-import io.runtime.sdk.capability.CommandSubmission;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.registry.CapabilityDescriptor;
-import io.runtime.sdk.command.CommandRequest;
+import io.runtime.sdk.command.CommandType;
 import io.runtime.sdk.event.DomainEvent;
 import io.runtime.sdk.event.IntegrationEvent;
+import io.runtime.sdk.query.ContractSchema;
 
 class DefaultPluginContextTest {
 
@@ -177,11 +174,9 @@ class DefaultPluginContextTest {
     }
 
     @Test
-    @SuppressWarnings("removal")
-    void aPluginIsWarnedOnceAboutTheStringSubmissionHoweverOftenItLooksUpItsCommands() {
-        // D170: every lookup builds a capability of its own, and they share the context's flag. The plugin's next
-        // start has a context of its own, which warns again.
-        CountingCommandBus bus = new CountingCommandBus();
+    void aPluginSendsItsCommandsThroughItsOwnOutbox() {
+        CommandType<Cancel> cancel = CommandType.of("sample-orders.cancel-order", "1.0.0", Cancel.class);
+        CommandSender outbox = mock(CommandSender.class);
         OwnerPersistenceProvider owners = new OwnerPersistenceProvider() {
             @Override
             public Optional<PersistenceCapability> forOwner(String ownerModuleId) {
@@ -189,57 +184,32 @@ class DefaultPluginContextTest {
             }
 
             @Override
-            public Optional<CommandCapability> commandBusFor(String ownerModuleId) {
-                return Optional.of(bus);
+            public Optional<CommandSender> commandBusFor(String ownerModuleId) {
+                return "plugin-a".equals(ownerModuleId) ? Optional.of(outbox) : Optional.empty();
             }
         };
-        PluginRuntimeDescriptor descriptor = PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME)
-            .requiredCapabilities(List.of(CommandCapability.class.getName())).build();
-        DefaultPluginContext started = new DefaultPluginContext(descriptor, new DefaultCapabilityRegistry(), owners);
-        DefaultPluginContext restarted = new DefaultPluginContext(descriptor, new DefaultCapabilityRegistry(), owners);
-        CommandRequest<String> request = CommandRequest.of("plugin-b.reserve-stock", "sku-1", "order", "o-7");
 
-        List<String> warnings = stringSubmissionWarnings(() -> {
-            started.require(CommandCapability.class).submit(request);
-            started.require(CommandCapability.class).submit(request);
-            restarted.require(CommandCapability.class).submit(request);
-        });
+        contextOf("plugin-a", owners).require(CommandCapability.class).client(cancel).submit(new Cancel("o-7"), "o-7");
 
-        assertEquals(2, warnings.size(), warnings.toString());
-        assertTrue(warnings.stream().allMatch(line -> line.startsWith(
-            "event=command.deprecated_submit sender=plugin-a type=plugin-b.reserve-stock ")), warnings.toString());
-        assertEquals(3, bus.submitted);
+        verify(outbox).send(new OutgoingCommand(cancel, new Cancel("o-7"), "o-7", "o-7", null, null));
+        PluginRuntimeException none = assertThrows(PluginRuntimeException.class,
+            () -> contextOf("plugin-b", owners).require(CommandCapability.class));
+        assertTrue(none.getMessage().contains("'plugin-b' has no command capability"), none.getMessage());
     }
 
-    /** The WARN lines the plugins' command capabilities log while the work runs. */
-    private static List<String> stringSubmissionWarnings(Runnable work) {
-        Logger logger = (Logger) LoggerFactory.getLogger(PluginCommandCapability.class);
-        ListAppender<ILoggingEvent> logged = new ListAppender<>();
-        logged.start();
-        logger.addAppender(logged);
-        try {
-            work.run();
-        } finally {
-            logger.detachAppender(logged);
-        }
-        return logged.list.stream().filter(event -> event.getLevel() == Level.WARN)
-            .map(ILoggingEvent::getFormattedMessage).toList();
+    private static DefaultPluginContext contextOf(String pluginId, OwnerPersistenceProvider owners) {
+        return new DefaultPluginContext(PluginRuntimeDescriptor.builder(pluginId, "1.0.0", TestRanges.RUNTIME)
+            .requiredCapabilities(List.of(CommandCapability.class.getName()))
+            .consumedCommand(new PluginRuntimeDescriptor.ConsumedCommand("sample-orders.cancel-order",
+                TestRanges.V1, false))
+            .build(), new DefaultCapabilityRegistry(), owners);
+    }
+
+    @ContractSchema("brix://schemas/sample-orders/cancel-order/1.0.0")
+    record Cancel(String orderId) {
     }
 
     interface TestCapability {
-    }
-
-    /** An outbox bus that counts the commands it is given. */
-    private static final class CountingCommandBus implements CommandCapability {
-
-        int submitted;
-
-        @Override
-        @SuppressWarnings("removal")
-        public <C> CommandSubmission submit(CommandRequest<C> request) {
-            submitted++;
-            return null;
-        }
     }
 
     private static final class SilentBus implements EventBusCapability {

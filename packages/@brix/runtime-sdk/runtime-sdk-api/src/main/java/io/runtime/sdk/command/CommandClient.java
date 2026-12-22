@@ -43,7 +43,7 @@ public interface CommandClient<C> {
      *
      * @param command the request
      * @param idempotencyKey the business key the owner deduplicates by
-     * @param partitionKey the ordering key
+     * @param partitionKey the ordering key; the idempotency key when it is {@code null} or blank
      * @return the command id and its durable receipt, which the unit of work that submits the command cannot wait for
      * @throws io.runtime.sdk.capability.CommandSubmitException when the command cannot be queued
      */
@@ -59,11 +59,7 @@ public interface CommandClient<C> {
      *
      * @param commandId the id the submission returned
      * @return the status
-     * @throws UnsupportedOperationException when the client is not the Runtime's
      * @since 3.3.0
      */
-    default CommandStatus status(String commandId) {
-        throw new UnsupportedOperationException(
-            getClass().getName() + " cannot read command status; the Runtime's command clients can");
-    }
+    CommandStatus status(String commandId);
 }

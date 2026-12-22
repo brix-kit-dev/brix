@@ -16,8 +16,6 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-import io.runtime.sdk.capability.CommandCapability;
-import io.runtime.sdk.capability.CommandSubmission;
 import io.runtime.sdk.event.EventScope;
 import io.runtime.sdk.plugin.AccessDecision;
 import io.runtime.sdk.plugin.CommandInvocation;
@@ -74,20 +72,6 @@ class CommandTypeTest {
     void anEnvelopeCarriesTheUserItWasSentFor() {
         assertEquals("u-1", envelope("u-1").actorId());
         assertEquals(null, envelope(" ").actorId());
-    }
-
-    @Test
-    void aCapabilityWithoutTypedClientsSaysSo() {
-        CommandCapability legacy = new CommandCapability() {
-            @Override
-            @SuppressWarnings("removal")
-            public <C> CommandSubmission submit(CommandRequest<C> request) {
-                throw new AssertionError("not called");
-            }
-        };
-
-        assertThrows(UnsupportedOperationException.class,
-            () -> legacy.client(CommandType.of("sample-orders.cancel-order", "1.0.0", Cancel.class)));
     }
 
     @Test

@@ -46,6 +46,7 @@ import org.springframework.orm.jpa.vendor.HibernateJpaDialect;
 
 import io.infra.adapter.persistence.jpa.OwnerDirectory.OwnerDeclaration;
 import io.runtime.manifest.loader.PluginManifestLoader;
+import io.runtime.orchestrator.command.CommandSender;
 import io.runtime.orchestrator.command.OwnerCommandIdempotency;
 import io.runtime.orchestrator.endpoint.OwnerEndpointIdempotency;
 import io.runtime.orchestrator.event.BestEffortEventSender;
@@ -56,7 +57,6 @@ import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.PolicyAuditWriter;
 import io.runtime.orchestrator.persistence.TenantIsolationRegister;
 import io.runtime.orchestrator.task.TaskRunClaims;
-import io.runtime.sdk.capability.CommandCapability;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.IdGeneratorCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
@@ -89,7 +89,7 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
     private final Set<String> globalTables;
     private final ConcurrentMap<String, JpaOwnerPersistence> units = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, Optional<EventBusCapability>> eventBuses = new ConcurrentHashMap<>();
-    private final ConcurrentMap<String, Optional<CommandCapability>> commandBuses = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, Optional<CommandSender>> commandBuses = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, OwnerPersistenceValidator> validators = new ConcurrentHashMap<>();
     private volatile Supplier<BestEffortEventSender> bestEffort = () -> null;
 
@@ -405,11 +405,11 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
     }
 
     @Override
-    public Optional<CommandCapability> commandBusFor(String ownerModuleId) {
+    public Optional<CommandSender> commandBusFor(String ownerModuleId) {
         Objects.requireNonNull(ownerModuleId, "ownerModuleId must not be null");
         return commandBuses.computeIfAbsent(ownerModuleId, ownerId -> owners.declaresCommandBus(ownerId)
-            ? Optional.of((CommandCapability) new OwnerCommandBus(ownerId, owners.outboxOf(ownerId).orElse(null),
-                owners.consumedCommandsOf(ownerId), dataSource, Clock.systemUTC()))
+            ? Optional.of(new OwnerCommandBus(ownerId, owners.outboxOf(ownerId).orElse(null), dataSource,
+                Clock.systemUTC()))
             : Optional.empty());
     }
 
