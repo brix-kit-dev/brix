@@ -172,15 +172,6 @@ public final class PluginRuntimeDescriptor {
     }
 
     /**
-     * Validates that a manifest endpoint id is declared.
-     *
-     * @param id endpoint id
-     */
-    public void requireEndpoint(String id) {
-        requireDeclared("endpoint", id, endpoints.keySet());
-    }
-
-    /**
      * Returns the endpoint a manifest endpoint handler id serves. Code binds by handler id only (root
      * BRX-RS-MANIFEST-017).
      *

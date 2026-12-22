@@ -123,28 +123,8 @@ class PlatformAuthPluginTest {
         private final List<String> bound = new ArrayList<>();
 
         @Override
-        public void bindEndpoint(String manifestEndpointId, EndpointHandler<?, ?> handler) {
-            bound.add(manifestEndpointId);
-        }
-
-        @Override
-        public void bindQueryHandler(String manifestQueryId, QueryHandler<?, ?> handler) {
-            bound.add(manifestQueryId);
-        }
-
-        @Override
-        public void bindCommandHandler(String manifestCommandId, CommandHandler<?> handler) {
-            bound.add(manifestCommandId);
-        }
-
-        @Override
         public void bindEventHandlerFactory(String manifestSubscriptionId, HandlerFactory<? extends EventHandler<?>> handler) {
             bound.add(manifestSubscriptionId);
-        }
-
-        @Override
-        public void bindTask(String manifestTaskId, ManagedTask task) {
-            bound.add(manifestTaskId);
         }
 
         @Override

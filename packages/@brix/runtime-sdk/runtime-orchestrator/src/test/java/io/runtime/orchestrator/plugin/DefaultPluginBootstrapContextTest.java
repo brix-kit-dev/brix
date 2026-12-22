@@ -27,26 +27,6 @@ import io.runtime.orchestrator.endpoint.TestEndpointContracts;
 class DefaultPluginBootstrapContextTest {
 
     @Test
-    void recordsDeclaredEndpointBinding() {
-        DefaultPluginBootstrapContext context = new DefaultPluginBootstrapContext(
-            tenantList("tenant.list"));
-
-        context.bindEndpoint("tenant.list", request -> "ok");
-
-        assertEquals(1, context.endpoints().size());
-    }
-
-    @Test
-    void rejectsUndeclaredAndDuplicateBindings() {
-        DefaultPluginBootstrapContext context = new DefaultPluginBootstrapContext(
-            tenantList("tenant.list"));
-
-        assertThrows(PluginRuntimeException.class, () -> context.bindEndpoint("tenant.detail", request -> "ok"));
-        context.bindEndpoint("tenant.list", request -> "ok");
-        assertThrows(PluginRuntimeException.class, () -> context.bindEndpoint("tenant.list", request -> "ok"));
-    }
-
-    @Test
     void anEndpointFactoryIsRecordedUnderTheEndpointItsHandlerIdNames() {
         // Root BRX-RS-MANIFEST-011: endpoints are bound by handler id, to a factory.
         DefaultPluginBootstrapContext context = new DefaultPluginBootstrapContext(
@@ -56,9 +36,13 @@ class DefaultPluginBootstrapContextTest {
 
         assertEquals(java.util.Set.of("tenant.list"), context.endpointHandlerFactories().keySet());
         assertThrows(PluginRuntimeException.class,
-            () -> context.bindEndpoint("tenant.list", request -> "ok"), "one binding per endpoint");
+            () -> context.bindEndpointHandlerFactory("tenant.list-handler", pluginContext -> request -> "ok"),
+            "one binding per endpoint");
         assertThrows(PluginRuntimeException.class,
             () -> context.bindEndpointHandlerFactory("tenant.detail-handler", pluginContext -> request -> "ok"));
+        assertThrows(NullPointerException.class,
+            () -> new DefaultPluginBootstrapContext(tenantList("tenant.list-handler"))
+                .bindEndpointHandlerFactory("tenant.list-handler", null), "a binding without its factory");
     }
 
     @Test

@@ -718,8 +718,7 @@ public final class PluginRuntimeManager {
 
     /** Every provided command needs its handler bound in {@code configure} (root BRX-RS-MANIFEST-013). */
     private static void requireBoundCommandHandlers(ManagedPlugin plugin, DefaultPluginBootstrapContext bootstrap) {
-        Set<String> bound = new LinkedHashSet<>(bootstrap.commandHandlers().keySet());
-        bound.addAll(bootstrap.commandHandlerFactories().keySet());
+        Set<String> bound = bootstrap.commandHandlerFactories().keySet();
         List<String> unbound = plugin.descriptor.providedCommands().values().stream()
             .map(PluginRuntimeDescriptor.ProvidedCommand::handlerId)
             .filter(handlerId -> !bound.contains(handlerId))
@@ -917,8 +916,7 @@ public final class PluginRuntimeManager {
 
     /** Every declared endpoint needs its handler bound in {@code configure} (root BRX-RS-MANIFEST-026, BOOT-005). */
     private static void requireBoundEndpoints(ManagedPlugin plugin, DefaultPluginBootstrapContext bootstrap) {
-        Set<String> bound = new LinkedHashSet<>(bootstrap.endpoints().keySet());
-        bound.addAll(bootstrap.endpointHandlerFactories().keySet());
+        Set<String> bound = bootstrap.endpointHandlerFactories().keySet();
         List<String> unbound = plugin.descriptor.endpointDeclarations().values().stream()
             .filter(endpoint -> !bound.contains(endpoint.id()))
             .map(PluginRuntimeDescriptor.EndpointDeclaration::handlerId)
@@ -1019,18 +1017,13 @@ public final class PluginRuntimeManager {
             plugin.provider.onStart(context);
             plugin.eventHandlers = createEventHandlers(plugin.id(), bootstrapContext.eventHandlerFactories(), context);
             // Root BRX-RS-MANIFEST-019: every other handler is created by its factory with the plugin's context.
-            Map<String, EndpointHandler<?, ?>> endpointHandlers = new LinkedHashMap<>(bootstrapContext.endpoints());
-            endpointHandlers.putAll(create(plugin.id(), "endpoint", bootstrapContext.endpointHandlerFactories(), context));
-            plugin.endpointHandlers = typedEndpointHandlers(plugin, endpointHandlers);
-            Map<String, CommandHandler<?>> commandHandlers = new LinkedHashMap<>(bootstrapContext.commandHandlers());
-            commandHandlers.putAll(create(plugin.id(), "command", bootstrapContext.commandHandlerFactories(), context));
-            plugin.commandHandlers = typedCommandHandlers(plugin.id(), plugin.descriptor, commandHandlers);
-            Map<String, QueryHandler<?, ?>> queryHandlers = new LinkedHashMap<>(bootstrapContext.queryHandlers());
-            queryHandlers.putAll(create(plugin.id(), "query", bootstrapContext.queryHandlerFactories(), context));
-            plugin.queries = queries.bind(plugin.descriptor, queryHandlers);
-            Map<String, ManagedTask> tasks = new LinkedHashMap<>(bootstrapContext.tasks());
-            tasks.putAll(create(plugin.id(), "task", bootstrapContext.taskFactories(), context));
-            plugin.tasks = Map.copyOf(tasks);
+            plugin.endpointHandlers = typedEndpointHandlers(plugin,
+                create(plugin.id(), "endpoint", bootstrapContext.endpointHandlerFactories(), context));
+            plugin.commandHandlers = typedCommandHandlers(plugin.id(), plugin.descriptor,
+                create(plugin.id(), "command", bootstrapContext.commandHandlerFactories(), context));
+            plugin.queries = queries.bind(plugin.descriptor,
+                create(plugin.id(), "query", bootstrapContext.queryHandlerFactories(), context));
+            plugin.tasks = Map.copyOf(create(plugin.id(), "task", bootstrapContext.taskFactories(), context));
             BrixHealth health = pluginHealth(plugin);
             plugin.state = state(plugin, PluginLifecycleState.STARTED, false, health, health.message());
             if (isRequired(plugin) && !health.isReadyStatus()) {
@@ -1175,8 +1168,7 @@ public final class PluginRuntimeManager {
 
     /** Every declared task has its factory, and every factory its declaration (root BRX-RS-MANIFEST-026). */
     private static void requireBoundTasks(ManagedPlugin plugin, DefaultPluginBootstrapContext bootstrap) {
-        Set<String> bound = new java.util.TreeSet<>(bootstrap.taskFactories().keySet());
-        bound.addAll(bootstrap.tasks().keySet());
+        Set<String> bound = bootstrap.taskFactories().keySet();
         List<String> unbound = plugin.descriptor.providedTasks().keySet().stream()
             .filter(handlerId -> !bound.contains(handlerId))
             .sorted()

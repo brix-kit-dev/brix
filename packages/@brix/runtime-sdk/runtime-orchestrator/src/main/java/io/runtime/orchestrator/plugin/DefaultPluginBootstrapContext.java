@@ -43,16 +43,12 @@ import io.runtime.sdk.plugin.QueryHandler;
 public final class DefaultPluginBootstrapContext implements PluginBootstrapContext {
 
     private final PluginRuntimeDescriptor descriptor;
-    private final Map<String, EndpointHandler<?, ?>> endpoints = new LinkedHashMap<>();
-    private final Map<String, QueryHandler<?, ?>> queryHandlers = new LinkedHashMap<>();
-    private final Map<String, CommandHandler<?>> commandHandlers = new LinkedHashMap<>();
-    private final Map<String, HandlerFactory<? extends EventHandler<?>>> eventHandlerFactories = new LinkedHashMap<>();
-    private final Map<String, ManagedTask> tasks = new LinkedHashMap<>();
     private final Map<String, HandlerFactory<? extends EndpointHandler<?, ?>>> endpointHandlerFactories =
         new LinkedHashMap<>();
     private final Map<String, HandlerFactory<? extends QueryHandler<?, ?>>> queryHandlerFactories = new LinkedHashMap<>();
     private final Map<String, HandlerFactory<? extends CommandHandler<?>>> commandHandlerFactories =
         new LinkedHashMap<>();
+    private final Map<String, HandlerFactory<? extends EventHandler<?>>> eventHandlerFactories = new LinkedHashMap<>();
     private final Map<String, HandlerFactory<? extends ManagedTask>> taskFactories = new LinkedHashMap<>();
 
     /**
@@ -64,128 +60,33 @@ public final class DefaultPluginBootstrapContext implements PluginBootstrapConte
         this.descriptor = Objects.requireNonNull(descriptor, "descriptor must not be null");
     }
 
-    /**
-     * {@inheritDoc}
-     */
     @Override
     public void bindEndpointHandlerFactory(String handlerId, HandlerFactory<? extends EndpointHandler<?, ?>> factory) {
-        String endpointId = descriptor.requireEndpointOfHandler(handlerId);
-        if (endpoints.containsKey(endpointId)) {
-            throw duplicate("endpoint", endpointId);
-        }
-        putUnique(endpointHandlerFactories, endpointId, factory, "endpoint");
+        putUnique(endpointHandlerFactories, descriptor.requireEndpointOfHandler(handlerId), factory, "endpoint");
     }
 
     @Override
     public void bindQueryHandlerFactory(String handlerId, HandlerFactory<? extends QueryHandler<?, ?>> factory) {
         descriptor.requireQueryHandler(handlerId);
-        if (queryHandlers.containsKey(handlerId)) {
-            throw duplicate("query handler", handlerId);
-        }
         putUnique(queryHandlerFactories, handlerId, factory, "query handler");
     }
 
     @Override
     public void bindCommandHandlerFactory(String handlerId, HandlerFactory<? extends CommandHandler<?>> factory) {
         descriptor.requireCommandHandler(handlerId);
-        if (commandHandlers.containsKey(handlerId)) {
-            throw duplicate("command handler", handlerId);
-        }
         putUnique(commandHandlerFactories, handlerId, factory, "command handler");
     }
 
-    @Override
-    public void bindTaskFactory(String handlerId, HandlerFactory<? extends ManagedTask> factory) {
-        descriptor.requireTask(handlerId);
-        if (tasks.containsKey(handlerId)) {
-            throw duplicate("managed task", handlerId);
-        }
-        putUnique(taskFactories, handlerId, factory, "managed task");
-    }
-
-    @Override
-    @Deprecated(since = "3.3.0", forRemoval = true)
-    public void bindEndpoint(String manifestEndpointId, EndpointHandler<?, ?> handler) {
-        descriptor.requireEndpoint(manifestEndpointId);
-        if (endpointHandlerFactories.containsKey(manifestEndpointId)) {
-            throw duplicate("endpoint", manifestEndpointId);
-        }
-        putUnique(endpoints, manifestEndpointId, handler, "endpoint");
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    @Deprecated(since = "3.3.0", forRemoval = true)
-    public void bindQueryHandler(String manifestQueryId, QueryHandler<?, ?> handler) {
-        descriptor.requireQueryHandler(manifestQueryId);
-        if (queryHandlerFactories.containsKey(manifestQueryId)) {
-            throw duplicate("query handler", manifestQueryId);
-        }
-        putUnique(queryHandlers, manifestQueryId, handler, "query handler");
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    @Deprecated(since = "3.3.0", forRemoval = true)
-    public void bindCommandHandler(String manifestCommandId, CommandHandler<?> handler) {
-        descriptor.requireCommandHandler(manifestCommandId);
-        if (commandHandlerFactories.containsKey(manifestCommandId)) {
-            throw duplicate("command handler", manifestCommandId);
-        }
-        putUnique(commandHandlers, manifestCommandId, handler, "command handler");
-    }
-
-    /**
-     * {@inheritDoc}
-     */
     @Override
     public void bindEventHandlerFactory(String handlerId, HandlerFactory<? extends EventHandler<?>> factory) {
         descriptor.requireEventHandler(handlerId);
         putUnique(eventHandlerFactories, handlerId, factory, "event handler");
     }
 
-    /**
-     * {@inheritDoc}
-     */
     @Override
-    @Deprecated(since = "3.3.0", forRemoval = true)
-    public void bindTask(String manifestTaskId, ManagedTask task) {
-        descriptor.requireTask(manifestTaskId);
-        if (taskFactories.containsKey(manifestTaskId)) {
-            throw duplicate("managed task", manifestTaskId);
-        }
-        putUnique(tasks, manifestTaskId, task, "managed task");
-    }
-
-    /**
-     * Returns bound endpoints.
-     *
-     * @return immutable endpoint binding map
-     */
-    public Map<String, EndpointHandler<?, ?>> endpoints() {
-        return Map.copyOf(endpoints);
-    }
-
-    /**
-     * Returns bound query handlers.
-     *
-     * @return immutable query handler binding map
-     */
-    public Map<String, QueryHandler<?, ?>> queryHandlers() {
-        return Map.copyOf(queryHandlers);
-    }
-
-    /**
-     * Returns bound command handlers.
-     *
-     * @return immutable command handler binding map
-     */
-    public Map<String, CommandHandler<?>> commandHandlers() {
-        return Map.copyOf(commandHandlers);
+    public void bindTaskFactory(String handlerId, HandlerFactory<? extends ManagedTask> factory) {
+        descriptor.requireTask(handlerId);
+        putUnique(taskFactories, handlerId, factory, "managed task");
     }
 
     /**
@@ -195,15 +96,6 @@ public final class DefaultPluginBootstrapContext implements PluginBootstrapConte
      */
     public Map<String, HandlerFactory<? extends EventHandler<?>>> eventHandlerFactories() {
         return Map.copyOf(eventHandlerFactories);
-    }
-
-    /**
-     * Returns bound managed tasks.
-     *
-     * @return immutable managed task binding map
-     */
-    public Map<String, ManagedTask> tasks() {
-        return Map.copyOf(tasks);
     }
 
     /**
@@ -234,7 +126,7 @@ public final class DefaultPluginBootstrapContext implements PluginBootstrapConte
     }
 
     /**
-     * Returns the managed task factories, by task id.
+     * Returns the managed task factories, by handler id.
      *
      * @return immutable factories
      */

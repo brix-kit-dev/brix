@@ -186,28 +186,8 @@ class PluginSpiContractTest {
         private String taskId;
 
         @Override
-        public void bindEndpoint(String manifestEndpointId, EndpointHandler<?, ?> handler) {
-            this.endpointId = manifestEndpointId;
-        }
-
-        @Override
-        public void bindQueryHandler(String manifestQueryId, QueryHandler<?, ?> handler) {
-            this.queryId = manifestQueryId;
-        }
-
-        @Override
-        public void bindCommandHandler(String manifestCommandId, CommandHandler<?> handler) {
-            this.commandId = manifestCommandId;
-        }
-
-        @Override
         public void bindEventHandlerFactory(String manifestSubscriptionId, HandlerFactory<? extends EventHandler<?>> handler) {
             this.subscriptionId = manifestSubscriptionId;
-        }
-
-        @Override
-        public void bindTask(String manifestTaskId, ManagedTask task) {
-            this.taskId = manifestTaskId;
         }
 
         @Override

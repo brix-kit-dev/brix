@@ -1273,7 +1273,6 @@ All notable changes to Brix Framework are documented here.
 
 - `io.runtime.sdk.annotation.EventHandler`: nothing reads it. Declare the subscription in the manifest and bind an
   `io.runtime.sdk.plugin.EventHandler` with `bindEventHandlerFactory`.
-- The instance binds `bindEndpoint`, `bindQueryHandler`, `bindCommandHandler` and `bindTask`: use the factory binds.
 - `SchedulingCapability` and `RuntimeContext.getScheduling()`: a task comes only from the manifest (root
   BRX-RS-MANIFEST-026). Declare it under `tasks.provides`.
 - `TenantDirectoryCapability`: no runtime implements it. Ask the typed query `platform-tenant.tenant-reference` from
@@ -1298,6 +1297,10 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The binds that took a handler instead of its factory** (root BRX-RS-MANIFEST-011, MANIFEST-013; standard-link plan
+  §11.1, point 45u-1): `bindEndpoint`, `bindQueryHandler`, `bindCommandHandler` and `bindTask` of
+  `PluginBootstrapContext`, deprecated since 3.3.0. A handler made in `configure` could not reach its capabilities. The
+  five factory binds are abstract now, so a test's own bootstrap context implements them all.
 - **Error codes, constructors and an exception that nothing raised** (root BRX-RS-ERROR-007, ERROR-013; standard-link
   plan §11.1, point 45t-5). `command.handler_offline` (`CommandSubmitException.Code.HANDLER_OFFLINE`): an owner that is
   not on the host is `command.provider_missing`. `event.send_failed` came from the host's direct bus, gone too, and
