@@ -20,12 +20,10 @@ import io.runtime.sdk.event.IntegrationEvent;
  */
 public final class SampleOrderActivity extends IntegrationEvent {
 
-    private static final long serialVersionUID = 1L;
-
     private final SampleOrderActivityPayload payload;
 
     SampleOrderActivity(SampleOrder order, String activity) {
-        super(SampleOrderEvents.PUBLISHER, String.valueOf(order.tenantId()));
+        super(order.tenantId());
         this.payload = new SampleOrderActivityPayload(order.tenantId(), String.valueOf(order.getId()), activity);
     }
 

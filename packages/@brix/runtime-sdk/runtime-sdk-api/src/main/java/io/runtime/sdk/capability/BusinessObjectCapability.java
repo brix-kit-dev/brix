@@ -76,7 +76,6 @@ import io.runtime.sdk.annotation.Since;
  * @author Brix Platform Team
  * @since 3.2.0
  * @see BusinessObjectSummary
- * @see io.runtime.sdk.event.tenant.PrincipalJoinedEvent
  */
 @Since("3.2.0")
 public interface BusinessObjectCapability {

@@ -168,7 +168,7 @@ final class OwnerOutboxEventBus implements EventBusCapability {
             throw refused(EventPublishException.Code.NO_ACTIVE_TRANSACTION, event, "read_only", null);
         }
         EventScope scope = event.scope();
-        Long tenantId = tenantOf(event, scope, transaction);
+        Long tenantId = scope == EventScope.TENANT ? tenantOf(event, transaction) : null;
         String payload = checkedPayload(event);
         Instant now = clock.instant();
         jdbc.update("INSERT INTO " + outbox + " (message_id, event_id, message_kind, message_type, event_type,"
@@ -213,9 +213,7 @@ final class OwnerOutboxEventBus implements EventBusCapability {
                 // A TENANT event names a tenant only a unit of work of this owner can vouch for.
                 throw refused(EventPublishException.Code.NO_ACTIVE_TRANSACTION, event, "no_unit_of_work", null);
             }
-            tenantId = tenantOf(event, scope, transaction);
-        } else if (scope != EventScope.PLATFORM) {
-            throw refused(EventPublishException.Code.INVALID_EVENT, event, "scope_invalid", null);
+            tenantId = tenantOf(event, transaction);
         }
         String payload = checkedPayload(event);
         CanonicalOutboxMessage message = new CanonicalOutboxMessage(
@@ -257,24 +255,9 @@ final class OwnerOutboxEventBus implements EventBusCapability {
         }
     }
 
-    private Long tenantOf(IntegrationEvent event, EventScope scope, OwnerTransactionScope transaction) {
-        String declared = event.getTenantId();
-        if (scope == EventScope.PLATFORM) {
-            if (declared != null && !declared.isBlank()) {
-                throw refused(EventPublishException.Code.INVALID_EVENT, event, "platform_with_tenant", null);
-            }
-            return null;
-        }
-        if (scope != EventScope.TENANT) {
-            throw refused(EventPublishException.Code.INVALID_EVENT, event, "scope_invalid", null);
-        }
-        long tenantId;
-        try {
-            tenantId = Long.parseLong(declared);
-        } catch (NumberFormatException invalid) {
-            // Not kept as the cause: its message would put the value in the log.
-            throw refused(EventPublishException.Code.INVALID_EVENT, event, "tenant_not_numeric", null);
-        }
+    /** The tenant of a TENANT event, which is one the owner's unit of work reaches. */
+    private long tenantOf(IntegrationEvent event, OwnerTransactionScope transaction) {
+        long tenantId = Long.parseLong(event.getTenantId());
         if (!transaction.tenancy().tenants().contains(tenantId)) {
             throw refused(EventPublishException.Code.TENANT_UNREACHED, event, "tenant_unreached", null);
         }

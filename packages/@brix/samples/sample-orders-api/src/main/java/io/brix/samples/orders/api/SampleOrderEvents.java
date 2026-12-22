@@ -15,9 +15,6 @@ package io.brix.samples.orders.api;
  */
 public final class SampleOrderEvents {
 
-    /** The publishing plugin. */
-    public static final String PUBLISHER = "sample-orders";
-
     /** An order was placed: STANDARD, through the outbox; payload {@link SampleOrderPlacedPayload}. */
     public static final String PLACED = "SampleOrderPlaced";
 

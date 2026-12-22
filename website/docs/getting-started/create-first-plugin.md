@@ -292,13 +292,10 @@ public final class TodoCompleted extends IntegrationEvent {
 
     public static final String TYPE = "TodoCompleted";
 
-    private static final long serialVersionUID = 1L;
-
     private final Payload payload;
 
     public TodoCompleted(Todo todo, OffsetDateTime completedAt) {
-        // The plugin id, and the tenant: this makes it a TENANT event.
-        super("todo", String.valueOf(todo.getTenantId()));
+        super(todo.getTenantId());                    // the tenant makes it a TENANT event
         this.payload = new Payload(todo.getTenantId(), String.valueOf(todo.getId()), completedAt.toString());
     }
 

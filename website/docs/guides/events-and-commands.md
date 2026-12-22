@@ -67,7 +67,7 @@ flowchart LR
 | Returning subscriptions | A subscription that no host ran for a while goes on where it stopped, with what its topic still holds (7 days by default). Kafka may have forgotten its position by then: it starts with the oldest event of the topic, which can be older than the subscription, and its inbox skips what it has applied and what an operator discarded. A parked event is then tried again too, after the later events of its key. One applied this way, or by a republish, stays listed. Replay it within 30 days, while the inbox has its record: that only releases it. Later than that, look at your data first, and discard it if it was applied. |
 | Failures | A handler that throws is retried with exponential backoff and jitter. After the last attempt the event is **parked** for an operator, and later events of the subscription go on. A handler that does not finish by its deadline counts as a failed attempt, even one that did its work and returned late: its writes and the inbox receipt roll back. So does a handler that cannot reach a service it calls. A command's handler can instead reject the command, which ends it without a retry (see [Providing a command](#providing-a-command)). |
 | Outages | If the subscriber's database is down or its plugin has not started yet, the subscription pauses. If the brokers refuse writes (too few replicas, no leader, an ACL), the events of that type wait in the outbox and the other types go on. Attempts are not used up, and the event is delivered once the cause is gone. A wait has a limit, 24 hours by default: an event that has waited that long is parked, and the later events of its key go on. While Kafka cannot be reached at all, the relay pauses: nothing is tried, so nothing is parked. |
-| Tenancy | A TENANT event is handled in its own tenant; a PLATFORM event in none. The runtime binds the producer and the tenant from the publishing unit of work. An event cannot claim another publisher or tenant. |
+| Tenancy | A TENANT event is handled in its own tenant; a PLATFORM event in none. The runtime binds the producer, and refuses an event of a tenant the publishing unit of work does not reach: an event cannot claim another publisher or tenant. |
 | Contracts | Each event type has one publisher. Its payload has a versioned JSON schema, and subscribers name the schema range they accept. |
 
 ## Publishing an event
@@ -291,9 +291,6 @@ The event class lives in your core artifact, next to the domain service that pub
 are constants in the api artifact:
 
 ```java title="sample-orders-api: SampleOrderEvents.java (excerpt)"
-/** The publishing plugin. */
-public static final String PUBLISHER = "sample-orders";
-
 /** An order was placed: STANDARD, through the outbox; payload {@link SampleOrderPlacedPayload}. */
 public static final String PLACED = "SampleOrderPlaced";
 ```
@@ -301,13 +298,10 @@ public static final String PLACED = "SampleOrderPlaced";
 ```java title="sample-orders-core: SampleOrderPlaced.java"
 public final class SampleOrderPlaced extends IntegrationEvent {
 
-    private static final long serialVersionUID = 1L;
-
     private final SampleOrderPlacedPayload payload;
 
     SampleOrderPlaced(SampleOrder order) {
-        // The tenant makes it a TENANT event; the runtime binds the publisher itself.
-        super(SampleOrderEvents.PUBLISHER, String.valueOf(order.tenantId()));
+        super(order.tenantId());
         this.payload = new SampleOrderPlacedPayload(order.tenantId(), String.valueOf(order.getId()), order.sku(),
             order.quantity(), order.version());
     }
@@ -329,6 +323,9 @@ public final class SampleOrderPlaced extends IntegrationEvent {
 }
 ```
 
+- `super(tenantId)` makes it a TENANT event, of that tenant and no other. An event that belongs to no tenant says so,
+  `super(EventScope.PLATFORM)`; leaving both out does not compile, and the runtime fills no tenant in. The event does
+  not say who publishes it: the runtime knows.
 - `eventTypeId()` returns the `eventType` the manifest declares under `events.publishes`.
 - `getRoutingKey()` is the partition key: a subscriber sees the `SampleOrderPlaced` events of one order in publish
   order. It must not be null or blank: the runtime refuses such an event, it does not take the event id instead.
@@ -373,7 +370,7 @@ handler that runs into one is retried and then parked:
 | `event.undeclared` | The event type is not under your `events.publishes` (`not_declared`), its `reliability` is not one the runtime knows (`reliability_invalid`), or a CRITICAL or STANDARD event has no `data.outbox` to go to (`no_outbox`) | 500 |
 | `event.no_active_transaction` | A CRITICAL or STANDARD event outside your unit of work (`no_unit_of_work`) or in a read-only one (`read_only`; a GET endpoint runs read-only), or a TENANT BEST_EFFORT event outside your unit of work (`no_unit_of_work`) | 500 |
 | `event.tenant_unreached` | A TENANT event names a tenant your unit of work does not reach (`tenant_unreached`) | 500 |
-| `event.invalid` | A PLATFORM event that names a tenant (`platform_with_tenant`), a TENANT event whose tenant is not a number (`tenant_not_numeric`), an event whose `scope()` is neither (`scope_invalid`), an event whose `getRoutingKey()` is null or blank (`partition_key_missing`), or one whose `getTimestamp()` is null (`occurred_at_missing`) | 500 |
+| `event.invalid` | An event whose `getRoutingKey()` is null or blank (`partition_key_missing`), or one whose `getTimestamp()` is null (`occurred_at_missing`) | 500 |
 | `event.payload_invalid` | The event has no `payload()` (`payload_missing`), its payload does not write, such as a getter that throws (`payload_unwritable`), it does not read back, such as a number of more than 1,000 digits (`payload_unreadable`), or it breaks its schema (`schema_violation`, see [How the runtime checks a payload](#how-the-runtime-checks-a-payload)) | 500 |
 | `event.payload_too_large` | The payload takes more than 262,144 UTF-8 bytes, as written or as carried (`payload_too_large`, see [How large a payload may be](#how-large-a-payload-may-be)) | 500 |
 

@@ -96,8 +96,9 @@ change once a plugin runs in production; see
 ## Tenancy
 
 - A TENANT message is handled in its tenant, and a PLATFORM message in no tenant.
-- The tenant comes from the publisher's unit of work, never from what the message says about itself. A plugin cannot
-  publish into a tenant it is not working in.
+- An event is made with the tenant it belongs to, and a command takes the tenant of the current call. The runtime
+  refuses either when the publisher's unit of work does not reach that tenant: a plugin cannot publish into a tenant it
+  is not working in.
 
 ## Failures
 

@@ -16,8 +16,8 @@ import org.junit.jupiter.api.Test;
 class IntegrationEventOutboxTest {
 
     static final class TenantFirstOwnerAcceptedEvent extends IntegrationEvent {
-        TenantFirstOwnerAcceptedEvent(String tenantId) {
-            super("platform-tenant", tenantId);
+        TenantFirstOwnerAcceptedEvent(long tenantId) {
+            super(tenantId);
         }
 
         @Override
@@ -28,7 +28,11 @@ class IntegrationEventOutboxTest {
 
     static final class Event extends IntegrationEvent {
         Event() {
-            super("platform-tenant");
+            this(EventScope.PLATFORM);
+        }
+
+        Event(EventScope scope) {
+            super(scope);
         }
 
         @Override
@@ -39,15 +43,18 @@ class IntegrationEventOutboxTest {
 
     @Test
     void theManifestEventTypeIsTheClassNameWithoutItsEventSuffix() {
-        assertEquals("TenantFirstOwnerAccepted", new TenantFirstOwnerAcceptedEvent("1").eventTypeId());
+        assertEquals("TenantFirstOwnerAccepted", new TenantFirstOwnerAcceptedEvent(1L).eventTypeId());
         assertEquals("Event", new Event().eventTypeId(), "a class named only Event keeps its name");
     }
 
     @Test
     void anEventWithATenantIsTenantScopedOtherwisePlatformScoped() {
-        assertEquals(EventScope.TENANT, new TenantFirstOwnerAcceptedEvent("910001").scope());
-        assertEquals(EventScope.PLATFORM, new TenantFirstOwnerAcceptedEvent(null).scope());
-        assertEquals(EventScope.PLATFORM, new TenantFirstOwnerAcceptedEvent(" ").scope());
+        assertEquals(EventScope.TENANT, new TenantFirstOwnerAcceptedEvent(910001L).scope());
+        assertEquals("910001", new TenantFirstOwnerAcceptedEvent(910001L).getTenantId());
+        assertEquals(EventScope.PLATFORM, new Event().scope());
+        assertEquals(null, new Event().getTenantId());
+        assertThrows(IllegalArgumentException.class, () -> new Event(EventScope.TENANT), "a TENANT event has a tenant");
+        assertThrows(IllegalArgumentException.class, () -> new Event(null));
     }
 
     @Test

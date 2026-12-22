@@ -21,13 +21,10 @@ import io.runtime.sdk.event.IntegrationEvent;
  */
 public final class SampleOrderPlaced extends IntegrationEvent {
 
-    private static final long serialVersionUID = 1L;
-
     private final SampleOrderPlacedPayload payload;
 
     SampleOrderPlaced(SampleOrder order) {
-        // The tenant makes it a TENANT event; the runtime binds the publisher itself.
-        super(SampleOrderEvents.PUBLISHER, String.valueOf(order.tenantId()));
+        super(order.tenantId());
         this.payload = new SampleOrderPlacedPayload(order.tenantId(), String.valueOf(order.getId()), order.sku(),
             order.quantity(), order.version());
     }

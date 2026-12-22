@@ -19,13 +19,10 @@ import io.runtime.sdk.event.IntegrationEvent;
  */
 public final class SampleOrderQuantityAdjusted extends IntegrationEvent {
 
-    private static final long serialVersionUID = 1L;
-
     private final SampleOrderQuantityAdjustedPayload payload;
 
     SampleOrderQuantityAdjusted(SampleOrder order) {
-        // The tenant makes it a TENANT event; the runtime binds the publisher itself.
-        super(SampleOrderEvents.PUBLISHER, String.valueOf(order.tenantId()));
+        super(order.tenantId());
         this.payload = new SampleOrderQuantityAdjustedPayload(order.tenantId(), String.valueOf(order.getId()),
             order.sku(), order.quantity(), order.version());
     }

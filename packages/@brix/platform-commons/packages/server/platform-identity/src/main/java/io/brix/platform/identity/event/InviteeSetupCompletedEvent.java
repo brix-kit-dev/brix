@@ -17,6 +17,7 @@ package io.brix.platform.identity.event;
 
 import java.util.Objects;
 
+import io.runtime.sdk.event.EventScope;
 import io.runtime.sdk.event.IntegrationEvent;
 import io.runtime.sdk.event.identity.FirstOwnerInviteeSetupCompletedEvent;
 
@@ -36,7 +37,7 @@ public final class InviteeSetupCompletedEvent extends IntegrationEvent {
     private final FirstOwnerInviteeSetupCompletedEvent fact;
 
     public InviteeSetupCompletedEvent(Long identityId) {
-        super(IdentityAuditFactRecordedEvent.SOURCE_MODULE);
+        super(EventScope.PLATFORM);
         this.fact = new FirstOwnerInviteeSetupCompletedEvent(Objects.requireNonNull(identityId, "identityId must not be null"));
     }
 

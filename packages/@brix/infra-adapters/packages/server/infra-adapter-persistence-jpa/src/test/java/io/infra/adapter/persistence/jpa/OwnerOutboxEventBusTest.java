@@ -82,8 +82,8 @@ class OwnerOutboxEventBusTest {
 
     /** A tenant fact whose manifest id comes from the class name. */
     static final class MemberAcceptedEvent extends IntegrationEvent {
-        MemberAcceptedEvent(String tenantId) {
-            super(OWNER, tenantId);
+        MemberAcceptedEvent(long tenantId) {
+            super(tenantId);
         }
 
         @Override
@@ -100,7 +100,7 @@ class OwnerOutboxEventBusTest {
     /** The same declared type with no tenant, so a PLATFORM fact. */
     static final class PlatformMemberAcceptedEvent extends IntegrationEvent {
         PlatformMemberAcceptedEvent() {
-            super(OWNER);
+            super(EventScope.PLATFORM);
         }
 
         @Override
@@ -121,7 +121,7 @@ class OwnerOutboxEventBusTest {
 
     static final class HeartbeatEvent extends IntegrationEvent {
         HeartbeatEvent() {
-            super(OWNER);
+            super(EventScope.PLATFORM);
         }
 
         @Override
@@ -137,7 +137,7 @@ class OwnerOutboxEventBusTest {
 
     static final class UndeclaredEvent extends IntegrationEvent {
         UndeclaredEvent() {
-            super(OWNER);
+            super(EventScope.PLATFORM);
         }
 
         @Override
@@ -151,44 +151,14 @@ class OwnerOutboxEventBusTest {
         }
     }
 
-    /** The declared MemberAccepted with the scope it says it has, whatever its tenant. */
-    static final class ScopedMemberAcceptedEvent extends IntegrationEvent {
-        private final EventScope scope;
-
-        ScopedMemberAcceptedEvent(String tenantId, EventScope scope) {
-            super(OWNER, tenantId);
-            this.scope = scope;
-        }
-
-        @Override
-        public String eventTypeId() {
-            return "MemberAccepted";
-        }
-
-        @Override
-        public EventScope scope() {
-            return scope;
-        }
-
-        @Override
-        public String getRoutingKey() {
-            return "member-9";
-        }
-
-        @Override
-        public Object payload() {
-            return Map.of("memberId", 9);
-        }
-    }
-
     /** The declared MemberAccepted or BEST_EFFORT Heartbeat with the partition key and the time it says it has. */
     static final class EnvelopedEvent extends IntegrationEvent {
         private final String type;
         private final String routingKey;
         private final boolean timed;
 
-        EnvelopedEvent(String type, String tenantId, String routingKey, boolean timed) {
-            super(OWNER, tenantId);
+        EnvelopedEvent(String type, String routingKey, boolean timed) {
+            super(EventScope.PLATFORM);
             this.type = type;
             this.routingKey = routingKey;
             this.timed = timed;
@@ -218,39 +188,12 @@ class OwnerOutboxEventBusTest {
     /** The declared BEST_EFFORT Heartbeat, of one tenant. */
     static final class TenantHeartbeatEvent extends IntegrationEvent {
         TenantHeartbeatEvent() {
-            super(OWNER, "910001");
+            super(910001L);
         }
 
         @Override
         public String eventTypeId() {
             return "Heartbeat";
-        }
-
-        @Override
-        public String getRoutingKey() {
-            return "heartbeat";
-        }
-
-        @Override
-        public Object payload() {
-            return Map.of();
-        }
-    }
-
-    /** The declared BEST_EFFORT Heartbeat, saying it is of no scope. */
-    static final class ScopelessHeartbeatEvent extends IntegrationEvent {
-        ScopelessHeartbeatEvent() {
-            super(OWNER);
-        }
-
-        @Override
-        public String eventTypeId() {
-            return "Heartbeat";
-        }
-
-        @Override
-        public EventScope scope() {
-            return null;
         }
 
         @Override
@@ -323,7 +266,7 @@ class OwnerOutboxEventBusTest {
 
     @Test
     void aDeclaredEventIsWrittenWithTheOwnersTransaction() {
-        MemberAcceptedEvent event = new MemberAcceptedEvent("910001");
+        MemberAcceptedEvent event = new MemberAcceptedEvent(910001L);
 
         inUnitOfWork(OWNER, false, TenantScope.tenant(910001L), status -> bus.publishIntegration(event));
 
@@ -361,7 +304,7 @@ class OwnerOutboxEventBusTest {
     @Test
     void aRolledBackTransactionLeavesNoEvent() {
         inUnitOfWork(OWNER, false, TenantScope.tenant(910001L), status -> {
-            bus.publishIntegration(new MemberAcceptedEvent("910001"));
+            bus.publishIntegration(new MemberAcceptedEvent(910001L));
             status.setRollbackOnly();
         });
 
@@ -370,7 +313,7 @@ class OwnerOutboxEventBusTest {
 
     @Test
     void outsideTheOwnersUnitOfWorkNothingIsWritten() {
-        MemberAcceptedEvent event = new MemberAcceptedEvent("910001");
+        MemberAcceptedEvent event = new MemberAcceptedEvent(910001L);
 
         assertRefused(Code.NO_ACTIVE_TRANSACTION, event, "no_unit_of_work", () -> bus.publishIntegration(event),
             "no transaction");
@@ -403,7 +346,7 @@ class OwnerOutboxEventBusTest {
             declared.setSchemaRef("brix://schemas/test-owner/member-accepted/1.2.0");
             OwnerOutboxEventBus unknown = new OwnerOutboxEventBus(OWNER, outbox, List.of(declared), SCHEMAS,
                 dataSource, Clock.fixed(NOW, ZoneOffset.UTC));
-            MemberAcceptedEvent event = new MemberAcceptedEvent("910001");
+            MemberAcceptedEvent event = new MemberAcceptedEvent(910001L);
 
             assertRefused(Code.UNDECLARED_EVENT, event, "reliability_invalid", () -> inUnitOfWork(OWNER, false,
                 TenantScope.tenant(910001L), status -> unknown.publishIntegration(event)), reliability);
@@ -419,56 +362,45 @@ class OwnerOutboxEventBusTest {
         List<CanonicalOutboxMessage> sent = new ArrayList<>();
         OwnerOutboxEventBus bestEffortBus = busSendingTo(sent::add);
         for (String key : Arrays.asList(null, "", " ")) {
-            EnvelopedEvent critical = new EnvelopedEvent("MemberAccepted", "910001", key, true);
+            EnvelopedEvent critical = new EnvelopedEvent("MemberAccepted", key, true);
             assertRefused(Code.INVALID_EVENT, critical, "partition_key_missing", () -> inUnitOfWork(OWNER, false,
                 TenantScope.tenant(910001L), status -> bus.publishIntegration(critical)), "CRITICAL keyed " + key);
-            EnvelopedEvent bestEffort = new EnvelopedEvent("Heartbeat", null, key, true);
+            EnvelopedEvent bestEffort = new EnvelopedEvent("Heartbeat", key, true);
             assertRefused(Code.INVALID_EVENT, bestEffort, "partition_key_missing",
                 () -> bestEffortBus.publishIntegration(bestEffort), "BEST_EFFORT keyed " + key);
         }
-        EnvelopedEvent untimed = new EnvelopedEvent("MemberAccepted", "910001", "member-10", false);
+        EnvelopedEvent untimed = new EnvelopedEvent("MemberAccepted", "member-10", false);
         assertRefused(Code.INVALID_EVENT, untimed, "occurred_at_missing", () -> inUnitOfWork(OWNER, false,
             TenantScope.tenant(910001L), status -> bus.publishIntegration(untimed)), "CRITICAL without its time");
-        EnvelopedEvent untimedBestEffort = new EnvelopedEvent("Heartbeat", null, "heartbeat", false);
+        EnvelopedEvent untimedBestEffort = new EnvelopedEvent("Heartbeat", "heartbeat", false);
         assertRefused(Code.INVALID_EVENT, untimedBestEffort, "occurred_at_missing",
             () -> bestEffortBus.publishIntegration(untimedBestEffort), "BEST_EFFORT without its time");
         assertEquals(0, rows());
         assertEquals(List.of(), sent);
 
-        EnvelopedEvent named = new EnvelopedEvent("MemberAccepted", "910001", "member-10", true);
+        EnvelopedEvent named = new EnvelopedEvent("MemberAccepted", "member-10", true);
         inUnitOfWork(OWNER, false, TenantScope.tenant(910001L), status -> bus.publishIntegration(named));
         assertEquals("member-10", jdbc.queryForObject("SELECT partition_key FROM " + outbox, String.class));
-        bestEffortBus.publishIntegration(new EnvelopedEvent("Heartbeat", null, "heartbeat", true));
+        bestEffortBus.publishIntegration(new EnvelopedEvent("Heartbeat", "heartbeat", true));
         assertEquals("heartbeat", sent.get(0).partitionKey());
     }
 
     @Test
-    void anEventIsTenantWithANumericTenantOrPlatformWithoutOne() {
-        ScopedMemberAcceptedEvent platformWithTenant = new ScopedMemberAcceptedEvent("910001", EventScope.PLATFORM);
-        assertRefused(Code.INVALID_EVENT, platformWithTenant, "platform_with_tenant", () -> inUnitOfWork(OWNER, false,
-            TenantScope.tenant(910001L), status -> bus.publishIntegration(platformWithTenant)), "a PLATFORM event");
-        ScopedMemberAcceptedEvent noScope = new ScopedMemberAcceptedEvent("910001", null);
-        assertRefused(Code.INVALID_EVENT, noScope, "scope_invalid", () -> inUnitOfWork(OWNER, false,
-            TenantScope.tenant(910001L), status -> bus.publishIntegration(noScope)), "neither TENANT nor PLATFORM");
-        MemberAcceptedEvent notATenant = new MemberAcceptedEvent("default");
-        // The line says which check refused the event, never the value it refused.
-        assertRefused(Code.INVALID_EVENT, notATenant, "tenant_not_numeric", () -> inUnitOfWork(OWNER, false,
-            TenantScope.tenant(910001L), status -> bus.publishIntegration(notATenant)), "a tenant that is no number");
-        assertEquals(0, rows());
-    }
-
-    @Test
-    void aBestEffortEventIsTenantOrPlatformAndATenantOneNeedsAUnitOfWork() {
+    void aBestEffortEventOfATenantNeedsAUnitOfWorkThatReachesIt() {
         List<CanonicalOutboxMessage> sent = new ArrayList<>();
         OwnerOutboxEventBus bestEffortBus = busSendingTo(sent::add);
 
         TenantHeartbeatEvent tenantHeartbeat = new TenantHeartbeatEvent();
         assertRefused(Code.NO_ACTIVE_TRANSACTION, tenantHeartbeat, "no_unit_of_work",
             () -> bestEffortBus.publishIntegration(tenantHeartbeat), "a TENANT event outside a unit of work");
-        ScopelessHeartbeatEvent noScope = new ScopelessHeartbeatEvent();
-        assertRefused(Code.INVALID_EVENT, noScope, "scope_invalid", () -> bestEffortBus.publishIntegration(noScope),
-            "neither TENANT nor PLATFORM");
+        assertRefused(Code.TENANT_UNREACHED, tenantHeartbeat, "tenant_unreached", () -> inUnitOfWork(OWNER, false,
+            TenantScope.tenant(910002L), status -> bestEffortBus.publishIntegration(tenantHeartbeat)), "another's");
         assertEquals(List.of(), sent);
+
+        inUnitOfWork(OWNER, false, TenantScope.tenant(910001L),
+            status -> bestEffortBus.publishIntegration(tenantHeartbeat));
+        assertEquals("TENANT", sent.get(0).scope());
+        assertEquals(910001L, sent.get(0).tenantId());
     }
 
     @Test
@@ -520,7 +452,7 @@ class OwnerOutboxEventBusTest {
         OwnerOutboxEventBus withoutOutbox = new OwnerOutboxEventBus(OWNER, null, publications, SCHEMAS, dataSource,
             Clock.fixed(NOW, ZoneOffset.UTC), () -> message -> { });
 
-        MemberAcceptedEvent critical = new MemberAcceptedEvent("910001");
+        MemberAcceptedEvent critical = new MemberAcceptedEvent(910001L);
         assertRefused(Code.UNDECLARED_EVENT, critical, "no_outbox", () -> inUnitOfWork(OWNER, false,
             TenantScope.tenant(910001L), status -> withoutOutbox.publishIntegration(critical)), "a CRITICAL event");
         assertEquals(0, rows());
@@ -535,10 +467,10 @@ class OwnerOutboxEventBusTest {
 
     @Test
     void aTenantEventNamesOnlyATenantTheTransactionReaches() {
-        MemberAcceptedEvent another = new MemberAcceptedEvent("910002");
+        MemberAcceptedEvent another = new MemberAcceptedEvent(910002L);
         assertRefused(Code.TENANT_UNREACHED, another, "tenant_unreached", () -> inUnitOfWork(OWNER, false,
             TenantScope.tenant(910001L), status -> bus.publishIntegration(another)), "another tenant");
-        MemberAcceptedEvent none = new MemberAcceptedEvent("910001");
+        MemberAcceptedEvent none = new MemberAcceptedEvent(910001L);
         assertRefused(Code.TENANT_UNREACHED, none, "tenant_unreached", () -> inUnitOfWork(OWNER, false,
             TenantScope.none(), status -> bus.publishIntegration(none)), "a transaction that reaches no tenant");
         assertEquals(0, rows());
@@ -546,7 +478,7 @@ class OwnerOutboxEventBusTest {
 
     @Test
     void anEventWithoutAPayloadIsRefused() {
-        IntegrationEvent bare = new IntegrationEvent(OWNER) {
+        IntegrationEvent bare = new IntegrationEvent(EventScope.PLATFORM) {
             @Override
             public String eventTypeId() {
                 return "MemberAccepted";
@@ -566,7 +498,7 @@ class OwnerOutboxEventBusTest {
 
     @Test
     void aPayloadThatDoesNotWriteIsRefused() {
-        IntegrationEvent unwritable = new IntegrationEvent(OWNER) {
+        IntegrationEvent unwritable = new IntegrationEvent(EventScope.PLATFORM) {
             @Override
             public String eventTypeId() {
                 return "MemberAccepted";
@@ -656,7 +588,7 @@ class OwnerOutboxEventBusTest {
 
             inUnitOfWork(OWNER, false, TenantScope.tenant(910001L), status -> {
                 jdbc.update("INSERT INTO " + members + " (member_id) VALUES (7)");
-                bus.publishIntegration(new MemberAcceptedEvent("910001"));
+                bus.publishIntegration(new MemberAcceptedEvent(910001L));
             });
             assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM " + members, Integer.class), "the control");
             assertEquals(1, rows());
@@ -780,7 +712,7 @@ class OwnerOutboxEventBusTest {
 
     /** A MemberAccepted event of tenant 910001 with the given payload. */
     private static IntegrationEvent memberAccepted(Object payload) {
-        return new IntegrationEvent(OWNER, "910001") {
+        return new IntegrationEvent(910001L) {
             @Override
             public String eventTypeId() {
                 return "MemberAccepted";
@@ -800,7 +732,7 @@ class OwnerOutboxEventBusTest {
 
     /** A PLATFORM event of the type with the given payload. */
     private static IntegrationEvent charge(String eventType, Object payload) {
-        return new IntegrationEvent(OWNER) {
+        return new IntegrationEvent(EventScope.PLATFORM) {
             @Override
             public String eventTypeId() {
                 return eventType;
@@ -832,7 +764,7 @@ class OwnerOutboxEventBusTest {
 
     /** A PLATFORM Heartbeat event with the given payload. */
     private static IntegrationEvent heartbeat(Object payload) {
-        return new IntegrationEvent(OWNER) {
+        return new IntegrationEvent(EventScope.PLATFORM) {
             @Override
             public String eventTypeId() {
                 return "Heartbeat";

@@ -1302,6 +1302,16 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **What an `IntegrationEvent` said and nobody read** (root BRX-RS-MESSAGE-021; standard-link plan §11.1, point 45t-3).
+  Its source module, its class name as `getEventType()`, `getVersion()`, `getSchemaVersion()` with its setters,
+  `MIN_SUPPORTED_SCHEMA_VERSION`, `getTargetModules()`, `getMetadata()` and `Serializable` are gone, and so are
+  `@SchemaVersion`, `@CriticalEvent`, `PrincipalJoinedEvent` and `PrincipalLeftEvent`. The runtime takes the producer
+  from the plugin, and the version, the reliability and the subscribers from the manifests. An event is made with
+  `super(tenantId)`, a `long`, for its tenant, or with `super(EventScope.PLATFORM)` for none, so leaving the tenant out
+  does not compile; `setTenantId` and `withTenantId` are gone, and `scope()` and `getTenantId()` are final. So the
+  refusals `platform_with_tenant`, `tenant_not_numeric` and `scope_invalid` of `event.invalid` cannot happen any more.
+  `SOURCE_MODULE` of `TenantFirstOwnerAcceptedEvent` and `IdentityAuditFactRecordedEvent` goes too, and
+  `runtime-sdk-api` no longer brings `jakarta.annotation-api`.
 - **`EventBusCapability.publish(DomainEvent)` and `DomainEvent`** (root §6.1; standard-link plan §11.1, point 45t-2). A
   domain event stays inside its plugin, and the runtime refused every one with `event.invalid`. Call your own code for
   what only your plugin needs to know, and publish an `IntegrationEvent` for the rest. `AbstractModule.publishEvent`,
@@ -1534,8 +1544,7 @@ All notable changes to Brix Framework are documented here.
   a subscriber of the Owner bus, built when the first customer needs it.
 - platform-tenant's `PrincipalAdmissionService`, its implementation, its bean and `AdmissionMode`: nothing called
   `admit`, and it published `PrincipalJoinedEvent` through the host's direct event bus, which is gone as well
-  (standard-link plan D249). `PrincipalJoinedEvent` and `PrincipalLeftEvent` stay in `runtime-sdk-api`; nothing
-  publishes them.
+  (standard-link plan D249).
 - runtime-orchestrator's `io.runtime.orchestrator.manifest.PluginManifestValidator` and its copy of
   `plugin-manifest.schema.json`: the schema and its check are `io.runtime.manifest.validation.PluginManifestSchema` in
   runtime-manifest, which the runtime's loader uses.

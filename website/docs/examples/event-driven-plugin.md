@@ -213,8 +213,7 @@ to the constructor makes them TENANT events:
 
 ```java title="sample-orders-core: SampleOrderPlaced.java (excerpt)"
 SampleOrderPlaced(SampleOrder order) {
-    // The tenant makes it a TENANT event; the runtime binds the publisher itself.
-    super(SampleOrderEvents.PUBLISHER, String.valueOf(order.tenantId()));
+    super(order.tenantId());
     this.payload = new SampleOrderPlacedPayload(order.tenantId(), String.valueOf(order.getId()), order.sku(),
         order.quantity(), order.version());
 }

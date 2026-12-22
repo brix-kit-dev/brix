@@ -17,6 +17,7 @@ package io.brix.platform.identity.event;
 
 import java.util.Objects;
 
+import io.runtime.sdk.event.EventScope;
 import io.runtime.sdk.event.IntegrationEvent;
 
 /**
@@ -30,13 +31,10 @@ public final class IdentityAuditFactRecordedEvent extends IntegrationEvent {
     /** Event type the manifest declares under {@code events.publishes}. */
     public static final String EVENT_TYPE = "IdentityAuditFactRecorded";
 
-    /** Producer of the event. */
-    public static final String SOURCE_MODULE = "platform-identity";
-
     private final IdentityAuditFact fact;
 
     public IdentityAuditFactRecordedEvent(IdentityAuditFact fact) {
-        super(SOURCE_MODULE);
+        super(EventScope.PLATFORM);
         this.fact = Objects.requireNonNull(fact, "fact must not be null");
     }
 

@@ -52,6 +52,7 @@ import io.runtime.orchestrator.persistence.TenantScope;
 import io.runtime.orchestrator.persistence.TenantScopes;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.command.CommandType;
+import io.runtime.sdk.event.EventScope;
 import io.runtime.sdk.event.IntegrationEvent;
 
 /**
@@ -108,7 +109,7 @@ class PayloadHostSettingsTest {
     /** A tenant fact the owner's outbox records, of a type whose schema describes the payload vector. */
     static final class ChargeRecordedEvent extends IntegrationEvent {
         ChargeRecordedEvent() {
-            super(OWNER, TENANT);
+            super(Long.parseLong(TENANT));
         }
 
         @Override
@@ -125,7 +126,7 @@ class PayloadHostSettingsTest {
     /** A BEST_EFFORT event of the same schema, which leaves after the commit without an outbox row. */
     static final class ChargeNoticedEvent extends IntegrationEvent {
         ChargeNoticedEvent() {
-            super(OWNER);
+            super(EventScope.PLATFORM);
         }
 
         @Override

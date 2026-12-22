@@ -52,12 +52,6 @@
     </description>
 
     <dependencies>
-        <!-- Jakarta Annotation API: @Nonnull for contract field non-null guarantees (R3.6) -->
-        <dependency>
-            <groupId>jakarta.annotation</groupId>
-            <artifactId>jakarta.annotation-api</artifactId>
-        </dependency>
-
         <!-- Logging facade: only used for ObservabilityCapability log level enum -->
         <dependency>
             <groupId>org.slf4j</groupId>

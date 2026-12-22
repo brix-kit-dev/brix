@@ -33,6 +33,7 @@ import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.orchestrator.query.QuerySideEffects;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
+import io.runtime.sdk.event.EventScope;
 import io.runtime.sdk.event.IntegrationEvent;
 import io.runtime.sdk.internalcontract.InternalContractProvider;
 import io.runtime.sdk.plugin.AccessDecision;
@@ -391,9 +392,7 @@ class InternalContractBinderTest {
     }
 
     private static IntegrationEvent event() {
-        return new IntegrationEvent("owner-plugin") {
-            private static final long serialVersionUID = 1L;
-
+        return new IntegrationEvent(EventScope.PLATFORM) {
             @Override
             public String getRoutingKey() {
                 return "test.1";

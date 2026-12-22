@@ -27,7 +27,6 @@ package io.runtime.sdk.event;
  * <ol>
  *   <li>Events are immutable (Immutable)</li>
  *   <li>Events represent facts that have occurred (Past Tense)</li>
- *   <li>Events must be serializable (Serializable)</li>
  *   <li>Event consumption must support idempotency (Idempotent)</li>
  * </ol>
  * 

@@ -25,8 +25,8 @@ import io.runtime.sdk.annotation.Since;
  * <p>Publishes a plugin's integration events without the plugin knowing the transport (outbox and relay, Kafka or
  * in-process delivery). The plugin declares each event type it publishes in {@code META-INF/brix/plugin-manifest.yaml}
  * under {@code events.publishes}, with its schema and its reliability; the runtime chooses the path from that
- * declaration, binds the producer and the tenant from the calling unit of work, and refuses an event the manifest
- * does not declare (root BRX-RS-MESSAGE-017 to MESSAGE-022; Kafka design §14 K20, K21).</p>
+ * declaration, binds the producer, and refuses an event the manifest does not declare or whose tenant the calling
+ * unit of work does not reach (root BRX-RS-MESSAGE-017 to MESSAGE-022; Kafka design §14 K20, K21).</p>
  *
  * <h3>Reliability</h3>
  * <table border="1">

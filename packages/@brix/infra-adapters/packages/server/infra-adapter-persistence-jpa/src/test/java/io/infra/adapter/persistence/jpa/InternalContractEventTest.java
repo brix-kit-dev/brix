@@ -192,8 +192,7 @@ class InternalContractEventTest {
         public long write(WriteNote command) {
             persistence.repository(NoteRepository.class)
                 .save(new P0Note(command.noteId(), command.tenantId(), null, "from the contract"));
-            events.publishIntegration(new OwnerOutboxEventBusTest.MemberAcceptedEvent(
-                String.valueOf(command.eventTenantId())));
+            events.publishIntegration(new OwnerOutboxEventBusTest.MemberAcceptedEvent(command.eventTenantId()));
             if (command.failAfterPublishing()) {
                 throw new IllegalStateException("the contract fails after it published");
             }

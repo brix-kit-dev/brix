@@ -20,7 +20,6 @@ import io.runtime.sdk.event.IntegrationEvent;
 public final class TenantFirstOwnerAcceptedEvent extends IntegrationEvent {
 
     public static final String EVENT_TYPE = "TenantFirstOwnerAccepted";
-    public static final String SOURCE_MODULE = "platform-tenant";
 
     private final Long tenantId;
     private final Long memberId;
@@ -36,7 +35,7 @@ public final class TenantFirstOwnerAcceptedEvent extends IntegrationEvent {
      * @param invitationId accepted invitation id
      */
     public TenantFirstOwnerAcceptedEvent(Long tenantId, Long memberId, Long profileId, Long invitationId) {
-        super(SOURCE_MODULE, 1, String.valueOf(Objects.requireNonNull(tenantId, "tenantId must not be null")));
+        super(Objects.requireNonNull(tenantId, "tenantId must not be null"));
         this.tenantId = tenantId;
         this.memberId = Objects.requireNonNull(memberId, "memberId must not be null");
         this.profileId = Objects.requireNonNull(profileId, "profileId must not be null");
