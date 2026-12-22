@@ -19,7 +19,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.sdk.capability.BrixExternalHttpException;
 import io.runtime.sdk.capability.ExternalHttpCapability;
-import io.runtime.sdk.capability.ExternalHttpModules;
 import io.runtime.sdk.capability.ExternalHttpRequest;
 import io.runtime.sdk.capability.ExternalHttpResponse;
 import io.runtime.sdk.query.BrixQueryException;
@@ -35,7 +34,7 @@ import io.runtime.sdk.query.BrixQueryException;
  * @author Runtime SDK Team
  * @since 3.3.0
  */
-public final class ExternalHttpRuntime implements ExternalHttpModules {
+public final class ExternalHttpRuntime {
 
     private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD");
 
@@ -96,7 +95,12 @@ public final class ExternalHttpRuntime implements ExternalHttpModules {
         modules.remove(moduleId);
     }
 
-    @Override
+    /**
+     * Returns a module's external calls, which its {@code PluginContext} hands it.
+     *
+     * @param moduleId the module
+     * @return its capability; its services resolve once the module has started
+     */
     public ExternalHttpCapability forModule(String moduleId) {
         Objects.requireNonNull(moduleId, "moduleId must not be null");
         return serviceId -> service(moduleId, serviceId);

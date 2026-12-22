@@ -94,8 +94,7 @@
         </dependency>
 
         <!-- Jackson Databind: required by JwtIssuerCapability impl
-             (safe JSON serialization to prevent claim injection) and
-             OAuth2 federation impl (Google JWKS / ID Token parsing). -->
+             (safe JSON serialization to prevent claim injection). -->
         <dependency>
             <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>

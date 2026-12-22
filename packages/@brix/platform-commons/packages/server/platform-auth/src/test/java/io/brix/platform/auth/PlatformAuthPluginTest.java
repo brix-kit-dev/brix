@@ -5,6 +5,7 @@
  */
 package io.brix.platform.auth;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -17,6 +18,8 @@ import java.util.Optional;
 import java.util.ServiceLoader;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.context.annotation.ImportCandidates;
 
 import io.runtime.sdk.plugin.BrixHealth;
 import io.runtime.sdk.plugin.BrixPlugin;
@@ -70,6 +73,18 @@ class PlatformAuthPluginTest {
                 version: 3.2.0
                 moduleKind: plugin-server
             """), manifest);
+    }
+
+    /** Sign-in with Google of the older login is gone: no auto-configuration, no external service (point 45q-1). */
+    @Test
+    void bringsNoGoogleSignIn() {
+        assertAll(
+            () -> assertFalse(activeManifest().contains("externalServices:"),
+                "platform-auth declares no external service"),
+            () -> assertEquals(List.of(), ImportCandidates.load(AutoConfiguration.class, getClass().getClassLoader())
+                .getCandidates().stream()
+                .filter(name -> name.startsWith("io.brix.platform.auth.oauth2."))
+                .toList(), "platform-auth registers no auto-configuration of sign-in with Google"));
     }
 
     @Test

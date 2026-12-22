@@ -40,8 +40,7 @@ All notable changes to Brix Framework are documented here.
   - Each call gets the earlier of its own deadline and the deadline of the call the plugin is handling, a limit of
     calls at once and a circuit breaker per plugin and service, bounded retries of idempotent methods, a size limit
     on the answer, and the trace. Redirects are not followed.
-  - Failures are `external_http.*` codes; any answer is a response. Meter `brix.external_http.calls`.
-  - platform-auth reads Google's signing keys through its declared service `google-oauth-jwks`. See
+  - Failures are `external_http.*` codes; any answer is a response. Meter `brix.external_http.calls`. See
     [External services](../guides/external-services.md).
 - **Endpoint deadlines, limits and traces.**
   - `timeout.policyRef` sets the deadline: `endpoint-default` (the host's endpoint deadline, 30 s), `interactive-read`
@@ -1234,6 +1233,19 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **Sign-in with a Google ID token** (identity-auth BRX-IA-CRED-006; standard-link plan §11.1, point 45q-1).
+  `platform-auth` exchanged an ID token from Google for platform tokens through `OAuth2FederationCapability`. No plugin
+  or host called it, and it could no longer finish: it found the account's tenants with a call that the runtime refuses
+  without a tenant. Its beans were in every host with the identity and tenant modules. The public types are removed
+  without a deprecation, under exemption EX-2026-022: this SDK has never been released.
+  - `OAuth2FederationCapability`, with `platform-auth`'s `OAuth2FederationCapabilityImpl`, `GoogleIdTokenVerifier` and
+    `OAuth2FederationAutoConfiguration`. Third-party sign-in comes back as one general layer of the identity provider
+    (identity-auth milestone M3).
+  - `ExternalHttpModules`, which let code in the host's container call any module's external services by naming the
+    module. A plugin takes `ExternalHttpCapability` from its own `PluginContext`, as before.
+  - `platform-auth` declares no external service. Nothing reads `platform.security.oauth2.google.client-id` or
+    `identity.oauth2.google.client-id` any more. A host can drop `brix.external-services.google-oauth-jwks`: no module
+    declares the service, though the host still checks its address at start like any other entry.
 - **The Kafka adapter's switch for Spring's scheduling** (root BRX-RS-MANIFEST-029, BRX-RS-MANIFEST-030; standard-link
   plan §11.1, point 45p-2). `KafkaAutoConfiguration` carried `@EnableScheduling`, so in every host with the Kafka
   adapter Spring ran each bean's `@Scheduled` methods, a plugin's too, on a scheduler the runtime neither knows nor

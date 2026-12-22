@@ -33,6 +33,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -56,6 +57,53 @@ import io.runtime.orchestrator.persistence.TenantAccessPolicy;
 class ClasspathPluginRuntimeDescriptorResolverTest {
 
     private static final YAMLMapper YAML = YAMLMapper.builder().build();
+
+    /**
+     * A plugin that calls one external service. No plugin of the repository has declared one since convergence list
+     * point 45q-1, so this one holds the declaration whose fields
+     * {@link #aManifestWithoutAnyOneOfItsFieldsIsRefusedWithAReasonOrRead} takes out.
+     */
+    private static final String EXTERNAL_SERVICE_CALLER = """
+        apiVersion: brix.io/v1
+        kind: Plugin
+        metadata:
+          pluginId: rates-caller
+          name: rates-caller
+          version: 1.0.0
+          vendor: Brix Platform
+          license: Apache-2.0
+        runtime:
+          compiledAgainst: 3.2.0
+          supportedRange: ">=3.0.10 <4.0.0"
+        modules:
+          - groupId: io.brix.test
+            artifactId: rates-caller
+            version: 1.0.0
+            moduleKind: plugin-server
+        endpoints:
+          provides: []
+        capabilities:
+          required: []
+          optional: []
+        queries:
+          provides: []
+          consumes: []
+        commands:
+          provides: []
+          consumes: []
+        events:
+          publishes: []
+          subscribes: []
+        tasks:
+          provides: []
+        externalServices:
+          - id: carrier-rates
+            baseUrlRef: carrier-rates
+            authPolicyRef: none
+            timeoutPolicyRef: external-default
+            retryPolicyRef: external-idempotent-retry
+            concurrencyPolicyRef: external-standard
+        """;
 
     @Test
     void resolvesSameArtifactPluginManifest() {
@@ -151,19 +199,28 @@ class ClasspathPluginRuntimeDescriptorResolverTest {
     void aManifestWithoutAnyOneOfItsFieldsIsRefusedWithAReasonOrRead(@TempDir Path dir) throws Exception {
         // Root BRX-RS-MANIFEST-001: the resolver reads what the manifest's JSON Schema requires without asking whether it
         // is there. So a field the schema comes to leave out must not reach it as a null: each field of each manifest of
-        // the repository, which together hold a declaration of every kind, is taken out once.
+        // the repository, and of one more that declares an external service, is taken out once. Together they hold a
+        // declaration of every kind.
         Method load = ClasspathPluginRuntimeDescriptorResolver.class.getDeclaredMethod("loadActiveDescriptor", URL.class);
         load.setAccessible(true);
         ClasspathPluginRuntimeDescriptorResolver resolver =
             new ClasspathPluginRuntimeDescriptorResolver(Thread.currentThread().getContextClassLoader());
         Set<String> declared = new TreeSet<>();
         List<String> unforeseen = new ArrayList<>();
+        Map<String, String> manifests = new LinkedHashMap<>();
         for (String module : List.of("samples/sample-orders-server", "samples/sample-shipping-server",
                 "platform-commons/packages/server/platform-auth", "platform-commons/packages/server/platform-identity",
                 "platform-commons/packages/server/platform-tenant",
                 "platform-commons/packages/server/platform-audit/platform-audit-server")) {
-            JsonNode manifest = YAML.readTree(Files.readString(
+            manifests.put(module, Files.readString(
                 Path.of("../..", module, "src/main/resources/META-INF/brix/plugin-manifest.yaml")));
+        }
+        // The extra manifest reads as it is, so that its fields are taken out of a valid declaration.
+        Path caller = Files.writeString(dir.resolve("plugin-manifest.yaml"), EXTERNAL_SERVICE_CALLER);
+        load.invoke(resolver, caller.toUri().toURL());
+        manifests.put("a plugin that calls an external service", EXTERNAL_SERVICE_CALLER);
+        for (Map.Entry<String, String> source : manifests.entrySet()) {
+            JsonNode manifest = YAML.readTree(source.getValue());
             for (String field : fieldsOf(manifest, "")) {
                 declared.add(field.replaceAll("/\\d+", "/*"));
                 JsonNode without = manifest.deepCopy();
@@ -175,7 +232,7 @@ class ClasspathPluginRuntimeDescriptorResolverTest {
                 } catch (InvocationTargetException refused) {
                     if (!(refused.getCause() instanceof ManifestValidationException)
                             && !(refused.getCause() instanceof PluginRuntimeException)) {
-                        unforeseen.add(module + " without " + field + ": " + refused.getCause());
+                        unforeseen.add(source.getKey() + " without " + field + ": " + refused.getCause());
                     }
                 }
             }
