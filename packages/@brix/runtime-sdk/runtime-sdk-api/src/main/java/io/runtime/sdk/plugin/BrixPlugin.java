@@ -54,7 +54,7 @@ public interface BrixPlugin {
      * by the plugin YAML manifest and exposed through {@code context}.</p>
      *
      * @param context plugin capability context supplied by the Runtime Shell
-     * @throws PluginStartException when plugin startup fails
+     * @throws RuntimeException when the plugin cannot start: the runtime then marks it FAILED
      */
     void onStart(PluginContext context);
 

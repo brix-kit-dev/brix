@@ -214,8 +214,7 @@ All notable changes to Brix Framework are documented here.
   as `List<@NotBlank String>`. The profile's `ApiContractRule.noRuntimeSide` keeps an api class from implementing or
   reaching the runtime (root BRX-RS-MANIFEST-011, LAYER-005): no plugin SPI or `PluginContext`, no internal contract
   provider, no capability, capability handle or `CapabilityRegistry` (`TenantTarget` stays allowed), no
-  `RuntimeContext`, `AbstractModule`, `@Module` or `@EventHandler`, nothing of `io.runtime.sdk.host` or
-  `io.runtime.sdk.tracing`.
+  `RuntimeContext`, `AbstractModule`, `@Module` or `@EventHandler`, and nothing of `io.runtime.sdk.host`.
   The platform's api modules, the samples' and the api module of a plugin `create-brix phase7 plugin` generates run
   `pluginApiProfile()` instead of `pluginProfile()`; none of them uses anything the two rules refuse.
 - **Every plugin and operational module of brix runs the guard profile of its kind, or the build fails.** The guard
@@ -1297,6 +1296,10 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **Public types that nothing used** (standard-link plan §11.1, point 45u-2): the package `io.runtime.sdk.tracing`
+  (`CapabilityInvocation`, `CapabilityMetricsExporter`) with infra-adapter-otel's `OTelCapabilityMetricsExporter`, which
+  nobody ever called, so its five meters never had a value; `PluginHealth`, where the runtime uses `BrixHealth`;
+  `PluginStartException`, where any exception of `onStart` fails the plugin; and the annotation `@InternalApi`.
 - **The binds that took a handler instead of its factory** (root BRX-RS-MANIFEST-011, MANIFEST-013; standard-link plan
   §11.1, point 45u-1): `bindEndpoint`, `bindQueryHandler`, `bindCommandHandler` and `bindTask` of
   `PluginBootstrapContext`, deprecated since 3.3.0. A handler made in `configure` could not reach its capabilities. The

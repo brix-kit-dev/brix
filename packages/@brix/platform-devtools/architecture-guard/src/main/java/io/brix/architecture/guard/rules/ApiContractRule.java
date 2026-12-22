@@ -62,14 +62,14 @@ public final class ApiContractRule {
 
     private static final List<String> RUNTIME_SIDE_PACKAGES = List.of("io.runtime.sdk.plugin",
             "io.runtime.sdk.internalcontract", "io.runtime.sdk.capability.registry", "io.runtime.sdk.context",
-            "io.runtime.sdk.support", "io.runtime.sdk.host", "io.runtime.sdk.tracing");
+            "io.runtime.sdk.support", "io.runtime.sdk.host");
 
     private static final Set<String> RUNTIME_SIDE_ANNOTATIONS = Set.of("io.runtime.sdk.annotation.Module",
             "io.runtime.sdk.annotation.EventHandler");
 
     private static final DescribedPredicate<JavaClass> RUNTIME_SIDE = DescribedPredicate.describe(
             "are the runtime side of the L2A contract: the plugin SPI and its contexts, internal contract providers, "
-                    + "capabilities, their handles and registry, the old runtime entry, the host and the tracing types",
+                    + "capabilities, their handles and registry, the old runtime entry and the host",
             ApiContractRule::runtimeSide);
 
     private ApiContractRule() {
@@ -107,10 +107,9 @@ public final class ApiContractRule {
      * ({@code io.runtime.sdk.internalcontract}), the capabilities, their handles and their registry (the interfaces of
      * {@code io.runtime.sdk.capability} but {@value #TENANT_TARGET}, which an internal contract's command implements,
      * and {@code io.runtime.sdk.capability.registry}), the old runtime entry ({@code RuntimeContext},
-     * {@code AbstractModule} and the rest of {@code io.runtime.sdk.support}, {@code @Module}, {@code @EventHandler}),
-     * the host's types ({@code io.runtime.sdk.host}) and the invocation metrics ({@code io.runtime.sdk.tracing}). The
-     * contract's own L2A types stay allowed: queries, commands, events, pages, errors and the value types of the
-     * capability package.
+     * {@code AbstractModule} and the rest of {@code io.runtime.sdk.support}, {@code @Module}, {@code @EventHandler})
+     * and the host's types ({@code io.runtime.sdk.host}). The contract's own L2A types stay allowed: queries, commands,
+     * events, pages, errors and the value types of the capability package.
      *
      * @return ArchUnit rule instance
      */

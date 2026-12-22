@@ -24,7 +24,6 @@ import io.brix.samples.fixtureapi.runtime.MakesHandlers;
 import io.brix.samples.fixtureapi.runtime.MarkedModule;
 import io.brix.samples.fixtureapi.runtime.ProvidesContract;
 import io.brix.samples.fixtureapi.runtime.ReadsRuntimeContext;
-import io.brix.samples.fixtureapi.runtime.RecordsInvocation;
 import io.brix.samples.fixtureapi.runtime.TakesUnitOfWork;
 import io.brix.samples.fixtureapi.split.Header;
 import io.brix.samples.fixtureapi.split.Letter;
@@ -165,7 +164,6 @@ class ApiContractRuleTest {
         refused.put(MarkedModule.class, "io.runtime.sdk.annotation.Module");
         refused.put(HandlesEvents.class, "io.runtime.sdk.annotation.EventHandler");
         refused.put(KnowsHost.class, "io.runtime.sdk.host.HostType");
-        refused.put(RecordsInvocation.class, "io.runtime.sdk.tracing.CapabilityInvocation");
         refused.forEach((type, target) -> {
             JavaClasses module = new ClassFileImporter().importClasses(type);
             AssertionError error = assertThrows(AssertionError.class, () -> ApiContractRule.noRuntimeSide().check(module),
