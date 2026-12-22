@@ -677,7 +677,9 @@ data:
 
 The scripts are Flyway versioned SQL files (`V1__description.sql`, `V2__...`) on the class path under that location;
 the samples keep them in the server artifact. The platform runs them before the plugin starts, and keeps their
-history apart from other plugins'.
+history apart from other plugins'. A script that fails, or that changed after it ran, stops the host, whether the host
+requires the plugin or not. A host whose schema somebody else creates sets `brix.infra.database.migration.enabled` to
+`false`.
 
 ```sql title="sample-orders-server: db/migration/sample-orders/V1__sample_orders.sql"
 -- sample-orders' business table. The outbox (sample_orders_outbox) is not created here: the platform creates it
@@ -1033,7 +1035,6 @@ The properties show what the host needs:
     "brix.capability.required[0]=io.runtime.sdk.capability.IdGeneratorCapability",
     "brix.runtime-shell.required-plugins[0]=sample-orders",
     "brix.runtime-shell.required-plugins[1]=sample-shipping",
-    "brix.infra.database.migration.fail-on-error=true",
     "brix.outbox.relay.enabled=true",
     "brix.outbox.relay.persistence.enabled=true",
     "brix.outbox.relay.owner=sample-e2e",

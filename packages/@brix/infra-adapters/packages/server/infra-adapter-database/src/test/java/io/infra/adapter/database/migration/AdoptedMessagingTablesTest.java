@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.IOException;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -60,6 +61,10 @@ class AdoptedMessagingTablesTest {
             List.of("platform_identity_outbox", "platform_identity_inbox")),
         new Module("platform-audit/platform-audit-server/src/main/resources/db/migration/platform-audit",
             "platform_audit", 6, List.of("platform_audit_inbox")));
+
+    /** The module without a messaging table, at its last version. */
+    private static final Module AUTH =
+        new Module("platform-auth/src/main/resources/db/migration/platform-auth", "platform_auth", 5, List.of());
 
     /** Outbox rows the runtime never wrote, by id: a scope the platform refuses, a reliability in lower case. */
     private static final Map<String, String> NEVER_WRITTEN = Map.of(
@@ -110,33 +115,14 @@ class AdoptedMessagingTablesTest {
 
     @Test
     void onANewDatabaseTheRunnerAdoptsExactlyTheseTables() throws Exception {
-        // Convergence list point 45o-2: with the modules' manifests and migrations, in the standalone host's order and
-        // with fail-on-error, the runner adopts these tables after their Owners' migrations, and no other.
+        // Convergence list point 45o-2: with the modules' manifests and migrations, the runner adopts these tables
+        // after their Owners' migrations, and no other. It goes by plugin id (45s-1): platform-audit comes before
+        // platform-identity, whose first version creates the audit table too.
         String own = schema();
         jdbc.execute("CREATE SCHEMA " + own);
-        DataSource inSchema = new DriverManagerDataSource(URL + (URL.contains("?") ? "&" : "?") + "currentSchema="
-            + own, System.getenv("BRIX_P0_POSTGRES_USER"), System.getenv("BRIX_P0_POSTGRES_PASSWORD"));
-        List<String> order = List.of("platform-auth", "platform-identity", "platform-audit", "platform-tenant");
-        List<java.net.URL> resources = new ArrayList<>();
-        for (String module : List.of("platform-auth", "platform-identity", "platform-audit/platform-audit-server",
-                "platform-tenant")) {
-            resources.add(repository().resolve("packages/@brix/platform-commons/packages/server").resolve(module)
-                .resolve("src/main/resources").toUri().toURL());
-        }
-        FlywayModuleMigrationProperties properties = new FlywayModuleMigrationProperties();
-        properties.setModules(order);
-        properties.setFailOnError(true);
-        List<FlywayModuleMigrationRunner.ModuleMigrationResult> first;
-        List<FlywayModuleMigrationRunner.ModuleMigrationResult> second;
-        ClassLoader previous = Thread.currentThread().getContextClassLoader();
-        try (URLClassLoader modules = new URLClassLoader(resources.toArray(java.net.URL[]::new),
-                getClass().getClassLoader())) {
-            Thread.currentThread().setContextClassLoader(modules);
-            first = new FlywayModuleMigrationRunner(inSchema, properties).getResults();
-            second = new FlywayModuleMigrationRunner(inSchema, properties).getResults();
-        } finally {
-            Thread.currentThread().setContextClassLoader(previous);
-        }
+
+        List<FlywayModuleMigrationRunner.ModuleMigrationResult> first = aHostStarts(own);
+        List<FlywayModuleMigrationRunner.ModuleMigrationResult> second = aHostStarts(own);
 
         // An adopted table's history starts with a baseline at V1, which names its Owner; the platform creates every
         // other table, whose history starts below V1.
@@ -156,12 +142,64 @@ class AdoptedMessagingTablesTest {
             "brix_msg_history_platform_identity_inbox", "1 BASELINE adopted from the migrations of platform-identity",
             "brix_msg_history_platform_audit_inbox", "1 BASELINE adopted from the migrations of platform-audit"),
             adopted);
-        assertEquals(order, first.stream().map(FlywayModuleMigrationRunner.ModuleMigrationResult::getModule)
-            .filter(module -> !module.contains(":")).toList(), "the modules' own migrations ran first");
+        assertEquals(List.of("platform-audit", "platform-auth", "platform-identity", "platform-tenant"),
+            first.stream().map(FlywayModuleMigrationRunner.ModuleMigrationResult::module)
+                .filter(module -> !module.contains(":")).toList(), "the modules' own migrations ran first");
         assertEquals(List.of(), second.stream()
-            .filter(result -> !result.isSuccess() || result.getMigrationsApplied() != 0)
-            .map(FlywayModuleMigrationRunner.ModuleMigrationResult::getModule)
+            .filter(result -> result.migrationsApplied() != 0)
+            .map(FlywayModuleMigrationRunner.ModuleMigrationResult::module)
             .toList(), "a second start changes nothing");
+    }
+
+    @Test
+    void aDatabaseOfAnEarlierReleaseGoesOnWhereAMigrationStoppedTheHost() throws Exception {
+        // Convergence list point 45s-1: an earlier host named the modules in its settings, in this order. Their schema
+        // histories are the ones the manifests name. platform-tenant's goes last, so the others are done when it stops.
+        String own = schema();
+        for (Module module : List.of(AUTH, MODULES.get(1), MODULES.get(2), MODULES.get(0))) {
+            flyway(module, own, module.before()).migrate();
+        }
+        String outbox = own + ".platform_tenant_outbox";
+        olderRow(outbox, "global", NEVER_WRITTEN.get("global"));
+
+        FlywayModuleMigrationException stopped =
+            assertThrows(FlywayModuleMigrationException.class, () -> aHostStarts(own));
+
+        assertTrue(stopped.getMessage().contains("module 'platform-tenant'")
+            && stopped.getMessage().contains("the first: global"), stopped.getMessage());
+        assertEquals(List.of(version(5), version(7), version(7), version(3)),
+            List.of(reached(AUTH, own), reached(MODULES.get(1), own), reached(MODULES.get(2), own),
+                reached(MODULES.get(0), own)));
+
+        jdbc.update("DELETE FROM " + outbox + " WHERE message_id = 'global'");
+
+        assertEquals(List.of("platform-audit 0", "platform-auth 0", "platform-identity 0", "platform-tenant 3"),
+            aHostStarts(own).stream().filter(result -> !result.module().contains(":"))
+                .map(result -> result.module() + " " + result.migrationsApplied()).toList());
+    }
+
+    /** The migrations of a host with the four platform modules on its class path, in this schema. */
+    private List<FlywayModuleMigrationRunner.ModuleMigrationResult> aHostStarts(String schema) throws IOException {
+        List<java.net.URL> resources = new ArrayList<>();
+        for (String module : List.of("platform-auth", "platform-identity", "platform-audit/platform-audit-server",
+                "platform-tenant")) {
+            resources.add(repository().resolve("packages/@brix/platform-commons/packages/server").resolve(module)
+                .resolve("src/main/resources").toUri().toURL());
+        }
+        ClassLoader previous = Thread.currentThread().getContextClassLoader();
+        try (URLClassLoader modules = new URLClassLoader(resources.toArray(java.net.URL[]::new),
+                getClass().getClassLoader())) {
+            Thread.currentThread().setContextClassLoader(modules);
+            return new FlywayModuleMigrationRunner(new DriverManagerDataSource(URL + (URL.contains("?") ? "&" : "?")
+                + "currentSchema=" + schema, System.getenv("BRIX_P0_POSTGRES_USER"),
+                System.getenv("BRIX_P0_POSTGRES_PASSWORD"))).getResults();
+        } finally {
+            Thread.currentThread().setContextClassLoader(previous);
+        }
+    }
+
+    private MigrationVersion reached(Module module, String schema) {
+        return flyway(module, schema, null).info().current().getVersion();
     }
 
     @Test
@@ -264,7 +302,9 @@ class AdoptedMessagingTablesTest {
             .dataSource(dataSource)
             .schemas(schema)
             .locations("filesystem:" + module.location())
-            .table("flyway_schema_history_" + module.storageId());
+            .table("flyway_schema_history_" + module.storageId())
+            .baselineOnMigrate(true)
+            .baselineVersion("0");
         if (target != null) {
             configuration.target(String.valueOf(target));
         }

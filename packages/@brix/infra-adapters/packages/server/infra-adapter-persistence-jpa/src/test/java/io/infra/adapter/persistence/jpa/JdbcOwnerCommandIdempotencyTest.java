@@ -116,8 +116,8 @@ class JdbcOwnerCommandIdempotencyTest {
 
     @Test
     void aKeyWithoutAFingerprintNamesTheMigrationThatStoppedAtIt() {
-        // Convergence list point 45n-3: V3 stops at a key taken before V2. On a host that started without V3
-        // (fail-on-error off), a command with that key fails its delivery, and the failure says why.
+        // Convergence list point 45n-3: V3 stops at a key taken before V2. On a host that leaves the migrations to
+        // somebody else, and so started without V3, a command with that key fails its delivery and says why.
         jdbc.execute("ALTER TABLE stock_command_idempotency ALTER COLUMN request_fingerprint DROP NOT NULL");
         jdbc.update("INSERT INTO stock_command_idempotency (handler_id, idempotency_scope, idempotency_key, command_id,"
             + " command_type, schema_version, status, created_at) VALUES (?, 'shipping|platform|cancel', 'o-7',"

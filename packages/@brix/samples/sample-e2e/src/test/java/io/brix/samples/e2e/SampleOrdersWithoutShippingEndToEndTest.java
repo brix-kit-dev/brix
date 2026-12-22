@@ -42,7 +42,6 @@ import io.runtime.orchestrator.bootstrap.RuntimeShellBootstrap;
     "spring.jpa.open-in-view=false",
     "brix.capability.required[0]=io.runtime.sdk.capability.IdGeneratorCapability",
     "brix.runtime-shell.required-plugins[0]=sample-orders",
-    "brix.infra.database.migration.fail-on-error=true",
     "brix.outbox.relay.enabled=true",
     "brix.outbox.relay.persistence.enabled=true",
     "brix.outbox.relay.owner=sample-e2e",

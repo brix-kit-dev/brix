@@ -601,7 +601,8 @@ scrape_configs:
 
 A host that names a plugin under `brix.runtime-shell.required-plugins` does not start without it. Any other plugin that
 cannot start is left out: it does not support the host's runtime, a command it requires has no provider, or its own
-start fails. The host then runs as if the plugin were not installed:
+start fails. (A [migration](./backend-development.md#migrations) that fails stops the host, whichever plugin it belongs
+to.) The host then runs as if the plugin were not installed:
 
 - It serves none of the plugin's endpoints, queries, commands and tasks. A plugin that requires one of its queries or
   commands is left out too, or stops the host when the host requires it.

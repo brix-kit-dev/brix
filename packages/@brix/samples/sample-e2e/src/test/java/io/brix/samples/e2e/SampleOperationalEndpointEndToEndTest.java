@@ -74,7 +74,6 @@ import tools.jackson.databind.JsonNode;
     "brix.runtime-shell.required-plugins[0]=sample-orders",
     "brix.runtime-shell.required-plugins[1]=sample-shipping",
     "brix.runtime-shell.required-operational-modules[0]=sample-operations",
-    "brix.infra.database.migration.fail-on-error=true",
     "brix.outbox.relay.enabled=true",
     "brix.outbox.relay.persistence.enabled=true",
     "brix.outbox.relay.owner=sample-e2e",

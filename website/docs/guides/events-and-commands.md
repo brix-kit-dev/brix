@@ -872,8 +872,8 @@ Your `data.migrationLocation` holds only your business tables. At startup the ru
 columns, keys and indexes, and refuses a plugin whose tables differ. The platform migrations are for PostgreSQL, the
 reference database. There the runtime refuses a messaging table that is already there without the platform's migration
 history; it takes over only five older tables of three platform modules. The refused table's migration fails and names
-it, and with `brix.infra.database.migration.fail-on-error` the host does not start. Copy its rows elsewhere if you need
-them, drop it and start again: the platform then creates it, and you can copy the rows back.
+it, and the host does not start. Copy its rows elsewhere if you need them, drop it and start again: the platform then
+creates it, and you can copy the rows back.
 
 Business tables follow the persistence rules:
 - every row names its `tenant_id`;
@@ -891,7 +891,7 @@ Choose them once. The samples show each one:
 | Identifier | Sample | Kept in | What a change does | Instead |
 |---|---|---|---|---|
 | `pluginId` | `sample-shipping` | The publisher of its events and commands, its schema ids `brix://schemas/<pluginId>/...` and the consumer groups `brix.subscription.<pluginId>.<handlerId>` | Its subscriptions start again from now, and subscribers of its events must name the new publisher | Keep it |
-| `data.storageId` | `sample_shipping` | The platform's tables `<storageId>_outbox`, `_inbox`, `_command_idempotency`, `_command_outcome`, `_endpoint_idempotency` and `_task_run`, and their migration histories | New, empty tables. Messages still in the old outbox are never sent, and the new inbox does not know what was applied, so a message delivered again is applied again | Keep it (root BRX-RS-MESSAGE-023) |
+| `data.storageId` | `sample_shipping` | The platform's tables `<storageId>_outbox`, `_inbox`, `_command_idempotency`, `_command_outcome`, `_endpoint_idempotency` and `_task_run`, and the histories of their migrations and yours | New, empty tables, and your own scripts run again from the first, which stops the host at the tables that are there. Messages still in the old outbox are never sent, and the new inbox does not know what was applied, so a message delivered again is applied again | Keep it (root BRX-RS-MESSAGE-023) |
 | Event type | `SampleOrderPlaced` | Its topic `brix.event.<type>`, the outbox rows and every subscription to it | A new topic. Messages still in the outbox or parked keep the old name, and no subscriber reads it any more | Publish a new type next to the old one. Give each subscriber a second subscription, to the new type under a new `handlerId`; both receive the same changes for a while, so let the handlers recognise one by its business key. Remove an old subscription once it has read its topic to the end and has nothing parked, and stop the old type once the outbox holds no unsent message of it |
 | Command type | `sample-orders.cancel-order` | Its topic `brix.command.<type>` and the outbox rows | A new topic. Commands still in the outbox or parked keep the old name, and the provider no longer reads it | As for an event type |
 | `handlerId` of a subscription | `sample-shipping.prepare-shipment.v1` | Its consumer group, its inbox rows `(handler_id, message_id)`, its parked events and its metrics | A new subscription that starts from now: it misses what came before, and its inbox does not know what the old one applied | Change it only to start a new subscription on purpose, for example with `.v2` |

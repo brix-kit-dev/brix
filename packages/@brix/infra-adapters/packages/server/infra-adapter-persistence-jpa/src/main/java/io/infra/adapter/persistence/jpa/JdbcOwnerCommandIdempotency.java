@@ -86,14 +86,15 @@ final class JdbcOwnerCommandIdempotency implements OwnerCommandIdempotency {
 
     /**
      * The holder of a key. A key without a fingerprint was taken before the table's V2, and the table's V3, which makes
-     * the fingerprint required, stopped at it (convergence list point 45n-3): on a host that started without V3, a
-     * command with that key fails its delivery, saying so, until the key is gone.
+     * the fingerprint required, stops at it (convergence list point 45n-3). The host does not start then, unless it
+     * leaves the migrations to somebody else: there a command with that key fails its delivery, saying so, until the
+     * key is gone.
      */
     private static Holder heldBy(String table, String commandId, String fingerprint) {
         if (fingerprint == null) {
             throw new IllegalStateException("Command " + commandId + " holds a key in " + table + " without a"
                 + " fingerprint, so the table's migration V3, which makes the fingerprint required, has not run;"
-                + " it runs at the next start once no such key is left");
+                + " it stops while such a key is left");
         }
         return new Holder(commandId, fingerprint);
     }

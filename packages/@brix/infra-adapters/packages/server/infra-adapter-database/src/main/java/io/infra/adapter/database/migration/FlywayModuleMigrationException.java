@@ -16,11 +16,8 @@
 package io.infra.adapter.database.migration;
 
 /**
- * Exception thrown when a module's Flyway migration fails and {@code failOnError} is enabled.
- *
- * <p>This exception wraps the underlying Flyway exception and includes the module name
- * in the message for diagnostic purposes. When this exception propagates, it prevents
- * application startup — ensuring that database schema inconsistencies are caught early.</p>
+ * A module's migration failed, which stops the host, whether the host requires the module or not. The message names the
+ * module or its messaging table; the cause is Flyway's.
  *
  * @author Brix Platform Authors
  * @since 3.1.0

@@ -24,7 +24,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -35,7 +34,6 @@ import javax.sql.DataSource;
 
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
-import org.flywaydb.core.api.MigrationInfoService;
 import org.flywaydb.core.api.output.MigrateResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,37 +44,27 @@ import io.runtime.manifest.validation.PluginManifestValidator;
 import io.runtime.orchestrator.outbox.CanonicalMessagingTables;
 
 /**
- * Executes Flyway database migrations for each configured business module independently.
+ * Runs the migrations of every plugin and platform module on the class path when the host starts, before Hibernate
+ * looks at the schema (root BRX-RS-DATA-031). First each Owner's own, which its manifest names under {@code data};
+ * then the platform's, which create and evolve the messaging tables the manifests need (Kafka design §14 K19). Both go
+ * by plugin id, and each Owner and each messaging table has a schema history of its own, so that their version numbers
+ * are independent.
  *
- * <p>Each module gets its own Flyway instance with a dedicated schema history table, enabling
- * independent version tracking across plugins. Migration scripts are discovered from the classpath
- * under {@code db/migration/{module}/}, packaged in each plugin's {@code -server} JAR.</p>
- *
- * <h3>Per-Module Isolation</h3>
- * <p>Each module's Flyway instance operates independently:</p>
- * <ul>
- *   <li>History table: {@code flyway_schema_history_{module_name}} (e.g., {@code flyway_schema_history_app_identity})</li>
- *   <li>Script location: {@code classpath:db/migration/{module}/} (e.g., {@code classpath:db/migration/app-identity/})</li>
- *   <li>Version numbers can overlap across modules (V100 in booking != V100 in identity)</li>
- * </ul>
- *
- * <h3>Error Handling</h3>
- * <p>When {@code failOnError} is {@code false} (default), a failed module migration is logged as
- * an error but does not prevent other modules from migrating. When {@code true}, the first failure
- * throws a {@link FlywayModuleMigrationException} that halts application startup.</p>
- *
- * <h3>Thread Safety</h3>
- * <p>This class is thread-safe. Migrations are executed serially during Spring context initialization.
- * The migration results are stored in an unmodifiable list for post-startup inspection.</p>
+ * <p>Flyway checks every script that ran before, and refuses one below the version it has reached. A migration that
+ * fails stops the host, whether the host requires the module or not: the check of an Owner's tables at start would
+ * notice a missing table or column, and no more than that. What ran before it stays, and once the cause is gone the
+ * next start goes on from there.</p>
  *
  * @author Brix Platform Authors
  * @since 3.1.0
  * @see FlywayModuleMigrationAutoConfiguration
- * @see FlywayModuleMigrationProperties
  */
 public class FlywayModuleMigrationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(FlywayModuleMigrationRunner.class);
+
+    /** An Owner's schema history table is this and its {@code data.storageId}; another name would start it anew. */
+    private static final String HISTORY_PREFIX = "flyway_schema_history_";
 
     /**
      * The messaging tables platform modules created with migrations of their own, before the platform created such
@@ -91,103 +79,44 @@ public class FlywayModuleMigrationRunner {
         "platform-audit", Set.of("platform_audit_inbox"));
 
     private final DataSource dataSource;
-    private final FlywayModuleMigrationProperties properties;
     private final List<ModuleMigrationResult> results;
 
     /**
-     * Creates a new migration runner and immediately executes migrations for all configured modules.
+     * Runs the migrations.
      *
-     * @param dataSource the shared DataSource for all modules (same database, shared schema)
-     * @param properties the migration configuration including module list and Flyway settings
+     * @param dataSource the database of the host, which all modules share
+     * @throws FlywayModuleMigrationException when a migration fails
      */
-    public FlywayModuleMigrationRunner(DataSource dataSource, FlywayModuleMigrationProperties properties) {
+    public FlywayModuleMigrationRunner(DataSource dataSource) {
         this.dataSource = dataSource;
-        this.properties = properties;
-        this.results = new ArrayList<>();
-        runModuleMigrations();
+        this.results = migrateAll();
     }
 
     /**
-     * Returns the migration results for all processed modules.
+     * Returns what each module's and each messaging table's migrations did.
      *
-     * @return unmodifiable list of per-module migration results
+     * @return the results, in the order they ran
      */
     public List<ModuleMigrationResult> getResults() {
-        return Collections.unmodifiableList(results);
+        return results;
     }
 
-    /**
-     * Iterates over configured modules and executes Flyway migration for each.
-     *
-     * <p>Each module's migration scripts are expected at {@code {locationsPrefix}{moduleName}/}
-     * on the classpath, typically provided by the module's {@code -server} JAR. The history table
-     * name is derived from the module name with hyphens replaced by underscores.</p>
-     */
-    private void runModuleMigrations() {
-        Map<String, Migration> migrations = new LinkedHashMap<>();
-        List<String> modules = properties.getModules();
-        if (modules != null) {
-            for (String module : modules) {
-                migrations.putIfAbsent(location(properties.getLocationsPrefix() + module),
-                    new Migration(module, location(properties.getLocationsPrefix() + module),
-                        properties.getTablePrefix() + module.replace("-", "_")));
-            }
+    private List<ModuleMigrationResult> migrateAll() {
+        ClassLoader classLoader = Thread.currentThread().getContextClassLoader();
+        List<Migration> owners = ownerMigrations(classLoader);
+        long start = System.currentTimeMillis();
+        List<ModuleMigrationResult> done = new ArrayList<>();
+        for (Migration migration : owners) {
+            done.add(migrateOwner(migration));
         }
-        // Root BRX-RS-DATA-031: every Owner's manifest names its migrations; an Owner the Host does not list
-        // still gets its tables, in its own history table, after the listed modules.
-        if (properties.isDiscoverFromManifests()) {
-            for (Migration declared : declaredMigrations(Thread.currentThread().getContextClassLoader(),
-                    properties.getTablePrefix())) {
-                migrations.putIfAbsent(declared.location(), declared);
-            }
+        // After the Owners' own migrations, which created the older tables of three platform modules (OLDER_TABLES).
+        List<MessagingMigration> messaging = messagingOn(messagingMigrations(classLoader));
+        for (MessagingMigration migration : messaging) {
+            done.add(migrateMessaging(migration));
         }
-        List<MessagingMigration> messaging = properties.isMessagingTables()
-            ? messagingMigrations(Thread.currentThread().getContextClassLoader())
-            : List.of();
-        if (migrations.isEmpty() && messaging.isEmpty()) {
-            log.info("[Flyway] No modules configured — skipping multi-module migration.");
-            return;
-        }
-
-        int successCount = 0;
-        int failCount = 0;
-        long startTime = System.currentTimeMillis();
-
-        for (Migration migration : migrations.values()) {
-            ModuleMigrationResult result = migrateModule(migration);
-            results.add(result);
-
-            if (result.isSuccess()) {
-                successCount++;
-            } else {
-                failCount++;
-                if (properties.isFailOnError()) {
-                    throw new FlywayModuleMigrationException(
-                            "Migration failed for module '" + migration.module() + "': " + result.getErrorMessage(),
-                            result.getError());
-                }
-            }
-        }
-
-        // Kafka design §14 K19: the platform creates each Owner's messaging tables after the Owner's own migrations,
-        // which created the older tables of three platform modules (OLDER_TABLES).
-        for (MessagingMigration migration : messagingOn(messaging)) {
-            ModuleMigrationResult result = migrateMessaging(migration);
-            results.add(result);
-            if (result.isSuccess()) {
-                successCount++;
-            } else {
-                failCount++;
-                if (properties.isFailOnError()) {
-                    throw new FlywayModuleMigrationException("Migration failed for the " + migration.kind().part()
-                        + " of '" + migration.pluginId() + "': " + result.getErrorMessage(), result.getError());
-                }
-            }
-        }
-
-        long elapsed = System.currentTimeMillis() - startTime;
-        log.info("[Flyway] Multi-module migration completed in {}ms — {} succeeded, {} failed out of {} modules.",
-                elapsed, successCount, failCount, migrations.size() + messaging.size());
+        log.info("[Flyway] Multi-module migration completed in {}ms: {} modules, {} messaging tables",
+            System.currentTimeMillis() - start, owners.size(), messaging.size());
+        return List.copyOf(done);
     }
 
     /**
@@ -290,7 +219,8 @@ public class FlywayModuleMigrationRunner {
         try (Connection connection = dataSource.getConnection()) {
             product = connection.getMetaData().getDatabaseProductName();
         } catch (SQLException e) {
-            throw new FlywayModuleMigrationException("Cannot tell which database holds the messaging tables", e);
+            throw new FlywayModuleMigrationException("Cannot tell which database holds the messaging tables: "
+                + e.getMessage(), e);
         }
         if (!"PostgreSQL".equalsIgnoreCase(product)) {
             log.warn("[Flyway] The platform has messaging table migrations for PostgreSQL only, not {}; the Owners {}"
@@ -333,7 +263,6 @@ public class FlywayModuleMigrationRunner {
                     .baselineVersion(adopt ? "1" : "0")
                     .baselineDescription(adopt ? "adopted from the migrations of " + migration.pluginId()
                         : "platform messaging migrations")
-                    .validateOnMigrate(properties.isValidateOnMigrate())
                     .load();
             if (adopt) {
                 log.info("[Flyway] Adopting {} of '{}' at the platform schema v1", migration.table(),
@@ -345,11 +274,10 @@ public class FlywayModuleMigrationRunner {
             log.info("[Flyway] Messaging table {} of '{}' is at version {} ({} migrations applied in {}ms), history {}",
                 migration.table(), migration.pluginId(), currentVersion, migrateResult.migrationsExecuted,
                 System.currentTimeMillis() - start, migration.history());
-            return new ModuleMigrationResult(module, true, migrateResult.migrationsExecuted, currentVersion, null, null);
+            return new ModuleMigrationResult(module, migrateResult.migrationsExecuted, currentVersion);
         } catch (Exception e) {
-            log.error("[Flyway] Messaging table {} of '{}' failed to migrate: {}", migration.table(),
-                migration.pluginId(), e.getMessage(), e);
-            return new ModuleMigrationResult(module, false, 0, null, e.getMessage(), e);
+            throw new FlywayModuleMigrationException("Migration failed for the " + migration.kind().part() + " of '"
+                + migration.pluginId() + "': " + e.getMessage(), e);
         }
     }
 
@@ -377,14 +305,13 @@ public class FlywayModuleMigrationRunner {
     }
 
     /**
-     * Returns the migrations the plugin manifests on the class path declare under {@code data}: the
-     * location {@code data.migrationLocation}, the history table {@code <table-prefix><data.storageId>}.
+     * Returns the Owners' own migrations: each manifest's {@code data.migrationLocation}, with the schema history table
+     * {@code flyway_schema_history_<data.storageId>}.
      *
      * @param classLoader where to look for manifests
-     * @param tablePrefix prefix of the schema history tables
-     * @return the declared migrations, by plugin id
+     * @return the migrations, by plugin id
      */
-    static List<Migration> declaredMigrations(ClassLoader classLoader, String tablePrefix) {
+    static List<Migration> ownerMigrations(ClassLoader classLoader) {
         PluginManifestLoader loader = new PluginManifestLoader();
         Map<String, Migration> declared = new TreeMap<>();
         try {
@@ -399,7 +326,7 @@ public class FlywayModuleMigrationRunner {
                 }
                 String pluginId = manifest.getMetadata().getPluginId();
                 declared.put(pluginId, new Migration(pluginId, location(data.getMigrationLocation()),
-                    tablePrefix + data.getStorageId()));
+                    HISTORY_PREFIX + data.getStorageId()));
             }
         } catch (IOException e) {
             throw new FlywayModuleMigrationException("Failed to read the plugin manifests for their migrations", e);
@@ -422,91 +349,37 @@ public class FlywayModuleMigrationRunner {
     record Migration(String module, String location, String table) {
     }
 
-    private ModuleMigrationResult migrateModule(Migration migration) {
-        String module = migration.module();
-        String location = migration.location();
-        String tableName = migration.table();
-
-        long moduleStart = System.currentTimeMillis();
-
+    private ModuleMigrationResult migrateOwner(Migration migration) {
+        long start = System.currentTimeMillis();
         try {
+            // All Owners share one schema, which is not empty when the second one's history starts: below V1.
             Flyway flyway = Flyway.configure()
                     .dataSource(dataSource)
-                    .locations(location)
-                    .table(tableName)
-                    .baselineOnMigrate(properties.isBaselineOnMigrate())
-                    .baselineVersion(properties.getBaselineVersion())
-                    .validateOnMigrate(properties.isValidateOnMigrate())
-                    .outOfOrder(properties.isOutOfOrder())
+                    .locations(migration.location())
+                    .table(migration.table())
+                    .baselineOnMigrate(true)
+                    .baselineVersion("0")
                     .load();
-
             MigrateResult migrateResult = flyway.migrate();
-            long elapsed = System.currentTimeMillis() - moduleStart;
-
-            // Retrieve current migration status for logging
-            MigrationInfoService infoService = flyway.info();
-            MigrationInfo current = infoService.current();
+            MigrationInfo current = flyway.info().current();
             String currentVersion = current != null ? current.getVersion().toString() : "none";
-
-            log.info("[Flyway] Module '{}' migration completed in {}ms — {} migrations applied, current version: {}, table: {}",
-                    module, elapsed, migrateResult.migrationsExecuted, currentVersion, tableName);
-
-            return new ModuleMigrationResult(module, true, migrateResult.migrationsExecuted, currentVersion, null, null);
-
+            log.info("[Flyway] Module '{}' migration completed in {}ms — {} migrations applied, current version: {},"
+                + " table: {}", migration.module(), System.currentTimeMillis() - start,
+                migrateResult.migrationsExecuted, currentVersion, migration.table());
+            return new ModuleMigrationResult(migration.module(), migrateResult.migrationsExecuted, currentVersion);
         } catch (Exception e) {
-            long elapsed = System.currentTimeMillis() - moduleStart;
-            log.error("[Flyway] Module '{}' migration failed after {}ms: {}", module, elapsed, e.getMessage(), e);
-
-            return new ModuleMigrationResult(module, false, 0, null, e.getMessage(), e);
+            throw new FlywayModuleMigrationException("Migration failed for module '" + migration.module() + "': "
+                + e.getMessage(), e);
         }
     }
 
     /**
-     * Immutable result of a single module's Flyway migration.
+     * What the migrations of one Owner, or of one of its messaging tables, did.
      *
-     * @author Brix Platform Authors
-     * @since 3.1.0
+     * @param module the plugin id, or {@code <plugin id>:<kind of messaging table>}
+     * @param migrationsApplied how many ran at this start
+     * @param currentVersion the version reached, or {@code none}
      */
-    public static class ModuleMigrationResult {
-        private final String module;
-        private final boolean success;
-        private final int migrationsApplied;
-        private final String currentVersion;
-        private final String errorMessage;
-        private final Exception error;
-
-        public ModuleMigrationResult(String module, boolean success, int migrationsApplied,
-                                     String currentVersion, String errorMessage, Exception error) {
-            this.module = module;
-            this.success = success;
-            this.migrationsApplied = migrationsApplied;
-            this.currentVersion = currentVersion;
-            this.errorMessage = errorMessage;
-            this.error = error;
-        }
-
-        public String getModule() {
-            return module;
-        }
-
-        public boolean isSuccess() {
-            return success;
-        }
-
-        public int getMigrationsApplied() {
-            return migrationsApplied;
-        }
-
-        public String getCurrentVersion() {
-            return currentVersion;
-        }
-
-        public String getErrorMessage() {
-            return errorMessage;
-        }
-
-        public Exception getError() {
-            return error;
-        }
+    public record ModuleMigrationResult(String module, int migrationsApplied, String currentVersion) {
     }
 }

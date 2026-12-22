@@ -15,18 +15,9 @@
  */
 
 /**
- * Multi-module Flyway migration support for the Brix database adapter.
- *
- * <p>This package provides configuration-driven, per-module Flyway migration orchestration.
- * Previously located in the Host layer as {@code FlywayModuleConfig}, this logic has been
- * migrated to the infrastructure adapter layer (Layer 2C) per the Ultra-Thin Host principle.</p>
- *
- * <p>Key classes:</p>
- * <ul>
- *   <li>{@link io.infra.adapter.database.migration.FlywayModuleMigrationAutoConfiguration} — Spring Boot auto-configuration</li>
- *   <li>{@link io.infra.adapter.database.migration.FlywayModuleMigrationProperties} — Externalized configuration</li>
- *   <li>{@link io.infra.adapter.database.migration.FlywayModuleMigrationRunner} — Migration execution engine</li>
- * </ul>
+ * The migrations of the plugins and platform modules on a host's class path: {@link
+ * io.infra.adapter.database.migration.FlywayModuleMigrationRunner} runs what their manifests declare when the host
+ * starts (root BRX-RS-DATA-031).
  *
  * @since 3.1.0
  */

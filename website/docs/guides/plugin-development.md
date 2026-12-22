@@ -1036,7 +1036,8 @@ nothing yet. The provider of a command names no range: it takes the releases of 
 command of another.
 
 A host that requires a plugin which does not start does not start either. Any other host leaves the plugin out and runs
-without it: see [A Plugin the Host Leaves Out](./deployment.md#a-plugin-the-host-leaves-out).
+without it, except when one of its migrations fails: see
+[A Plugin the Host Leaves Out](./deployment.md#a-plugin-the-host-leaves-out).
 
 ## Summary
 

@@ -64,7 +64,7 @@ class FlywayModuleMigrationRunnerTest {
                         "flyway_schema_history_app_billing"),
                     new FlywayModuleMigrationRunner.Migration("app-orders", "classpath:db/migration/app-orders",
                         "flyway_schema_history_app_orders")),
-                FlywayModuleMigrationRunner.declaredMigrations(manifests, "flyway_schema_history_"));
+                FlywayModuleMigrationRunner.ownerMigrations(manifests));
         }
     }
 
@@ -74,7 +74,7 @@ class FlywayModuleMigrationRunnerTest {
         try (URLClassLoader manifests = new URLClassLoader(
                 new URL[] {manifest("app-orders", "data:\n  storageId: app_orders")}, null)) {
             ManifestValidationException refused = assertThrows(ManifestValidationException.class,
-                () -> FlywayModuleMigrationRunner.declaredMigrations(manifests, "flyway_schema_history_"));
+                () -> FlywayModuleMigrationRunner.ownerMigrations(manifests));
             assertTrue(refused.getMessage().contains("data.migrationLocation"), refused.getMessage());
         }
     }
@@ -152,23 +152,21 @@ class FlywayModuleMigrationRunnerTest {
         try (URLClassLoader manifests = new URLClassLoader(new URL[] {messagingManifest("fresh-owner", fresh, true)},
                 getClass().getClassLoader())) {
             Thread.currentThread().setContextClassLoader(manifests);
-            FlywayModuleMigrationProperties properties = new FlywayModuleMigrationProperties();
-            properties.setFailOnError(true);
 
             List<FlywayModuleMigrationRunner.ModuleMigrationResult> first =
-                new FlywayModuleMigrationRunner(dataSource, properties).getResults();
+                new FlywayModuleMigrationRunner(dataSource).getResults();
             List<FlywayModuleMigrationRunner.ModuleMigrationResult> second =
-                new FlywayModuleMigrationRunner(dataSource, properties).getResults();
+                new FlywayModuleMigrationRunner(dataSource).getResults();
 
             // The command key table has three migrations: V2 adds the request fingerprint (standard-link plan point 8),
             // V3 makes it required (convergence list point 45n-3).
             assertEquals(List.of("fresh-owner:outbox 1", "fresh-owner:inbox 1", "fresh-owner:command-idempotency 3",
                     "fresh-owner:command-outcome 1"),
                 first.stream()
-                    .filter(result -> result.getModule().contains("-owner:"))
-                    .map(result -> result.getModule() + " " + result.getMigrationsApplied())
+                    .filter(result -> result.module().contains("-owner:"))
+                    .map(result -> result.module() + " " + result.migrationsApplied())
                     .toList());
-            assertTrue(second.stream().allMatch(result -> result.isSuccess() && result.getMigrationsApplied() == 0));
+            assertTrue(second.stream().allMatch(result -> result.migrationsApplied() == 0));
             assertEquals(List.of("message_id", "seq"), jdbc.queryForList("SELECT column_name FROM"
                 + " information_schema.columns WHERE table_name = ? AND column_name IN ('message_id', 'seq')"
                 + " ORDER BY column_name", String.class, fresh + "_outbox"));
@@ -209,45 +207,30 @@ class FlywayModuleMigrationRunnerTest {
                 jdbc.execute("CREATE TABLE " + table + " (message_id VARCHAR(64) PRIMARY KEY, note VARCHAR(20))");
                 jdbc.update("INSERT INTO " + table + " VALUES ('kept', 'owner row')");
             }
-            URL[] manifests = {messagingManifest("owned-owner", "owned", false),
-                messagingManifest("platform-audit", "platform_audit", false),
-                messagingManifest("imposter", "platform_tenant", false)};
-            FlywayModuleMigrationProperties properties = new FlywayModuleMigrationProperties();
+            Map<String, URL> owners = Map.of("owned_outbox", messagingManifest("owned-owner", "owned", false),
+                "platform_audit_outbox", messagingManifest("platform-audit", "platform_audit", false),
+                "platform_tenant_outbox", messagingManifest("imposter", "platform_tenant", false));
 
-            List<FlywayModuleMigrationRunner.ModuleMigrationResult> results =
-                migrate(dataSource, properties, manifests);
+            for (Map.Entry<String, URL> owner : owners.entrySet()) {
+                FlywayModuleMigrationException stopped = assertThrows(FlywayModuleMigrationException.class,
+                    () -> migrate(dataSource, owner.getValue()), owner.getKey());
 
-            // Without fail-on-error each of them is refused, and the other tables are created or adopted.
-            assertEquals(List.of("imposter:outbox refused", "imposter:inbox 1", "owned-owner:outbox refused",
-                "owned-owner:inbox 1", "platform-audit:outbox refused", "platform-audit:inbox 0"), applied(results));
-            for (FlywayModuleMigrationRunner.ModuleMigrationResult result : results) {
-                assertTrue(result.isSuccess() || result.getErrorMessage().contains(" is there without its migration"
-                    + " history brix_msg_history_") && result.getErrorMessage().contains("restore its history"),
-                    result.getErrorMessage());
+                assertTrue(stopped.getMessage().contains("The table " + owner.getKey() + " is there without its"
+                    + " migration history brix_msg_history_" + owner.getKey())
+                    && stopped.getMessage().contains("restore its history"), stopped.getMessage());
             }
             for (String table : there) {
                 assertEquals("owner row", jdbc.queryForObject("SELECT note FROM " + table, String.class), table);
             }
-            assertEquals(List.of("brix_msg_history_owned_inbox", "brix_msg_history_platform_audit_inbox",
-                    "brix_msg_history_platform_tenant_inbox"),
-                jdbc.queryForList("SELECT tablename::text FROM pg_tables WHERE schemaname = ?"
-                    + " AND tablename LIKE 'brix_msg_history_%' ORDER BY tablename", String.class, schema),
-                "the refused tables have no history");
+            assertEquals(List.of(), jdbc.queryForList("SELECT tablename::text FROM pg_tables WHERE schemaname = ?"
+                + " AND tablename LIKE 'brix_msg_history_%'", String.class, schema), "nothing was changed");
 
-            properties.setFailOnError(true);
-            FlywayModuleMigrationException stopped = assertThrows(FlywayModuleMigrationException.class,
-                () -> migrate(dataSource, properties, manifests));
-
-            assertTrue(stopped.getMessage().contains("outbox of 'imposter'")
-                && stopped.getMessage().contains("platform_tenant_outbox")
-                && stopped.getMessage().contains("named after its storage id 'platform_tenant'"), stopped.getMessage());
-
-            // Once an Owner's own table is gone, the platform creates it.
+            // Once the table is gone, the platform creates it. platform-audit's older inbox is adopted as it is.
             jdbc.execute("DROP TABLE owned_outbox");
-            properties.setFailOnError(false);
-            assertEquals(List.of("imposter:outbox refused", "imposter:inbox 0", "owned-owner:outbox 1",
-                    "owned-owner:inbox 0", "platform-audit:outbox refused", "platform-audit:inbox 0"),
-                applied(migrate(dataSource, properties, manifests)));
+            jdbc.execute("DROP TABLE platform_audit_outbox");
+            assertEquals(List.of("owned-owner:outbox 1", "owned-owner:inbox 1", "platform-audit:outbox 1",
+                    "platform-audit:inbox 0"),
+                applied(migrate(dataSource, owners.get("owned_outbox"), owners.get("platform_audit_outbox"))));
         } finally {
             admin.execute("DROP SCHEMA " + schema + " CASCADE");
         }
@@ -264,13 +247,11 @@ class FlywayModuleMigrationRunnerTest {
         admin.execute("CREATE SCHEMA " + schema);
         try {
             DataSource dataSource = postgres(schema);
-            FlywayModuleMigrationProperties properties = new FlywayModuleMigrationProperties();
-            properties.setFailOnError(true);
             AtomicReference<List<String>> other = new AtomicReference<>();
             DataSource racing = beforeLookingFor("rc_outbox", dataSource,
-                () -> other.set(applied(new FlywayModuleMigrationRunner(dataSource, properties).getResults())));
+                () -> other.set(applied(new FlywayModuleMigrationRunner(dataSource).getResults())));
 
-            List<String> first = applied(migrate(racing, properties, messagingManifest("racer", "rc", false)));
+            List<String> first = applied(migrate(racing, messagingManifest("racer", "rc", false)));
 
             assertEquals(List.of("racer:outbox 1", "racer:inbox 1"), other.get(), "the other host created both");
             assertEquals(List.of("racer:outbox 0", "racer:inbox 0"), first);
@@ -294,11 +275,9 @@ class FlywayModuleMigrationRunnerTest {
             admin.execute("CREATE SCHEMA " + sibling);
             admin.execute("CREATE TABLE " + schema + ".lkxe_outbox (message_id VARCHAR(64) PRIMARY KEY)");
             admin.execute("CREATE TABLE " + sibling + ".lk_e_inbox (message_id VARCHAR(64) PRIMARY KEY)");
-            FlywayModuleMigrationProperties properties = new FlywayModuleMigrationProperties();
-            properties.setFailOnError(true);
 
             assertEquals(List.of("look-alike:outbox 1", "look-alike:inbox 1"),
-                applied(migrate(postgres(schema), properties, messagingManifest("look-alike", "lk_e", false))));
+                applied(migrate(postgres(schema), messagingManifest("look-alike", "lk_e", false))));
             assertEquals(List.of("lk_e_inbox", "lk_e_outbox", "lkxe_outbox"), admin.queryForList("SELECT"
                 + " tablename::text FROM pg_tables WHERE schemaname = ? AND tablename LIKE 'lk%' ORDER BY tablename",
                 String.class, schema));
@@ -329,11 +308,9 @@ class FlywayModuleMigrationRunnerTest {
                 .baselineDescription("adopted from the migrations of owned-owner")
                 .load()
                 .baseline();
-            FlywayModuleMigrationProperties properties = new FlywayModuleMigrationProperties();
-            properties.setFailOnError(true);
 
             assertEquals(List.of("owned-owner:outbox 0", "owned-owner:inbox 1"),
-                applied(migrate(dataSource, properties, messagingManifest("owned-owner", "owned", false))));
+                applied(migrate(dataSource, messagingManifest("owned-owner", "owned", false))));
             assertEquals("owner row", jdbc.queryForObject("SELECT note FROM owned_outbox", String.class));
             assertEquals(List.of("1 BASELINE"), jdbc.queryForList("SELECT version || ' ' || type"
                 + " FROM brix_msg_history_owned_outbox ORDER BY installed_rank", String.class));
@@ -383,16 +360,9 @@ class FlywayModuleMigrationRunnerTest {
                 + " 'app-orders|platform|ReserveStock', 'o-8', 'c-1', 'ReserveStock', '1.0.0', 'ACCEPTED', now(),"
                 + " repeat('a', 64))");
             Thread.currentThread().setContextClassLoader(manifests);
-            FlywayModuleMigrationProperties properties = new FlywayModuleMigrationProperties();
 
-            // Without fail-on-error the host starts on the table as it was.
-            new FlywayModuleMigrationRunner(dataSource, properties);
-
-            assertEquals("2", jdbc.queryForObject(applied, String.class));
-
-            properties.setFailOnError(true);
             FlywayModuleMigrationException stopped = assertThrows(FlywayModuleMigrationException.class,
-                () -> new FlywayModuleMigrationRunner(dataSource, properties));
+                () -> new FlywayModuleMigrationRunner(dataSource));
 
             assertTrue(stopped.getMessage().contains("command-idempotency of 'older-owner'"), stopped.getMessage());
             assertEquals(List.of("c-0"), jdbc.queryForList("SELECT command_id FROM " + keys
@@ -402,7 +372,7 @@ class FlywayModuleMigrationRunnerTest {
 
             // Once the key is gone, V3 runs at the next start, and keeps the keys that have a fingerprint.
             jdbc.update("DELETE FROM " + keys + " WHERE request_fingerprint IS NULL");
-            new FlywayModuleMigrationRunner(dataSource, properties);
+            new FlywayModuleMigrationRunner(dataSource);
 
             assertEquals("3", jdbc.queryForObject(applied, String.class));
             assertEquals(List.of("NO"), jdbc.queryForList(nullable, String.class));
@@ -446,8 +416,6 @@ class FlywayModuleMigrationRunnerTest {
                 .load()
                 .migrate();
             Thread.currentThread().setContextClassLoader(manifests);
-            FlywayModuleMigrationProperties properties = new FlywayModuleMigrationProperties();
-            properties.setFailOnError(true);
 
             // A host still running reads the key table in a transaction that stays open.
             try (Connection reader = dataSource.getConnection(); Statement read = reader.createStatement()) {
@@ -456,7 +424,7 @@ class FlywayModuleMigrationRunnerTest {
                 long started = System.nanoTime();
 
                 FlywayModuleMigrationException stopped = assertThrows(FlywayModuleMigrationException.class,
-                    () -> new FlywayModuleMigrationRunner(dataSource, properties));
+                    () -> new FlywayModuleMigrationRunner(dataSource));
 
                 Duration waited = Duration.ofNanos(System.nanoTime() - started);
                 assertEquals("55P03", sqlState(stopped), stopped.getMessage());
@@ -466,7 +434,7 @@ class FlywayModuleMigrationRunnerTest {
                 reader.rollback();
             }
 
-            new FlywayModuleMigrationRunner(dataSource, properties);
+            new FlywayModuleMigrationRunner(dataSource);
 
             assertEquals("3", jdbc.queryForObject(applied, String.class));
         } finally {
@@ -497,11 +465,9 @@ class FlywayModuleMigrationRunnerTest {
         try (URLClassLoader manifests = new URLClassLoader(new URL[] {messagingManifest("shop", "shop", true)},
                 getClass().getClassLoader())) {
             Thread.currentThread().setContextClassLoader(manifests);
-            FlywayModuleMigrationProperties properties = new FlywayModuleMigrationProperties();
-            properties.setFailOnError(true);
 
-            assertTrue(new FlywayModuleMigrationRunner(h2, properties).getResults().stream()
-                .noneMatch(result -> result.getModule().startsWith("shop:")));
+            assertTrue(new FlywayModuleMigrationRunner(h2).getResults().stream()
+                .noneMatch(result -> result.module().startsWith("shop:")));
             assertEquals(0, new JdbcTemplate(h2).queryForObject("SELECT COUNT(*) FROM information_schema.tables"
                 + " WHERE LOWER(table_name) = 'shop_outbox'", Integer.class));
         } finally {
@@ -589,22 +555,22 @@ class FlywayModuleMigrationRunnerTest {
     }
 
     /** Runs the migrations of these manifests, as a host that has them on its class path does. */
-    private List<FlywayModuleMigrationRunner.ModuleMigrationResult> migrate(DataSource dataSource,
-            FlywayModuleMigrationProperties properties, URL... manifests) throws IOException {
+    private List<FlywayModuleMigrationRunner.ModuleMigrationResult> migrate(DataSource dataSource, URL... manifests)
+            throws IOException {
         ClassLoader previous = Thread.currentThread().getContextClassLoader();
         try (URLClassLoader loader = new URLClassLoader(manifests, getClass().getClassLoader())) {
             Thread.currentThread().setContextClassLoader(loader);
-            return new FlywayModuleMigrationRunner(dataSource, properties).getResults();
+            return new FlywayModuleMigrationRunner(dataSource).getResults();
         } finally {
             Thread.currentThread().setContextClassLoader(previous);
         }
     }
 
-    /** Each messaging table's result: the migrations applied to it, or "refused". */
+    /** Each messaging table with the number of migrations applied to it. */
     private static List<String> applied(List<FlywayModuleMigrationRunner.ModuleMigrationResult> results) {
         return results.stream()
-            .filter(result -> result.getModule().contains(":"))
-            .map(result -> result.getModule() + " " + (result.isSuccess() ? result.getMigrationsApplied() : "refused"))
+            .filter(result -> result.module().contains(":"))
+            .map(result -> result.module() + " " + result.migrationsApplied())
             .toList();
     }
 

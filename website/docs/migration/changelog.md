@@ -313,6 +313,25 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A host takes its migrations from the manifests on its class path, and does not start when one fails** (root
+  BRX-RS-DATA-031; standard-link plan §11.1, point 45s-1). The database adapter kept an older way beside the manifests:
+  a list of modules in the host's settings, each with its scripts under `db/migration/<module>`, and a dozen switches.
+  At their defaults a failed migration was only logged. The host went on, and its check of the plugins' tables at start
+  noticed a missing table or column, but no missing constraint and no data left as it was.
+  - The `data.migrationLocation` of every plugin and platform module on the class path is migrated, in the order of the
+    plugin ids, and then the platform's messaging tables. No module's migration may need another module's tables.
+  - A migration that fails stops the host, even when it is an optional plugin's, and so does a script that changed after
+    it ran. What ran before it stays, and once the cause is gone the next start goes on from there.
+  - These settings under `brix.infra.database.migration` have no effect any more; remove them: `modules`,
+    `locations-prefix`, `table-prefix`, `discover-from-manifests`, `messaging-tables`, `baseline-on-migrate`,
+    `baseline-version`, `validate-on-migrate`, `out-of-order` and `fail-on-error`. The class behind them,
+    `FlywayModuleMigrationProperties`, is gone. `enabled` stays; `false` leaves the schema to somebody else.
+  - A host that used the list or `table-prefix` compares the names of its schema histories before its first start. A
+    module's is `flyway_schema_history_<data.storageId>` now; it was `<table-prefix>` with the `storageId`, or with the
+    listed module's name in underscores. Rename one that differs, or the module's scripts run again from the first.
+    Before going back to the previous version, rename it back.
+  - A module that only the list named needs a plugin manifest, and the plugin that goes with it. Of a module whose
+    manifest names another `migrationLocation` than the list's, only the manifest's scripts run.
 - **A plugin does not start with an entity on a table of messages** (root BRX-RS-MESSAGE-023; multi-tenant §6.1;
   standard-link plan §11.1, point 45r-3). The persistence adapter took an owner's entity on its own outbox or inbox for
   a custodian's record: it needed no `tenant_id`, and a row that named no tenant could be written without a bound one.
@@ -380,11 +399,10 @@ All notable changes to Brix Framework are documented here.
   stayed pending, counted in the backlog but named in no log, and the later messages of its key went ahead of it. Now
   the relay claims such a row when it is due and parks it as `OUTBOX_INVALID_ROW`, logging `event=outbox.parked`; until
   then the later messages of its key wait behind it, as behind any other. A BEST_EFFORT event never goes through an
-  outbox. On PostgreSQL the platform's outboxes refuse such a row, and the older outboxes of platform-tenant and
-  platform-identity do since point 45o-1, unless that point's migration was refused: it names the first such rows.
-  Correct them and replay them, or delete them; a discarded row keeps that migration refused until the retention deletes
-  it. An Owner's own outbox that a release before point 45o-2 adopted keeps the form it had, and so do the Owners' own
-  tables on another database: there correct a parked row with SQL and replay it, or discard it.
+  outbox. On PostgreSQL the platform's outboxes refuse such a row, and so do the older outboxes of platform-tenant and
+  platform-identity since point 45o-1: its migration names the first such rows, and the host does not start until SQL
+  corrects or deletes them. An Owner's own outbox that a release before point 45o-2 adopted keeps the form it had, and
+  so do the Owners' own tables on another database: there correct a parked row with SQL and replay it, or discard it.
 - **The runtime adopts only the older messaging tables of platform-tenant, platform-identity and platform-audit**
   (standard-link plan §11.1, point 45o-2). On PostgreSQL the platform creates every Owner's messaging tables with its
   own migrations, each table with a history of its own (`brix_msg_history_{storageId}_outbox` and the like). A messaging
@@ -392,14 +410,13 @@ All notable changes to Brix Framework are documented here.
   five are: the outbox and inbox of platform-tenant and of platform-identity and the inbox of platform-audit, each from
   its own Owner; these modules created them before the platform created such tables, and their own migrations give them
   the platform's form (point 45o-1). Any other messaging table that is there without its history is refused (root
-  BRX-RS-MESSAGE-023, MESSAGE-026): its migration fails, names the table and changes nothing. With
-  `brix.infra.database.migration.fail-on-error` the host does not start; without it the host starts, and the Owner's
-  start check sees the table as it is. If the platform created the table and its history was lost, restore the history
-  from a backup. Otherwise copy its rows elsewhere if they are needed, drop the table and start again: the platform then
-  creates it, and the rows can be copied back. A database whose messaging tables the platform created or adopted before
-  has their histories and needs nothing. Rolling back to the previous version would adopt a refused table again. The
-  comment at the top of the platform's V1 scripts still says that an Owner's own table is kept; released scripts do not
-  change. Other databases are unchanged: there the Owners bring their own tables.
+  BRX-RS-MESSAGE-023, MESSAGE-026): its migration fails, names the table and changes nothing, and the host does not
+  start. If the platform created the table and its history was lost, restore the history from a backup. Otherwise copy
+  its rows elsewhere if they are needed, drop the table and start again: the platform then creates it, and the rows can
+  be copied back. A database whose messaging tables the platform created or adopted before has their histories and needs
+  nothing. Rolling back to the previous version would adopt a refused table again. The comment at the top of the
+  platform's V1 scripts still says that an Owner's own table is kept; released scripts do not change. Other databases
+  are unchanged: there the Owners bring their own tables.
 
 - **The outboxes and inboxes of platform-tenant, platform-identity and platform-audit are the platform's tables**
   (standard-link plan §11.1, point 45o-1). These modules created their messaging tables with migrations of their own,
@@ -418,19 +435,16 @@ All notable changes to Brix Framework are documented here.
   deletes it. To find them, run `SELECT message_id FROM platform_tenant_outbox WHERE scope NOT IN ('TENANT', 'PLATFORM')
   OR reliability NOT IN ('CRITICAL', 'STANDARD')`, and the same on `platform_identity_outbox`. A migration also stops
   when it waits more than 10 seconds for its table's lock; it takes no other table's. Either way that migration changes
-  nothing, those before it stay, and it runs again at the next start. With `brix.infra.database.migration.fail-on-error`
-  the host does not start; without it the host starts on the tables as they are. The previous version runs on the new
-  tables, since the runtime writes every column.
+  nothing, those before it stay, the host does not start, and it runs again at the next start. The previous version runs
+  on the new tables, since the runtime writes every column.
 
 - **Every command key keeps its fingerprint** (standard-link plan §11.1, point 45n-3). A key taken before the platform's
   messaging tables kept the request fingerprint made every later command with that key a duplicate, whatever its
   content. The platform schema v5 makes `request_fingerprint` of each provider's `{storageId}_command_idempotency` table
   required (its migration V3), so every later command is a duplicate or a conflict by its content (root
   BRX-RS-MESSAGE-014 items 2 to 4). A key taken before V2 has no fingerprint, and none can be made for it: V3 then stops
-  and changes nothing. With `brix.infra.database.migration.fail-on-error` the host does not start; without it the host
-  starts, its `brix_msg_history_{storageId}_idempotency` table shows no version 3, and a command with such a key fails
-  its delivery, saying that V3 has not run, until it is parked. V3 also stops when it waits more than 10 seconds for the
-  table's lock. Either way it runs again at the next start. A running host's retention deletes such keys once they are
+  and changes nothing, and the host does not start. V3 also stops when it waits more than 10 seconds for the table's
+  lock. Either way it runs again at the next start. A running host's retention deletes such keys once they are
   older than the inbox retention (30 days by default); to delete them sooner, run
   `DELETE FROM {storageId}_command_idempotency WHERE request_fingerprint IS NULL` (a later command with a deleted key
   runs again, and the command that took it reads as unknown). A command whose key is taken, but whose holder the store
