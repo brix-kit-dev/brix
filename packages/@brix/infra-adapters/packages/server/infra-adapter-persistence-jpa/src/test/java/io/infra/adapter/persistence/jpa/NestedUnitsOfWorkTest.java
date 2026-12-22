@@ -114,10 +114,10 @@ class NestedUnitsOfWorkTest {
         JpaTransactionManager transactions = new JpaTransactionManager(entityManagerFactory);
         EntityManager shared = SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory);
         PersistenceFailureTranslator translator = new PersistenceFailureTranslator(new HibernateJpaDialect());
-        validator = OwnerPersistenceValidator.create(OWNER, Set.of(OwnedNote.class), entityManagerFactory, pool, true,
+        validator = OwnerPersistenceValidator.create(OWNER, Set.of(OwnedNote.class), entityManagerFactory, pool,
             JpaTestEnvironment.GLOBAL_TABLES, Map.of());
         otherValidator = OwnerPersistenceValidator.create(OTHER_OWNER, Set.of(ForeignNote.class), entityManagerFactory,
-            pool, true, JpaTestEnvironment.GLOBAL_TABLES, Map.of());
+            pool, JpaTestEnvironment.GLOBAL_TABLES, Map.of());
         unitOfWork = new OwnerUnitOfWork(OWNER, entityManagerFactory, shared, transactions,
             JpaTestEnvironment.TRANSACTION_TIMEOUT, translator, validator.tenantTables());
         othersUnitOfWork = new OwnerUnitOfWork(OTHER_OWNER, entityManagerFactory, shared, transactions,

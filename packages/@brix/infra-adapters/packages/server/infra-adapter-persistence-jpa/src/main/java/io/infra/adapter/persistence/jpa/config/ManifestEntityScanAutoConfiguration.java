@@ -13,7 +13,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.orm.jpa.persistenceunit.PersistenceManagedTypes;
@@ -31,7 +30,6 @@ import jakarta.persistence.EntityManagerFactory;
  */
 @AutoConfiguration(before = HibernateJpaAutoConfiguration.class)
 @ConditionalOnClass(EntityManagerFactory.class)
-@ConditionalOnProperty(prefix = "brix.persistence", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class ManifestEntityScanAutoConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(ManifestEntityScanAutoConfiguration.class);

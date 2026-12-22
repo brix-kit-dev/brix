@@ -18,6 +18,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import io.infra.adapter.persistence.jpa.fixture.CrossOwnerQueryRepository;
 import io.infra.adapter.persistence.jpa.fixture.ForeignNote;
@@ -50,14 +51,14 @@ class OwnerPersistenceValidatorTest {
 
     @Test
     void ownersOwnRepositoryIsAccepted() {
-        try (OwnerPersistenceValidator validator = validator(Set.of(OwnedNote.class), true)) {
+        try (OwnerPersistenceValidator validator = validator(Set.of(OwnedNote.class))) {
             assertDoesNotThrow(() -> validator.validateRepository(OwnedNoteRepository.class));
         }
     }
 
     @Test
     void jpqlNamingAnotherOwnersEntityIsRejected() {
-        try (OwnerPersistenceValidator validator = validator(Set.of(OwnedNote.class), true)) {
+        try (OwnerPersistenceValidator validator = validator(Set.of(OwnedNote.class))) {
             assertRejected(() -> validator.validateRepository(CrossOwnerQueryRepository.class),
                 "does not resolve against this owner's entities");
         }
@@ -65,7 +66,7 @@ class OwnerPersistenceValidatorTest {
 
     @Test
     void repositoryOfAnotherOwnersEntityIsRejected() {
-        try (OwnerPersistenceValidator validator = validator(Set.of(OwnedNote.class), true)) {
+        try (OwnerPersistenceValidator validator = validator(Set.of(OwnedNote.class))) {
             assertRejected(() -> validator.validateRepository(ForeignNoteRepository.class),
                 "which is not an entity of this owner");
         }
@@ -73,7 +74,7 @@ class OwnerPersistenceValidatorTest {
 
     @Test
     void nativeQueryIsRejected() {
-        try (OwnerPersistenceValidator validator = validator(Set.of(OwnedNote.class), true)) {
+        try (OwnerPersistenceValidator validator = validator(Set.of(OwnedNote.class))) {
             assertRejected(() -> validator.validateRepository(NativeNoteRepository.class),
                 "declares a native query");
         }
@@ -81,7 +82,7 @@ class OwnerPersistenceValidatorTest {
 
     @Test
     void clearingWithoutFlushingIsRejected() {
-        try (OwnerPersistenceValidator validator = validator(Set.of(OwnedNote.class), true)) {
+        try (OwnerPersistenceValidator validator = validator(Set.of(OwnedNote.class))) {
             assertRejected(() -> validator.validateRepository(UnsafeClearRepository.class),
                 "without flushing it first");
         }
@@ -89,30 +90,34 @@ class OwnerPersistenceValidatorTest {
 
     @Test
     void associationToAnotherOwnersEntityIsRejected() {
-        assertRejected(() -> validator(Set.of(LinkedNote.class), false), "failed validation");
+        assertRejected(() -> validator(Set.of(LinkedNote.class)), "failed validation");
     }
 
     @Test
     void databaseGeneratedIdentifiersAreRejected() {
-        assertRejected(() -> validator(Set.of(GeneratedNote.class), false), "IdGeneratorCapability");
+        assertRejected(() -> validator(Set.of(GeneratedNote.class)), "IdGeneratorCapability");
     }
 
     @Test
     void hardCodedSchemaIsRejected() {
-        assertRejected(() -> validator(Set.of(SchemaPinnedNote.class), false), "hard-codes a schema");
+        assertRejected(() -> validator(Set.of(SchemaPinnedNote.class)), "hard-codes a schema");
     }
 
     @Test
     void vendorAnnotationOutsideTheWhitelistIsRejected() {
-        assertRejected(() -> validator(Set.of(FormulaNote.class), false), "@Formula");
+        assertRejected(() -> validator(Set.of(FormulaNote.class)), "@Formula");
     }
 
     /** Multi-tenant §6.1: a table without tenant_id that is no registered global table fails the start. */
     @Test
     void aTableOfLinksBesideTheEntitysOwnIsRejected() {
-        assertRejected(() -> validator(Set.of(LinkingNote.class), false),
+        JdbcTemplate jdbc = new JdbcTemplate(environment.dataSource);
+        jdbc.execute("CREATE TABLE linked_note (id BIGINT PRIMARY KEY)");
+        jdbc.execute("CREATE TABLE note_link (LinkingNote_id BIGINT, related_id BIGINT)");
+        jdbc.execute("CREATE TABLE note_parent (note_id BIGINT, parent_id BIGINT)");
+        assertRejected(() -> validator(Set.of(LinkingNote.class)),
             "LinkingNote.related maps table note_link beside its entity's, for links or values");
-        assertRejected(() -> validator(Set.of(PointingNote.class), false),
+        assertRejected(() -> validator(Set.of(PointingNote.class)),
             "PointingNote maps table note_parent beside its entity's, for links or values");
     }
 
@@ -120,20 +125,20 @@ class OwnerPersistenceValidatorTest {
     @Test
     void anEntityOnATableOfMessagesIsRejected() {
         assertRejected(() -> OwnerPersistenceValidator.create("owner-a", Set.of(OwnedNote.class),
-                environment.entityManagerFactory, environment.dataSource, false, JpaTestEnvironment.GLOBAL_TABLES,
+                environment.entityManagerFactory, environment.dataSource, JpaTestEnvironment.GLOBAL_TABLES,
                 Map.of("owned_note", "owner-b")),
             "OwnedNote maps table owned_note, a name the platform keeps for the messages and records of 'owner-b'");
     }
 
     @Test
     void mappingWithoutAMigratedTableIsRejected() {
-        assertDoesNotThrow(() -> validator(Set.of(OwnedNote.class, ForeignNote.class), true).close());
-        assertRejected(() -> validator(Set.of(LinkedNote.class, ForeignNote.class), true), "failed validation");
+        assertDoesNotThrow(() -> validator(Set.of(OwnedNote.class, ForeignNote.class)).close());
+        assertRejected(() -> validator(Set.of(LinkedNote.class, ForeignNote.class)), "failed validation");
     }
 
     @Test
     void repositoryNotPackagedWithTheOwnerIsRejected() {
-        OwnerPersistenceValidator validator = validator(Set.of(OwnedNote.class), true);
+        OwnerPersistenceValidator validator = validator(Set.of(OwnedNote.class));
         JpaOwnerPersistence persistence = new JpaOwnerPersistence(
             "owner-a",
             type -> "another-owner",
@@ -148,10 +153,9 @@ class OwnerPersistenceValidatorTest {
         }
     }
 
-    private OwnerPersistenceValidator validator(Set<Class<?>> ownerTypes, boolean validateSchema) {
-        return OwnerPersistenceValidator.create(
-            "owner-a", ownerTypes, environment.entityManagerFactory, environment.dataSource, validateSchema,
-            JpaTestEnvironment.GLOBAL_TABLES, Map.of());
+    private OwnerPersistenceValidator validator(Set<Class<?>> ownerTypes) {
+        return OwnerPersistenceValidator.create("owner-a", ownerTypes, environment.entityManagerFactory,
+            environment.dataSource, JpaTestEnvironment.GLOBAL_TABLES, Map.of());
     }
 
     private static void assertRejected(Executable executable, String reason) {

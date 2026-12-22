@@ -385,9 +385,8 @@ All notable changes to Brix Framework are documented here.
     `@ManyToMany`, any `@JoinTable`, a `@OneToMany` with neither `mappedBy` nor `@JoinColumn`. The tenant filter does
     not see such a table. Map the link as an entity with its `tenant_id`.
   - A host's own access through Hibernate, with repositories or an entity manager of its own or on a second
-    persistence unit, has no owner and is refused as well. So is every access through Hibernate in a host that sets
-    `brix.persistence.enabled` to `false` or brings its own `OwnerPersistenceProvider`: such a host has no owner's unit
-    of work of the adapter's.
+    persistence unit, has no owner and is refused as well. So is every access through Hibernate in a host that brings
+    its own `OwnerPersistenceProvider`: such a host has no owner's unit of work of the adapter's.
 - **A host refuses to start while its container holds a plugin's own Spring Data repository** (root BRX-RS-DATA-025,
   BRX-RS-DATA-026; standard-link plan §11.1, point 45p-3b). A repository that the container built worked on the host's
   own persistence unit, outside the plugin's units of work and the tenant they bind; only the architecture guard's
@@ -1314,6 +1313,10 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The switches that turned the owners' persistence checks off** (root BRX-RS-DATA-031, BRX-RS-DATA-035; standard-link
+  plan §11.1, point 45s-4). `brix.persistence.enabled` and `brix.persistence.schema-validation` have no effect any more;
+  remove them. A host with the persistence adapter gives every owner its unit of work and checks its tables against the
+  database at start. One that has no database leaves the adapter out of its dependencies.
 - **The older login's refresh tokens and selection tickets** (root BRX-RS-DATA-025; standard-link plan §11.1, point
   45q-3). `platform-auth` kept both in tables of its own, through Spring Data repositories that the host's container
   built. Nothing used them since the older password login went (below). The hosted login has refresh tokens and one-time

@@ -28,30 +28,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class PersistenceProperties {
 
     /**
-     * Whether owner persistence units are provided at all. Without them no owner has a unit of work, and Hibernate
-     * reaches the database in one only: the tenant isolation has no switch and refuses every other statement.
-     */
-    private boolean enabled = true;
-
-    /**
      * Deadline of every owner transaction (root blueprint BRX-RS-DATA-011). Statements, including
      * pessimistic lock waits, are cancelled when it expires.
      */
     private Duration transactionTimeout = Duration.ofSeconds(30);
-
-    /**
-     * Whether each owner's tables are validated against the migrated schema at startup
-     * (root blueprint BRX-RS-DATA-031).
-     */
-    private boolean schemaValidation = true;
-
-    public boolean isEnabled() {
-        return enabled;
-    }
-
-    public void setEnabled(boolean enabled) {
-        this.enabled = enabled;
-    }
 
     public Duration getTransactionTimeout() {
         return transactionTimeout;
@@ -59,13 +39,5 @@ public class PersistenceProperties {
 
     public void setTransactionTimeout(Duration transactionTimeout) {
         this.transactionTimeout = transactionTimeout;
-    }
-
-    public boolean isSchemaValidation() {
-        return schemaValidation;
-    }
-
-    public void setSchemaValidation(boolean schemaValidation) {
-        this.schemaValidation = schemaValidation;
     }
 }

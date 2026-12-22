@@ -119,8 +119,7 @@ final class OwnerPersistenceValidator implements AutoCloseable {
      * @param ownerId data owner id
      * @param ownerTypes the owner's entities, embeddables and mapped superclasses
      * @param applicationEntityManagerFactory the shared persistence unit whose settings are reused
-     * @param dataSource data source used for schema validation
-     * @param validateSchema whether the owner's tables are checked against the database
+     * @param dataSource the database the owner's tables are checked against
      * @param globalTables tables without {@code tenant_id} that multi-tenant §6.1 registers
      * @param messagingTables every owner's canonical messaging tables, each with its owner's id
      * @return the validator
@@ -130,7 +129,6 @@ final class OwnerPersistenceValidator implements AutoCloseable {
             Set<Class<?>> ownerTypes,
             EntityManagerFactory applicationEntityManagerFactory,
             DataSource dataSource,
-            boolean validateSchema,
             Set<String> globalTables,
             Map<String, String> messagingTables) {
         Objects.requireNonNull(ownerId, "ownerId must not be null");
@@ -146,7 +144,7 @@ final class OwnerPersistenceValidator implements AutoCloseable {
             types.stream().map(Class::getName).sorted().toList(),
             List.of()));
         factory.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
-        factory.setJpaPropertyMap(validationSettings(applicationEntityManagerFactory, validateSchema));
+        factory.setJpaPropertyMap(validationSettings(applicationEntityManagerFactory));
         factory.setBeanClassLoader(types.iterator().next().getClassLoader());
         try {
             factory.afterPropertiesSet();
@@ -307,16 +305,14 @@ final class OwnerPersistenceValidator implements AutoCloseable {
             .anyMatch(annotation -> annotation.annotationType().getName().equals(annotationName));
     }
 
-    private static Map<String, Object> validationSettings(
-            EntityManagerFactory applicationEntityManagerFactory,
-            boolean validateSchema) {
+    private static Map<String, Object> validationSettings(EntityManagerFactory applicationEntityManagerFactory) {
         Map<String, Object> settings = new HashMap<>();
         applicationEntityManagerFactory.getProperties().forEach((key, value) -> {
             if (value != null && inherited(key)) {
                 settings.put(key, value);
             }
         });
-        settings.put(AvailableSettings.HBM2DDL_AUTO, validateSchema ? "validate" : "none");
+        settings.put(AvailableSettings.HBM2DDL_AUTO, "validate");
         return settings;
     }
 

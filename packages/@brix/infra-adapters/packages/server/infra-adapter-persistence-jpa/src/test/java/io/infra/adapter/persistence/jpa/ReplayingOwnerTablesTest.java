@@ -90,7 +90,7 @@ class ReplayingOwnerTablesTest {
         EntityManagerFactory factory = mock(EntityManagerFactory.class);
         when(factory.unwrap(SessionFactoryImplementor.class))
             .thenReturn(mock(SessionFactoryImplementor.class, RETURNS_DEEP_STUBS));
-        return new OwnerPersistenceUnits(factory, new JpaTransactionManager(factory), h2, Duration.ofSeconds(5), true,
+        return new OwnerPersistenceUnits(factory, new JpaTransactionManager(factory), h2, Duration.ofSeconds(5),
             manifests);
     }
 

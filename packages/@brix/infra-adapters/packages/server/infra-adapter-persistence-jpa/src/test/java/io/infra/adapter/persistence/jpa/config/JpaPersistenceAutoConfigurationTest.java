@@ -220,13 +220,24 @@ class JpaPersistenceAutoConfigurationTest {
     }
 
     @Test
-    void adapterCanBeDisabled() {
-        jpaRunner
-            .withPropertyValues("brix.persistence.enabled=false")
+    void noSettingSwitchesTheOwnersPersistenceOff() {
+        jpaRunner.withPropertyValues("brix.persistence.enabled=false")
+            .run(context -> assertEquals(1, context.getBeansOfType(OwnerPersistenceProvider.class).size()));
+    }
+
+    @Test
+    void noSettingSwitchesTheCheckOfTheOwnersTablesOff() {
+        // Root BRX-RS-DATA-031, BRX-RS-DATA-035 (convergence list point 45s-4): the owner's table is not there.
+        jpaRunner.withUserConfiguration(OwnerScan.class)
+            .withPropertyValues("brix.persistence.schema-validation=false", "spring.jpa.hibernate.ddl-auto=none")
             .run(context -> {
-                assertTrue(context.getStartupFailure() == null, () -> String.valueOf(context.getStartupFailure()));
-                assertFalse(context.containsBean("ownerPersistenceUnits"));
-                assertTrue(context.getBeansOfType(OwnerPersistenceProvider.class).isEmpty());
+                OwnerPersistenceProvider owners = context.getBean(OwnerPersistenceProvider.class);
+
+                PersistenceCapabilityException refused =
+                    assertThrows(PersistenceCapabilityException.class, () -> owners.forOwner("test-owner"));
+
+                assertTrue(refused.getCause().getMessage().contains("failed validation"),
+                    refused.getCause().getMessage());
             });
     }
 
@@ -260,6 +271,11 @@ class JpaPersistenceAutoConfigurationTest {
     @Configuration(proxyBeanMethods = false)
     @AutoConfigurationPackage(basePackages = "com.example.host")
     static class ApplicationInAPackageOfItsOwn {
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EntityScan(basePackageClasses = TenantRecord.class)
+    static class OwnerScan {
     }
 
     @Configuration(proxyBeanMethods = false)

@@ -72,7 +72,6 @@ import io.runtime.sdk.capability.PersistenceCapability;
 @AutoConfiguration(after = HibernateJpaAutoConfiguration.class)
 @ConditionalOnClass({EntityManagerFactory.class, JpaRepositoryFactory.class, SessionImplementor.class})
 @ConditionalOnBean({EntityManagerFactory.class, PlatformTransactionManager.class, DataSource.class})
-@ConditionalOnProperty(prefix = "brix.persistence", name = "enabled", havingValue = "true", matchIfMissing = true)
 @EnableConfigurationProperties(PersistenceProperties.class)
 public class JpaPersistenceAutoConfiguration {
 
@@ -110,7 +109,6 @@ public class JpaPersistenceAutoConfiguration {
             jpaTransactionManager,
             dataSource,
             properties.getTransactionTimeout(),
-            properties.isSchemaValidation(),
             ClassUtils.getDefaultClassLoader())
             .sendingBestEffortEventsWith(bestEffort::getIfAvailable);
     }

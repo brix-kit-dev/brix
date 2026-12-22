@@ -83,7 +83,6 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
     private final JpaTransactionManager transactionManager;
     private final DataSource dataSource;
     private final Duration transactionTimeout;
-    private final boolean validateSchema;
     private final OwnerDirectory owners;
     private final EntityManager sharedEntityManager;
     private final PersistenceFailureTranslator failureTranslator;
@@ -101,7 +100,6 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
      * @param transactionManager JPA transaction manager of {@code entityManagerFactory}
      * @param dataSource data source of {@code entityManagerFactory}
      * @param transactionTimeout deadline of every owner transaction
-     * @param validateSchema whether owner tables are checked against the database at startup
      * @param classLoader class loader that sees every plugin manifest
      */
     public OwnerPersistenceUnits(
@@ -109,9 +107,8 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
             JpaTransactionManager transactionManager,
             DataSource dataSource,
             Duration transactionTimeout,
-            boolean validateSchema,
             ClassLoader classLoader) {
-        this(entityManagerFactory, transactionManager, dataSource, transactionTimeout, validateSchema, classLoader,
+        this(entityManagerFactory, transactionManager, dataSource, transactionTimeout, classLoader,
             TenantIsolationRegister.GLOBAL_TABLES);
     }
 
@@ -124,7 +121,6 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
             JpaTransactionManager transactionManager,
             DataSource dataSource,
             Duration transactionTimeout,
-            boolean validateSchema,
             ClassLoader classLoader,
             Set<String> globalTables) {
         this.globalTables = Set.copyOf(Objects.requireNonNull(globalTables, "globalTables must not be null"));
@@ -136,7 +132,6 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
         }
         this.dataSource = Objects.requireNonNull(dataSource, "dataSource must not be null");
         this.transactionTimeout = Objects.requireNonNull(transactionTimeout, "transactionTimeout must not be null");
-        this.validateSchema = validateSchema;
         this.owners = new OwnerDirectory(classLoader, new PluginManifestLoader());
         this.sharedEntityManager = SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory);
         this.failureTranslator = new PersistenceFailureTranslator(
@@ -288,7 +283,7 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
         requireOneOwnerPerTable(owner.ownerId(), entityTables(),
             type -> owners.ownerOf(type).orElseThrow().ownerId());
         OwnerPersistenceValidator validator = OwnerPersistenceValidator.create(
-            owner.ownerId(), ownerTypes, entityManagerFactory, dataSource, validateSchema,
+            owner.ownerId(), ownerTypes, entityManagerFactory, dataSource,
             globalTables, owners.messagingTables());
         validators.put(owner.ownerId(), validator);
         OwnerUnitOfWork unitOfWork = new OwnerUnitOfWork(
@@ -471,9 +466,6 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
      * BRX-RS-MESSAGE-026, Kafka design §14 K19).
      */
     private void requireCanonical(String ownerId, CanonicalMessagingTables.Kind kind, String table) {
-        if (!validateSchema) {
-            return;
-        }
         try {
             MessagingTableCheck.require(dataSource, ownerId, kind, OwnerTenantTables.normalize(table));
         } catch (IllegalStateException mismatch) {
