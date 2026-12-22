@@ -25,8 +25,9 @@ import java.util.UUID;
  * for the payload and a reliability; subscribers declare it under {@code events.subscribes}, and the runtime routes on
  * those declarations. The event says what only its plugin knows: {@link #eventTypeId()} names the type,
  * {@link #getRoutingKey()} is the partition key whose order subscribers see within the type, {@link #payload()} is what
- * is sent, and the constructor takes the tenant it belongs to, or {@link EventScope#PLATFORM}. The producer and the
- * schema version are not the event's to say: the runtime takes them from the plugin and its manifest.</p>
+ * is sent, and the constructor takes the tenant it belongs to, or {@link EventScope#PLATFORM}. The rest of the envelope
+ * is not the event's to say: the runtime takes the producer and the schema version from the plugin and its manifest,
+ * and the trace from the current call.</p>
  *
  * <h3>Usage Example</h3>
  * <pre>{@code
@@ -66,9 +67,6 @@ public abstract class IntegrationEvent {
     private final String eventId = UUID.randomUUID().toString();
     private final Instant timestamp = Instant.now();
     private final String tenantId;
-    private String correlationId;
-    private String causationId;
-    private String traceId;
 
     /**
      * Creates a TENANT event. The runtime publishes it only for a tenant the publisher's unit of work reaches (root
@@ -108,33 +106,19 @@ public abstract class IntegrationEvent {
     /**
      * Returns the event type the publishing plugin declares under {@code events.publishes}.
      *
-     * <p>An owner outbox records this id rather than the Java class name (root BRX-RS-MESSAGE-021). The
-     * default is the simple class name without a trailing {@code Event}; override it when the manifest
-     * uses another id.</p>
-     *
      * @return the manifest event type
      * @since 3.2.0
      */
-    public String eventTypeId() {
-        String name = getClass().getSimpleName();
-        return name.endsWith("Event") && name.length() > "Event".length()
-            ? name.substring(0, name.length() - "Event".length())
-            : name;
-    }
+    public abstract String eventTypeId();
 
     /**
-     * Returns the payload an owner outbox records for this event.
+     * Returns what is sent. The runtime writes it as JSON and checks it against the schema the manifest declares for
+     * the event type; subscribers decode it into the payload type their handlers declare.
      *
-     * <p>Subscribers decode it into the payload type their handlers declare, so an event published through
-     * an owner's outbox returns its typed payload. The default has none, and such a publish fails.</p>
-     *
-     * @return the payload
-     * @throws UnsupportedOperationException when the event does not define its payload
+     * @return the payload, not null: the runtime refuses an event without one with {@code event.payload_invalid}
      * @since 3.2.0
      */
-    public Object payload() {
-        throw new UnsupportedOperationException(getClass().getName() + " does not define the payload its outbox records");
-    }
+    public abstract Object payload();
 
     /**
      * Returns whether the event belongs to one tenant or to the platform (root BRX-RS-MESSAGE-021): what the
@@ -162,7 +146,7 @@ public abstract class IntegrationEvent {
      *
      * @return the event id
      */
-    public String getEventId() {
+    public final String getEventId() {
         return eventId;
     }
 
@@ -171,75 +155,8 @@ public abstract class IntegrationEvent {
      *
      * @return the time
      */
-    public Instant getTimestamp() {
+    public final Instant getTimestamp() {
         return timestamp;
-    }
-
-    public String getCorrelationId() {
-        return correlationId;
-    }
-
-    /**
-     * Set correlation ID
-     *
-     * <p>Usually set automatically by Runtime Shell, modules can also set manually to correlate with specific requests</p>
-     *
-     * @param correlationId correlation ID
-     * @return current event instance (supports method chaining)
-     */
-    public IntegrationEvent withCorrelationId(String correlationId) {
-        this.correlationId = correlationId;
-        return this;
-    }
-
-    public String getCausationId() {
-        return causationId;
-    }
-
-    /**
-     * Set causation ID
-     *
-     * @param causationId event ID that triggered this event
-     * @return current event instance
-     */
-    public IntegrationEvent withCausationId(String causationId) {
-        this.causationId = causationId;
-        return this;
-    }
-
-    /**
-     * Get distributed trace ID.
-     *
-     * @return trace identifier for OpenTelemetry correlation
-     * @since 3.2.0
-     */
-    public String getTraceId() {
-        return traceId;
-    }
-
-    /**
-     * Set distributed trace ID.
-     *
-     * <p>Typically called by the EventBus adapter to auto-populate from the
-     * current OpenTelemetry span context or MDC at publish time.</p>
-     *
-     * @param traceId distributed trace identifier
-     * @since 3.2.0
-     */
-    public void setTraceId(String traceId) {
-        this.traceId = traceId;
-    }
-
-    /**
-     * Set distributed trace ID (fluent API).
-     *
-     * @param traceId distributed trace identifier
-     * @return current event instance (supports method chaining)
-     * @since 3.2.0
-     */
-    public IntegrationEvent withTraceId(String traceId) {
-        this.traceId = traceId;
-        return this;
     }
 
     @Override

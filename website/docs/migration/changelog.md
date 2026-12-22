@@ -473,18 +473,16 @@ All notable changes to Brix Framework are documented here.
   submission, removed below, took under another scope before the upgrade is not found after it; no caller in either
   repository named one. The command still carries the type as `idempotencyScope`, which this runtime does not read, for
   a host that goes back to the version before.
-- **The runtime fills in no partition key, time or event id** (standard-link plan §11.1, point 45n-1). An event whose
-  `getRoutingKey()` was null or blank went out with its event id as the partition key, and a BEST_EFFORT event without
-  its time with the time it was sent. Both are now refused in the publish call with `event.invalid`
-  (`partition_key_missing`, `occurred_at_missing`), whatever the reliability, before anything is written or sent; a
-  CRITICAL or STANDARD event without its time failed with a `NullPointerException` before. A message without its event
+- **The runtime fills in no partition key or event id** (standard-link plan §11.1, point 45n-1). An event whose
+  `getRoutingKey()` was null or blank went out with its event id as the partition key. It is now refused in the publish
+  call with `event.invalid` (`partition_key_missing`), whatever the reliability, before anything is written or sent. An
+  event always has its time: when it was created (point 45t-4, in the Removed section). A message without its event
   id no longer takes its message id instead, and its kind, scope and reliability are read only as the runtime writes
   them, in capitals. So the relay parks an outbox row with a blank event id, or with the `GLOBAL` scope that the older
   outboxes of platform-tenant and platform-identity allow, as `OUTBOX_INVALID_ROW` when it claims it, instead of
   sending it; and the consumer parks a Kafka record like that, or one whose tenant is written as a string or whose
-  other members are not strings, as `EVENT_ENVELOPE_INVALID`, instead of reading it. The correlation and the trace
-  context the runtime gives a message that names none are as before. The platform's events and commands carry all of
-  these, as written, so nothing changes for them.
+  other members are not strings, as `EVENT_ENVELOPE_INVALID`, instead of reading it. The platform's events and commands
+  carry all of these, as written, so nothing changes for them.
 - **A token names its tenant in `tid` only** (standard-link plan §11.1, point 45m-3). The host read a token's tenant
   from `tenant_id`, which the multi-tenant contract does not name; the issuer wrote it next to the contract's `tid` in
   actor and subject tokens, and alone in the platform administrator's view token. The issuer now writes `tid` only,
@@ -1302,6 +1300,16 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **An event's own correlation, causation and trace** (root BRX-RS-MESSAGE-021; standard-link plan §11.1, point 45t-4).
+  `getCorrelationId`, `getCausationId` and `getTraceId` of `IntegrationEvent` are gone with their setters. The runtime
+  takes the trace of an event or a command, `tracestate` included, from the call it runs, and starts a new one outside
+  any call. It no longer reads `traceparent`, `tracestate` and `correlationId` from the logging context, where a host's
+  filter may have put a caller's headers unchecked. A message is correlated by its own id, as it was on a host without
+  such a filter.
+  `getEventId()` and `getTimestamp()` are final, and `eventTypeId()` and `payload()` are abstract: the default type came
+  from the class name, and the default payload threw. So the refusal `occurred_at_missing` cannot happen any more. An
+  event whose `payload()` is null is refused with `payload_missing` whatever its schema says, and one without a type as
+  `not_declared`; an exception that one of the event's own methods throws comes out of the publish call as it is.
 - **What an `IntegrationEvent` said and nobody read** (root BRX-RS-MESSAGE-021; standard-link plan §11.1, point 45t-3).
   Its source module, its class name as `getEventType()`, `getVersion()`, `getSchemaVersion()` with its setters,
   `MIN_SUPPORTED_SCHEMA_VERSION`, `getTargetModules()`, `getMetadata()` and `Serializable` are gone, and so are

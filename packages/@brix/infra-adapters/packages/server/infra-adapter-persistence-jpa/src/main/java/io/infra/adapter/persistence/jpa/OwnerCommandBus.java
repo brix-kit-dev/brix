@@ -6,13 +6,11 @@
  */
 package io.infra.adapter.persistence.jpa;
 
-import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -23,7 +21,6 @@ import java.util.concurrent.CompletableFuture;
 
 import javax.sql.DataSource;
 
-import org.slf4j.MDC;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -39,6 +36,7 @@ import io.runtime.orchestrator.event.PayloadLimit;
 import io.runtime.sdk.capability.CommandReceipt;
 import io.runtime.sdk.capability.CommandSubmission;
 import io.runtime.sdk.capability.CommandSubmitException;
+import io.runtime.sdk.plugin.TraceContext;
 
 /**
  * Where an Owner's typed command clients write (root BRX-RS-MESSAGE-010 to MESSAGE-013; Kafka design §14 K22): each
@@ -63,8 +61,6 @@ import io.runtime.sdk.capability.CommandSubmitException;
  * @since 3.3.0
  */
 final class OwnerCommandBus implements CommandSender {
-
-    private static final SecureRandom RANDOM = new SecureRandom();
 
     private final String ownerId;
     private final String outbox;
@@ -121,6 +117,7 @@ final class OwnerCommandBus implements CommandSender {
         Long tenantId = tenantOf(command, transaction);
         String commandId = UUID.randomUUID().toString();
         String payload = column(command);
+        TraceContext trace = MessageTrace.current();
         Instant now = clock.instant();
         try {
             jdbc.update("INSERT INTO " + outbox + " (message_id, event_id, message_kind, message_type, event_type,"
@@ -139,10 +136,10 @@ final class OwnerCommandBus implements CommandSender {
                 tenantId,
                 command.partitionKey(),
                 Timestamp.from(now),
-                firstText(MDC.get("correlationId"), commandId),
+                commandId,
                 null,
-                traceparent(),
-                MDC.get("tracestate"),
+                trace.traceparent(),
+                trace.tracestate(),
                 payload,
                 Timestamp.from(now),
                 Timestamp.from(now));
@@ -244,28 +241,5 @@ final class OwnerCommandBus implements CommandSender {
             payloadPlaceholder = placeholder;
         }
         return placeholder;
-    }
-
-    private static String traceparent() {
-        String current = MDC.get("traceparent");
-        if (current != null && current.matches("00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}")) {
-            return current;
-        }
-        byte[] trace = new byte[16];
-        byte[] span = new byte[8];
-        RANDOM.nextBytes(trace);
-        RANDOM.nextBytes(span);
-        trace[0] |= 1;
-        span[0] |= 1;
-        return "00-" + HexFormat.of().formatHex(trace) + "-" + HexFormat.of().formatHex(span) + "-01";
-    }
-
-    private static String firstText(String... values) {
-        for (String value : values) {
-            if (value != null && !value.isBlank()) {
-                return value;
-            }
-        }
-        return null;
     }
 }

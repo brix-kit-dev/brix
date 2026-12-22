@@ -87,8 +87,6 @@ class IdentityAuditFactsTest {
         verify(outbox, org.mockito.Mockito.times(3)).publishIntegration(published.capture());
         List<IntegrationEvent> events = published.getAllValues();
         assertEquals("4bf92f3577b34da6a3ce929d0e0e4736", ((IdentityAuditFact) events.get(0).payload()).traceId());
-        assertEquals("4bf92f3577b34da6a3ce929d0e0e4736", events.get(0).getTraceId(),
-            "the outbox envelope continues the same trace");
         assertTrue(events.subList(1, 3).stream().allMatch(event -> ((IdentityAuditFact) event.payload()).traceId() == null),
             "without a usable trace id the platform audit owner takes the delivery's trace");
     }

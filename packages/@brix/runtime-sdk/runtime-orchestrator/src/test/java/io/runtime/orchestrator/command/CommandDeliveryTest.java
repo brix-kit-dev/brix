@@ -72,6 +72,7 @@ import io.runtime.sdk.error.PolicyAuditException;
 import io.runtime.sdk.plugin.CommandHandler;
 import io.runtime.sdk.plugin.CommandInvocation;
 import io.runtime.sdk.plugin.IdempotencyContext;
+import io.runtime.sdk.plugin.TraceContext;
 import io.runtime.sdk.query.BrixQueryException;
 
 /**
@@ -300,12 +301,15 @@ class CommandDeliveryTest {
         // Root BRX-RS-ERROR-013, ERROR-017 item 7 (standard-link plan D133): the handler's log lines, and the failure log
         // of a notification sent at the commit, carry the command's trace; the consumer's thread gets its own back.
         List<String> whileHandled = new ArrayList<>();
-        handler.whileHandling = () -> whileHandled.addAll(Arrays.asList(MDC.get("traceparent"), MDC.get("traceId")));
+        handler.whileHandling = () -> whileHandled.addAll(Arrays.asList(MDC.get("traceparent"), MDC.get("traceId"),
+            RuntimeInvocations.current().flatMap(RuntimeInvocation::trace).map(TraceContext::tracestate)
+                .orElse(null)));
         MDC.put("traceId", "the-consumer-thread");
 
         delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0").withTraceContext(TRACEPARENT, "vendor=1"));
 
-        assertEquals(List.of(TRACEPARENT, "4bf92f3577b34da6a3ce929d0e0e4736"), whileHandled);
+        assertEquals(List.of(TRACEPARENT, "4bf92f3577b34da6a3ce929d0e0e4736", "vendor=1"), whileHandled,
+            "in the logging context, and in the call the handler's own messages take it from");
         assertEquals(List.of("4bf92f3577b34da6a3ce929d0e0e4736"), traceIdsAtCommit);
         assertEquals("the-consumer-thread", MDC.get("traceId"));
         assertNull(MDC.get("traceparent"));

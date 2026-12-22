@@ -33,7 +33,7 @@ import java.util.Objects;
  * @param producerPluginId producer plugin identity supplied by Runtime Shell
  * @param scope platform or tenant scope
  * @param tenantId tenant id, required only for {@link EventScope#TENANT}
- * @param correlationId correlation id propagated by Runtime Shell
+ * @param correlationId what the event is correlated by: its own id, until the runtime passes a call's correlation on
  * @param causationId causation event id, when available
  * @param traceparent W3C trace context
  * @param partitionKey ordering key scoped to an aggregate or equivalent partition

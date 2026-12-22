@@ -50,8 +50,7 @@ public class EventPublishException extends BrixException {
      */
     public enum Code implements ErrorCode {
         /**
-         * The event has no partition key (a routing key that is null or blank) or no time
-         * ({@link ErrorCategory#INTERNAL}).
+         * The event has no partition key: its routing key is null or blank ({@link ErrorCategory#INTERNAL}).
          */
         INVALID_EVENT("event.invalid", ErrorCategory.INTERNAL),
 

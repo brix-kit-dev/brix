@@ -6,13 +6,11 @@
  */
 package io.infra.adapter.persistence.jpa;
 
-import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -26,7 +24,6 @@ import javax.sql.DataSource;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.slf4j.MDC;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -44,6 +41,7 @@ import io.runtime.sdk.capability.EventPublishException;
 import io.runtime.sdk.event.EventReliability;
 import io.runtime.sdk.event.EventScope;
 import io.runtime.sdk.event.IntegrationEvent;
+import io.runtime.sdk.plugin.TraceContext;
 
 /**
  * Publishes one owner's integration events into its own outbox, in its own transaction (root
@@ -56,9 +54,10 @@ import io.runtime.sdk.event.IntegrationEvent;
  * at once. A TENANT event may only name a tenant the transaction already reaches: subscribers run in that
  * tenant's scope, so the producer must not choose it freely. The relay delivers the committed rows.</p>
  *
- * <p>The envelope carries the event's own partition key, its {@link IntegrationEvent#getRoutingKey()}, and its own
- * time: the bus refuses an event of any reliability that names either not, and fills neither in (root
- * BRX-RS-MESSAGE-021; convergence list point 45n-1).</p>
+ * <p>The envelope carries the event's own partition key, its {@link IntegrationEvent#getRoutingKey()}: the bus refuses
+ * an event of any reliability that names none, and fills none in (root BRX-RS-MESSAGE-021; convergence list point
+ * 45n-1). The trace is the current call's ({@link MessageTrace}). The event is correlated by itself: the runtime passes
+ * no call's correlation on yet, and no causation.</p>
  *
  * <p>Every payload is measured, as the platform's codec writes it and as the transports carry it, and then checked
  * against the schema the manifest declares for its event type, before a CRITICAL or STANDARD event is written to the
@@ -79,10 +78,6 @@ final class OwnerOutboxEventBus implements EventBusCapability {
 
     private static final Logger log = LoggerFactory.getLogger(OwnerOutboxEventBus.class);
 
-    private static final String MDC_CORRELATION_ID = "correlationId";
-    private static final String MDC_TRACEPARENT = "traceparent";
-    private static final String MDC_TRACESTATE = "tracestate";
-    private static final SecureRandom RANDOM = new SecureRandom();
 
     private final String ownerId;
     private final String outbox;
@@ -138,7 +133,7 @@ final class OwnerOutboxEventBus implements EventBusCapability {
     public void publishIntegration(IntegrationEvent event) {
         Objects.requireNonNull(event, "event must not be null");
         String eventType = event.eventTypeId();
-        PluginManifest.EventPublish publication = publications.get(eventType);
+        PluginManifest.EventPublish publication = eventType == null ? null : publications.get(eventType);
         if (publication == null) {
             throw refused(EventPublishException.Code.UNDECLARED_EVENT, event, "not_declared", null);
         }
@@ -147,12 +142,8 @@ final class OwnerOutboxEventBus implements EventBusCapability {
         if (partitionKey == null || partitionKey.isBlank()) {
             throw refused(EventPublishException.Code.INVALID_EVENT, event, "partition_key_missing", null);
         }
-        Instant occurredAt = event.getTimestamp();
-        if (occurredAt == null) {
-            throw refused(EventPublishException.Code.INVALID_EVENT, event, "occurred_at_missing", null);
-        }
         if (reliability == EventReliability.BEST_EFFORT) {
-            publishBestEffort(event, eventType, publication, partitionKey, occurredAt);
+            publishBestEffort(event, eventType, publication, partitionKey);
             return;
         }
         if (outbox == null) {
@@ -170,6 +161,7 @@ final class OwnerOutboxEventBus implements EventBusCapability {
         EventScope scope = event.scope();
         Long tenantId = scope == EventScope.TENANT ? tenantOf(event, transaction) : null;
         String payload = checkedPayload(event);
+        TraceContext trace = MessageTrace.current();
         Instant now = clock.instant();
         jdbc.update("INSERT INTO " + outbox + " (message_id, event_id, message_kind, message_type, event_type,"
                 + " schema_version, reliability, producer_plugin_id, scope, tenant_id, partition_key, occurred_at,"
@@ -187,11 +179,11 @@ final class OwnerOutboxEventBus implements EventBusCapability {
             scope.name(),
             tenantId,
             partitionKey,
-            Timestamp.from(occurredAt),
-            firstText(event.getCorrelationId(), MDC.get(MDC_CORRELATION_ID), event.getEventId()),
-            event.getCausationId(),
-            traceparent(event.getTraceId()),
-            MDC.get(MDC_TRACESTATE),
+            Timestamp.from(event.getTimestamp()),
+            event.getEventId(),
+            null,
+            trace.traceparent(),
+            trace.tracestate(),
             payload,
             Timestamp.from(now),
             Timestamp.from(now));
@@ -204,7 +196,7 @@ final class OwnerOutboxEventBus implements EventBusCapability {
      * Inside a transaction the event leaves after it commits, and not at all when it rolls back.
      */
     private void publishBestEffort(IntegrationEvent event, String eventType, PluginManifest.EventPublish publication,
-            String partitionKey, Instant occurredAt) {
+            String partitionKey) {
         EventScope scope = event.scope();
         Long tenantId = null;
         if (scope == EventScope.TENANT) {
@@ -216,6 +208,7 @@ final class OwnerOutboxEventBus implements EventBusCapability {
             tenantId = tenantOf(event, transaction);
         }
         String payload = checkedPayload(event);
+        TraceContext trace = MessageTrace.current();
         CanonicalOutboxMessage message = new CanonicalOutboxMessage(
             event.getEventId(),
             event.getEventId(),
@@ -227,11 +220,11 @@ final class OwnerOutboxEventBus implements EventBusCapability {
             scope.name(),
             tenantId,
             partitionKey,
-            OffsetDateTime.ofInstant(occurredAt, ZoneOffset.UTC),
-            firstText(event.getCorrelationId(), MDC.get(MDC_CORRELATION_ID), event.getEventId()),
-            event.getCausationId(),
-            traceparent(event.getTraceId()),
-            MDC.get(MDC_TRACESTATE),
+            OffsetDateTime.ofInstant(event.getTimestamp(), ZoneOffset.UTC),
+            event.getEventId(),
+            null,
+            trace.traceparent(),
+            trace.tracestate(),
             payload,
             0);
         Runnable send = () -> {
@@ -274,12 +267,10 @@ final class OwnerOutboxEventBus implements EventBusCapability {
     }
 
     private String payload(IntegrationEvent event) {
-        Object payload;
-        try {
-            payload = event.payload();
-        } catch (UnsupportedOperationException none) {
-            // The default payload(): the event defines none for the outbox to record.
-            throw refused(EventPublishException.Code.PAYLOAD_INVALID, event, "payload_missing", none);
+        Object payload = event.payload();
+        if (payload == null) {
+            // Whatever its schema says about null (root BRX-RS-MESSAGE-033 item 3).
+            throw refused(EventPublishException.Code.PAYLOAD_INVALID, event, "payload_missing", null);
         }
         try {
             return MessagePayloads.write(payload);
@@ -372,41 +363,5 @@ final class OwnerOutboxEventBus implements EventBusCapability {
             Throwable cause) {
         log.warn("event=event.publish_refused code={} owner={} type={} event_id={} reason={}", code.wireCode(),
             ownerId, eventType, eventId, reason, cause);
-    }
-
-    private static String traceparent(String traceId) {
-        String current = MDC.get(MDC_TRACEPARENT);
-        if (isTraceparent(current)) {
-            return current;
-        }
-        if (isTraceparent(traceId)) {
-            return traceId;
-        }
-        String trace = traceId != null && traceId.matches("[0-9a-f]{32}") && !traceId.matches("0{32}")
-            ? traceId
-            : randomHex(16);
-        return "00-" + trace + "-" + randomHex(8) + "-01";
-    }
-
-    private static boolean isTraceparent(String value) {
-        return value != null
-            && value.matches("00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}")
-            && !value.substring(3, 35).matches("0{32}")
-            && !value.substring(36, 52).matches("0{16}");
-    }
-
-    private static String randomHex(int bytes) {
-        byte[] buffer = new byte[bytes];
-        RANDOM.nextBytes(buffer);
-        return HexFormat.of().formatHex(buffer);
-    }
-
-    private static String firstText(String... values) {
-        for (String value : values) {
-            if (value != null && !value.isBlank()) {
-                return value;
-            }
-        }
-        return null;
     }
 }

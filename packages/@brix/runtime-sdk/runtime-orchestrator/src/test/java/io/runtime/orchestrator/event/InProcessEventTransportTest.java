@@ -55,6 +55,7 @@ import io.runtime.sdk.capability.PersistenceCapabilityException;
 import io.runtime.sdk.event.EventReliability;
 import io.runtime.sdk.plugin.EventHandler;
 import io.runtime.sdk.plugin.EventInvocation;
+import io.runtime.sdk.plugin.TraceContext;
 
 /**
  * Events reach each subscriber in its owner's unit of work, once per inbox, with the envelope's tenant
@@ -251,13 +252,16 @@ class InProcessEventTransportTest {
         // Root BRX-RS-ERROR-013, ERROR-017 item 7 (standard-link plan D133): the handler's log lines, and the failure log
         // of a notification sent at the commit, carry the delivered event's trace; the relay's thread gets its own back.
         List<String> whileHandled = new ArrayList<>();
-        whileHandling = () -> whileHandled.addAll(Arrays.asList(MDC.get("traceparent"), MDC.get("traceId")));
+        whileHandling = () -> whileHandled.addAll(Arrays.asList(MDC.get("traceparent"), MDC.get("traceId"),
+            RuntimeInvocations.current().flatMap(RuntimeInvocation::trace).map(TraceContext::traceparent)
+                .orElse(null)));
         MDC.put("traceId", "the-relay-thread");
 
         transport().publish(traced("event-1"));
 
         assertEquals(List.of("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
-            "4bf92f3577b34da6a3ce929d0e0e4736"), whileHandled);
+            "4bf92f3577b34da6a3ce929d0e0e4736", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"),
+            whileHandled, "in the logging context, and in the call the handler's own messages take it from");
         assertEquals(List.of("4bf92f3577b34da6a3ce929d0e0e4736"), traceIdsAtCommit);
         assertEquals("the-relay-thread", MDC.get("traceId"));
         assertNull(MDC.get("traceparent"));

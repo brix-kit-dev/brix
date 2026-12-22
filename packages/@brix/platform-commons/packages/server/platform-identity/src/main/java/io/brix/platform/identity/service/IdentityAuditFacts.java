@@ -37,8 +37,8 @@ import io.runtime.sdk.security.RequestMetadataMasking;
  * BRX-RS-MESSAGE-022).</p>
  *
  * <p>Fields are typed (super-admin §5, BRX-SA-AUDIT-001): no description, e-mail address or token. The
- * client address leaves as its masked network prefix. The trace id is the invocation's, as the trace
- * filter put it in the log context; without one the platform audit owner takes the delivery's trace.</p>
+ * client address leaves as its masked network prefix. The trace id is the invocation's, as the runtime put
+ * it in the logging context; without one the platform audit owner takes the delivery's trace.</p>
  */
 public final class IdentityAuditFacts {
 
@@ -108,8 +108,7 @@ public final class IdentityAuditFacts {
             String targetId,
             String reasonCode,
             String clientAddress) {
-        String traceId = currentTraceId();
-        IdentityAuditFactRecordedEvent event = new IdentityAuditFactRecordedEvent(new IdentityAuditFact(
+        outbox.publishIntegration(new IdentityAuditFactRecordedEvent(new IdentityAuditFact(
             action,
             actorIdentityId,
             EXECUTION_IDENTITY,
@@ -119,12 +118,8 @@ public final class IdentityAuditFacts {
             true,
             Objects.requireNonNull(reasonCode, "reasonCode must not be null"),
             null,
-            traceId,
-            RequestMetadataMasking.maskAddress(clientAddress)));
-        if (traceId != null) {
-            event.withTraceId(traceId);
-        }
-        outbox.publishIntegration(event);
+            currentTraceId(),
+            RequestMetadataMasking.maskAddress(clientAddress))));
     }
 
     private static String currentTraceId() {

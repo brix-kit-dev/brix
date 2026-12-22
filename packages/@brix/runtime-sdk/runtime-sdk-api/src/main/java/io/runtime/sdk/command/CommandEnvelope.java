@@ -25,7 +25,8 @@ import io.runtime.sdk.event.EventScope;
  * @param producerPluginId producer plugin identity supplied by Runtime Shell
  * @param scope platform or tenant scope
  * @param tenantId tenant id, required only for {@link EventScope#TENANT}
- * @param correlationId correlation id propagated by Runtime Shell
+ * @param correlationId what the command is correlated by: its own id, until the runtime passes a call's
+ *     correlation on
  * @param causationId direct cause message id, when available
  * @param traceparent W3C trace context
  * @param tracestate optional W3C trace state

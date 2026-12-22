@@ -113,6 +113,11 @@ class PayloadHostSettingsTest {
         }
 
         @Override
+        public String eventTypeId() {
+            return "ChargeRecorded";
+        }
+
+        @Override
         public String getRoutingKey() {
             return "member-7";
         }
@@ -127,6 +132,11 @@ class PayloadHostSettingsTest {
     static final class ChargeNoticedEvent extends IntegrationEvent {
         ChargeNoticedEvent() {
             super(EventScope.PLATFORM);
+        }
+
+        @Override
+        public String eventTypeId() {
+            return "ChargeNoticed";
         }
 
         @Override

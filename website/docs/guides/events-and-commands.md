@@ -276,9 +276,9 @@ same on every host, and neither a host nor a plugin can turn them off:
   a place in its own document (`#/$defs/...`). The schemas a schema refers to compile with it when your plugin
   starts, so a reference that leads nowhere stops the plugin, not an event.
 
-A payload that breaks its schema is refused in the publish call with `event.payload_invalid`, like a missing payload
-(see the table below): nothing is written or sent, and the exception rolls your unit of work back, so the business
-change and the event commit together or not at all. If your code catches it, your change commits without the event.
+A payload that breaks its schema is refused in the publish call with `event.payload_invalid` (see the table below):
+nothing is written or sent, and the exception rolls your unit of work back, so the business change and the event
+commit together or not at all. If your code catches it, your change commits without the event.
 The WARN line lists each violation by where it is and the rule it breaks, such as
 `violations=[/targetId maxLength, /tenantId required, (root) additionalProperties]`, never a value of the payload: a
 missing member is named by the schema's name for it, an extra one only by the object it is in, and a member name your
@@ -330,6 +330,8 @@ public final class SampleOrderPlaced extends IntegrationEvent {
 - `getRoutingKey()` is the partition key: a subscriber sees the `SampleOrderPlaced` events of one order in publish
   order. It must not be null or blank: the runtime refuses such an event, it does not take the event id instead.
 - `payload()` is what subscribers receive: the api record that the schema describes.
+- The rest of the envelope is the runtime's: the event's id and time, the schema version your manifest declares, and the
+  trace of the call you publish in.
 - The constructor is package-private, so only the core creates the event.
 
 ### 4. Publish inside your unit of work
@@ -370,8 +372,8 @@ handler that runs into one is retried and then parked:
 | `event.undeclared` | The event type is not under your `events.publishes` (`not_declared`), its `reliability` is not one the runtime knows (`reliability_invalid`), or a CRITICAL or STANDARD event has no `data.outbox` to go to (`no_outbox`) | 500 |
 | `event.no_active_transaction` | A CRITICAL or STANDARD event outside your unit of work (`no_unit_of_work`) or in a read-only one (`read_only`; a GET endpoint runs read-only), or a TENANT BEST_EFFORT event outside your unit of work (`no_unit_of_work`) | 500 |
 | `event.tenant_unreached` | A TENANT event names a tenant your unit of work does not reach (`tenant_unreached`) | 500 |
-| `event.invalid` | An event whose `getRoutingKey()` is null or blank (`partition_key_missing`), or one whose `getTimestamp()` is null (`occurred_at_missing`) | 500 |
-| `event.payload_invalid` | The event has no `payload()` (`payload_missing`), its payload does not write, such as a getter that throws (`payload_unwritable`), it does not read back, such as a number of more than 1,000 digits (`payload_unreadable`), or it breaks its schema (`schema_violation`, see [How the runtime checks a payload](#how-the-runtime-checks-a-payload)) | 500 |
+| `event.invalid` | An event whose `getRoutingKey()` is null or blank (`partition_key_missing`) | 500 |
+| `event.payload_invalid` | The event's `payload()` is null (`payload_missing`), it does not write, such as a getter that throws (`payload_unwritable`), it does not read back, such as a number of more than 1,000 digits (`payload_unreadable`), or it breaks its schema (`schema_violation`, see [How the runtime checks a payload](#how-the-runtime-checks-a-payload)) | 500 |
 | `event.payload_too_large` | The payload takes more than 262,144 UTF-8 bytes, as written or as carried (`payload_too_large`, see [How large a payload may be](#how-large-a-payload-may-be)) | 500 |
 
 The exception carries the code, the event type as `eventType` and the cause, and for `event.payload_too_large` the

@@ -32,7 +32,8 @@ Every message travels in the same canonical envelope, built by the runtime rathe
 | `producerPluginId` | The plugin that published it, bound by the runtime from the publishing code |
 | `scope`, `tenantId` | TENANT with its tenant, or PLATFORM with none; the tenant must be one the publishing unit of work reaches |
 | `partitionKey` | The key whose order subscribers see within the type (the event's routing key) |
-| `correlationId`, `causationId`, `traceparent` | Tracing across plugins |
+| `traceparent`, `tracestate` | The trace of the call it was sent in, or a new one outside any call |
+| `correlationId`, `causationId` | The message's own id, and nothing: the runtime does not pass them on from one message to the next yet |
 | `payload` | The JSON the schema describes |
 | `reliability` | CRITICAL, STANDARD or BEST_EFFORT, from the manifest |
 

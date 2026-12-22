@@ -320,6 +320,18 @@ class OwnerCommandBusTest {
     }
 
     @Test
+    void aCommandContinuesTheTraceOfTheCurrentCallAndIsCorrelatedByItself() {
+        CommandSubmission submitted =
+            MessageTraceTest.inACall(() -> bus.send(command(new Reserve("sku-1"), "o-8", null)));
+
+        Map<String, Object> row = jdbc.queryForMap("SELECT traceparent, tracestate, correlation_id FROM " + outbox
+            + " WHERE message_id = ?", submitted.commandId());
+        assertEquals(MessageTraceTest.CALL.traceparent(), row.get("traceparent"));
+        assertEquals(MessageTraceTest.CALL.tracestate(), row.get("tracestate"));
+        assertEquals(submitted.commandId(), row.get("correlation_id"));
+    }
+
+    @Test
     void aCommandOutsideAnyTransactionIsWrittenOnItsOwn() {
         CommandSubmission submitted = bus.send(command(new Reserve("sku-1"), "o-8", null));
 

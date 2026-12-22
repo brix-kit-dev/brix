@@ -15,7 +15,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -80,10 +82,15 @@ class OwnerOutboxEventBusTest {
     private TransactionTemplate transactions;
     private OwnerOutboxEventBus bus;
 
-    /** A tenant fact whose manifest id comes from the class name. */
+    /** A tenant fact the manifest declares. */
     static final class MemberAcceptedEvent extends IntegrationEvent {
         MemberAcceptedEvent(long tenantId) {
             super(tenantId);
+        }
+
+        @Override
+        public String eventTypeId() {
+            return "MemberAccepted";
         }
 
         @Override
@@ -125,6 +132,11 @@ class OwnerOutboxEventBusTest {
         }
 
         @Override
+        public String eventTypeId() {
+            return "Heartbeat";
+        }
+
+        @Override
         public String getRoutingKey() {
             return "heartbeat";
         }
@@ -141,6 +153,11 @@ class OwnerOutboxEventBusTest {
         }
 
         @Override
+        public String eventTypeId() {
+            return "Undeclared";
+        }
+
+        @Override
         public String getRoutingKey() {
             return "undeclared";
         }
@@ -151,17 +168,15 @@ class OwnerOutboxEventBusTest {
         }
     }
 
-    /** The declared MemberAccepted or BEST_EFFORT Heartbeat with the partition key and the time it says it has. */
-    static final class EnvelopedEvent extends IntegrationEvent {
+    /** The declared MemberAccepted or BEST_EFFORT Heartbeat with the partition key it says it has. */
+    static final class KeyedEvent extends IntegrationEvent {
         private final String type;
         private final String routingKey;
-        private final boolean timed;
 
-        EnvelopedEvent(String type, String routingKey, boolean timed) {
+        KeyedEvent(String type, String routingKey) {
             super(EventScope.PLATFORM);
             this.type = type;
             this.routingKey = routingKey;
-            this.timed = timed;
         }
 
         @Override
@@ -172,11 +187,6 @@ class OwnerOutboxEventBusTest {
         @Override
         public String getRoutingKey() {
             return routingKey;
-        }
-
-        @Override
-        public Instant getTimestamp() {
-            return timed ? super.getTimestamp() : null;
         }
 
         @Override
@@ -355,33 +365,26 @@ class OwnerOutboxEventBusTest {
     }
 
     @Test
-    void anEventWithoutItsPartitionKeyOrItsTimeIsRefusedBeforeAnythingIsWrittenOrSent() {
+    void anEventWithoutItsPartitionKeyIsRefusedBeforeAnythingIsWrittenOrSent() {
         // Convergence list point 45n-1 (review item M5): the bus wrote the event id as the partition key of an event
-        // that named none, and the time it sent a BEST_EFFORT event that named no time of its own; the envelope
-        // carries the event's own (root BRX-RS-MESSAGE-021).
+        // that named none; the envelope carries the event's own (root BRX-RS-MESSAGE-021).
         List<CanonicalOutboxMessage> sent = new ArrayList<>();
         OwnerOutboxEventBus bestEffortBus = busSendingTo(sent::add);
         for (String key : Arrays.asList(null, "", " ")) {
-            EnvelopedEvent critical = new EnvelopedEvent("MemberAccepted", key, true);
+            KeyedEvent critical = new KeyedEvent("MemberAccepted", key);
             assertRefused(Code.INVALID_EVENT, critical, "partition_key_missing", () -> inUnitOfWork(OWNER, false,
                 TenantScope.tenant(910001L), status -> bus.publishIntegration(critical)), "CRITICAL keyed " + key);
-            EnvelopedEvent bestEffort = new EnvelopedEvent("Heartbeat", key, true);
+            KeyedEvent bestEffort = new KeyedEvent("Heartbeat", key);
             assertRefused(Code.INVALID_EVENT, bestEffort, "partition_key_missing",
                 () -> bestEffortBus.publishIntegration(bestEffort), "BEST_EFFORT keyed " + key);
         }
-        EnvelopedEvent untimed = new EnvelopedEvent("MemberAccepted", "member-10", false);
-        assertRefused(Code.INVALID_EVENT, untimed, "occurred_at_missing", () -> inUnitOfWork(OWNER, false,
-            TenantScope.tenant(910001L), status -> bus.publishIntegration(untimed)), "CRITICAL without its time");
-        EnvelopedEvent untimedBestEffort = new EnvelopedEvent("Heartbeat", "heartbeat", false);
-        assertRefused(Code.INVALID_EVENT, untimedBestEffort, "occurred_at_missing",
-            () -> bestEffortBus.publishIntegration(untimedBestEffort), "BEST_EFFORT without its time");
         assertEquals(0, rows());
         assertEquals(List.of(), sent);
 
-        EnvelopedEvent named = new EnvelopedEvent("MemberAccepted", "member-10", true);
+        KeyedEvent named = new KeyedEvent("MemberAccepted", "member-10");
         inUnitOfWork(OWNER, false, TenantScope.tenant(910001L), status -> bus.publishIntegration(named));
         assertEquals("member-10", jdbc.queryForObject("SELECT partition_key FROM " + outbox, String.class));
-        bestEffortBus.publishIntegration(new EnvelopedEvent("Heartbeat", "heartbeat", true));
+        bestEffortBus.publishIntegration(new KeyedEvent("Heartbeat", "heartbeat"));
         assertEquals("heartbeat", sent.get(0).partitionKey());
     }
 
@@ -478,22 +481,56 @@ class OwnerOutboxEventBusTest {
 
     @Test
     void anEventWithoutAPayloadIsRefused() {
-        IntegrationEvent bare = new IntegrationEvent(EventScope.PLATFORM) {
-            @Override
-            public String eventTypeId() {
-                return "MemberAccepted";
-            }
-
-            @Override
-            public String getRoutingKey() {
-                return "bare";
-            }
-        };
-
-        EventPublishException refused = assertRefused(Code.PAYLOAD_INVALID, bare, "payload_missing",
-            () -> inUnitOfWork(OWNER, false, TenantScope.none(), status -> bus.publishIntegration(bare)), "no payload");
-        assertInstanceOf(UnsupportedOperationException.class, refused.getCause());
+        // Root BRX-RS-MESSAGE-033 item 3, whatever the schema says about null.
+        IntegrationEvent bare = memberAccepted(null);
+        assertRefused(Code.PAYLOAD_INVALID, bare, "payload_missing", () -> inUnitOfWork(OWNER, false,
+            TenantScope.tenant(910001L), status -> bus.publishIntegration(bare)), "no payload");
         assertEquals(0, rows());
+    }
+
+    @Test
+    void anEventThatNamesNoTypeIsNotDeclared() {
+        KeyedEvent untyped = new KeyedEvent(null, "member-10");
+        Refusal refusal = refusal(() -> inUnitOfWork(OWNER, false, TenantScope.none(),
+            status -> bus.publishIntegration(untyped)), "no type");
+        assertSame(Code.UNDECLARED_EVENT, refusal.exception().errorCode());
+        assertEquals(List.of(warning(Code.UNDECLARED_EVENT, "null", untyped.getEventId(), "not_declared")),
+            refusal.warnings());
+        assertEquals(0, rows());
+    }
+
+    @Test
+    void anEventContinuesTheTraceOfTheCurrentCallAndIsCorrelatedByItself() {
+        // Root BRX-RS-MESSAGE-021, convergence list point 45t-4, on both paths.
+        List<CanonicalOutboxMessage> sent = new ArrayList<>();
+        OwnerOutboxEventBus bestEffortBus = busSendingTo(sent::add);
+        MemberAcceptedEvent event = new MemberAcceptedEvent(910001L);
+        HeartbeatEvent heartbeat = new HeartbeatEvent();
+        MessageTraceTest.inACall(() -> {
+            inUnitOfWork(OWNER, false, TenantScope.tenant(910001L), status -> bus.publishIntegration(event));
+            bestEffortBus.publishIntegration(heartbeat);
+            return null;
+        });
+
+        Map<String, Object> row = jdbc.queryForMap("SELECT traceparent, tracestate, correlation_id FROM " + outbox);
+        assertEquals(MessageTraceTest.CALL.traceparent(), row.get("traceparent"));
+        assertEquals(MessageTraceTest.CALL.tracestate(), row.get("tracestate"));
+        assertEquals(event.getEventId(), row.get("correlation_id"));
+        assertEquals(MessageTraceTest.CALL.traceparent(), sent.get(0).traceparent());
+        assertEquals(MessageTraceTest.CALL.tracestate(), sent.get(0).tracestate());
+        assertEquals(heartbeat.getEventId(), sent.get(0).correlationId());
+        assertEquals(heartbeat.getTimestamp(), sent.get(0).occurredAt().toInstant());
+    }
+
+    @Test
+    void anEventOccurredWhenItWasMadeNotWhenItIsWritten() {
+        MemberAcceptedEvent event = new MemberAcceptedEvent(910001L);
+
+        inUnitOfWork(OWNER, false, TenantScope.tenant(910001L), status -> bus.publishIntegration(event));
+
+        Instant occurred = jdbc.queryForObject("SELECT occurred_at FROM " + outbox, Timestamp.class).toInstant();
+        // The column keeps microseconds; the bus writes at NOW, long before the event is made.
+        assertTrue(Duration.between(event.getTimestamp(), occurred).abs().toMillis() < 1, occurred.toString());
     }
 
     @Test

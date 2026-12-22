@@ -118,6 +118,7 @@ class RuntimeTaskSchedulerTest {
         assertEquals(RuntimeInvocation.Kind.TASK, caller.kind());
         assertEquals(MODULE, caller.caller().pluginId());
         assertEquals(InvocationScope.platform(), caller.scope());
+        assertEquals(Optional.of(invocation.trace()), caller.trace());
         assertEquals("host-a|SUCCEEDED|1|null", claims.finished.get(MODULE + "|sample-orders.heartbeat|" + DUE));
     }
 

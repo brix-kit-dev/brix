@@ -394,8 +394,18 @@ class InternalContractBinderTest {
     private static IntegrationEvent event() {
         return new IntegrationEvent(EventScope.PLATFORM) {
             @Override
+            public String eventTypeId() {
+                return "Test";
+            }
+
+            @Override
             public String getRoutingKey() {
                 return "test.1";
+            }
+
+            @Override
+            public Object payload() {
+                return List.of();
             }
         };
     }
