@@ -37,11 +37,13 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.context.annotation.ImportCandidates;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Conditional;
+import org.springframework.data.repository.Repository;
 import org.springframework.util.ClassUtils;
 
 /**
- * A Host does not start while its container holds a plugin's own Spring controller or {@code @Scheduled} method (root
- * BRX-RS-MANIFEST-021, BRX-RS-MANIFEST-026; standard-link plan D329).
+ * A Host does not start while its container holds a plugin's own Spring controller, {@code @Scheduled} method or Spring
+ * Data repository (root BRX-RS-MANIFEST-021, BRX-RS-MANIFEST-026, BRX-RS-DATA-025; standard-link plan D329, D333). The
+ * persistence adapter's JpaPersistenceAutoConfigurationTest has the repositories that Spring Data JPA builds.
  *
  * <p>This module's test classes are an artifact of the test plugin {@code service-loaded-test}: its manifest is on the
  * test class path. A copy of one of them in an artifact of its own is the Host's, unless a plugin lists that artifact.
@@ -49,7 +51,10 @@ import org.springframework.util.ClassUtils;
  */
 class PluginSpringBeanGuardAutoConfigurationTest {
 
-    private static final String REFUSED = "The Host holds a plugin's Spring controller or @Scheduled method: ";
+    private static final String REFUSED =
+        "The Host holds a plugin's Spring controller, @Scheduled method or Spring Data repository: ";
+
+    private static final String PLUGIN = ", plugin service-loaded-test)";
 
     @TempDir
     Path artifacts;
@@ -70,8 +75,8 @@ class PluginSpringBeanGuardAutoConfigurationTest {
 
         assertTrue(refused.getMessage().startsWith(REFUSED + "[pluginController (controller, "
             + TestPluginController.class.getName() + ", plugin service-loaded-test)]. "), refused.getMessage());
-        assertTrue(refused.getMessage().endsWith(" (root BRX-RS-MANIFEST-021, BRX-RS-MANIFEST-026); remove the bean or"
-            + " the configuration that registers it"), refused.getMessage());
+        assertTrue(refused.getMessage().endsWith(" (root BRX-RS-MANIFEST-021, BRX-RS-MANIFEST-026, BRX-RS-DATA-025);"
+            + " remove the bean or the configuration that registers it"), refused.getMessage());
     }
 
     @Test
@@ -81,6 +86,32 @@ class PluginSpringBeanGuardAutoConfigurationTest {
 
         assertTrue(refused.getMessage().startsWith(REFUSED + "[pluginTicker (@Scheduled method, "
             + TestPluginTicker.class.getName() + ", plugin service-loaded-test)]. "), refused.getMessage());
+    }
+
+    @Test
+    void aPluginsRepositoryStopsTheHostHoweverTheContainerGotIt() {
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> startHost(host -> {
+            // As Spring Data registers one: a factory bean that names the interface and hands out its proxy.
+            host.registerBean("built", TestRepositoryFactory.class,
+                () -> new TestRepositoryFactory(TestPluginRepository.class));
+            // As a configuration's @Bean method may hand one out: the proxy alone.
+            host.registerBean("handedOut", Object.class,
+                () -> new TestRepositoryFactory(TestPluginRepository.class).getObject());
+            host.registerBean("defined", TestRepositoryFactory.class,
+                () -> new TestRepositoryFactory(TestPluginDefinedRepository.class));
+            host.registerBean("written", HandWrittenRepository.class);
+        }));
+
+        assertTrue(refused.getMessage().startsWith(REFUSED + "["
+            + "built (Spring Data repository, " + TestPluginRepository.class.getName() + PLUGIN + ", "
+            + "defined (Spring Data repository, " + TestPluginDefinedRepository.class.getName() + PLUGIN + ", "
+            + "handedOut (Spring Data repository, " + TestPluginRepository.class.getName() + PLUGIN + ", "
+            + "written (Spring Data repository, " + HandWrittenRepository.class.getName() + PLUGIN + "]. "),
+            refused.getMessage());
+    }
+
+    /** A class of the plugin's that implements Spring Data's own interface, with no interface of the plugin's. */
+    static final class HandWrittenRepository implements Repository<Object, Long> {
     }
 
     @Test
@@ -100,14 +131,17 @@ class PluginSpringBeanGuardAutoConfigurationTest {
     }
 
     @Test
-    void theHostsOwnControllersAndScheduledMethodsStart() throws Exception {
+    void theHostsOwnControllersScheduledMethodsAndRepositoriesStart() throws Exception {
         Path own = artifacts.resolve("host");
         Class<?> controller = copyInto(own, TestPluginController.class);
         Class<?> ticker = copyInto(own, TestPluginTicker.class);
+        Class<?> repository = copyInto(own, TestPluginRepository.class);
 
         assertDoesNotThrow(() -> startHost(host -> {
             host.registerBean("hostController", controller);
             host.registerBean("hostTicker", ticker);
+            host.registerBean("hostRepository", TestRepositoryFactory.class,
+                () -> new TestRepositoryFactory(repository));
         }));
     }
 

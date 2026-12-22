@@ -565,7 +565,7 @@ public interface SampleShipmentRepository extends JpaRepository<SampleShipment, 
 - Get a repository only from `PersistenceCapability.repository(...)`, with the capability your handler factory
   received. Never `@Autowired`, `@EnableJpaRepositories`, `EntityManager`, `JdbcTemplate` or a `DataSource`. The
   adapter creates the implementation for your plugin, and refuses an interface that belongs to another plugin or
-  uses native SQL.
+  uses native SQL. A host does not start while a repository of a plugin's is a bean in its container.
 - Do not add tenant conditions for isolation. The adapter keeps every read and write inside the unit of work's
   tenant. Never take a tenant ID from a request body: the tenant that reaches `findByTenantIdAndOrderId` is the one
   the runtime verified (`request.tenantId()` in `FindShipment`).

@@ -313,6 +313,17 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A host refuses to start while its container holds a plugin's own Spring Data repository** (root BRX-RS-DATA-025,
+  BRX-RS-DATA-026; standard-link plan §11.1, point 45p-3b). A repository that the container built worked on the host's
+  own persistence unit, outside the plugin's units of work and the tenant they bind; only the architecture guard's
+  plugin profile kept such a repository out of plugin code, at build time. The check of the next entry looks for them
+  too: a bean that Spring Data built from a plugin's interface, a proxy of one, or a plugin's class that implements one
+  by hand stops the host, and the message names each bean, its class and its plugin. The host's own repositories do not
+  count. A plugin gets its repositories from `PersistenceCapability`
+  ([Repositories](../guides/backend-development.md#repositories)).
+  - Spring Boot looks for repositories in the packages below a host's application class. A host whose class stands above
+    a plugin's packages, such as `com.example` above `com.example.orders`, is refused as well: move the application
+    class to a package of its own, or set `spring.data.jpa.repositories.enabled` to `false`.
 - **A host refuses to start while it holds a plugin's own Spring controller or `@Scheduled` method** (root
   BRX-RS-MANIFEST-021, BRX-RS-MANIFEST-026; standard-link plan §11.1, point 45p-3a). Spring MVC served any controller
   bean beside the runtime's dispatcher, under no policy a manifest declares, and Spring's scheduling, wherever something

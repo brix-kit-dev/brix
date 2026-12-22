@@ -21,6 +21,7 @@ import java.lang.reflect.Method;
 import java.net.URL;
 import java.security.CodeSource;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +35,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.core.MethodIntrospector;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.annotation.AnnotationUtils;
+import org.springframework.core.annotation.MergedAnnotations;
+import org.springframework.core.annotation.MergedAnnotations.SearchStrategy;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.annotation.Schedules;
 import org.springframework.stereotype.Controller;
@@ -45,16 +48,19 @@ import io.runtime.manifest.model.PluginManifest;
 import io.runtime.manifest.validation.PluginManifestValidator;
 
 /**
- * Refuses to start a Host whose container holds a plugin's own Spring controller or {@code @Scheduled} method (root
- * BRX-RS-MANIFEST-021, BRX-RS-MANIFEST-026; standard-link plan D329).
+ * Refuses to start a Host whose container holds a plugin's own Spring controller, {@code @Scheduled} method or Spring
+ * Data repository (root BRX-RS-MANIFEST-021, BRX-RS-MANIFEST-026, BRX-RS-DATA-025; standard-link plan D329, D333).
  *
  * <p>Only the runtime's dispatcher publishes a plugin's endpoints, each under the policy its manifest declares, and a
  * plugin's tasks come only from {@code tasks.provides}. Spring MVC serves every controller bean beside the dispatcher,
  * and Spring's scheduling, wherever something switches it on, runs every {@code @Scheduled} method of a bean: such a
- * bean of a plugin's would pass both by, whichever configuration made it a bean. A class is a plugin's by the
+ * bean of a plugin's would pass both by, whichever configuration made it a bean. A plugin's repositories come only from
+ * its {@code PersistenceCapability}, whose persistence unit holds that plugin's entities alone; one that the container
+ * builds, by {@code @EnableJpaRepositories} or by Spring Boot's own scan of the packages below the Host's application
+ * class, works on the Host's own unit, outside the plugin's units of work. A class is a plugin's by the
  * code-source rule the runtime uses for providers and data owners (root BRX-RS-HOST-021, BRX-RS-MANIFEST-005): its
  * artifact packages that plugin's manifest, or that plugin's manifest lists its artifact under {@code modules}. The
- * Host's own controllers are no plugin's. Every Host gets this check: it has no condition. It runs once every singleton
+ * Host's own beans are no plugin's. Every Host gets this check: it has no condition. It runs once every singleton
  * exists, before any lifecycle starts, so before the web server takes a request and before Spring's scheduling runs a
  * method.</p>
  *
@@ -63,6 +69,9 @@ import io.runtime.manifest.validation.PluginManifestValidator;
  */
 @AutoConfiguration
 public class PluginSpringBeanGuardAutoConfiguration {
+
+    private static final String REPOSITORY = "org.springframework.data.repository.Repository";
+    private static final String REPOSITORY_DEFINITION = "org.springframework.data.repository.RepositoryDefinition";
 
     /**
      * Creates the check, which runs once every singleton exists.
@@ -75,17 +84,18 @@ public class PluginSpringBeanGuardAutoConfiguration {
         return () -> {
             List<String> refused = pluginSpringBeans(beanFactory);
             if (!refused.isEmpty()) {
-                throw new IllegalStateException("The Host holds a plugin's Spring controller or @Scheduled method: "
-                    + refused + ". The runtime's dispatcher publishes a plugin's endpoints and a plugin's tasks come"
-                    + " from tasks.provides (root BRX-RS-MANIFEST-021, BRX-RS-MANIFEST-026); remove the bean or the"
+                throw new IllegalStateException("The Host holds a plugin's Spring controller, @Scheduled method or"
+                    + " Spring Data repository: " + refused + ". The runtime's dispatcher publishes a plugin's"
+                    + " endpoints, its tasks come from tasks.provides and its repositories from PersistenceCapability"
+                    + " (root BRX-RS-MANIFEST-021, BRX-RS-MANIFEST-026, BRX-RS-DATA-025); remove the bean or the"
                     + " configuration that registers it");
             }
         };
     }
 
     /**
-     * Returns the plugins' controllers and beans with a {@code @Scheduled} method, sorted, each as its bean name
-     * followed by what it is, its class and its plugin.
+     * Returns the plugins' controllers, beans with a {@code @Scheduled} method and Spring Data repositories, sorted,
+     * each as its bean name followed by what it is, its class and its plugin.
      *
      * @param beanFactory the Host's bean factory
      * @return the beans, empty when there is none
@@ -101,12 +111,46 @@ public class PluginSpringBeanGuardAutoConfiguration {
             Class<?> userType = ClassUtils.getUserClass(type);
             String kind = controller(userType) ? "controller" : scheduled(userType) ? "@Scheduled method" : null;
             if (kind != null) {
-                plugins.of(userType).ifPresent(plugin ->
-                    found.add(name + " (" + kind + ", " + userType.getName() + ", plugin " + plugin + ")"));
+                plugins.of(userType).ifPresent(plugin -> found.add(entry(name, kind, userType, plugin)));
+            }
+            for (Class<?> repository : repositories(userType)) {
+                Optional<String> plugin = plugins.of(repository);
+                if (plugin.isPresent()) {
+                    found.add(entry(name, "Spring Data repository", repository, plugin.get()));
+                    break;
+                }
             }
         }
         Collections.sort(found);
         return found;
+    }
+
+    private static String entry(String bean, String kind, Class<?> type, String plugin) {
+        return bean + " (" + kind + ", " + type.getName() + ", plugin " + plugin + ")";
+    }
+
+    /**
+     * What of a bean's type is a Spring Data repository: the type itself where Spring Data's factory bean names the
+     * interface, the interfaces of a repository's proxy, and a class that implements one by hand.
+     */
+    private static List<Class<?>> repositories(Class<?> type) {
+        List<Class<?>> repositories = new ArrayList<>(ClassUtils.getAllInterfacesForClassAsSet(type));
+        repositories.removeIf(candidate -> !repository(candidate));
+        if (!repositories.isEmpty() && !type.isInterface()) {
+            repositories.add(type);
+        }
+        return repositories;
+    }
+
+    /** Whether Spring Data takes the interface for a repository; by name, as a Host need not have Spring Data. */
+    private static boolean repository(Class<?> type) {
+        return extendsRepository(type)
+            || MergedAnnotations.from(type, SearchStrategy.TYPE_HIERARCHY).isPresent(REPOSITORY_DEFINITION);
+    }
+
+    private static boolean extendsRepository(Class<?> type) {
+        return REPOSITORY.equals(type.getName())
+            || Arrays.stream(type.getInterfaces()).anyMatch(PluginSpringBeanGuardAutoConfiguration::extendsRepository);
     }
 
     /** Whether Spring MVC or WebFlux takes the type for a handler: it carries {@code @Controller}. */

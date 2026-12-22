@@ -191,6 +191,12 @@
             <artifactId>logback-classic</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- Spring Data's own repository type, which the check of a plugin's Spring beans knows by name (45p-3b) -->
+        <dependency>
+            <groupId>org.springframework.data</groupId>
+            <artifactId>spring-data-commons</artifactId>
+            <scope>test</scope>
+        </dependency>
         <!-- MockMvc: the endpoint bridge served by Spring MVC itself -->
         <dependency>
             <groupId>org.springframework</groupId>

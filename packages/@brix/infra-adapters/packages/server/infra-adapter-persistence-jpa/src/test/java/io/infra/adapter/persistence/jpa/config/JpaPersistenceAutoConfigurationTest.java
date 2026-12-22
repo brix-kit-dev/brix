@@ -13,22 +13,27 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.AutoConfigurationPackage;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration;
 import org.springframework.boot.persistence.autoconfigure.EntityScan;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 
 import io.infra.adapter.persistence.jpa.config.tenant.TenantRecord;
 import io.infra.adapter.persistence.jpa.config.tenant.TenantRecordRepository;
 import io.runtime.orchestrator.autoconfigure.HostEventBusGuardAutoConfiguration;
+import io.runtime.orchestrator.autoconfigure.PluginSpringBeanGuardAutoConfiguration;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.TenantScope;
 import io.runtime.orchestrator.persistence.TenantScopes;
@@ -111,6 +116,41 @@ class JpaPersistenceAutoConfigurationTest {
     }
 
     @Test
+    void aHostDoesNotStartWithARepositoryTheContainerBuiltForAPlugin() {
+        // Root BRX-RS-DATA-025, BRX-RS-DATA-026 (convergence list point 45p-3b): by an annotation of somebody's, and by
+        // Spring Boot's own scan where the Host's application class stands above the plugin's packages.
+        for (Class<?> configuration : List.of(ContainerRepositories.class, ApplicationAboveThePlugin.class)) {
+            jpaRunner
+                .withConfiguration(AutoConfigurations.of(DataJpaRepositoriesAutoConfiguration.class,
+                    PluginSpringBeanGuardAutoConfiguration.class))
+                .withUserConfiguration(OwnerModuleConfiguration.class, configuration)
+                .run(context -> {
+                    Throwable refused = context.getStartupFailure();
+                    assertTrue(refused instanceof IllegalStateException,
+                        configuration.getSimpleName() + ": " + refused);
+                    assertTrue(refused.getMessage().contains("[tenantRecordRepository (Spring Data repository, "
+                        + TenantRecordRepository.class.getName() + ", plugin test-owner)]"), refused.getMessage());
+                });
+        }
+    }
+
+    @Test
+    void theRepositoriesOfPersistenceCapabilityAreNoBeansSoTheHostStarts() {
+        jpaRunner
+            .withConfiguration(AutoConfigurations.of(DataJpaRepositoriesAutoConfiguration.class,
+                PluginSpringBeanGuardAutoConfiguration.class))
+            .withUserConfiguration(OwnerModuleConfiguration.class, ApplicationInAPackageOfItsOwn.class)
+            .run(context -> {
+                assertTrue(context.getStartupFailure() == null, () -> String.valueOf(context.getStartupFailure()));
+                PersistenceCapability persistence = context.getBean(OwnerModuleConfiguration.InjectedPersistence.class)
+                    .persistence();
+
+                assertTrue(persistence.repository(TenantRecordRepository.class) != null);
+                assertTrue(context.getBeansOfType(TenantRecordRepository.class).isEmpty());
+            });
+    }
+
+    @Test
     void unknownOwnersHaveNoPersistence() {
         contextRunner.run(context ->
             assertFalse(context.getBean(OwnerPersistenceProvider.class).forOwner("not-a-plugin").isPresent()));
@@ -139,6 +179,24 @@ class JpaPersistenceAutoConfigurationTest {
 
         record InjectedEvents(EventBusCapability owner, EventBusCapability plain) {
         }
+    }
+
+    /** As older plugins and Hosts had the container build a plugin's repositories. */
+    @Configuration(proxyBeanMethods = false)
+    @EnableJpaRepositories(basePackageClasses = TenantRecordRepository.class)
+    static class ContainerRepositories {
+    }
+
+    /** An application class whose package holds the plugin's: Spring Boot looks for repositories below it. */
+    @Configuration(proxyBeanMethods = false)
+    @AutoConfigurationPackage(basePackageClasses = TenantRecordRepository.class)
+    static class ApplicationAboveThePlugin {
+    }
+
+    /** An application class as the Hosts of the platform have it: nothing of a plugin's is below its package. */
+    @Configuration(proxyBeanMethods = false)
+    @AutoConfigurationPackage(basePackages = "com.example.host")
+    static class ApplicationInAPackageOfItsOwn {
     }
 
     @Configuration(proxyBeanMethods = false)

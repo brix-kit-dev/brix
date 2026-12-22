@@ -121,6 +121,10 @@ public class Application {
 
 **Total: 15 lines**. Any more logic violates the Ultra-Thin Host constraint.
 
+Keep the class in a package of its own, as here. Spring Boot looks for components and Spring Data repositories in the
+packages below it, and a host does not start while its container holds a plugin's controller, `@Scheduled` method or
+repository.
+
 ### application.yml
 
 All configuration is declarative:
