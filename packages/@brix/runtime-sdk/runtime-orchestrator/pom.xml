@@ -82,7 +82,7 @@
 
         <!--
           The query gateway's circuit breaker per caller and query (root BRX-RS-MESSAGE-006; query
-          design D43). Same version as infra-adapter-resilience.
+          design D43).
         -->
         <dependency>
             <groupId>io.github.resilience4j</groupId>

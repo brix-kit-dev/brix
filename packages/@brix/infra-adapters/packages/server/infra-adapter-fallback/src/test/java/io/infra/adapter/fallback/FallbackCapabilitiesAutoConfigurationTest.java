@@ -27,7 +27,6 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import io.runtime.sdk.capability.AuthContextCapability;
 import io.runtime.sdk.capability.ConfigStoreCapability;
 import io.runtime.sdk.capability.ObservabilityCapability;
-import io.runtime.sdk.capability.ResilienceCapability;
 
 /**
  * Auto-configuration tests for {@link FallbackCapabilitiesAutoConfiguration}
@@ -57,7 +56,6 @@ class FallbackCapabilitiesAutoConfigurationTest {
             assertThat(context).hasSingleBean(AuthContextCapability.class);
             assertThat(context).hasSingleBean(ObservabilityCapability.class);
             assertThat(context).hasSingleBean(ConfigStoreCapability.class);
-            assertThat(context).hasSingleBean(ResilienceCapability.class);
 
             assertThat(context.getBean(AuthContextCapability.class))
                 .isInstanceOf(FallbackAuthContextCapability.class);
@@ -65,8 +63,6 @@ class FallbackCapabilitiesAutoConfigurationTest {
                 .isInstanceOf(FallbackObservabilityCapability.class);
             assertThat(context.getBean(ConfigStoreCapability.class))
                 .isInstanceOf(FallbackConfigStoreCapability.class);
-            assertThat(context.getBean(ResilienceCapability.class))
-                .isInstanceOf(FallbackResilienceCapability.class);
         });
     }
 
@@ -76,7 +72,7 @@ class FallbackCapabilitiesAutoConfigurationTest {
         contextRunner.run(context -> assertThat(Arrays.stream(context.getBeanDefinitionNames())
                 .filter(name -> name.startsWith("fallback")))
             .containsExactlyInAnyOrder("fallbackAuthContextCapability", "fallbackObservabilityCapability",
-                "fallbackConfigStoreCapability", "fallbackResilienceCapability"));
+                "fallbackConfigStoreCapability"));
     }
 
     @Test
@@ -95,22 +91,6 @@ class FallbackCapabilitiesAutoConfigurationTest {
             });
     }
 
-    @Test
-    @DisplayName("Should skip fallback ResilienceCapability when custom is provided")
-    void shouldSkipFallbackResilience_whenCustomProvided() {
-        contextRunner
-            .withBean(ResilienceCapability.class, CustomResilience::new)
-            .run(context -> {
-                assertThat(context).hasSingleBean(ResilienceCapability.class);
-                assertThat(context.getBean(ResilienceCapability.class))
-                    .isInstanceOf(CustomResilience.class);
-                // Other fallback beans should still be registered
-                assertThat(context).hasSingleBean(ConfigStoreCapability.class);
-                assertThat(context.getBean(ConfigStoreCapability.class))
-                    .isInstanceOf(FallbackConfigStoreCapability.class);
-            });
-    }
-
     // ==================== Custom Test Doubles ====================
 
     /**
@@ -123,26 +103,5 @@ class FallbackCapabilitiesAutoConfigurationTest {
         @Override public java.util.Set<io.runtime.sdk.capability.DataScope> getAuthorizedScopes() {
             return java.util.Set.of();
         }
-    }
-
-    /**
-     * Custom resilience capability (used to test @ConditionalOnMissingBean skip logic)
-     */
-    static class CustomResilience implements ResilienceCapability {
-        @Override
-        public <T> T executeWithCircuitBreaker(String name, java.util.function.Supplier<T> operation) {
-            return operation.get();
-        }
-        @Override
-        public <T> T executeWithFallback(String name, java.util.function.Supplier<T> primary,
-                java.util.function.Supplier<T> fallback) {
-            return primary.get();
-        }
-        @Override
-        public io.runtime.sdk.capability.CircuitBreakerState getCircuitBreakerState(String name) {
-            return io.runtime.sdk.capability.CircuitBreakerState.CLOSED;
-        }
-        @Override public boolean isRateLimited(String key) { return false; }
-        @Override public boolean tryAcquire(String key, int permits) { return true; }
     }
 }

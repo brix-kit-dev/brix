@@ -91,7 +91,6 @@
         <module>packages/server/infra-adapter-fallback</module>
         <module>packages/server/infra-adapter-idgen</module>
         <module>packages/server/infra-adapter-config</module>
-        <module>packages/server/infra-adapter-resilience</module>
         <module>packages/server/infra-adapter-email-smtp</module>
         <module>packages/server/infra-adapter-identity-provider</module>
     </modules>
@@ -135,12 +134,6 @@
                 <version>${project.version}</version>
             </dependency>
 
-            <!-- Infra Adapter - Resilience (Resilience4j-backed ResilienceCapability) -->
-            <dependency>
-                <groupId>io.brix</groupId>
-                <artifactId>infra-adapter-resilience</artifactId>
-                <version>${project.version}</version>
-            </dependency>
             <dependency>
                 <groupId>io.brix</groupId>
                 <artifactId>infra-adapter-email-smtp</artifactId>

@@ -70,7 +70,7 @@ import io.runtime.sdk.capability.registry.CapabilityRegistry;
  *     required:
  *       - io.runtime.sdk.capability.StateStoreCapability
  *     disabled:
- *       - io.runtime.sdk.capability.ResilienceCapability
+ *       - io.runtime.sdk.capability.NotificationCapability
  * }</pre>
  *
  * <h2>Host Layer Usage</h2>

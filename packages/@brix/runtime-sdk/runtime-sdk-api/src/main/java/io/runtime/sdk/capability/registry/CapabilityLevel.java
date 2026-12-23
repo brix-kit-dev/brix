@@ -63,7 +63,6 @@ public enum CapabilityLevel {
      * 
      * <p>On-demand capabilities for specific scenarios:</p>
      * <ul>
-     *   <li>ResilienceCapability - Resilience</li>
      *   <li>IdGeneratorCapability - ID Generation</li>
      * </ul>
      */

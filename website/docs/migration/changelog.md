@@ -1283,6 +1283,12 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **`ResilienceCapability` and the module `infra-adapter-resilience`** (root BRX-RS-CAP-001; standard-link plan §11.1,
+  point 45v-6), with `CircuitBreakerState`, `CircuitBreakerOpenException`, `RateLimitExceededException`, the settings
+  below `brix.infra.resilience` and `FallbackResilienceCapability` of `infra-adapter-fallback`, which let every call
+  through. The runtime protects a call itself: declare a query or an external service, and it holds the call to a
+  deadline, sends again only what may be sent again, and opens a circuit breaker while calls keep failing (see
+  [Queries](../guides/queries.md) and [External Services](../guides/external-services.md)).
 - **`DataAccessCapability` and the module `infra-adapter-dataaccess`** (root BRX-RS-CAP-001, BRX-RS-MANIFEST-022;
   standard-link plan §11.1, point 45v-5), with `DataAccessRecordBuilder` and the settings below `brix.dataaccess`. It
   checked permissions inside the plugin; the runtime does that before the handler, from the endpoint's

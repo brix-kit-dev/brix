@@ -145,7 +145,6 @@ queries, commands, events, tasks and data. The [samples](../samples) are two com
 | Auth context | `AuthContextCapability` | current principal, tenant, and permission information |
 | Observability | `ObservabilityCapability` | logging, metrics, and tracing hooks |
 | Config store | `ConfigStoreCapability` | runtime configuration access |
-| Resilience | `ResilienceCapability` | retry, circuit breaker, and degradation support |
 | Locking | `LockCapability` | distributed locking support when required |
 
 ---

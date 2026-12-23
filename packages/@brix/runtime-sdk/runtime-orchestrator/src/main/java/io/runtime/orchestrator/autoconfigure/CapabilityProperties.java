@@ -43,7 +43,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *     optional:
  *       - io.runtime.sdk.capability.LockCapability
  *     disabled:
- *       - io.runtime.sdk.capability.ResilienceCapability
+ *       - io.runtime.sdk.capability.NotificationCapability
  * }</pre>
  *
  * <h2>Configuration Priority</h2>
@@ -129,7 +129,7 @@ public class CapabilityProperties {
      * <p>Example:</p>
      * <pre>{@code
      * disabled:
-     *   - io.runtime.sdk.capability.ResilienceCapability
+     *   - io.runtime.sdk.capability.NotificationCapability
      * }</pre>
      */
     private List<String> disabled = new ArrayList<>();

@@ -26,7 +26,6 @@ import org.springframework.context.annotation.Profile;
 import io.runtime.sdk.capability.AuthContextCapability;
 import io.runtime.sdk.capability.ConfigStoreCapability;
 import io.runtime.sdk.capability.ObservabilityCapability;
-import io.runtime.sdk.capability.ResilienceCapability;
 
 /**
  * Fallback Capability Adapter Auto Configuration.
@@ -49,7 +48,6 @@ import io.runtime.sdk.capability.ResilienceCapability;
  *   <li>{@link AuthContextCapability} - Anonymous access, allows all permissions</li>
  *   <li>{@link ObservabilityCapability} - SLF4J-based logging implementation</li>
  *   <li>{@link ConfigStoreCapability} - Based on environment variables and system properties</li>
- *   <li>{@link ResilienceCapability} - Pass-through implementation, no real resilience protection</li>
  * </ul>
  * 
  * @author Brix Team
@@ -117,19 +115,5 @@ public class FallbackCapabilitiesAutoConfiguration {
     public FallbackConfigStoreCapability fallbackConfigStoreCapability() {
         log.info("[Fallback] Creating Fallback ConfigStoreCapability (environment variables and system properties)");
         return new FallbackConfigStoreCapability();
-    }
-
-    /**
-     * Default resilience capability - Pass-through implementation, no real resilience protection.
-     * 
-     * <p>WARNING: This implementation does not provide circuit breaker/rate limiting capabilities,
-     * only ensures API contract availability.
-     * Production environments should use the Resilience4j-based adapter.</p>
-     */
-    @Bean
-    @ConditionalOnMissingBean(ResilienceCapability.class)
-    public FallbackResilienceCapability fallbackResilienceCapability() {
-        log.warn("[Fallback] Creating Fallback ResilienceCapability (pass-through, no real resilience protection) - Production should use Resilience4j adapter");
-        return new FallbackResilienceCapability();
     }
 }
