@@ -36,16 +36,10 @@ class StarterBeansTest {
                 assertThat(beansOfTheStarter(host.getBeanFactory())).containsExactly(
                         "autoconfigure.CorsAutoConfiguration",
                         "autoconfigure.CorsAutoConfiguration.corsFilter",
-                        "autoconfigure.FlywayAutoConfiguration",
-                        "autoconfigure.FlywayAutoConfiguration.flywayConflictChecker",
-                        "autoconfigure.FlywayAutoConfiguration.pluginFlywayConfigurer",
                         "autoconfigure.JacksonAutoConfig",
                         "autoconfigure.JacksonAutoConfig.brixJsonMapperBuilderCustomizer",
-                        "autoconfigure.PlatformCoreAutoConfiguration",
                         "autoconfigure.WebControllerAutoConfiguration",
                         "config.CorsProperties",
-                        "config.FlywayExtProperties",
-                        "config.ServiceProperties",
                         "web.GlobalExceptionHandler"));
     }
 

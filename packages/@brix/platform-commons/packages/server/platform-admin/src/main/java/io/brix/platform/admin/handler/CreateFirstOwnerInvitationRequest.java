@@ -6,9 +6,6 @@
  */
 package io.brix.platform.admin.handler;
 
-import jakarta.validation.constraints.Email;
-import jakarta.validation.constraints.NotBlank;
-
 /**
  * Request to send the initial tenant OWNER invitation.
  *
@@ -20,8 +17,6 @@ import jakarta.validation.constraints.NotBlank;
  */
 public record CreateFirstOwnerInvitationRequest(
         Long tenantId,
-        @NotBlank(message = "inviteeEmail must not be blank")
-        @Email(message = "inviteeEmail must be a valid email address")
         String inviteeEmail,
         String locale) {
 }

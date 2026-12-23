@@ -50,52 +50,12 @@ public class SecurityContextHolder {
     }
 
     /**
-     * Get current user, throws exception if not exists
-     *
-     * @return Authenticated user
-     * @throws SecurityException User not authenticated
-     */
-    public AuthenticatedUser requireCurrentUser() {
-        return getCurrentUser()
-                .orElseThrow(() -> new SecurityException("User not authenticated"));
-    }
-
-    /**
-     * Get current user ID
-     *
-     * @return User ID, may be empty
-     */
-    public Optional<String> getCurrentUserId() {
-        return getCurrentUser().map(AuthenticatedUser::getUserId);
-    }
-
-    /**
-     * Get current tenant ID
-     *
-     * @return Tenant ID, may be empty
-     */
-    public Optional<String> getCurrentTenantId() {
-        return getCurrentUser().map(AuthenticatedUser::getTenantId);
-    }
-
-    /**
      * Check if current user is authenticated
      *
      * @return Whether authenticated
      */
     public boolean isAuthenticated() {
         return CONTEXT.get() != null;
-    }
-
-    /**
-     * Check if current user has specified permission
-     *
-     * @param permission Permission identifier
-     * @return Whether has permission
-     */
-    public boolean hasPermission(String permission) {
-        AuthenticatedUser user = CONTEXT.get();
-        return user != null && user.hasPermission(permission);
     }
 
     /**

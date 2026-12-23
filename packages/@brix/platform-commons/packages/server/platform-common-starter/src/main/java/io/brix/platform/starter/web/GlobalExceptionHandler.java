@@ -66,7 +66,7 @@ public class GlobalExceptionHandler {
      * @return Error response
      */
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
-    public ResponseEntity<ApiResponse<Void>> handleHttpMessageNotReadableException(
+    public ResponseEntity<ApiResponse> handleHttpMessageNotReadableException(
             Exception ex, HttpServletRequest request) {
 
         HttpStatusCode refused = refusedBody(ex);
@@ -84,7 +84,7 @@ public class GlobalExceptionHandler {
      * @return Error response
      */
     @ExceptionHandler({MultipartException.class, InvalidParameterException.class})
-    public ResponseEntity<ApiResponse<Void>> handleUnreadableRequest(Exception ex, HttpServletRequest request) {
+    public ResponseEntity<ApiResponse> handleUnreadableRequest(Exception ex, HttpServletRequest request) {
 
         HttpStatusCode refused = refusedBody(ex);
         if (refused == null && ex instanceof ErrorResponse tooLong) {
@@ -139,7 +139,7 @@ public class GlobalExceptionHandler {
         return null;
     }
 
-    private static ResponseEntity<ApiResponse<Void>> unreadable(
+    private static ResponseEntity<ApiResponse> unreadable(
             HttpStatusCode status, Exception failure, HttpServletRequest request) {
         PlatformErrorCode errorCode = responseStatusErrorCode(status.value());
         // The type of what failed and not its message, which can have the caller's values in it.
@@ -176,7 +176,7 @@ public class GlobalExceptionHandler {
      * @return Error response
      */
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ApiResponse<Void>> handleException(
+    public ResponseEntity<ApiResponse> handleException(
             Exception ex, HttpServletRequest request) {
 
         // A controller that reads the body itself gets the refusal of a body too long or too late as it is.
@@ -194,7 +194,7 @@ public class GlobalExceptionHandler {
             "Internal server error, please try again later");
     }
 
-    private static ResponseEntity<ApiResponse<Void>> withItsStatus(
+    private static ResponseEntity<ApiResponse> withItsStatus(
             ErrorResponse known, Exception ex, HttpServletRequest request) {
         HttpStatusCode status = known.getStatusCode();
         PlatformErrorCode errorCode = responseStatusErrorCode(status.value());
@@ -210,7 +210,7 @@ public class GlobalExceptionHandler {
         return answer(status, known.getHeaders(), errorCode, detail != null ? detail : errorCode.getMessage());
     }
 
-    private static ResponseEntity<ApiResponse<Void>> answer(
+    private static ResponseEntity<ApiResponse> answer(
             HttpStatusCode status, HttpHeaders headers, PlatformErrorCode errorCode, String message) {
         return ResponseEntity.status(status).headers(headers).contentType(MediaType.APPLICATION_JSON)
             .body(ApiResponse.failure(errorCode, message));

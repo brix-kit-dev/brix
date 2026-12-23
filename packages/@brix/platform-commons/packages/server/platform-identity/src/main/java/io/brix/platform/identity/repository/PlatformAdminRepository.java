@@ -52,62 +52,12 @@ public interface PlatformAdminRepository extends JpaRepository<PlatformAdmin, Lo
     Optional<PlatformAdmin> findByIdentityId(Long identityId);
 
     /**
-     * Checks if an identity is a platform admin.
-     *
-     * @param identityId the identity ID
-     * @return true if identity has platform admin record
-     */
-    boolean existsByIdentityId(Long identityId);
-
-    /**
-     * Checks if an identity is an active platform admin.
-     *
-     * @param identityId the identity ID
-     * @return true if identity is an active platform admin
-     */
-    @Query("SELECT CASE WHEN COUNT(pa) > 0 THEN true ELSE false END FROM PlatformIdentityPlatformAdmin pa " +
-           "WHERE pa.identityId = :identityId AND pa.status = io.brix.platform.identity.enums.PlatformAdminStatus.ACTIVE")
-    boolean isActivePlatformAdmin(@Param("identityId") Long identityId);
-
-    /**
      * Finds all platform admins with a specific role.
      *
      * @param role the platform admin role
      * @return list of platform admins with the role
      */
     List<PlatformAdmin> findByRole(PlatformAdminRole role);
-
-    /**
-     * Finds all active platform admins.
-     *
-     * @return list of active platform admins
-     */
-    @Query("SELECT pa FROM PlatformIdentityPlatformAdmin pa "
-           + "WHERE pa.status = io.brix.platform.identity.enums.PlatformAdminStatus.ACTIVE "
-           + "ORDER BY pa.role")
-    List<PlatformAdmin> findAllActive();
-
-    /**
-     * Finds all super admins.
-     *
-     * @return list of super admin accounts
-     */
-    @Query("SELECT pa FROM PlatformIdentityPlatformAdmin pa "
-           + "WHERE pa.role = io.brix.platform.identity.enums.PlatformAdminRole.PLATFORM_SUPER_ADMIN "
-           + "AND pa.status = io.brix.platform.identity.enums.PlatformAdminStatus.ACTIVE")
-    List<PlatformAdmin> findActiveSuperAdmins();
-
-    /**
-     * Finds platform admins without MFA enabled.
-     *
-     * <p>Used for security compliance monitoring.
-     *
-     * @return list of admins without MFA
-     */
-    @Query("SELECT pa FROM PlatformIdentityPlatformAdmin pa "
-           + "WHERE pa.mfaEnabled = false "
-           + "AND pa.status = io.brix.platform.identity.enums.PlatformAdminStatus.ACTIVE")
-    List<PlatformAdmin> findWithoutMfa();
 
     /**
      * Lists platform admin grants by status.
@@ -149,17 +99,6 @@ public interface PlatformAdminRepository extends JpaRepository<PlatformAdmin, Lo
             @Param("term") String term,
             Pageable pageable);
 
-    /**
-     * Counts active platform admins by role.
-     *
-     * @param role the role to count
-     * @return count of active admins with the role
-     */
-    @Query("SELECT COUNT(pa) FROM PlatformIdentityPlatformAdmin pa "
-           + "WHERE pa.role = :role "
-           + "AND pa.status = io.brix.platform.identity.enums.PlatformAdminStatus.ACTIVE")
-    long countActiveByRole(@Param("role") PlatformAdminRole role);
-
     @Query("SELECT COUNT(pa) FROM PlatformIdentityPlatformAdmin pa JOIN PlatformIdentityIdentity i "
            + "ON i.id = pa.identityId "
            + "WHERE pa.role = io.brix.platform.identity.enums.PlatformAdminRole.PLATFORM_SUPER_ADMIN "
@@ -167,23 +106,4 @@ public interface PlatformAdminRepository extends JpaRepository<PlatformAdmin, Lo
            + "AND i.status = io.brix.platform.identity.enums.IdentityStatus.ACTIVE "
            + "AND i.mfaEnabled = true")
     long countCompletedFormalSuperAdmins();
-
-    /**
-     * Counts all active platform admins.
-     *
-     * @return total count of active platform admins
-     */
-       long countByStatus(PlatformAdminStatus status);
-
-    /**
-       * Checks if the identity has PLATFORM_SUPER_ADMIN role.
-     *
-     * @param identityId the identity ID
-     * @return true if identity is a super admin
-     */
-    @Query("SELECT CASE WHEN COUNT(pa) > 0 THEN true ELSE false END FROM PlatformIdentityPlatformAdmin pa " +
-           "WHERE pa.identityId = :identityId " +
-           "AND pa.role = io.brix.platform.identity.enums.PlatformAdminRole.PLATFORM_SUPER_ADMIN " +
-           "AND pa.status = io.brix.platform.identity.enums.PlatformAdminStatus.ACTIVE")
-    boolean isSuperAdmin(@Param("identityId") Long identityId);
 }

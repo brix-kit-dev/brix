@@ -20,7 +20,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-import io.brix.platform.auth.api.RoleCode;
 import io.brix.platform.auth.enums.TokenRole;
 import io.brix.platform.auth.enums.TokenType;
 
@@ -207,74 +206,6 @@ public class AuthenticatedUser implements Serializable {
         this.permissions = permissions != null ? permissions : new ArrayList<>();
     }
 
-    // ========== Convenience Methods ==========
-
-    /**
-     * Check if user has specified permission
-     *
-     * @param permission Permission identifier
-     * @return Whether the permission is owned
-     */
-    public boolean hasPermission(String permission) {
-        return permissions != null && permissions.contains(permission);
-    }
-
-    /**
-     * Check if user has any of the specified permissions
-     *
-     * @param requiredPermissions Permission list
-     * @return Whether any permission is owned
-     */
-    public boolean hasAnyPermission(String... requiredPermissions) {
-        if (permissions == null || requiredPermissions == null) {
-            return false;
-        }
-        for (String perm : requiredPermissions) {
-            if (permissions.contains(perm)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Check if user has all specified permissions
-     *
-     * @param requiredPermissions Permission list
-     * @return Whether all permissions are owned
-     */
-    public boolean hasAllPermissions(String... requiredPermissions) {
-        if (permissions == null || requiredPermissions == null) {
-            return false;
-        }
-        for (String perm : requiredPermissions) {
-            if (!permissions.contains(perm)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
-     * Check if this is a Platform Admin token (any platform admin role).
-     *
-      * @return {@code true} for formal platform-admin access tokens
-     */
-    public boolean isPlatformAdmin() {
-            return platformRole != null && (tokenType == null || tokenType == TokenType.ACCESS);
-    }
-
-    /**
-     * Check if this is a Super Administrator token.
-     *
-     * <p>Evaluated against the {@code platform_role} JWT claim.</p>
-     *
-      * @return {@code true} only when {@code platform_role == "PLATFORM_SUPER_ADMIN"}
-     */
-    public boolean isSuperAdmin() {
-          return RoleCode.PLATFORM_SUPER_ADMIN.equals(platformRole);
-    }
-
     // ========== Phase 3 — Platform Admin ==========
 
     public String getPlatformRole() {
@@ -341,52 +272,6 @@ public class AuthenticatedUser implements Serializable {
 
     public void setAllowedActions(List<String> allowedActions) {
         this.allowedActions = allowedActions != null ? allowedActions : new ArrayList<>();
-    }
-
-    // ========== Phase 2 — 双轨 Convenience Methods ==========
-
-    /**
-     * 判断是否为 Actor（B 端）身份。
-     *
-     * @return 是否 Actor
-     */
-    public boolean isActor() {
-        return tokenRole == TokenRole.ACTOR || memberId != null;
-    }
-
-    /**
-     * 判断是否为 Subject（C 端）身份。
-     *
-     * @return 是否 Subject
-     */
-    public boolean isSubject() {
-        return tokenRole == TokenRole.SUBJECT || principalId != null;
-    }
-
-    /**
-     * 判断是否为 Identity Token（临时身份令牌）。
-     *
-     * @return 是否 Identity Token
-     */
-    public boolean isIdentityToken() {
-        return tokenType == TokenType.IDENTITY;
-    }
-
-    public boolean isBootstrapSetupToken() {
-        return tokenType == TokenType.BOOTSTRAP_SETUP && tokenRole == TokenRole.BOOTSTRAP;
-    }
-
-    /**
-     * 判断 Identity Token 是否允许指定操作。
-     *
-     * @param action 操作标识
-     * @return 是否允许
-     */
-    public boolean isActionAllowed(String action) {
-        if (tokenType != TokenType.IDENTITY) {
-            return true; // Access Token 不受 allowed_actions 限制
-        }
-        return allowedActions != null && allowedActions.contains(action);
     }
 
     @Override

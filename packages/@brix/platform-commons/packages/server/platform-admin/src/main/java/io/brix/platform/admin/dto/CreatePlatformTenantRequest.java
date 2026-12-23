@@ -15,10 +15,6 @@
  */
 package io.brix.platform.admin.dto;
 
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Size;
-
 /**
  * Request DTO for creating a new tenant via the platform super-admin console.
  *
@@ -48,15 +44,6 @@ import jakarta.validation.constraints.Size;
  */
 public record CreatePlatformTenantRequest(
 
-        @NotBlank(message = "code must not be blank")
-        @Size(min = 2, max = 64, message = "code must be between 2 and 64 characters")
-        @Pattern(
-                regexp = "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
-                message = "code must start with a lowercase letter and contain only lowercase letters, digits and hyphens; cannot end with a hyphen"
-        )
         String code,
-
-        @NotBlank(message = "name must not be blank")
-        @Size(min = 1, max = 256, message = "name must be between 1 and 256 characters")
         String name
 ) {}

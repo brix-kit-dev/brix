@@ -111,12 +111,6 @@
             <version>${project.version}</version>
         </dependency>
 
-        <!-- DTO validation annotations. -->
-        <dependency>
-            <groupId>jakarta.validation</groupId>
-            <artifactId>jakarta.validation-api</artifactId>
-        </dependency>
-
         <!-- Jackson annotations and DTO tests. -->
         <dependency>
             <groupId>tools.jackson.core</groupId>

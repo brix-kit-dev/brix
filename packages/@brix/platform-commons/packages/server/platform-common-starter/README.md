@@ -10,8 +10,6 @@ depend on it: they work against the Runtime SDK only.
 | `WebControllerAutoConfiguration` | `GlobalExceptionHandler`, the one error answer (`ApiResponse`) of the host's Spring MVC controllers and the HTTP Dispatcher | |
 | `CorsAutoConfiguration` | A CORS filter; other origins get nothing unless `brix.cors.allowed-origins` or `allowed-origin-patterns` names them | `brix.cors.enabled` (`true`) |
 | `JacksonAutoConfig` | The host's JSON mapper | |
-| `FlywayAutoConfiguration` | A Flyway customization and a check for equal versions | `spring.flyway.enabled` (`true`) |
-| `SlowQueryLoggingAutoConfiguration` | A log of slow SQL, in the `dev` profile only | `brix.datasource.slow-query.enabled` (`true`) |
 
 `StarterBeansTest` lists every bean. The starter scans no package: a class added to it becomes a bean only where an
 auto-configuration names it.

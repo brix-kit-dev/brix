@@ -1281,6 +1281,23 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **What nobody used in the platform's modules** (standard-link plan §11.1, point 45w-2). A host answers as before.
+  - `platform-common`: `PageRequest`, `PageResponse`, `IdGenerator`, `JsonUtils`, `PlatformMarker`; of
+    `PlatformErrorCode` the codes that no answer carried, with its methods; of `ApiResponse` everything but the host's
+    error answer: it has no type parameter, and no `data`, `details` or `traceId`, which were never sent.
+  - `platform-common-starter`: the Flyway customization, its check for equal versions and the settings below
+    `brix.flyway` and `brix.service`, which only ran with Spring Boot's own Flyway: `infra-adapter-database` runs the
+    migrations that the manifests declare. And the log of slow SQL of the `dev` profile, with the settings below
+    `brix.datasource.slow-query`: the library it needs was in no host.
+  - Bean Validation: the annotations on the requests of `platform-admin` and on `CreateTenantRequest`, and the library
+    in a host. Nothing ran them. The HTTP Dispatcher checks each request against its JSON schema, and the identity
+    module a new password against its rules. A host that uses Bean Validation in its own code adds
+    `spring-boot-starter-validation` itself.
+  - Requests and answers of `platform-admin` that no entry has; `CreateTenantRequest.ownerIdentityId`, which was only
+    there to be refused: the first owner comes with an invitation.
+  - 45 queries of the tenant and identity repositories, `platform-auth`'s `AuditAction`, and the questions that nobody
+    asked `AuthenticatedUser` and `SecurityContextHolder`, `hasPermission` among them: a permission is judged by the
+    runtime, before the handler.
 - **Four modules no host had and no other module needed** (standard-link plan §11.1, point 45w-1).
   - `platform-observability`: health checks for plugins registered as Spring beans, which a plugin is not any more (root
     BRX-RS-LIFE-004: its `health()` answers); a filter that took a trace from any caller's headers; and metrics read

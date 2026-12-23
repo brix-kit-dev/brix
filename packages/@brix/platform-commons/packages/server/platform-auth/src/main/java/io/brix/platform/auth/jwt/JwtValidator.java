@@ -204,7 +204,6 @@ public class JwtValidator {
         }
 
         // P1-5: platform_role claim — present only for Platform Admin tokens.
-        // Drives AuthenticatedUser.isSuperAdmin() and isPlatformAdmin().
         String platformRole = claims.get("platform_role", String.class);
         user.setPlatformRole(platformRole);
 

@@ -184,10 +184,6 @@ public class TenantProvisioningServiceImpl implements TenantProvisioningService 
         Assert.notNull(request, "CreateTenantRequest cannot be null");
         Assert.hasText(request.getCode(), "Tenant code cannot be empty");
         Assert.hasText(request.getName(), "Tenant name cannot be empty");
-        if (request.getOwnerIdentityId() != null) {
-            throw new IllegalArgumentException(
-                "Tenant creation no longer accepts ownerIdentityId; use FIRST_OWNER invitation");
-        }
 
         log.info("Starting pending tenant provisioning: code={}, name={}",
             request.getCode(), request.getName());

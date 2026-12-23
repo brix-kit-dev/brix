@@ -16,18 +16,6 @@ class PlatformAdminResponseDtoTest {
     private final ObjectMapper objectMapper = JsonMapper.builder().configureForJackson2().build();
 
     @Test
-    void resetPasswordResponseContainsOnlySetupLinkStatus() throws Exception {
-        ResetPasswordResponse response = new ResetPasswordResponse(true);
-
-        JsonNode json = objectMapper.readTree(objectMapper.writeValueAsString(response));
-
-        assertTrue(json.get("setupLinkSent").asBoolean());
-        assertFalse(json.has("password"));
-        assertFalse(json.has("setupUrl"));
-        assertFalse(json.has("setupToken"));
-    }
-
-    @Test
     void createPlatformAdminResponseContainsOnlyIdsAndSetupLinkStatus() throws Exception {
         CreatePlatformAdminResponse response = new CreatePlatformAdminResponse(
                 976369206184382464L,

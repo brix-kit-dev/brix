@@ -21,7 +21,6 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -186,26 +185,6 @@ class TenantProvisioningServiceTest {
 
             assertEquals(TenantAdministrationException.Code.TENANT_CODE_EXISTS, exception.code());
             assertEquals("platform-tenant.tenant_code_exists", exception.getMessage());
-            verify(tenantRepository, never()).saveAndFlush(any());
-        }
-
-        @Test
-        @DisplayName("should reject legacy owner identity field")
-        void shouldRejectLegacyOwnerIdentityField() {
-            // Given
-            CreateTenantRequest request = CreateTenantRequest.builder()
-                .code("new-tenant")
-                .name("Test Company")
-                .ownerIdentityId(999L)
-                .build();
-
-            // When & Then
-            IllegalArgumentException exception = assertThrows(
-                IllegalArgumentException.class,
-                () -> service.createTenant(request)
-            );
-
-            assertTrue(exception.getMessage().contains("FIRST_OWNER invitation"));
             verify(tenantRepository, never()).saveAndFlush(any());
         }
 

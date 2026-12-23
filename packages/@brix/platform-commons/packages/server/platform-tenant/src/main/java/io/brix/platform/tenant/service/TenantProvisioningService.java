@@ -83,7 +83,6 @@ import io.brix.platform.tenant.entity.Tenant;
  *         CreateTenantRequest request = CreateTenantRequest.builder()
  *             .code(customer.getCompanyCode())
  *             .name(customer.getCompanyName())
- *             .ownerIdentityId(customer.getAdminUserId())
  *             .build();
  *
  *         Tenant tenant = provisioningService.createTenant(request);

@@ -15,8 +15,6 @@
  */
 package io.brix.platform.admin.dto;
 
-import jakarta.validation.constraints.NotBlank;
-
 /**
  * Platform admin login request.
  *
@@ -30,9 +28,6 @@ import jakarta.validation.constraints.NotBlank;
  * @since 3.2.0
  */
 public record PlatformLoginRequest(
-        @NotBlank(message = "loginId must not be blank")
         String loginId,
-
-        @NotBlank(message = "password must not be blank")
         String password
 ) {}

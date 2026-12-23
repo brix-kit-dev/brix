@@ -1,6 +1,3 @@
-io.brix.platform.starter.autoconfigure.PlatformCoreAutoConfiguration
-io.brix.platform.starter.autoconfigure.FlywayAutoConfiguration
 io.brix.platform.starter.autoconfigure.WebControllerAutoConfiguration
 io.brix.platform.starter.autoconfigure.JacksonAutoConfig
 io.brix.platform.starter.autoconfigure.CorsAutoConfiguration
-io.brix.platform.starter.datasource.SlowQueryLoggingAutoConfiguration

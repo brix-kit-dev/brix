@@ -21,8 +21,8 @@ import java.util.stream.Stream;
 
 /**
  * Catalog of platform audit action ids, owned by the platform audit Data Owner (super-admin §5:
- * audit action ids belong to the versioned contract). The identity actions keep the names
- * platform-auth's {@code AuditAction} gave them, so rows written before the split read the same.
+ * audit action ids belong to the versioned contract). The identity actions keep the names they
+ * had in platform-auth, so rows written before the split read the same.
  *
  * @since 3.2.0
  */

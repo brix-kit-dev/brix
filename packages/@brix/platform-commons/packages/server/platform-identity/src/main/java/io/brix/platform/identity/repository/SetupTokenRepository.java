@@ -44,10 +44,4 @@ public interface SetupTokenRepository extends JpaRepository<SetupToken, Long> {
     int markActiveTokensUsed(@Param("identityId") Long identityId,
                              @Param("purpose") String purpose,
                              @Param("usedAt") OffsetDateTime usedAt);
-
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("UPDATE PlatformIdentitySetupToken t SET t.usedAt = :usedAt, t.updatedAt = :usedAt "
-            + "WHERE t.identityId = :identityId AND t.usedAt IS NULL")
-    int markAllActiveTokensUsed(@Param("identityId") Long identityId,
-                                @Param("usedAt") OffsetDateTime usedAt);
 }

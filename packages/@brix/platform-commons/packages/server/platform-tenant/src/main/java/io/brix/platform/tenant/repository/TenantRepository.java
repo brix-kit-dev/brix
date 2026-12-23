@@ -26,7 +26,6 @@ import org.springframework.data.repository.query.Param;
 
 import jakarta.persistence.LockModeType;
 
-import java.util.List;
 import java.util.Optional;
 
 /**
@@ -54,16 +53,6 @@ import java.util.Optional;
 public interface TenantRepository extends JpaRepository<Tenant, Long> {
 
     /**
-     * Finds a tenant by its unique code.
-     *
-     * <p>The code is the business identifier for the tenant (e.g., subdomain).
-     *
-     * @param code the tenant code
-     * @return optional containing the tenant, or empty if not found
-     */
-    Optional<Tenant> findByCode(String code);
-
-    /**
      * Checks if a tenant code already exists.
      *
      * <p>Used for validation during tenant creation.
@@ -72,70 +61,6 @@ public interface TenantRepository extends JpaRepository<Tenant, Long> {
      * @return true if the code is already in use
      */
     boolean existsByCode(String code);
-
-    /**
-     * Finds all tenants with a specific status.
-     *
-     * @param status the tenant status to filter by
-     * @return list of tenants with the specified status
-     */
-    List<Tenant> findByStatus(TenantStatus status);
-
-    /**
-     * Finds all active tenants.
-     *
-     * <p>Convenience method for finding operational tenants.
-     *
-     * @return list of active tenants
-     */
-    @Query("SELECT t FROM Tenant t WHERE t.status = 'ACTIVE' ORDER BY t.name")
-    List<Tenant> findAllActive();
-
-    /**
-     * Counts tenants by status.
-     *
-     * <p>Used for dashboard and monitoring.
-     *
-     * @param status the status to count
-     * @return number of tenants with the specified status
-     */
-    long countByStatus(TenantStatus status);
-
-    /**
-     * Finds tenants with name containing the search term (case-insensitive).
-     *
-     * @param searchTerm the term to search for
-     * @return list of matching tenants
-     */
-    @Query("SELECT t FROM Tenant t WHERE LOWER(t.name) LIKE LOWER(CONCAT('%', :term, '%'))")
-    List<Tenant> findByNameContaining(@Param("term") String searchTerm);
-
-    /**
-     * Checks if a tenant is active.
-     *
-     * @param id the tenant ID
-     * @return true if tenant exists and is active
-     */
-    @Query("SELECT CASE WHEN COUNT(t) > 0 THEN true ELSE false END FROM Tenant t WHERE t.id = :id AND t.status = 'ACTIVE'")
-    boolean isActive(@Param("id") Long id);
-
-    /**
-     * Finds tenants by name (case-insensitive, paginated).
-     *
-     * @param name the search term
-     * @param pageable pagination parameters
-     * @return page of matching tenants
-     */
-    Page<Tenant> findByNameContainingIgnoreCase(String name, Pageable pageable);
-
-    /**
-     * Finds tenants by status (paginated).
-     *
-     * @param status the tenant status
-     * @param pageable pagination parameters
-     * @return page of matching tenants
-     */
-    Page<Tenant> findByStatus(TenantStatus status, Pageable pageable);
 
     /**
      * Lists tenants for platform administration by status.

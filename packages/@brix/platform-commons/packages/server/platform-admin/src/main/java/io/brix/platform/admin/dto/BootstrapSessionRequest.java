@@ -9,10 +9,7 @@
  */
 package io.brix.platform.admin.dto;
 
-import jakarta.validation.constraints.NotBlank;
-
 /** Request for opening a dedicated Bootstrap Setup session. */
 public record BootstrapSessionRequest(
-        @NotBlank(message = "setupCode must not be blank")
         String setupCode
 ) {}

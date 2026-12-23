@@ -15,10 +15,6 @@
  */
 package io.brix.platform.tenant.dto;
 
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Size;
-
 import java.util.Objects;
 
 /**
@@ -85,12 +81,6 @@ public class CreateTenantRequest {
      * <p>{@code ACME} (uppercase), {@code 123corp} (starts with digit),
      * {@code acme-} (ends with hyphen)</p>
      */
-    @NotBlank(message = "Tenant code is required")
-    @Size(min = 2, max = 64, message = "Tenant code must be between 2 and 64 characters")
-    @Pattern(
-        regexp = "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
-        message = "Tenant code must start with lowercase letter, contain only lowercase letters, digits, and hyphens, and cannot end with hyphen"
-    )
     private String code;
 
     /**
@@ -99,18 +89,7 @@ public class CreateTenantRequest {
      * <p>Used in UI, reports, and communications. Does not need to be unique,
      * but should be descriptive enough to identify the tenant.
      */
-    @NotBlank(message = "Tenant name is required")
-    @Size(min = 1, max = 256, message = "Tenant name must be between 1 and 256 characters")
     private String name;
-
-    /**
-     * Deprecated pre-v3.0.10 owner field.
-     *
-     * <p>New tenant creation must not create a tenant member. The first owner
-     * is established only through the FIRST_OWNER invitation workflow.
-     */
-    @Deprecated(since = "3.2.0", forRemoval = false)
-    private Long ownerIdentityId;
 
     // ========================================================================
     // Constructors
@@ -130,12 +109,10 @@ public class CreateTenantRequest {
      *
      * @param code unique tenant code
      * @param name display name
-     * @param ownerIdentityId identity ID of the tenant owner
      */
-    public CreateTenantRequest(String code, String name, Long ownerIdentityId) {
+    public CreateTenantRequest(String code, String name) {
         this.code = code;
         this.name = name;
-        this.ownerIdentityId = ownerIdentityId;
     }
 
     // ========================================================================
@@ -157,7 +134,6 @@ public class CreateTenantRequest {
     public static class Builder {
         private String code;
         private String name;
-        private Long ownerIdentityId;
 
         private Builder() {
         }
@@ -185,23 +161,12 @@ public class CreateTenantRequest {
         }
 
         /**
-         * Sets the owner identity ID.
-         *
-         * @param ownerIdentityId identity ID of the tenant owner
-         * @return this builder for chaining
-         */
-        public Builder ownerIdentityId(Long ownerIdentityId) {
-            this.ownerIdentityId = ownerIdentityId;
-            return this;
-        }
-
-        /**
          * Builds the CreateTenantRequest instance.
          *
          * @return a new CreateTenantRequest with the configured values
          */
         public CreateTenantRequest build() {
-            return new CreateTenantRequest(code, name, ownerIdentityId);
+            return new CreateTenantRequest(code, name);
         }
     }
 
@@ -245,24 +210,6 @@ public class CreateTenantRequest {
         this.name = name;
     }
 
-    /**
-     * Gets the owner identity ID.
-     *
-     * @return the owner identity ID
-     */
-    public Long getOwnerIdentityId() {
-        return ownerIdentityId;
-    }
-
-    /**
-     * Sets the owner identity ID.
-     *
-     * @param ownerIdentityId the owner identity ID to set
-     */
-    public void setOwnerIdentityId(Long ownerIdentityId) {
-        this.ownerIdentityId = ownerIdentityId;
-    }
-
     // ========================================================================
     // Object Methods
     // ========================================================================
@@ -273,13 +220,12 @@ public class CreateTenantRequest {
         if (o == null || getClass() != o.getClass()) return false;
         CreateTenantRequest that = (CreateTenantRequest) o;
         return Objects.equals(code, that.code) &&
-               Objects.equals(name, that.name) &&
-               Objects.equals(ownerIdentityId, that.ownerIdentityId);
+               Objects.equals(name, that.name);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(code, name, ownerIdentityId);
+        return Objects.hash(code, name);
     }
 
     @Override
@@ -287,7 +233,6 @@ public class CreateTenantRequest {
         return "CreateTenantRequest{" +
                "code='" + code + '\'' +
                ", name='" + name + '\'' +
-               ", ownerIdentityId=" + ownerIdentityId +
                '}';
     }
 }

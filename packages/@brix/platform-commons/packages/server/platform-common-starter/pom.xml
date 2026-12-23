@@ -36,14 +36,14 @@
         v3.0 平台公共 Starter - 仅供 Host 使用
         
         提供能力：
-        • 自动配置（CORS/Jackson/Flyway）
+        • 自动配置（CORS/Jackson）
         • 全局异常处理
     </description>
 
     <dependencies>
         <!-- =====================================================
              平台公共模块
-             包含 Entity/DTO/Exception 等基础类
+             主机的错误答复和错误码
              ===================================================== -->
         <dependency>
             <groupId>io.brix.platform</groupId>
@@ -61,10 +61,6 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-validation</artifactId>
-        </dependency>
 
         <!-- =====================================================
              自动配置支持
@@ -79,48 +75,6 @@
             <optional>true</optional>
         </dependency>
 
-        <!-- =====================================================
-             Flyway（数据库迁移，可选）
-             ===================================================== -->
-        <dependency>
-            <groupId>org.flywaydb</groupId>
-            <artifactId>flyway-core</artifactId>
-            <optional>true</optional>
-        </dependency>
-        <!-- Spring Boot 4: Flyway auto-configuration API (FlywayConfigurationCustomizer) -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-flyway</artifactId>
-            <optional>true</optional>
-        </dependency>
-
-        <!-- =====================================================
-             datasource-proxy — Slow Query Logging (Phase 5.4)
-             
-             Wraps JDBC DataSource to intercept and log all SQL
-             queries, flagging slow queries above a configurable
-             threshold. Activated ONLY in dev profile via
-             SlowQueryLoggingAutoConfiguration.
-             
-             Library: net.ttddyy:datasource-proxy
-             Architecture Layer: platform-common-starter (Layer 2C)
-             ===================================================== -->
-        <dependency>
-            <groupId>net.ttddyy</groupId>
-            <artifactId>datasource-proxy</artifactId>
-            <version>1.11.1</version>
-            <optional>true</optional>
-        </dependency>
-
-        <!-- =====================================================
-             工具依赖
-             ===================================================== -->
-        <dependency>
-            <groupId>org.projectlombok</groupId>
-            <artifactId>lombok</artifactId>
-            <optional>true</optional>
-        </dependency>
-        
         <!-- =====================================================
              测试依赖
              ===================================================== -->

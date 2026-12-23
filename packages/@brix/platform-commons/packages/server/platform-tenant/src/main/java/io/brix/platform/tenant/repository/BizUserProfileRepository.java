@@ -15,7 +15,6 @@
  */
 package io.brix.platform.tenant.repository;
 
-import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 
@@ -34,8 +33,4 @@ import io.brix.platform.tenant.entity.BizUserProfile;
  * @see BizUserProfile
  */
 public interface BizUserProfileRepository extends JpaRepository<BizUserProfile, Long> {
-
-    Optional<BizUserProfile> findByTenantIdAndMemberId(Long tenantId, Long memberId);
-
-    Optional<BizUserProfile> findByTenantIdAndPrincipalId(Long tenantId, Long principalId);
 }
