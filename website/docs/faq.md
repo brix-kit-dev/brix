@@ -134,35 +134,34 @@ my-plugin/
 
 ### How do I test my plugin?
 
-Use **CapabilityTestKit** for unit testing:
+Domain services and handlers are plain classes with constructor arguments. A unit test creates them with Mockito mocks
+of the plugin's repositories and of the capabilities; no Spring context and no runtime are involved:
 
 ```java
-@BrixTest
-class OrderServiceTest {
-    @MockCapability
-    private DataAccessCapability dataAccess;
-    
-    @MockCapability
-    private EventBusCapability eventBus;
-    
-    @InjectMocks
-    private OrderService orderService;
-    
+class ReservationServiceTest {
+
+    private final ReservationRepository repository = mock(ReservationRepository.class);
+    private final EventBusCapability events = mock(EventBusCapability.class);
+    private final IdGeneratorCapability ids = mock(IdGeneratorCapability.class);
+    private final ReservationService service = new ReservationService(repository, events, ids, Clock.systemUTC());
+
     @Test
-    void shouldCreateOrder() {
-        // Arrange
-        when(dataAccess.save(any(Order.class)))
-            .thenAnswer(inv -> inv.getArgument(0));
-        
-        // Act
-        Order order = orderService.createOrder(new CreateOrderCommand("item1"));
-        
-        // Assert
-        assertThat(order.getItems()).hasSize(1);
-        verify(eventBus).publish(any(OrderCreatedEvent.class));
+    void createsAPendingReservationWithAGeneratedId() {
+        when(ids.generate()).thenReturn("1001");
+        when(repository.save(any(Reservation.class))).thenAnswer(call -> call.getArgument(0));
+
+        Reservation result = service.create(42L, "customer-1", "room-101",
+            LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 3));
+
+        assertThat(result.getId()).isEqualTo(1001L);
+        assertThat(result.getStatus()).isEqualTo(ReservationStatus.PENDING);
+        verifyNoInteractions(events);
     }
 }
 ```
+
+For handlers, units of work and end-to-end tests, see
+[Testing](./guides/backend-development.md#testing) in the Backend Development Guide.
 
 ### How do I handle database migrations?
 

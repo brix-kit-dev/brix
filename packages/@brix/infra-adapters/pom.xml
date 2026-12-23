@@ -90,7 +90,6 @@
         <module>packages/server/infra-adapter-otel</module>
         <module>packages/server/infra-adapter-fallback</module>
         <module>packages/server/infra-adapter-idgen</module>
-        <module>packages/server/infra-adapter-dataaccess</module>
         <module>packages/server/infra-adapter-config</module>
         <module>packages/server/infra-adapter-resilience</module>
         <module>packages/server/infra-adapter-email-smtp</module>

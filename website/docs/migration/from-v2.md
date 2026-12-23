@@ -101,28 +101,35 @@ public class OrderService {
 
 **After (v3.x):**
 ```java
-// Use DataAccessCapability
-@Service
-public class OrderService {
-    private final DataAccessCapability dataAccess;
-    
-    public OrderService(DataAccessCapability dataAccess) {
-        this.dataAccess = dataAccess;
+// The plugin's core still declares the repository, without @Repository: no container registers it
+public interface OrderRepository extends JpaRepository<Order, Long> {
+    List<Order> findByCustomerId(String customerId);
+
+    @Query("SELECT o FROM Order o WHERE o.status = :status")
+    List<Order> findByStatus(@Param("status") OrderStatus status);
+}
+
+// A plain class, without @Service: the plugin creates it
+public final class OrderService {
+    private final OrderRepository orders;
+
+    public OrderService(OrderRepository orders) {
+        this.orders = orders;
     }
-    
-    public Order findById(String id) {
-        Order order = dataAccess.findById(Order.class, id);
-        if (order == null) {
-            throw new OrderNotFoundException(id);
-        }
-        return order;
-    }
-    
-    public List<Order> findByCustomerId(String customerId) {
-        return dataAccess.findBy(Order.class, Map.of("customerId", customerId));
+
+    public Order findById(long id) {
+        return orders.findById(id)
+            .orElseThrow(() -> new OrderNotFoundException(id));
     }
 }
+
+// In BrixPlugin.configure(...): the repository comes from PersistenceCapability
+bootstrap.bindEndpointHandlerFactory(GET_ORDER, context -> new GetOrder(new OrderService(
+    context.require(PersistenceCapability.class).repository(OrderRepository.class))));
 ```
+
+The persistence adapter keeps every read and write inside the caller's tenant (see
+[Persistence](../guides/backend-development.md#persistence)).
 
 ### Step 3: Migrate Cache Usage
 
@@ -378,7 +385,7 @@ mvn test -Dtest=*ArchitectureTest
 - [ ] Update parent POM to v3.0.0
 - [ ] Remove direct infrastructure dependencies (JPA, Kafka, Redis)
 - [ ] Add `runtime-sdk-api` dependency
-- [ ] Replace `@Repository` with `DataAccessCapability`
+- [ ] Take each repository from `PersistenceCapability`, and remove `@Repository` and `@EnableJpaRepositories`
 - [ ] Replace `RedisTemplate` with `CacheCapability`
 - [ ] Replace `KafkaTemplate` with `EventBusCapability`
 - [ ] Replace `@KafkaListener` with a manifest subscription and a bound `EventHandler`
@@ -399,8 +406,7 @@ mvn test -Dtest=*ArchitectureTest
 
 ### Testing
 
-- [ ] Update tests to use `@BrixTest` annotation
-- [ ] Use `@MockCapability` for capability mocking
+- [ ] Create services and handlers in unit tests with mocks of their repositories and capabilities
 - [ ] Replace Testcontainers with mock capabilities
 - [ ] Verify tests run without external infrastructure
 
@@ -426,8 +432,7 @@ import { useState } from '@brix/shared-runtime-web';
 **Fix:** Search for and replace:
 - `org.apache.kafka` → Use `EventBusCapability`
 - `redis.clients` → Use `CacheCapability`
-- `jakarta.persistence` → Use `DataAccessCapability`
-- `org.springframework.data` → Use `DataAccessCapability`
+- `EntityManager`, `@Repository`, `@EnableJpaRepositories` → Take the repository from `PersistenceCapability`
 
 ### Event Handler Not Invoked
 

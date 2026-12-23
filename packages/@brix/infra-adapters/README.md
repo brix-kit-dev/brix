@@ -38,7 +38,6 @@ Layer 1: Plugin Layer                        <- must never depend on this reposi
 ```text
 packages/
 ├── server/
-│   ├── infra-adapter-dataaccess/
 │   ├── infra-adapter-database/
 │   ├── infra-adapter-fallback/
 │   ├── infra-adapter-idgen/

@@ -150,7 +150,7 @@ static final ArchRule noKafkaInPlugins = noClasses()
 | `HttpCapability` | The front end's HTTP client, for this host's own API | 2A |
 | `ExternalHttpCapability` | Calls from the backend to the external services the manifest declares | 2A |
 | `ObservabilityCapability` | Metrics, tracing, logging | 2A |
-| `DataAccessCapability` | Database operations | 2A |
+| `PersistenceCapability` | The plugin's own repositories and units of work | 2A |
 
 ## Runtime Shell vs Traditional DI
 

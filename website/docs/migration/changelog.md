@@ -1283,6 +1283,11 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **`DataAccessCapability` and the module `infra-adapter-dataaccess`** (root BRX-RS-CAP-001, BRX-RS-MANIFEST-022;
+  standard-link plan §11.1, point 45v-5), with `DataAccessRecordBuilder` and the settings below `brix.dataaccess`. It
+  checked permissions inside the plugin; the runtime does that before the handler, from the endpoint's
+  `authorization`, and a handler finds the scope of each permission in its `AccessDecision`. Reads and writes go
+  through `PersistenceCapability`, not through this: the pages that said otherwise are corrected.
 - **`DatabaseCapability`, which told a plugin the database's dialect and schema** (root BRX-RS-DATA-041; standard-link
   plan §11.1, point 45v-4), with `DatabaseDialect`, and in `infra-adapter-database` `HikariDatabaseCapability`,
   `DatabaseProperties` and the pool the adapter made from `brix.infra.database.url`. Delete the settings `dialect`,

@@ -65,7 +65,6 @@ public enum CapabilityLevel {
      * <ul>
      *   <li>ResilienceCapability - Resilience</li>
      *   <li>IdGeneratorCapability - ID Generation</li>
-     *   <li>DataAccessCapability - Data Access Authorization</li>
      * </ul>
      */
     EXTENDED(3, "Extended", false),

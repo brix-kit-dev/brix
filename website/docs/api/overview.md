@@ -38,24 +38,10 @@ Generated from Java source using [Javadoc](https://docs.oracle.com/javase/8/docs
 ### Data Access
 
 ```java
-// Java
-public interface DataAccessCapability extends Capability {
-    <T, ID> T findById(Class<T> type, ID id);
-    <T> List<T> findAll(Class<T> type);
-    <T> List<T> findBy(Class<T> type, Map<String, Object> criteria);
-    <T> T save(T entity);
-    <T> void delete(T entity);
-}
-```
-
-```typescript
-// TypeScript
-interface DataAccessCapability extends Capability {
-    findById<T>(type: string, id: string): Promise<T | null>;
-    findAll<T>(type: string): Promise<T[]>;
-    findBy<T>(type: string, criteria: Record<string, unknown>): Promise<T[]>;
-    save<T>(entity: T): Promise<T>;
-    delete<T>(entity: T): Promise<void>;
+// Java: the plugin's own repositories, in the unit of work the runtime opens and inside the caller's tenant
+public interface PersistenceCapability {
+    <R> R repository(Class<R> repositoryType);
+    UnitOfWork unitOfWork();
 }
 ```
 
@@ -200,7 +186,7 @@ function MyComponent() {
 io.brix.runtime.sdk
 ├── api/                        # Capability contracts
 │   ├── Capability.java         # Base marker interface
-│   ├── DataAccessCapability.java
+│   ├── PersistenceCapability.java
 │   ├── CacheCapability.java
 │   ├── EventBusCapability.java
 │   ├── ExternalHttpCapability.java

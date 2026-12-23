@@ -27,11 +27,6 @@ Brix's capability-based architecture enables **fast, isolated unit tests** witho
 ```xml
 <dependency>
     <groupId>io.brix</groupId>
-    <artifactId>testing-utils</artifactId>
-    <scope>test</scope>
-</dependency>
-<dependency>
-    <groupId>io.brix</groupId>
     <artifactId>architecture-guard</artifactId>
     <version>3.2.0</version>
     <scope>test</scope>
@@ -76,162 +71,67 @@ Brix's capability-based architecture enables **fast, isolated unit tests** witho
 
 ### Backend Services
 
-Use `@BrixTest` annotation for automatic capability mocking:
+Domain services, handlers and tasks are plain classes with constructor arguments. A test creates them with Mockito mocks
+of the plugin's repositories and of the capabilities; no Spring context and no runtime are involved:
 
 ```java
-// OrderServiceTest.java
-package com.example.order.service;
+// ReservationServiceTest.java
+class ReservationServiceTest {
 
-import io.brix.testing.BrixTest;
-import io.brix.testing.MockCapability;
-import io.brix.runtime.sdk.api.*;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.BeforeEach;
-import org.mockito.ArgumentCaptor;
+    private final ReservationRepository repository = mock(ReservationRepository.class);
+    private final EventBusCapability events = mock(EventBusCapability.class);
+    private final IdGeneratorCapability ids = mock(IdGeneratorCapability.class);
+    private final ReservationService service = new ReservationService(repository, events, ids, Clock.systemUTC());
 
-import java.util.Optional;
-
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
-
-@BrixTest
-class OrderServiceTest {
-    
-    @MockCapability
-    private DataAccessCapability dataAccess;
-    
-    @MockCapability
-    private EventBusCapability eventBus;
-    
-    @MockCapability
-    private CacheCapability cache;
-    
-    private OrderService orderService;
-    
-    @BeforeEach
-    void setUp() {
-        orderService = new OrderServiceImpl(dataAccess, eventBus, cache);
-    }
-    
     @Test
-    void shouldCreateOrderAndPublishEvent() {
-        // Arrange
-        var command = new CreateOrderCommand("customer-1", List.of(
-            new OrderItem("product-1", "Widget", 2, 9.99)
-        ));
-        
-        when(dataAccess.save(any(Order.class)))
-            .thenAnswer(inv -> inv.getArgument(0));
-        
-        // Act
-        Order result = orderService.createOrder(command);
-        
-        // Assert
-        assertThat(result.getId()).isNotNull();
-        assertThat(result.getCustomerId()).isEqualTo("customer-1");
-        assertThat(result.getStatus()).isEqualTo(OrderStatus.PENDING);
-        
-        // Verify event was published
-        var eventCaptor = ArgumentCaptor.forClass(OrderCreatedEvent.class);
-        verify(eventBus).publish(eventCaptor.capture());
-        
-        var event = eventCaptor.getValue();
-        assertThat(event.orderId()).isEqualTo(result.getId());
-    }
-    
-    @Test
-    void shouldReturnCachedOrder() {
-        // Arrange
-        var cachedOrder = Order.builder()
-            .id("order-123")
-            .customerId("customer-1")
-            .build();
-        
-        when(cache.get("order:order-123", Order.class))
-            .thenReturn(Optional.of(cachedOrder));
-        
-        // Act
-        var result = orderService.findById("order-123");
-        
-        // Assert
-        assertThat(result).hasValue(cachedOrder);
-        verify(dataAccess, never()).findById(any(), any());  // Cache hit
-    }
-    
-    @Test
-    void shouldFallbackToDatabaseOnCacheMiss() {
-        // Arrange
-        when(cache.get(anyString(), any())).thenReturn(Optional.empty());
-        
-        var order = Order.builder()
-            .id("order-123")
-            .customerId("customer-1")
-            .build();
-        
-        when(dataAccess.findById(Order.class, "order-123"))
-            .thenReturn(order);
-        
-        // Act
-        var result = orderService.findById("order-123");
-        
-        // Assert
-        assertThat(result).hasValue(order);
-        verify(cache).set(eq("order:order-123"), eq(order), any());  // Cached
+    void createsAPendingReservationWithAGeneratedId() {
+        when(ids.generate()).thenReturn("1001");
+        when(repository.save(any(Reservation.class))).thenAnswer(call -> call.getArgument(0));
+
+        Reservation result = service.create(42L, "customer-1", "room-101",
+            LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 3));
+
+        assertThat(result.getId()).isEqualTo(1001L);
+        assertThat(result.getStatus()).isEqualTo(ReservationStatus.PENDING);
+        verifyNoInteractions(events);
     }
 }
 ```
 
+A service that opens a unit of work takes `PersistenceCapability` itself.
+[Unit tests](./backend-development.md#unit-tests) in the Backend Development Guide shows how to mock one, and how to
+test an endpoint's handler.
+
 ### Event Handlers
 
-Test event handlers with mocked dependencies:
+The runtime records an event in the plugin's inbox in the transaction in which the handler works, so an event that is
+delivered again never reaches the handler. A test covers what the handler does with one delivery:
 
 ```java
-@BrixTest
-class PaymentEventHandlerTest {
-    
-    @Mock
-    private OrderService orderService;
-    
-    private PaymentEventHandler handler;
-    
-    @BeforeEach
-    void setUp() {
-        handler = new PaymentEventHandler(orderService);
-    }
-    
+class PrepareShipmentTest {
+
+    private static final String TRACE = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+
+    private final ShipmentDesk shipments = mock(ShipmentDesk.class);
+    private final PrepareShipment handler = new PrepareShipment(shipments);
+
     @Test
-    void shouldCompleteOrderOnPaymentSuccess() {
-        // Arrange
-        var event = new PaymentCompletedEvent(
-            "event-1",
-            "order-123",
-            "payment-456",
-            "99.99"
-        );
-        
-        // Act
-        handler.onPaymentCompleted(event);
-        
-        // Assert
-        verify(orderService).completeOrder("order-123");
+    void preparesAShipmentForAPlacedOrder() {
+        OrderPlaced order = new OrderPlaced(42L, "1001", "sku-1", 2, 0L);
+
+        handler.handle(delivery(order));
+
+        verify(shipments).prepare(order);
     }
-    
-    @Test
-    void shouldBeIdempotent() {
-        // Arrange
-        var event = new PaymentCompletedEvent(
-            "event-1",  // Same event ID
-            "order-123",
-            "payment-456",
-            "99.99"
-        );
-        
-        // Act - process twice
-        handler.onPaymentCompleted(event);
-        handler.onPaymentCompleted(event);
-        
-        // Assert - only processed once
-        verify(orderService, times(1)).completeOrder("order-123");
+
+    /** One delivery, as the runtime makes it. */
+    private static EventInvocation<OrderPlaced> delivery(OrderPlaced order) {
+        return new EventInvocation<>(
+            new EventEnvelope<>("event-1", "SampleOrderPlaced", "1.0.0", Instant.now(), "sample-orders",
+                EventScope.TENANT, "42", "correlation-1", null, TRACE, order.orderId(), order,
+                EventReliability.CRITICAL),
+            new PublisherDecision("sample-orders", "sample-orders"), new TraceContext(TRACE, null),
+            Instant.now().plusSeconds(30), CancellationSignal.none(), 1);
     }
 }
 ```
@@ -660,9 +560,8 @@ vi.mock('@brix/shared-runtime-web', async () => {
 ### Capability Mocking
 
 ```java
-// Java
-@MockCapability
-private CacheCapability cache;
+// Java: Mockito
+private final StateStoreCapability state = mock(StateStoreCapability.class);
 
 // TypeScript
 const mockCache = mockCapability(CacheCapability);

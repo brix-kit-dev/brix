@@ -223,46 +223,35 @@ Architecture Guard refuses a call to `hasRole` or `hasAnyRole`, and a method ref
 
 ---
 
-### DataAccessCapability
+### PersistenceCapability
 
-Database operations with automatic tenant isolation.
+A plugin's own data. The plugin maps its entities and declares Spring Data repository interfaces queried in JPQL; the
+capability gives it each repository, and the runtime opens a unit of work around every handler call. The persistence
+adapter keeps every read and write inside the caller's tenant (see
+[Persistence](../guides/backend-development.md#persistence)).
 
 ```java
-public interface DataAccessCapability {
-    
+public interface PersistenceCapability {
+
     /**
-     * Finds an entity by ID.
+     * One of the plugin's own repository interfaces.
      */
-    <T> Optional<T> findById(Class<T> entityClass, Object id);
-    
+    <R> R repository(Class<R> repositoryType);
+
     /**
-     * Saves an entity.
+     * The owner's unit of work, to join or to narrow to reads.
      */
-    <T> T save(T entity);
-    
-    /**
-     * Executes a query with parameters.
-     */
-    <T> List<T> query(String jpql, Map<String, Object> params, Class<T> type);
-    
-    /**
-     * Begins a transaction context.
-     */
-    TransactionContext beginTransaction();
+    UnitOfWork unitOfWork();
 }
 ```
 
 **Usage:**
 
 ```java
-DataAccessCapability dataAccess = context.require(DataAccessCapability.class);
+OrderRepository orders = context.require(PersistenceCapability.class).repository(OrderRepository.class);
 
-// Automatic tenant isolation applied
-List<Order> orders = dataAccess.query(
-    "SELECT o FROM Order o WHERE o.status = :status",
-    Map.of("status", "PENDING"),
-    Order.class
-);
+// Only the caller's tenant's orders
+List<Order> pending = orders.findByStatus(OrderStatus.PENDING);
 ```
 
 ---
