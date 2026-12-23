@@ -150,9 +150,9 @@ public class AuthenticatedUser implements Serializable {
 
     /**
      * Original platform-admin identity that initiated an impersonation session
-     * (the {@code original_sub} JWT claim). Non-null only for tokens issued by
-     * {@code ViewModeCapability.switchTo} — i.e. when a platform admin is
-     * temporarily viewing the system as a tenant Actor or Subject.
+     * (the {@code original_sub} JWT claim). Non-null only for a viewing token,
+     * i.e. when a platform admin is temporarily viewing the system as a tenant
+     * Actor or Subject.
      *
      * <p>Used by the front-end banner ("您正在以平台超管身份操作")
      * and by the audit-log entry written on each view-mode switch.</p>

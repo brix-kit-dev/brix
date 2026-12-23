@@ -23,9 +23,9 @@ import org.junit.jupiter.api.Test;
 import io.runtime.sdk.plugin.BrixPlugin;
 
 /**
- * The packages of the SDK and the types of its plugin SPI. Every plugin sees them, and the guard tells an api class by
- * their names what it may use (root BRX-RS-LAYER-005, CAP-025), so one more is a decision and not a side effect
- * (convergence list point 45u-2).
+ * The packages of the SDK and the types of its plugin SPI and of its capabilities. Every plugin sees them, and the
+ * guard tells an api class by their names what it may use (root BRX-RS-LAYER-005, CAP-025), so one more is a decision
+ * and not a side effect (convergence list points 45u-2 and 45v-1).
  */
 class SdkSurfaceTest {
 
@@ -45,6 +45,24 @@ class SdkSurfaceTest {
             "PluginContext", "PluginIdentity", "PluginLifecycleState", "PublisherDecision", "QueryHandler",
             "QueryInvocation", "TaskInvocation", "TraceContext"), types().get("plugin"));
         assertEquals(List.of("Since"), types().get("annotation"));
+    }
+
+    @Test
+    void theCapabilityPackageHasTheseTypes() throws Exception {
+        assertEquals(List.of("AuthCapability", "AuthContextCapability", "AuthFlowCapability", "AuthenticatedPrincipal",
+            "BrixExternalHttpException", "CircuitBreakerOpenException", "CircuitBreakerState", "CommandCapability",
+            "CommandReceipt", "CommandSubmission", "CommandSubmitException", "ConfigNotFoundException",
+            "ConfigStoreCapability", "DataAccessCapability", "DataAccessRecordBuilder", "DataScope",
+            "DatabaseCapability", "DatabaseDialect", "DistributedLock", "EventBusCapability", "EventPublishException",
+            "ExternalHttpCapability", "ExternalHttpRequest", "ExternalHttpResponse", "FileStorageCapability",
+            "FirstOwnerInviteeIdentitySetupCapability", "HttpCapability", "HttpCapabilityException",
+            "IdGeneratorCapability", "IdentityAccountCapability", "JwtIssuerCapability", "LockCapability", "LogLevel",
+            "NotificationCapability", "NotificationException", "NotificationRequest", "NotificationTemplateKeys",
+            "ObservabilityCapability", "PasswordCapability", "PersistenceCapability",
+            "PersistenceCapabilityException", "QueryCapability", "RateLimitExceededException", "ResilienceCapability",
+            "ScheduledTaskHandle", "SchedulingCapability", "SecretEncryptionCapability", "SpanContext",
+            "StateStoreCapability", "TenantAccessCapability", "TenantAwarePrincipal", "TenantTarget",
+            "TotpCapability", "UnitOfWork"), types().get("capability"));
     }
 
     /** The top-level types of the module's own classes, by package below {@code io.runtime.sdk}. */

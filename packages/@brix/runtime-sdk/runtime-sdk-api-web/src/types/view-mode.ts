@@ -17,7 +17,6 @@
  * @file ViewMode Capability Type Definitions
  * @description Defines the {@link ViewModeCapability} contract — explicit modeling
  * of the platform-administrator view perspective per the B2B2C tenancy model.
- * Mirror of the Java `io.runtime.sdk.capability.ViewModeCapability` interface.
  * @module @brix-sdk/runtime-sdk-api-web/types/view-mode
  * @version 3.3.0
  *
@@ -67,7 +66,6 @@ export const ViewModeCapabilityType = Symbol.for('ViewModeCapability');
 
 /**
  * Platform-admin view-mode literal values.
- * Mirror of the Java `ViewModeCapability.ViewMode` enum.
  */
 export const VIEW_MODE_PLATFORM_ADMIN = 'PLATFORM_ADMIN' as const;
 export const VIEW_MODE_TENANT_ACTOR = 'TENANT_ACTOR' as const;

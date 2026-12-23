@@ -29,7 +29,6 @@ import io.brix.platform.tenant.internal.RevokeFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.TenantAdministration;
 import io.brix.platform.tenant.internal.TenantAdministrationTenant;
 import io.brix.platform.tenant.repository.TenantRepository;
-import io.runtime.sdk.capability.TenantQuotaCapability.InstallationQuotaSnapshot;
 
 /**
  * Data Owner implementation of the TenantAdministration internal contract.

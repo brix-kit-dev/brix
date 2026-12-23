@@ -17,7 +17,6 @@
  * @file Tenant Config Capability Type Definitions
  * @description Defines the TenantConfigCapability contract for three-layer
  * configuration merge: userPreference → tenantConfig → platformDefault.
- * Aligned with the Java TenantConfigCapability interface in runtime-sdk-api.
  * @module @brix-sdk/runtime-sdk-api-web/types/tenantConfig
  * @version 3.1.0
  *

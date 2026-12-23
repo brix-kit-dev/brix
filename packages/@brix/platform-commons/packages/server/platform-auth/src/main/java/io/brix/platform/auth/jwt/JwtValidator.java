@@ -214,8 +214,8 @@ public class JwtValidator {
         String platformRole = claims.get("platform_role", String.class);
         user.setPlatformRole(platformRole);
 
-        // Phase 2 / C-4: original_sub — present only on impersonation tokens
-        // issued via ViewModeCapability.switchTo. Records the platform-admin
+        // Phase 2 / C-4: original_sub — present only on a viewing token.
+        // Records the platform-admin
         // identity that initiated the impersonation, used by the front-end
         // banner and the audit-log "exit super-admin view" entry.
         String originalSub = claims.get("original_sub", String.class);

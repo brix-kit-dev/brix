@@ -17,7 +17,6 @@ package io.brix.platform.tenant.service;
 
 import io.brix.platform.tenant.dto.TenantUsageSummary;
 import io.brix.platform.tenant.exception.QuotaExceededException;
-import io.runtime.sdk.capability.TenantQuotaCapability.InstallationQuotaSnapshot;
 
 /**
  * Service for tenant quota enforcement and usage tracking.

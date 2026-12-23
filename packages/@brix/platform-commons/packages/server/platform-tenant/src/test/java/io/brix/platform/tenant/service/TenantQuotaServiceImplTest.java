@@ -28,7 +28,6 @@ import io.brix.platform.tenant.repository.InstallationQuotaRepository;
 import io.brix.platform.tenant.repository.TenantMemberRepository;
 import io.brix.platform.tenant.repository.TenantPrincipalRepository;
 import io.brix.platform.tenant.repository.TenantRepository;
-import io.runtime.sdk.capability.TenantQuotaCapability.InstallationQuotaSnapshot;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("TenantQuotaServiceImpl Tests")

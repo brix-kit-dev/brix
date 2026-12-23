@@ -16,7 +16,6 @@
 /**
  * @file Tenant Capability Type Definitions
  * @description Defines the TenantCapability contract for multi-tenancy support.
- * Aligned with the Java TenantCapability interface in runtime-sdk-api.
  * @module @brix-sdk/runtime-sdk-api-web/types/tenant
  * @version 3.1.0
  *

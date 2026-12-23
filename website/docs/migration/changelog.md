@@ -1271,8 +1271,6 @@ All notable changes to Brix Framework are documented here.
 
 - `SchedulingCapability`: a task comes only from the manifest (root BRX-RS-MANIFEST-026). Declare it under
   `tasks.provides`.
-- `TenantDirectoryCapability`: no runtime implements it. Ask the typed query `platform-tenant.tenant-reference` from
-  `platform-tenant-api` whether a member or principal belongs to the caller's tenant.
 - `HttpCapability`: it takes any URL. Declare the service under `externalServices` and call it through
   `ExternalHttpCapability`.
 - `AuthCapability.hasRole` and `AuthContextCapability.hasRole`, for removal in 4.0.0: authorize on a permission code
@@ -1289,6 +1287,14 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **Capability types that nobody implemented or used** (root BRX-RS-CAP-001, multi-tenant BRX-TENANT-CONTRACT-002;
+  standard-link plan §11.1, point 45v-1). `runtime-sdk-api` loses `AuthorizationCapability` with
+  `ObjectAccessDeniedException`, `BusinessObjectCapability` with `BusinessObjectSummary`, `IdentityTenantCapability`,
+  `TenantCapability`, `TenantConfigCapability`, `TenantDirectoryCapability`, `TenantProvisioningCapability`,
+  `TenantQuotaCapability`, and `ViewModeCapability` with its two exceptions. No host provided one, so a plugin that
+  required one did not start. The runtime checks an endpoint's permissions before the handler, and a handler finds the
+  scope of each in its `AccessDecision`. Whether a member or principal belongs to the caller's tenant is the typed query
+  `platform-tenant.tenant-reference` of `platform-tenant-api`. The TypeScript contracts of the same names stay.
 - **What an invocation held beside its typed content, and every shorter way to make one** (root §5.4,
   BRX-RS-MANIFEST-028; standard-link plan §11.1, point 45u-6).
   - `EndpointInvocation` loses `pathVariables()`, `queryParameters()`, `headers()` and `withBody`. The first two gave a
@@ -1490,11 +1496,11 @@ All notable changes to Brix Framework are documented here.
   - In `platform-common` the package `io.brix.platform.common.tenant` (`TenantContext`, `TenantInfo`, `TenantFilter`)
     and the dependency on `spring-boot-starter-webmvc`, which only the filter needed. A module that took Spring MVC
     from there declares it itself.
-  - In `platform-tenant` `TenantCapabilityImpl` and the setting `brix.tenant.default-id`. A host's server has no
-    `TenantCapability` any more. Nothing ever set its current tenant, so it threw or said there was none; what it did
-    know, who the caller is, code reads from `AuthCapability.getCurrentPrincipal()`, which is `null` without a verified
-    caller and an `AuthenticatedPrincipal` with one: `getUserId()`, `getTokenRole()`, `getTenantRoleType()` and
-    `getTenantRefId()`.
+  - In `platform-tenant` `TenantCapabilityImpl` and the setting `brix.tenant.default-id`, and with them, in
+    `runtime-sdk-api`, the `TenantCapability` it implemented (point 45v-1). Nothing ever set its current tenant, so it
+    threw or said there was none; what it did know, who the caller is, code reads from
+    `AuthCapability.getCurrentPrincipal()`, which is `null` without a verified caller and an `AuthenticatedPrincipal`
+    with one: `getUserId()`, `getTokenRole()`, `getTenantRoleType()` and `getTenantRefId()`.
   - In `@brix-sdk/infra-adapter-http-web` the option `tenantIdProvider`, which sent the header `X-Tenant-ID`.
 - **The setting `brix.runtime-shell.runtime-version`** (root BRX-RS-HOST-017). Delete it: the host reads the version
   from the runtime it carries. `OperationalModuleRuntimeManager`'s constructor takes no version any more.
@@ -1668,7 +1674,7 @@ All notable changes to Brix Framework are documented here.
 - **platform-tenant answers an unknown tenant with `IllegalArgumentException`** (root BRX-RS-DATA-025, DATA-042).
   `suspendTenant`, `activateTenant` and `terminateTenant` threw Jakarta Persistence's `EntityNotFoundException`, an
   ORM exception type that plugin code does not use; they now throw `IllegalArgumentException("Tenant not found:
-  <id>")`, as `TenantProvisioningCapability` documents for an unknown tenant. No code calls them yet.
+  <id>")`. No code calls them yet.
 - **The frontend architecture lint reports what its rules mean** (standard-link plan queue item 19).
   - Red Line 8 refuses Node's `events` and `node:events` by their module names only. It used a pattern as well, which
     also refused a module's own `./events` file, where the plugin shared packages, platform-shared and

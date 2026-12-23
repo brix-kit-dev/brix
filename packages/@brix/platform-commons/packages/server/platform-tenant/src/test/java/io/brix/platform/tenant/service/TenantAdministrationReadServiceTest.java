@@ -24,7 +24,6 @@ import io.brix.platform.tenant.enums.TenantStatus;
 import io.brix.platform.tenant.enums.ThemeMode;
 import io.brix.platform.tenant.internal.PlatformPageRequest;
 import io.brix.platform.tenant.repository.TenantRepository;
-import io.runtime.sdk.capability.TenantQuotaCapability.InstallationQuotaSnapshot;
 
 class TenantAdministrationReadServiceTest {
 
