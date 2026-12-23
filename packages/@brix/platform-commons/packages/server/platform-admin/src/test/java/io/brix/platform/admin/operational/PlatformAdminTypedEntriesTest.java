@@ -10,7 +10,6 @@ import static io.brix.platform.admin.TestEndpointCalls.NO_TRACE;
 import static io.brix.platform.admin.TestEndpointCalls.bodyOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -59,6 +58,7 @@ import io.brix.platform.tenant.internal.TenantAdministration;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointRequestInvalidException;
+import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.TypedEndpointRules;
 import io.runtime.orchestrator.operational.OperationalBootstrapContext;
@@ -74,7 +74,6 @@ import io.runtime.sdk.capability.AuthFlowCapability.LoginStatus;
 import io.runtime.sdk.error.BrixException;
 import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.plugin.EndpointHandler;
-import io.runtime.sdk.plugin.EndpointResponse;
 import io.runtime.sdk.plugin.ManagedTask;
 
 /**
@@ -366,7 +365,7 @@ class PlatformAdminTypedEntriesTest {
         assertFalse(entry.has("actorUsername"), "the actor is shown by identity id only (D8)");
     }
 
-    private Object call(String endpointId, Object body, Map<String, List<String>> query,
+    private EndpointResponse call(String endpointId, Object body, Map<String, List<String>> query,
             Map<String, List<String>> caller) {
         OperationalModuleDescriptor.EndpointDeclaration endpoint = descriptor.endpoints().get(endpointId);
         return dispatcher.invoke(endpoint.method(), endpoint.path(), bodyOf(body), query, caller, NO_TRACE);
@@ -379,11 +378,9 @@ class PlatformAdminTypedEntriesTest {
     }
 
     /** The answer of a handler: the runtime has checked it against the response schema. */
-    private static JsonNode answer(Object result) {
-        EndpointResponse response = assertInstanceOf(EndpointResponse.class, result,
-            "a handler's answer, which the runtime checked against its schema");
+    private static JsonNode answer(EndpointResponse response) {
         assertEquals(200, response.status());
-        return assertInstanceOf(JsonNode.class, response.body());
+        return response.body();
     }
 
     private static Map<String, Object> with(Map<String, Object> request, String field, Object value) {

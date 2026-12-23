@@ -544,8 +544,8 @@ All notable changes to Brix Framework are documented here.
   header choose the answer's type. A caller that asked for a type the host has none of, such as `image/png`, got 406
   for a call that had done its work; a refused call got 406 too, or a 401 without a body when the header could not be
   read, such as `Accept: foo`.
-  - Every answer with a body is `application/json`: the handler's, a replayed one, a refusal or a failure, and the
-    result of a host's own `PluginEndpointDispatcher`. An answer without one, a `204`, has no content type. It is the
+  - Every answer with a body is `application/json`: the handler's, a replayed one, a refusal or a failure, and what a
+    host's own `PluginEndpointDispatcher` answers. An answer without one, a `204`, has no content type. It is the
     rule the host answers what Spring refuses by since point 45j-4.
 
 - **An endpoint handler is a class that names its request type** (standard-link plan §11.1, point 45k-2b-3). The
@@ -1289,6 +1289,16 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **`io.runtime.sdk.plugin.EndpointResponse`** (root §5.4; standard-link plan §11.1, point 45u-5). A handler returned it
+  to choose the HTTP status itself, which the manifest's `response.status` says. Since point 45k-2a the runtime took one
+  for the answer's body: it did not look at it for a `204`, and any other call got 500 `platform.unknown`, unless the
+  response schema let the members `status` and `body` through. Return the answer itself, as the response schema
+  describes it.
+  - The runtime keeps an `EndpointResponse` of its own in `io.runtime.orchestrator.endpoint`. Its body is a `JsonNode`,
+    and a third member, `replayed`, says that an earlier call with the same idempotency key did the work.
+  - `PluginEndpointDispatcher.invoke` and `EndpointInvocationBoundary.invoke` return it, where they returned an
+    `Object`, and the boundary runs a `Supplier<EndpointResponse>`. A host's own dispatcher says the status of each
+    answer. An object of another type was answered 200, and so was `null`, which is a failure now.
 - **The 3.0.0 module model in the SDK** (root BRX-RS-MANIFEST-003, MANIFEST-020, CAP-025; standard-link plan §11.1,
   point 45u-3). The runtime's half of it had already gone (see below), so a module written with these types never
   started. `runtime-sdk-api` loses the packages `io.runtime.sdk.context` (`RuntimeContext`), `io.runtime.sdk.support`

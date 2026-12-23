@@ -37,13 +37,13 @@ import io.runtime.orchestrator.endpoint.EndpointAccessDeniedException;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointRequestInvalidException;
+import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.ReplayableAnswers;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.orchestrator.plugin.ClasspathPluginRuntimeDescriptorResolver;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.sdk.plugin.EndpointHandler;
-import io.runtime.sdk.plugin.EndpointResponse;
 
 /**
  * platform-tenant's two endpoints through the dispatcher's typed path: their requests and answers fit the schemas
@@ -114,11 +114,11 @@ class PlatformTenantEndpointContractTest {
             "x-auth-token-role", "actor", "x-auth-token-type", "access", "x-auth-token-scope", "actor",
             "x-auth-tenant-role-type", "OWNER", "x-auth-tenant-ref-id", "7"));
 
-        EndpointResponse answer = (EndpointResponse) dispatcher.invoke("GET", "/api/tenant/session", NO_BODY, Map.of(),
+        EndpointResponse answer = dispatcher.invoke("GET", "/api/tenant/session", NO_BODY, Map.of(),
             owner, NO_TRACE);
 
         assertEquals(200, answer.status());
-        JsonNode body = (JsonNode) answer.body();
+        JsonNode body = answer.body();
         assertEquals("42", body.get("tenantId").asString());
         assertEquals("7", body.get("memberId").asString());
         assertEquals("OWNER", body.get("memberType").asString());
@@ -145,12 +145,12 @@ class PlatformTenantEndpointContractTest {
                 SCHEMAS + "first-owner-acceptance/1.0.0", 200))));
         Map<String, List<String>> invitee = headers(INVITEE);
 
-        EndpointResponse answer = (EndpointResponse) dispatcher.invoke("POST",
+        EndpointResponse answer = dispatcher.invoke("POST",
             "/api/tenant/first-owner-invitations/accept", bodyOf(Map.of("invitationToken", "raw-invite-token")),
             Map.of(), invitee, NO_TRACE);
 
         assertEquals(200, answer.status());
-        JsonNode body = (JsonNode) answer.body();
+        JsonNode body = answer.body();
         assertEquals("42", body.get("tenantId").asString(), "ids are strings, as the BFF reads them");
         assertEquals("600", body.get("profileId").asString());
         assertEquals("ACTIVE", body.get("tenantStatus").asString());
@@ -206,7 +206,7 @@ class PlatformTenantEndpointContractTest {
 
         when(administration.acceptFirstOwnerInvitation(any())).thenReturn(
             new FirstOwnerAcceptanceResult(42L, 500L, 600L, "ACTIVE"));
-        assertEquals(200, ((EndpointResponse) accept(dispatcher, token, invitee)).status());
+        assertEquals(200, accept(dispatcher, token, invitee).status());
     }
 
     @Test
@@ -230,7 +230,7 @@ class PlatformTenantEndpointContractTest {
         unknownRole.put("x-auth-tenant-role-type", "GUEST");
         assertRefused(EndpointAccessDeniedException.PERMISSION_DENIED, 403, () -> session(dispatcher, unknownRole));
 
-        assertEquals(200, ((EndpointResponse) session(dispatcher, owner)).status());
+        assertEquals(200, session(dispatcher, owner).status());
     }
 
     /**
@@ -258,12 +258,13 @@ class PlatformTenantEndpointContractTest {
         return dispatcher;
     }
 
-    private static Object accept(DefaultPluginEndpointDispatcher dispatcher, Object body, Map<String, String> caller) {
+    private static EndpointResponse accept(DefaultPluginEndpointDispatcher dispatcher, Object body,
+            Map<String, String> caller) {
         return dispatcher.invoke("POST", "/api/tenant/first-owner-invitations/accept", bodyOf(body), Map.of(),
             headers(caller), NO_TRACE);
     }
 
-    private static Object session(DefaultPluginEndpointDispatcher dispatcher, Map<String, String> caller) {
+    private static EndpointResponse session(DefaultPluginEndpointDispatcher dispatcher, Map<String, String> caller) {
         return dispatcher.invoke("GET", "/api/tenant/session", NO_BODY, Map.of(), headers(caller), NO_TRACE);
     }
 

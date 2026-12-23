@@ -9,7 +9,7 @@ package io.runtime.orchestrator.endpoint;
 import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_TRACE;
 import static io.runtime.orchestrator.endpoint.TestEndpointCalls.bodyOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -30,13 +30,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointHandlingException;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.EndpointResponse;
 import io.runtime.sdk.plugin.IdempotencyContext;
 
 /**
@@ -86,11 +84,12 @@ class EndpointReplayTest {
 
     @Test
     void theFirstCallRunsTheHandlerAndKeepsItsAnswerWithItsWork() {
-        EndpointResponse answer = (EndpointResponse) dispatcher().invoke("POST", PATH, bodyOf(LAMP), Map.of(),
+        EndpointResponse answer = dispatcher().invoke("POST", PATH, bodyOf(LAMP), Map.of(),
             caller("k-1"), NO_TRACE);
+        assertFalse(answer.replayed());
 
         assertEquals(201, answer.status());
-        assertEquals("t-1", ((JsonNode) answer.body()).get("id").asString());
+        assertEquals("t-1", answer.body().get("id").asString());
         assertEquals(List.of("ok"), outcomes);
         OwnerEndpointIdempotency.Key key = new OwnerEndpointIdempotency.Key("test-plugin/things.create.v1", "42|u-1",
             "k-1");
@@ -115,11 +114,11 @@ class EndpointReplayTest {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher();
         dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller("k-1"), NO_TRACE);
 
-        EndpointReplay.Replayed again = assertInstanceOf(EndpointReplay.Replayed.class,
+        EndpointResponse again = TestEndpointHandlers.replayed(
             dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller("k-1"), NO_TRACE));
 
         assertEquals(201, again.status());
-        assertEquals("t-1", ((JsonNode) again.body()).get("id").asString());
+        assertEquals("t-1", again.body().get("id").asString());
         assertEquals(1, handled.size());
         assertEquals(List.of("ok", "replayed"), outcomes);
     }
@@ -132,10 +131,9 @@ class EndpointReplayTest {
         first.put("size", null);
         dispatcher.invoke("POST", PATH, bodyOf(first), Map.of(), caller("k-1"), NO_TRACE);
 
-        Object second = dispatcher.invoke("POST", PATH, bodyOf(Map.of("name", "lamp")), Map.of(), caller("k-1"),
-            NO_TRACE);
+        TestEndpointHandlers.replayed(dispatcher.invoke("POST", PATH, bodyOf(Map.of("name", "lamp")), Map.of(),
+            caller("k-1"), NO_TRACE));
 
-        assertInstanceOf(EndpointReplay.Replayed.class, second);
         assertEquals(1, handled.size());
     }
 
@@ -231,8 +229,9 @@ class EndpointReplayTest {
         assertTrue(records.committed.isEmpty());
 
         failure.set(null);
-        EndpointResponse answer = (EndpointResponse) dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(),
+        EndpointResponse answer = dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(),
             caller("k-1"), NO_TRACE);
+        assertFalse(answer.replayed());
 
         assertEquals(201, answer.status());
         assertEquals(2, handled.size());
@@ -251,8 +250,9 @@ class EndpointReplayTest {
         assertEquals(List.of("deadline_exceeded"), outcomes);
 
         delay.set(Duration.ZERO);
-        EndpointResponse answer = (EndpointResponse) dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(),
+        EndpointResponse answer = dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(),
             caller("k-1"), NO_TRACE);
+        assertFalse(answer.replayed());
 
         assertEquals(201, answer.status());
         assertEquals(2, handled.size());
@@ -287,7 +287,7 @@ class EndpointReplayTest {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher(contract(204));
         dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller("k-1"), NO_TRACE);
 
-        EndpointReplay.Replayed again = assertInstanceOf(EndpointReplay.Replayed.class,
+        EndpointResponse again = TestEndpointHandlers.replayed(
             dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller("k-1"), NO_TRACE));
 
         assertEquals(204, again.status());
@@ -395,12 +395,12 @@ class EndpointReplayTest {
         private int began;
 
         @Override
-        public Object invoke(EndpointRoute route, Supplier<Object> handlerCall) {
+        public EndpointResponse invoke(EndpointRoute route, Supplier<EndpointResponse> handlerCall) {
             began++;
             try {
-                Object result = handlerCall.get();
+                EndpointResponse answer = handlerCall.get();
                 records.committed.putAll(records.open);
-                return result;
+                return answer;
             } finally {
                 records.open.clear();
             }

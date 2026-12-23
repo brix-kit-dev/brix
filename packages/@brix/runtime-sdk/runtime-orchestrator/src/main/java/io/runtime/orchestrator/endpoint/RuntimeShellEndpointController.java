@@ -43,7 +43,6 @@ import tools.jackson.databind.json.JsonMapper;
 import io.runtime.sdk.capability.AuthCapability;
 import io.runtime.sdk.capability.AuthenticatedPrincipal;
 import io.runtime.sdk.error.ErrorCategory;
-import io.runtime.sdk.plugin.EndpointResponse;
 
 /**
  * Spring Web adapter for Runtime Shell plugin endpoints.
@@ -177,21 +176,18 @@ public class RuntimeShellEndpointController {
                     requestPath(request), unreadable.getClass().getName());
                 body = UNREADABLE_QUERY;
             }
-            Object result = dispatcher.invoke(
+            EndpointResponse answer = dispatcher.invoke(
                 request.getMethod(),
                 requestPath(request),
                 body,
                 query,
                 trustedInvocationHeaders(headers(request), request.getRemoteAddr()),
                 traceId::set);
-            if (result instanceof EndpointResponse response) {
-                return json(ResponseEntity.status(HttpStatusCode.valueOf(response.status())), response.body());
+            ResponseEntity.BodyBuilder response = ResponseEntity.status(HttpStatusCode.valueOf(answer.status()));
+            if (answer.replayed()) {
+                response.header(EndpointReplay.REPLAYED_HEADER, "true");
             }
-            if (result instanceof EndpointReplay.Replayed replayed) {
-                return json(ResponseEntity.status(HttpStatusCode.valueOf(replayed.status()))
-                    .header(EndpointReplay.REPLAYED_HEADER, "true"), replayed.body());
-            }
-            return json(ResponseEntity.ok(), result);
+            return json(response, answer.body());
         } catch (EndpointDispatchException e) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, e.getMessage(), e);
         } catch (EndpointMediaTypeUnsupportedException e) {

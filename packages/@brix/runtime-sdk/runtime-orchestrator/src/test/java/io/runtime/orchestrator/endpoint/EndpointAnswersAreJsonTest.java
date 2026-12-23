@@ -104,12 +104,12 @@ class EndpointAnswersAreJsonTest {
     }
 
     @Test
-    void aReplayedAnswerAndAHostDispatchersOwnResultAreJsonWhateverAcceptSays() throws Exception {
-        // A host may provide its own PluginEndpointDispatcher: its result is the answer, as the runtime's is.
+    void aReplayedAnswerAndAHostDispatchersOwnAreJsonWhateverAcceptSays() throws Exception {
+        // A host may provide its own PluginEndpointDispatcher: it answers as the runtime's does.
         JsonNode kept = JSON.readTree(THE_LAMP);
         MockMvc mvc = mvc(new Answering(path -> PUBLIC_THINGS.equals(path)
-            ? new EndpointReplay.Replayed(201, kept)
-            : Map.of("ok", true)));
+            ? new EndpointResponse(201, kept, true)
+            : new EndpointResponse(200, JSON.valueToTree(Map.of("ok", true)))));
 
         for (String accept : ACCEPTS) {
             MockHttpServletResponse replayed = send(mvc, PUBLIC_THINGS, accept);
@@ -118,6 +118,7 @@ class EndpointAnswersAreJsonTest {
             assertJson(replayed, 201, THE_LAMP, accept);
             assertEquals("true", replayed.getHeader(EndpointReplay.REPLAYED_HEADER), accept);
             assertJson(own, 200, "{\"ok\": true}", accept);
+            assertNull(own.getHeader(EndpointReplay.REPLAYED_HEADER), accept);
         }
     }
 
@@ -181,9 +182,9 @@ class EndpointAnswersAreJsonTest {
     /** A host's own dispatcher, which answers each path as it is told. */
     private static final class Answering implements PluginEndpointDispatcher {
 
-        private final Function<String, Object> answers;
+        private final Function<String, EndpointResponse> answers;
 
-        private Answering(Function<String, Object> answers) {
+        private Answering(Function<String, EndpointResponse> answers) {
             this.answers = answers;
         }
 
@@ -192,7 +193,7 @@ class EndpointAnswersAreJsonTest {
         }
 
         @Override
-        public Object invoke(String method, String path, EndpointRequestBody body,
+        public EndpointResponse invoke(String method, String path, EndpointRequestBody body,
                 Map<String, List<String>> queryParameters, Map<String, List<String>> headers,
                 Consumer<String> traceIds) {
             return answers.apply(path);

@@ -25,6 +25,7 @@ import java.util.function.Supplier;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointDeadlineExceededException;
 import io.runtime.orchestrator.endpoint.EndpointInvocationBoundary;
+import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.UnitOfWork;
@@ -60,12 +61,13 @@ public final class OwnerUnitOfWorkEndpointBoundary implements EndpointInvocation
     }
 
     @Override
-    public Object invoke(EndpointRoute route, Supplier<Object> handlerCall) {
+    public EndpointResponse invoke(EndpointRoute route, Supplier<EndpointResponse> handlerCall) {
         return invoke(route, null, handlerCall);
     }
 
     @Override
-    public Object invoke(EndpointRoute route, EndpointInvocation<?> invocation, Supplier<Object> handlerCall) {
+    public EndpointResponse invoke(EndpointRoute route, EndpointInvocation<?> invocation,
+            Supplier<EndpointResponse> handlerCall) {
         Optional<PersistenceCapability> persistence = ownerPersistence.forOwner(route.pluginId());
         if (persistence.isEmpty()) {
             return handlerCall.get();

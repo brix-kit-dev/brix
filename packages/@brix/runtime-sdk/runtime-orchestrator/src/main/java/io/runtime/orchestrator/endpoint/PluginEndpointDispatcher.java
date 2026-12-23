@@ -65,14 +65,14 @@ public interface PluginEndpointDispatcher {
      * @param queryParameters query parameters
      * @param headers request headers
      * @param traceIds receives the call's trace id once the route is found
-     * @return handler result
+     * @return the answer, never {@code null}
      * @throws EndpointRequestInvalidException when the body is not JSON text, or the request's query cannot be read
      * @throws EndpointMediaTypeUnsupportedException when the body's content type is not JSON
      * @throws EndpointRequestTooLargeException when the body is longer than the host takes
      * @throws EndpointRequestTimeoutException when the body does not arrive in the time the host waits for it
      * @since 3.4.0
      */
-    Object invoke(
+    EndpointResponse invoke(
             String method,
             String path,
             EndpointRequestBody body,
@@ -106,7 +106,7 @@ public interface PluginEndpointDispatcher {
             }
 
             @Override
-            public Object invoke(
+            public EndpointResponse invoke(
                     String method,
                     String path,
                     EndpointRequestBody body,

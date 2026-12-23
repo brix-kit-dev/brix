@@ -60,6 +60,7 @@ import io.runtime.orchestrator.command.SentCommand;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointInvocationBoundary;
+import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.event.DeliveryDeadline;
 import io.runtime.orchestrator.event.PayloadLimit;
@@ -267,7 +268,7 @@ class OwnerCommandBusTest {
     void anEndpointThatAnswersWithItsOwnReceiptFailsAtOnceAndNotAtItsDeadline() {
         // The dispatcher waits for the answer inside the unit of work that the boundary opened.
         EndpointInvocationBoundary boundary = (route, handlerCall) -> {
-            Object[] answer = new Object[1];
+            EndpointResponse[] answer = new EndpointResponse[1];
             inUnitOfWork(TenantScope.none(), status -> answer[0] = handlerCall.get());
             return answer[0];
         };

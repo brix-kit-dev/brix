@@ -39,7 +39,6 @@ import io.runtime.sdk.capability.AuthenticatedPrincipal;
 import io.runtime.sdk.capability.DataScope;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.EndpointResponse;
 
 /**
  * The dispatcher checks the caller before the request (root BRX-RS-MANIFEST-022, 3.4.0; RFC-010 §4, §5;
@@ -167,7 +166,7 @@ class EndpointAccessBeforeRequestTest {
             "a call that passed the access checks has its request read");
         assertEquals(0, handled.get());
 
-        EndpointResponse created = (EndpointResponse) Request.body(VALID)
+        EndpointResponse created = Request.body(VALID)
             .send(dispatcher, "POST", THINGS, platformToken(CREATE_THING));
         assertEquals(201, created.status());
         assertEquals(1, handled.get());
@@ -331,7 +330,7 @@ class EndpointAccessBeforeRequestTest {
             return new Request("query " + query, null, query);
         }
 
-        Object send(DefaultPluginEndpointDispatcher dispatcher, String method, String path,
+        EndpointResponse send(DefaultPluginEndpointDispatcher dispatcher, String method, String path,
                 Map<String, List<String>> headers) {
             EndpointRequestBody counted = () -> {
                 reads.incrementAndGet();

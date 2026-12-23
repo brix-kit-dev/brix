@@ -6,14 +6,14 @@
  */
 package io.runtime.orchestrator.endpoint;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Function;
 
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.EndpointResponse;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -44,14 +44,22 @@ public final class TestEndpointHandlers {
      * The body of what the runtime answered, as plain values: a text is a {@link String}, an object a
      * {@link java.util.Map}.
      *
-     * @param answer what the dispatcher returned for a handler
+     * @param answer what the dispatcher answered
      * @return its body
      */
-    public static Object body(Object answer) {
-        if (!(answer instanceof EndpointResponse response)) {
-            throw new AssertionError("the runtime answers with an EndpointResponse, not " + answer);
-        }
-        return response.body() instanceof JsonNode tree ? JSON.treeToValue(tree, Object.class) : response.body();
+    public static Object body(EndpointResponse answer) {
+        return answer.body() == null ? null : JSON.treeToValue(answer.body(), Object.class);
+    }
+
+    /**
+     * Asserts that an answer is the kept one of an earlier call.
+     *
+     * @param answer what the dispatcher answered
+     * @return the answer
+     */
+    static EndpointResponse replayed(EndpointResponse answer) {
+        assertTrue(answer.replayed(), () -> "an answer of its own: " + answer);
+        return answer;
     }
 
     /** The handler {@link #typed(Function)} returns: a class, which names its request type. */

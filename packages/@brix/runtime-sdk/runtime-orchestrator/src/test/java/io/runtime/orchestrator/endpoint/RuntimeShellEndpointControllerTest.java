@@ -54,6 +54,8 @@ import io.runtime.sdk.query.BrixQueryException;
 
 class RuntimeShellEndpointControllerTest {
 
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
     @Test
     void dispatchUsesVerifiedAuthCapabilityActorInsteadOfClientActorHeader() throws Exception {
         CapturingDispatcher dispatcher = new CapturingDispatcher();
@@ -108,7 +110,7 @@ class RuntimeShellEndpointControllerTest {
     void aReplayedAnswerGoesOutWithItsStatusAndTheMarker() throws Exception {
         // Standard-link plan point 10a.
         CapturingDispatcher dispatcher = new CapturingDispatcher();
-        dispatcher.answer = new EndpointReplay.Replayed(201, Map.of("id", "t-1"));
+        dispatcher.answer = new EndpointResponse(201, JSON.valueToTree(Map.of("id", "t-1")), true);
         RuntimeShellEndpointController controller = new RuntimeShellEndpointController(
             dispatcher,
             () -> new TestAuthCapability("1001", null));
@@ -117,7 +119,7 @@ class RuntimeShellEndpointControllerTest {
 
         assertEquals(201, response.getStatusCode().value());
         assertEquals("true", response.getHeaders().getFirst("Idempotent-Replayed"));
-        assertEquals(Map.of("id", "t-1"), response.getBody());
+        assertEquals(dispatcher.answer.body(), response.getBody());
     }
 
     @Test
@@ -491,11 +493,11 @@ class RuntimeShellEndpointControllerTest {
             }
 
             @Override
-            public Object invoke(String method, String path, EndpointRequestBody body,
+            public EndpointResponse invoke(String method, String path, EndpointRequestBody body,
                     Map<String, List<String>> queryParameters, Map<String, List<String>> headers,
                     Consumer<String> traceIds) {
                 received.set(body.read());
-                return Map.of("ok", true);
+                return new EndpointResponse(200, JSON.valueToTree(Map.of("ok", true)));
             }
 
             @Override
@@ -528,7 +530,7 @@ class RuntimeShellEndpointControllerTest {
             }
 
             @Override
-            public Object invoke(String method, String path, EndpointRequestBody body,
+            public EndpointResponse invoke(String method, String path, EndpointRequestBody body,
                     Map<String, List<String>> queryParameters, Map<String, List<String>> headers,
                     Consumer<String> traceIds) {
                 throw failure;
@@ -594,14 +596,14 @@ class RuntimeShellEndpointControllerTest {
     private static final class CapturingDispatcher implements PluginEndpointDispatcher {
 
         private Map<String, List<String>> headers = Map.of();
-        private Object answer = Map.of("ok", true);
+        private EndpointResponse answer = new EndpointResponse(200, JSON.valueToTree(Map.of("ok", true)));
 
         @Override
         public void replaceSnapshot(Collection<EndpointRoute> routes) {
         }
 
         @Override
-        public Object invoke(
+        public EndpointResponse invoke(
                 String method,
                 String path,
                 EndpointRequestBody body,

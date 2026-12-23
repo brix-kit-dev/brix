@@ -22,7 +22,6 @@ import tools.jackson.databind.ObjectReader;
 
 import io.runtime.orchestrator.idempotency.IdempotencyScopes;
 import io.runtime.orchestrator.idempotency.RequestFingerprint;
-import io.runtime.sdk.plugin.EndpointResponse;
 
 /**
  * The idempotency step of the Dispatcher, for endpoints that declare {@code idempotency.mode: required} (root
@@ -76,15 +75,6 @@ final class EndpointReplay {
     }
 
     /**
-     * An answer given again.
-     *
-     * @param status the status of the first answer
-     * @param body its body, or {@code null}
-     */
-    record Replayed(int status, Object body) {
-    }
-
-    /**
      * Refuses a route whose results cannot be kept here: a host without the owners' table has no replay.
      *
      * @param route a route that replays its results
@@ -128,9 +118,9 @@ final class EndpointReplay {
      *
      * @param call the admitted call
      * @param handler runs the handler and checks its response
-     * @return the handler's response, or the {@link Replayed} answer of the call that holds the key
+     * @return the handler's answer, or the kept one of the call that holds the key
      */
-    Object run(Call call, Supplier<Object> handler) {
+    EndpointResponse run(Call call, Supplier<EndpointResponse> handler) {
         OwnerEndpointIdempotency store = records.get();
         String ownerId = call.route().pluginId();
         OwnerEndpointIdempotency.Reservation reservation = store.reserve(ownerId, call.key(), call.fingerprint(),
@@ -139,8 +129,8 @@ final class EndpointReplay {
             case IN_PROGRESS -> throw refused(call, EndpointIdempotencyRefusedException.Code.IN_PROGRESS);
             case HELD -> replay(call, reservation.held());
             case TAKEN -> {
-                Object answer = handler.get();
-                keep(call, store, (EndpointResponse) answer);
+                EndpointResponse answer = handler.get();
+                keep(call, store, answer);
                 yield answer;
             }
         };
@@ -154,9 +144,10 @@ final class EndpointReplay {
      * @param boundary gives the runtime short transactions of the owner
      * @param deadline the call's deadline
      * @param handler runs the handler and checks its response
-     * @return the handler's response, or the {@link Replayed} answer
+     * @return the handler's answer, or the kept one
      */
-    Object throughContract(Call call, EndpointInvocationBoundary boundary, Instant deadline, Supplier<Object> handler) {
+    EndpointResponse throughContract(Call call, EndpointInvocationBoundary boundary, Instant deadline,
+            Supplier<EndpointResponse> handler) {
         OwnerEndpointIdempotency store = records.get();
         String ownerId = call.route().contract().replay().writeOwner();
         Optional<OwnerEndpointIdempotency.Held> held = boundary.inOwner(call.route(), ownerId, deadline,
@@ -167,7 +158,7 @@ final class EndpointReplay {
             return replay(call, held.get());
         }
         ContractWrites.Write write = new ContractWrites.Write(call);
-        EndpointResponse answer = (EndpointResponse) ContractWrites.within(write, handler);
+        EndpointResponse answer = ContractWrites.within(write, handler);
         if (!write.reached()) {
             log.error("event=endpoint.idempotency_key_unused plugin={} endpoint={} trace_id={}",
                 call.route().pluginId(), call.route().endpointId(), call.traceId());
@@ -179,7 +170,7 @@ final class EndpointReplay {
         }
         log.info("event=endpoint.idempotency_resumed plugin={} endpoint={} trace_id={}", call.route().pluginId(),
             call.route().endpointId(), call.traceId());
-        return new Replayed(answer.status(), answer.body());
+        return new EndpointResponse(answer.status(), answer.body(), true);
     }
 
     /**
@@ -210,14 +201,14 @@ final class EndpointReplay {
         return body != null && body.getBytes(StandardCharsets.UTF_8).length > MAX_BODY_BYTES;
     }
 
-    private Replayed replay(Call call, OwnerEndpointIdempotency.Held held) {
+    private EndpointResponse replay(Call call, OwnerEndpointIdempotency.Held held) {
         if (!held.fingerprint().equals(call.fingerprint())) {
             throw refused(call, EndpointIdempotencyRefusedException.Code.CONFLICT);
         }
         log.info("event=endpoint.idempotency_replayed plugin={} endpoint={} trace_id={} first_trace_id={}",
             call.route().pluginId(), call.route().endpointId(), call.traceId(), held.traceId());
         // Standard-link plan queue item 7, D123: every decimal digit of the first answer, not its nearest double.
-        return new Replayed(held.status(), held.body() == null ? null : exact.readTree(held.body()));
+        return new EndpointResponse(held.status(), held.body() == null ? null : exact.readTree(held.body()), true);
     }
 
     private void keep(Call call, OwnerEndpointIdempotency store, EndpointResponse answer) {

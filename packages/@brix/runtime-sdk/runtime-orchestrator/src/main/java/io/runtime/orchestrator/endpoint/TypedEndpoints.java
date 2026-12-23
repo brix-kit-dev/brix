@@ -34,7 +34,6 @@ import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.type.TypeFactory;
 
 import io.runtime.sdk.plugin.EndpointHandler;
-import io.runtime.sdk.plugin.EndpointResponse;
 
 /**
  * The runtime's half of an {@link EndpointHandler} (root BRX-RS-MANIFEST-022, §5.4; standard-link plan L7.2,
@@ -199,7 +198,7 @@ final class TypedEndpoints {
      *
      * @param route the route
      * @param result the handler's {@code O}
-     * @return the response
+     * @return the answer
      * @throws EndpointResponseInvalidException when it breaks the response schema
      */
     EndpointResponse output(EndpointRoute route, Object result) {

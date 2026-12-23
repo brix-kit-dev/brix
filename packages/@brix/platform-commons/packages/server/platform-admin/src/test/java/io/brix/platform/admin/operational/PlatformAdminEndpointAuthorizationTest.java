@@ -33,13 +33,13 @@ import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointAccessDeniedException;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointContract;
+import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.EndpointRouteDeclaration;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptorLoader;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.EndpointResponse;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -265,9 +265,9 @@ class PlatformAdminEndpointAuthorizationTest {
     private Object invoke(String endpointId, Map<String, List<String>> caller) {
         OperationalModuleDescriptor.EndpointDeclaration endpoint = descriptor.endpoints().get(endpointId);
         String path = endpoint.path().replaceAll("\\{[^/]+}", "7");
-        EndpointResponse answer = (EndpointResponse) dispatcher.invoke(endpoint.method(), path, bodyOf(Map.of()),
+        EndpointResponse answer = dispatcher.invoke(endpoint.method(), path, bodyOf(Map.of()),
             Map.of(), caller, NO_TRACE);
-        return ((JsonNode) answer.body()).asString();
+        return answer.body().asString();
     }
 
     private DefaultPluginEndpointDispatcher dispatcher() {

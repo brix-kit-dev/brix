@@ -171,13 +171,13 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
         DefaultPluginEndpointDispatcher bounded = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5),
             new EndpointInvocationBoundary() {
                 @Override
-                public Object invoke(EndpointRoute route, Supplier<Object> handlerCall) {
+                public EndpointResponse invoke(EndpointRoute route, Supplier<EndpointResponse> handlerCall) {
                     throw new AssertionError("the dispatcher must pass the verified invocation");
                 }
 
                 @Override
-                public Object invoke(
-                        EndpointRoute route, EndpointInvocation<?> invocation, Supplier<Object> handlerCall) {
+                public EndpointResponse invoke(EndpointRoute route, EndpointInvocation<?> invocation,
+                        Supplier<EndpointResponse> handlerCall) {
                     boundaryTenants.add(invocation.tenantId());
                     return handlerCall.get();
                 }

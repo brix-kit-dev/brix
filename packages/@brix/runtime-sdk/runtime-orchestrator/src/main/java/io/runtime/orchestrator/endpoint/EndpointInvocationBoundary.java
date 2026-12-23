@@ -36,10 +36,11 @@ public interface EndpointInvocationBoundary {
      * Runs the handler call for {@code route}.
      *
      * @param route matched route
-     * @param handlerCall invokes the endpoint handler
-     * @return the handler result
+     * @param handlerCall gives the call's answer: the handler's, checked against the response schema, or the one kept
+     *     from an earlier call with the same idempotency key
+     * @return the answer, never {@code null}
      */
-    Object invoke(EndpointRoute route, Supplier<Object> handlerCall);
+    EndpointResponse invoke(EndpointRoute route, Supplier<EndpointResponse> handlerCall);
 
     /**
      * Runs the handler call for {@code route} with the invocation the dispatcher built, so the
@@ -47,10 +48,12 @@ public interface EndpointInvocationBoundary {
      *
      * @param route matched route
      * @param invocation verified invocation passed to the handler
-     * @param handlerCall invokes the endpoint handler
-     * @return the handler result
+     * @param handlerCall gives the call's answer: the handler's, checked against the response schema, or the one kept
+     *     from an earlier call with the same idempotency key
+     * @return the answer, never {@code null}
      */
-    default Object invoke(EndpointRoute route, EndpointInvocation<?> invocation, Supplier<Object> handlerCall) {
+    default EndpointResponse invoke(EndpointRoute route, EndpointInvocation<?> invocation,
+            Supplier<EndpointResponse> handlerCall) {
         return invoke(route, handlerCall);
     }
 

@@ -53,6 +53,7 @@ import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointIdempotencyRefusedException;
 import io.runtime.orchestrator.endpoint.EndpointRequestInvalidException;
+import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.TypedEndpointRules;
 import io.runtime.orchestrator.operational.OperationalContext;
@@ -63,7 +64,6 @@ import io.runtime.orchestrator.operational.RuntimeOperationalView;
 import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.EndpointResponse;
 
 class PlatformAdminTenantOperationalHandlerTest {
 
@@ -104,10 +104,10 @@ class PlatformAdminTenantOperationalHandlerTest {
         when(tenantAdministration.createPendingTenant(any())).thenReturn(
             new TenantAdministrationTenant(42L, "acme", "Acme", "PENDING_ACTIVATION"));
 
-        EndpointResponse answer = (EndpointResponse) create(Map.of("code", "acme", "name", "Acme"));
+        EndpointResponse answer = create(Map.of("code", "acme", "name", "Acme"));
 
         assertEquals(200, answer.status());
-        JsonNode body = (JsonNode) answer.body();
+        JsonNode body = answer.body();
         assertEquals("42", body.get("tenantId").asString());
         assertEquals("acme", body.get("code").asString());
         assertEquals("PENDING_ACTIVATION", body.get("status").asString());
@@ -148,10 +148,10 @@ class PlatformAdminTenantOperationalHandlerTest {
         when(tenantAdministration.createFirstOwnerInvitation(any())).thenReturn(new FirstOwnerInvitationView(
             7L, 42L, "owner@example.invalid", "PENDING", OffsetDateTime.parse("2026-07-28T12:00:00Z")));
 
-        EndpointResponse answer = (EndpointResponse) invite(Map.of("inviteeEmail", "owner@example.invalid"));
+        EndpointResponse answer = invite(Map.of("inviteeEmail", "owner@example.invalid"));
 
         assertEquals(200, answer.status());
-        JsonNode body = (JsonNode) answer.body();
+        JsonNode body = answer.body();
         assertEquals("7", body.get("invitationId").asString());
         assertEquals("42", body.get("tenantId").asString());
         assertEquals("PENDING", body.get("status").asString());
@@ -190,10 +190,10 @@ class PlatformAdminTenantOperationalHandlerTest {
         when(tenantAdministration.resendFirstOwnerInvitation(any())).thenReturn(new FirstOwnerInvitationView(
             8L, 42L, "owner@example.invalid", "PENDING", OffsetDateTime.parse("2026-07-28T12:00:00Z")));
 
-        EndpointResponse answer = (EndpointResponse) resend(Map.of("locale", "en-US"));
+        EndpointResponse answer = resend(Map.of("locale", "en-US"));
 
         assertEquals(200, answer.status());
-        JsonNode body = (JsonNode) answer.body();
+        JsonNode body = answer.body();
         assertEquals("8", body.get("invitationId").asString());
         assertEquals("42", body.get("tenantId").asString());
         assertEquals("PENDING", body.get("status").asString());
@@ -210,7 +210,7 @@ class PlatformAdminTenantOperationalHandlerTest {
         when(tenantAdministration.resendFirstOwnerInvitation(any())).thenReturn(new FirstOwnerInvitationView(
             8L, 42L, "owner@example.invalid", "PENDING", OffsetDateTime.parse("2026-07-28T12:00:00Z")));
 
-        EndpointResponse answer = (EndpointResponse) resend(null);
+        EndpointResponse answer = resend(null);
 
         assertEquals(200, answer.status());
         ArgumentCaptor<ResendFirstOwnerInvitationCommand> command =
@@ -250,7 +250,7 @@ class PlatformAdminTenantOperationalHandlerTest {
     void aRevokeIsAnsweredWithNoContent() {
         // Standard-link plan point 10b-6, D94: the real descriptor and schema, through the dispatcher. A revoke has
         // nothing to answer with.
-        EndpointResponse answer = (EndpointResponse) revoke("7", Map.of());
+        EndpointResponse answer = revoke("7", Map.of());
 
         assertEquals(204, answer.status());
         assertNull(answer.body());
@@ -296,10 +296,10 @@ class PlatformAdminTenantOperationalHandlerTest {
             Optional.of(new FirstOwnerInvitationView(
                 7L, 42L, "owner@example.invalid", "PENDING", OffsetDateTime.parse("2026-07-28T12:00:00Z"))));
 
-        EndpointResponse answer = (EndpointResponse) current("42", Map.of());
+        EndpointResponse answer = current("42", Map.of());
 
         assertEquals(200, answer.status());
-        JsonNode body = (JsonNode) answer.body();
+        JsonNode body = answer.body();
         assertEquals("7", body.get("invitationId").asString());
         assertEquals("42", body.get("tenantId").asString());
         assertEquals("PENDING", body.get("status").asString());
@@ -315,10 +315,10 @@ class PlatformAdminTenantOperationalHandlerTest {
         when(tenantAdministration.latestFirstOwnerInvitation(any(FirstOwnerInvitationLookup.class)))
             .thenReturn(Optional.empty());
 
-        EndpointResponse answer = (EndpointResponse) current("42", Map.of());
+        EndpointResponse answer = current("42", Map.of());
 
         assertEquals(200, answer.status());
-        assertTrue(((JsonNode) answer.body()).isNull());
+        assertTrue(answer.body().isNull());
     }
 
     @ParameterizedTest
@@ -355,40 +355,40 @@ class PlatformAdminTenantOperationalHandlerTest {
         assertEquals(Optional.empty(), TypedEndpointRules.problem(handler, contract, getClass().getClassLoader()));
     }
 
-    private Object create(Map<String, Object> request) {
+    private EndpointResponse create(Map<String, Object> request) {
         return call(CREATE, new CreatePlatformTenantHandler(context), "/api/platform/tenants", request,
             "platform:tenant:create");
     }
 
-    private Object invite(Map<String, Object> request) {
+    private EndpointResponse invite(Map<String, Object> request) {
         return call(INVITE, new CreateFirstOwnerInvitationHandler(context),
             "/api/platform/tenants/42/first-owner-invitations", request, "platform:tenant:first-owner-invite");
     }
 
-    private Object resend(Map<String, Object> request) {
+    private EndpointResponse resend(Map<String, Object> request) {
         return call(RESEND, new ResendFirstOwnerInvitationHandler(context),
             "/api/platform/tenants/42/first-owner-invitations/resend", request, "platform:tenant:first-owner-invite");
     }
 
-    private Object revoke(String invitationId, Map<String, List<String>> query) {
+    private EndpointResponse revoke(String invitationId, Map<String, List<String>> query) {
         return call(REVOKE, new RevokeFirstOwnerInvitationHandler(context),
             "/api/platform/tenants/42/first-owner-invitations/" + invitationId, null, query,
             "platform:tenant:first-owner-invite");
     }
 
-    private Object current(String tenantId, Map<String, List<String>> query) {
+    private EndpointResponse current(String tenantId, Map<String, List<String>> query) {
         return call(CURRENT, new GetFirstOwnerInvitationStatusHandler(context),
             "/api/platform/tenants/" + tenantId + "/first-owner-invitations/current", null, query,
             "platform:tenant:first-owner-invite");
     }
 
-    private Object call(String endpointId, EndpointHandler<?, ?> handler, String path, Map<String, Object> request,
-            String permission) {
+    private EndpointResponse call(String endpointId, EndpointHandler<?, ?> handler, String path,
+            Map<String, Object> request, String permission) {
         return call(endpointId, handler, path, request, Map.of(), permission);
     }
 
-    private Object call(String endpointId, EndpointHandler<?, ?> handler, String path, Map<String, Object> request,
-            Map<String, List<String>> query, String permission) {
+    private EndpointResponse call(String endpointId, EndpointHandler<?, ?> handler, String path,
+            Map<String, Object> request, Map<String, List<String>> query, String permission) {
         OperationalModuleDescriptor.EndpointDeclaration endpoint = endpoint(endpointId);
         EndpointContract contract = endpoint.contract();
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));

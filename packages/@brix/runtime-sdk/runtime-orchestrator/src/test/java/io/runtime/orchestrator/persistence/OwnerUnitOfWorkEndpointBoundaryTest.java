@@ -7,6 +7,7 @@
 package io.runtime.orchestrator.persistence;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.Test;
 
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointDeadlineExceededException;
+import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
 import io.runtime.orchestrator.endpoint.TestEndpointContracts;
@@ -27,14 +29,16 @@ import io.runtime.sdk.plugin.EndpointInvocation;
 
 class OwnerUnitOfWorkEndpointBoundaryTest {
 
+    private static final EndpointResponse ANSWER = new EndpointResponse(204, null);
+
     @Test
     void safeMethodsRunInAReadOnlyUnitOfWork() {
         RecordingPersistence persistence = new RecordingPersistence();
         OwnerUnitOfWorkEndpointBoundary boundary =
             new OwnerUnitOfWorkEndpointBoundary(owner -> Optional.of(persistence));
 
-        assertEquals("read", boundary.invoke(route("GET"), () -> "read"));
-        assertEquals("head", boundary.invoke(route("HEAD"), () -> "head"));
+        assertSame(ANSWER, boundary.invoke(route("GET"), () -> ANSWER));
+        assertSame(ANSWER, boundary.invoke(route("HEAD"), () -> ANSWER));
         assertEquals(List.of("readOnly", "readOnly"), persistence.modes());
     }
 
@@ -45,7 +49,7 @@ class OwnerUnitOfWorkEndpointBoundaryTest {
             new OwnerUnitOfWorkEndpointBoundary(owner -> Optional.of(persistence));
 
         for (String method : List.of("POST", "PUT", "PATCH", "DELETE")) {
-            boundary.invoke(route(method), () -> method);
+            boundary.invoke(route(method), () -> ANSWER);
         }
         assertEquals(List.of("required", "required", "required", "required"), persistence.modes());
     }
@@ -55,7 +59,7 @@ class OwnerUnitOfWorkEndpointBoundaryTest {
         OwnerUnitOfWorkEndpointBoundary boundary =
             new OwnerUnitOfWorkEndpointBoundary(OwnerPersistenceProvider.none());
 
-        assertEquals("direct", boundary.invoke(route("POST"), () -> "direct"));
+        assertSame(ANSWER, boundary.invoke(route("POST"), () -> ANSWER));
     }
 
     @Test
@@ -151,7 +155,7 @@ class OwnerUnitOfWorkEndpointBoundaryTest {
             new OwnerUnitOfWorkEndpointBoundary(owner -> Optional.of(persistence));
 
         assertThrows(EndpointDeadlineExceededException.class,
-            () -> boundary.invoke(route("POST"), invocationUntil(Instant.now().minusMillis(1)), () -> "late"));
+            () -> boundary.invoke(route("POST"), invocationUntil(Instant.now().minusMillis(1)), () -> ANSWER));
         assertTrue(persistence.modes().isEmpty());
     }
 

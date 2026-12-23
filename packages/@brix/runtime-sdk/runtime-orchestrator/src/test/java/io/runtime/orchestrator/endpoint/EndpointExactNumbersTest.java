@@ -10,7 +10,6 @@ import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_BODY;
 import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_TRACE;
 import static io.runtime.orchestrator.endpoint.TestEndpointCalls.bodyText;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -32,7 +31,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.EndpointResponse;
 
 /**
  * An endpoint sees the numbers the client wrote, and a repeated call gets the digits of the first answer (root
@@ -108,15 +106,15 @@ class EndpointExactNumbersTest {
         DefaultPluginEndpointDispatcher dispatcher = replaying();
         post(dispatcher, "{\"amount\": 19.9}", "k-1");
 
-        assertInstanceOf(EndpointReplay.Replayed.class, post(dispatcher, "{\"amount\": 19.90}", "k-1"));
+        TestEndpointHandlers.replayed(post(dispatcher, "{\"amount\": 19.90}", "k-1"));
     }
 
     @Test
     void aRepeatedCallGetsEveryDigitOfTheFirstAnswer() {
         DefaultPluginEndpointDispatcher dispatcher = replaying();
-        EndpointResponse first = (EndpointResponse) post(dispatcher, "{\"amount\": 12345678901234567.89}", "k-1");
+        EndpointResponse first = post(dispatcher, "{\"amount\": 12345678901234567.89}", "k-1");
 
-        EndpointReplay.Replayed again = assertInstanceOf(EndpointReplay.Replayed.class,
+        EndpointResponse again = TestEndpointHandlers.replayed(
             post(dispatcher, "{\"amount\": 12345678901234567.89}", "k-1"));
 
         String written = JSON.writeValueAsString(first.body());
@@ -178,7 +176,7 @@ class EndpointExactNumbersTest {
     }
 
     /** Calls as the runtime's controller does: with the body's text, not read yet. */
-    private static Object post(DefaultPluginEndpointDispatcher dispatcher, String text, String key) {
+    private static EndpointResponse post(DefaultPluginEndpointDispatcher dispatcher, String text, String key) {
         Map<String, List<String>> headers = new HashMap<>(TestEndpointAccessPolicies.tenantOwner("u-1", "42"));
         if (key != null) {
             headers.put("Idempotency-Key", List.of(key));

@@ -35,6 +35,7 @@ import io.brix.platform.identity.internal.PlatformBootstrapAdministration;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointRequestInvalidException;
+import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.TypedEndpointRules;
 import io.runtime.orchestrator.operational.OperationalContext;
@@ -42,7 +43,6 @@ import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptorLoader;
 import io.runtime.orchestrator.operational.OperationalModuleIdentity;
 import io.runtime.orchestrator.operational.RuntimeOperationalView;
-import io.runtime.sdk.plugin.EndpointResponse;
 
 /**
  * {@code POST /api/platform/bootstrap/create-first-admin} with the shipped descriptor and schemas, through the
@@ -61,11 +61,11 @@ class CreateFirstAdminEndpointTest {
         when(bootstrapAdministration.createFirstAdmin(any()))
                 .thenReturn(new PlatformAdminCreationView(976369206184382464L, 974180454301175808L, true));
 
-        EndpointResponse answer = (EndpointResponse) create(Map.of(
+        EndpointResponse answer = create(Map.of(
                 "username", "root-admin", "email", "root@example.invalid", "notes", "the installer"));
 
         assertEquals(200, answer.status());
-        JsonNode body = (JsonNode) answer.body();
+        JsonNode body = answer.body();
         assertEquals("976369206184382464", body.get("id").asString());
         assertEquals("974180454301175808", body.get("identityId").asString());
         assertEquals(true, body.get("setupLinkSent").asBoolean());
@@ -111,7 +111,7 @@ class CreateFirstAdminEndpointTest {
                 contract, getClass().getClassLoader()));
     }
 
-    private Object create(Map<String, Object> request) {
+    private EndpointResponse create(Map<String, Object> request) {
         OperationalModuleDescriptor.EndpointDeclaration endpoint = endpoint();
         EndpointContract contract = endpoint.contract();
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));

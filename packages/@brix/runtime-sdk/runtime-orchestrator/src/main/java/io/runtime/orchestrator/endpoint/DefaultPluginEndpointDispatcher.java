@@ -41,7 +41,6 @@ import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.sdk.plugin.AccessDecision;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.EndpointResponse;
 import io.runtime.sdk.plugin.IdempotencyContext;
 import io.runtime.sdk.plugin.TraceContext;
 
@@ -200,7 +199,7 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
      * {@inheritDoc}
      */
     @Override
-    public Object invoke(
+    public EndpointResponse invoke(
             String method,
             String path,
             EndpointRequestBody body,
@@ -237,15 +236,12 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
         boolean replayed = false;
         try {
             traceIds.accept(traceId);
-            Object result = dispatch(current, match, normalizedMethod, body,
+            EndpointResponse answer = dispatch(current, match, normalizedMethod, body,
                 queryParameters != null ? queryParameters : Map.of(), normalizedHeaders, deadline, trace, traceId);
-            status = result instanceof EndpointResponse response ? response.status() : 200;
-            if (result instanceof EndpointReplay.Replayed again) {
-                status = again.status();
-                replayed = true;
-            }
+            status = answer.status();
+            replayed = answer.replayed();
             code = null;
-            return result;
+            return answer;
         } catch (RuntimeException failure) {
             EndpointFailures.Failure answer = EndpointFailures.of(failure);
             status = answer.status();
@@ -273,7 +269,7 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
         return snapshot.get().routes();
     }
 
-    private Object dispatch(Snapshot current, RouteMatch match, String method, EndpointRequestBody body,
+    private EndpointResponse dispatch(Snapshot current, RouteMatch match, String method, EndpointRequestBody body,
             Map<String, List<String>> queryParameters, Map<String, List<String>> headers,
             Instant deadline, TraceContext trace, String traceId) {
         EndpointRoute route = match.published().route();
@@ -350,12 +346,12 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
     }
 
     @SuppressWarnings("unchecked")
-    private Object invokeHandler(EndpointRoute route, EndpointInvocation<Object> invocation, AtomicBoolean cancelled,
-            EndpointReplay.Call replay) {
+    private EndpointResponse invokeHandler(EndpointRoute route, EndpointInvocation<Object> invocation,
+            AtomicBoolean cancelled, EndpointReplay.Call replay) {
         // Root BRX-RS-DATA-028: the unit of work commits once the stage has completed and the response checks.
         EndpointHandler<Object, Object> handler = (EndpointHandler<Object, Object>) route.handler();
-        Supplier<Object> call = () -> typed.output(route, TypedEndpoints.await(route, handler.handle(invocation),
-            invocation.deadline(), () -> cancelled.set(true)));
+        Supplier<EndpointResponse> call = () -> typed.output(route, TypedEndpoints.await(route,
+            handler.handle(invocation), invocation.deadline(), () -> cancelled.set(true)));
         if (replay != null && route.contract().replay().throughContract()) {
             // Idempotency design §5.6: the handler runs in no unit of work, and its one write takes the key.
             return replays.throughContract(replay, invocationBoundary, invocation.deadline(),
@@ -375,10 +371,10 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
      * no unit of work here, and its 504 leaves the outcome unknown: a repeat with the same idempotency key gets the
      * kept result.
      */
-    private static Supplier<Object> beforeCommit(EndpointRoute route, EndpointInvocation<?> invocation,
-            AtomicBoolean cancelled, Supplier<Object> work) {
+    private static Supplier<EndpointResponse> beforeCommit(EndpointRoute route, EndpointInvocation<?> invocation,
+            AtomicBoolean cancelled, Supplier<EndpointResponse> work) {
         return () -> {
-            Object answer = work.get();
+            EndpointResponse answer = work.get();
             if (!Instant.now().isBefore(invocation.deadline())) {
                 cancelled.set(true);
                 throw new EndpointDeadlineExceededException(route.endpointId());

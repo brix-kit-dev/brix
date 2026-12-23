@@ -19,7 +19,6 @@ import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_BODY;
 import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_TRACE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -48,6 +47,7 @@ import io.runtime.orchestrator.endpoint.EndpointAccessDeniedException;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointDispatchException;
 import io.runtime.orchestrator.endpoint.EndpointPolicies;
+import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.PluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.orchestrator.endpoint.TestEndpointHandlers;
@@ -77,7 +77,6 @@ import io.runtime.sdk.plugin.BrixPlugin;
 import io.runtime.sdk.plugin.CommandHandler;
 import io.runtime.sdk.plugin.CommandInvocation;
 import io.runtime.sdk.plugin.EndpointHandler;
-import io.runtime.sdk.plugin.EndpointResponse;
 import io.runtime.sdk.plugin.EventHandler;
 import io.runtime.sdk.plugin.EventInvocation;
 import io.runtime.sdk.plugin.HandlerFactory;
@@ -1478,10 +1477,9 @@ class PluginRuntimeManagerTest {
     }
 
     /** What the recording plugin's endpoint answers through the runtime: its thing, checked, with 200. */
-    private static void assertAnsweredThing(Object answer) {
-        EndpointResponse response = assertInstanceOf(EndpointResponse.class, answer);
-        assertEquals(200, response.status());
-        assertEquals("t-1", ((tools.jackson.databind.JsonNode) response.body()).get("id").asString());
+    private static void assertAnsweredThing(EndpointResponse answer) {
+        assertEquals(200, answer.status());
+        assertEquals("t-1", answer.body().get("id").asString());
     }
 
     /** A plugin with one endpoint, which answers with the thing it created. */

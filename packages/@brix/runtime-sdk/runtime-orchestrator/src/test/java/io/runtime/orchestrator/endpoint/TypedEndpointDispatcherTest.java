@@ -34,7 +34,6 @@ import tools.jackson.databind.json.JsonMapper;
 import io.runtime.sdk.page.PageRequest;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.EndpointResponse;
 
 /**
  * Typed endpoints (root BRX-RS-MANIFEST-022, §5.4; standard-link plan L7.1 to L7.3, L7.8).
@@ -122,12 +121,12 @@ class TypedEndpointDispatcherTest {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher(route("POST", "/api/test/things", new CreateHandler(),
             new EndpointContract(CREATE, THING, 201)));
 
-        EndpointResponse response = (EndpointResponse) dispatcher.invoke("POST", "/api/test/things",
+        EndpointResponse response = dispatcher.invoke("POST", "/api/test/things",
             bodyOf(Map.of("name", "lamp", "size", 2, "tags", List.of("a"))), Map.of(), Map.of(), NO_TRACE);
 
         assertEquals(new CreateThing("lamp", 2, List.of("a")), received.get().body());
         assertEquals(201, response.status());
-        assertEquals("lamp", ((JsonNode) response.body()).get("name").asString());
+        assertEquals("lamp", response.body().get("name").asString());
         assertTrue(boundary.committed);
     }
 
@@ -141,7 +140,7 @@ class TypedEndpointDispatcherTest {
             DefaultPluginEndpointDispatcher dispatcher = dispatcher(route("POST", "/api/test/things", handler,
                 new EndpointContract(CREATE, THING, 201)));
 
-            EndpointResponse response = (EndpointResponse) dispatcher.invoke("POST", "/api/test/things",
+            EndpointResponse response = dispatcher.invoke("POST", "/api/test/things",
                 bodyOf(Map.of("name", "lamp", "size", 2, "tags", List.of("a"))), Map.of(), Map.of(), NO_TRACE);
 
             String name = handler.getClass().getSimpleName();
@@ -247,7 +246,7 @@ class TypedEndpointDispatcherTest {
             Set.copyOf(refused.violations()));
         assertEquals(2, refused.violations().size(), refused.violations().toString());
 
-        EndpointResponse answered = (EndpointResponse) dispatcher.invoke("POST", "/api/test/names",
+        EndpointResponse answered = dispatcher.invoke("POST", "/api/test/names",
             bodyText("{\"name\": \"a\\u3000\", \"nickname\": \"ab\"}"), Map.of(), Map.of(), NO_TRACE);
         assertEquals(200, answered.status());
     }
@@ -321,7 +320,7 @@ class TypedEndpointDispatcherTest {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher(route("DELETE", "/api/test/things/{id}", remove,
             new EndpointContract(BY_ID, TestEndpointContracts.NO_CONTENT, 204)));
 
-        EndpointResponse response = (EndpointResponse) dispatcher.invoke("DELETE", "/api/test/things/t-9", NO_BODY,
+        EndpointResponse response = dispatcher.invoke("DELETE", "/api/test/things/t-9", NO_BODY,
             Map.of(), Map.of(), NO_TRACE);
 
         assertEquals("t-9", ((JsonNode) received.get().body()).get("id").asString());
@@ -456,10 +455,10 @@ class TypedEndpointDispatcherTest {
         volatile boolean committed;
 
         @Override
-        public Object invoke(EndpointRoute route, Supplier<Object> handlerCall) {
-            Object result = handlerCall.get();
+        public EndpointResponse invoke(EndpointRoute route, Supplier<EndpointResponse> handlerCall) {
+            EndpointResponse answer = handlerCall.get();
             committed = true;
-            return result;
+            return answer;
         }
     }
 }

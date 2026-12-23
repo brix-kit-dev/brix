@@ -48,6 +48,7 @@ import org.springframework.util.unit.DataSize;
 
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
 import io.runtime.orchestrator.endpoint.EndpointRequestBody;
+import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.PluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.RequestBodyLimitFilter;
@@ -57,6 +58,7 @@ import io.runtime.orchestrator.plugin.ServiceLoadedTestPlugin;
 import io.runtime.sdk.capability.AuthCapability;
 import io.runtime.sdk.capability.DataScope;
 import io.runtime.sdk.capability.registry.CapabilityRegistry;
+import tools.jackson.databind.json.JsonMapper;
 
 class RuntimeShellBootstrapAutoConfigurationTest {
 
@@ -261,7 +263,7 @@ class RuntimeShellBootstrapAutoConfigurationTest {
     private static ObjectProvider<tools.jackson.databind.ObjectMapper> mapper() {
         ObjectProvider<tools.jackson.databind.ObjectMapper> provider = mock(ObjectProvider.class);
         when(provider.getIfAvailable(org.mockito.ArgumentMatchers.any()))
-            .thenReturn(tools.jackson.databind.json.JsonMapper.builder().build());
+            .thenReturn(JsonMapper.builder().build());
         return provider;
     }
 
@@ -281,7 +283,7 @@ class RuntimeShellBootstrapAutoConfigurationTest {
         }
 
         @Override
-        public Object invoke(
+        public EndpointResponse invoke(
                 String method,
                 String path,
                 EndpointRequestBody body,
@@ -289,9 +291,9 @@ class RuntimeShellBootstrapAutoConfigurationTest {
                 Map<String, List<String>> headers,
                 Consumer<String> traceIds) {
             this.headers = headers;
-            return Map.of(
+            return new EndpointResponse(200, JsonMapper.builder().build().valueToTree(Map.of(
                     "ok", true,
-                    "at", Instant.EPOCH.toString());
+                    "at", Instant.EPOCH.toString())));
         }
 
         @Override

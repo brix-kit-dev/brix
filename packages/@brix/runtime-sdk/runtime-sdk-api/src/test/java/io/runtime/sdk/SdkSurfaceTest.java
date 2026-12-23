@@ -40,7 +40,7 @@ class SdkSurfaceTest {
     void thePluginSpiAndTheAnnotationsAreTheseTypes() throws Exception {
         assertEquals(List.of("AccessDecision", "AccessScope", "BrixHealth", "BrixPlugin", "CallerIdentity",
             "CancellationSignal", "CommandHandler", "CommandInvocation", "EndpointHandler", "EndpointHandlingException",
-            "EndpointInvocation", "EndpointResponse", "EventHandler", "EventInvocation", "ExecutionIdentity",
+            "EndpointInvocation", "EventHandler", "EventInvocation", "ExecutionIdentity",
             "HandlerFactory", "IdempotencyContext", "InvocationScope", "ManagedTask", "PluginBootstrapContext",
             "PluginContext", "PluginIdentity", "PluginLifecycleState", "PublisherDecision", "QueryHandler",
             "QueryInvocation", "TaskInvocation", "TraceContext"), types().get("plugin"));

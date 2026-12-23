@@ -9,7 +9,7 @@ package io.runtime.orchestrator.endpoint;
 import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_TRACE;
 import static io.runtime.orchestrator.endpoint.TestEndpointCalls.bodyOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -29,7 +29,6 @@ import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import io.runtime.orchestrator.persistence.OwnerBoundaryProxies;
@@ -39,7 +38,6 @@ import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.error.ErrorCode;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.EndpointResponse;
 
 /**
  * An operational endpoint that replays its results (root BRX-RS-HOST-020, MANIFEST-018, MANIFEST-022; idempotency design
@@ -128,10 +126,10 @@ class ContractReplayTest {
 
     @Test
     void theWriteTakesTheKeyAndTheAnswerIsKeptAfterIt() {
-        EndpointResponse answer = (EndpointResponse) call("k-1");
+        EndpointResponse answer = call("k-1");
 
         assertEquals(201, answer.status());
-        assertEquals("t-1", ((JsonNode) answer.body()).get("id").asString());
+        assertEquals("t-1", answer.body().get("id").asString());
         OwnerEndpointIdempotency.Held kept = records.committed.get(KEY);
         assertEquals("{\"id\":\"t-1\",\"name\":\"lamp\"}", kept.writeResult());
         assertEquals(201, kept.status());
@@ -146,10 +144,10 @@ class ContractReplayTest {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher();
         call(dispatcher, LAMP, "k-1");
 
-        EndpointReplay.Replayed again = assertInstanceOf(EndpointReplay.Replayed.class, call(dispatcher, LAMP, "k-1"));
+        EndpointResponse again = TestEndpointHandlers.replayed(call(dispatcher, LAMP, "k-1"));
 
         assertEquals(201, again.status());
-        assertEquals("t-1", ((JsonNode) again.body()).get("id").asString());
+        assertEquals("t-1", again.body().get("id").asString());
         assertEquals(1, handled);
         assertEquals(1, owner.writes);
         assertEquals(List.of("ok", "replayed"), outcomes);
@@ -189,10 +187,10 @@ class ContractReplayTest {
         assertNull(records.committed.get(KEY).status());
 
         afterTheWrite = null;
-        EndpointReplay.Replayed again = assertInstanceOf(EndpointReplay.Replayed.class, call(dispatcher, LAMP, "k-1"));
+        EndpointResponse again = TestEndpointHandlers.replayed(call(dispatcher, LAMP, "k-1"));
 
         assertEquals(201, again.status());
-        assertEquals("t-1", ((JsonNode) again.body()).get("id").asString());
+        assertEquals("t-1", again.body().get("id").asString());
         assertEquals(2, handled);
         assertEquals(1, owner.writes);
         assertEquals(201, records.committed.get(KEY).status());
@@ -214,10 +212,10 @@ class ContractReplayTest {
         assertEquals(List.of("deadline_exceeded"), outcomes);
 
         work = request -> things.create(request);
-        EndpointReplay.Replayed again = assertInstanceOf(EndpointReplay.Replayed.class, call(dispatcher, LAMP, "k-1"));
+        EndpointResponse again = TestEndpointHandlers.replayed(call(dispatcher, LAMP, "k-1"));
 
         assertEquals(201, again.status());
-        assertEquals("t-1", ((JsonNode) again.body()).get("id").asString());
+        assertEquals("t-1", again.body().get("id").asString());
         assertEquals(2, handled);
         assertEquals(1, owner.writes);
     }
@@ -230,7 +228,7 @@ class ContractReplayTest {
         afterTheWrite = null;
         call(dispatcher, LAMP, "k-1");
 
-        assertInstanceOf(EndpointReplay.Replayed.class, call(dispatcher, LAMP, "k-1"));
+        TestEndpointHandlers.replayed(call(dispatcher, LAMP, "k-1"));
 
         assertEquals(2, handled);
     }
@@ -257,7 +255,8 @@ class ContractReplayTest {
         assertTrue(records.committed.isEmpty());
 
         owner.refusal = null;
-        EndpointResponse answer = (EndpointResponse) call(dispatcher, LAMP, "k-1");
+        EndpointResponse answer = call(dispatcher, LAMP, "k-1");
+        assertFalse(answer.replayed());
 
         assertEquals(201, answer.status());
         assertEquals(1, owner.writes);
@@ -268,14 +267,15 @@ class ContractReplayTest {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher();
         records.answersFail = true;
 
-        EndpointResponse answer = (EndpointResponse) call(dispatcher, LAMP, "k-1");
+        EndpointResponse answer = call(dispatcher, LAMP, "k-1");
+        assertFalse(answer.replayed());
 
         assertEquals(201, answer.status());
         assertNull(records.committed.get(KEY).status());
 
         // The next call with the key goes on from the owner's result.
         records.answersFail = false;
-        assertInstanceOf(EndpointReplay.Replayed.class, call(dispatcher, LAMP, "k-1"));
+        TestEndpointHandlers.replayed(call(dispatcher, LAMP, "k-1"));
         assertEquals(1, owner.writes);
         assertEquals(2, handled);
     }
@@ -300,9 +300,8 @@ class ContractReplayTest {
         // The second passed the check before the first committed, so the owner's transaction finds the key held.
         records.findsNothing = true;
 
-        Object second = call(dispatcher, LAMP, "k-1");
+        TestEndpointHandlers.replayed(call(dispatcher, LAMP, "k-1"));
 
-        assertInstanceOf(EndpointReplay.Replayed.class, second);
         assertEquals(1, owner.writes);
     }
 
@@ -335,9 +334,10 @@ class ContractReplayTest {
     void aCallThatNeverReachesItsWriteKeepsNothingAndStillAnswers() {
         work = request -> new Thing("t-0", request.name());
 
-        EndpointResponse answer = (EndpointResponse) call("k-1");
+        EndpointResponse answer = call("k-1");
 
         assertEquals(201, answer.status());
+        assertFalse(answer.replayed());
         assertTrue(records.committed.isEmpty());
     }
 
@@ -391,13 +391,13 @@ class ContractReplayTest {
         afterTheWrite = null;
         assertNull(records.committed.get(KEY).writeResult());
 
-        EndpointReplay.Replayed again = assertInstanceOf(EndpointReplay.Replayed.class, call(dispatcher, LAMP, "k-1"));
+        EndpointResponse again = TestEndpointHandlers.replayed(call(dispatcher, LAMP, "k-1"));
 
         assertEquals(204, again.status());
         assertNull(again.body());
         assertEquals(1, owner.writes);
 
-        assertEquals(204, assertInstanceOf(EndpointReplay.Replayed.class, call(dispatcher, LAMP, "k-1")).status());
+        assertEquals(204, TestEndpointHandlers.replayed(call(dispatcher, LAMP, "k-1")).status());
         assertEquals(2, handled);
     }
 
@@ -439,18 +439,19 @@ class ContractReplayTest {
             return new Thing(written.id(), "x".repeat(EndpointReplay.MAX_BODY_BYTES));
         };
 
-        EndpointResponse answer = (EndpointResponse) call(dispatcher, LAMP, "k-1");
+        EndpointResponse answer = call(dispatcher, LAMP, "k-1");
+        assertFalse(answer.replayed());
 
         assertEquals(201, answer.status());
         assertNull(records.committed.get(KEY).status());
         assertEquals(1, owner.writes);
     }
 
-    private Object call(String key) {
+    private EndpointResponse call(String key) {
         return call(dispatcher(), LAMP, key);
     }
 
-    private Object call(DefaultPluginEndpointDispatcher dispatcher, Map<String, Object> body, String key) {
+    private EndpointResponse call(DefaultPluginEndpointDispatcher dispatcher, Map<String, Object> body, String key) {
         Map<String, List<String>> headers =
             new HashMap<>(TestEndpointAccessPolicies.platformCaller("u-1", "things:create"));
         if (key != null) {

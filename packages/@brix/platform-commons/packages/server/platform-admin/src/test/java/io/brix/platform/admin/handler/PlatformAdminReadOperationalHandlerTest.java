@@ -42,6 +42,7 @@ import io.brix.platform.tenant.internal.TenantAdministration;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointRequestInvalidException;
+import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointResponseInvalidException;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.TypedEndpointRules;
@@ -52,7 +53,6 @@ import io.runtime.orchestrator.operational.OperationalModuleIdentity;
 import io.runtime.orchestrator.operational.RuntimeOperationalView;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.EndpointResponse;
 
 class PlatformAdminReadOperationalHandlerTest {
 
@@ -143,26 +143,26 @@ class PlatformAdminReadOperationalHandlerTest {
         when(identityAdministration.listPlatformAdmins(any())).thenReturn(adminPage(new PlatformAdminView(
             10L, 100L, "admin", "admin@example.invalid", "PLATFORM_SUPER_ADMIN", "ACTIVE", true, null, createdAt)));
 
-        EndpointResponse tenants = (EndpointResponse) tenants(Map.of(
+        EndpointResponse tenants = tenants(Map.of(
             "page", List.of("0"),
             "size", List.of("20"),
             "sort", List.of("createdAt,desc"),
             "status", List.of("ACTIVE"),
             "q", List.of("acme")));
-        EndpointResponse admins = (EndpointResponse) admins(Map.of(
+        EndpointResponse admins = admins(Map.of(
             "page", List.of("0"),
             "size", List.of("20"),
             "sort", List.of("createdAt,desc")));
 
         assertEquals(200, tenants.status());
-        assertEquals(1, ((JsonNode) tenants.body()).get("totalElements").asInt());
-        JsonNode tenant = ((JsonNode) tenants.body()).get("content").get(0);
+        assertEquals(1, tenants.body().get("totalElements").asInt());
+        JsonNode tenant = tenants.body().get("content").get(0);
         assertEquals("42", tenant.get("tenantId").asString());
         assertEquals(3, tenant.get("quotaLimit").asInt());
         assertEquals("2026-07-28T12:00:00Z", tenant.get("createdAt").asString());
         assertEquals(200, admins.status());
-        assertEquals(1, ((JsonNode) admins.body()).get("totalElements").asInt());
-        JsonNode admin = ((JsonNode) admins.body()).get("content").get(0);
+        assertEquals(1, admins.body().get("totalElements").asInt());
+        JsonNode admin = admins.body().get("content").get(0);
         assertEquals("10", admin.get("adminId").asString());
         assertEquals("admin@example.invalid", admin.get("email").asString());
         assertTrue(admin.get("notes").isNull());
@@ -178,7 +178,7 @@ class PlatformAdminReadOperationalHandlerTest {
         // The defaults, the size above 200 answered as 200 and a blank search that filters nothing are as they were.
         when(tenantAdministration.listTenants(any())).thenReturn(tenantPage());
 
-        assertEquals(200, ((EndpointResponse) tenants(query)).status());
+        assertEquals(200, tenants(query).status());
         assertEquals(List.of(expected), tenantRequests());
     }
 
@@ -204,7 +204,7 @@ class PlatformAdminReadOperationalHandlerTest {
             PlatformPageRequest expected) {
         when(identityAdministration.listPlatformAdmins(any())).thenReturn(adminPage());
 
-        assertEquals(200, ((EndpointResponse) admins(query)).status());
+        assertEquals(200, admins(query).status());
         assertEquals(List.of(expected), adminRequests());
     }
 
@@ -309,17 +309,17 @@ class PlatformAdminReadOperationalHandlerTest {
         }
     }
 
-    private Object tenants(Map<String, List<String>> query) {
+    private EndpointResponse tenants(Map<String, List<String>> query) {
         return call(TENANTS, new ListPlatformTenantsHandler(context), "/api/platform/tenants", query,
             "platform:tenant:read");
     }
 
-    private Object admins(Map<String, List<String>> query) {
+    private EndpointResponse admins(Map<String, List<String>> query) {
         return call(ADMINS, new ListPlatformAdminsHandler(context), "/api/platform/admins", query,
             "platform:admin:read");
     }
 
-    private Object list(String list, Map<String, List<String>> query) {
+    private EndpointResponse list(String list, Map<String, List<String>> query) {
         return "tenants".equals(list) ? tenants(query) : admins(query);
     }
 
@@ -351,7 +351,7 @@ class PlatformAdminReadOperationalHandlerTest {
         return new PlatformPageView<>(List.of(admins), 0, 20, admins.length, 1, true, true);
     }
 
-    private Object call(String endpointId, EndpointHandler<?, ?> handler, String path,
+    private EndpointResponse call(String endpointId, EndpointHandler<?, ?> handler, String path,
             Map<String, List<String>> query, String permission) {
         OperationalModuleDescriptor.EndpointDeclaration endpoint = endpoint(endpointId);
         EndpointContract contract = endpoint.contract();
