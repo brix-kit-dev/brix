@@ -13,8 +13,9 @@ import io.runtime.sdk.annotation.Since;
 /**
  * Global identity account capability.
  *
- * <p>This narrow contract owns identity credentials, token versioning, login
- * lockout state, and platform-admin grant lookup. It intentionally excludes
+ * <p>This narrow contract owns identity credentials and their setup, the version
+ * of an identity's tokens, the lock of the platform login, and platform-admin
+ * grant lookup. It intentionally excludes
  * tenant membership/principalship state.</p>
  *
  * @since 3.2.0
@@ -25,10 +26,6 @@ public interface IdentityAccountCapability {
     Optional<IdentityRecord> findIdentityByEmail(String email);
 
     Optional<IdentityRecord> findIdentityById(Long id);
-
-    void updatePasswordHash(Long identityId, String newPasswordHash);
-
-    void incrementTokenVersion(Long identityId);
 
     long getTokenVersion(Long identityId);
 

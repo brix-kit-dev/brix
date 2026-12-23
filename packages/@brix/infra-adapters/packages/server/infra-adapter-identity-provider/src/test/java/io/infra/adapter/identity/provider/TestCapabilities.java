@@ -8,10 +8,12 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 
@@ -460,16 +462,6 @@ class TestCapabilities {
         }
 
         @Override
-        public void updatePasswordHash(Long identityId, String newPasswordHash) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void incrementTokenVersion(Long identityId) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
         public long getTokenVersion(Long identityId) {
             return 3L;
         }
@@ -528,6 +520,8 @@ class TestCapabilities {
         volatile boolean active = true;
         /** Set by the tenant Owner's acceptance entry (the test API probe) once it accepted. */
         volatile boolean invitationAccepted;
+        /** Where each discovery said it comes from. */
+        final List<DiscoveryContext> discoveries = new CopyOnWriteArrayList<>();
 
         TenantMembershipRecord membership() {
             return new TenantMembershipRecord(7L, TENANT_ID, "clinic", "Clinic", STAFF_ID, "MEMBER", "ACTIVE",
@@ -570,41 +564,27 @@ class TestCapabilities {
         }
 
         @Override
-        public List<TenantMembershipRecord> getActiveMemberships(Long identityId) {
+        public List<TenantMembershipRecord> getActiveMemberships(Long identityId, DiscoveryContext context) {
+            // The runtime gives a discovery without its context no tenant (TenantAccessBoundary).
+            discoveries.add(Objects.requireNonNull(context, "context must not be null"));
             return all().stream().filter(m -> m.identityId().equals(identityId)).toList();
         }
 
         @Override
-        public List<TenantPrincipalRecord> getActivePrincipalships(Long identityId) {
-            return List.of();
-        }
-
-        @Override
         public Optional<TenantMembershipRecord> findMembership(Long identityId, Long tenantId) {
-            return getActiveMemberships(identityId).stream().filter(m -> m.tenantId().equals(tenantId)).findFirst();
+            return all().stream()
+                    .filter(m -> m.identityId().equals(identityId) && m.tenantId().equals(tenantId)).findFirst();
         }
 
         @Override
-        public Optional<TenantMembershipRecord> findMembershipByContextId(String contextId) {
-            return all().stream().filter(m -> m.contextId().equals(contextId)).findFirst();
+        public Optional<TenantMembershipRecord> findMembershipByContext(Long tenantId, String contextId) {
+            return all().stream()
+                    .filter(m -> m.tenantId().equals(tenantId) && m.contextId().equals(contextId)).findFirst();
         }
 
         @Override
-        public Optional<TenantPrincipalRecord> findPrincipalship(Long identityId, Long tenantId) {
+        public Optional<TenantPrincipalRecord> findPrincipalshipByContext(Long tenantId, String contextId) {
             return Optional.empty();
-        }
-
-        @Override
-        public Optional<TenantPrincipalRecord> findPrincipalshipByContextId(String contextId) {
-            return Optional.empty();
-        }
-
-        @Override
-        public void touchMemberAccess(Long memberId) {
-        }
-
-        @Override
-        public void touchPrincipalAccess(Long principalId) {
         }
     }
 }

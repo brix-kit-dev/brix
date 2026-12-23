@@ -6,48 +6,60 @@
 package io.runtime.sdk.capability;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 import io.runtime.sdk.annotation.Since;
 
 /**
  * Tenant access context capability.
  *
- * <p>This narrow contract owns tenant memberships, subject principalships, and
- * access-touch updates. It intentionally excludes global identity credential
- * writes.</p>
+ * <p>The identity protocol surface and the token validation read tenant memberships and
+ * subject principalships through it; no business plugin sees it (multi-tenant §6.3). Every
+ * lookup names the tenant it reads, except the two of this contract that multi-tenant §6.4
+ * registers across tenants: the discovery at login, and the invitation of a link.</p>
  *
  * @since 3.2.0
  */
 @Since("3.2.0")
 public interface TenantAccessCapability {
 
-    List<TenantMembershipRecord> getActiveMemberships(Long identityId);
-
     /**
      * Lists the identity's memberships at login or at a tenant switch, with where the request came
      * from (multi-tenant §6.3). The runtime records every use in the platform audit before the result
-     * is returned and fails the call when it cannot (root BRX-RS-DATA-047); without a context the
-     * record has no source address.
+     * is returned and fails the call when it cannot (root BRX-RS-DATA-047). A call with a
+     * {@code null} context reaches no tenant and fails with {@code persistence.tenant_scope_required}.
      *
      * @param identityId authenticated identity
-     * @param context where the discovery comes from
+     * @param context where the discovery comes from, never {@code null}
      * @return the identity's memberships
      * @since 3.3.0
      */
-    default List<TenantMembershipRecord> getActiveMemberships(Long identityId, DiscoveryContext context) {
-        return getActiveMemberships(identityId);
-    }
+    List<TenantMembershipRecord> getActiveMemberships(Long identityId, DiscoveryContext context);
 
     /**
      * Where a login-time discovery comes from. The runtime masks the address before it stores it.
      *
-     * @param sourceAddress client address as the protocol surface received it, or {@code null}
+     * @param sourceAddress client address as the protocol surface received it, or {@code null} when
+     *     it could not be read
      * @param purpose why the memberships are listed
-     * @param client the protocol surface entry, for example {@code hosted-login} or {@code bff}
+     * @param client the protocol surface entry, for example {@code hosted-login} or {@code bff}:
+     *     at most 32 lower-case letters, digits and hyphens, a letter first
+     * @throws NullPointerException without a purpose or a client
+     * @throws IllegalArgumentException when the client has another form
      * @since 3.3.0
      */
     record DiscoveryContext(String sourceAddress, Purpose purpose, String client) {
+
+        private static final Pattern CLIENT = Pattern.compile("[a-z][a-z0-9-]{0,31}");
+
+        public DiscoveryContext {
+            Objects.requireNonNull(purpose, "purpose must not be null");
+            if (!CLIENT.matcher(Objects.requireNonNull(client, "client must not be null")).matches()) {
+                throw new IllegalArgumentException("client is not the name of an entry");
+            }
+        }
 
         /** Why the memberships are listed. */
         public enum Purpose {
@@ -59,27 +71,13 @@ public interface TenantAccessCapability {
     }
 
     /**
-     * Lists the identity's subject principalships across every tenant.
+     * Finds the identity's membership in one tenant.
      *
-     * @deprecated since 3.3.0, removed in 4.0.0. Subject discovery is bound to the tenant of the
-     *     brand client (multi-tenant §9.2); use {@link #findPrincipalship(Long, Long)}. Disabled
-     *     early under RFC-006: calls fail with {@code persistence.tenant_scope_required}.
+     * @param identityId identity of the member
+     * @param tenantId tenant to look in
+     * @return the active membership, when there is one in that tenant
      */
-    @Deprecated(since = "3.3.0", forRemoval = true)
-    List<TenantPrincipalRecord> getActivePrincipalships(Long identityId);
-
     Optional<TenantMembershipRecord> findMembership(Long identityId, Long tenantId);
-
-    /**
-     * Resolves an Actor context by its id alone.
-     *
-     * @deprecated since 3.3.0, removed in 4.0.0. A context is always resolved with the tenant
-     *     that comes with it; use {@link #findMembershipByContext(Long, String)}. Resolving a context across tenants is
-     *     not a registered cross-tenant access (multi-tenant §6.4), so calls fail with
-     *     {@code persistence.tenant_scope_required} (RFC-007).
-     */
-    @Deprecated(since = "3.3.0", forRemoval = true)
-    Optional<TenantMembershipRecord> findMembershipByContextId(String contextId);
 
     /**
      * Resolves an Actor context inside its tenant: the token's {@code tid}, or the tenant the
@@ -91,22 +89,7 @@ public interface TenantAccessCapability {
      * @since 3.3.0
      */
     @Since("3.3.0")
-    default Optional<TenantMembershipRecord> findMembershipByContext(Long tenantId, String contextId) {
-        return findMembershipByContextId(contextId).filter(membership -> membership.tenantId().equals(tenantId));
-    }
-
-    Optional<TenantPrincipalRecord> findPrincipalship(Long identityId, Long tenantId);
-
-    /**
-     * Resolves a Subject context by its id alone.
-     *
-     * @deprecated since 3.3.0, removed in 4.0.0. A context is always resolved with the tenant
-     *     that comes with it; use {@link #findPrincipalshipByContext(Long, String)}. Resolving a context across tenants is
-     *     not a registered cross-tenant access (multi-tenant §6.4), so calls fail with
-     *     {@code persistence.tenant_scope_required} (RFC-007).
-     */
-    @Deprecated(since = "3.3.0", forRemoval = true)
-    Optional<TenantPrincipalRecord> findPrincipalshipByContextId(String contextId);
+    Optional<TenantMembershipRecord> findMembershipByContext(Long tenantId, String contextId);
 
     /**
      * Resolves a Subject context inside its tenant, the token's {@code tid}.
@@ -117,51 +100,7 @@ public interface TenantAccessCapability {
      * @since 3.3.0
      */
     @Since("3.3.0")
-    default Optional<TenantPrincipalRecord> findPrincipalshipByContext(Long tenantId, String contextId) {
-        return findPrincipalshipByContextId(contextId).filter(principal -> principal.tenantId().equals(tenantId));
-    }
-
-    /**
-     * Records an Actor access by member id alone.
-     *
-     * @deprecated since 3.3.0, removed in 4.0.0. Use {@link #touchMemberAccess(Long, Long)}.
-     *     Disabled early under RFC-006: calls fail with {@code persistence.tenant_scope_required}.
-     */
-    @Deprecated(since = "3.3.0", forRemoval = true)
-    void touchMemberAccess(Long memberId);
-
-    /**
-     * Records an Actor access inside the member's tenant.
-     *
-     * @param tenantId tenant of the member
-     * @param memberId member id
-     * @since 3.3.0
-     */
-    @Since("3.3.0")
-    default void touchMemberAccess(Long tenantId, Long memberId) {
-        touchMemberAccess(memberId);
-    }
-
-    /**
-     * Records a Subject access by principal id alone.
-     *
-     * @deprecated since 3.3.0, removed in 4.0.0. Use {@link #touchPrincipalAccess(Long, Long)}.
-     *     Disabled early under RFC-006: calls fail with {@code persistence.tenant_scope_required}.
-     */
-    @Deprecated(since = "3.3.0", forRemoval = true)
-    void touchPrincipalAccess(Long principalId);
-
-    /**
-     * Records a Subject access inside the principal's tenant.
-     *
-     * @param tenantId tenant of the principal
-     * @param principalId principal id
-     * @since 3.3.0
-     */
-    @Since("3.3.0")
-    default void touchPrincipalAccess(Long tenantId, Long principalId) {
-        touchPrincipalAccess(principalId);
-    }
+    Optional<TenantPrincipalRecord> findPrincipalshipByContext(Long tenantId, String contextId);
 
     /**
      * Finds the FIRST_OWNER invitation of an invitation link for the hosted invitation page of

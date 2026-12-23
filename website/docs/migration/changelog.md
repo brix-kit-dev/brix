@@ -1281,6 +1281,15 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The lookups of `TenantAccessCapability` that named no tenant, and methods that nobody called** (multi-tenant §6.3,
+  §6.4; standard-link plan §11.1, point 45v-9). `getActiveMemberships(Long)`, `getActivePrincipalships`,
+  `findMembershipByContextId`, `findPrincipalshipByContextId`, `findPrincipalship`, `touchMemberAccess` and
+  `touchPrincipalAccess` are gone; `getActiveMemberships(Long, DiscoveryContext)`, `findMembershipByContext` and
+  `findPrincipalshipByContext` have no fallback to them any more, so an implementation provides them. A discovery whose
+  context is `null` reaches no tenant and fails with `persistence.tenant_scope_required`, and a `DiscoveryContext`
+  names its purpose and its entry (a letter first, then letters, digits and hyphens, all lower-case, 32 at most) or
+  cannot be made. `IdentityAccountCapability` loses `updatePasswordHash` and `incrementTokenVersion`, which no entry
+  used: a password is set in a credential setup.
 - **`AuthContextCapability`, the older name of `AuthCapability`, and its check of a role name** (super-admin
   BRX-SA-AUTH-006, multi-tenant T-29 and BRX-TENANT-CONTRACT-007; standard-link plan §11.1, point 45v-8).
   `AuthCapability` declares its own methods, without `hasRole` and without `getAuthorizedScopes`, which was always

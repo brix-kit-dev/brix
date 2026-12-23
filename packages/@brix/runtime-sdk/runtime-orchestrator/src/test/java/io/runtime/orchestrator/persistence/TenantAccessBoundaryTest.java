@@ -29,6 +29,9 @@ import io.runtime.sdk.error.PolicyAuditException;
 
 class TenantAccessBoundaryTest {
 
+    private static final DiscoveryContext LOGIN =
+        new DiscoveryContext("203.0.113.9", DiscoveryContext.Purpose.LOGIN, "hosted-login");
+
     private final List<TenantScope> scopes = new ArrayList<>();
     private RuntimeException failure;
     private List<TenantMembershipRecord> memberships = List.of();
@@ -43,19 +46,16 @@ class TenantAccessBoundaryTest {
     @Test
     void callsThatNameATenantReachThatTenantOnly() {
         boundary.findMembership(5L, 7L);
-        boundary.findPrincipalship(5L, 7L);
         boundary.findMembershipByContext(7L, "context-1");
         boundary.findPrincipalshipByContext(7L, "context-1");
-        boundary.touchMemberAccess(7L, 9L);
-        boundary.touchPrincipalAccess(7L, 9L);
 
-        assertEquals(Collections.nCopies(6, TenantScope.tenant(7L)), scopes);
+        assertEquals(Collections.nCopies(3, TenantScope.tenant(7L)), scopes);
         assertEquals(TenantScope.none(), TenantScopes.requested(), "the scope must not outlive the call");
     }
 
     @Test
     void listingTheMembershipsOfAnIdentityIsLoginTenantDiscoveryKeyedByThatIdentity() {
-        boundary.getActiveMemberships(5L);
+        boundary.getActiveMemberships(5L, LOGIN);
 
         assertEquals(List.of(TenantScope.policy(TenantAccessPolicy.LOGIN_TENANT_DISCOVERY, 5L)), scopes);
     }
@@ -68,15 +68,11 @@ class TenantAccessBoundaryTest {
     }
 
     @Test
-    @SuppressWarnings("removal")
-    void retiredCallsReachNoTenantData() {
-        boundary.getActivePrincipalships(5L);
-        boundary.findMembershipByContextId("context-1");
-        boundary.findPrincipalshipByContextId("context-1");
-        boundary.touchMemberAccess(9L);
-        boundary.touchPrincipalAccess(9L);
+    void aDiscoveryWithoutItsContextReachesNoTenantData() {
+        boundary.getActiveMemberships(5L, null);
 
-        assertEquals(Collections.nCopies(5, TenantScope.none()), scopes);
+        assertEquals(List.of(TenantScope.none()), scopes);
+        assertEquals(List.of(), writer.records());
     }
 
     @Test
@@ -93,8 +89,7 @@ class TenantAccessBoundaryTest {
         // A trace id, not a key: the scanner reads TRACE_KEY as a key name.
         MDC.put(PolicyUseRecord.TRACE_KEY, "0af7651916cd43dd8448eb211c80319c"); // gitleaks:allow
 
-        List<TenantMembershipRecord> found = boundary.getActiveMemberships(5L,
-            new DiscoveryContext("203.0.113.9", DiscoveryContext.Purpose.LOGIN, "hosted-login"));
+        List<TenantMembershipRecord> found = boundary.getActiveMemberships(5L, LOGIN);
 
         assertEquals(3, found.size());
         PolicyUseRecord record = writer.records().get(0);
@@ -109,13 +104,13 @@ class TenantAccessBoundaryTest {
     }
 
     @Test
-    void aDiscoveryWithoutTraceGetsACorrelationIdAndNoAddress() {
-        boundary.getActiveMemberships(5L);
+    void aDiscoveryWithoutTraceGetsACorrelationIdAndWithoutAnAddressNone() {
+        boundary.getActiveMemberships(5L, new DiscoveryContext(null, DiscoveryContext.Purpose.SWITCH, "bff"));
 
         PolicyUseRecord record = writer.records().get(0);
         assertNotNull(record.traceId());
         assertEquals(null, record.sourceAddress());
-        assertEquals(Map.of("entry", "unknown", "matched", "0"), record.context());
+        assertEquals(Map.of("entry", "switch", "client", "bff", "matched", "0"), record.context());
     }
 
     @Test
@@ -123,14 +118,15 @@ class TenantAccessBoundaryTest {
         PolicyAuditException refused = new PolicyAuditException(Map.of("policy", "login-tenant-discovery"));
         writer.failingWith(refused);
 
-        assertSame(refused, assertThrows(PolicyAuditException.class, () -> boundary.getActiveMemberships(5L)));
+        assertSame(refused, assertThrows(PolicyAuditException.class, () -> boundary.getActiveMemberships(5L, LOGIN)));
     }
 
     @Test
     void withoutAPolicyAuditWriterEveryDiscoveryFails() {
-        TenantAccessCapability unaudited = TenantAccessBoundary.wrap(recordingCapability());
+        TenantAccessCapability unaudited = TenantAccessBoundary.wrap(recordingCapability(), () -> null);
 
-        PolicyAuditException failed = assertThrows(PolicyAuditException.class, () -> unaudited.getActiveMemberships(5L));
+        PolicyAuditException failed = assertThrows(PolicyAuditException.class,
+            () -> unaudited.getActiveMemberships(5L, LOGIN));
         assertEquals("audit.policy_use_write_failed", failed.code().wireCode());
     }
 
@@ -138,13 +134,13 @@ class TenantAccessBoundaryTest {
     void aFailedDiscoveryWritesNoRecord() {
         failure = new IllegalStateException("database down");
 
-        assertThrows(IllegalStateException.class, () -> boundary.getActiveMemberships(5L));
+        assertThrows(IllegalStateException.class, () -> boundary.getActiveMemberships(5L, LOGIN));
         assertEquals(List.of(), writer.records());
     }
 
     @Test
     void wrappingTwiceKeepsOneBoundary() {
-        assertSame(boundary, TenantAccessBoundary.wrap(boundary));
+        assertSame(boundary, TenantAccessBoundary.wrap(boundary, () -> writer));
     }
 
     private TenantAccessCapability recordingCapability() {

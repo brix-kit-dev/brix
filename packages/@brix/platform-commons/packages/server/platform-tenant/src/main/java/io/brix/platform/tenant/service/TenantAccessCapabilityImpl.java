@@ -44,8 +44,8 @@ import io.runtime.sdk.capability.UnitOfWork;
 /**
  * Tenant-owned implementation for identity-driven tenant context discovery.
  *
- * <p>This bean owns only tenant membership/principalship reads and access-touch
- * updates. Global identity credential and platform-admin state live behind
+ * <p>This bean owns only tenant membership/principalship reads. Global identity
+ * credential and platform-admin state live behind
  * {@code IdentityAccountCapability} in platform-identity.</p>
  *
  * @author Brix Platform Team
@@ -97,7 +97,7 @@ public class TenantAccessCapabilityImpl implements TenantAccessCapability {
     }
 
     @Override
-    public List<TenantMembershipRecord> getActiveMemberships(Long identityId) {
+    public List<TenantMembershipRecord> getActiveMemberships(Long identityId, DiscoveryContext context) {
         return unitOfWork.readOnly(() -> getActiveMembershipsInUnitOfWork(identityId));
     }
 
@@ -138,49 +138,6 @@ public class TenantAccessCapabilityImpl implements TenantAccessCapability {
     }
 
     @Override
-    @Deprecated(since = "3.3.0", forRemoval = true)
-    public List<TenantPrincipalRecord> getActivePrincipalships(Long identityId) {
-        return unitOfWork.readOnly(() -> getActivePrincipalshipsInUnitOfWork(identityId));
-    }
-
-    private List<TenantPrincipalRecord> getActivePrincipalshipsInUnitOfWork(Long identityId) {
-        List<TenantPrincipal> principals = principalRepository.findActiveByIdentityId(identityId);
-        if (principals.isEmpty()) {
-            return List.of();
-        }
-
-        // Batch load tenant info
-        List<Long> tenantIds = principals.stream()
-                .map(TenantPrincipal::getTenantId)
-                .distinct()
-                .collect(Collectors.toList());
-        Map<Long, Tenant> tenantMap = tenantRepository.findAllById(tenantIds).stream()
-                .collect(Collectors.toMap(Tenant::getId, Function.identity()));
-
-        List<TenantPrincipalRecord> records = new ArrayList<>();
-        for (TenantPrincipal p : principals) {
-            Tenant tenant = tenantMap.get(p.getTenantId());
-            if (tenant == null || !tenant.isActive()) {
-                continue;
-            }
-            records.add(new TenantPrincipalRecord(
-                    p.getId(),
-                    p.getTenantId(),
-                    tenant.getCode(),
-                    tenant.getName(),
-                    p.getIdentityId(),
-                    p.getPrincipalType().name(),
-                    p.getDisplayName(),
-                    p.getStatus().name(),
-                    p.getLastAccessAt() != null ? p.getLastAccessAt().toInstant() : null,
-                    p.getContextId() != null ? p.getContextId().toString() : null,
-                    p.getAuthzVersion() != null ? p.getAuthzVersion() : 1L
-            ));
-        }
-        return records;
-    }
-
-    @Override
     public Optional<TenantMembershipRecord> findMembership(Long identityId, Long tenantId) {
         return unitOfWork.readOnly(() -> memberRepository.findByTenantIdAndIdentityId(tenantId, identityId)
                 .filter(TenantMember::isActive)
@@ -200,42 +157,6 @@ public class TenantAccessCapabilityImpl implements TenantAccessCapability {
     }
 
     @Override
-    public Optional<TenantPrincipalRecord> findPrincipalship(Long identityId, Long tenantId) {
-        return unitOfWork.readOnly(() -> principalRepository.findByTenantIdAndIdentityId(tenantId, identityId)
-                .filter(TenantPrincipal::isActive)
-                .map(p -> {
-                    Tenant tenant = tenantRepository.findById(tenantId).orElse(null);
-                    if (tenant == null) {
-                        return null;
-                    }
-                    return new TenantPrincipalRecord(
-                            p.getId(), p.getTenantId(), tenant.getCode(), tenant.getName(),
-                            p.getIdentityId(), p.getPrincipalType().name(), p.getDisplayName(),
-                            p.getStatus().name(),
-                            p.getLastAccessAt() != null ? p.getLastAccessAt().toInstant() : null,
-                            p.getContextId() != null ? p.getContextId().toString() : null,
-                            p.getAuthzVersion() != null ? p.getAuthzVersion() : 1L
-                    );
-                }));
-    }
-
-    @Override
-    @Deprecated(since = "3.3.0", forRemoval = true)
-    public Optional<TenantMembershipRecord> findMembershipByContextId(String contextId) {
-        return parseUuid(contextId).flatMap(id -> unitOfWork.readOnly(() -> memberRepository.findByContextId(id)
-                .filter(TenantMember::isActive)
-                .flatMap(m -> findMembership(m.getIdentityId(), m.getTenantId()))));
-    }
-
-    @Override
-    @Deprecated(since = "3.3.0", forRemoval = true)
-    public Optional<TenantPrincipalRecord> findPrincipalshipByContextId(String contextId) {
-        return parseUuid(contextId).flatMap(id -> unitOfWork.readOnly(() -> principalRepository.findByContextId(id)
-                .filter(TenantPrincipal::isActive)
-                .flatMap(p -> findPrincipalship(p.getIdentityId(), p.getTenantId()))));
-    }
-
-    @Override
     public Optional<TenantMembershipRecord> findMembershipByContext(Long tenantId, String contextId) {
         return parseUuid(contextId).flatMap(id -> unitOfWork.readOnly(() -> memberRepository.findByContextId(id)
                 .filter(TenantMember::isActive)
@@ -248,57 +169,13 @@ public class TenantAccessCapabilityImpl implements TenantAccessCapability {
         return parseUuid(contextId).flatMap(id -> unitOfWork.readOnly(() -> principalRepository.findByContextId(id)
                 .filter(TenantPrincipal::isActive)
                 .filter(p -> p.getTenantId().equals(tenantId))
-                .flatMap(p -> findPrincipalship(p.getIdentityId(), tenantId))));
-    }
-
-    @Override
-    public void touchMemberAccess(Long tenantId, Long memberId) {
-        unitOfWork.required(() -> {
-            memberRepository.findById(memberId)
-                    .filter(m -> m.getTenantId().equals(tenantId))
-                    .ifPresent(m -> {
-                        m.setUpdatedAt(OffsetDateTime.now());
-                        memberRepository.save(m);
-                    });
-            return null;
-        });
-    }
-
-    @Override
-    public void touchPrincipalAccess(Long tenantId, Long principalId) {
-        unitOfWork.required(() -> {
-            principalRepository.findById(principalId)
-                    .filter(p -> p.getTenantId().equals(tenantId))
-                    .ifPresent(p -> {
-                        p.recordAccess();
-                        principalRepository.save(p);
-                    });
-            return null;
-        });
-    }
-
-    @Override
-    @Deprecated(since = "3.3.0", forRemoval = true)
-    public void touchMemberAccess(Long memberId) {
-        unitOfWork.required(() -> {
-            memberRepository.findById(memberId).ifPresent(m -> {
-                m.setUpdatedAt(OffsetDateTime.now());
-                memberRepository.save(m);
-            });
-            return null;
-        });
-    }
-
-    @Override
-    @Deprecated(since = "3.3.0", forRemoval = true)
-    public void touchPrincipalAccess(Long principalId) {
-        unitOfWork.required(() -> {
-            principalRepository.findById(principalId).ifPresent(p -> {
-                p.recordAccess();
-                principalRepository.save(p);
-            });
-            return null;
-        });
+                .flatMap(p -> tenantRepository.findById(tenantId).map(tenant -> new TenantPrincipalRecord(
+                        p.getId(), p.getTenantId(), tenant.getCode(), tenant.getName(),
+                        p.getIdentityId(), p.getPrincipalType().name(), p.getDisplayName(),
+                        p.getStatus().name(),
+                        p.getLastAccessAt() != null ? p.getLastAccessAt().toInstant() : null,
+                        p.getContextId() != null ? p.getContextId().toString() : null,
+                        p.getAuthzVersion() != null ? p.getAuthzVersion() : 1L)))));
     }
 
     private static Optional<UUID> parseUuid(String value) {

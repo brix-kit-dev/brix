@@ -80,36 +80,6 @@ class IdentityAccountCapabilityImplTest {
                 Optional.of(totp), Optional.of(encryption));
     }
 
-    @Test
-    void updatesPasswordHashThroughIdentityRepositoryOnly() {
-        when(identityRepository.updatePasswordHash(
-                org.mockito.ArgumentMatchers.eq(1L),
-                org.mockito.ArgumentMatchers.eq("new-hash"),
-                org.mockito.ArgumentMatchers.any(OffsetDateTime.class)))
-                .thenReturn(1);
-
-        capability.updatePasswordHash(1L, "new-hash");
-
-        verify(identityRepository).updatePasswordHash(
-                org.mockito.ArgumentMatchers.eq(1L),
-                org.mockito.ArgumentMatchers.eq("new-hash"),
-                org.mockito.ArgumentMatchers.any(OffsetDateTime.class));
-    }
-
-    @Test
-    void rejectsPasswordHashUpdateWhenIdentityIsMissing() {
-        when(identityRepository.updatePasswordHash(
-                org.mockito.ArgumentMatchers.eq(404L),
-                org.mockito.ArgumentMatchers.eq("new-hash"),
-                org.mockito.ArgumentMatchers.any(OffsetDateTime.class)))
-                .thenReturn(0);
-
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> capability.updatePasswordHash(404L, "new-hash"));
-
-        assertEquals("Identity not found: id=404", ex.getMessage());
-    }
-
     /** Root BRX-RS-SECURITY-014, identity-auth IA-5: the lock belongs to the login that failed, not to the identity. */
     @Test
     void tooManyFailedPlatformLoginsLeaveTheOtherEntriesOfTheIdentityAlone() {
@@ -319,20 +289,26 @@ class IdentityAccountCapabilityImplTest {
     @Test
     void readsRunInAReadOnlyUnitOfWorkAndWritesInAReadWriteOne() {
         when(identityRepository.findByEmail("owner@example.com")).thenReturn(Optional.empty());
-        when(identityRepository.incrementTokenVersion(
-                org.mockito.ArgumentMatchers.eq(1L),
-                org.mockito.ArgumentMatchers.any(OffsetDateTime.class)))
-                .thenReturn(1);
+        stored(staff());
 
         capability.findIdentityByEmail("owner@example.com");
-        capability.incrementTokenVersion(1L);
+        capability.decidePlatformLogin(7L, true, 5, 15, "203.0.113.9");
 
         assertEquals(List.of("readOnly", "required"), unitOfWork.modes());
     }
 
+    /** The token validation refuses the token of an identity that is gone by this exception ({@code JwtValidator}). */
+    @Test
+    void anIdentityThatIsGoneHasNoTokenVersion() {
+        when(identityRepository.findById(404L)).thenReturn(Optional.empty());
+
+        assertThrows(IllegalArgumentException.class, () -> capability.getTokenVersion(404L));
+    }
+
     @Test
     void argumentValidationHappensBeforeAnyUnitOfWorkIsOpened() {
-        assertThrows(IllegalArgumentException.class, () -> capability.updatePasswordHash(null, "hash"));
+        assertThrows(IllegalArgumentException.class,
+                () -> capability.decidePlatformLogin(null, true, 5, 15, "203.0.113.9"));
 
         assertEquals(List.of(), unitOfWork.modes());
     }

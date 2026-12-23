@@ -308,15 +308,6 @@ public class TenantPrincipal {
         this.status = PrincipalStatus.REVOKED;
     }
 
-    /**
-     * Records an access to this tenant by the principal.
-     *
-     * <p>Updates {@link #lastAccessAt} for tenant selector sorting.
-     */
-    public void recordAccess() {
-        this.lastAccessAt = OffsetDateTime.now();
-    }
-
     // ========================================================================
     // Getters and Setters
     // ========================================================================

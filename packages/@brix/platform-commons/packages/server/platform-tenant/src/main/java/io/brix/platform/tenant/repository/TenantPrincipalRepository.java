@@ -36,7 +36,6 @@ import java.util.UUID;
  * <h3>Query Patterns</h3>
  * <ul>
  *   <li>By tenant: List all principals (customers/guests) of a tenant</li>
- *   <li>By identity: List all tenants where identity is a principal</li>
  *   <li>By combination: Check specific principal relationship</li>
  * </ul>
  *
@@ -62,36 +61,6 @@ public interface TenantPrincipalRepository extends JpaRepository<TenantPrincipal
      */
     @Query("SELECT tp FROM TenantPrincipal tp WHERE tp.tenantId = :tenantId AND tp.status = 'ACTIVE' ORDER BY tp.principalType")
     List<TenantPrincipal> findActiveByTenantId(@Param("tenantId") Long tenantId);
-
-    /**
-     * Finds all tenants where an identity is a principal.
-     *
-     * @param identityId the identity ID
-     * @return list of principal relationships
-     */
-    List<TenantPrincipal> findByIdentityId(Long identityId);
-
-    /**
-     * Finds all active principal relationships for an identity.
-     *
-     * <p>Used to determine which tenants a user can access as a Subject.
-     * Combined with {@code TenantMemberRepository.findActiveByIdentityId()}
-     * to build the complete tenant selector list.
-     *
-     * @param identityId the identity ID
-     * @return list of active principal relationships
-     */
-    @Query("SELECT tp FROM TenantPrincipal tp WHERE tp.identityId = :identityId AND tp.status = 'ACTIVE'")
-    List<TenantPrincipal> findActiveByIdentityId(@Param("identityId") Long identityId);
-
-    /**
-     * Finds a specific principal by tenant and identity.
-     *
-     * @param tenantId the tenant ID
-     * @param identityId the identity ID
-     * @return optional containing the principal relationship
-     */
-    Optional<TenantPrincipal> findByTenantIdAndIdentityId(Long tenantId, Long identityId);
 
     /**
      * Finds a principal by immutable context ID.

@@ -8,12 +8,10 @@ package io.brix.platform.tenant.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import io.brix.platform.tenant.entity.Tenant;
 import io.brix.platform.tenant.entity.TenantMember;
 import io.brix.platform.tenant.entity.TenantPrincipal;
+import io.brix.platform.tenant.enums.PrincipalStatus;
 import io.brix.platform.tenant.enums.PrincipalType;
 import io.brix.platform.tenant.enums.TenantMemberType;
 import io.brix.platform.tenant.enums.TenantStatus;
@@ -31,10 +30,11 @@ import io.brix.platform.tenant.repository.TenantMemberRepository;
 import io.brix.platform.tenant.repository.TenantPrincipalRepository;
 import io.brix.platform.tenant.repository.TenantRepository;
 import io.brix.platform.tenant.support.RecordingUnitOfWork;
+import io.runtime.sdk.capability.TenantAccessCapability.TenantPrincipalRecord;
 
 /**
  * The tenant-qualified lookups the identity protocol surface uses (multi-tenant §6.4): a context
- * or an access record is reached only inside the tenant the caller names.
+ * is reached only inside the tenant the caller names.
  */
 class TenantAccessCapabilityImplTest {
 
@@ -66,30 +66,26 @@ class TenantAccessCapabilityImplTest {
     void aSubjectContextResolvesOnlyInsideItsOwnTenant() {
         TenantPrincipal principal = principal();
         when(principals.findByContextId(CONTEXT)).thenReturn(Optional.of(principal));
-        when(principals.findByTenantIdAndIdentityId(7L, 5L)).thenReturn(Optional.of(principal));
         when(tenants.findById(7L)).thenReturn(Optional.of(tenant()));
 
-        assertEquals(7L, capability.findPrincipalshipByContext(7L, CONTEXT.toString()).orElseThrow().tenantId());
+        assertEquals(Optional.of(new TenantPrincipalRecord(9L, 7L, "acme", "Acme", 5L, "CUSTOMER", "Customer", "ACTIVE",
+                null, CONTEXT.toString(), 3L)), capability.findPrincipalshipByContext(7L, CONTEXT.toString()));
         assertTrue(capability.findPrincipalshipByContext(8L, CONTEXT.toString()).isEmpty());
+        assertTrue(capability.findPrincipalshipByContext(7L, "not-a-context").isEmpty());
+        assertEquals(List.of("readOnly", "readOnly"), unitOfWork.modes(), "one read each, none for what is no context");
     }
 
+    /** A token stays valid only while its principal does (multi-tenant §8.1). */
     @Test
-    void accessIsRecordedOnlyInsideTheNamedTenant() {
-        TenantMember member = member();
+    void aSubjectContextOfAPrincipalThatIsNotActiveIsNotFound() {
         TenantPrincipal principal = principal();
-        when(members.findById(9L)).thenReturn(Optional.of(member));
-        when(principals.findById(9L)).thenReturn(Optional.of(principal));
+        when(principals.findByContextId(CONTEXT)).thenReturn(Optional.of(principal));
+        when(tenants.findById(7L)).thenReturn(Optional.of(tenant()));
 
-        capability.touchMemberAccess(8L, 9L);
-        capability.touchPrincipalAccess(8L, 9L);
-        verify(members, never()).save(any());
-        verify(principals, never()).save(any());
-
-        capability.touchMemberAccess(7L, 9L);
-        capability.touchPrincipalAccess(7L, 9L);
-        verify(members).save(member);
-        verify(principals).save(principal);
-        assertEquals(List.of("required", "required", "required", "required"), unitOfWork.modes());
+        for (PrincipalStatus status : EnumSet.complementOf(EnumSet.of(PrincipalStatus.ACTIVE))) {
+            principal.setStatus(status);
+            assertTrue(capability.findPrincipalshipByContext(7L, CONTEXT.toString()).isEmpty(), status.name());
+        }
     }
 
     private static TenantMember member() {

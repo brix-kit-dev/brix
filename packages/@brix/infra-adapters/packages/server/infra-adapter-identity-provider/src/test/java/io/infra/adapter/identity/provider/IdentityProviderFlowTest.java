@@ -1,6 +1,7 @@
 package io.infra.adapter.identity.provider;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.io.IOException;
 import java.net.ServerSocket;
@@ -34,6 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
 import io.infra.adapter.identity.provider.bff.BffCookies;
 import io.infra.adapter.identity.provider.bff.BffSession;
 import io.infra.adapter.identity.provider.bff.BffSessionStore;
+import io.runtime.sdk.capability.TenantAccessCapability.DiscoveryContext;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -89,6 +91,7 @@ class IdentityProviderFlowTest {
     void reset() {
         tenants.active = true;
         tenants.invitationAccepted = false;
+        tenants.discoveries.clear();
         identities.status = "ACTIVE";
         identities.inviteeStatus = "PENDING_SETUP";
         identities.inviteePasswordHash = null;
@@ -120,6 +123,9 @@ class IdentityProviderFlowTest {
         assertThat(continueUrl).isEqualTo(start.location());
         assertThat(browser.setCookieLines.get(IdentityProviderAutoConfiguration.LOGIN_SESSION_COOKIE))
                 .contains("Secure").contains("HttpOnly").containsIgnoringCase("SameSite=Lax");
+        assertThat(tenants.discoveries).as("the audit of the login names its entry (multi-tenant §6.3)")
+                .extracting(DiscoveryContext::purpose, DiscoveryContext::client)
+                .containsOnly(tuple(DiscoveryContext.Purpose.LOGIN, "hosted-login"));
 
         Browser.Response code = browser.get(continueUrl, "Accept", "text/html");
         assertThat(code.status()).isEqualTo(302);
@@ -395,7 +401,11 @@ class IdentityProviderFlowTest {
         String body = "{\"contextId\":\"" + TestCapabilities.MULTI_CONTEXT_B + "\",\"returnTo\":\"/tenant/members\"}";
 
         assertThat(browser.post(ISSUER + "/bff/switch", body).status()).as("CSRF header required").isEqualTo(403);
+        tenants.discoveries.clear();
         Browser.Response started = browser.post(ISSUER + "/bff/switch", body, "X-Brix-CSRF", csrf);
+        assertThat(tenants.discoveries).as("the audit of the switch names its entry (multi-tenant §6.3)")
+                .extracting(DiscoveryContext::purpose, DiscoveryContext::client)
+                .containsOnly(tuple(DiscoveryContext.Purpose.SWITCH, "bff"));
         String authorize = started.json().get("redirect").asString();
         assertThat(query(authorize)).containsEntry("prompt", "none")
                 .containsEntry("brix_context", TestCapabilities.MULTI_CONTEXT_B);

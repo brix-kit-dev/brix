@@ -41,24 +41,5 @@ public enum IdentityStatus {
     LOCKED,
 
     /** Account is permanently disabled until an administrator re-enables it. */
-    DISABLED;
-
-    /**
-     * Returns whether this state may transition to {@link #ACTIVE} through an
-     * approved setup or unlock flow.
-     *
-     * @return {@code true} when activation is allowed
-     */
-    public boolean canBeActivated() {
-        return this == PENDING_SETUP || this == LOCKED;
-    }
-
-    /**
-     * Returns whether password login is allowed for this identity state.
-     *
-     * @return {@code true} only for active identities
-     */
-    public boolean allowsLogin() {
-        return this == ACTIVE;
-    }
+    DISABLED
 }

@@ -315,36 +315,6 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
     }
 
     @Override
-    public void updatePasswordHash(Long identityId, String newPasswordHash) {
-        if (identityId == null) {
-            throw new IllegalArgumentException("identityId is required");
-        }
-        if (newPasswordHash == null || newPasswordHash.isBlank()) {
-            throw new IllegalArgumentException("newPasswordHash is required");
-        }
-        int affected = unitOfWork.required(() -> identityRepository.updatePasswordHash(
-                identityId, newPasswordHash, OffsetDateTime.now()));
-        if (affected == 0) {
-            throw identityNotFound(identityId);
-        }
-        log.info("[PlatformIdentity] password hash updated for identity={} (rows={})",
-                identityId, affected);
-    }
-
-    @Override
-    public void incrementTokenVersion(Long identityId) {
-        if (identityId == null) {
-            throw new IllegalArgumentException("identityId is required");
-        }
-        int affected = unitOfWork.required(() -> identityRepository.incrementTokenVersion(
-                identityId, OffsetDateTime.now()));
-        if (affected == 0) {
-            throw identityNotFound(identityId);
-        }
-        log.info("[PlatformIdentity] token_version incremented for identity={}", identityId);
-    }
-
-    @Override
     public long getTokenVersion(Long identityId) {
         return unitOfWork.readOnly(() -> identityRepository.findById(identityId)
                 .map(Identity::getTokenVersion)

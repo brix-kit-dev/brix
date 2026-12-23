@@ -136,17 +136,8 @@ public class Identity {
     private boolean emailVerified = false;
 
     /**
-     * Forces a password rotation on the next successful non-platform login.
-     *
-     * <p>Set to {@code true} by:
-     * <ul>
-     *   <li>Tenant-side administrative password reset</li>
-     *   <li>Future: scheduled password expiry policy</li>
-     * </ul>
-     *
-     * <p>Platform super-admin onboarding does not use this flag. It is modeled by
-     * {@link IdentityStatus#PENDING_SETUP}, setup-token validation, password setup,
-     * and TOTP binding.
+     * Whether the identity must set a new password before it can log in: while it is {@code true}, the hosted login
+     * and the platform console's login stop after the password. A credential setup clears it. Nothing sets it today.
      *
      * @since 3.2.0
      */
@@ -166,14 +157,8 @@ public class Identity {
     private long tokenVersion = 1L;
 
     /**
-     * Last successful login timestamp.
-     *
-     * <p>Used for:
-     * <ul>
-     *   <li>Security monitoring</li>
-     *   <li>Inactive account detection</li>
-     *   <li>User activity tracking</li>
-     * </ul>
+     * When a login at the platform console last got through both of its steps, see {@link #recordSuccessfulLogin}.
+     * Kept for security monitoring; no code decides by it.
      */
     @Column(name = "last_login_at")
     private OffsetDateTime lastLoginAt;
@@ -294,83 +279,10 @@ public class Identity {
     // ========================================================================
 
     /**
-     * Checks if the account is active and can be used.
-     *
-     * @return true if status is ACTIVE
-     */
-    public boolean isActive() {
-        return getStatus() == IdentityStatus.ACTIVE;
-    }
-
-    /**
-     * Checks if the account can perform login.
-     *
-     * <p>Requires ACTIVE status and (for password login) verified email.
-     *
-     * @return true if login is allowed
-     */
-    public boolean canLogin() {
-        return isActive() && emailVerified;
-    }
-
-    /**
-     * Activates the identity account.
-     *
-     * @throws IllegalStateException if account cannot be activated
-     */
-    public void activate() {
-        if (!status.canBeActivated()) {
-            throw new IllegalStateException(
-                "Cannot activate identity in status: " + status
-            );
-        }
-        this.status = IdentityStatus.ACTIVE;
-    }
-
-    /**
      * Marks email as verified and activates account if pending.
      */
     public void verifyEmail() {
         this.emailVerified = true;
-    }
-
-    /**
-     * Marks the account as requiring a password change on the next non-platform login.
-     *
-     * <p>Platform super-admin setup must use {@link IdentityStatus#PENDING_SETUP}
-     * instead of this flag.
-     *
-     * @since 3.2.0
-     */
-    public void requirePasswordChange() {
-        this.passwordMustChange = true;
-    }
-
-    /**
-     * Clears the forced password-change requirement.
-     *
-     * <p>Should be called after the user has successfully rotated their
-     * password through the change-password endpoint.
-     *
-     * @since 3.2.0
-     */
-    public void clearPasswordChangeRequirement() {
-        this.passwordMustChange = false;
-    }
-
-    /**
-     * @return {@code true} if the user must rotate their password on next login
-     * @since 3.2.0
-     */
-    public boolean isPasswordChangeRequired() {
-        return passwordMustChange;
-    }
-
-    /**
-     * Records a successful login.
-     */
-    public void recordLogin() {
-        this.lastLoginAt = OffsetDateTime.now();
     }
 
     /**
@@ -442,22 +354,6 @@ public class Identity {
         }
         this.mfaLastUsedStep = step;
         return true;
-    }
-
-    /**
-     * Disables the account.
-     */
-    public void suspend() {
-        this.status = IdentityStatus.DISABLED;
-    }
-
-    /**
-     * Checks if this is an OAuth-only account (no password).
-     *
-     * @return true if password hash is null
-     */
-    public boolean isOAuthOnly() {
-        return passwordHash == null || passwordHash.isBlank();
     }
 
     // ========================================================================

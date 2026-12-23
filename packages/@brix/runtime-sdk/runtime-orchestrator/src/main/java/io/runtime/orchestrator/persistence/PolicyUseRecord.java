@@ -53,7 +53,6 @@ public record PolicyUseRecord(
     static final String TRACE_KEY = "traceId";
 
     private static final Pattern TRACE_ID = Pattern.compile("[A-Za-z0-9-]{8,64}");
-    private static final Pattern CLIENT = Pattern.compile("[a-z][a-z0-9-]{0,31}");
 
     public PolicyUseRecord {
         Objects.requireNonNull(policy, "policy must not be null");
@@ -86,13 +85,11 @@ public record PolicyUseRecord(
      */
     static PolicyUseRecord discovery(long identityId, List<Long> tenants, int matched, DiscoveryContext from, String traceId) {
         Map<String, String> context = new LinkedHashMap<>();
-        context.put("entry", from == null || from.purpose() == null ? "unknown" : from.purpose().name().toLowerCase(Locale.ROOT));
-        if (from != null && from.client() != null && CLIENT.matcher(from.client()).matches()) {
-            context.put("client", from.client());
-        }
+        context.put("entry", from.purpose().name().toLowerCase(Locale.ROOT));
+        context.put("client", from.client());
         context.put("matched", Integer.toString(matched));
         return new PolicyUseRecord(TenantAccessPolicy.LOGIN_TENANT_DISCOVERY, identityId, "SELF", tenants, context,
-            true, null, traceId, RequestMetadataMasking.maskAddress(from == null ? null : from.sourceAddress()), null);
+            true, null, traceId, RequestMetadataMasking.maskAddress(from.sourceAddress()), null);
     }
 
     /**

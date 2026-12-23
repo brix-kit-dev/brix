@@ -65,14 +65,6 @@ public interface TenantMemberRepository extends JpaRepository<TenantMember, Long
     List<TenantMember> findActiveByTenantId(@Param("tenantId") Long tenantId);
 
     /**
-     * Finds all tenants that an identity belongs to.
-     *
-     * @param identityId the identity ID
-     * @return list of tenant memberships
-     */
-    List<TenantMember> findByIdentityId(Long identityId);
-
-    /**
      * Finds all active tenant memberships for an identity.
      *
      * <p>Used to determine which tenants a user can access.
@@ -199,14 +191,4 @@ public interface TenantMemberRepository extends JpaRepository<TenantMember, Long
      */
     @Query("SELECT COUNT(tm) FROM TenantMember tm WHERE tm.tenantId = :tenantId AND tm.status = 'ACTIVE'")
     long countActiveMembers(@Param("tenantId") Long tenantId);
-
-       /**
-        * Counts non-terminated tenants owned by an identity.
-        *
-        * @param identityId the identity ID
-        * @return count of owned tenants that are not terminated
-        */
-       @Query("SELECT COUNT(tm) FROM TenantMember tm JOIN Tenant t ON t.id = tm.tenantId " +
-                 "WHERE tm.identityId = :identityId AND tm.memberType = 'OWNER' AND t.status <> 'TERMINATED'")
-       long countNonTerminatedOwnedTenants(@Param("identityId") Long identityId);
 }

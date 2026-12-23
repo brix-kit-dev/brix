@@ -28,8 +28,8 @@ import io.runtime.sdk.capability.TenantAccessCapability.TenantMembershipRecord;
  * validation); the capability is never visible to business plugins (§6.3). A call that names
  * a tenant reaches that tenant only. Listing an identity's memberships is login-time discovery
  * and resolving a FIRST_OWNER invitation by its token is invitation resolution, the two
- * registered policies this capability uses. Any other method, including the ones RFC-006 and
- * RFC-007 retire, gets no tenant scope, so the persistence adapter refuses its tenant data.</p>
+ * registered policies this capability uses. Any other call gets no tenant scope, a discovery
+ * without its context included, so the persistence adapter refuses its tenant data.</p>
  *
  * <p>Every discovery is written to the platform audit before its result leaves the boundary (root
  * BRX-RS-DATA-047). When the record cannot be written the call fails and the result is dropped.</p>
@@ -39,16 +39,6 @@ public final class TenantAccessBoundary {
     private static final Logger audit = LoggerFactory.getLogger("brix.tenant.isolation.audit");
 
     private TenantAccessBoundary() {
-    }
-
-    /**
-     * Wraps the Data Owner's implementation without a policy audit writer: every discovery fails.
-     *
-     * @param target the platform-tenant implementation
-     * @return the bounded capability
-     */
-    public static TenantAccessCapability wrap(TenantAccessCapability target) {
-        return wrap(target, () -> null);
     }
 
     /**
@@ -81,18 +71,15 @@ public final class TenantAccessBoundary {
         int arity = args == null ? 0 : args.length;
         switch (method.getName()) {
             case "getActiveMemberships":
-                return (arity == 1 || arity == 2) && args[0] instanceof Long identityId
+                return arity == 2 && args[0] instanceof Long identityId && args[1] instanceof DiscoveryContext
                     ? TenantScope.policy(TenantAccessPolicy.LOGIN_TENANT_DISCOVERY, identityId)
                     : TenantScope.none();
             case "findPendingFirstOwnerInvitation":
                 return TenantScope.policy(TenantAccessPolicy.FIRST_OWNER_INVITATION_RESOLUTION, null);
             case "findMembership":
-            case "findPrincipalship":
                 return arity == 2 ? tenant(args[1]) : TenantScope.none();
             case "findMembershipByContext":
             case "findPrincipalshipByContext":
-            case "touchMemberAccess":
-            case "touchPrincipalAccess":
                 return arity == 2 ? tenant(args[0]) : TenantScope.none();
             default:
                 return TenantScope.none();
@@ -132,12 +119,12 @@ public final class TenantAccessBoundary {
             }
             if (scope instanceof TenantScope.Policy policy
                     && policy.policy() == TenantAccessPolicy.LOGIN_TENANT_DISCOVERY) {
-                recordDiscovery((Long) policy.key(), result, args.length == 2 ? args[1] : null);
+                recordDiscovery((Long) policy.key(), result, (DiscoveryContext) args[1]);
             }
             return result;
         }
 
-        private void recordDiscovery(Long identityId, Object result, Object discoveryContext) {
+        private void recordDiscovery(Long identityId, Object result, DiscoveryContext from) {
             List<?> found = result instanceof List<?> list ? list : List.of();
             List<Long> tenants = found.stream()
                 .filter(TenantMembershipRecord.class::isInstance)
@@ -145,8 +132,8 @@ public final class TenantAccessBoundary {
                 .filter(Objects::nonNull)
                 .distinct()
                 .toList();
-            PolicyUseRecord record = PolicyUseRecord.discovery(identityId, tenants, found.size(),
-                discoveryContext instanceof DiscoveryContext context ? context : null, PolicyUseRecord.currentTraceId());
+            PolicyUseRecord record = PolicyUseRecord.discovery(identityId, tenants, found.size(), from,
+                PolicyUseRecord.currentTraceId());
             PolicyAuditWriter.require(writer.get(), record);
             audit.info("event=tenant.policy.used policy={} action={} identity={} matched={} trace={}",
                 record.policy().id(), record.action(), identityId, found.size(), record.traceId());
