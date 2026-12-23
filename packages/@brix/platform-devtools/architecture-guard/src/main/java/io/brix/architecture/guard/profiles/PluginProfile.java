@@ -255,8 +255,7 @@ public class PluginProfile {
 
     /**
      * Plugins authorize on permission codes, never on role names: no {@code hasRole}/{@code hasAnyRole} call or method
-     * reference, the SDK's deprecated {@code AuthCapability.hasRole} included (super-admin BRX-SA-AUTH-006,
-     * multi-tenant T-29)
+     * reference, whatever declares the method (super-admin BRX-SA-AUTH-006, multi-tenant T-29)
      */
     @ArchTest
     static final ArchRule noRoleNameChecks = NoRoleNameAuthorizationRule.noRoleNameChecks();

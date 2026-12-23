@@ -23,11 +23,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 
-import io.infra.adapter.simple.DelegatedAuthContextCapability;
-import io.infra.adapter.simple.auth.DelegatedAuthConfig;
 import io.infra.adapter.simple.InMemoryLockCapability;
 import io.infra.adapter.simple.InMemoryStateStoreCapability;
-import io.runtime.sdk.capability.AuthContextCapability;
 import io.runtime.sdk.capability.LockCapability;
 import io.runtime.sdk.capability.StateStoreCapability;
 
@@ -97,31 +94,5 @@ public class SimpleAdapterAutoConfiguration {
         log.info("Configuring in-memory distributed lock: fair={}", config.isFair());
         
         return new InMemoryLockCapability(config.isFair());
-    }
-
-    /**
-     * Configures delegated authentication context
-     * 
-     * <p>Used for embedded mode integration with customer SSO systems.</p>
-     * 
-     * @param properties Configuration properties
-     * @return Authentication context capability instance
-     */
-    @Bean
-    @ConditionalOnMissingBean(AuthContextCapability.class)
-    @ConditionalOnProperty(name = "infra.adapter.simple.delegated-auth.enabled", havingValue = "true")
-    public AuthContextCapability delegatedAuthContextCapability(SimpleAdapterProperties properties) {
-        SimpleAdapterProperties.DelegatedAuthConfig config = properties.getDelegatedAuth();
-        
-        log.info("Configuring delegated authentication: validationUrl={}, cacheTtl={}", 
-            config.getTokenValidationUrl(), config.getCacheTtl());
-        
-        DelegatedAuthConfig authConfig = new DelegatedAuthConfig();
-        authConfig.setTokenValidationUrl(config.getTokenValidationUrl());
-        authConfig.setClientId(config.getClientId());
-        authConfig.setClientSecret(config.getClientSecret());
-        authConfig.setCacheTtl(config.getCacheTtl());
-        
-        return new DelegatedAuthContextCapability(authConfig);
     }
 }

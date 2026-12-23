@@ -36,7 +36,6 @@ import tools.jackson.databind.node.ObjectNode;
 
 import io.runtime.sdk.capability.AuthCapability;
 import io.runtime.sdk.capability.AuthenticatedPrincipal;
-import io.runtime.sdk.capability.DataScope;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 
@@ -397,17 +396,6 @@ class EndpointAccessBeforeRequestTest {
         @Override
         public boolean hasPermission(String permission) {
             return false;
-        }
-
-        @Override
-        @SuppressWarnings("removal")
-        public boolean hasRole(String role) {
-            return false;
-        }
-
-        @Override
-        public Set<DataScope> getAuthorizedScopes() {
-            return Set.of();
         }
 
         @Override

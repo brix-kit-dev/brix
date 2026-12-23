@@ -158,12 +158,6 @@ public class JwtValidator {
         user.setJti(claims.get("jti", String.class));
         user.setScope(claims.get("scope", String.class));
         
-        // Extract roles and permissions
-        Object rolesObj = claims.get("roles");
-        if (rolesObj instanceof List) {
-            user.setRoles((List<String>) rolesObj);
-        }
-        
         Object permissionsObj = claims.get("permissions");
         if (permissionsObj instanceof List) {
             user.setPermissions((List<String>) permissionsObj);

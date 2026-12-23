@@ -51,17 +51,16 @@ class SdkSurfaceTest {
 
     @Test
     void theCapabilityPackageHasTheseTypes() throws Exception {
-        assertEquals(List.of("AuthCapability", "AuthContextCapability", "AuthFlowCapability", "AuthenticatedPrincipal",
+        assertEquals(List.of("AuthCapability", "AuthFlowCapability", "AuthenticatedPrincipal",
             "BrixExternalHttpException", "CommandCapability", "CommandReceipt", "CommandSubmission",
-            "CommandSubmitException", "ConfigNotFoundException", "ConfigStoreCapability", "DataScope",
-            "DistributedLock", "EventBusCapability", "EventPublishException", "ExternalHttpCapability",
-            "ExternalHttpRequest", "ExternalHttpResponse", "FileStorageCapability",
-            "FirstOwnerInviteeIdentitySetupCapability", "IdGeneratorCapability", "IdentityAccountCapability",
-            "JwtIssuerCapability", "LockCapability", "LogLevel", "NotificationCapability", "NotificationException",
-            "NotificationRequest", "NotificationTemplateKeys", "ObservabilityCapability", "PasswordCapability",
-            "PersistenceCapability", "PersistenceCapabilityException", "QueryCapability", "SecretEncryptionCapability",
-            "SpanContext", "StateStoreCapability", "TenantAccessCapability", "TenantAwarePrincipal", "TenantTarget",
-            "TotpCapability", "UnitOfWork"), types().get("capability"));
+            "CommandSubmitException", "ConfigNotFoundException", "ConfigStoreCapability", "DistributedLock",
+            "EventBusCapability", "EventPublishException", "ExternalHttpCapability", "ExternalHttpRequest",
+            "ExternalHttpResponse", "FileStorageCapability", "FirstOwnerInviteeIdentitySetupCapability",
+            "IdGeneratorCapability", "IdentityAccountCapability", "JwtIssuerCapability", "LockCapability", "LogLevel",
+            "NotificationCapability", "NotificationException", "NotificationRequest", "NotificationTemplateKeys",
+            "ObservabilityCapability", "PasswordCapability", "PersistenceCapability", "PersistenceCapabilityException",
+            "QueryCapability", "SecretEncryptionCapability", "SpanContext", "StateStoreCapability",
+            "TenantAccessCapability", "TenantTarget", "TotpCapability", "UnitOfWork"), types().get("capability"));
     }
 
     /** No level for an implementation that stands in for a capability the host does not have (45v-7). */

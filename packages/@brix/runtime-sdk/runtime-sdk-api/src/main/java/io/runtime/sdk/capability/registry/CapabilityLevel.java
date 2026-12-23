@@ -40,7 +40,7 @@ public enum CapabilityLevel {
      * <ul>
      *   <li>EventBusCapability - Event Bus</li>
      *   <li>StateStoreCapability - State Storage</li>
-     *   <li>AuthContextCapability - Authentication Context</li>
+     *   <li>AuthCapability - The Current Caller</li>
      * </ul>
      */
     CORE(1, "Core", true),

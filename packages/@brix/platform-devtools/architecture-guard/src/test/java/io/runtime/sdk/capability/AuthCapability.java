@@ -7,6 +7,4 @@ package io.runtime.sdk.capability;
 public interface AuthCapability {
 
     boolean hasPermission(String permission);
-
-    boolean hasRole(String role);
 }

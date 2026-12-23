@@ -177,10 +177,10 @@ const users = await http.get<User[]>('/api/users');
 
 ### AuthCapability
 
-The caller of the current request, and the permissions it holds. Authorization checks a permission code, never a
-role name (super-admin BRX-SA-AUTH-006, multi-tenant T-29). The runtime already checks the permissions an endpoint
-names under `authorization.permissions` before your handler runs (see [Endpoints](../guides/endpoints.md)); use the
-capability for a decision inside the handler.
+The caller of the current request, as the host verified it. The runtime checks the permissions an endpoint names under
+`authorization.permissions` before your handler runs (see [Endpoints](../guides/endpoints.md)) and hands the handler the
+result with the invocation. Authorization checks a permission code, never a role name (super-admin BRX-SA-AUTH-006,
+multi-tenant T-29).
 
 ```java
 public interface AuthCapability {
@@ -188,38 +188,29 @@ public interface AuthCapability {
     /** The caller, or null when the request is not authenticated. */
     Principal getCurrentPrincipal();
 
+    /** Whether the caller's token names the permission. A tenant caller's token names none. */
     boolean hasPermission(String permission);
 
     default boolean hasAnyPermission(String... permissions) { ... }
 
     default boolean hasAllPermissions(String... permissions) { ... }
 
-    /** The data scopes granted to the caller, never null. */
-    Set<DataScope> getAuthorizedScopes();
-
     default boolean isAuthenticated() { ... }
 
     /** The caller's tenant, or null outside a tenant. */
     default String getTenantId() { ... }
-
-    /** Deprecated since 3.3.0, removed in 4.0.0: check a permission code instead. */
-    @Deprecated(since = "3.3.0", forRemoval = true)
-    boolean hasRole(String role);
 }
 ```
 
 **Usage:**
 
+In a handler, ask the invocation, which knows a tenant caller's permissions too. An endpoint that lets a caller in with
+any of two permissions finds out which one the caller holds:
+
 ```java
-AuthCapability auth = context.require(AuthCapability.class);
-
-// Shows the order's history only to a caller who may read orders, a permission the plugin declares.
-boolean withHistory = auth.hasPermission("sample-orders:order:read");
+// Shows the order's history only to a caller who may read orders, one of the permissions this endpoint declares.
+boolean withHistory = invocation.access().permissions().contains("sample-orders:order:read");
 ```
-
-`hasRole` stays until 4.0.0 for code compiled against it, but a plugin cannot use it: the plugin profile of the
-Architecture Guard refuses a call to `hasRole` or `hasAnyRole`, and a method reference to them.
-`AuthContextCapability` is the deprecated old name of the same interface.
 
 ---
 

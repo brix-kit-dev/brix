@@ -41,7 +41,6 @@ import tools.jackson.databind.json.JsonMapper;
 import io.runtime.sdk.capability.AuthenticatedPrincipal;
 import io.runtime.sdk.capability.AuthCapability;
 import io.runtime.sdk.capability.CommandSubmitException;
-import io.runtime.sdk.capability.DataScope;
 import io.runtime.sdk.capability.EventPublishException;
 import io.runtime.sdk.capability.NotificationException;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
@@ -658,16 +657,6 @@ class RuntimeShellEndpointControllerTest {
         }
 
         @Override
-        public boolean hasRole(String role) {
-            return false;
-        }
-
-        @Override
-        public Set<DataScope> getAuthorizedScopes() {
-            return Set.of();
-        }
-
-        @Override
         public String getTenantId() {
             return tenantId;
         }
@@ -688,16 +677,6 @@ class RuntimeShellEndpointControllerTest {
         @Override
         public boolean hasPermission(String permission) {
             return false;
-        }
-
-        @Override
-        public boolean hasRole(String role) {
-            return false;
-        }
-
-        @Override
-        public Set<DataScope> getAuthorizedScopes() {
-            return Set.of();
         }
 
         @Override

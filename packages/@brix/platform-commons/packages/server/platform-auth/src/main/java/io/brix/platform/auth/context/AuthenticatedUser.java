@@ -79,11 +79,6 @@ public class AuthenticatedUser implements Serializable {
     private String scope;
 
     /**
-     * Role list (RBAC roles)
-     */
-    private List<String> roles = new ArrayList<>();
-
-    /**
      * Permission list (Immutable Permission ID)
      */
     private List<String> permissions = new ArrayList<>();
@@ -143,8 +138,6 @@ public class AuthenticatedUser implements Serializable {
      *
      * <p>Non-null only for Platform Admin tokens. Sourced from
      * {@code sys_platform_admin.role} via the {@code platform_role} JWT claim.
-     * Intentionally separate from the generic {@link #roles} list, which carries
-     * tenant-scoped RBAC roles.
      */
     private String platformRole;
 
@@ -219,14 +212,6 @@ public class AuthenticatedUser implements Serializable {
         this.scope = scope;
     }
 
-    public List<String> getRoles() {
-        return roles;
-    }
-
-    public void setRoles(List<String> roles) {
-        this.roles = roles != null ? roles : new ArrayList<>();
-    }
-
     public List<String> getPermissions() {
         return permissions;
     }
@@ -295,9 +280,7 @@ public class AuthenticatedUser implements Serializable {
     /**
      * Check if this is a Super Administrator token.
      *
-     * <p>Evaluated against the {@code platform_role} JWT claim, not a role-name
-     * string in the generic {@code roles} list. This eliminates the former ambiguity
-      * between role names in the generic {@code roles} list.
+     * <p>Evaluated against the {@code platform_role} JWT claim.</p>
      *
       * @return {@code true} only when {@code platform_role == "PLATFORM_SUPER_ADMIN"}
      */
@@ -476,7 +459,6 @@ public class AuthenticatedUser implements Serializable {
                 ", tokenRole=" + tokenRole +
                 ", memberId='" + memberId + '\'' +
                 ", principalId='" + principalId + '\'' +
-                ", roles=" + roles +
                 '}';
     }
 }

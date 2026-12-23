@@ -6,6 +6,7 @@
  */
 package io.runtime.sdk.capability;
 
+import java.security.Principal;
 import java.util.Set;
 
 /**
@@ -19,7 +20,21 @@ import java.util.Set;
  * @author Runtime SDK Team
  * @since 3.0.10
  */
-public interface AuthenticatedPrincipal extends TenantAwarePrincipal {
+public interface AuthenticatedPrincipal extends Principal {
+
+    /**
+     * Returns the caller's user ID.
+     *
+     * @return user ID
+     */
+    String getUserId();
+
+    /**
+     * Returns the verified tenant of a tenant token.
+     *
+     * @return tenant ID, or {@code null} for a caller outside a tenant
+     */
+    String getTenantId();
 
     /**
      * Returns the identity email verified by the authentication provider.

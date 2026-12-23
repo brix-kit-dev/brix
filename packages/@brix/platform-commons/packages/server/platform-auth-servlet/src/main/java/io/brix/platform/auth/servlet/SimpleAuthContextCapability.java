@@ -16,7 +16,6 @@
 package io.brix.platform.auth.servlet;
 
 import java.security.Principal;
-import java.util.Collections;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -25,7 +24,6 @@ import io.brix.platform.auth.context.SecurityContextHolder;
 import io.brix.platform.auth.enums.TokenRole;
 import io.runtime.sdk.capability.AuthenticatedPrincipal;
 import io.runtime.sdk.capability.AuthCapability;
-import io.runtime.sdk.capability.DataScope;
 import io.runtime.sdk.capability.registry.Capability;
 import io.runtime.sdk.capability.registry.CapabilityLevel;
 
@@ -85,26 +83,6 @@ public class SimpleAuthContextCapability implements AuthCapability {
         return securityContextHolder.getCurrentUser()
                 .map(u -> u.getPermissions() != null && u.getPermissions().contains(permission))
                 .orElse(false);
-    }
-
-    /**
-     * @deprecated since 3.3.0, for removal in 4.0.0, with {@link AuthCapability#hasRole(String)}: authorize on a
-     *     permission code
-     */
-    @Override
-    @Deprecated(since = "3.3.0", forRemoval = true)
-    public boolean hasRole(String role) {
-        if (role == null || role.isEmpty()) {
-            throw new IllegalArgumentException("role must not be null or empty");
-        }
-        return securityContextHolder.getCurrentUser()
-                .map(u -> u.getRoles() != null && u.getRoles().contains(role))
-                .orElse(false);
-    }
-
-    @Override
-    public Set<DataScope> getAuthorizedScopes() {
-        return Collections.emptySet();
     }
 
     @Override

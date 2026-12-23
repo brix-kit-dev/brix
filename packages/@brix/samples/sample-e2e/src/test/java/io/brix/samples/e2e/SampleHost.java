@@ -17,7 +17,6 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 
 import io.runtime.sdk.capability.AuthCapability;
 import io.runtime.sdk.capability.AuthenticatedPrincipal;
-import io.runtime.sdk.capability.DataScope;
 
 /**
  * A host of the sample plugins: auto-configurations and properties only. Its one bean stands for the identity
@@ -69,16 +68,6 @@ class SampleHost {
         @Override
         public boolean hasPermission(String permission) {
             return false;
-        }
-
-        @Override
-        public boolean hasRole(String role) {
-            return false;
-        }
-
-        @Override
-        public Set<DataScope> getAuthorizedScopes() {
-            return Set.of();
         }
 
         @Override

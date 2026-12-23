@@ -771,8 +771,8 @@ All notable changes to Brix Framework are documented here.
   the entry, and `plugin-manifest.schema.json` gives the form. `PluginRuntimeDescriptor.isRequiredCapability` and
   `isOptionalCapability` take only the capability's type.
 - **The capability registry holds a capability under its own contract only.** A host with an `AuthCapability` also
-  registered it as the deprecated `AuthContextCapability`, which it extends. Ask the registry, or a `PluginContext`, for
-  `AuthCapability`.
+  registered it under that interface's older name, which is gone (point 45v-8). Ask the registry, or a
+  `PluginContext`, for `AuthCapability`.
 - **A plugin's manifest and its code match both ways** (root BRX-RS-MANIFEST-003, MANIFEST-011, MANIFEST-017,
   MANIFEST-026). The runtime had let three mismatches pass:
   - A manifest that lists a `plugin-server` module, in an artifact that publishes no `BrixPlugin`: its migrations ran,
@@ -1269,8 +1269,6 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Deprecated
 
-- `AuthCapability.hasRole` and `AuthContextCapability.hasRole`, for removal in 4.0.0: authorize on a permission code
-  with `hasPermission` or `hasAnyPermission`. The plugin profile already refuses a call.
 - In TypeScript, for removal in 4.0.0: `AuthCapability.hasRole`, `hasAnyRole` and `hasAllRoles` (web; `hasRole` on
   mobile), `useAuth()`'s `hasRole` and `hasAnyRole`, `PermissionGate`'s `role` and `anyRoles` props, and `useRole`.
   Use `hasPermission`, `hasAnyPermission`, `hasAllPermissions`, the gate's permission props and `usePermission`.
@@ -1283,6 +1281,18 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **`AuthContextCapability`, the older name of `AuthCapability`, and its check of a role name** (super-admin
+  BRX-SA-AUTH-006, multi-tenant T-29 and BRX-TENANT-CONTRACT-007; standard-link plan §11.1, point 45v-8).
+  `AuthCapability` declares its own methods, without `hasRole` and without `getAuthorizedScopes`, which was always
+  empty. With them go `DataScope` and `TenantAwarePrincipal`: `getUserId()` and `getTenantId()` are
+  `AuthenticatedPrincipal`'s own. A host that names the older type under `brix.capability.required` does not start:
+  name `AuthCapability`. Authorize on a permission code. In a handler the invocation's `access()` says which of the
+  endpoint's declared permissions the caller holds and, for a tenant caller, the data scope of each;
+  `AuthCapability.hasPermission` reads the token, and a tenant caller's token names none.
+  `platform-auth`'s `AuthenticatedUser` has no `getRoles()` and `setRoles(...)` any more: nothing read the role names.
+  `infra-adapter-simple` loses `DelegatedAuthContextCapability`, the package `io.infra.adapter.simple.auth`, the
+  settings below `brix.infra.simple.delegated-auth` and `infra.adapter.simple.delegated-auth.enabled`: nothing ever
+  handed it a token, so it authenticated nobody.
 - **The module `infra-adapter-fallback`** (root BRX-RS-BOOT-003, BRX-RS-RESILIENCE-005; standard-link plan §11.1, point
   45v-7): stand-ins that a host got for a capability it did not have, so that a plugin that required it started all the
   same. `FallbackAuthContextCapability` allowed everything, `FallbackObservabilityCapability` wrote log lines and

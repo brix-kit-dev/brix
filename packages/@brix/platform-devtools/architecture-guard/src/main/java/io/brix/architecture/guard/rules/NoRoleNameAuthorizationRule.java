@@ -31,9 +31,8 @@ import java.util.Set;
  * permission codes only (multi-tenant T-29).
  *
  * <p>The rule refuses a call to, or a method reference of, {@code hasRole} or {@code hasAnyRole} in the analyzed code,
- * whatever declares the method: the SDK's {@code AuthCapability.hasRole}, deprecated since 3.3.0 for removal in
- * 4.0.0, or any other role check. Declaring such a method, as an implementation of the SDK interface does, is not a
- * call. The commons profile runs it on platform code, the plugin profile on plugins.</p>
+ * whatever declares the method: the SDK has none, but a library or the code itself may. Declaring such a method is not
+ * a call. The commons profile runs it on platform code, the plugin profile on plugins.</p>
  *
  * <p>It replaces {@code NoStringRoleLiteralRule}, which never checked anything: {@code noClasses()} inverted its
  * condition, and it looked for literals in {@code getSourceCodeLocation().toString()}, which is only "File.java:line".
@@ -61,6 +60,8 @@ public final class NoRoleNameAuthorizationRule {
                         access -> (access instanceof JavaMethodCall || access instanceof JavaMethodReference)
                                 && ROLE_CHECKS.contains(access.getName())))
                 .because("authorization checks a specific permission, never a role name (super-admin "
-                        + "BRX-SA-AUTH-006, multi-tenant T-29); use hasPermission or hasAnyPermission");
+                        + "BRX-SA-AUTH-006, multi-tenant T-29): declare the permission under the endpoint's "
+                        + "authorization, which the runtime checks before the handler, and ask the invocation's "
+                        + "access() in the handler which of the declared permissions the caller holds");
     }
 }

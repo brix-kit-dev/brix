@@ -50,7 +50,7 @@
         </dependency>
 
         <!-- runtime-sdk-api (Layer 2A capability contracts) -->
-        <!-- Required for SimpleAuthContextCapability adapter bridging SecurityContextHolder → AuthContextCapability -->
+        <!-- Required for SimpleAuthContextCapability adapter bridging SecurityContextHolder → AuthCapability -->
         <dependency>
             <groupId>io.brix</groupId>
             <artifactId>runtime-sdk-api</artifactId>

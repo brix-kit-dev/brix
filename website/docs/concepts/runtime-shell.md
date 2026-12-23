@@ -27,7 +27,7 @@ graph LR
         E[EventBusCapability]
         S[StateStoreCapability]
         H[HttpCapability]
-        A[AuthContextCapability]
+        A[AuthCapability]
     end
     
     subgraph "Your Plugin"
@@ -146,7 +146,7 @@ static final ArchRule noKafkaInPlugins = noClasses()
 | `EventBusCapability` | Publish/subscribe domain and integration events | 2A |
 | `StateStoreCapability` | Key-value state storage | 2A |
 | `ConfigStoreCapability` | Configuration retrieval | 2A |
-| `AuthContextCapability` | Current user, tenant, permissions | 2A |
+| `AuthCapability` | The current caller and its tenant | 2A |
 | `HttpCapability` | The front end's HTTP client, for this host's own API | 2A |
 | `ExternalHttpCapability` | Calls from the backend to the external services the manifest declares | 2A |
 | `ObservabilityCapability` | Metrics, tracing, logging | 2A |

@@ -3,18 +3,32 @@
  */
 package io.brix.samples.fixtureauth.core;
 
-import io.runtime.sdk.capability.AuthCapability;
-
-/** A plugin that lets a caller approve on a role name through the SDK: forbidden. */
+/** A plugin class that decides on the name of its caller's role, through a type of its own: forbidden (T-29). */
 public final class AuthorizesOnRoleName {
 
-    private final AuthCapability auth;
+    private final Caller caller;
 
-    public AuthorizesOnRoleName(AuthCapability auth) {
-        this.auth = auth;
+    /**
+     * @param caller the caller, as the plugin sees it
+     */
+    public AuthorizesOnRoleName(Caller caller) {
+        this.caller = caller;
     }
 
+    /**
+     * @return whether the caller may approve
+     */
     public boolean mayApprove() {
-        return auth.hasRole("ADMIN");
+        return caller.hasRole("ADMIN");
+    }
+
+    /** A caller with its roles. */
+    public interface Caller {
+
+        /**
+         * @param role a role name
+         * @return whether the caller has it
+         */
+        boolean hasRole(String role);
     }
 }

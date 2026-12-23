@@ -71,7 +71,7 @@ class PluginProfileTest {
     }
 
     @Test
-    @DisplayName("A plugin that authorizes on a role name through the SDK fails")
+    @DisplayName("A plugin that authorizes on a role name fails, whatever declares the check")
     void rejectsPluginThatAuthorizesOnARoleName() {
         var classes = new ClassFileImporter().importClasses(AuthorizesOnRoleName.class);
 

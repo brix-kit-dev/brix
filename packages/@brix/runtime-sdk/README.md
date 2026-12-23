@@ -142,7 +142,7 @@ queries, commands, events, tasks and data. The [samples](../samples) are two com
 |------------|-----------|---------|
 | Event bus | `EventBusCapability` | publish the plugin's integration events |
 | State store | `StateStoreCapability` | abstract key-value or durable state access |
-| Auth context | `AuthContextCapability` | current principal, tenant, and permission information |
+| Caller | `AuthCapability` | the current caller, its tenant and the permissions its token names |
 | Observability | `ObservabilityCapability` | logging, metrics, and tracing hooks |
 | Config store | `ConfigStoreCapability` | runtime configuration access |
 | Locking | `LockCapability` | distributed locking support when required |

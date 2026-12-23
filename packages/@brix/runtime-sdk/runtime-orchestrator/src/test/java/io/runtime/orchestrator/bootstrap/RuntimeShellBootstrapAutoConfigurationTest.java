@@ -23,7 +23,6 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
@@ -56,7 +55,6 @@ import io.runtime.orchestrator.endpoint.RuntimeShellEndpointController;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
 import io.runtime.orchestrator.plugin.ServiceLoadedTestPlugin;
 import io.runtime.sdk.capability.AuthCapability;
-import io.runtime.sdk.capability.DataScope;
 import io.runtime.sdk.capability.registry.CapabilityRegistry;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -312,16 +310,6 @@ class RuntimeShellBootstrapAutoConfigurationTest {
         @Override
         public boolean hasPermission(String permission) {
             return false;
-        }
-
-        @Override
-        public boolean hasRole(String role) {
-            return false;
-        }
-
-        @Override
-        public Set<DataScope> getAuthorizedScopes() {
-            return Set.of();
         }
     }
 }

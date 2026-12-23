@@ -27,7 +27,6 @@ import io.brix.platform.auth.context.SecurityContextHolder;
 import io.brix.platform.auth.jwt.JwtProperties;
 import io.brix.platform.auth.jwt.JwtValidator;
 import io.runtime.sdk.capability.AuthCapability;
-import io.runtime.sdk.capability.AuthContextCapability;
 import io.runtime.sdk.capability.IdentityAccountCapability;
 import io.runtime.sdk.capability.TenantAccessCapability;
 
@@ -110,8 +109,7 @@ public class SecurityServletAutoConfiguration {
      * AuthCapability adapter bridging SecurityContextHolder to runtime-sdk-api contract.
      *
      * <p>Enables Layer 1 plugins to access the current authenticated user via
-     * {@link AuthCapability} / {@link AuthContextCapability} without depending
-     * on platform-auth directly.</p>
+     * {@link AuthCapability} without depending on platform-auth directly.</p>
      *
      * @param securityContextHolder the thread-local context holder
      * @return a capability adapter exposing the current user's auth context

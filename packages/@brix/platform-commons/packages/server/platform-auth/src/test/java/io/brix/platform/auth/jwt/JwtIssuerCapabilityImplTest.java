@@ -177,7 +177,7 @@ class JwtIssuerCapabilityImplTest {
         assertEquals("42", user.getUserId());
         assertEquals("PLATFORM", user.getScope());
         assertEquals("PLATFORM_SUPER_ADMIN", user.getPlatformRole());
-        assertEquals(List.of("PLATFORM_SUPER_ADMIN"), user.getRoles());
+        assertEquals(List.of("PLATFORM_SUPER_ADMIN"), decodePayload(token).get("roles"));
         assertEquals(List.of("platform:admin:read", "platform:audit:read"), user.getPermissions());
     }
 
@@ -478,7 +478,7 @@ class JwtIssuerCapabilityImplTest {
         assertEquals("BOOTSTRAP", session.getScope());
         // The role claims, written out: Bootstrap is no platform role, yet the token keeps carrying this value.
         assertEquals("BOOTSTRAP", session.getPlatformRole());
-        assertEquals(List.of("BOOTSTRAP"), session.getRoles());
+        assertEquals(List.of("BOOTSTRAP"), decodePayload(token).get("roles"));
         assertEquals(List.of("bootstrap:status", "bootstrap:session", "bootstrap:create-first-admin"),
                 session.getPermissions());
         assertEquals(null, session.getTenantId());

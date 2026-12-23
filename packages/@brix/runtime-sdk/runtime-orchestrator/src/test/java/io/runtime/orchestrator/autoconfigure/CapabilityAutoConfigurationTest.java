@@ -44,7 +44,6 @@ import org.springframework.context.support.GenericApplicationContext;
 
 import io.runtime.orchestrator.endpoint.RuntimeShellEndpointController;
 import io.runtime.sdk.capability.AuthCapability;
-import io.runtime.sdk.capability.DataScope;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.ObservabilityCapability;
 import io.runtime.sdk.capability.StateStoreCapability;
@@ -70,11 +69,11 @@ class CapabilityAutoConfigurationTest {
 
     @Test
     void aCapabilityIsRegisteredUnderItsOwnContractOnly() {
-        // One id for a capability (root BRX-RS-CAP-005): the contract that AuthCapability extends, its deprecated
-        // older name, is no second one (D299).
+        // One id for a capability (root BRX-RS-CAP-005, D299): a contract may extend another (CAP-019), and the one it
+        // extends is no second name for it.
         try (AnnotationConfigApplicationContext host =
                 new AnnotationConfigApplicationContext(HostAuth.class, CapabilityAutoConfiguration.class)) {
-            assertEquals(Set.of(AuthCapability.class), host.getBean(CapabilityRegistry.class).getRegisteredTypes());
+            assertEquals(Set.of(WiderAuth.class), host.getBean(CapabilityRegistry.class).getRegisteredTypes());
         }
     }
 
@@ -176,9 +175,13 @@ class CapabilityAutoConfigurationTest {
         }
     }
 
+    /** A contract that extends another. */
+    interface WiderAuth extends AuthCapability {
+    }
+
     /** The Host's auth, registered as an adapter's is: a bean whose class carries the annotation. */
-    @Capability(type = AuthCapability.class)
-    static class HostAuth implements AuthCapability {
+    @Capability(type = WiderAuth.class)
+    static class HostAuth implements WiderAuth {
         @Override
         public Principal getCurrentPrincipal() {
             return null;
@@ -187,17 +190,6 @@ class CapabilityAutoConfigurationTest {
         @Override
         public boolean hasPermission(String permission) {
             return false;
-        }
-
-        @Override
-        @SuppressWarnings("removal")
-        public boolean hasRole(String role) {
-            return false;
-        }
-
-        @Override
-        public Set<DataScope> getAuthorizedScopes() {
-            return Set.of();
         }
     }
 

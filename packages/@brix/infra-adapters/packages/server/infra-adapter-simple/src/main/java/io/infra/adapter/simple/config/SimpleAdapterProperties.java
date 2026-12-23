@@ -48,11 +48,6 @@ public class SimpleAdapterProperties {
      */
     private LockConfig lock = new LockConfig();
 
-    /**
-     * Delegated authentication configuration
-     */
-    private DelegatedAuthConfig delegatedAuth = new DelegatedAuthConfig();
-
     // ==================== Getters & Setters ====================
 
     public boolean isEnabled() {
@@ -77,14 +72,6 @@ public class SimpleAdapterProperties {
 
     public void setLock(LockConfig lock) {
         this.lock = lock;
-    }
-
-    public DelegatedAuthConfig getDelegatedAuth() {
-        return delegatedAuth;
-    }
-
-    public void setDelegatedAuth(DelegatedAuthConfig delegatedAuth) {
-        this.delegatedAuth = delegatedAuth;
     }
 
     // ==================== Inner Configuration Classes ====================
@@ -135,79 +122,6 @@ public class SimpleAdapterProperties {
 
         public void setFair(boolean fair) {
             this.fair = fair;
-        }
-    }
-
-    /**
-     * Delegated authentication configuration
-     * 
-     * <p>Used for embedded mode integration with customer SSO systems.</p>
-     */
-    public static class DelegatedAuthConfig {
-        
-        /**
-         * Whether to enable delegated authentication
-         */
-        private boolean enabled = false;
-
-        /**
-         * Token validation URL (OAuth 2.0 Introspection endpoint)
-         */
-        private String tokenValidationUrl;
-
-        /**
-         * OAuth client ID
-         */
-        private String clientId;
-
-        /**
-         * OAuth client secret
-         */
-        private String clientSecret;
-
-        /**
-         * Validation result cache TTL
-         */
-        private Duration cacheTtl = Duration.ofMinutes(5);
-
-        public boolean isEnabled() {
-            return enabled;
-        }
-
-        public void setEnabled(boolean enabled) {
-            this.enabled = enabled;
-        }
-
-        public String getTokenValidationUrl() {
-            return tokenValidationUrl;
-        }
-
-        public void setTokenValidationUrl(String tokenValidationUrl) {
-            this.tokenValidationUrl = tokenValidationUrl;
-        }
-
-        public String getClientId() {
-            return clientId;
-        }
-
-        public void setClientId(String clientId) {
-            this.clientId = clientId;
-        }
-
-        public String getClientSecret() {
-            return clientSecret;
-        }
-
-        public void setClientSecret(String clientSecret) {
-            this.clientSecret = clientSecret;
-        }
-
-        public Duration getCacheTtl() {
-            return cacheTtl;
-        }
-
-        public void setCacheTtl(Duration cacheTtl) {
-            this.cacheTtl = cacheTtl;
         }
     }
 }

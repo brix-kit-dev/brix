@@ -24,7 +24,7 @@ import java.util.Optional;
  * <ul>
  *   <li>★ 通过 {@link RuntimeContext} 访问所有能力，而非直接依赖基础设施</li>
  *   <li>★ 事件publish通过 EventBusCapability，不直接使用 KafkaTemplate</li>
- *   <li>★ 认证信息通过 AuthContextCapability 获取</li>
+ *   <li>★ 认证信息通过 AuthCapability 获取</li>
  *   <li>★ 日志/指标通过 ObservabilityCapability 记录</li>
  * </ul>
  * 

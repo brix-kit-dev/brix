@@ -15,62 +15,91 @@
  */
 package io.runtime.sdk.capability;
 
+import java.security.Principal;
+
 import io.runtime.sdk.annotation.Since;
 
 /**
- * Authentication Capability Contract (Standard Name)
- * 
- * <p>This is a standardized alias for {@link AuthContextCapability}, used to unify
- * frontend and backend capability naming. New code is recommended to use this interface name.</p>
- * 
- * <h3>Naming Convention</h3>
- * <ul>
- *   <li>Frontend TypeScript uses {@code AuthCapability}</li>
- *   <li>Backend Java originally used {@code AuthContextCapability}, now provides this alias</li>
- *   <li>Both interfaces have identical definitions, only names differ</li>
- * </ul>
- * 
- * <h3>Migration Recommendation</h3>
- * <p>New code is recommended to use {@code AuthCapability}, existing code can continue
- * using {@code AuthContextCapability}. Both are fully equivalent at runtime,
- * no forced migration required.</p>
- * 
- * <h3>Usage Example</h3>
- * <pre>{@code
- * @Inject
- * private AuthCapability auth;
- * 
- * public void createReservation(ReservationCommand command) {
- *     if (!auth.hasPermission("booking:create")) {
- *         throw new AccessDeniedException("No permission to create reservation");
- *     }
- *     // ...
- * }
- * }</pre>
- * 
+ * The caller of the current request, as the host verified it.
+ *
+ * <p>The runtime authorizes a call before the handler runs, from the permissions its endpoint declares, and hands the
+ * handler the result with the invocation: {@code EndpointInvocation.access()} says which of the declared permissions
+ * the caller holds and, for a tenant caller, the data scope of each. A plugin works no permission out itself (root
+ * BRX-RS-MANIFEST-022, multi-tenant BRX-TENANT-CONTRACT-007), and nobody authorizes on a role name (super-admin
+ * BRX-SA-AUTH-006, multi-tenant T-29).</p>
+ *
  * @author Runtime SDK Team
  * @since 3.2.0
- * @see AuthContextCapability
+ * @see AuthenticatedPrincipal
  */
 @Since("3.2.0")
-public interface AuthCapability extends AuthContextCapability {
+public interface AuthCapability {
 
     /**
-     * Check if user has specified role.
+     * Returns the caller.
      *
-     * <p>Redeclared so that the standard interface states the deprecation itself: a caller's warning and this
-     * interface's documentation name {@code AuthCapability}, not the deprecated old name.</p>
-     *
-     * @param role role identifier, cannot be empty
-     * @return true if user has the role, false otherwise
-     * @throws IllegalArgumentException if role is null or empty
-     * @since 3.0.0
-     * @deprecated since 3.3.0, for removal in 4.0.0: authorize on a permission code with
-     *     {@link #hasPermission(String)} or {@link #hasAnyPermission(String...)}, never on a role name (super-admin
-     *     BRX-SA-AUTH-006, multi-tenant T-29)
+     * @return the caller, an {@link AuthenticatedPrincipal} on the platform's hosts, or {@code null} when the request
+     *         is not authenticated
      */
-    @Override
-    @Deprecated(since = "3.3.0", forRemoval = true)
-    @SuppressWarnings("removal")
-    boolean hasRole(String role);
+    Principal getCurrentPrincipal();
+
+    /**
+     * Returns whether the caller's token names a permission.
+     *
+     * <p>A platform administrator's token does. A tenant caller's names none: the runtime takes them from its grant
+     * table, and the invocation's {@code access()} has those the endpoint declares (multi-tenant T-30).</p>
+     *
+     * @param permission permission ID, neither {@code null} nor empty
+     * @return whether the token names it
+     * @throws IllegalArgumentException when the permission is {@code null} or empty
+     */
+    boolean hasPermission(String permission);
+
+    /**
+     * Returns whether the caller's token names every one of the permissions.
+     *
+     * @param permissions permission IDs
+     * @return whether {@link #hasPermission(String)} holds for all of them
+     */
+    default boolean hasAllPermissions(String... permissions) {
+        for (String permission : permissions) {
+            if (!hasPermission(permission)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Returns whether the caller's token names one of the permissions.
+     *
+     * @param permissions permission IDs
+     * @return whether {@link #hasPermission(String)} holds for any of them
+     */
+    default boolean hasAnyPermission(String... permissions) {
+        for (String permission : permissions) {
+            if (hasPermission(permission)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns whether the request is authenticated.
+     *
+     * @return whether there is a caller
+     */
+    default boolean isAuthenticated() {
+        return getCurrentPrincipal() != null;
+    }
+
+    /**
+     * Returns the caller's tenant.
+     *
+     * @return the tenant, or {@code null} without a caller or for one outside a tenant
+     */
+    default String getTenantId() {
+        return getCurrentPrincipal() instanceof AuthenticatedPrincipal caller ? caller.getTenantId() : null;
+    }
 }
