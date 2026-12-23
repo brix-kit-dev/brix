@@ -756,7 +756,6 @@ Your code never sees Kafka, a topic name or a consumer group.
   and binds a `CommandHandler` with `bindCommandHandlerFactory`; the sender submits the generated type through
   `CommandCapability.client(...)` inside its unit of work.
 
-Do not use the legacy `io.runtime.sdk.annotation.EventHandler` annotation: nothing reads it, and it will be removed.
 [Events and Commands](./events-and-commands.md) covers declarations, schemas, guarantees, failures and operations in
 full.
 

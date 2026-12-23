@@ -36,7 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li>Direct use of ApplicationContext prohibited</li>
  *   <li>Direct use of BeanFactory prohibited</li>
  *   <li>All dependency injection should be done through constructor</li>
- *   <li>Runtime capabilities should be obtained through RuntimeContext</li>
+ *   <li>A plugin takes its capabilities from its PluginContext</li>
  * </ul>
  *
  * <h2>Design Principle</h2>

@@ -14,16 +14,11 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import io.brix.platform.fixtureapi.listed.ListedLegacyRequest;
 import io.brix.platform.fixtureapi.listed.UnlistedRequest;
-import io.brix.samples.fixtureapi.runtime.ExtendsModule;
-import io.brix.samples.fixtureapi.runtime.HandlesEvents;
 import io.brix.samples.fixtureapi.runtime.HoldsCapability;
 import io.brix.samples.fixtureapi.runtime.HoldsPluginContext;
-import io.brix.samples.fixtureapi.runtime.KnowsHost;
 import io.brix.samples.fixtureapi.runtime.LooksUpRegistry;
 import io.brix.samples.fixtureapi.runtime.MakesHandlers;
-import io.brix.samples.fixtureapi.runtime.MarkedModule;
 import io.brix.samples.fixtureapi.runtime.ProvidesContract;
-import io.brix.samples.fixtureapi.runtime.ReadsRuntimeContext;
 import io.brix.samples.fixtureapi.runtime.TakesUnitOfWork;
 import io.brix.samples.fixtureapi.split.Header;
 import io.brix.samples.fixtureapi.split.Letter;
@@ -159,11 +154,6 @@ class ApiContractRuleTest {
         refused.put(HoldsCapability.class, "io.runtime.sdk.capability.PersistenceCapability");
         refused.put(TakesUnitOfWork.class, "io.runtime.sdk.capability.UnitOfWork");
         refused.put(LooksUpRegistry.class, "io.runtime.sdk.capability.registry.CapabilityRegistry");
-        refused.put(ExtendsModule.class, "io.runtime.sdk.support.AbstractModule");
-        refused.put(ReadsRuntimeContext.class, "io.runtime.sdk.context.RuntimeContext");
-        refused.put(MarkedModule.class, "io.runtime.sdk.annotation.Module");
-        refused.put(HandlesEvents.class, "io.runtime.sdk.annotation.EventHandler");
-        refused.put(KnowsHost.class, "io.runtime.sdk.host.HostType");
         refused.forEach((type, target) -> {
             JavaClasses module = new ClassFileImporter().importClasses(type);
             AssertionError error = assertThrows(AssertionError.class, () -> ApiContractRule.noRuntimeSide().check(module),

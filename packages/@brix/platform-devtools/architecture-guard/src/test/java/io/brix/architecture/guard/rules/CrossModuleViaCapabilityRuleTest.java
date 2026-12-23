@@ -33,7 +33,7 @@ import com.tngtech.archunit.lang.ArchRule;
  * <h2>Covered Constraints</h2>
  * <ul>
  *   <li>Domain layer prohibited from directly depending on Service layer</li>
- *   <li>Cross-module dependencies should be obtained via RuntimeContext.getCapability()</li>
+ *   <li>What a module needs of another it takes as a capability from its PluginContext</li>
  *   <li>Prohibited from @Autowired other modules' Services</li>
  * </ul>
  *

@@ -61,15 +61,11 @@ public final class ApiContractRule {
     private static final String CAPABILITY_PACKAGE = "io.runtime.sdk.capability";
 
     private static final List<String> RUNTIME_SIDE_PACKAGES = List.of("io.runtime.sdk.plugin",
-            "io.runtime.sdk.internalcontract", "io.runtime.sdk.capability.registry", "io.runtime.sdk.context",
-            "io.runtime.sdk.support", "io.runtime.sdk.host");
-
-    private static final Set<String> RUNTIME_SIDE_ANNOTATIONS = Set.of("io.runtime.sdk.annotation.Module",
-            "io.runtime.sdk.annotation.EventHandler");
+            "io.runtime.sdk.internalcontract", "io.runtime.sdk.capability.registry");
 
     private static final DescribedPredicate<JavaClass> RUNTIME_SIDE = DescribedPredicate.describe(
             "are the runtime side of the L2A contract: the plugin SPI and its contexts, internal contract providers, "
-                    + "capabilities, their handles and registry, the old runtime entry and the host",
+                    + "capabilities, their handles and registry",
             ApiContractRule::runtimeSide);
 
     private ApiContractRule() {
@@ -104,12 +100,10 @@ public final class ApiContractRule {
      * Refuses in an api class the runtime side of the L2A contract, which only a plugin's running code uses: the plugin
      * SPI and its contexts ({@code io.runtime.sdk.plugin}: {@code BrixPlugin}, the handlers and their factories,
      * {@code PluginContext}, the invocations), an internal contract's provider binding
-     * ({@code io.runtime.sdk.internalcontract}), the capabilities, their handles and their registry (the interfaces of
-     * {@code io.runtime.sdk.capability} but {@value #TENANT_TARGET}, which an internal contract's command implements,
-     * and {@code io.runtime.sdk.capability.registry}), the old runtime entry ({@code RuntimeContext},
-     * {@code AbstractModule} and the rest of {@code io.runtime.sdk.support}, {@code @Module}, {@code @EventHandler})
-     * and the host's types ({@code io.runtime.sdk.host}). The contract's own L2A types stay allowed: queries, commands,
-     * events, pages, errors and the value types of the capability package.
+     * ({@code io.runtime.sdk.internalcontract}), and the capabilities, their handles and their registry (the interfaces
+     * of {@code io.runtime.sdk.capability} but {@value #TENANT_TARGET}, which an internal contract's command
+     * implements, and {@code io.runtime.sdk.capability.registry}). The contract's own L2A types stay allowed: queries,
+     * commands, events, pages, errors and the value types of the capability package.
      *
      * @return ArchUnit rule instance
      */
@@ -126,7 +120,6 @@ public final class ApiContractRule {
         JavaClass base = type.getBaseComponentType();
         String packageName = base.getPackageName();
         return RUNTIME_SIDE_PACKAGES.stream().anyMatch(root -> within(packageName, root))
-                || RUNTIME_SIDE_ANNOTATIONS.contains(base.getName())
                 || packageName.equals(CAPABILITY_PACKAGE) && base.isInterface() && !base.getName().equals(TENANT_TARGET);
     }
 

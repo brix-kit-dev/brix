@@ -254,7 +254,7 @@ public interface DataAccessCapability {
 **Usage:**
 
 ```java
-DataAccessCapability dataAccess = context.getCapability(DataAccessCapability.class);
+DataAccessCapability dataAccess = context.require(DataAccessCapability.class);
 
 // Automatic tenant isolation applied
 List<Order> orders = dataAccess.query(
@@ -298,7 +298,7 @@ public interface ObservabilityCapability {
 **Usage:**
 
 ```java
-ObservabilityCapability obs = context.getCapability(ObservabilityCapability.class);
+ObservabilityCapability obs = context.require(ObservabilityCapability.class);
 
 obs.incrementCounter("orders.created", Map.of("region", "asia"));
 
@@ -312,60 +312,42 @@ try {
 
 ---
 
-## Capability Registry Pattern
+## How a Plugin Gets a Capability
 
-Capabilities are registered using the **Registry Pattern**:
+The plugin's manifest names every capability it uses, each with the versions it accepts:
 
-```java
-public interface RuntimeContext {
-    
-    /**
-     * Retrieves a registered capability.
-     * 
-     * @param capabilityType the capability interface class
-     * @return the capability implementation
-     * @throws CapabilityNotAvailableException if not registered
-     */
-    <T> T getCapability(Class<T> capabilityType);
-    
-    /**
-     * Checks if a capability is available.
-     */
-    boolean hasCapability(Class<?> capabilityType);
-}
+```yaml title="sample-shipping-server: META-INF/brix/plugin-manifest.yaml"
+capabilities:
+  required:
+    - id: io.runtime.sdk.capability.PersistenceCapability
+      version: ">=3.2.0 <4.0.0"
+    - id: io.runtime.sdk.capability.IdGeneratorCapability
+      version: ">=3.2.0 <4.0.0"
+    - id: io.runtime.sdk.capability.CommandCapability
+      version: ">=3.2.0 <4.0.0"
+  optional: []
 ```
 
-Hosts register implementations at startup:
+Its handler factories take them from the `PluginContext` the runtime gives them:
 
 ```java
-// Inside Host assembly
-CapabilityRegistry registry = new DefaultCapabilityRegistry();
-registry.register(LockCapability.class, new RedisLockAdapter());
-registry.register(StateStoreCapability.class, new RedisStateStoreAdapter());
+bootstrap.bindEndpointHandlerFactory(FIND_SHIPMENT, context -> new FindShipment(new ShipmentDesk(
+    context.require(PersistenceCapability.class), context.require(IdGeneratorCapability.class),
+    Clock.systemUTC())));
 ```
 
-## Creating Custom Capabilities
+`require` gives a capability the manifest lists under `required`. `find` gives one it lists under `optional`, and is
+empty on a host without it. The context refuses a capability the manifest does not name, and a plugin does not start on
+a host that lacks one it requires.
 
-You can define custom capabilities for your domain:
+`PersistenceCapability`, `EventBusCapability`, `CommandCapability`, `QueryCapability` and `ExternalHttpCapability` are
+the plugin's own: the runtime makes one for each plugin, bound to its data and to what its manifest declares. Every
+other capability is the host's: a Spring bean of one of its adapters, whose class carries the annotation
+`io.runtime.sdk.capability.registry.Capability` and which the runtime finds at startup.
 
-```java
-// 1. Define the contract
-public interface PaymentGatewayCapability {
-    PaymentResult processPayment(PaymentRequest request);
-    PaymentStatus getStatus(String transactionId);
-}
-
-// 2. Create adapter implementation
-public class StripePaymentAdapter implements PaymentGatewayCapability {
-    // Implementation using Stripe SDK
-}
-
-// 3. Register in Host
-registry.register(PaymentGatewayCapability.class, new StripePaymentAdapter());
-
-// 4. Use in plugin
-PaymentGatewayCapability payments = context.getCapability(PaymentGatewayCapability.class);
-```
+The platform governs which capabilities there are, and a plugin adds none. What a plugin needs of another plugin is a
+[typed query](../guides/queries.md) or a [command](../guides/events-and-commands.md), and a third party's API, such as a
+payment gateway, is an [external service](../guides/external-services.md) its manifest declares.
 
 ## Next Steps
 

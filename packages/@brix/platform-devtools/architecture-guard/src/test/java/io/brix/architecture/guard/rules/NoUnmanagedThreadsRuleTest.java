@@ -26,10 +26,8 @@ import com.tngtech.archunit.core.importer.ClassFileImporter;
 import io.brix.architecture.guard.testsupport.CompiledModule;
 import io.brix.samples.fixturethreads.core.ExpiresHolds;
 import io.runtime.sdk.capability.ScheduledTaskHandle;
-import io.runtime.sdk.context.RuntimeContext;
-import io.runtime.sdk.host.Host;
+import io.runtime.sdk.capability.SchedulingCapability;
 import io.runtime.sdk.plugin.ManagedTask;
-import io.runtime.sdk.support.AbstractModule;
 import java.io.IOException;
 import java.lang.ref.Cleaner;
 import java.nio.channels.AsynchronousChannelGroup;
@@ -250,14 +248,10 @@ class NoUnmanagedThreadsRuleTest {
     }
 
     @Test
-    @DisplayName("The L2A's deprecated scheduling fails: getScheduling() of the runtime context, the host and a module "
-        + "class, and the capability and its handle")
+    @DisplayName("The L2A's deprecated scheduling fails: the capability and its handle")
     void deprecatedSchedulingFails() {
-        assertRejects(SchedulesThroughContext.class,
-            "calls method <io.runtime.sdk.context.RuntimeContext.getScheduling()>",
+        assertRejects(SchedulesATask.class,
             "calls method <io.runtime.sdk.capability.SchedulingCapability.scheduleOnce(");
-        assertRejects(AsksHost.class, "calls method <io.runtime.sdk.host.Host.getScheduling()>");
-        assertRejects(LegacyModule.class, "calls method <" + LegacyModule.class.getName() + ".getScheduling()>");
         assertRejects(HoldsTaskHandle.class, "has type <io.runtime.sdk.capability.ScheduledTaskHandle>");
     }
 
@@ -525,28 +519,11 @@ class NoUnmanagedThreadsRuleTest {
         }
     }
 
-    /** Schedules through the runtime context's deprecated capability: forbidden. */
-    private static final class SchedulesThroughContext {
+    /** Schedules with the deprecated capability: forbidden. */
+    private static final class SchedulesATask {
 
-        void schedule(RuntimeContext context) {
-            context.getScheduling()
-                .ifPresent(scheduling -> scheduling.scheduleOnce("expire", Duration.ZERO, () -> { }));
-        }
-    }
-
-    /** Asks the host whether it schedules: forbidden. */
-    private static final class AsksHost {
-
-        boolean schedules(Host host) {
-            return host.getScheduling().isPresent();
-        }
-    }
-
-    /** An old module that asks its context for the deprecated capability through its base class: forbidden. */
-    private static final class LegacyModule extends AbstractModule {
-
-        boolean schedules() {
-            return getScheduling().isPresent();
+        void schedule(SchedulingCapability scheduling) {
+            scheduling.scheduleOnce("expire", Duration.ZERO, () -> { });
         }
     }
 

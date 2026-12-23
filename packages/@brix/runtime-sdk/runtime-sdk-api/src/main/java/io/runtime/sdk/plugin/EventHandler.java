@@ -25,8 +25,6 @@ import java.util.concurrent.CompletionStage;
  * Deliveries are at least once: a handler sees an event again after a failure, and the runtime's
  * inbox skips one it has already committed (root MESSAGE-025).</p>
  *
- * <p>This type is separate from the legacy annotation {@code io.runtime.sdk.annotation.EventHandler}.</p>
- *
  * @param <E> payload type
  * @author Runtime SDK Team
  * @since 3.0.10

@@ -35,7 +35,7 @@ Layer 1: Plugin Layer                        <- depends only on API contracts
 
 ```text
 runtime-sdk/
-├── runtime-sdk-api/          # Java capability contracts, annotations, and support types
+├── runtime-sdk-api/          # Java plugin SPI and capability contracts
 ├── runtime-manifest/         # Java manifest parsing and validation
 ├── runtime-orchestrator/     # Java lifecycle orchestration and event routing
 ├── runtime-sdk-api-web/      # Web capability contracts and shared frontend types
@@ -58,7 +58,7 @@ runtime-sdk/
 
 | Module | Responsibility | Notes |
 |--------|----------------|-------|
-| `runtime-sdk-api` | core capability contracts, annotations, lifecycle abstractions | primary dependency for Java plugins |
+| `runtime-sdk-api` | the plugin SPI and the capability contracts | primary dependency for Java plugins |
 | `runtime-manifest` | manifest parsing and validation | keeps runtime requirements declarative |
 | `runtime-orchestrator` | module registration, lifecycle management, event routing | used by Host-side assembly |
 
@@ -97,54 +97,42 @@ runtime-sdk/
 pnpm add @brix-sdk/runtime-sdk-api-web
 ```
 
-### Example Java Module
+### Example Java Plugin
+
+A plugin's server artifact names one `BrixPlugin` in `META-INF/services/io.runtime.sdk.plugin.BrixPlugin`. The plugin
+binds a factory for each handler its manifest declares, and the runtime creates the handlers after `onStart`:
 
 ```java
-import io.runtime.sdk.annotation.EventHandler;
-import io.runtime.sdk.annotation.Module;
-import io.runtime.sdk.context.RuntimeContext;
-import io.runtime.sdk.support.AbstractModule;
+public final class MyPlugin implements BrixPlugin {
 
-@Module(id = "my-module", name = "My Module")
-public class MyModule extends AbstractModule {
+    private volatile BrixHealth health = BrixHealth.down("not started");
 
-        @Override
-        protected void doInit(RuntimeContext context) {
-                // Acquire capabilities from the runtime context.
-        }
+    @Override
+    public void configure(PluginBootstrapContext bootstrap) {
+        bootstrap.bindEventHandlerFactory("my-plugin.prepare-shipment.v1",
+            context -> new PrepareShipment(context.require(PersistenceCapability.class)));
+    }
 
-        @Override
-        protected void doStart() {
-                // Start module-owned workflows.
-        }
+    @Override
+    public void onStart(PluginContext context) {
+        health = BrixHealth.up();
+    }
 
-        @EventHandler
-        public void onUserCreated(UserCreatedEvent event) {
-                // Handle declared events without coupling to infrastructure details.
-        }
+    @Override
+    public void onStop() {
+        health = BrixHealth.down("stopped");
+    }
+
+    @Override
+    public BrixHealth health() {
+        return health;
+    }
 }
 ```
 
-### Example Manifest
-
-```yaml
-module:
-    id: my-module
-    name: My Module
-    version: 1.0.0
-
-capabilities:
-    required:
-        - event-bus
-        - state-store
-
-events:
-    publishes:
-        - type: com.example.MyEvent
-    subscribes:
-        - type: com.example.UserCreatedEvent
-            handler: com.example.MyModule.onUserCreated
-```
+`META-INF/brix/plugin-manifest.yaml` declares everything the plugin uses and offers: its capabilities, endpoints,
+queries, commands, events, tasks and data. The [samples](../samples) are two complete plugins, and the
+[backend development guide](../../../website/docs/guides/backend-development.md) explains each part.
 
 ---
 
@@ -152,12 +140,11 @@ events:
 
 | Capability | Interface | Purpose |
 |------------|-----------|---------|
-| Event bus | `EventBusCapability` | publish and subscribe to domain or integration events |
+| Event bus | `EventBusCapability` | publish the plugin's integration events |
 | State store | `StateStoreCapability` | abstract key-value or durable state access |
 | Auth context | `AuthContextCapability` | current principal, tenant, and permission information |
 | Observability | `ObservabilityCapability` | logging, metrics, and tracing hooks |
 | Config store | `ConfigStoreCapability` | runtime configuration access |
-| Lifecycle | `LifecycleCapability` | lifecycle coordination callbacks |
 | Resilience | `ResilienceCapability` | retry, circuit breaker, and degradation support |
 | Locking | `LockCapability` | distributed locking support when required |
 | Scheduling | `SchedulingCapability` | runtime-driven task scheduling |

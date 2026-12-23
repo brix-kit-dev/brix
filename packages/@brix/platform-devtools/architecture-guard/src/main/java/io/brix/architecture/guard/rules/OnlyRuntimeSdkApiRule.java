@@ -30,7 +30,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
  * <h2>Correct Approach</h2>
  * <pre>{@code
  * // Only depend on API package
- * import io.runtime.sdk.context.RuntimeContext;        // API interface - OK
+ * import io.runtime.sdk.plugin.PluginContext;          // API interface - OK
  * import io.runtime.sdk.capability.EventBusCapability; // API interface - OK
  * }</pre>
  *

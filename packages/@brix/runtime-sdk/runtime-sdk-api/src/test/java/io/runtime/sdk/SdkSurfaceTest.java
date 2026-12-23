@@ -31,8 +31,8 @@ class SdkSurfaceTest {
 
     @Test
     void theSdkHasThesePackages() throws Exception {
-        assertEquals(List.of("annotation", "capability", "capability.registry", "command", "context", "error", "event",
-            "event.identity", "host", "internalcontract", "page", "plugin", "query", "security", "support"),
+        assertEquals(List.of("annotation", "capability", "capability.registry", "command", "error", "event",
+            "event.identity", "internalcontract", "page", "plugin", "query", "security"),
             List.copyOf(types().keySet()));
     }
 
@@ -44,7 +44,7 @@ class SdkSurfaceTest {
             "HandlerFactory", "IdempotencyContext", "InvocationScope", "ManagedTask", "PluginBootstrapContext",
             "PluginContext", "PluginIdentity", "PluginLifecycleState", "PublisherDecision", "QueryHandler",
             "QueryInvocation", "TaskInvocation", "TraceContext", "TypedEndpointHandler"), types().get("plugin"));
-        assertEquals(List.of("EventHandler", "Module", "Since"), types().get("annotation"));
+        assertEquals(List.of("Since"), types().get("annotation"));
     }
 
     /** The top-level types of the module's own classes, by package below {@code io.runtime.sdk}. */

@@ -213,8 +213,7 @@ All notable changes to Brix Framework are documented here.
   an exemption, and the list only shrinks. ArchUnit does not see an annotation written only on a type argument, such
   as `List<@NotBlank String>`. The profile's `ApiContractRule.noRuntimeSide` keeps an api class from implementing or
   reaching the runtime (root BRX-RS-MANIFEST-011, LAYER-005): no plugin SPI or `PluginContext`, no internal contract
-  provider, no capability, capability handle or `CapabilityRegistry` (`TenantTarget` stays allowed), no
-  `RuntimeContext`, `AbstractModule`, `@Module` or `@EventHandler`, and nothing of `io.runtime.sdk.host`.
+  provider, and no capability, capability handle or `CapabilityRegistry` (`TenantTarget` stays allowed).
   The platform's api modules, the samples' and the api module of a plugin `create-brix phase7 plugin` generates run
   `pluginApiProfile()` instead of `pluginProfile()`; none of them uses anything the two rules refuse.
 - **Every plugin and operational module of brix runs the guard profile of its kind, or the build fails.** The guard
@@ -270,7 +269,7 @@ All notable changes to Brix Framework are documented here.
   ShedLock, JobRunr, db-scheduler, XXL-JOB, ElasticJob, PowerJob), a library with threads of its own (Reactor, RxJava,
   Kotlin's coroutines, Vert.x, Akka, Pekko, Guava's `util.concurrent`, Tomcat's thread pools, Hutool's threads and
   cron, the thread factories, pools and schedulers of Commons Lang, Resilience4j and Micrometer) or the L2A's
-  deprecated `SchedulingCapability`, its `ScheduledTaskHandle` and `getScheduling()`. The list of libraries is closed:
+  deprecated `SchedulingCapability` and its `ScheduledTaskHandle`. The list of libraries is closed:
   one it does not name passes, unless a type of it is assignable to one of the JDK's types. Waiting passes, and so do
   locks, atomics, concurrent collections, `ThreadLocal` and composing a `CompletionStage` without `Async`. A plugin
   declares a task under `tasks.provides` in its manifest and implements `ManagedTask`, a handler returns a
@@ -791,7 +790,7 @@ All notable changes to Brix Framework are documented here.
   bean that plain injection can take, whichever adapter brings it, and names the bean
   (`HostEventBusGuardAutoConfiguration`); the owners' buses take their qualifier and do not count. A host drops
   `io.runtime.sdk.capability.EventBusCapability` from `brix.capability.required`: a host that still names it refuses
-  to start and says to remove it (standard-link plan D249, D259). `RuntimeContext.getEventBus()` now throws.
+  to start and says to remove it (standard-link plan D249, D259).
 - **Kafka is the transport of every host.** `brix.outbox.relay.transport` now defaults to `kafka`, and the Kafka
   adapter provides the relay's transport and the subscriptions' consumers when the property is not set.
   `InProcessEventTransport` left `runtime-orchestrator`'s main jar for its test jar (`<type>test-jar</type>`,
@@ -1270,10 +1269,8 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Deprecated
 
-- `io.runtime.sdk.annotation.EventHandler`: nothing reads it. Declare the subscription in the manifest and bind an
-  `io.runtime.sdk.plugin.EventHandler` with `bindEventHandlerFactory`.
-- `SchedulingCapability` and `RuntimeContext.getScheduling()`: a task comes only from the manifest (root
-  BRX-RS-MANIFEST-026). Declare it under `tasks.provides`.
+- `SchedulingCapability`: a task comes only from the manifest (root BRX-RS-MANIFEST-026). Declare it under
+  `tasks.provides`.
 - `TenantDirectoryCapability`: no runtime implements it. Ask the typed query `platform-tenant.tenant-reference` from
   `platform-tenant-api` whether a member or principal belongs to the caller's tenant.
 - `HttpCapability`: it takes any URL. Declare the service under `externalServices` and call it through
@@ -1283,10 +1280,6 @@ All notable changes to Brix Framework are documented here.
 - In TypeScript, for removal in 4.0.0: `AuthCapability.hasRole`, `hasAnyRole` and `hasAllRoles` (web; `hasRole` on
   mobile), `useAuth()`'s `hasRole` and `hasAnyRole`, `PermissionGate`'s `role` and `anyRoles` props, and `useRole`.
   Use `hasPermission`, `hasAnyPermission`, `hasAllPermissions`, the gate's permission props and `usePermission`.
-- `RuntimeContext.getEventBus()`, `Host.getEventBus()`, and `AbstractModule`'s `getEventBus()` and
-  `publishIntegrationEvent`, for removal in 4.0.0: publish through the `EventBusCapability` the plugin's
-  `PluginContext` gives it, `context.require(EventBusCapability.class)`, the plugin's own bus. The plugin profile
-  already refuses a call (`NoLegacyEventBusRule`), and nothing in Brix calls them any more.
 - `EndpointHandlingException`, for removal in 4.0.0: with it the handler chose the HTTP status, which the runtime
   decides (root BRX-RS-MANIFEST-022). Throw a `BrixException` whose code declares its category; the runtime answers
   with the category's status (see [Failures](../guides/endpoints.md#failures)). Until 4.0.0 the runtime answers it with
@@ -1296,6 +1289,16 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The 3.0.0 module model in the SDK** (root BRX-RS-MANIFEST-003, MANIFEST-020, CAP-025; standard-link plan §11.1,
+  point 45u-3). The runtime's half of it had already gone (see below), so a module written with these types never
+  started. `runtime-sdk-api` loses the packages `io.runtime.sdk.context` (`RuntimeContext`), `io.runtime.sdk.support`
+  (`AbstractModule`, `ModuleState`, `ModuleInitializationException`, `ModuleStartupException`) and `io.runtime.sdk.host`
+  (`Host`, `HostType`), the annotations `@Module` and `io.runtime.sdk.annotation.EventHandler`, and
+  `LifecycleCapability` with `ModuleMetadata` and `HealthStatus`. A plugin is a `BrixPlugin`: it binds its handlers in
+  `configure`, takes its capabilities from its `PluginContext`, publishes through its own `EventBusCapability` and
+  reports its `BrixHealth`. What only spoke of these types goes too: the guard's `NoLegacyEventBusRule` with the
+  `legacy-event-bus-callers.txt` lists it read, its `MarkerBasedPluginRule`, which no profile ran, and the schema of
+  `module-manifest.yaml`.
 - **Public types that nothing used** (standard-link plan §11.1, point 45u-2): the package `io.runtime.sdk.tracing`
   (`CapabilityInvocation`, `CapabilityMetricsExporter`) with infra-adapter-otel's `OTelCapabilityMetricsExporter`, which
   nobody ever called, so its five meters never had a value; `PluginHealth`, where the runtime uses `BrixHealth`;

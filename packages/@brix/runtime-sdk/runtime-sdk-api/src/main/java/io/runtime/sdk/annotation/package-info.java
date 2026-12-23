@@ -15,14 +15,8 @@
  */
 
 /**
- * Annotation Package
- * 
- * <p>This package defines annotations used in module development:</p>
- * <ul>
- *   <li>{@link io.runtime.sdk.annotation.Module} - Module identifier annotation</li>
- *   <li>{@code EventHandler} - deprecated legacy event handler annotation; see {@link io.runtime.sdk.plugin.EventHandler}</li>
- * </ul>
- * 
+ * Annotations of the SDK's own types: {@link io.runtime.sdk.annotation.Since} names the version that brought one in.
+ *
  * @since 3.0.0
  */
 package io.runtime.sdk.annotation;

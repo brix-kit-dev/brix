@@ -12,9 +12,6 @@ legacyTerms:
   - term: v3.0.9
     status: legacy/migration-only
     evidence: phase0-clean-baseline-scan
-  - term: module-manifest.yaml
-    status: legacy/migration-only
-    evidence: schemas/module-manifest.schema.yaml
   - term: startup-order
     status: legacy/migration-only
     evidence: create-brix-template-freeze
@@ -790,14 +787,6 @@ ruleInventory:
     test: OperationalProfileTest
     status: partial
     evidence: OperationalProfile.java
-  - id: java-marker-based-plugin-rule
-    kind: java
-    wired: true
-    scope: legacy-marker-runtime-context
-    targetCount: consumer-dependent
-    test: architecture-guard-self-tests
-    status: legacy/migration-only
-    evidence: MarkerBasedPluginRule.java
   - id: java-data-ownership-rule
     kind: java
     wired: true
@@ -1054,14 +1043,6 @@ ruleInventory:
     test: future-schema-contract
     status: missing-blocking
     evidence: schemas/platform-operational.schema.json
-  - id: schema-module-manifest
-    kind: schema
-    wired: false
-    scope: legacy-module-manifest
-    targetCount: not-counted-in-phase0
-    test: future-migration-scan
-    status: legacy/migration-only
-    evidence: schemas/module-manifest.schema.yaml
   - id: schema-ui-manifest
     kind: schema
     wired: false

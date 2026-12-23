@@ -30,15 +30,6 @@ class DescriptorSchemaPhase1Test {
     }
 
     @Test
-    void moduleManifestSchemaIsMigrationOnlyAndPointsToActiveDescriptorPaths() throws IOException {
-        String schema = Files.readString(SCHEMAS.resolve("module-manifest.schema.yaml"));
-
-        assertTrue(schema.contains("migration-only"));
-        assertTrue(schema.contains("META-INF/brix/plugin-manifest.yaml"));
-        assertTrue(schema.contains("META-INF/brix/platform-operational.yaml"));
-    }
-
-    @Test
     void uiSchemaRequiresRuntimeManifestIdentityRoutesAndPermissions() throws IOException {
         String schema = Files.readString(SCHEMAS.resolve("ui-manifest.schema.yaml"));
 

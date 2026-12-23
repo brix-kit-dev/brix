@@ -1020,8 +1020,7 @@ is only reported, with `event=kafka.topic_partitions_below_setting`.
 
 ## Do and don't
 
-- Do declare everything in the manifest. Don't use `@KafkaListener`, `KafkaTemplate`, topic names or the legacy
-  `@EventHandler` annotation in plugin code.
+- Do declare everything in the manifest. Don't use `@KafkaListener`, `KafkaTemplate` or topic names in plugin code.
 - Do publish in the unit of work that changes your data. Don't publish from a GET endpoint or after the transaction.
 - Do keep handlers deterministic and side-effect free outside your own data. A retried handler runs again until its
   transaction commits.

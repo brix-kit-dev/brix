@@ -24,7 +24,7 @@ public final class CrossModuleViaCapabilityRule {
     /**
      * Domain layer must not depend on Service layer directly.
      *
-     * <p>Cross-module dependencies should be obtained via RuntimeContext.getCapability().</p>
+     * <p>What a module needs of another it takes as a capability from its PluginContext.</p>
      */
     public static ArchRule rule() {
         return noClasses()

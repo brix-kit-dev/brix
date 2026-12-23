@@ -157,8 +157,7 @@ public class DatabaseAutoConfiguration {
     /**
      * Creates DatabaseCapability instance.
      * 
-     * <p>Wraps HikariCP data source as a {@link DatabaseCapability} capability instance
-     * for plugins to obtain and use via RuntimeContext.</p>
+     * <p>Wraps the HikariCP data source as the {@link DatabaseCapability}.</p>
      * 
      * @param dataSource  HikariCP data source
      * @param properties  Database configuration properties

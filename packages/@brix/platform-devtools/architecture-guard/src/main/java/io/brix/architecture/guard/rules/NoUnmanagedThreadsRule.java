@@ -67,8 +67,7 @@ import java.util.Set;
  *   {@code util.concurrent}, Tomcat's thread pools, Hutool's threads and cron, and the types the rule lists of
  *   commons-lang3, Resilience4j and Micrometer. A package is refused whole. The list is closed: a library it does not
  *   name passes, unless a type of it is assignable to one of the JDK's types above;</li>
- *   <li>the L2A's deprecated {@code SchedulingCapability} and {@code ScheduledTaskHandle}, and {@code getScheduling()}
- *   of {@code RuntimeContext}, {@code Host}, {@code AbstractModule} and their subtypes.</li>
+ *   <li>the L2A's deprecated {@code SchedulingCapability} and {@code ScheduledTaskHandle}.</li>
  * </ul>
  *
  * <p>Waiting passes ({@code Thread.sleep}, {@code TimeUnit}, {@code CountDownLatch}, {@code get} and {@code join} of a
@@ -171,18 +170,11 @@ public final class NoUnmanagedThreadsRule {
     static final Set<String> L2A_TYPES = Set.of(
         "io.runtime.sdk.capability.SchedulingCapability", "io.runtime.sdk.capability.ScheduledTaskHandle");
 
-    /** The L2A's types that hand out the deprecated scheduling through {@code getScheduling()}. */
-    static final Set<String> L2A_SCHEDULING_OWNERS = Set.of(
-        "io.runtime.sdk.context.RuntimeContext", "io.runtime.sdk.host.Host", "io.runtime.sdk.support.AbstractModule");
-
     private static final PackageMatchers REFUSED_PACKAGES = PackageMatchers.of(
         with(JDK_PACKAGES, with(SPRING_PACKAGES, with(SCHEDULER_PACKAGES, LIBRARY_PACKAGES))));
 
     private static final DescribedPredicate<JavaClass> REFUSED_JDK_TYPE =
         DescribedPredicate.describe("a refused JDK type", type -> JDK_TYPES.contains(type.getName()));
-
-    private static final DescribedPredicate<JavaClass> SCHEDULING_OWNER = DescribedPredicate.describe(
-        "a type with getScheduling()", type -> L2A_SCHEDULING_OWNERS.contains(type.getName()));
 
     private static final String THREAD = "java.lang.Thread";
 
@@ -239,7 +231,7 @@ public final class NoUnmanagedThreadsRule {
     /**
      * Whether calling or referencing a method is refused, judged by its name and by what its owner is assignable to:
      * javac writes the type of the expression it is called on as the owner, such as {@code List} for
-     * {@code parallelStream} or the module's own class for {@code getScheduling} inherited from {@code AbstractModule}.
+     * {@code parallelStream}.
      */
     static boolean refusedMethod(JavaClass owner, String method, List<JavaClass> parameters) {
         String ownerName = owner.getName();
@@ -252,8 +244,7 @@ public final class NoUnmanagedThreadsRule {
                 || (ownerName.equals(ARRAYS) && PARALLEL_ARRAYS.contains(method))
                 || (owner.isAssignableTo(CONCURRENT_HASH_MAP) && !parameters.isEmpty()
                         && parameters.get(0).getName().equals("long"))
-                || (method.equals("newWatchService") && owner.isAssignableTo(FILE_SYSTEM))
-                || (method.equals("getScheduling") && owner.isAssignableTo(SCHEDULING_OWNER));
+                || (method.equals("newWatchService") && owner.isAssignableTo(FILE_SYSTEM));
     }
 
     /** Whether calling or referencing a constructor is refused: one of {@code Thread} or a class assignable to it. */
@@ -271,9 +262,9 @@ public final class NoUnmanagedThreadsRule {
     /**
      * A class depends on no refused type, and calls or references no refused method or constructor. A call creates a
      * dependency on the member's owner only, not on what it returns, so the members of {@code Thread}, a
-     * {@code CompletionStage}, a collection, a stream, {@code Arrays}, {@code ConcurrentHashMap}, {@code Runtime}, a
-     * {@code FileSystem} and the L2A's types are judged by the calls and references themselves. A constructor call
-     * includes a subclass's {@code super(...)}, and {@code Thread::new} is a constructor reference.
+     * {@code CompletionStage}, a collection, a stream, {@code Arrays}, {@code ConcurrentHashMap}, {@code Runtime} and a
+     * {@code FileSystem} are judged by the calls and references themselves. A constructor call includes a subclass's
+     * {@code super(...)}, and {@code Thread::new} is a constructor reference.
      */
     private static final class RunOnTheRuntimesThreads extends ArchCondition<JavaClass> {
 

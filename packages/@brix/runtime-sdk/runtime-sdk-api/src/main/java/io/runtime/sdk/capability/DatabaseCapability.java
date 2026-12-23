@@ -44,7 +44,6 @@ import io.runtime.sdk.annotation.Since;
  * 
  * <h3>Usage Example</h3>
  * <pre>{@code
- * // Plugin obtains database capability through RuntimeContext
  * // Get current dialect/profile metadata.
  * DatabaseDialect dialect = db.getDialect();
  * }</pre>

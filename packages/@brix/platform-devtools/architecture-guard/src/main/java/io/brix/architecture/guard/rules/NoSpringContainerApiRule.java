@@ -12,7 +12,7 @@ import io.brix.architecture.guard.ArchitectureLayers;
  * No Spring Container API Dependency Rule.
  *
  * <p>Business code must not directly use ApplicationContext, BeanFactory, etc.
- * Use constructor injection for dependencies and RuntimeContext for capabilities.</p>
+ * A class takes its dependencies in its constructor, and a plugin its capabilities from its PluginContext.</p>
  *
  * @since 3.1.0
  */
@@ -27,6 +27,6 @@ public final class NoSpringContainerApiRule {
                 .orShould().dependOnClassesThat()
                 .haveFullyQualifiedName(ArchitectureLayers.BEAN_FACTORY)
                 .because("Direct Spring container API usage (ApplicationContext/BeanFactory) is forbidden. " +
-                        "Use constructor injection or RuntimeContext for capabilities");
+                        "Take dependencies in the constructor and capabilities from the PluginContext");
     }
 }

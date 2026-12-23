@@ -43,7 +43,6 @@ public enum CapabilityLevel {
      *   <li>AuthContextCapability - Authentication Context</li>
      *   <li>ObservabilityCapability - Observability</li>
      *   <li>ConfigStoreCapability - Configuration Store</li>
-     *   <li>LifecycleCapability - Lifecycle</li>
      * </ul>
      */
     CORE(1, "Core", true),
