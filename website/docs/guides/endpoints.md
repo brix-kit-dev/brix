@@ -185,10 +185,9 @@ Idempotency-Key: 6f1c2a3e-order-1
 
 Your handler reads its key from `request.idempotency()`, for example to name the same key to another system.
 
-The endpoint must meet these rules. A manifest that breaks one stops the host; a handler that is not typed and a
-response with a secret field stop the plugin:
-- It is a `POST`, `PUT`, `PATCH` or `DELETE` with a typed handler, and declares its request and response schemas. A `204`
-  names a response schema too, an empty one, as every endpoint does: the runtime replays only its status.
+The endpoint must meet these rules. A manifest that breaks one stops the host; a response with a
+secret field stops the plugin:
+- It is a `POST`, `PUT`, `PATCH` or `DELETE`. Of a `204` the runtime replays only the status.
 - The caller is authenticated (`authentication.mode: required`). An anonymous caller has no key of its own.
 - The plugin declares `data.storageId` and requires `PersistenceCapability`. The platform creates
   `<storageId>_endpoint_idempotency` from its own migrations.
@@ -293,10 +292,10 @@ caller belong to the entry gateway, not to the runtime.
 
 ## Writing the handler
 
-A handler implements `TypedEndpointHandler<B, R>`: it takes the request as `B` and answers with `R`.
+A handler implements `EndpointHandler<I, O>`: it takes the request as `I` and answers with `O`.
 
 ```java title="sample-orders-server: PlaceOrder.java"
-final class PlaceOrder implements TypedEndpointHandler<PlaceOrderRequest, PlacedOrder> {
+final class PlaceOrder implements EndpointHandler<PlaceOrderRequest, PlacedOrder> {
 
     private final OrderPlacement orders;
 
@@ -317,7 +316,7 @@ final class PlaceOrder implements TypedEndpointHandler<PlaceOrderRequest, Placed
 }
 ```
 
-- `B` and `R` are records in your api artifact, as the schemas describe them. A path variable is a property of `B`:
+- `I` and `O` are records in your api artifact, as the schemas describe them. A path variable is a property of `I`:
   `ShowOrder` takes `FindOrderRequest(orderId)` for `GET /api/sample-orders/orders/{orderId}`.
 - Query parameters and path variables arrive typed as the request schema's properties say: integers, numbers,
   booleans and arrays of them. A query parameter whose schema property is an array may repeat.
@@ -333,9 +332,9 @@ final class PlaceOrder implements TypedEndpointHandler<PlaceOrderRequest, Placed
   U+FEFF, every Unicode space separator (such as the space, U+00A0 and U+3000 IDEOGRAPHIC SPACE) and the line
   terminators LF, CR, U+2028 and U+2029. `\S` is any other character, so `"pattern": "\\S"` refuses a name of
   full-width spaces with the rule `pattern`.
-- Write the handler as a class that names `B`, in its `implements` clause or through a superclass or an interface:
+- Write the handler as a class that names `I`, in its `implements` clause or through a superclass or an interface:
   the runtime reads the request into it. Name `Void` for a request without parameters, and `JsonNode` or `ObjectNode`
-  to take the checked request object itself. A lambda or a method reference names no `B`, and neither does `Object`:
+  to take the checked request object itself. A lambda or a method reference names no `I`, and neither does `Object`:
   the runtime does not start such a handler.
 - The tenant and the caller are the ones the runtime verified: `tenantId()`, `actorId()`, `access()`. Never take them
   from the request.
@@ -558,18 +557,21 @@ The schema's `enum` lists the sort orders your query supports, so a caller canno
 | Contract | The dispatcher checks requests and responses against the schemas. The end-to-end test covers a request that breaks one. |
 | End to end | Start your plugins in a host made of configuration, as `sample-e2e` does, and call the endpoints over HTTP. |
 
-## Only typed handlers start
+## What an endpoint needs to start
 
-The runtime starts an endpoint only when its handler is a `TypedEndpointHandler<B, R>` whose class names `B`, and its
-request and response schemas, with every schema they refer to, are on the plugin's class path, the response schema of
-an endpoint that answers `204` too: an empty one, as every answer without a body names. A plugin that binds a handler
-of another shape, such as a plain `EndpointHandler` written before 3.3.0, or a lambda, does not start, and the message
-names the endpoint. A handler
-that chose its own status with `EndpointHandlingException` throws a `BrixException` whose code declares its category
-instead, as [Failures](#failures) shows; the exception is deprecated since 3.3.0 and removed in 4.0.0. In 4.0
-`EndpointHandler` takes the shape of `TypedEndpointHandler`, which then becomes its deprecated alias. A handler written
-against `TypedEndpointHandler` does not change.
+The runtime starts an endpoint only when its handler's class names the `I` of `EndpointHandler<I, O>`, and its request
+and response schemas, with every schema they refer to, are on the plugin's class path, the response schema of an
+endpoint that answers `204` too: an empty one, as every answer without a body names. A plugin that lacks one of these,
+or that binds a lambda, does not start, and the message names the endpoint.
+
+A handler written before 3.3.0, whose `handle` took what the host had read and returned the answer itself, does not
+compile any more: name the request's type as `I`, take an `EndpointInvocation<I>`, return a completed stage, and let
+the manifest's `response.status` say the status. Build the plugin with this SDK. One built with an earlier SDK starts
+with such a handler, and every call to it fails.
+
+A handler that chose its own status with `EndpointHandlingException` throws a `BrixException` whose code declares its
+category instead, as [Failures](#failures) shows; the exception is deprecated since 3.3.0 and removed in 4.0.0.
 
 A platform operational module's endpoints follow the same rules. Its `platform-operational.yaml` declares
 `request.schemaRef`, `response.schemaRef` and `response.status` as a plugin manifest does, and
-`OperationalBootstrapContext` binds only factories of `TypedEndpointHandler`.
+`OperationalBootstrapContext` binds factories of the same `EndpointHandler`.

@@ -322,9 +322,9 @@ public final class TodoCompleted extends IntegrationEvent {
 
 ### 3.3 Endpoint Handlers
 
-Each endpoint the manifest declares gets a small handler class, a `TypedEndpointHandler<B, R>`. The runtime checks
-the request against the endpoint's request schema and hands it to the handler as `B`. The handler calls the service
-and returns `R`, which the runtime checks against the response schema and answers with the manifest's
+Each endpoint the manifest declares gets a small handler class, an `EndpointHandler<I, O>`. The runtime checks
+the request against the endpoint's request schema and hands it to the handler as `I`. The handler calls the service
+and returns `O`, which the runtime checks against the response schema and answers with the manifest's
 `response.status`:
 
 ```java title="backend/server/TodoEndpoints.java"
@@ -341,8 +341,8 @@ import com.example.todo.api.ListTodosRequest;
 import com.example.todo.api.TodoView;
 import com.example.todo.core.model.Todo;
 import com.example.todo.core.service.TodoService;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 final class TodoEndpoints {
 
@@ -350,7 +350,7 @@ final class TodoEndpoints {
     }
 
     /** GET /api/todos: the tenant's TODOs, in a read-only unit of work. */
-    static final class ListTodos implements TypedEndpointHandler<ListTodosRequest, List<TodoView>> {
+    static final class ListTodos implements EndpointHandler<ListTodosRequest, List<TodoView>> {
 
         private final TodoService todos;
 
@@ -365,7 +365,7 @@ final class TodoEndpoints {
     }
 
     /** POST /api/todos with {"title": ...}: 201, the manifest's status, with the new TODO. */
-    static final class CreateTodo implements TypedEndpointHandler<CreateTodoRequest, TodoView> {
+    static final class CreateTodo implements EndpointHandler<CreateTodoRequest, TodoView> {
 
         private final TodoService todos;
 
@@ -385,7 +385,7 @@ final class TodoEndpoints {
     }
 
     /** PATCH /api/todos/{id}/complete: 204, the manifest's status, or 404 when there is no such TODO. */
-    static final class CompleteTodo implements TypedEndpointHandler<CompleteTodoRequest, Void> {
+    static final class CompleteTodo implements EndpointHandler<CompleteTodoRequest, Void> {
 
         private final TodoService todos;
 

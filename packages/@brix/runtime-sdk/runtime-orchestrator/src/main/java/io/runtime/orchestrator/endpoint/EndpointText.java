@@ -15,7 +15,7 @@ import java.util.function.UnaryOperator;
 import tools.jackson.databind.JsonNode;
 
 /**
- * The text of a typed endpoint's request that PostgreSQL cannot store (convergence list point 45k-4b): the character
+ * The text of an endpoint's request that PostgreSQL cannot store (convergence list point 45k-4b): the character
  * U+0000, which a text column and a JSON column refuse, and half of a surrogate pair, which the driver writes as
  * {@code ?}. A call with either failed with 500 once its handler stored it, or stored other text than its answer
  * showed. Neither is text, so the runtime refuses it when it checks the request, before the handler runs, and no

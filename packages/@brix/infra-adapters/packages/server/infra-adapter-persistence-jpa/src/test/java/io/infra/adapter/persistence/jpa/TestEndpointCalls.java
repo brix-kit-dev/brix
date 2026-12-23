@@ -14,8 +14,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 
 import io.runtime.orchestrator.endpoint.EndpointRequestBody;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * What these tests pass to a dispatcher's one way in: the body {@code {}}, not read yet, and a receiver for the call's
@@ -41,12 +41,12 @@ final class TestEndpointCalls {
      * @param <R> its answer
      * @return the handler
      */
-    static <R> TypedEndpointHandler<JsonNode, R> typed(
+    static <R> EndpointHandler<JsonNode, R> typed(
             Function<EndpointInvocation<JsonNode>, CompletionStage<R>> work) {
         return new Handling<>(work);
     }
 
-    private static final class Handling<R> implements TypedEndpointHandler<JsonNode, R> {
+    private static final class Handling<R> implements EndpointHandler<JsonNode, R> {
 
         private final Function<EndpointInvocation<JsonNode>, CompletionStage<R>> work;
 

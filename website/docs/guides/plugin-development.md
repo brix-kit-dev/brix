@@ -272,10 +272,10 @@ The other two endpoints are declared with the same fields:
 
 The list and cancel calls that the frontend in Part 3 makes are declared and bound the same way.
 
-Each endpoint handler implements `TypedEndpointHandler<B, R>`. The runtime checks the request against the
-endpoint's request schema and hands it over as `B`, a record in the api module: the JSON body of a `POST`, `PUT` or
+Each endpoint handler implements `EndpointHandler<I, O>`. The runtime checks the request against the
+endpoint's request schema and hands it over as `I`, a record in the api module: the JSON body of a `POST`, `PUT` or
 `PATCH`, the query parameters of a `GET` or `DELETE`, and the path variables. The handler calls the domain service
-and returns `R`, which the runtime checks against the response schema and answers with the manifest's
+and returns `O`, which the runtime checks against the response schema and answers with the manifest's
 `response.status`. The create endpoint declares `status: 201`; the confirm endpoint names an empty response schema,
 `brix://schemas/reservation/no-content/1.0.0`, and `status: 204`:
 
@@ -289,15 +289,15 @@ import com.example.reservation.api.CreateReservationRequest;
 import com.example.reservation.api.ReservationResponse;
 import com.example.reservation.core.model.Reservation;
 import com.example.reservation.core.service.ReservationService;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * POST /api/v1/reservations: creates a pending reservation in the caller's tenant. The request schema requires the
  * four fields and their formats; the handler checks what a schema cannot, that the stay ends after it begins.
  */
 public final class CreateReservationHandler
-        implements TypedEndpointHandler<CreateReservationRequest, ReservationResponse> {
+        implements EndpointHandler<CreateReservationRequest, ReservationResponse> {
 
     private final ReservationService reservations;
 
@@ -323,7 +323,7 @@ public final class CreateReservationHandler
 /**
  * POST /api/v1/reservations/{id}/confirm: confirms a pending reservation; 204, or 404.
  */
-public final class ConfirmReservationHandler implements TypedEndpointHandler<ReservationId, Void> {
+public final class ConfirmReservationHandler implements EndpointHandler<ReservationId, Void> {
 
     private final ReservationService reservations;
 
@@ -343,7 +343,7 @@ public final class ConfirmReservationHandler implements TypedEndpointHandler<Res
 /**
  * GET /api/v1/reservations/{id}: runs in a read-only unit of work; 200 with the reservation, or 404.
  */
-public final class GetReservationHandler implements TypedEndpointHandler<ReservationId, ReservationResponse> {
+public final class GetReservationHandler implements EndpointHandler<ReservationId, ReservationResponse> {
 
     private final ReservationService reservations;
 

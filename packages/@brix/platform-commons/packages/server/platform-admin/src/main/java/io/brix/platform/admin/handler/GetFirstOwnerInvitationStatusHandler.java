@@ -12,8 +12,8 @@ import java.util.concurrent.CompletionStage;
 import io.brix.platform.tenant.internal.FirstOwnerInvitationLookup;
 import io.brix.platform.tenant.internal.TenantAdministration;
 import io.runtime.orchestrator.operational.OperationalContext;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Operational handler that reads the current FIRST_OWNER invitation status.
@@ -31,7 +31,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * @since 3.2.0
  */
 public final class GetFirstOwnerInvitationStatusHandler
-        implements TypedEndpointHandler<CurrentFirstOwnerInvitationRequest, FirstOwnerInvitationDto> {
+        implements EndpointHandler<CurrentFirstOwnerInvitationRequest, FirstOwnerInvitationDto> {
 
     private final TenantAdministration tenantAdministration;
 

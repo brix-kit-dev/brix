@@ -15,8 +15,8 @@ import io.brix.platform.identity.internal.PlatformAdminView;
 import io.brix.platform.identity.internal.PlatformIdentityAdministration;
 import io.brix.platform.identity.internal.PlatformPageView;
 import io.runtime.orchestrator.operational.OperationalContext;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Operational handler for the platform administrator list endpoint.
@@ -29,7 +29,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * (standard-link queue item 39, 39i, D271).</p>
  */
 public final class ListPlatformAdminsHandler
-        implements TypedEndpointHandler<PlatformAdminListRequest, PlatformPageDto<PlatformAdminDto>> {
+        implements EndpointHandler<PlatformAdminListRequest, PlatformPageDto<PlatformAdminDto>> {
 
     private final PlatformIdentityAdministration identityAdministration;
 

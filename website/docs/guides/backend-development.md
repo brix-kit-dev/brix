@@ -31,7 +31,7 @@ three artifacts, laid out as [Project structure](#project-structure) describes:
 | `META-INF/brix/plugin-manifest.yaml` | Declares the plugin: endpoints, events, commands, capabilities, data and permissions |
 | `META-INF/services/io.runtime.sdk.plugin.BrixPlugin` | Names the plugin class, so the runtime can find it |
 | Plugin class (`BrixPlugin`) | Binds a handler factory to each handler ID the manifest declares |
-| Handlers | `TypedEndpointHandler`, `EventHandler`, `CommandHandler`, `ManagedTask`: one per manifest entry, called by the runtime |
+| Handlers | `EndpointHandler`, `EventHandler`, `CommandHandler`, `ManagedTask`: one per manifest entry, called by the runtime |
 | Domain services | Plain classes with the business rules, created by the handler factories |
 | Entities, repositories, migrations | The plugin's own tables, reached through `PersistenceCapability` |
 | JSON schemas | The versioned contracts of requests, responses and events |
@@ -248,7 +248,7 @@ call services. There is one bind method for each kind of manifest entry:
 
 | Manifest entry | Bind method | Handler type |
 |---|---|---|
-| `endpoints.provides[].handlerId` | `bindEndpointHandlerFactory` | `TypedEndpointHandler` |
+| `endpoints.provides[].handlerId` | `bindEndpointHandlerFactory` | `EndpointHandler` |
 | `events.subscribes[].handlerId` | `bindEventHandlerFactory` | `EventHandler` |
 | `commands.provides[].handlerId` | `bindCommandHandlerFactory` | `CommandHandler` |
 | `queries.provides[].handlerId` | `bindQueryHandlerFactory` | `QueryHandler` |
@@ -384,7 +384,7 @@ endpoints:
 |---|---|
 | `endpointId` | Stable ID of the endpoint |
 | `method`, `path` | HTTP method and path. A path segment such as `{orderId}` is a path variable. Two plugins cannot declare the same method and path. |
-| `request.schemaRef`, `response.schemaRef` | The versioned JSON schemas of the request and the result. A GET names a schema too, for its query parameters and path variables. The runtime checks both for a typed handler. |
+| `request.schemaRef`, `response.schemaRef` | The versioned JSON schemas of the request and the result. A GET names a schema too, for its query parameters and path variables. The runtime checks both. |
 | `response.status` | What a success answers with: `200` (the default), `201`, `202` or `204` |
 | `handlerId` | The ID your plugin class binds a factory to |
 | `authentication` | `mode: required` with a `policyRef`: `tenant-actor` for tenant staff, `tenant-subject` for a tenant's end users, `platform-token` for platform administrators |
@@ -405,12 +405,12 @@ Your handler never parses tokens or tenant headers.
 
 ### 2. Write the handler
 
-An endpoint handler implements `TypedEndpointHandler<B, R>`. It only adapts the protocol: the runtime has already
-checked the request against its schema and read it as `B`, and the handler calls the domain service and answers
-with `R`:
+An endpoint handler implements `EndpointHandler<I, O>`. It only adapts the protocol: the runtime has already
+checked the request against its schema and read it as `I`, and the handler calls the domain service and answers
+with `O`:
 
 ```java title="sample-orders-server: PlaceOrder.java"
-final class PlaceOrder implements TypedEndpointHandler<PlaceOrderRequest, PlacedOrder> {
+final class PlaceOrder implements EndpointHandler<PlaceOrderRequest, PlacedOrder> {
 
     private final OrderPlacement orders;
 
@@ -442,7 +442,7 @@ What the handler receives on `EndpointInvocation`:
 
 | Accessor | Content |
 |---|---|
-| `body()` | The request as `B` |
+| `body()` | The request as `I` |
 | `tenantId()`, `actorId()` | The tenant and the caller the runtime verified |
 | `access()` | The authorization result, such as the caller's tenant role and effective permissions |
 | `callerAddress()` | The IP address the call came from, as the host judged it. Mask it in logs |
@@ -450,7 +450,7 @@ What the handler receives on `EndpointInvocation`:
 | `traceId()`, `deadline()`, `cancellation()` | The request's trace ID, its absolute deadline, and the signal the runtime sets at it |
 
 [Endpoints](./endpoints.md) covers the rest: query parameters, lists and paging, failures and the runtime's own
-codes, and why the runtime starts only typed handlers.
+codes, and what an endpoint needs to start.
 
 ### 3. Bind its factory
 
@@ -1074,7 +1074,7 @@ approach for your own plugins.
 
 ## Next Steps
 
-- [Endpoints](./endpoints.md) - Typed handlers, schemas, failures and lists
+- [Endpoints](./endpoints.md) - Handlers, schemas, failures and lists
 - [Events and Commands](./events-and-commands.md) - Publish, subscribe and send commands
 - [Event-Driven Plugin](../examples/event-driven-plugin.md) - The two samples, step by step
 - [Frontend Development](./frontend-development.md) - Build the frontend

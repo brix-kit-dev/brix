@@ -14,8 +14,8 @@ import io.brix.platform.admin.dto.BootstrapSessionResponse;
 import io.brix.platform.identity.internal.BootstrapSessionCommand;
 import io.brix.platform.identity.internal.PlatformBootstrapAdministration;
 import io.runtime.orchestrator.operational.OperationalContext;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Exchanges the installation's setup code for a BOOTSTRAP_SETUP session.
@@ -27,7 +27,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * context before the handler.</p>
  */
 public final class OpenBootstrapSessionHandler
-        implements TypedEndpointHandler<BootstrapSessionRequest, BootstrapSessionResponse> {
+        implements EndpointHandler<BootstrapSessionRequest, BootstrapSessionResponse> {
 
     private final PlatformBootstrapAdministration bootstrapAdministration;
 

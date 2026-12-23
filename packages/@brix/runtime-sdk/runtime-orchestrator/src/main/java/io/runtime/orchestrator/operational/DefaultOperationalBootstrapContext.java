@@ -10,8 +10,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.ManagedTask;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Descriptor-validating operational factory binding context.
@@ -22,7 +22,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
 final class DefaultOperationalBootstrapContext implements OperationalBootstrapContext {
 
     private final OperationalModuleDescriptor descriptor;
-    private final Map<String, OperationalHandlerFactory<? extends TypedEndpointHandler<?, ?>>> endpointFactories =
+    private final Map<String, OperationalHandlerFactory<? extends EndpointHandler<?, ?>>> endpointFactories =
         new LinkedHashMap<>();
     private final Map<String, OperationalHandlerFactory<? extends ManagedTask>> taskFactories =
         new LinkedHashMap<>();
@@ -34,7 +34,7 @@ final class DefaultOperationalBootstrapContext implements OperationalBootstrapCo
     @Override
     public void bindEndpointHandlerFactory(
             String handlerId,
-            OperationalHandlerFactory<? extends TypedEndpointHandler<?, ?>> factory) {
+            OperationalHandlerFactory<? extends EndpointHandler<?, ?>> factory) {
         if (!descriptor.endpointsByHandlerId().containsKey(handlerId)) {
             throw failure("operational.factory.undeclared", "Undeclared endpoint handler factory: " + handlerId);
         }
@@ -60,7 +60,7 @@ final class DefaultOperationalBootstrapContext implements OperationalBootstrapCo
         }
     }
 
-    Map<String, OperationalHandlerFactory<? extends TypedEndpointHandler<?, ?>>> endpointFactories() {
+    Map<String, OperationalHandlerFactory<? extends EndpointHandler<?, ?>>> endpointFactories() {
         return Map.copyOf(endpointFactories);
     }
 

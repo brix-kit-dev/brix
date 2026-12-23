@@ -60,6 +60,7 @@ import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointRequestInvalidException;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
+import io.runtime.orchestrator.endpoint.TypedEndpointRules;
 import io.runtime.orchestrator.operational.OperationalBootstrapContext;
 import io.runtime.orchestrator.operational.OperationalContext;
 import io.runtime.orchestrator.operational.OperationalHandlerFactory;
@@ -72,15 +73,16 @@ import io.runtime.sdk.capability.AuthFlowCapability.LoginResult;
 import io.runtime.sdk.capability.AuthFlowCapability.LoginStatus;
 import io.runtime.sdk.error.BrixException;
 import io.runtime.sdk.error.ErrorCategory;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointResponse;
 import io.runtime.sdk.plugin.ManagedTask;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
- * Every endpoint of platform-admin has a typed handler, and the request and response schemas its descriptor names are
- * on the module's class path. The nine entries that used to read their requests themselves are held to their schemas
- * through the dispatcher: a request the schema refuses never reaches the owner, and the answers are the ones the
- * schemas describe (convergence list point 45k-1; root BRX-RS-MANIFEST-017, MANIFEST-018, MANIFEST-022).
+ * Every endpoint of platform-admin meets the runtime's rules for a start: its handler names its request type, and the
+ * request and response schemas its descriptor names are on the module's class path. The nine entries that used to read
+ * their requests themselves are held to their schemas through the dispatcher: a request the schema refuses never
+ * reaches the owner, and the answers are the ones the schemas describe (convergence list point 45k-1; root
+ * BRX-RS-MANIFEST-017, MANIFEST-018, MANIFEST-022).
  */
 class PlatformAdminTypedEntriesTest {
 
@@ -112,18 +114,17 @@ class PlatformAdminTypedEntriesTest {
 
     private final OperationalModuleDescriptor descriptor = new OperationalModuleDescriptorLoader().load(
         getClass().getClassLoader().getResource(OperationalModuleDescriptorLoader.DESCRIPTOR_RESOURCE));
-    private final Map<String, OperationalHandlerFactory<?>> factories = factories();
+    private final Map<String, OperationalHandlerFactory<? extends EndpointHandler<?, ?>>> factories =
+        factories();
     private final DefaultPluginEndpointDispatcher dispatcher = dispatcher();
 
     @Test
-    void everyEndpointHasATypedHandlerWhoseSchemasAreOnTheClassPath() {
+    void everyEndpointMayStart() {
         List<String> problems = new ArrayList<>();
         for (OperationalModuleDescriptor.EndpointDeclaration endpoint : descriptor.endpoints().values()) {
-            Object handler = handler(endpoint);
-            if (!(handler instanceof TypedEndpointHandler<?, ?>)) {
-                problems.add(endpoint.endpointId() + ": " + handler.getClass().getSimpleName() + " is not typed");
-            }
             EndpointContract contract = endpoint.contract();
+            TypedEndpointRules.problem(handler(endpoint), contract, getClass().getClassLoader())
+                .ifPresent(problem -> problems.add(endpoint.endpointId() + " " + problem));
             for (String schemaRef : List.of(contract.requestSchemaRef(), contract.responseSchemaRef())) {
                 String id = schemaId(schemaRef);
                 if (!schemaRef.equals(id)) {
@@ -377,10 +378,10 @@ class PlatformAdminTypedEntriesTest {
             () -> endpointId + " with " + body + " and " + query);
     }
 
-    /** The answer of a typed handler: the runtime has checked it against the response schema. */
+    /** The answer of a handler: the runtime has checked it against the response schema. */
     private static JsonNode answer(Object result) {
         EndpointResponse response = assertInstanceOf(EndpointResponse.class, result,
-            "a typed handler's answer, which the runtime checked against its schema");
+            "a handler's answer, which the runtime checked against its schema");
         assertEquals(200, response.status());
         return assertInstanceOf(JsonNode.class, response.body());
     }
@@ -419,18 +420,18 @@ class PlatformAdminTypedEntriesTest {
         }
     }
 
-    private Object handler(OperationalModuleDescriptor.EndpointDeclaration endpoint) {
-        OperationalHandlerFactory<?> factory = factories.get(endpoint.handlerId());
+    private EndpointHandler<?, ?> handler(OperationalModuleDescriptor.EndpointDeclaration endpoint) {
+        OperationalHandlerFactory<? extends EndpointHandler<?, ?>> factory = factories.get(endpoint.handlerId());
         assertTrue(factory != null, () -> endpoint.endpointId() + " has no handler bound to " + endpoint.handlerId());
         return factory.create(new Context());
     }
 
-    private Map<String, OperationalHandlerFactory<?>> factories() {
-        Map<String, OperationalHandlerFactory<?>> bound = new HashMap<>();
+    private Map<String, OperationalHandlerFactory<? extends EndpointHandler<?, ?>>> factories() {
+        Map<String, OperationalHandlerFactory<? extends EndpointHandler<?, ?>>> bound = new HashMap<>();
         new PlatformAdminOperationalModule().configure(new OperationalBootstrapContext() {
             @Override
             public void bindEndpointHandlerFactory(String handlerId,
-                    OperationalHandlerFactory<? extends TypedEndpointHandler<?, ?>> factory) {
+                    OperationalHandlerFactory<? extends EndpointHandler<?, ?>> factory) {
                 bound.put(handlerId, factory);
             }
 
@@ -447,7 +448,7 @@ class PlatformAdminTypedEntriesTest {
             OperationalModuleDescriptor.EndpointDeclaration endpoint = descriptor.endpoints().get(endpointId);
             EndpointContract contract = endpoint.contract();
             routes.add(new EndpointRoute(descriptor.identity().moduleId(), endpointId, endpoint.method(),
-                endpoint.path(), endpoint.accessPolicy(), (TypedEndpointHandler<?, ?>) handler(endpoint),
+                endpoint.path(), endpoint.accessPolicy(), handler(endpoint),
                 new EndpointContract(contract.requestSchemaRef(), contract.responseSchemaRef(), contract.status(),
                     contract.timeoutPolicyRef())));
         }

@@ -32,9 +32,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import io.runtime.sdk.page.PageRequest;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Typed endpoints (root BRX-RS-MANIFEST-022, §5.4; standard-link plan L7.1 to L7.3, L7.8).
@@ -53,7 +53,7 @@ class TypedEndpointDispatcherTest {
     private final AtomicReference<EndpointInvocation<?>> received = new AtomicReference<>();
     private final Boundary boundary = new Boundary();
 
-    final class CreateHandler implements TypedEndpointHandler<CreateThing, Thing> {
+    final class CreateHandler implements EndpointHandler<CreateThing, Thing> {
         @Override
         public CompletionStage<Thing> handle(EndpointInvocation<CreateThing> invocation) {
             received.set(invocation);
@@ -61,7 +61,7 @@ class TypedEndpointDispatcherTest {
         }
     }
 
-    final class ListHandler implements TypedEndpointHandler<ListThings, List<Thing>> {
+    final class ListHandler implements EndpointHandler<ListThings, List<Thing>> {
         @Override
         public CompletionStage<List<Thing>> handle(EndpointInvocation<ListThings> invocation) {
             received.set(invocation);
@@ -70,7 +70,7 @@ class TypedEndpointDispatcherTest {
     }
 
     /** Names its request type through a superclass, which leaves it open. */
-    abstract class Creating<T> implements TypedEndpointHandler<T, Thing> {
+    abstract class Creating<T> implements EndpointHandler<T, Thing> {
         abstract String name(T request);
 
         @Override
@@ -88,7 +88,7 @@ class TypedEndpointDispatcherTest {
     }
 
     /** Leaves the request type open, for the class that implements it to name. */
-    interface Creates<T> extends TypedEndpointHandler<T, Thing> {
+    interface Creates<T> extends EndpointHandler<T, Thing> {
     }
 
     final class CreateThroughInterface implements Creates<CreateThing> {
@@ -103,7 +103,7 @@ class TypedEndpointDispatcherTest {
      * A handler whose class names the JSON object as its request type, doing what {@code work} does: the runtime starts
      * no lambda handler (convergence list point 45k-2b-3).
      */
-    static final class Handling<R> implements TypedEndpointHandler<JsonNode, R> {
+    static final class Handling<R> implements EndpointHandler<JsonNode, R> {
 
         private final Function<EndpointInvocation<JsonNode>, CompletionStage<R>> work;
 
@@ -133,9 +133,9 @@ class TypedEndpointDispatcherTest {
 
     @Test
     void aHandlerNamesItsRequestTypeThroughAGenericSuperclassOrAnInterface() {
-        // Convergence list point 45k-2b-3: the runtime finds B as Jackson does. A handler that named it only through a
+        // Convergence list point 45k-2b-3: the runtime finds I as Jackson does. A handler that named it only through a
         // superclass or an interface got the JSON object instead of its request.
-        for (TypedEndpointHandler<CreateThing, Thing> handler : List.of(new CreateThroughSuperclass(),
+        for (EndpointHandler<CreateThing, Thing> handler : List.of(new CreateThroughSuperclass(),
                 new CreateThroughInterface())) {
             received.set(null);
             DefaultPluginEndpointDispatcher dispatcher = dispatcher(route("POST", "/api/test/things", handler,
@@ -302,7 +302,7 @@ class TypedEndpointDispatcherTest {
 
     @Test
     void aResponseThatBreaksItsSchemaIsAnInternalFailureAndItsUnitOfWorkRollsBack() {
-        TypedEndpointHandler<JsonNode, Thing> broken =
+        EndpointHandler<JsonNode, Thing> broken =
             new Handling<>(invocation -> CompletableFuture.completedFuture(new Thing("", "x")));
         DefaultPluginEndpointDispatcher dispatcher = dispatcher(route("POST", "/api/test/things", broken,
             new EndpointContract(NO_REQUEST, THING, 200)));
@@ -314,7 +314,7 @@ class TypedEndpointDispatcherTest {
 
     @Test
     void aHandlerThatNamesTheJsonObjectGetsItAndA204HasNoBody() {
-        TypedEndpointHandler<JsonNode, Void> remove = new Handling<>(invocation -> {
+        EndpointHandler<JsonNode, Void> remove = new Handling<>(invocation -> {
             received.set(invocation);
             return CompletableFuture.completedFuture(null);
         });
@@ -333,7 +333,7 @@ class TypedEndpointDispatcherTest {
     void aHandlerWhoseClassNamesNoRequestTypeIsTheRuntimesFailureNotARequestHandedOverAsJson() {
         // Convergence list point 45k-2b-3: the runtime starts no such handler, so a route that holds one is its own
         // mistake. The handler does not run, and gets no request it did not name.
-        TypedEndpointHandler<JsonNode, Void> lambda = invocation -> {
+        EndpointHandler<JsonNode, Void> lambda = invocation -> {
             received.set(invocation);
             return CompletableFuture.completedFuture(null);
         };
@@ -350,7 +350,7 @@ class TypedEndpointDispatcherTest {
 
     @Test
     void aHandlerThatPassesItsDeadlineIsCancelledAndTheCallFails() {
-        TypedEndpointHandler<JsonNode, Thing> slow = new Handling<>(invocation -> {
+        EndpointHandler<JsonNode, Thing> slow = new Handling<>(invocation -> {
             received.set(invocation);
             return new CompletableFuture<>();
         });
@@ -368,7 +368,7 @@ class TypedEndpointDispatcherTest {
     @Test
     void aHandlerThatAnswersAfterItsDeadlineIsCancelledAndCommitsNothing() {
         // Standard-link plan queue item 6 (D122): it did its work synchronously and ran past the deadline.
-        TypedEndpointHandler<JsonNode, Thing> late = new Handling<>(invocation -> {
+        EndpointHandler<JsonNode, Thing> late = new Handling<>(invocation -> {
             received.set(invocation);
             pause(Duration.ofMillis(300));
             return CompletableFuture.completedFuture(new Thing("t-1", "lamp"));
@@ -387,7 +387,7 @@ class TypedEndpointDispatcherTest {
     @Test
     void aRouteWithoutAUnitOfWorkAlsoAnswersALateHandlerWith504() {
         // An operational module's route: the owner commits its writes itself, so the outcome is unknown.
-        TypedEndpointHandler<JsonNode, Thing> late = new Handling<>(invocation -> {
+        EndpointHandler<JsonNode, Thing> late = new Handling<>(invocation -> {
             received.set(invocation);
             pause(Duration.ofMillis(300));
             return CompletableFuture.completedFuture(new Thing("t-1", "lamp"));
@@ -404,7 +404,7 @@ class TypedEndpointDispatcherTest {
 
     @Test
     void aHandlerThatAnswersInTimeCommits() {
-        TypedEndpointHandler<JsonNode, Thing> prompt = new Handling<>(invocation -> {
+        EndpointHandler<JsonNode, Thing> prompt = new Handling<>(invocation -> {
             received.set(invocation);
             return CompletableFuture.completedFuture(new Thing("t-1", "lamp"));
         });
@@ -444,7 +444,7 @@ class TypedEndpointDispatcherTest {
         return dispatcher;
     }
 
-    private static EndpointRoute route(String method, String path, TypedEndpointHandler<?, ?> handler,
+    private static EndpointRoute route(String method, String path, EndpointHandler<?, ?> handler,
             EndpointContract contract) {
         return new EndpointRoute("test-plugin", "test.endpoint.v1", method, path,
             TestEndpointAccessPolicies.anonymous(), handler, contract);

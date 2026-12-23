@@ -41,8 +41,8 @@ import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.EndpointTracing;
 import io.runtime.orchestrator.endpoint.EndpointTracing.EndpointSpan;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * The server spans of HTTP endpoint calls (root BRX-RS-OTEL-002, OTEL-004, OTEL-005; standard-link plan L7.6).
@@ -130,7 +130,7 @@ class OTelEndpointTracingTest {
     }
 
     /** Names its request type, as every handler the runtime starts does (convergence list point 45k-2b-3). */
-    private static final class NeverCalled implements TypedEndpointHandler<JsonNode, Object> {
+    private static final class NeverCalled implements EndpointHandler<JsonNode, Object> {
         @Override
         public CompletionStage<Object> handle(EndpointInvocation<JsonNode> invocation) {
             throw new AssertionError("the span needs only the route's names");

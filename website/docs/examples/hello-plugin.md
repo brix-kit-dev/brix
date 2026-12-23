@@ -130,14 +130,14 @@ import java.util.concurrent.CompletionStage;
 import com.example.hello.api.GreetRequest;
 import com.example.hello.api.Greeting;
 import com.example.hello.core.GreetingService;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * GET /api/greetings?name=...: the runtime checks the query against the request schema and hands it over as a
  * GreetRequest; it checks the returned Greeting against the response schema and answers 200 with it.
  */
-final class GreetHandler implements TypedEndpointHandler<GreetRequest, Greeting> {
+final class GreetHandler implements EndpointHandler<GreetRequest, Greeting> {
 
     private final GreetingService greetings;
 

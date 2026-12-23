@@ -6,8 +6,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 import io.runtime.sdk.plugin.AccessScope;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Describes the calling staff member's current tenant context: tenant, member and the
@@ -24,7 +24,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * invariants: a call it gets without either is the platform's own error, answered 500 {@code platform.unknown}
  * (standard-link queue item 39, 39c, D263).</p>
  */
-public final class TenantSessionHandler implements TypedEndpointHandler<Void, TenantSessionDto> {
+public final class TenantSessionHandler implements EndpointHandler<Void, TenantSessionDto> {
 
     @Override
     public CompletionStage<TenantSessionDto> handle(EndpointInvocation<Void> invocation) {

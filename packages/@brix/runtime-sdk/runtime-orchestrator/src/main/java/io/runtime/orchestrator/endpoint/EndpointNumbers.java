@@ -19,7 +19,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.ObjectReader;
 
 /**
- * The numbers of a typed endpoint's JSON, as the client wrote them (root BRX-RS-MANIFEST-022; standard-link plan queue
+ * The numbers of an endpoint's JSON, as the client wrote them (root BRX-RS-MANIFEST-022; standard-link plan queue
  * item 7, D123, D124).
  *
  * <p>A decimal reads into a {@link BigDecimal} with every digit; it is never rounded to a {@code double}. An exponent

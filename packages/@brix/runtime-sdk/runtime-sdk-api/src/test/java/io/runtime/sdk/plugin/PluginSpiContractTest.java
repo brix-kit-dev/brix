@@ -148,7 +148,8 @@ class PluginSpiContractTest {
         @Override
         public void configure(PluginBootstrapContext bootstrap) {
             // Root BRX-RS-MANIFEST-011: every entry point is bound to a factory the runtime calls with a context.
-            bootstrap.bindEndpointHandlerFactory("sample.endpoint", context -> request -> "ok");
+            bootstrap.bindEndpointHandlerFactory("sample.endpoint",
+                context -> invocation -> CompletableFuture.completedFuture("ok"));
             bootstrap.bindQueryHandlerFactory("sample.query",
                 context -> query -> CompletableFuture.completedFuture("answer"));
             bootstrap.bindCommandHandlerFactory("sample.command",

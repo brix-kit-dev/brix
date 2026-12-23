@@ -76,8 +76,8 @@ import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
 import io.runtime.sdk.capability.PersistenceCapabilityException.Code;
 import io.runtime.sdk.error.ErrorCategory;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * A unit of work past its deadline fails with {@code persistence.timeout}, whichever statement meets the deadline and
@@ -443,7 +443,7 @@ class UnitOfWorkPastDeadlineTest {
     private DefaultPluginEndpointDispatcher dispatcher(
             Function<EndpointInvocation<JsonNode>, CompletionStage<Map<String, Integer>>> work) {
         // Convergence list point 45k-2b-3: a class that names its request type; the runtime starts no lambda.
-        TypedEndpointHandler<JsonNode, Map<String, Integer>> handler = typed(work);
+        EndpointHandler<JsonNode, Map<String, Integer>> handler = typed(work);
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(DEADLINE,
             new OwnerUnitOfWorkEndpointBoundary(owners()), JsonMapper.builder().build());
         EndpointAccessPolicy anonymous = EndpointAccessPolicy.fromDeclaration(

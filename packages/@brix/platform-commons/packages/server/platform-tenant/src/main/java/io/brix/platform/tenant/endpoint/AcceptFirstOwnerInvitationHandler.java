@@ -15,8 +15,8 @@ import java.util.stream.Collectors;
 
 import io.brix.platform.tenant.internal.AcceptFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.TenantAdministration;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Tenant Data Owner Runtime Entry for FIRST_OWNER invitation acceptance.
@@ -33,7 +33,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * category's status (standard-link queue item 39, 39c, D263).</p>
  */
 public final class AcceptFirstOwnerInvitationHandler
-        implements TypedEndpointHandler<AcceptFirstOwnerInvitationRequest, FirstOwnerAcceptanceDto> {
+        implements EndpointHandler<AcceptFirstOwnerInvitationRequest, FirstOwnerAcceptanceDto> {
 
     static final String FIRST_OWNER_ACCEPT_ACTION = "first_owner_accept";
 

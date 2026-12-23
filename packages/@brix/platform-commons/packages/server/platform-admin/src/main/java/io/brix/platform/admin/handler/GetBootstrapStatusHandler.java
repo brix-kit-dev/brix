@@ -12,8 +12,8 @@ import java.util.concurrent.CompletionStage;
 import io.brix.platform.admin.dto.BootstrapStatusResponse;
 import io.brix.platform.identity.internal.PlatformBootstrapAdministration;
 import io.runtime.orchestrator.operational.OperationalContext;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Answers whether the platform's bootstrap is open, to everybody (super-admin §6).
@@ -22,7 +22,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * parameter, and checks the answer against {@code platform-admin/bootstrap-status} (convergence list point 45k-1). It
  * refuses a tenant context before the handler.</p>
  */
-public final class GetBootstrapStatusHandler implements TypedEndpointHandler<Void, BootstrapStatusResponse> {
+public final class GetBootstrapStatusHandler implements EndpointHandler<Void, BootstrapStatusResponse> {
 
     private final PlatformBootstrapAdministration bootstrapAdministration;
 

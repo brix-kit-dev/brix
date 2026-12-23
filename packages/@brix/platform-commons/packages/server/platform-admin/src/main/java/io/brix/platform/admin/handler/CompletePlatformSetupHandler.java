@@ -14,8 +14,8 @@ import io.brix.platform.admin.dto.PlatformSetupCompleteResponse;
 import io.brix.platform.identity.internal.CompletePlatformSetupCommand;
 import io.brix.platform.identity.internal.PlatformIdentityAdministration;
 import io.runtime.orchestrator.operational.OperationalContext;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Completes a platform administrator's setup, the password and the authenticator app: the platform's old setup, which
@@ -28,7 +28,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * tenant context before the handler.</p>
  */
 public final class CompletePlatformSetupHandler
-        implements TypedEndpointHandler<PlatformSetupCompleteRequest, PlatformSetupCompleteResponse> {
+        implements EndpointHandler<PlatformSetupCompleteRequest, PlatformSetupCompleteResponse> {
 
     private final PlatformIdentityAdministration identityAdministration;
 

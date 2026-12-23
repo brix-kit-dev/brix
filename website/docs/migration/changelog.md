@@ -16,11 +16,11 @@ All notable changes to Brix Framework are documented here.
 - **One event and command chain for every plugin.** Integration events and commands travel the same path: the
   publisher's outbox, the relay, Kafka, and the subscriber's inbox. Everything is declared in
   `META-INF/brix/plugin-manifest.yaml`. See [Events and Commands](../guides/events-and-commands.md).
-- **Typed endpoints.** A handler implements `TypedEndpointHandler<B, R>`, the root's
-  `CompletionStage<R> handle(EndpointInvocation<B>)`.
-  - The runtime builds `B` from the body or the query parameters and the path variables, checks it against
+- **Typed endpoints.** A handler implements `EndpointHandler<I, O>`, which has the root's shape now:
+  `CompletionStage<O> handle(EndpointInvocation<I>)`.
+  - The runtime builds `I` from the body or the query parameters and the path variables, checks it against
     `request.schemaRef`, and answers 400 `endpoint.invalid_request` with the broken paths and rules.
-  - It answers with `response.status` (`200`, `201`, `202` or `204`) and checks `R` against `response.schemaRef`.
+  - It answers with `response.status` (`200`, `201`, `202` or `204`) and checks `O` against `response.schemaRef`.
   - A handler fails with a `BrixException` whose code names an `ErrorCategory`, which the runtime maps to a status.
     `ErrorCode.category()` is new, and `INTERNAL` unless a code says otherwise.
   - `EndpointInvocation` carries a cancellation signal, set at the deadline; a late handler answers 504
@@ -28,8 +28,8 @@ All notable changes to Brix Framework are documented here.
   - Lists use `page`, `size` (at most 100) and `sort` and answer `Page` (`io.runtime.sdk.page`).
   - The samples' endpoints, and platform-tenant's FIRST_OWNER acceptance and tenant session, use the new shape.
     See [Endpoints](../guides/endpoints.md).
-  - A platform operational module's endpoints can use it too: `platform-operational.yaml` takes `response.status`, and
-    a typed handler is held to its schemas and status. A handler of the old shape works as before.
+  - A platform operational module's endpoints use it too: `platform-operational.yaml` takes `response.status`, and its
+    handlers are held to their schemas and status.
 - **Calls to external services** (root BRX-RS-ERROR-014, A-11). A plugin declares each service under
   `externalServices` (`id`, `baseUrlRef` and its timeout, retry and concurrency policies) and calls it through
   `ExternalHttpCapability.service(id)` with a path within the service.
@@ -552,12 +552,12 @@ All notable changes to Brix Framework are documented here.
   runtime read the request into the type a handler's class named in its own `implements` clause, and handed the JSON
   object to any other handler: a lambda, one that named `Object`, and one that named its type only through a
   superclass or an interface, which then failed with a `ClassCastException`.
-  - `TypedEndpointHandler` is no longer a `@FunctionalInterface`. A handler is a class that names `B`, in its
+  - `EndpointHandler` is no longer a `@FunctionalInterface`. A handler is a class that names `I`, in its
     `implements` clause or through a superclass or an interface, as Jackson resolves it. `Void` names a request without
     parameters, `JsonNode` or `ObjectNode` the checked request object itself.
-  - A plugin or a platform operational module whose handler's class names no `B`, such as a lambda or a method
+  - A plugin or a platform operational module whose handler's class names no `I`, such as a lambda or a method
     reference, or names `Object`, does not start. The message names the endpoint and the handler's class.
-  - A handler that names `B` through a superclass or an interface gets its request as `B`.
+  - A handler that names `I` through a superclass or an interface gets its request as `I`.
   - platform-tenant's `TenantSessionHandler` names `Void`, as platform-admin's handlers without parameters do.
 
 - **A dispatcher has one way in, and a request body is read once** (standard-link plan §11.1, point 45k-2b-2). The
@@ -585,22 +585,24 @@ All notable changes to Brix Framework are documented here.
   - `ReplayableAnswers.fieldNotKept` throws `IllegalStateException` for a schema that is not on the class path, where
     it found no secret in it before.
 
-- **The runtime starts only typed endpoint handlers, and only with their schemas** (standard-link plan §11.1, point
-  45k-2a). A handler that implemented `EndpointHandler` itself, as before 3.3.0, got the request as the host read it
-  and answered as it chose: the runtime checked neither against the schemas the manifest names, and started the
+- **An endpoint handler has one shape, and starts only with its schemas** (root §5.4; standard-link plan §11.1, points
+  45k-2a and 45u-4). `EndpointHandler<I, O>` was `O handle(I request)`. Such a handler got the request as the host read
+  it and answered as it chose: the runtime checked neither against the schemas the manifest names, and started the
   endpoint whether those schemas existed or not.
-  - A plugin whose endpoint has a handler that is not a `TypedEndpointHandler` does not start. The message names the
-    plugin, the endpoint and the handler's class. `EndpointHandler` and the two bind methods keep their signatures;
-    the handler a factory creates is a `TypedEndpointHandler`.
+  - `EndpointHandler<I, O>` is `CompletionStage<O> handle(EndpointInvocation<I> invocation)`. A handler of the old shape
+    does not compile any more: name the request's type as `I`, take an `EndpointInvocation<I>`, return a completed
+    stage, and let the manifest's `response.status` say the status. `TypedEndpointHandler`, the name of this shape while
+    both stood side by side, is gone: implement `EndpointHandler` with the same type arguments.
+  - Build every plugin again. A handler of the old shape built with an earlier SDK starts, and every call to it fails; a
+    plugin built on `TypedEndpointHandler` fails at its start with a `NoClassDefFoundError`.
   - An endpoint that answers `204` names its response schema too, an empty one, and does not start without it on the
-    class path. A typed handler of such an endpoint started without it before.
-  - A platform operational module binds only factories of `TypedEndpointHandler`:
-    `OperationalBootstrapContext.bindEndpointHandlerFactory` takes nothing else, and its endpoints are held to the same
+    class path. A handler of such an endpoint started without it before.
+  - A platform operational module binds factories of the same `EndpointHandler`, and its endpoints are held to the same
     rules as a plugin's.
   - A `ClassCastException` thrown inside an old handler was answered 404 `endpoint.not_found`: the dispatcher took it
     for a handler that did not fit the request. Thrown inside a handler now, it is answered as any unexpected failure
     is, 500 `platform.unknown` with the cause in the log.
-  - The guides and examples write typed handlers: the quick start, the first plugin, plugin development, the hello and
+  - The guides and examples write such handlers: the quick start, the first plugin, plugin development, the hello and
     the CRUD example. The endpoints guide's section on the handlers written before 3.3.0 is gone.
 - **Every endpoint of `platform-admin` has its request and its answer checked against their schemas** (standard-link
   plan §11.1, point 45k-1). Nine of its seventeen endpoints read their requests themselves, and fourteen of the schemas
@@ -660,8 +662,8 @@ All notable changes to Brix Framework are documented here.
   answers the same way when a Spring controller asks for a parameter and the query, or the form sent with `POST`,
   cannot be read, and logs a warning for each. When it is the host that cannot keep the parts, because its disk is full
   for example, the answer is 500 and the log has the error. An entry that asks for no parameter answers as if the query
-  were in order. A host with a `PluginEndpointDispatcher` of its own that takes an `EndpointRequestBody` asks for its
-  `value()` for every call it lets through, also for a `GET`: a query that cannot be read is reported there.
+  were in order. A host with a `PluginEndpointDispatcher` of its own reads the `EndpointRequestBody` with `read()` for
+  every call it lets through, also for a `GET`: a query that cannot be read is reported there.
 - **Every version and every version range in a manifest is read by one rule, Brix Range v1** (root BRX-RS-CAP-007 to
   CAP-010). A version is `<major>.<minor>.<patch>` with an optional prerelease label. A range is an exact version, or a
   lower and an upper bound with one space between them, such as `>=1.2.0 <2.0.0`. The manifest schemas, their checks
@@ -1097,11 +1099,9 @@ All notable changes to Brix Framework are documented here.
   `platform-admin/platform-admin/1.0.0`. The platform console sends only values the schemas allow and changes nothing.
 - **An endpoint's body is read after the access checks, and only as JSON** (root 3.4.0 BRX-RS-MANIFEST-022). The
   runtime's controller no longer has Spring read the body before the dispatcher; the dispatcher reads it once the call
-  has passed its checks, in `application/json` or `application/*+json`, as the host's JSON mapper reads it, and a
-  typed endpoint still with every decimal digit. A body of another content type is answered 415 as before; so is
-  `application/yaml` now, which a host with Jackson's YAML module used to read, numbers as doubles. A host that
-  provides its own `PluginEndpointDispatcher` gets the body read first, as before, through the default of the new
-  `invoke(..., EndpointRequestBody, ...)` overload. `EndpointJsonBodyAdvice` is gone.
+  has passed its checks, in `application/json` or `application/*+json`, with every decimal digit. A body of another
+  content type is answered 415 as before; so is `application/yaml` now, which a host with Jackson's YAML module used to
+  read, numbers as doubles. `EndpointJsonBodyAdvice` is gone.
 - **The body of a request has a limit, 1 MiB unless the host sets another** (standard-link plan §11.1, hardening item 6,
   D280). The host used to read a body whole, however long it was, so a single caller could use up its memory, and need
   not have signed in. Now whatever reads a longer body as a stream gets no further than the limit, and the call is
@@ -1720,20 +1720,18 @@ All notable changes to Brix Framework are documented here.
   dispatcher, for any caller: the enterprise host answered 500 `PLATFORM-S-001` and logged an error with a stack. A
   call that passes the access checks now gets 400 `endpoint.invalid_request` with one violation, path `$` and rule
   `json`; a call without a verified caller gets 401, one the entry refuses 403.
-- **A typed endpoint reads the numbers the client wrote.** The runtime read a request body with the host's JSON
+- **An endpoint reads the numbers the client wrote.** The runtime read a request body with the host's JSON
   mapper, which rounds a decimal to the nearest `double`: an amount of `12345678901234567.89` reached the handler as
   `12345678901234568`, an `integer` property took `2.0000000000000001` for 2, and two requests that differed past the
-  17th digit had one idempotency fingerprint, so the second got the first one's answer. A typed endpoint now reads the
-  body's text with every decimal digit (root BRX-RS-MANIFEST-022): its schema check, its fingerprint and its `B` see
+  17th digit had one idempotency fingerprint, so the second got the first one's answer. An endpoint now reads the
+  body's text with every decimal digit (root BRX-RS-MANIFEST-022): its schema check, its fingerprint and its `I` see
   the number sent, and a repeated call gets every digit of the first answer. A number whose exponent would make it
   longer, written out, than the host's parser takes one (1000 digits by default) is refused with
-  `endpoint.invalid_request`, rule `type`, before anything works on it. A handler of the old shape still gets the body
-  as the host's mapper reads it. A host that provides its own `PluginEndpointDispatcher` receives the exact body
-  through a new `invoke` overload, whose default passes the call on as before.
+  `endpoint.invalid_request`, rule `type`, before anything works on it.
 - **An endpoint handler that answers after its deadline no longer commits.** A handler that did its work synchronously
   and returned after the deadline was committed and answered with success. The runtime now checks the deadline once
   more before the commit: the work rolls back, the cancellation signal is set and the call answers 504
-  `endpoint.deadline_exceeded`, for typed handlers and those of the old shape alike (root BRX-RS-DATA-011, DATA-028).
+  `endpoint.deadline_exceeded` (root BRX-RS-DATA-011, DATA-028).
   An operational module's endpoint answers 504 too; its owners commit their writes themselves, so a repeat with the
   same `Idempotency-Key` gets the kept result.
 - **What `CommandCapability` promises.** Its documentation said a command is delivered exactly once per idempotency

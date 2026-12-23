@@ -37,9 +37,9 @@ import tools.jackson.databind.node.ObjectNode;
 import io.runtime.sdk.capability.AuthCapability;
 import io.runtime.sdk.capability.AuthenticatedPrincipal;
 import io.runtime.sdk.capability.DataScope;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * The dispatcher checks the caller before the request (root BRX-RS-MANIFEST-022, 3.4.0; RFC-010 §4, §5;
@@ -78,7 +78,7 @@ class EndpointAccessBeforeRequestTest {
 
     private final AtomicInteger handled = new AtomicInteger();
 
-    final class CreateHandler implements TypedEndpointHandler<CreateThing, Thing> {
+    final class CreateHandler implements EndpointHandler<CreateThing, Thing> {
         @Override
         public CompletionStage<Thing> handle(EndpointInvocation<CreateThing> invocation) {
             handled.incrementAndGet();
@@ -86,7 +86,7 @@ class EndpointAccessBeforeRequestTest {
         }
     }
 
-    final class ListHandler implements TypedEndpointHandler<ListThings, List<Thing>> {
+    final class ListHandler implements EndpointHandler<ListThings, List<Thing>> {
         @Override
         public CompletionStage<List<Thing>> handle(EndpointInvocation<ListThings> invocation) {
             handled.incrementAndGet();

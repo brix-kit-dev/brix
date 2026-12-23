@@ -13,8 +13,8 @@ import io.brix.platform.admin.dto.PlatformSetupValidateResponse;
 import io.brix.platform.identity.internal.PlatformIdentityAdministration;
 import io.brix.platform.identity.internal.SetupLinkRefusedException;
 import io.runtime.orchestrator.operational.OperationalContext;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Tells whether a platform setup link works, without spending it: the platform's old setup, which the hosted setup page
@@ -27,7 +27,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * 500. The runtime refuses a tenant context before the handler.</p>
  */
 public final class ValidatePlatformSetupHandler
-        implements TypedEndpointHandler<PlatformSetupValidateRequest, PlatformSetupValidateResponse> {
+        implements EndpointHandler<PlatformSetupValidateRequest, PlatformSetupValidateResponse> {
 
     private final PlatformIdentityAdministration identityAdministration;
 

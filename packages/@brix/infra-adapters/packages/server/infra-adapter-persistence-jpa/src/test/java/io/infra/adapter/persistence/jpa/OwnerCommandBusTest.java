@@ -69,7 +69,7 @@ import io.runtime.sdk.capability.CommandReceipt;
 import io.runtime.sdk.capability.CommandSubmission;
 import io.runtime.sdk.capability.CommandSubmitException;
 import io.runtime.sdk.command.CommandType;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
+import io.runtime.sdk.plugin.EndpointHandler;
 
 /**
  * Kafka design §14 K22 (root BRX-RS-MESSAGE-010 to MESSAGE-013): an owner's commands go to its own outbox, with the
@@ -273,7 +273,7 @@ class OwnerCommandBusTest {
         };
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(20), boundary,
             JsonMapper.builder().build());
-        TypedEndpointHandler<JsonNode, Map<String, String>> handler = typed(invocation ->
+        EndpointHandler<JsonNode, Map<String, String>> handler = typed(invocation ->
             reserve().durableReceipt().thenApply(done -> Map.of("commandId", done.commandId())));
         dispatcher.replaceSnapshot(List.of(new EndpointRoute(OWNER, "test.stock.hold.v1", "POST", "/api/test/stock",
             EndpointAccessPolicy.fromDeclaration(Map.of("mode", "anonymous", "policyRef", "approved-anonymous"),

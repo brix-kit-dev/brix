@@ -16,8 +16,8 @@ import io.brix.platform.tenant.internal.CreatePendingTenantCommand;
 import io.brix.platform.tenant.internal.TenantAdministration;
 import io.brix.platform.tenant.internal.TenantAdministrationTenant;
 import io.runtime.orchestrator.operational.OperationalContext;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Operational handler for creating a pending tenant.
@@ -37,7 +37,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * @since 3.2.0
  */
 public final class CreatePlatformTenantHandler
-        implements TypedEndpointHandler<CreatePlatformTenantRequest, PlatformTenantDto> {
+        implements EndpointHandler<CreatePlatformTenantRequest, PlatformTenantDto> {
 
     private final TenantAdministration tenantAdministration;
     private final PlatformOperationAudit audit;

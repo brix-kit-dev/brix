@@ -35,11 +35,11 @@ import io.runtime.orchestrator.internalcontract.InternalContractBinder;
 import io.runtime.orchestrator.persistence.RecordingPersistence;
 import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.sdk.internalcontract.InternalContractProvider;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.ManagedTask;
 import io.runtime.sdk.plugin.PluginLifecycleState;
 import io.runtime.sdk.plugin.TaskInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 class OperationalModuleRuntimeManagerTest {
 
@@ -312,12 +312,12 @@ class OperationalModuleRuntimeManagerTest {
         assertTrue(failure.getMessage().contains("declares no replayableWrites"), failure.getMessage());
     }
 
-    private static TypedEndpointHandler<JsonNode, Object> typed() {
+    private static EndpointHandler<JsonNode, Object> typed() {
         return new AnswersOk();
     }
 
     /** A handler whose class names its request type: the runtime starts no lambda (convergence list point 45k-2b-3). */
-    private static final class AnswersOk implements TypedEndpointHandler<JsonNode, Object> {
+    private static final class AnswersOk implements EndpointHandler<JsonNode, Object> {
         @Override
         public CompletionStage<Object> handle(EndpointInvocation<JsonNode> invocation) {
             return CompletableFuture.completedFuture("ok");
@@ -326,7 +326,7 @@ class OperationalModuleRuntimeManagerTest {
 
     /** A module whose endpoint writes through a contract of a plugin, which declares {@code replayableWrites}. */
     private OperationalModuleRuntimeManager replayingModule(Set<String> replayableWrites,
-            TypedEndpointHandler<?, ?> handler) {
+            EndpointHandler<?, ?> handler) {
         var endpoint = new OperationalModuleDescriptor.EndpointDeclaration(
             "runtime.status.v1",
             "POST",
@@ -393,7 +393,7 @@ class OperationalModuleRuntimeManagerTest {
         return assertThrows(OperationalRuntimeException.class, manager::startPrepared);
     }
 
-    private OperationalModuleRuntimeManager moduleWith(EndpointContract contract, TypedEndpointHandler<?, ?> handler) {
+    private OperationalModuleRuntimeManager moduleWith(EndpointContract contract, EndpointHandler<?, ?> handler) {
         var endpoint = new OperationalModuleDescriptor.EndpointDeclaration(
             "runtime.status.v1",
             "POST",
@@ -714,7 +714,7 @@ class OperationalModuleRuntimeManagerTest {
         };
     }
 
-    private static final class CloseableEndpoint implements TypedEndpointHandler<JsonNode, Object>, AutoCloseable {
+    private static final class CloseableEndpoint implements EndpointHandler<JsonNode, Object>, AutoCloseable {
         private final List<String> closeOrder;
         private final String name;
 

@@ -16,8 +16,8 @@ import io.brix.samples.shipping.api.RefusedShipment;
 import io.brix.samples.shipping.core.ShipmentDesk;
 import io.runtime.sdk.capability.CommandSubmission;
 import io.runtime.sdk.command.CommandClient;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * {@code POST /api/sample-shipping/shipments/{orderId}/refuse}: the warehouse cannot ship an order and asks sample-orders
@@ -33,7 +33,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * other reason reuses the key with other content, and sample-orders takes that command as a conflict, which the
  * cancellation's status shows (standard-link plan point 8).</p>
  */
-final class RefuseShipment implements TypedEndpointHandler<RefuseShipmentRequest, RefusedShipment> {
+final class RefuseShipment implements EndpointHandler<RefuseShipmentRequest, RefusedShipment> {
 
     private final ShipmentDesk shipments;
     private final CommandClient<CancelOrder> cancellations;

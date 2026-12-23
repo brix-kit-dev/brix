@@ -33,11 +33,11 @@ import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointHandlingException;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
 import io.runtime.sdk.plugin.IdempotencyContext;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * An endpoint that declares {@code idempotency.mode: required} (root BRX-RS-MANIFEST-018, MANIFEST-022; standard-link
@@ -72,7 +72,7 @@ class EndpointReplayTest {
         }
     };
 
-    final class CreateHandler implements TypedEndpointHandler<CreateThing, Thing> {
+    final class CreateHandler implements EndpointHandler<CreateThing, Thing> {
         @Override
         public CompletionStage<Thing> handle(EndpointInvocation<CreateThing> invocation) {
             handled.add(invocation);

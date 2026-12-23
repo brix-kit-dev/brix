@@ -9,7 +9,6 @@ package io.brix.platform.admin.handler;
 import static io.brix.platform.admin.TestEndpointCalls.NO_BODY;
 import static io.brix.platform.admin.TestEndpointCalls.NO_TRACE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -51,9 +50,9 @@ import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptorLoader;
 import io.runtime.orchestrator.operational.OperationalModuleIdentity;
 import io.runtime.orchestrator.operational.RuntimeOperationalView;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 class PlatformAdminReadOperationalHandlerTest {
 
@@ -290,22 +289,21 @@ class PlatformAdminReadOperationalHandlerTest {
 
     @Test
     void theListsAreTypedReadsOfTheirSchemas() {
-        Map<String, TypedEndpointHandler<?, ?>> handlers = Map.of(
+        Map<String, EndpointHandler<?, ?>> handlers = Map.of(
             TENANTS, new ListPlatformTenantsHandler(context),
             ADMINS, new ListPlatformAdminsHandler(context));
         Map<String, List<String>> schemas = Map.of(
             TENANTS, List.of("platform-tenant-list-request", "platform-tenant-page"),
             ADMINS, List.of("platform-admin-list-request", "platform-admin-page"));
 
-        for (Map.Entry<String, TypedEndpointHandler<?, ?>> list : handlers.entrySet()) {
+        for (Map.Entry<String, EndpointHandler<?, ?>> list : handlers.entrySet()) {
             EndpointContract contract = endpoint(list.getKey()).contract();
-            assertInstanceOf(TypedEndpointHandler.class, list.getValue());
             assertEquals("brix://schemas/platform-admin/" + schemas.get(list.getKey()).get(0) + "/1.0.0",
                 contract.requestSchemaRef());
             assertEquals("brix://schemas/platform-admin/" + schemas.get(list.getKey()).get(1) + "/1.0.0",
                 contract.responseSchemaRef());
             assertEquals(200, contract.status());
-            // A typed endpoint starts only with both of its schemas on its class path.
+            // An endpoint starts only with both of its schemas on its class path.
             assertEquals(Optional.empty(),
                 TypedEndpointRules.problem(list.getValue(), contract, getClass().getClassLoader()));
         }
@@ -353,7 +351,7 @@ class PlatformAdminReadOperationalHandlerTest {
         return new PlatformPageView<>(List.of(admins), 0, 20, admins.length, 1, true, true);
     }
 
-    private Object call(String endpointId, TypedEndpointHandler<?, ?> handler, String path,
+    private Object call(String endpointId, EndpointHandler<?, ?> handler, String path,
             Map<String, List<String>> query, String permission) {
         OperationalModuleDescriptor.EndpointDeclaration endpoint = endpoint(endpointId);
         EndpointContract contract = endpoint.contract();

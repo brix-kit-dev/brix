@@ -17,8 +17,8 @@ import io.brix.samples.orders.core.OrderPlacement;
 import io.brix.samples.orders.core.SampleOrder;
 import io.brix.samples.shipping.api.FindShipmentRequest;
 import io.brix.samples.shipping.api.Shipment;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 import io.runtime.sdk.query.BrixQueryException;
 import io.runtime.sdk.query.QueryClient;
 
@@ -35,7 +35,7 @@ import io.runtime.sdk.query.QueryClient;
  * @author Brix Platform Authors
  * @since 3.3.0
  */
-final class ShowOrder implements TypedEndpointHandler<FindOrderRequest, OrderDetail> {
+final class ShowOrder implements EndpointHandler<FindOrderRequest, OrderDetail> {
 
     private final OrderPlacement orders;
     private final QueryClient<FindShipmentRequest, Optional<Shipment>> shipments;

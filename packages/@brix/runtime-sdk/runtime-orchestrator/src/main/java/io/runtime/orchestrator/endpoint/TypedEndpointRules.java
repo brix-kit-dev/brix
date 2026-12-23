@@ -9,17 +9,15 @@ package io.runtime.orchestrator.endpoint;
 import java.util.Map;
 import java.util.Optional;
 
-import io.runtime.sdk.plugin.TypedEndpointHandler;
+import io.runtime.sdk.plugin.EndpointHandler;
 
 /**
  * What an endpoint needs in order to start, the same for a plugin's and an operational module's (root
  * BRX-RS-HOST-014, MANIFEST-017, MANIFEST-018; idempotency design D78).
  *
  * <ul>
- *   <li>Its handler is a {@link TypedEndpointHandler}: the runtime checks every request and response of it against
- *   the endpoint's schemas (standard-link plan L7.2). A handler of another shape is refused (convergence list point
- *   45k-2a), and so is one whose class names no request type, such as a lambda: the runtime reads the request into
- *   the type the class names (convergence list point 45k-2b-3).</li>
+ *   <li>Its handler's class names its request type: the runtime reads the request into it, and a class that names
+ *   none, such as a lambda's, is refused (convergence list point 45k-2b-3).</li>
  *   <li>Its request and response schemas are on the class path, with every schema they refer to, the response schema
  *   of an endpoint that answers {@code 204} too: an answer without a body still names its schema (MANIFEST-017). The
  *   runtime then checks every request and answer, and never meets a schema that is not there (convergence list point
@@ -41,13 +39,8 @@ public final class TypedEndpointRules {
      * @param classes the class path of its schemas
      * @return what is wrong, as the rest of a sentence that begins with the endpoint's name
      */
-    public static Optional<String> problem(Object handler, EndpointContract contract, ClassLoader classes) {
-        if (!(handler instanceof TypedEndpointHandler<?, ?>)) {
-            return Optional.of(handler == null ? "has no handler"
-                : "has a handler that is not a TypedEndpointHandler (" + handler.getClass().getName() + "); the "
-                    + "runtime checks every request and response against the endpoint's schemas, so it starts only "
-                    + "typed handlers");
-        }
+    public static Optional<String> problem(EndpointHandler<?, ?> handler, EndpointContract contract,
+            ClassLoader classes) {
         if (TypedEndpoints.requestType(handler.getClass()).isEmpty()) {
             return Optional.of(TypedEndpoints.namesNoRequestType(handler));
         }

@@ -9,12 +9,6 @@ sidebar_position: 2
 
 A complete CRUD (Create, Read, Update, Delete) plugin demonstrating persistent data operations.
 
-:::note
-The handlers on this page use the shape from before 3.3.0, which still works. A new handler implements
-`TypedEndpointHandler`, lets the request schema refuse bad input, answers lists with `Page`, and fails with a
-`BrixException` whose code names its category. See [Endpoints](../guides/endpoints.md).
-:::
-
 ## Overview
 
 This example builds a **Task Management** plugin with:
@@ -444,8 +438,8 @@ date and time, is answered the same way.
 
 ### Endpoint Handlers
 
-One small handler class per endpoint, a `TypedEndpointHandler<B, R>`: it takes the checked request as `B` and returns
-`R`, which the runtime checks against the response schema and answers with the manifest's `response.status`:
+One small handler class per endpoint, an `EndpointHandler<I, O>`: it takes the checked request as `I` and returns
+`O`, which the runtime checks against the response schema and answers with the manifest's `response.status`:
 
 ```java
 // task-plugin-server/src/main/java/com/example/task/server/TaskEndpoints.java
@@ -464,8 +458,8 @@ import com.example.task.api.TaskView;
 import com.example.task.api.UpdateTaskCommand;
 import com.example.task.core.Task;
 import com.example.task.core.TaskService;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 import org.springframework.data.domain.Page;
 
 final class TaskEndpoints {
@@ -474,7 +468,7 @@ final class TaskEndpoints {
     }
 
     /** POST /api/tasks: 201, the manifest's status, with the new task. */
-    static final class Create implements TypedEndpointHandler<CreateTaskCommand, TaskView> {
+    static final class Create implements EndpointHandler<CreateTaskCommand, TaskView> {
 
         private final TaskService tasks;
 
@@ -490,7 +484,7 @@ final class TaskEndpoints {
     }
 
     /** GET /api/tasks/{id}: 200 with the task, or 404. */
-    static final class Get implements TypedEndpointHandler<TaskId, TaskView> {
+    static final class Get implements EndpointHandler<TaskId, TaskView> {
 
         private final TaskService tasks;
 
@@ -506,7 +500,7 @@ final class TaskEndpoints {
     }
 
     /** GET /api/tasks?status=&priority=&assigneeId=&page=&size=: 200 with one page. */
-    static final class Search implements TypedEndpointHandler<TaskQuery, TaskPage> {
+    static final class Search implements EndpointHandler<TaskQuery, TaskPage> {
 
         private final TaskService tasks;
 
@@ -525,7 +519,7 @@ final class TaskEndpoints {
     }
 
     /** PUT /api/tasks/{id}: 200 with the changed task, or 404. */
-    static final class Update implements TypedEndpointHandler<UpdateTaskCommand, TaskView> {
+    static final class Update implements EndpointHandler<UpdateTaskCommand, TaskView> {
 
         private final TaskService tasks;
 
@@ -543,7 +537,7 @@ final class TaskEndpoints {
     }
 
     /** DELETE /api/tasks/{id}: 204, the manifest's status, or 404. */
-    static final class Delete implements TypedEndpointHandler<TaskId, Void> {
+    static final class Delete implements EndpointHandler<TaskId, Void> {
 
         private final TaskService tasks;
 

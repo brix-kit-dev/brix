@@ -116,8 +116,8 @@ class PlatformTenantPluginTest {
         PluginContext context = new DefaultPluginContext(descriptor, new DefaultCapabilityRegistry(),
             owner -> Optional.empty());
         @SuppressWarnings("unchecked")
-        EndpointHandler<EndpointInvocation<AcceptFirstOwnerInvitationRequest>, ?> handler =
-            (EndpointHandler<EndpointInvocation<AcceptFirstOwnerInvitationRequest>, ?>) configured()
+        EndpointHandler<AcceptFirstOwnerInvitationRequest, ?> handler =
+            (EndpointHandler<AcceptFirstOwnerInvitationRequest, ?>) configured()
                 .endpointHandlerFactories().get(PlatformTenantPlugin.ENDPOINT_FIRST_OWNER_ACCEPT).create(context);
         EndpointInvocation<AcceptFirstOwnerInvitationRequest> invitee = new EndpointInvocation<>(
             new AcceptFirstOwnerInvitationRequest("raw-invite-token"), Map.of(), Map.of(), Map.of(),

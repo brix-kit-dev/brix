@@ -81,9 +81,9 @@ import io.runtime.sdk.capability.UnitOfWork;
 import io.runtime.sdk.command.CommandType;
 import io.runtime.sdk.error.BrixException;
 import io.runtime.sdk.error.PolicyAuditException;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.TraceContext;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * A write of the platform's own, a command's outbox row or the policy audit's record, says {@code unavailable} when the
@@ -301,7 +301,7 @@ class PlatformWriteOutOfReachTest {
     private DefaultPluginEndpointDispatcher dispatcher(List<String> answered,
             Function<EndpointInvocation<JsonNode>, CompletionStage<Map<String, Integer>>> work) {
         // Convergence list point 45k-2b-3: a class that names its request type; the runtime starts no lambda.
-        TypedEndpointHandler<JsonNode, Map<String, Integer>> handler = typed(work);
+        EndpointHandler<JsonNode, Map<String, Integer>> handler = typed(work);
         EndpointTracing tracing = (route, caller) -> {
             TraceContext trace = EndpointTracing.EndpointSpan.untraced().trace();
             return new EndpointTracing.EndpointSpan() {

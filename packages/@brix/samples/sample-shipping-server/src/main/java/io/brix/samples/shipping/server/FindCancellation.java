@@ -15,8 +15,8 @@ import io.brix.samples.shipping.api.Cancellation;
 import io.brix.samples.shipping.api.CancellationRequest;
 import io.runtime.sdk.command.CommandClient;
 import io.runtime.sdk.command.CommandStatus;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * {@code GET /api/sample-shipping/cancellations/{commandId}}: where a cancellation sample-shipping asked sample-orders
@@ -27,7 +27,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * <p>The runtime reads the status for sample-shipping in the caller's tenant. A command of another tenant, one
  * sample-shipping did not send, and one past its retention all read as {@code UNKNOWN}.</p>
  */
-final class FindCancellation implements TypedEndpointHandler<CancellationRequest, Cancellation> {
+final class FindCancellation implements EndpointHandler<CancellationRequest, Cancellation> {
 
     private final CommandClient<CancelOrder> cancellations;
 

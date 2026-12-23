@@ -9,7 +9,6 @@ package io.brix.platform.admin.handler;
 import static io.brix.platform.admin.TestEndpointCalls.NO_TRACE;
 import static io.brix.platform.admin.TestEndpointCalls.bodyOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -62,9 +61,9 @@ import io.runtime.orchestrator.operational.OperationalModuleDescriptorLoader;
 import io.runtime.orchestrator.operational.OperationalModuleIdentity;
 import io.runtime.orchestrator.operational.RuntimeOperationalView;
 import io.runtime.sdk.error.ErrorCategory;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 class PlatformAdminTenantOperationalHandlerTest {
 
@@ -348,8 +347,6 @@ class PlatformAdminTenantOperationalHandlerTest {
         EndpointContract contract = endpoint(CURRENT).contract();
         GetFirstOwnerInvitationStatusHandler handler = new GetFirstOwnerInvitationStatusHandler(context);
 
-        // TypedEndpointRules accepts a handler of the old shape without looking at its schemas, which it ignores.
-        assertInstanceOf(TypedEndpointHandler.class, handler);
         assertEquals("brix://schemas/platform-admin/current-first-owner-invitation-request/1.0.0",
             contract.requestSchemaRef());
         assertEquals("brix://schemas/platform-admin/current-first-owner-invitation/1.0.0",
@@ -385,12 +382,12 @@ class PlatformAdminTenantOperationalHandlerTest {
             "platform:tenant:first-owner-invite");
     }
 
-    private Object call(String endpointId, TypedEndpointHandler<?, ?> handler, String path, Map<String, Object> request,
+    private Object call(String endpointId, EndpointHandler<?, ?> handler, String path, Map<String, Object> request,
             String permission) {
         return call(endpointId, handler, path, request, Map.of(), permission);
     }
 
-    private Object call(String endpointId, TypedEndpointHandler<?, ?> handler, String path, Map<String, Object> request,
+    private Object call(String endpointId, EndpointHandler<?, ?> handler, String path, Map<String, Object> request,
             Map<String, List<String>> query, String permission) {
         OperationalModuleDescriptor.EndpointDeclaration endpoint = endpoint(endpointId);
         EndpointContract contract = endpoint.contract();

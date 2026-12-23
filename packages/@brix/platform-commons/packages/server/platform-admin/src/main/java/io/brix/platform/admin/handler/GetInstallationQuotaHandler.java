@@ -13,8 +13,8 @@ import io.brix.platform.admin.dto.InstallationQuotaDto;
 import io.brix.platform.tenant.internal.InstallationQuotaView;
 import io.brix.platform.tenant.internal.TenantAdministration;
 import io.runtime.orchestrator.operational.OperationalContext;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Reads the installation's tenant quota for the platform console (super-admin §6:
@@ -24,7 +24,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * parameter, and checks the answer against {@code platform-admin/installation-quota} (convergence list point
  * 45k-1).</p>
  */
-public final class GetInstallationQuotaHandler implements TypedEndpointHandler<Void, InstallationQuotaDto> {
+public final class GetInstallationQuotaHandler implements EndpointHandler<Void, InstallationQuotaDto> {
 
     private final TenantAdministration tenantAdministration;
 

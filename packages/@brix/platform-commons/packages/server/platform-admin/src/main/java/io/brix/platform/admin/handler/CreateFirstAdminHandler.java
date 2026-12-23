@@ -14,8 +14,8 @@ import io.brix.platform.admin.dto.CreatePlatformAdminResponse;
 import io.brix.platform.identity.internal.CreateFirstPlatformAdminCommand;
 import io.brix.platform.identity.internal.PlatformBootstrapAdministration;
 import io.runtime.orchestrator.operational.OperationalContext;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Handler for creating the first formal platform super administrator.
@@ -33,7 +33,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * session, with a tenant context or with a request its schema refuses before the handler.</p>
  */
 public final class CreateFirstAdminHandler
-        implements TypedEndpointHandler<CreateFirstAdminRequest, CreatePlatformAdminResponse> {
+        implements EndpointHandler<CreateFirstAdminRequest, CreatePlatformAdminResponse> {
 
     private final PlatformBootstrapAdministration bootstrapAdministration;
 

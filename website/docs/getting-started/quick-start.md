@@ -71,8 +71,8 @@ import java.util.concurrent.CompletionStage;
 
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * POST /api/todos/{todoId}/complete: no Kafka, no database driver. The plugin's configure(...) binds it with
@@ -80,7 +80,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  *     context.require(PersistenceCapability.class), context.require(EventBusCapability.class)));
  * The runtime checks the request and the answer against the schemas the manifest names for the endpoint.
  */
-final class CompleteTodo implements TypedEndpointHandler<CompleteTodoRequest, CompletedTodo> {
+final class CompleteTodo implements EndpointHandler<CompleteTodoRequest, CompletedTodo> {
 
     private final PersistenceCapability persistence;
     private final EventBusCapability events;
@@ -105,7 +105,7 @@ final class CompleteTodo implements TypedEndpointHandler<CompleteTodoRequest, Co
 
 `CompleteTodoRequest(String todoId)` and `CompletedTodo(String todoId, String status)` are records in the plugin's
 api module, as the endpoint's request and response schemas describe them: the path variable `{todoId}` is a property
-of the request. The runtime starts only such typed handlers ([Endpoints](../guides/endpoints.md#writing-the-handler)).
+of the request. See [Endpoints](../guides/endpoints.md#writing-the-handler).
 
 ## Step 3: Run the Plugin
 

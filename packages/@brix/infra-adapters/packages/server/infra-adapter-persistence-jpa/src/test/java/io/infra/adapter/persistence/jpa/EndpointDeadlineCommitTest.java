@@ -38,8 +38,8 @@ import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.OwnerUnitOfWorkEndpointBoundary;
 import io.runtime.orchestrator.persistence.TenantScope;
 import io.runtime.sdk.capability.PersistenceCapability;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * An endpoint whose handler answers after its deadline commits nothing, on this adapter's own unit of work (H2 by
@@ -109,7 +109,7 @@ class EndpointDeadlineCommitTest {
     private DefaultPluginEndpointDispatcher dispatcher(
             Function<EndpointInvocation<JsonNode>, CompletionStage<Map<String, Integer>>> work) {
         // Convergence list point 45k-2b-3: a class that names its request type; the runtime starts no lambda.
-        TypedEndpointHandler<JsonNode, Map<String, Integer>> handler = typed(work);
+        EndpointHandler<JsonNode, Map<String, Integer>> handler = typed(work);
         PersistenceCapability owner = environment.persistence;
         OwnerPersistenceProvider host = new OwnerPersistenceProvider() {
             @Override

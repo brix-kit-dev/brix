@@ -59,9 +59,9 @@ import tools.jackson.databind.node.ObjectNode;
 import io.runtime.sdk.capability.AuthCapability;
 import io.runtime.sdk.capability.AuthenticatedPrincipal;
 import io.runtime.sdk.capability.DataScope;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.TraceContext;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * The controller hands the body to the dispatcher unread, which reads it only once the call has passed its access
@@ -88,7 +88,7 @@ class EndpointRequestBodyTest {
     private final List<String> spans = new CopyOnWriteArrayList<>();
     private final List<String> outcomes = new CopyOnWriteArrayList<>();
 
-    final class Typed implements TypedEndpointHandler<Payment, Map<String, Object>> {
+    final class Typed implements EndpointHandler<Payment, Map<String, Object>> {
         @Override
         public CompletionStage<Map<String, Object>> handle(EndpointInvocation<Payment> invocation) {
             handled.incrementAndGet();
@@ -553,7 +553,7 @@ class EndpointRequestBodyTest {
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(
             EndpointPolicies.Limits.defaults(Duration.ofSeconds(5)), EndpointInvocationBoundary.direct(), JSON, tracing,
             metrics);
-        TypedEndpointHandler<ObjectNode, Object> plain = TestEndpointHandlers.typed(invocation -> {
+        EndpointHandler<ObjectNode, Object> plain = TestEndpointHandlers.typed(invocation -> {
             handled.incrementAndGet();
             plainBody.set(invocation.body());
             return Map.of("ok", true);

@@ -14,8 +14,8 @@ import io.brix.platform.admin.dto.PlatformSetupTotpInitResponse;
 import io.brix.platform.identity.internal.PlatformIdentityAdministration;
 import io.brix.platform.identity.internal.SetupLinkRefusedException;
 import io.runtime.orchestrator.operational.OperationalContext;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Starts the enrollment of an authenticator app for a platform setup link: the platform's old setup, which the hosted
@@ -28,7 +28,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * the handler.</p>
  */
 public final class InitPlatformSetupTotpHandler
-        implements TypedEndpointHandler<PlatformSetupTotpInitRequest, PlatformSetupTotpInitResponse> {
+        implements EndpointHandler<PlatformSetupTotpInitRequest, PlatformSetupTotpInitResponse> {
 
     private final PlatformIdentityAdministration identityAdministration;
 

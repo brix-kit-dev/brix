@@ -32,8 +32,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Every answer of an endpoint is JSON, whatever the caller's {@code Accept} header says (convergence list point
@@ -62,7 +62,7 @@ class EndpointAnswersAreJsonTest {
 
     private final AtomicInteger handled = new AtomicInteger();
 
-    final class CreateHandler implements TypedEndpointHandler<CreateThing, Thing> {
+    final class CreateHandler implements EndpointHandler<CreateThing, Thing> {
         @Override
         public CompletionStage<Thing> handle(EndpointInvocation<CreateThing> invocation) {
             handled.incrementAndGet();
@@ -70,7 +70,7 @@ class EndpointAnswersAreJsonTest {
         }
     }
 
-    final class RemoveHandler implements TypedEndpointHandler<JsonNode, Void> {
+    final class RemoveHandler implements EndpointHandler<JsonNode, Void> {
         @Override
         public CompletionStage<Void> handle(EndpointInvocation<JsonNode> invocation) {
             handled.incrementAndGet();

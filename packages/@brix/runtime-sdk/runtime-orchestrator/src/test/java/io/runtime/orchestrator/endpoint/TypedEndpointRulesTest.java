@@ -17,8 +17,8 @@ import org.junit.jupiter.api.Test;
 
 import tools.jackson.databind.JsonNode;
 
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * What an endpoint needs in order to start (root BRX-RS-MANIFEST-018: a schema reference resolves at start;
@@ -33,21 +33,21 @@ class TypedEndpointRulesTest {
 
     private static final String SESSION = "brix://schemas/test-endpoints/session-envelope/1.0.0";
 
-    static final class Handler implements TypedEndpointHandler<JsonNode, JsonNode> {
+    static final class Handler implements EndpointHandler<JsonNode, JsonNode> {
         @Override
         public CompletionStage<JsonNode> handle(EndpointInvocation<JsonNode> invocation) {
             return CompletableFuture.completedFuture(invocation.body());
         }
     }
 
-    static final class NamesObject implements TypedEndpointHandler<Object, JsonNode> {
+    static final class NamesObject implements EndpointHandler<Object, JsonNode> {
         @Override
         public CompletionStage<JsonNode> handle(EndpointInvocation<Object> invocation) {
             return CompletableFuture.completedFuture(null);
         }
     }
 
-    static class LeavesItOpen<T> implements TypedEndpointHandler<T, JsonNode> {
+    static class LeavesItOpen<T> implements EndpointHandler<T, JsonNode> {
         @Override
         public CompletionStage<JsonNode> handle(EndpointInvocation<T> invocation) {
             return CompletableFuture.completedFuture(null);
@@ -57,7 +57,7 @@ class TypedEndpointRulesTest {
     static final class NamesItThroughItsSuperclass extends LeavesItOpen<JsonNode> {
     }
 
-    static final class TakesNoParameters implements TypedEndpointHandler<Void, JsonNode> {
+    static final class TakesNoParameters implements EndpointHandler<Void, JsonNode> {
         @Override
         public CompletionStage<JsonNode> handle(EndpointInvocation<Void> invocation) {
             return CompletableFuture.completedFuture(null);
@@ -72,13 +72,13 @@ class TypedEndpointRulesTest {
     void aHandlerWhoseClassNamesNoRequestTypeDoesNotStart() {
         // Convergence list point 45k-2b-3: the runtime reads the request into the type the class names. A lambda's
         // class names none; a class that names Object, or leaves it open, does not name one either.
-        TypedEndpointHandler<JsonNode, JsonNode> lambda = invocation -> CompletableFuture.completedFuture(null);
-        TypedEndpointHandler<JsonNode, JsonNode> reference = TypedEndpointRulesTest::echo;
-        for (TypedEndpointHandler<?, ?> handler : List.<TypedEndpointHandler<?, ?>>of(lambda, reference,
+        EndpointHandler<JsonNode, JsonNode> lambda = invocation -> CompletableFuture.completedFuture(null);
+        EndpointHandler<JsonNode, JsonNode> reference = TypedEndpointRulesTest::echo;
+        for (EndpointHandler<?, ?> handler : List.<EndpointHandler<?, ?>>of(lambda, reference,
                 new NamesObject(), new LeavesItOpen<JsonNode>())) {
             assertEquals(Optional.of("has a handler whose class names no request type (" + handler.getClass().getName()
-                    + "): the runtime reads the request into the B of TypedEndpointHandler<B, R>, so it starts only a "
-                    + "class that names a B other than Object, Void for a request without parameters; a lambda or a "
+                    + "): the runtime reads the request into the I of EndpointHandler<I, O>, so it starts only a "
+                    + "class that names an I other than Object, Void for a request without parameters; a lambda or a "
                     + "method reference names none"),
                 TypedEndpointRules.problem(handler, new EndpointContract(CREATE, SESSION, 201), CLASSES));
         }
@@ -86,7 +86,7 @@ class TypedEndpointRulesTest {
 
     @Test
     void aHandlerWhoseClassNamesItsRequestTypeStartsAlsoThroughItsSuperclass() {
-        for (TypedEndpointHandler<?, ?> handler : List.<TypedEndpointHandler<?, ?>>of(new Handler(),
+        for (EndpointHandler<?, ?> handler : List.<EndpointHandler<?, ?>>of(new Handler(),
                 new TakesNoParameters(), new NamesItThroughItsSuperclass())) {
             assertEquals(Optional.empty(), TypedEndpointRules.problem(handler,
                 new EndpointContract(CREATE, SESSION, 201), CLASSES), handler.getClass().getSimpleName());

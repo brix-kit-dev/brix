@@ -22,8 +22,8 @@ import io.runtime.orchestrator.operational.OperationalBootstrapContext;
 import io.runtime.orchestrator.operational.OperationalContext;
 import io.runtime.orchestrator.operational.PlatformOperationalModule;
 import io.runtime.sdk.plugin.BrixHealth;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * The sample's operational module, only in these tests. It owns no data: an operator's change reaches sample-orders
@@ -73,8 +73,8 @@ public final class SampleOperationsModule implements PlatformOperationalModule {
     record AdjustQuantityRequest(long tenantId, long orderId, int delta) {
     }
 
-    /** A typed handler, as a plugin's: the runtime writes the status the descriptor declares. */
-    private static final class AdjustQuantity implements TypedEndpointHandler<AdjustQuantityRequest, AdjustedOrder> {
+    /** A handler like a plugin's: the runtime writes the status the descriptor declares. */
+    private static final class AdjustQuantity implements EndpointHandler<AdjustQuantityRequest, AdjustedOrder> {
 
         private final SampleOrderAdministration orders;
 

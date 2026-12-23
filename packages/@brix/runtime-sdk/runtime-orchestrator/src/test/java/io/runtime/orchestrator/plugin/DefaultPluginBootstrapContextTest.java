@@ -23,8 +23,14 @@ import org.junit.jupiter.api.Test;
 
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
 import io.runtime.orchestrator.endpoint.TestEndpointContracts;
+import io.runtime.orchestrator.endpoint.TestEndpointHandlers;
+import io.runtime.sdk.plugin.EndpointHandler;
+import io.runtime.sdk.plugin.HandlerFactory;
 
 class DefaultPluginBootstrapContextTest {
+
+    private static final HandlerFactory<EndpointHandler<?, ?>> OK =
+        context -> TestEndpointHandlers.typed(invocation -> "ok");
 
     @Test
     void anEndpointFactoryIsRecordedUnderTheEndpointItsHandlerIdNames() {
@@ -32,14 +38,14 @@ class DefaultPluginBootstrapContextTest {
         DefaultPluginBootstrapContext context = new DefaultPluginBootstrapContext(
             tenantList("tenant.list-handler"));
 
-        context.bindEndpointHandlerFactory("tenant.list-handler", pluginContext -> request -> "ok");
+        context.bindEndpointHandlerFactory("tenant.list-handler", OK);
 
         assertEquals(java.util.Set.of("tenant.list"), context.endpointHandlerFactories().keySet());
         assertThrows(PluginRuntimeException.class,
-            () -> context.bindEndpointHandlerFactory("tenant.list-handler", pluginContext -> request -> "ok"),
+            () -> context.bindEndpointHandlerFactory("tenant.list-handler", OK),
             "one binding per endpoint");
         assertThrows(PluginRuntimeException.class,
-            () -> context.bindEndpointHandlerFactory("tenant.detail-handler", pluginContext -> request -> "ok"));
+            () -> context.bindEndpointHandlerFactory("tenant.detail-handler", OK));
         assertThrows(NullPointerException.class,
             () -> new DefaultPluginBootstrapContext(tenantList("tenant.list-handler"))
                 .bindEndpointHandlerFactory("tenant.list-handler", null), "a binding without its factory");
@@ -52,7 +58,7 @@ class DefaultPluginBootstrapContextTest {
             tenantList("tenant.list-handler"));
 
         PluginRuntimeException refused = assertThrows(PluginRuntimeException.class,
-            () -> context.bindEndpointHandlerFactory("tenant.list", pluginContext -> request -> "ok"));
+            () -> context.bindEndpointHandlerFactory("tenant.list", OK));
 
         assertTrue(refused.getMessage().endsWith("attempted to bind undeclared endpoint handler 'tenant.list'"),
             refused.getMessage());

@@ -34,8 +34,8 @@ import tools.jackson.databind.JsonNode;
 
 import io.runtime.sdk.plugin.AccessDecision;
 import io.runtime.sdk.plugin.AccessScope;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Dispatcher authorization step: every rejection happens before the handler.
@@ -438,7 +438,7 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
         }
     }
 
-    private static final class RecordingHandler implements TypedEndpointHandler<JsonNode, Object> {
+    private static final class RecordingHandler implements EndpointHandler<JsonNode, Object> {
 
         private final List<EndpointInvocation<JsonNode>> invocations = new ArrayList<>();
 

@@ -15,8 +15,8 @@ import io.brix.samples.orders.api.PlacedOrder;
 import io.brix.samples.orders.core.InvalidOrderException;
 import io.brix.samples.orders.core.OrderPlacement;
 import io.brix.samples.orders.core.SampleOrder;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * {@code POST /api/sample-orders/orders} with {@code {"sku": ..., "quantity": ...}}: places the order in the caller's
@@ -35,7 +35,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * @author Brix Platform Authors
  * @since 3.2.0
  */
-final class PlaceOrder implements TypedEndpointHandler<PlaceOrderRequest, PlacedOrder> {
+final class PlaceOrder implements EndpointHandler<PlaceOrderRequest, PlacedOrder> {
 
     private final OrderPlacement orders;
 

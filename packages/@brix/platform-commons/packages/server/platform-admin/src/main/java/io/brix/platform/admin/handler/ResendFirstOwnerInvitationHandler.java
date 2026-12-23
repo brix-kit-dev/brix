@@ -13,8 +13,8 @@ import io.brix.platform.tenant.internal.ResendFirstOwnerInvitationCommand;
 import io.brix.platform.audit.api.PlatformAuditActions;
 import io.brix.platform.tenant.internal.TenantAdministration;
 import io.runtime.orchestrator.operational.OperationalContext;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Operational handler that asks the tenant Owner to resend FIRST_OWNER invite.
@@ -27,7 +27,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * @since 3.2.0
  */
 public final class ResendFirstOwnerInvitationHandler
-        implements TypedEndpointHandler<ResendFirstOwnerInvitationRequest, FirstOwnerInvitationDto> {
+        implements EndpointHandler<ResendFirstOwnerInvitationRequest, FirstOwnerInvitationDto> {
 
     private final TenantAdministration tenantAdministration;
     private final PlatformOperationAudit audit;

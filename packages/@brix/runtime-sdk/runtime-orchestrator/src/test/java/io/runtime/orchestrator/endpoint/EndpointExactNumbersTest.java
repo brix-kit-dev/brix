@@ -30,12 +30,12 @@ import org.junit.jupiter.api.Test;
 
 import tools.jackson.databind.json.JsonMapper;
 
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
- * A typed endpoint sees the numbers the client wrote, and a repeated call gets the digits of the first answer (root
+ * An endpoint sees the numbers the client wrote, and a repeated call gets the digits of the first answer (root
  * BRX-RS-MANIFEST-022, MANIFEST-018; standard-link plan queue item 7, D123, D124). Each call is made as the runtime's
  * controller makes it: the body as the host's mapper reads it, and the same text read with every decimal digit.
  */
@@ -55,7 +55,7 @@ class EndpointExactNumbersTest {
     private final AtomicReference<EndpointInvocation<?>> received = new AtomicReference<>();
     private final Records records = new Records();
 
-    final class Pay implements TypedEndpointHandler<Payment, Paid> {
+    final class Pay implements EndpointHandler<Payment, Paid> {
         @Override
         public CompletionStage<Paid> handle(EndpointInvocation<Payment> invocation) {
             received.set(invocation);

@@ -86,7 +86,6 @@ import io.runtime.sdk.plugin.PluginBootstrapContext;
 import io.runtime.sdk.plugin.PluginContext;
 import io.runtime.sdk.plugin.PluginLifecycleState;
 import io.runtime.sdk.plugin.TaskInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 import io.runtime.sdk.query.ContractSchema;
 
 class PluginRuntimeManagerTest {
@@ -1277,12 +1276,12 @@ class PluginRuntimeManagerTest {
     }
 
     @Test
-    void anEndpointWhoseHandlerIsNotTypedStopsThePlugin() {
-        // Root BRX-RS-MANIFEST-018, MANIFEST-022; convergence list point 45k-2a: the runtime checks every request and
-        // response against the endpoint's schemas, which a handler of another shape would go around.
+    void anEndpointWhoseHandlerNamesNoRequestTypeStopsThePlugin() {
+        // Root BRX-RS-MANIFEST-018, MANIFEST-022; convergence list point 45k-2b-3: the runtime reads the request into
+        // the type the handler's class names, and a lambda's class names none.
         RecordingPlugin plugin = new RecordingPlugin();
         plugin.endpointId = "tenant.list";
-        plugin.endpointHandler = (EndpointHandler<Object, Object>) request -> "ok";
+        plugin.endpointHandler = (EndpointHandler<Void, String>) invocation -> CompletableFuture.completedFuture("ok");
         PluginRuntimeManager refused = manager(List.of(plugin), Map.of(plugin,
             PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME)
                 .endpoint(tenantList("tenant.list"))
@@ -1291,7 +1290,7 @@ class PluginRuntimeManagerTest {
 
         PluginRuntimeException failure = assertThrows(PluginRuntimeException.class, refused::start);
         assertTrue(failure.getMessage().startsWith(
-            "Plugin 'plugin-a' endpoint 'tenant.list' has a handler that is not a TypedEndpointHandler"),
+            "Plugin 'plugin-a' endpoint 'tenant.list' has a handler whose class names no request type"),
             failure.getMessage());
     }
 
@@ -1485,7 +1484,7 @@ class PluginRuntimeManagerTest {
         assertEquals("t-1", ((tools.jackson.databind.JsonNode) response.body()).get("id").asString());
     }
 
-    /** A plugin whose one endpoint has a typed handler. */
+    /** A plugin with one endpoint, which answers with the thing it created. */
     static final class TypedPlugin implements BrixPlugin {
 
         @Override

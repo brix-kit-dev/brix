@@ -43,7 +43,7 @@ class SdkSurfaceTest {
             "EndpointInvocation", "EndpointResponse", "EventHandler", "EventInvocation", "ExecutionIdentity",
             "HandlerFactory", "IdempotencyContext", "InvocationScope", "ManagedTask", "PluginBootstrapContext",
             "PluginContext", "PluginIdentity", "PluginLifecycleState", "PublisherDecision", "QueryHandler",
-            "QueryInvocation", "TaskInvocation", "TraceContext", "TypedEndpointHandler"), types().get("plugin"));
+            "QueryInvocation", "TaskInvocation", "TraceContext"), types().get("plugin"));
         assertEquals(List.of("Since"), types().get("annotation"));
     }
 

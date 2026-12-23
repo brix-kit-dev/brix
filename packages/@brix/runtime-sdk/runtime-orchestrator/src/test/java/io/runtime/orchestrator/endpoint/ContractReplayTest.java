@@ -37,9 +37,9 @@ import io.runtime.sdk.capability.UnitOfWork;
 import io.runtime.sdk.error.BrixException;
 import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.error.ErrorCode;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * An operational endpoint that replays its results (root BRX-RS-HOST-020, MANIFEST-018, MANIFEST-022; idempotency design
@@ -114,7 +114,7 @@ class ContractReplayTest {
         }
     }
 
-    final class Handler implements TypedEndpointHandler<CreateThing, Object> {
+    final class Handler implements EndpointHandler<CreateThing, Object> {
         @Override
         public CompletionStage<Object> handle(EndpointInvocation<CreateThing> invocation) {
             handled++;

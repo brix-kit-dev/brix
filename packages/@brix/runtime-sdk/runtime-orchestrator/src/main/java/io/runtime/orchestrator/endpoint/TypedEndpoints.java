@@ -33,11 +33,11 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.type.TypeFactory;
 
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointResponse;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
- * The runtime's half of a {@link TypedEndpointHandler} (root BRX-RS-MANIFEST-022, §5.4; standard-link plan L7.2,
+ * The runtime's half of an {@link EndpointHandler} (root BRX-RS-MANIFEST-022, §5.4; standard-link plan L7.2,
  * L7.3, D58, D59).
  *
  * <ul>
@@ -45,11 +45,11 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  *   method, together with the path variables, as one JSON object. Parameters are typed by the request schema's
  *   properties: integers, numbers, booleans and arrays of them. Its numbers are the ones the client wrote: a decimal
  *   keeps every digit, and none is longer written out than the host's parser takes one (queue item 7, D123, D124).
- *   The object is checked against the request schema, then read into the handler's {@code B}: the type its class
+ *   The object is checked against the request schema, then read into the handler's {@code I}: the type its class
  *   names, in its {@code implements} clause or through a superclass or an interface. {@code Void} names a request
  *   without parameters, {@code JsonNode} or {@code ObjectNode} the object itself. The runtime starts no handler whose
  *   class names none, such as a lambda, and none that names {@code Object} (convergence list point 45k-2b-3).</li>
- *   <li>The response: the handler's {@code R}, checked against the response schema, with the declared status; a
+ *   <li>The response: the handler's {@code O}, checked against the response schema, with the declared status; a
  *   {@code 204} has no body.</li>
  * </ul>
  *
@@ -74,16 +74,16 @@ final class TypedEndpoints {
     }
 
     /**
-     * The request of a typed handler.
+     * The request of a handler.
      *
-     * @param value what the handler gets, its {@code B}
+     * @param value what the handler gets, its {@code I}
      * @param tree the request the schema checked, which a replayed endpoint's fingerprint is taken from
      */
     record Input(Object value, JsonNode tree) {
     }
 
     /**
-     * Builds and checks the request of a typed handler.
+     * Builds and checks the request of a handler.
      *
      * @param route the route
      * @param handler its handler
@@ -93,11 +93,11 @@ final class TypedEndpoints {
      * @param query the query parameters
      * @param pathVariables the path variables
      * @return the request
-     * @throws EndpointRequestInvalidException when it breaks the request schema or does not read as {@code B}
+     * @throws EndpointRequestInvalidException when it breaks the request schema or does not read as {@code I}
      * @throws IllegalStateException when a schema is not on the class path, or the handler's class names no request
      *     type: the runtime starts neither
      */
-    Input input(EndpointRoute route, TypedEndpointHandler<?, ?> handler, String method, JsonNode body,
+    Input input(EndpointRoute route, EndpointHandler<?, ?> handler, String method, JsonNode body,
             Map<String, List<String>> query, Map<String, String> pathVariables) {
         EndpointContract contract = route.contract();
         // Convergence list point 45k-2b-1: both schemas come first. The runtime starts no endpoint without them, so one
@@ -159,7 +159,7 @@ final class TypedEndpoints {
     }
 
     /**
-     * Waits for a typed handler's response, no longer than the deadline.
+     * Waits for a handler's response, no longer than the deadline.
      *
      * @param route the route
      * @param stage what the handler returned
@@ -195,10 +195,10 @@ final class TypedEndpoints {
     }
 
     /**
-     * Checks a typed handler's response and answers with the declared status.
+     * Checks a handler's response and answers with the declared status.
      *
      * @param route the route
-     * @param result the handler's {@code R}
+     * @param result the handler's {@code O}
      * @return the response
      * @throws EndpointResponseInvalidException when it breaks the response schema
      */
@@ -268,7 +268,7 @@ final class TypedEndpoints {
     }
 
     /**
-     * The {@code B} a handler's class names, in its {@code implements} clause or through a superclass or an interface,
+     * The {@code I} a handler's class names, in its {@code implements} clause or through a superclass or an interface,
      * as Jackson resolves it (convergence list point 45k-2b-3).
      *
      * @param handler the handler's class
@@ -276,7 +276,7 @@ final class TypedEndpoints {
      *     {@code Object}, which an unbound type variable is too
      */
     static Optional<JavaType> requestType(Class<?> handler) {
-        JavaType[] named = TYPES.findTypeParameters(TYPES.constructType(handler), TypedEndpointHandler.class);
+        JavaType[] named = TYPES.findTypeParameters(TYPES.constructType(handler), EndpointHandler.class);
         return named.length == 0 || named[0].hasRawClass(Object.class) ? Optional.empty() : Optional.of(named[0]);
     }
 
@@ -288,7 +288,7 @@ final class TypedEndpoints {
      */
     static String namesNoRequestType(Object handler) {
         return "has a handler whose class names no request type (" + handler.getClass().getName() + "): the runtime "
-            + "reads the request into the B of TypedEndpointHandler<B, R>, so it starts only a class that names a B "
+            + "reads the request into the I of EndpointHandler<I, O>, so it starts only a class that names an I "
             + "other than Object, Void for a request without parameters; a lambda or a method reference names none";
     }
 }

@@ -39,11 +39,11 @@ import tools.jackson.databind.json.JsonMapper;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.sdk.plugin.AccessDecision;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
 import io.runtime.sdk.plugin.IdempotencyContext;
 import io.runtime.sdk.plugin.TraceContext;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Default in-process endpoint dispatcher backed by an immutable route snapshot.
@@ -293,7 +293,7 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
         // Root BRX-RS-MANIFEST-022: only then is the request normalized, its body read first (queue item 10, Q10b, D130):
         // a body that is not JSON text is an invalid request (D131), one of another content type is not read (D132).
         // It is read once, keeping every decimal digit (D123; convergence list point 45k-2b-2). The request is then
-        // checked against its schema: every handler is typed (convergence list point 45k-2a).
+        // checked against its schema.
         JsonNode sent = body.read();
         TypedEndpoints.Input input = typed.input(route, route.handler(), method, sent, queryParameters,
             match.pathVariables());
@@ -353,7 +353,7 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
     private Object invokeHandler(EndpointRoute route, EndpointInvocation<Object> invocation, AtomicBoolean cancelled,
             EndpointReplay.Call replay) {
         // Root BRX-RS-DATA-028: the unit of work commits once the stage has completed and the response checks.
-        TypedEndpointHandler<Object, Object> handler = (TypedEndpointHandler<Object, Object>) route.handler();
+        EndpointHandler<Object, Object> handler = (EndpointHandler<Object, Object>) route.handler();
         Supplier<Object> call = () -> typed.output(route, TypedEndpoints.await(route, handler.handle(invocation),
             invocation.deadline(), () -> cancelled.set(true)));
         if (replay != null && route.contract().replay().throughContract()) {

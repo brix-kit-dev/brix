@@ -31,8 +31,8 @@ import io.brix.platform.audit.internal.PlatformAuditPage;
 import io.brix.platform.audit.internal.PlatformAuditQuery;
 import io.brix.platform.audit.internal.PlatformAuditRejectedException;
 import io.runtime.orchestrator.operational.OperationalContext;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * The platform console's audit query (super-admin §6: {@code GET /api/platform/audit-logs},
@@ -49,7 +49,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * {@code platform-admin.audit_query_invalid}, 400 by its category (standard-link queue item 39, 39d, D263).</p>
  */
 public final class ListPlatformAuditLogsHandler
-        implements TypedEndpointHandler<PlatformAuditListRequest, PlatformPageDto<PlatformAuditLogDto>> {
+        implements EndpointHandler<PlatformAuditListRequest, PlatformPageDto<PlatformAuditLogDto>> {
 
     private static final int DEFAULT_SIZE = 20;
 

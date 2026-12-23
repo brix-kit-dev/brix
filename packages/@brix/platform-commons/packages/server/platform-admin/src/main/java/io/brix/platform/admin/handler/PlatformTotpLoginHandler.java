@@ -15,8 +15,8 @@ import io.runtime.orchestrator.operational.OperationalContext;
 import io.runtime.sdk.capability.AuthFlowCapability;
 import io.runtime.sdk.capability.AuthFlowCapability.AuthFlowException;
 import io.runtime.sdk.capability.AuthFlowCapability.MfaVerifyCommand;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * The second step of a platform administrator's login, the code of the authenticator app, until identity-auth M1
@@ -29,7 +29,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * before the handler.</p>
  */
 public final class PlatformTotpLoginHandler
-        implements TypedEndpointHandler<PlatformTotpLoginRequest, PlatformLoginResponse> {
+        implements EndpointHandler<PlatformTotpLoginRequest, PlatformLoginResponse> {
 
     private final AuthFlowCapability authFlow;
 

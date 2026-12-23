@@ -13,8 +13,8 @@ import java.util.concurrent.CompletionStage;
 import io.brix.samples.shipping.api.FindShipmentRequest;
 import io.brix.samples.shipping.api.Shipment;
 import io.brix.samples.shipping.core.ShipmentDesk;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * {@code GET /api/sample-shipping/shipments/{orderId}}: the shipment of an order in the caller's tenant.
@@ -26,7 +26,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * @author Brix Platform Authors
  * @since 3.2.0
  */
-final class FindShipment implements TypedEndpointHandler<FindShipmentRequest, Shipment> {
+final class FindShipment implements EndpointHandler<FindShipmentRequest, Shipment> {
 
     private final ShipmentDesk shipments;
 

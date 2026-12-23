@@ -60,7 +60,7 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 
 /**
- * A platform operator's typed endpoint, end to end on PostgreSQL (idempotency design §5.6, D78 to D85; root
+ * A platform operator's endpoint, end to end on PostgreSQL (idempotency design §5.6, D78 to D85; root
  * BRX-RS-HOST-014, HOST-019, HOST-020, MANIFEST-018): the runtime holds it to its schemas and its declared status as it
  * does a plugin's endpoint, and the write happens in sample-orders' own unit of work, in the tenant the command names.
  * The key goes with that write, so a repeated call changes nothing, and a call that stopped after the owner committed

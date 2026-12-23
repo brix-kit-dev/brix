@@ -37,9 +37,9 @@ import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.EndpointRouteDeclaration;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptorLoader;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EndpointResponse;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -282,7 +282,7 @@ class PlatformAdminEndpointAuthorizationTest {
                 endpoint.path(),
                 endpoint.accessPolicy(),
                 // Convergence list point 45k-2b-3: a class that names its request type; the runtime starts no lambda.
-                new TypedEndpointHandler<JsonNode, Object>() {
+                new EndpointHandler<JsonNode, Object>() {
                     @Override
                     public CompletionStage<Object> handle(EndpointInvocation<JsonNode> invocation) {
                         counter.incrementAndGet();

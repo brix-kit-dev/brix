@@ -75,8 +75,6 @@ import io.runtime.sdk.plugin.HandlerFactory;
 import io.runtime.sdk.plugin.ManagedTask;
 import io.runtime.sdk.plugin.PluginContext;
 import io.runtime.sdk.plugin.PluginLifecycleState;
-import io.runtime.sdk.plugin.QueryHandler;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 import io.runtime.sdk.query.ContractSchema;
 
 /**
@@ -1017,7 +1015,7 @@ public final class PluginRuntimeManager {
             plugin.provider.onStart(context);
             plugin.eventHandlers = createEventHandlers(plugin.id(), bootstrapContext.eventHandlerFactories(), context);
             // Root BRX-RS-MANIFEST-019: every other handler is created by its factory with the plugin's context.
-            plugin.endpointHandlers = typedEndpointHandlers(plugin,
+            plugin.endpointHandlers = checkedEndpointHandlers(plugin,
                 create(plugin.id(), "endpoint", bootstrapContext.endpointHandlerFactories(), context));
             plugin.commandHandlers = typedCommandHandlers(plugin.id(), plugin.descriptor,
                 create(plugin.id(), "command", bootstrapContext.commandHandlerFactories(), context));
@@ -1147,23 +1145,21 @@ public final class PluginRuntimeManager {
     }
 
     /**
-     * Every endpoint's handler is typed, and its request and response schemas are on the plugin's class path (root
-     * BRX-RS-MANIFEST-017, MANIFEST-018; standard-link plan L7.2; convergence list point 45k-2a): the runtime checks
-     * every request and response against them.
+     * Every endpoint's handler names its request type, and its request and response schemas are on the plugin's class
+     * path (root BRX-RS-MANIFEST-017, MANIFEST-018; standard-link plan L7.2; convergence list points 45k-2a and
+     * 45k-2b-3): the runtime checks every request and response against them.
      */
-    private static Map<String, TypedEndpointHandler<?, ?>> typedEndpointHandlers(ManagedPlugin plugin,
+    private static Map<String, EndpointHandler<?, ?>> checkedEndpointHandlers(ManagedPlugin plugin,
             Map<String, EndpointHandler<?, ?>> handlers) {
         ClassLoader classes = plugin.provider.getClass().getClassLoader();
-        Map<String, TypedEndpointHandler<?, ?>> typed = new LinkedHashMap<>();
         handlers.forEach((endpointId, handler) -> {
             PluginRuntimeDescriptor.EndpointDeclaration declaration =
                 plugin.descriptor.endpointDeclarations().get(endpointId);
             TypedEndpointRules.problem(handler, declaration.contract(), classes).ifPresent(problem -> {
                 throw new PluginRuntimeException("Plugin '" + plugin.id() + "' endpoint '" + endpointId + "' " + problem);
             });
-            typed.put(endpointId, (TypedEndpointHandler<?, ?>) handler);
         });
-        return Map.copyOf(typed);
+        return Map.copyOf(handlers);
     }
 
     /** Every declared task has its factory, and every factory its declaration (root BRX-RS-MANIFEST-026). */
@@ -1481,7 +1477,7 @@ public final class PluginRuntimeManager {
             if (plugin.state.lifecycleState() != PluginLifecycleState.STARTED) {
                 continue;
             }
-            for (Map.Entry<String, TypedEndpointHandler<?, ?>> binding : plugin.endpointHandlers.entrySet()) {
+            for (Map.Entry<String, EndpointHandler<?, ?>> binding : plugin.endpointHandlers.entrySet()) {
                 PluginRuntimeDescriptor.EndpointDeclaration declaration =
                     plugin.descriptor.endpointDeclarations().get(binding.getKey());
                 routes.add(new EndpointRoute(
@@ -1552,7 +1548,7 @@ public final class PluginRuntimeManager {
 
         private final BrixPlugin provider;
         private final PluginRuntimeDescriptor descriptor;
-        private Map<String, TypedEndpointHandler<?, ?>> endpointHandlers = Map.of();
+        private Map<String, EndpointHandler<?, ?>> endpointHandlers = Map.of();
         private Map<String, CreatedCommandHandler> commandHandlers = Map.of();
         private Map<String, CreatedEventHandler> eventHandlers = Map.of();
         private Map<String, PublishedQuery> queries = Map.of();

@@ -15,8 +15,8 @@ import io.runtime.orchestrator.operational.OperationalContext;
 import io.runtime.sdk.capability.AuthFlowCapability;
 import io.runtime.sdk.capability.AuthFlowCapability.AuthFlowException;
 import io.runtime.sdk.capability.AuthFlowCapability.LoginCommand;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * The first step of a platform administrator's login, until identity-auth M1 slice 4 deletes it.
@@ -26,7 +26,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * (convergence list point 45k-1). The login owner's refusals still choose their status through
  * {@link PlatformEndpointErrors} (EX-2026-002, D262). The runtime refuses a tenant context before the handler.</p>
  */
-public final class PlatformLoginHandler implements TypedEndpointHandler<PlatformLoginRequest, PlatformLoginResponse> {
+public final class PlatformLoginHandler implements EndpointHandler<PlatformLoginRequest, PlatformLoginResponse> {
 
     private final AuthFlowCapability authFlow;
 

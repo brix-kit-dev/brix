@@ -15,8 +15,8 @@ import io.brix.platform.tenant.internal.PlatformPageView;
 import io.brix.platform.tenant.internal.PlatformTenantView;
 import io.brix.platform.tenant.internal.TenantAdministration;
 import io.runtime.orchestrator.operational.OperationalContext;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * Operational handler for the tenant list endpoint.
@@ -29,7 +29,7 @@ import io.runtime.sdk.plugin.TypedEndpointHandler;
  * (standard-link queue item 39, 39i, D271).</p>
  */
 public final class ListPlatformTenantsHandler
-        implements TypedEndpointHandler<PlatformTenantListRequest, PlatformPageDto<PlatformTenantDto>> {
+        implements EndpointHandler<PlatformTenantListRequest, PlatformPageDto<PlatformTenantDto>> {
 
     private final TenantAdministration tenantAdministration;
 

@@ -60,8 +60,8 @@ import io.runtime.sdk.capability.NotificationRequest;
 import io.runtime.sdk.capability.NotificationTemplateKeys;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
+import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
-import io.runtime.sdk.plugin.TypedEndpointHandler;
 
 /**
  * A notification sent in an owner's unit of work goes out at the last moment before the commit, after every write of
@@ -218,7 +218,7 @@ class NotificationAtCommitTest {
     private DefaultPluginEndpointDispatcher dispatcher(
             Function<EndpointInvocation<JsonNode>, CompletionStage<Map<String, Integer>>> work) {
         // Convergence list point 45k-2b-3: a class that names its request type; the runtime starts no lambda.
-        TypedEndpointHandler<JsonNode, Map<String, Integer>> handler = typed(work);
+        EndpointHandler<JsonNode, Map<String, Integer>> handler = typed(work);
         PersistenceCapability owner = environment.persistence;
         OwnerPersistenceProvider host = new OwnerPersistenceProvider() {
             @Override
