@@ -393,7 +393,7 @@ class ArchitectureTest {
 - Other modules use other profiles: `adapterProfile()` for infrastructure adapters, `sdkProfile()` for the SDK,
   `commonsProfile()` for platform commons and `operationalProfile()` for platform operational modules
   ([what it refuses](./testing.md#platform-operational-modules)). A platform plugin, such as platform-audit, runs
-  both `pluginProfile()` and `commonsProfile()`. `hostProfile()` and `coreProfileV2()` are deprecated since 3.2.0.
+  both `pluginProfile()` and `commonsProfile()`. `hostProfile()` is deprecated since 3.2.0.
 - In the brix repository, a test fails the build when a plugin or operational module has no such test or calls the
   profile of another kind, judged by the module's `moduleKind` in its plugin's manifest or its operational descriptor.
   It also fails when an api module declares a dependency other than `io.brix:runtime-sdk-api` outside test scope, and

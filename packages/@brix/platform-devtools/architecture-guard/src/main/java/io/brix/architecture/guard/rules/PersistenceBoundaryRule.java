@@ -74,9 +74,6 @@ public final class PersistenceBoundaryRule {
         "org.springframework.transaction..", "jakarta.transaction..", "javax.transaction.."
     };
 
-    /** Where a module lists its classes that used Spring's transaction API or JTA when the rule reached them. */
-    public static final String KNOWN_TRANSACTION_USERS = "META-INF/brix/guard/spring-transaction-users.txt";
-
     /**
      * The container's ways to repositories and entities: Spring Data's repository configuration
      * ({@code @EnableJpaRepositories}, {@code @EnableJpaAuditing}, the bootstrap modes and extensions), Spring Data's
@@ -95,12 +92,6 @@ public final class PersistenceBoundaryRule {
     private static final Set<String> CONTAINER_PERSISTENCE_TYPES = Set.of(
         "org.springframework.stereotype.Repository",
         "org.springframework.context.annotation.ComponentScan", "org.springframework.context.annotation.ComponentScans");
-
-    /**
-     * Where a module lists its classes that let the container build repositories, register entities or scan components
-     * when the rule reached them.
-     */
-    public static final String KNOWN_CONTAINER_PERSISTENCE_USERS = "META-INF/brix/guard/container-persistence-users.txt";
 
     /** The persistence API DATA-024's whitelist governs. */
     private static final String[] PERSISTENCE_API = {
@@ -168,12 +159,6 @@ public final class PersistenceBoundaryRule {
 
     private static final String JAKARTA_PERSISTENCE = "jakarta.persistence.";
 
-    /**
-     * Where a module lists its classes that already used the persistence API outside DATA-024's whitelist when the rule
-     * reached them.
-     */
-    public static final String KNOWN_OUTSIDE_WHITELIST_USERS = "META-INF/brix/guard/persistence-outside-whitelist-users.txt";
-
     /** Spring Data's query annotation: JPQL unless {@code nativeQuery = true}. */
     private static final String QUERY = "org.springframework.data.jpa.repository.Query";
 
@@ -240,47 +225,34 @@ public final class PersistenceBoundaryRule {
 
     /**
      * Refuses Spring's transaction API and JTA: {@code @Transactional}, {@code TransactionTemplate}, a transaction
-     * manager, transaction synchronizations and transactional event listeners. A class listed in
-     * {@value #KNOWN_TRANSACTION_USERS} of its module is let through, by this rule only, its nested classes too.
-     *
-     * <p>A module may hold nothing but listed classes, so the rule selects every class and its condition lets the listed
-     * ones through (see {@link KnownViolations}).</p>
+     * manager, transaction synchronizations and transactional event listeners.
      *
      * @return ArchUnit rule instance
      */
     public static ArchRule noSpringTransactionApi() {
         return classes()
-                .should(new NotDependOnUnlisted("not use Spring's transaction API or JTA", TRANSACTION_API, Set.of(),
-                        KnownViolations.read(KNOWN_TRANSACTION_USERS, KnownViolations.classLoader())))
+                .should(new NotDependOn("not use Spring's transaction API or JTA", TRANSACTION_API, Set.of()))
                 .because("root A-13, DATA-025, DATA-028, DATA-029: the runtime opens the owner's unit of work around "
                         + "every entry; narrow a part of it with PersistenceCapability.unitOfWork(), never with "
-                        + "@Transactional, a TransactionTemplate or a transaction manager. A class that already did is "
-                        + "listed in " + KNOWN_TRANSACTION_USERS + " of its module, and the lists only shrink");
+                        + "@Transactional, a TransactionTemplate or a transaction manager");
     }
 
     /**
      * Refuses the container's ways to repositories and entities: {@code @EnableJpaRepositories} and the rest of Spring
      * Data's repository configuration, Spring Data's repository factories and the infrastructure behind them, Spring
      * Boot's {@code @EntityScan} with its scanner and scanned packages, the {@code @Repository} stereotype and
-     * {@code @ComponentScan}. A class listed in {@value #KNOWN_CONTAINER_PERSISTENCE_USERS} of its module is let
-     * through, by this rule only, its nested classes too.
-     *
-     * <p>A module may hold nothing but listed classes, so the rule selects every class and its condition lets the listed
-     * ones through (see {@link KnownViolations}).</p>
+     * {@code @ComponentScan}.
      *
      * @return ArchUnit rule instance
      */
     public static ArchRule noContainerManagedPersistence() {
         return classes()
-                .should(new NotDependOnUnlisted("not let the container build repositories, register entities or scan "
-                        + "components", CONTAINER_PERSISTENCE, CONTAINER_PERSISTENCE_TYPES,
-                        KnownViolations.read(KNOWN_CONTAINER_PERSISTENCE_USERS, KnownViolations.classLoader())))
+                .should(new NotDependOn("not let the container build repositories, register entities or scan "
+                        + "components", CONTAINER_PERSISTENCE, CONTAINER_PERSISTENCE_TYPES))
                 .because("root A-13, DATA-025, DATA-026, DATA-027: a plugin declares its repository interfaces and "
                         + "takes each from PersistenceCapability.repository(Class) in its handler factory; the runtime "
                         + "creates it for the owner's persistence unit and checks it at startup, and registers the "
-                        + "owner's entities from the manifest. The container neither builds, scans nor injects them. "
-                        + "A class that already let it is listed in " + KNOWN_CONTAINER_PERSISTENCE_USERS
-                        + " of its module, and the lists only shrink");
+                        + "owner's entities from the manifest. The container neither builds, scans nor injects them");
     }
 
     /**
@@ -294,21 +266,18 @@ public final class PersistenceBoundaryRule {
      * writes: an annotation counts with the annotation type and the values set on it, not with the defaults of its
      * members ({@code @Query}'s default query rewriter belongs to {@code @Query}). What other rules refuse is left to
      * them: Spring Data Redis, the container's repository configuration and factories
-     * ({@link #noContainerManagedPersistence()}) and the native SQL annotations ({@link #noNativeSql()}). A class listed
-     * in {@value #KNOWN_OUTSIDE_WHITELIST_USERS} of its module is let through, by this rule only, its nested classes too.
+     * ({@link #noContainerManagedPersistence()}) and the native SQL annotations ({@link #noNativeSql()}).
      *
      * @return ArchUnit rule instance
      */
     public static ArchRule noPersistenceApiOutsideWhitelist() {
         return classes()
-                .should(new UseOnlyWhitelistedPersistenceApi(
-                        KnownViolations.read(KNOWN_OUTSIDE_WHITELIST_USERS, KnownViolations.classLoader())))
+                .should(new UseOnlyWhitelistedPersistenceApi())
                 .because("root A-13, DATA-024, DATA-025: a plugin maps its entities with the whitelisted Jakarta "
                         + "Persistence annotations and portable metadata, leaving column types, comments and foreign key "
                         + "definitions to the migrations, takes its keys from IdGeneratorCapability, declares Spring Data "
                         + "repository interfaces queried in JPQL and receives failures as PersistenceCapabilityException "
-                        + "codes; anything else waits for a root RFC. A class that already used more is listed in "
-                        + KNOWN_OUTSIDE_WHITELIST_USERS + " of its module, and the lists only shrink");
+                        + "codes; anything else waits for a root RFC");
     }
 
     /**
@@ -372,28 +341,20 @@ public final class PersistenceBoundaryRule {
                         + "persistence unit to the schema derived from the manifest's storageId");
     }
 
-    /**
-     * A class depends on nothing in the given packages and on none of the given types or their nested types, unless its
-     * module lists it.
-     */
-    private static final class NotDependOnUnlisted extends ArchCondition<JavaClass> {
+    /** A class depends on nothing in the given packages and on none of the given types or their nested types. */
+    private static final class NotDependOn extends ArchCondition<JavaClass> {
 
         private final PackageMatchers packages;
         private final Set<String> types;
-        private final Set<String> known;
 
-        NotDependOnUnlisted(String description, String[] packages, Set<String> types, Set<String> known) {
+        NotDependOn(String description, String[] packages, Set<String> types) {
             super(description);
             this.packages = PackageMatchers.of(packages);
             this.types = types;
-            this.known = known;
         }
 
         @Override
         public void check(JavaClass type, ConditionEvents events) {
-            if (KnownViolations.listed(type.getName(), known)) {
-                return;
-            }
             for (Dependency dependency : type.getDirectDependenciesFromSelf()) {
                 JavaClass target = dependency.getTargetClass().getBaseComponentType();
                 if (packages.test(target.getPackageName()) || KnownViolations.listed(target.getName(), types)) {
@@ -404,9 +365,9 @@ public final class PersistenceBoundaryRule {
     }
 
     /**
-     * A class uses the persistence API only as DATA-024 whitelists it, unless its module lists it. Annotation
-     * dependencies are judged by what the class writes: ArchUnit also counts the defaults of an annotation's members,
-     * which belong to the annotation, so they are set aside and the annotations are walked here instead.
+     * A class uses the persistence API only as DATA-024 whitelists it. Annotation dependencies are judged by what the
+     * class writes: ArchUnit also counts the defaults of an annotation's members, which belong to the annotation, so
+     * they are set aside and the annotations are walked here instead.
      */
     private static final class UseOnlyWhitelistedPersistenceApi extends ArchCondition<JavaClass> {
 
@@ -417,18 +378,13 @@ public final class PersistenceBoundaryRule {
         private final PackageMatchers whitelistedPackages = PackageMatchers.of(WHITELISTED_PACKAGES);
         private final PackageMatchers judgedElsewhere =
                 PackageMatchers.of(with(CONTAINER_PERSISTENCE, "org.springframework.data.redis.."));
-        private final Set<String> known;
 
-        UseOnlyWhitelistedPersistenceApi(Set<String> known) {
+        UseOnlyWhitelistedPersistenceApi() {
             super("only use the persistence API that DATA-024 whitelists");
-            this.known = known;
         }
 
         @Override
         public void check(JavaClass type, ConditionEvents events) {
-            if (KnownViolations.listed(type.getName(), known)) {
-                return;
-            }
             for (Dependency dependency : type.getDirectDependenciesFromSelf()) {
                 String description = dependency.getDescription();
                 if (!description.contains(ANNOTATED_WITH) && !description.contains(ANNOTATION_MEMBER)

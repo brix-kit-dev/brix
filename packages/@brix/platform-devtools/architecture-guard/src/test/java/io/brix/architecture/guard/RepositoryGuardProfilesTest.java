@@ -85,7 +85,7 @@ class RepositoryGuardProfilesTest {
     /** The profiles a module of each kind may run, at least one of them (D197). */
     private static final Map<String, List<String>> PROFILES = new TreeMap<>(Map.of(
         "plugin-api", List.of("pluginApiProfile"),
-        "plugin-core", List.of("pluginProfile", "coreProfileV2"),
+        "plugin-core", List.of("pluginProfile"),
         "plugin-server", List.of("pluginProfile"),
         OPERATIONAL, List.of("operationalProfile")));
 
@@ -168,7 +168,7 @@ class RepositoryGuardProfilesTest {
         Path core = module(repository, "plugins/booking/booking-core");
         Path server = module(repository, "plugins/booking/booking-server");
         manifest(server, "booking-api as plugin-api", "booking-core as plugin-core", "booking-server as plugin-server");
-        test(core, "@Disabled\n" + guardTest("coreProfileV2"));
+        test(core, "@Disabled\n" + guardTest("pluginProfile"));
         test(server, guardTest("pluginProfile")
             .replace("locations = ModuleClasses.class", "packages = \"io.brix.app.booking\""));
 
@@ -179,7 +179,7 @@ class RepositoryGuardProfilesTest {
             scan(repository).problems());
 
         test(api, guardTest("pluginApiProfile"));
-        test(core, guardTest("coreProfileV2"));
+        test(core, guardTest("pluginProfile"));
         test(server, guardTest("pluginProfile"));
         Scan scan = scan(repository);
         assertEquals(List.of(), scan.problems());
@@ -275,7 +275,7 @@ class RepositoryGuardProfilesTest {
             + "    // @ArchTest static final ArchTests API = BrixArchitectureRules.pluginApiProfile();\n"
             + "    /* @ArchTest static final ArchTests OLD = BrixArchitectureRules.pluginApiProfile(); */\n"
             + "    static final String WHY = \"BrixArchitectureRules.pluginApiProfile()\";\n}\n");
-        test(core, "/** Never {@code @Disabled} // nor {@code @ArchIgnore}. */\n" + guardTest("coreProfileV2")
+        test(core, "/** Never {@code @Disabled} // nor {@code @ArchIgnore}. */\n" + guardTest("pluginProfile")
             .replace("{\n", "{\n    static final String WHY = \"not @ArchIgnore'd, not // @Disabled\";\n"
                 + "    char c = '\"';\n"));
 

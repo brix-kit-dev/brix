@@ -26,10 +26,7 @@ import com.tngtech.archunit.lang.ArchRule;
 import io.brix.platform.fixture.CompliantPlatformService;
 import io.brix.platform.fixture.PlatformUsesRedis;
 import io.brix.platform.fixturepersistence.config.WiresPersistence;
-import io.brix.platform.fixturepersistence.containerlisted.ListedPersistenceConfiguration;
 import io.brix.platform.fixturepersistence.service.ManagesTransactions;
-import io.brix.platform.fixturepersistence.tx.ListedTransactionalService;
-import io.brix.platform.fixturepersistence.whitelistlisted.ListedLegacyEntity;
 import io.brix.samples.fixturealpha.core.AlphaPrice;
 import io.brix.samples.fixturepersistence.core.CheckedInvoice;
 import io.brix.samples.fixturepersistence.core.ClearingOrders;
@@ -179,26 +176,6 @@ class PersistenceBoundaryRuleTest {
     }
 
     @Test
-    @DisplayName("A class on the transaction list and its nested class pass the transaction rule, and only that rule")
-    void listedTransactionUserPassesItsRuleOnly() {
-        JavaClasses listed = importing(ListedTransactionalService.class, ListedTransactionalService.Inner.class);
-
-        assertDoesNotThrow(() -> PersistenceBoundaryRule.noSpringTransactionApi().check(listed));
-        AssertionError error = assertThrows(AssertionError.class, () -> PersistenceBoundaryRule.noJdbcApi().check(listed));
-        assertTrue(error.getMessage().contains(ListedTransactionalService.class.getName() + ".jdbc()"), error.getMessage());
-    }
-
-    @Test
-    @DisplayName("An unlisted class still fails the transaction rule in a module that lists another class")
-    void unlistedTransactionUserNextToAListedOneFails() {
-        AssertionError error = assertThrows(AssertionError.class, () -> PersistenceBoundaryRule.noSpringTransactionApi()
-            .check(importing(ListedTransactionalService.class, ManagesTransactions.class)));
-
-        assertTrue(error.getMessage().contains(ManagesTransactions.class.getName() + ".save()"), error.getMessage());
-        assertFalse(error.getMessage().contains(ListedTransactionalService.class.getName()), error.getMessage());
-    }
-
-    @Test
     @DisplayName("A plugin configuration that lets the container build repositories, scan entities or components fails")
     void containerManagedPersistenceFails() {
         String message = failureOf(PersistenceBoundaryRule.noContainerManagedPersistence(), WiresPersistence.class);
@@ -226,27 +203,6 @@ class PersistenceBoundaryRuleTest {
     void declaredRepositoryPasses() {
         assertDoesNotThrow(() -> PersistenceBoundaryRule.noContainerManagedPersistence()
             .check(importing(DeclaredOrders.class)));
-    }
-
-    @Test
-    @DisplayName("A class on the container list and its nested class pass the container rule, and only that rule")
-    void listedContainerUserPassesItsRuleOnly() {
-        JavaClasses listed = importing(ListedPersistenceConfiguration.class, ListedPersistenceConfiguration.Inner.class);
-
-        assertDoesNotThrow(() -> PersistenceBoundaryRule.noContainerManagedPersistence().check(listed));
-        AssertionError error = assertThrows(AssertionError.class, () -> PersistenceBoundaryRule.noJdbcApi().check(listed));
-        assertTrue(error.getMessage().contains(ListedPersistenceConfiguration.class.getName() + ".jdbc()"),
-            error.getMessage());
-    }
-
-    @Test
-    @DisplayName("An unlisted class still fails the container rule in a module that lists another class")
-    void unlistedContainerUserNextToAListedOneFails() {
-        AssertionError error = assertThrows(AssertionError.class, () -> PersistenceBoundaryRule
-            .noContainerManagedPersistence().check(importing(ListedPersistenceConfiguration.class, WiresPersistence.class)));
-
-        assertTrue(error.getMessage().contains(WiresPersistence.class.getName()), error.getMessage());
-        assertFalse(error.getMessage().contains(ListedPersistenceConfiguration.class.getName()), error.getMessage());
     }
 
     @Test
@@ -328,27 +284,6 @@ class PersistenceBoundaryRuleTest {
     void whitelistLeavesOtherRulesTheirParts() {
         assertDoesNotThrow(() -> PersistenceBoundaryRule.noPersistenceApiOutsideWhitelist().check(importing(
             WiresPersistence.class, NativeOrders.class, NamedNativeOrder.class, PlatformUsesRedis.class)));
-    }
-
-    @Test
-    @DisplayName("A class on the whitelist list and its nested class pass the whitelist rule, DDL in the mapping included, "
-        + "and only that rule")
-    void listedOutsideWhitelistUserPassesItsRuleOnly() {
-        JavaClasses listed = importing(ListedLegacyEntity.class, ListedLegacyEntity.Inner.class);
-
-        assertDoesNotThrow(() -> PersistenceBoundaryRule.noPersistenceApiOutsideWhitelist().check(listed));
-        AssertionError error = assertThrows(AssertionError.class, () -> PersistenceBoundaryRule.noJdbcApi().check(listed));
-        assertTrue(error.getMessage().contains(ListedLegacyEntity.class.getName() + ".jdbc()"), error.getMessage());
-    }
-
-    @Test
-    @DisplayName("An unlisted class still fails the whitelist rule in a module that lists another class")
-    void unlistedOutsideWhitelistUserNextToAListedOneFails() {
-        AssertionError error = assertThrows(AssertionError.class, () -> PersistenceBoundaryRule
-            .noPersistenceApiOutsideWhitelist().check(importing(ListedLegacyEntity.class, OutsideWhitelist.class)));
-
-        assertTrue(error.getMessage().contains(OutsideWhitelist.class.getName()), error.getMessage());
-        assertFalse(error.getMessage().contains(ListedLegacyEntity.class.getName()), error.getMessage());
     }
 
     @Test

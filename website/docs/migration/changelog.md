@@ -166,9 +166,7 @@ All notable changes to Brix Framework are documented here.
 - **An architecture test can read its own module's classes.** `ModuleClasses`, for `@AnalyzeClasses(locations = ...)`,
   gives the module's `target/classes`, whatever the packages, where a plugin's artifacts share package names. A module
   that has no classes yet, such as a new plugin's api or core module, has its rules reported as skipped, with the
-  reason, until it has classes; one with Java sources but no classes fails. A module lists the Spring MVC controllers
-  it already has in `META-INF/brix/guard/spring-mvc-controllers.txt` of its test resources, under an exemption;
-  another controller fails, and the lists only shrink.
+  reason, until it has classes; one with Java sources but no classes fails.
 - **A module lists the `@Value` reads it already has, member by member.** `ConfigViaCapabilityRule.noSpringValue`
   lets through the members a module names as `<class>#<member>` in `META-INF/brix/guard/spring-value-readers.txt` of
   its test resources, and nothing else: a new `@Value` field, method or parameter fails, in a listed class too. A
@@ -195,25 +193,20 @@ All notable changes to Brix Framework are documented here.
   (`@Index` in `@Table`, `@ForeignKey` in `@JoinColumn`), an empty value too; the migrations hold column types,
   comments, check constraints and foreign key definitions, and a long text is `length = Integer.MAX_VALUE`. An
   annotation counts with the values a class sets on it, not with its members' defaults (`@Query`'s default query
-  rewriter belongs to `@Query`). A module lists the classes that already used them
-  in `META-INF/brix/guard/spring-transaction-users.txt`, `META-INF/brix/guard/container-persistence-users.txt` or
-  `META-INF/brix/guard/persistence-outside-whitelist-users.txt` of its test resources, under an exemption, and the
-  lists only shrink. `coreProfileV2()` no longer lets `@Transactional` through at service boundaries. A plugin maps its
-  entities, declares Spring Data repository interfaces queried in JPQL, takes them from `PersistenceCapability` and
-  works in its unit of work; keys come from `IdGeneratorCapability`; the runtime registers the owner's entities from
-  the manifest, binds the owner's schema, runs the migrations and turns failures into `PersistenceCapabilityException`
-  codes. No plugin module of either repository uses any of the others.
+  rewriter belongs to `@Query`). A plugin maps its entities, declares Spring Data repository interfaces queried in
+  JPQL, takes them from `PersistenceCapability` and works in its unit of work; keys come from `IdGeneratorCapability`;
+  the runtime registers the owner's entities from the manifest, binds the owner's schema, runs the migrations and turns
+  failures into `PersistenceCapabilityException` codes. No plugin module of either repository uses any of the others.
 - **A plugin's api module has a profile of its own** (root BRX-RS-MANIFEST-006). `BrixArchitectureRules.pluginApiProfile()`
   runs every rule of the plugin profile and `ApiContractRule.onlyContractTypes`: an api class uses only the JDK's
   `java` packages, the L2A contract (`io.runtime.sdk`) and the classes of its own module, the ones its test imports.
   Spring and Spring Data, Jakarta APIs such as Bean Validation, Jackson, Swagger, Hibernate, Lombok's `@Generated` and
   any other library fail, annotation-only or class-retained, and so do another plugin's classes and the JDK's `javax`
-  packages. An annotation counts with the values a class sets on it, not with its members' defaults. A module lists
-  the classes that already used more in `META-INF/brix/guard/api-non-contract-users.txt` of its test resources, under
-  an exemption, and the list only shrinks. ArchUnit does not see an annotation written only on a type argument, such
-  as `List<@NotBlank String>`. The profile's `ApiContractRule.noRuntimeSide` keeps an api class from implementing or
-  reaching the runtime (root BRX-RS-MANIFEST-011, LAYER-005): no plugin SPI or `PluginContext`, no internal contract
-  provider, and no capability, capability handle or `CapabilityRegistry` (`TenantTarget` stays allowed).
+  packages. An annotation counts with the values a class sets on it, not with its members' defaults. ArchUnit does not
+  see an annotation written only on a type argument, such as `List<@NotBlank String>`. The profile's
+  `ApiContractRule.noRuntimeSide` keeps an api class from implementing or reaching the runtime (root
+  BRX-RS-MANIFEST-011, LAYER-005): no plugin SPI or `PluginContext`, no internal contract provider, and no capability,
+  capability handle or `CapabilityRegistry` (`TenantTarget` stays allowed).
   The platform's api modules, the samples' and the api module of a plugin `create-brix phase7 plugin` generates run
   `pluginApiProfile()` instead of `pluginProfile()`; none of them uses anything the two rules refuse.
 - **Every plugin and operational module of brix runs the guard profile of its kind, or the build fails.** The guard
@@ -221,12 +214,11 @@ All notable changes to Brix Framework are documented here.
   (root BRX-RS-MANIFEST-009): the `modules[]` of a plugin's `plugin-manifest.yaml` and an operational module's
   `platform-operational.yaml`. Each such module has a test under `src/test/java` that reads its classes with
   `@AnalyzeClasses(locations = ModuleClasses.class)`, has no `@Disabled` or `@ArchIgnore`, and calls the profile of
-  its kind: `pluginApiProfile()` for `plugin-api`, `pluginProfile()` (or the deprecated `coreProfileV2()`) for
-  `plugin-core`, `pluginProfile()` for `plugin-server` and `operationalProfile()` for `platform-operational`. A test
-  that calls the profile of another kind fails; `commonsProfile()` may come on top. A module with main classes under a
-  plugin root is listed by a manifest as one of the three plugin kinds, a manifest entry names a module of the
-  repository, and a module has one kind. The sixteen plugin and operational modules of brix pass. Architecture
-  Check's guard job and Code Coverage run it. See
+  its kind: `pluginApiProfile()` for `plugin-api`, `pluginProfile()` for `plugin-core` and `plugin-server` and
+  `operationalProfile()` for `platform-operational`. A test that calls the profile of another kind fails;
+  `commonsProfile()` may come on top. A module with main classes under a plugin root is listed by a manifest as one of
+  the three plugin kinds, a manifest entry names a module of the repository, and a module has one kind. The sixteen
+  plugin and operational modules of brix pass. Architecture Check's guard job and Code Coverage run it. See
   [Every Module Runs Its Profile](../guides/testing.md#every-module-runs-its-profile).
 - **An api module declares nothing but the L2A contract, and an api or core module registers nothing.** The same test
   fails when an api module's pom, or a parent pom of it, declares a dependency other than `io.brix:runtime-sdk-api`
@@ -1281,6 +1273,20 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **A plugin written for a container no longer passes the guard, and the lists and the profile of the old plugins are
+  gone** (root BRX-RS-MANIFEST-016, MANIFEST-021; standard-link plan §11.1, point 45x-1).
+  - `NoContainerAssemblyRule` of the plugin profile refuses what only a container acts on: of Spring everything but its
+    plain libraries, Spring Data's declarative repositories and the few types that still put the platform's own plugins
+    together; servlets and their filters, JAX-RS, WebSocket endpoints; injection, lifecycle callbacks, interceptors,
+    aspects and Bean Validation. In a plugin `@Cacheable`, `@PostConstruct` and `@Service` do nothing, and nobody is
+    told; a servlet filter or a `@ControllerAdvice` would handle the host's requests outside the runtime. No plugin
+    module of either repository uses any of it.
+  - A module can no longer list classes that the rules on Spring's transactions, the container's repositories, the
+    persistence whitelist, controllers and an api's contract types let through: no module had such a list any more. The
+    lists for `@Value`, JWT libraries and Spring Security crypto stay, for platform-auth, platform-identity and
+    platform-tenant.
+  - `BrixArchitectureRules.coreProfileV2()` is gone with `CoreProfileV2` and `CoreSpringBoundaryRule`: a core module
+    runs `pluginProfile()`, which refuses all it refused.
 - **The front end's view mode and tenant configuration** (multi-tenant BRX-TENANT-CONTRACT-002; standard-link plan
   §11.1, point 45w-4). No web host provided either, so a component that used one failed. The packages on npm (1.0.0)
   have none of it.
@@ -1915,10 +1921,11 @@ All notable changes to Brix Framework are documented here.
   - The plugin profile's messaging rules (`KafkaTemplate`, `RabbitTemplate`, `KafkaProducer`, `StreamBridge`,
     `JmsTemplate`, broker SDKs, the outbox implementation), the rule against the runtime's implementation and the rule
     against another data owner's repository likewise check every class of the module now, not only packages named
-    `core` (the repository rule also `service` and `app`). `NoSpringMvcControllerRule` replaces
-    `NoRestControllerInCoreRule`: a `@RestController` or `@Controller` is refused anywhere in plugin code (root
-    BRX-RS-MANIFEST-016, MANIFEST-021). Only the rules about a plugin's own layers still look at packages by name, and
-    a test of the guard names them: any other rule that checks nothing in a module without those packages fails it.
+    `core` (the repository rule also `service` and `app`). `NoContainerAssemblyRule` replaces
+    `NoRestControllerInCoreRule` (see Removed): a `@RestController` or `@Controller` is refused anywhere in plugin code
+    (root BRX-RS-MANIFEST-016, MANIFEST-021). Only the rules about a plugin's own layers still look at packages by
+    name, and a test of the guard names them: any other rule that checks nothing in a module without those packages
+    fails it.
   - The OkHttp rule of the plugin and host profiles named OkHttp's Maven group, `com.squareup.okhttp3`, and never fired;
     it names the package, `okhttp3`. The JWT rule also refuses Nimbus, jose4j and Spring Security's JWT and
     resource-server support, and the broker rule Spring JMS, its listeners included. A test uses every library rule's

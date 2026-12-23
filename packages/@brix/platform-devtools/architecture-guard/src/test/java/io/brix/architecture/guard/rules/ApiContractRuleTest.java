@@ -12,8 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
-import io.brix.platform.fixtureapi.listed.ListedLegacyRequest;
-import io.brix.platform.fixtureapi.listed.UnlistedRequest;
 import io.brix.samples.fixtureapi.runtime.HoldsCapability;
 import io.brix.samples.fixtureapi.runtime.HoldsPluginContext;
 import io.brix.samples.fixtureapi.runtime.LooksUpRegistry;
@@ -35,9 +33,8 @@ import org.junit.jupiter.api.io.TempDir;
  * Proves the rules of an api artifact (root BRX-RS-MANIFEST-006). The contract rule: a contract written with the JDK,
  * the L2A contract types and its own classes passes; a framework or library type, annotation-only or class-retained,
  * another plugin's type and a JDK type outside the {@code java} packages each fail, named; an annotation counts with
- * what the class sets on it, not with its members' defaults; a class the module lists passes this rule only. The
- * runtime rule: each kind of the L2A runtime side fails, an internal contract in L2A value types passes. A module
- * without classes fails both.
+ * what the class sets on it, not with its members' defaults. The runtime rule: each kind of the L2A runtime side fails,
+ * an internal contract in L2A value types passes. A module without classes fails both.
  */
 class ApiContractRuleTest {
 
@@ -112,27 +109,6 @@ class ApiContractRuleTest {
         AssertionError error = assertThrows(AssertionError.class,
             () -> ApiContractRule.onlyContractTypes().check(letterOnly));
         assertTrue(error.getMessage().contains("<" + Header.class.getName() + ">"), error.getMessage());
-    }
-
-    @Test
-    @DisplayName("A class on the module's list and its nested class pass the contract rule, and only that rule")
-    void listedClassPassesItsRuleOnly() {
-        JavaClasses listed = new ClassFileImporter().importClasses(ListedLegacyRequest.class, ListedLegacyRequest.Inner.class);
-
-        assertDoesNotThrow(() -> ApiContractRule.onlyContractTypes().check(listed));
-        AssertionError error = assertThrows(AssertionError.class, () -> PersistenceBoundaryRule.noJdbcApi().check(listed));
-        assertTrue(error.getMessage().contains("<java.sql.Connection>"), error.getMessage());
-    }
-
-    @Test
-    @DisplayName("An unlisted class still fails the contract rule in a module that lists another class")
-    void unlistedClassNextToAListedOneFails() {
-        JavaClasses module = new ClassFileImporter().importClasses(ListedLegacyRequest.class,
-            ListedLegacyRequest.Inner.class, UnlistedRequest.class);
-
-        AssertionError error = assertThrows(AssertionError.class, () -> ApiContractRule.onlyContractTypes().check(module));
-        assertTrue(error.getMessage().contains(UnlistedRequest.class.getName()), error.getMessage());
-        assertFalse(error.getMessage().contains(ListedLegacyRequest.class.getName()), error.getMessage());
     }
 
     @Test

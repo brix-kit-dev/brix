@@ -48,13 +48,6 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
  */
 public final class ApiContractRule {
 
-    /**
-     * The test resource of a module that lists, one fully qualified name per line, the classes
-     * {@link #onlyContractTypes()} lets through because they already used more than the contract types when the rule
-     * applied to them.
-     */
-    public static final String KNOWN_NON_CONTRACT_USERS = "META-INF/brix/guard/api-non-contract-users.txt";
-
     /** The interface of the capability package an api type may implement: the target tenant of an internal command. */
     public static final String TENANT_TARGET = "io.runtime.sdk.capability.TenantTarget";
 
@@ -79,21 +72,17 @@ public final class ApiContractRule {
      * Swagger, Hibernate, Lombok's {@code @Generated}, any other library, another plugin's classes, and the JDK's
      * {@code javax} packages. A class is judged by what it writes: an annotation counts with its type and the classes,
      * enum constants and annotations set on it, not with the defaults of its members, which belong to the annotation.
-     * A class listed in {@value #KNOWN_NON_CONTRACT_USERS} of its module is let through, by this rule only, its nested
-     * classes too.
      *
      * @return ArchUnit rule instance
      */
     public static ArchRule onlyContractTypes() {
         return classes()
-                .should(new UseOnlyContractTypes(
-                        KnownViolations.read(KNOWN_NON_CONTRACT_USERS, KnownViolations.classLoader())))
+                .should(new UseOnlyContractTypes())
                 .because("root BRX-RS-MANIFEST-006, §3.2, BRX-RS-LAYER-004: an api artifact publishes the plugin's "
                         + "contract, which other plugins compile against: the records and constants the contract "
                         + "generator writes from the schemas, over the JDK and the L2A contract types, with no framework "
                         + "or other library and no other plugin's classes. The schema is the contract's only source, and "
-                        + "the dispatcher validates requests against it (BRX-RS-MANIFEST-024). A class that already used "
-                        + "more is listed in " + KNOWN_NON_CONTRACT_USERS + " of its module, and the lists only shrink");
+                        + "the dispatcher validates requests against it (BRX-RS-MANIFEST-024)");
     }
 
     /**
@@ -128,21 +117,19 @@ public final class ApiContractRule {
     }
 
     /**
-     * A class uses only the JDK's {@code java} packages, the L2A contract and its own module's classes, unless its module
-     * lists it. Annotation dependencies are judged by what the class writes: ArchUnit also counts the defaults of an
-     * annotation's members, which belong to the annotation, so they are set aside and the annotations are walked here.
+     * A class uses only the JDK's {@code java} packages, the L2A contract and its own module's classes. Annotation
+     * dependencies are judged by what the class writes: ArchUnit also counts the defaults of an annotation's members,
+     * which belong to the annotation, so they are set aside and the annotations are walked here.
      */
     private static final class UseOnlyContractTypes extends ArchCondition<JavaClass> {
 
         private static final String ANNOTATED_WITH = " is annotated with <";
         private static final String ANNOTATION_MEMBER = " has annotation member of type <";
 
-        private final Set<String> known;
         private Set<String> module = Set.of();
 
-        UseOnlyContractTypes(Set<String> known) {
+        UseOnlyContractTypes() {
             super("only use the JDK, the L2A contract and their own module's classes");
-            this.known = known;
         }
 
         @Override
@@ -152,9 +139,6 @@ public final class ApiContractRule {
 
         @Override
         public void check(JavaClass type, ConditionEvents events) {
-            if (KnownViolations.listed(type.getName(), known)) {
-                return;
-            }
             for (Dependency dependency : type.getDirectDependenciesFromSelf()) {
                 String description = dependency.getDescription();
                 if (!description.contains(ANNOTATED_WITH) && !description.contains(ANNOTATION_MEMBER)

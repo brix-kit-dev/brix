@@ -23,6 +23,7 @@ import io.brix.architecture.guard.rules.CrossModuleViaCapabilityRule;
 import io.brix.architecture.guard.rules.EventsViaCapabilityRule;
 import io.brix.architecture.guard.rules.GeneratedContractClientsRule;
 import io.brix.architecture.guard.rules.LoggingViaCapabilityRule;
+import io.brix.architecture.guard.rules.NoContainerAssemblyRule;
 import io.brix.architecture.guard.rules.NoDirectHttpClientsRule;
 import io.brix.architecture.guard.rules.NoDirectPluginDependencyRule;
 import io.brix.architecture.guard.rules.NoInfraAdapterRule;
@@ -32,7 +33,6 @@ import io.brix.architecture.guard.rules.NoPlatformTenantRelationshipAccessRule;
 import io.brix.architecture.guard.rules.NoReflectionRule;
 import io.brix.architecture.guard.rules.NoRoleNameAuthorizationRule;
 import io.brix.architecture.guard.rules.NoSpringContainerApiRule;
-import io.brix.architecture.guard.rules.NoSpringMvcControllerRule;
 import io.brix.architecture.guard.rules.NoUnmanagedThreadsRule;
 import io.brix.architecture.guard.rules.OnlyRuntimeSdkApiRule;
 import io.brix.architecture.guard.rules.PluginManifestResourceRule;
@@ -157,10 +157,18 @@ public class PluginProfile {
     @ArchTest
     static final ArchRule noHandMadeQueryOrCommandTypes = GeneratedContractClientsRule.noHandMadeQueryOrCommandTypes();
 
-    // ==================== Rule 5: No Spring container API ====================
+    // ==================== Rule 5: Put together by the runtime, not by a container ====================
 
     @ArchTest
     static final ArchRule noSpringContainerApi = NoSpringContainerApiRule.rule();
+
+    /**
+     * Nothing that only a container acts on: of Spring its plain libraries and Spring Data alone, no servlet or filter,
+     * no JAX-RS, no injection, lifecycle callback, interceptor, aspect or Bean Validation (root MANIFEST-016,
+     * MANIFEST-021)
+     */
+    @ArchTest
+    static final ArchRule noContainerAssembly = NoContainerAssemblyRule.rule();
 
     // ==================== Rule 6: Config via Capability ====================
 
@@ -199,19 +207,13 @@ public class PluginProfile {
     @ArchTest
     static final ArchRule noApplicationEventSubclass = EventsViaCapabilityRule.noApplicationEventSubclass();
 
-    // ==================== Rule 9: No Spring MVC controllers ====================
-
-    /** The runtime's dispatcher publishes every plugin endpoint: no @RestController, no @Controller */
-    @ArchTest
-    static final ArchRule noSpringMvcController = NoSpringMvcControllerRule.rule();
-
-    // ==================== Rule 10: Plugin modules only depend on runtime-sdk-api ====================
+    // ==================== Rule 9: Plugin modules only depend on runtime-sdk-api ====================
 
     /** No dependency on runtime-orchestrator, the Runtime implementation (L2B) */
     @ArchTest
     static final ArchRule noRuntimeOrchestrator = OnlyRuntimeSdkApiRule.noRuntimeOrchestrator();
 
-    // ==================== Rule 11: Data Ownership (Red Line 8) ====================
+    // ==================== Rule 10: Data Ownership (Red Line 8) ====================
 
     /** Plugins must not access other plugins' repositories */
     @ArchTest
@@ -221,7 +223,7 @@ public class PluginProfile {
     @ArchTest
     static final ArchRule noPlatformTenantRelationshipAccess = NoPlatformTenantRelationshipAccessRule.rule();
 
-    // ==================== Rule 12: No Cyclic Dependencies (Red Line 11) ====================
+    // ==================== Rule 11: No Cyclic Dependencies (Red Line 11) ====================
 
     /** Core layer must not depend on Server layer */
     @ArchTest
@@ -235,7 +237,7 @@ public class PluginProfile {
     @ArchTest
     static final ArchRule domainNotDependOnInfrastructure = NoCyclicDependencyRule.domainNotDependOnInfrastructure();
 
-    // ==================== Rule 13: Security Boundary (Red Line 12) ====================
+    // ==================== Rule 12: Security Boundary (Red Line 12) ====================
 
     /** Plugins must not use JWT libraries directly */
     @ArchTest
@@ -260,7 +262,7 @@ public class PluginProfile {
     @ArchTest
     static final ArchRule noRoleNameChecks = NoRoleNameAuthorizationRule.noRoleNameChecks();
 
-    // ==================== Rule 14: Transactional Outbox (Red Line 13) ====================
+    // ==================== Rule 13: Transactional Outbox (Red Line 13) ====================
 
     /** Plugins must not use KafkaTemplate directly */
     @ArchTest
@@ -291,7 +293,7 @@ public class PluginProfile {
     @ArchTest
     static final ArchRule noBrokerSdkDependencies = OutboxConsistencyRule.noBrokerSdkDependencies();
 
-    // ==================== Rule 15: Data only through PersistenceCapability (root A-13) ====================
+    // ==================== Rule 14: Data only through PersistenceCapability (root A-13) ====================
 
     /** No JDBC: no {@code java.sql}, {@code javax.sql} or Spring JDBC (root A-13, DATA-025) */
     @ArchTest
@@ -315,17 +317,14 @@ public class PluginProfile {
     @ArchTest
     static final ArchRule noHardcodedSchema = PersistenceBoundaryRule.noHardcodedSchema();
 
-    /**
-     * No Spring transaction API and no JTA: the runtime opens the owner's unit of work (root A-13, DATA-025, DATA-028);
-     * a module lists the classes that already used it
-     */
+    /** No Spring transaction API, no JTA: the runtime opens the owner's unit of work (root A-13, DATA-025, DATA-028) */
     @ArchTest
     static final ArchRule noSpringTransactionApi = PersistenceBoundaryRule.noSpringTransactionApi();
 
     /**
      * No repository, entity or component the container builds, registers or scans: no {@code @EnableJpaRepositories}
      * or other Spring Data repository configuration or factory, no {@code @EntityScan}, {@code @Repository} or
-     * {@code @ComponentScan} (root A-13, DATA-025, DATA-026, DATA-027); a module lists the classes that already did
+     * {@code @ComponentScan} (root A-13, DATA-025, DATA-026, DATA-027)
      */
     @ArchTest
     static final ArchRule noContainerManagedPersistence = PersistenceBoundaryRule.noContainerManagedPersistence();
@@ -334,13 +333,12 @@ public class PluginProfile {
      * Only the persistence API DATA-024 whitelists: no other Jakarta Persistence type, no {@code javax.persistence}, no
      * Hibernate beyond {@code @JdbcTypeCode(SqlTypes.JSON)}, no Spring Data beyond the declarative repositories, no
      * {@code @Modifying} that clears without flushing, no DDL written into a mapping ({@code columnDefinition},
-     * {@code options}, {@code comment}, {@code foreignKeyDefinition}) (root A-13, DATA-024, DATA-025); a module lists
-     * the classes that already used more
+     * {@code options}, {@code comment}, {@code foreignKeyDefinition}) (root A-13, DATA-024, DATA-025)
      */
     @ArchTest
     static final ArchRule noPersistenceApiOutsideWhitelist = PersistenceBoundaryRule.noPersistenceApiOutsideWhitelist();
 
-    // ==================== Rule 16: No reflection (root A-2) ====================
+    // ==================== Rule 15: No reflection (root A-2) ====================
 
     /**
      * No reflection: no {@code java.lang.reflect}, {@code java.lang.invoke}, {@code java.beans} or {@code Package}, no
@@ -351,7 +349,7 @@ public class PluginProfile {
     @ArchTest
     static final ArchRule noReflection = NoReflectionRule.rule();
 
-    // ==================== Rule 17: No unmanaged threads (root A-24) ====================
+    // ==================== Rule 16: No unmanaged threads (root A-24) ====================
 
     /**
      * No thread, pool, timer, scheduler, process or shutdown hook of the plugin's own: no {@code Thread} it creates or
@@ -363,7 +361,7 @@ public class PluginProfile {
     @ArchTest
     static final ArchRule noUnmanagedThreads = NoUnmanagedThreadsRule.rule();
 
-    // ==================== Rule 18: One plugin manifest (root MANIFEST-001) ====================
+    // ==================== Rule 17: One plugin manifest (root MANIFEST-001) ====================
 
     /**
      * One declaration: no plugin manifest at another place of the module than

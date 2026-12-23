@@ -144,7 +144,7 @@ class PluginProfileTest {
             assertRejects(rule.getKey(), module, rule.getValue());
         }
         String controller = "org.springframework.web.bind.annotation.RestController";
-        assertRejects(PluginProfile.noSpringMvcController, CompiledModule.annotatedWith(
+        assertRejects(PluginProfile.noContainerAssembly, CompiledModule.annotatedWith(
             Files.createTempDirectory(directory, "module"), "io.brix.platform.fixtureowner.config.Violates", controller),
             "RestController");
     }
@@ -241,7 +241,8 @@ class PluginProfileTest {
             .toList();
 
         assertFalse(rules.isEmpty());
-        for (String name : List.of("noHandMadeQueryOrCommandTypes", "noReflection", "noUnmanagedThreads")) {
+        for (String name : List.of("noContainerAssembly", "noHandMadeQueryOrCommandTypes", "noReflection",
+                "noUnmanagedThreads")) {
             assertTrue(rules.stream().anyMatch(field -> field.getName().equals(name)), name + " in " + rules);
         }
         for (Field field : rules) {

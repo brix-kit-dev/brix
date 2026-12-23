@@ -46,7 +46,7 @@ public final class KnownViolations {
     /**
      * Reads every copy of a list resource on the class path.
      *
-     * @param resource the resource path, such as {@code META-INF/brix/guard/api-non-contract-users.txt}
+     * @param resource the resource path, such as {@code META-INF/brix/guard/jwt-library-users.txt}
      * @param loader the class loader to search
      * @return the listed class names
      */

@@ -284,7 +284,7 @@ public class StringUtils {
 ❌ **Custom Bean definition**
 
 ```java
-// VIOLATION: Bean definitions belong in plugins
+// VIOLATION: A module brings its beans with its own auto-configuration, and a plugin has none
 @Configuration
 public class CustomConfig {
     @Bean

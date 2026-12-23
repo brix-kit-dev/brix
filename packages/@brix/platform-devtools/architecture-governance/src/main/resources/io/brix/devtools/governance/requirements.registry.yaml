@@ -755,14 +755,6 @@ ruleInventory:
     test: architecture-guard-self-tests
     status: partial
     evidence: BrixArchitectureRules.java
-  - id: java-core-profile-v2
-    kind: java
-    wired: true
-    scope: legacy-plugin-core-profile
-    targetCount: consumer-dependent
-    test: architecture-guard-self-tests
-    status: legacy/migration-only
-    evidence: CoreProfileV2.java
   - id: java-plugin-profile
     kind: java
     wired: true
@@ -843,6 +835,14 @@ ruleInventory:
     test: NoSpringContainerApiRuleTest
     status: partial
     evidence: NoSpringContainerApiRule.java
+  - id: java-no-container-assembly-rule
+    kind: java
+    wired: true
+    scope: plugin-source
+    targetCount: consumer-dependent
+    test: PluginProfileContainerTest
+    status: partial
+    evidence: NoContainerAssemblyRule.java
   - id: java-no-direct-http-clients-rule
     kind: java
     wired: true
