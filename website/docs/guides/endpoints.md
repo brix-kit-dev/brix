@@ -341,9 +341,11 @@ final class PlaceOrder implements EndpointHandler<PlaceOrderRequest, PlacedOrder
 - Do the work synchronously and return a completed stage, or return a stage that completes later. The runtime commits
   your unit of work when it completes in time, and rolls back when it completes exceptionally or after the deadline.
 - Long work checks `request.cancellation().isCancelled()`: the runtime sets it at the deadline.
-- `request.headers()` is empty. A header is the caller's word, or a proxy's, and the runtime hands you what it verified
-  instead, typed: the caller in `actorId()`, the tenant in `tenantId()`, what the token allows in `allowedActions()`,
-  the caller's address in `callerAddress()` and the trace id in `traceId()`. A `setup-token` entry, the platform's old
+- You read the request through `body()` alone. The path, the query and the headers as they were sent are not there: the
+  runtime hands you what it checked and verified instead, typed. The caller is in `actorId()`, the tenant in
+  `tenantId()`, what the token allows in `allowedActions()`, the caller's address in `callerAddress()` and the trace id
+  in `traceId()`. The query parameters of a `POST`, `PUT` or `PATCH` are not part of its request, and you do not see
+  them: put what you need in the body or the path. A `setup-token` entry, the platform's old
   setup that the hosted setup page replaces, takes its one-time token as a field of its request, from the query string
   or the body, and hands it to the token's data owner to verify and spend.
 

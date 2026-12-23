@@ -473,7 +473,7 @@ public final class CommandDelivery {
         Instant now = clock.instant();
         // What the access policy admitted: the permission the sender's user was verified to hold, if any.
         AccessDecision admitted = access.kind() == CommandPolicies.Access.Kind.ON_BEHALF_OF
-            ? new AccessDecision(Set.of(access.permission()), Map.of(), Optional.empty(), Optional.empty())
+            ? new AccessDecision(Set.of(access.permission()), Map.of(), Optional.empty(), Optional.empty(), Map.of())
             : AccessDecision.none();
         return new CommandInvocation<>(envelope, admitted, new TraceContext(traceparent, span.tracestate()),
             now.plus(deadline), () -> stopped || cancelled.get(),

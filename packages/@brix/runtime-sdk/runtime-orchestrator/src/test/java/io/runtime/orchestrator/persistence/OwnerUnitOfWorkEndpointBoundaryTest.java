@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -25,6 +26,8 @@ import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
 import io.runtime.orchestrator.endpoint.TestEndpointContracts;
+import io.runtime.sdk.plugin.AccessDecision;
+import io.runtime.sdk.plugin.CancellationSignal;
 import io.runtime.sdk.plugin.EndpointInvocation;
 
 class OwnerUnitOfWorkEndpointBoundaryTest {
@@ -164,8 +167,13 @@ class OwnerUnitOfWorkEndpointBoundaryTest {
     }
 
     private static EndpointInvocation<Object> invocationUntil(Instant deadline) {
-        return new EndpointInvocation<>(null, Map.of(), Map.of(), Map.of(),
-            Optional.empty(), Optional.empty(), Optional.empty(), deadline);
+        return invocation(null, deadline);
+    }
+
+    private static EndpointInvocation<Object> invocation(String tenantId, Instant deadline) {
+        return new EndpointInvocation<>(null, Optional.ofNullable(tenantId), Optional.empty(), Optional.empty(),
+            Optional.empty(), Optional.empty(), Set.of(), Optional.empty(), deadline, AccessDecision.none(),
+            CancellationSignal.none(), Optional.empty(), Optional.empty());
     }
 
     private static EndpointRoute route(String method) {
@@ -178,7 +186,6 @@ class OwnerUnitOfWorkEndpointBoundaryTest {
     }
 
     private static EndpointInvocation<Object> invocation(String tenantId) {
-        return new EndpointInvocation<>(null, Map.of(), Map.of(), Map.of(),
-            Optional.ofNullable(tenantId), Optional.empty(), Optional.empty(), Instant.now().plusSeconds(5));
+        return invocation(tenantId, Instant.now().plusSeconds(5));
     }
 }

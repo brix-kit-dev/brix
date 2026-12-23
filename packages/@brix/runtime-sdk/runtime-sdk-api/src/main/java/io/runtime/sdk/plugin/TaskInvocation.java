@@ -57,7 +57,7 @@ public record TaskInvocation(
         Objects.requireNonNull(scheduledAt, "scheduledAt must not be null");
         Objects.requireNonNull(executionIdentity, "executionIdentity must not be null");
         Objects.requireNonNull(scope, "scope must not be null");
-        access = access != null ? access : AccessDecision.none();
+        Objects.requireNonNull(access, "access must not be null");
         Objects.requireNonNull(trace, "trace must not be null");
         Objects.requireNonNull(deadline, "deadline must not be null");
         Objects.requireNonNull(cancellation, "cancellation must not be null");

@@ -9,7 +9,6 @@ package io.runtime.orchestrator.endpoint;
 import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_TRACE;
 import static io.runtime.orchestrator.endpoint.TestEndpointCalls.bodyOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -275,7 +274,7 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
     }
 
     @Test
-    void theHandlerGetsTheCallersAddressAndNotTheHeaderThatCarriesIt() {
+    void theHandlerGetsTheCallersAddress() {
         // Root BRX-RS-SECURITY-001; standard-link plan §11.1, point 45c-5, D290.
         publish(TestEndpointAccessPolicies.anonymous());
 
@@ -283,7 +282,6 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
         assertEquals("handled", invoke(Map.of()));
 
         assertEquals(Optional.of("203.0.113.9"), handler.invocations.get(0).callerAddress());
-        assertFalse(handler.invocations.get(0).headers().containsKey("x-caller-address"));
         assertEquals(Optional.empty(), handler.invocations.get(1).callerAddress());
     }
 

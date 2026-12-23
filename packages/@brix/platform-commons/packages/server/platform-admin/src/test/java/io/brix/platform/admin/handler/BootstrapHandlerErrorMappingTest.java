@@ -15,9 +15,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.time.Instant;
-import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -58,7 +55,7 @@ class BootstrapHandlerErrorMappingTest {
                 .thenReturn(new BootstrapSessionView("BOOTSTRAP_SETUP", "bootstrap-token", 300));
 
         var response = new OpenBootstrapSessionHandler(context)
-                .handle(invocation(new BootstrapSessionRequest("setup-code"), Map.of(), Optional.empty()))
+                .handle(invocation(new BootstrapSessionRequest("setup-code"), Optional.empty()))
                 .toCompletableFuture().join();
 
         assertEquals("BOOTSTRAP_SETUP", response.tokenType());
@@ -75,7 +72,7 @@ class BootstrapHandlerErrorMappingTest {
         PlatformBootstrapAdministrationException ex = assertThrows(
                 PlatformBootstrapAdministrationException.class,
                 () -> new OpenBootstrapSessionHandler(context)
-                        .handle(invocation(new BootstrapSessionRequest("bad-code"), Map.of(), Optional.empty())));
+                        .handle(invocation(new BootstrapSessionRequest("bad-code"), Optional.empty())));
 
         assertSame(refused, ex);
     }
@@ -88,7 +85,7 @@ class BootstrapHandlerErrorMappingTest {
         RuntimeException ex = assertThrows(
                 RuntimeException.class,
                 () -> new OpenBootstrapSessionHandler(context)
-                        .handle(invocation(new BootstrapSessionRequest("setup-code"), Map.of(), Optional.empty())));
+                        .handle(invocation(new BootstrapSessionRequest("setup-code"), Optional.empty())));
 
         assertSame(fault, ex);
     }
@@ -99,7 +96,7 @@ class BootstrapHandlerErrorMappingTest {
         assertThrows(
                 IllegalStateException.class,
                 () -> new OpenBootstrapSessionHandler(context).handle(
-                        invocation(new BootstrapSessionRequest("setup-code"), Map.of(), Optional.of("tenant-a"))));
+                        invocation(new BootstrapSessionRequest("setup-code"), Optional.of("tenant-a"))));
 
         verify(bootstrapAdministration, never()).openSession(any());
     }
@@ -112,7 +109,6 @@ class BootstrapHandlerErrorMappingTest {
 
         var response = new CreateFirstAdminHandler(context).handle(invocation(
                 new CreateFirstAdminRequest("Owner", "owner@example.invalid", null),
-                Map.of(),
                 Optional.empty(),
                 Optional.of("session-jti"))).toCompletableFuture().join();
 
@@ -126,21 +122,6 @@ class BootstrapHandlerErrorMappingTest {
     }
 
     @Test
-    void createFirstAdminNamesTheSessionEvenWhenATokenReachesIt() {
-        when(bootstrapAdministration.createFirstAdmin(any()))
-                .thenReturn(new PlatformAdminCreationView(100L, 200L, true));
-
-        new CreateFirstAdminHandler(context).handle(invocation(
-                new CreateFirstAdminRequest("Owner", "owner@example.invalid", null),
-                Map.of("authorization", List.of("Bearer bootstrap-token")),
-                Optional.empty(),
-                Optional.of("session-jti")));
-
-        verify(bootstrapAdministration).createFirstAdmin(argThat(command ->
-                "session-jti".equals(command.bootstrapSessionId())));
-    }
-
-    @Test
     void createFirstAdminTreatsAMissingSessionAsAnInvariant() {
         // The runtime answers 401 endpoint.authentication_required before the handler
         // (PlatformAdminEndpointAuthorizationTest).
@@ -148,7 +129,6 @@ class BootstrapHandlerErrorMappingTest {
                 IllegalStateException.class,
                 () -> new CreateFirstAdminHandler(context).handle(invocation(
                         new CreateFirstAdminRequest("Owner", "owner@example.invalid", null),
-                        Map.of("authorization", List.of("Bearer bootstrap-token")),
                         Optional.empty())));
 
         verify(bootstrapAdministration, never()).createFirstAdmin(any());
@@ -164,7 +144,6 @@ class BootstrapHandlerErrorMappingTest {
                 PlatformBootstrapAdministrationException.class,
                 () -> new CreateFirstAdminHandler(context).handle(invocation(
                         new CreateFirstAdminRequest("Owner", "owner@example.invalid", null),
-                        Map.of(),
                         Optional.empty(),
                         Optional.of("session-jti"))));
 
@@ -180,7 +159,6 @@ class BootstrapHandlerErrorMappingTest {
                 RuntimeException.class,
                 () -> new CreateFirstAdminHandler(context).handle(invocation(
                         new CreateFirstAdminRequest("Owner", "owner@example.invalid", null),
-                        Map.of(),
                         Optional.empty(),
                         Optional.of("session-jti"))));
 
@@ -198,34 +176,18 @@ class BootstrapHandlerErrorMappingTest {
                 IllegalStateException.class,
                 () -> new CreateFirstAdminHandler(context).handle(invocation(
                         new CreateFirstAdminRequest("Owner", "owner@example.invalid", null),
-                        Map.of(),
                         Optional.of("tenant-a"),
                         Optional.of("session-jti"))));
 
         verify(bootstrapAdministration, never()).createFirstAdmin(any());
     }
 
-    private static <T> EndpointInvocation<T> invocation(
-            T body,
-            Map<String, List<String>> headers,
-            Optional<String> tenantId) {
-        return invocation(body, headers, tenantId, Optional.empty());
+    private static <T> EndpointInvocation<T> invocation(T body, Optional<String> tenantId) {
+        return invocation(body, tenantId, Optional.empty());
     }
 
-    private static <T> EndpointInvocation<T> invocation(
-            T body,
-            Map<String, List<String>> headers,
-            Optional<String> tenantId,
-            Optional<String> actorId) {
-        return new EndpointInvocation<>(
-                body,
-                Map.of(),
-                Map.of(),
-                headers,
-                tenantId,
-                actorId,
-                Optional.of("trace-1"),
-                Instant.now().plusSeconds(30));
+    private static <T> EndpointInvocation<T> invocation(T body, Optional<String> tenantId, Optional<String> actorId) {
+        return TestInvocations.call(body, actorId, tenantId);
     }
 
     private record TestOperationalContext(

@@ -103,7 +103,7 @@ final class EndpointAccessGuard {
         requirePermissions(route, policy, caller.permissions());
         Set<String> held = new LinkedHashSet<>(policy.permissions());
         held.retainAll(caller.permissions());
-        return new AccessDecision(held, Map.of(), Optional.empty(), Optional.empty());
+        return new AccessDecision(held, Map.of(), Optional.empty(), Optional.empty(), Map.of());
     }
 
     private static void requirePermissions(EndpointRoute route, EndpointAccessPolicy policy, Set<String> granted) {

@@ -44,6 +44,8 @@ import io.runtime.orchestrator.query.QuerySettings;
 import io.runtime.orchestrator.query.QueryTracing;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.event.identity.FirstOwnerInviteeSetupCompletedEvent;
+import io.runtime.sdk.plugin.AccessDecision;
+import io.runtime.sdk.plugin.CancellationSignal;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EventHandler;
@@ -120,9 +122,10 @@ class PlatformTenantPluginTest {
             (EndpointHandler<AcceptFirstOwnerInvitationRequest, ?>) configured()
                 .endpointHandlerFactories().get(PlatformTenantPlugin.ENDPOINT_FIRST_OWNER_ACCEPT).create(context);
         EndpointInvocation<AcceptFirstOwnerInvitationRequest> invitee = new EndpointInvocation<>(
-            new AcceptFirstOwnerInvitationRequest("raw-invite-token"), Map.of(), Map.of(), Map.of(),
-            Optional.empty(), Optional.of("900"), Optional.empty(), Optional.empty(), Optional.empty(),
-            Set.of("first_owner_accept"), Optional.of("trace-1"), Instant.now().plusSeconds(30));
+            new AcceptFirstOwnerInvitationRequest("raw-invite-token"), Optional.empty(), Optional.of("900"),
+            Optional.empty(), Optional.empty(), Optional.empty(), Set.of("first_owner_accept"), Optional.of("trace-1"),
+            Instant.now().plusSeconds(30), AccessDecision.none(), CancellationSignal.none(), Optional.empty(),
+            Optional.empty());
 
         IllegalStateException unbound = assertThrows(IllegalStateException.class, () -> handler.handle(invitee));
 

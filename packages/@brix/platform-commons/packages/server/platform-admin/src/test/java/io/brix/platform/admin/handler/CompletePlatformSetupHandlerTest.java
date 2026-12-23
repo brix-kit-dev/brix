@@ -12,8 +12,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import java.time.Instant;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -91,15 +89,7 @@ class CompletePlatformSetupHandlerTest {
     private static EndpointInvocation<PlatformSetupCompleteRequest> invocation(
             PlatformSetupCompleteRequest body,
             Optional<String> tenantId) {
-        return new EndpointInvocation<>(
-                body,
-                Map.of(),
-                Map.of(),
-                Map.of(),
-                tenantId,
-                Optional.empty(),
-                Optional.of("trace-1"),
-                Instant.now().plusSeconds(30));
+        return TestInvocations.call(body, Optional.empty(), tenantId);
     }
 
     private record TestOperationalContext(

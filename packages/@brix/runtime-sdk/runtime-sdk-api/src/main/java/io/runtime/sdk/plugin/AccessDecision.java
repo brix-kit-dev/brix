@@ -62,25 +62,13 @@ public record AccessDecision(
     public AccessDecision {
         permissions = Set.copyOf(Objects.requireNonNull(permissions, "permissions must not be null"));
         scopes = Map.copyOf(Objects.requireNonNull(scopes, "scopes must not be null"));
-        tenantRoleType = tenantRoleType != null ? tenantRoleType : Optional.empty();
-        tenantRefId = tenantRefId != null ? tenantRefId : Optional.empty();
-        effectivePermissions = effectivePermissions != null ? Map.copyOf(effectivePermissions) : Map.of();
+        Objects.requireNonNull(tenantRoleType, "tenantRoleType must not be null");
+        Objects.requireNonNull(tenantRefId, "tenantRefId must not be null");
+        effectivePermissions =
+            Map.copyOf(Objects.requireNonNull(effectivePermissions, "effectivePermissions must not be null"));
         if (!permissions.containsAll(scopes.keySet())) {
             throw new IllegalArgumentException("scopes may only cover held permissions");
         }
-    }
-
-    /**
-     * Creates a decision without the caller's effective permission set.
-     *
-     * @param permissions declared endpoint permissions held by the caller
-     * @param scopes data scope of each held tenant permission
-     * @param tenantRoleType verified tenant role type of a tenant caller
-     * @param tenantRefId verified member or principal id of a tenant caller
-     */
-    public AccessDecision(Set<String> permissions, Map<String, AccessScope> scopes,
-                          Optional<String> tenantRoleType, Optional<String> tenantRefId) {
-        this(permissions, scopes, tenantRoleType, tenantRefId, Map.of());
     }
 
     /**

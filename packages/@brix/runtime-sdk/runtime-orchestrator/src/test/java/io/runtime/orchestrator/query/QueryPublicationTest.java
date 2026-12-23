@@ -195,7 +195,7 @@ class QueryPublicationTest {
                 QueryClient<QueryFixtures.FindThing, Optional<QueryFixtures.Thing>> things =
                     context.require(QueryCapability.class).client(FIND_THING);
                 return TestEndpointHandlers.typed(invocation -> {
-                    String id = invocation.pathVariables().get("id");
+                    String id = invocation.body().get("id").asString();
                     String name = things.execute(new QueryFixtures.FindThing(id))
                         .map(QueryFixtures.Thing::name)
                         .orElse("none");

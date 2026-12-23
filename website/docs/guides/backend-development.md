@@ -442,11 +442,10 @@ What the handler receives on `EndpointInvocation`:
 
 | Accessor | Content |
 |---|---|
-| `body()` | The request as `I` |
+| `body()` | The request as `I`, with its path variables, and the query parameters of a `GET` or `DELETE`. Nothing else holds the call as it was sent: no header, no raw query |
 | `tenantId()`, `actorId()` | The tenant and the caller the runtime verified |
 | `access()` | The authorization result, such as the caller's tenant role and effective permissions |
 | `callerAddress()` | The IP address the call came from, as the host judged it. Mask it in logs |
-| `headers()` | Empty: the runtime hands the handler what it verified, typed, and no header of the call |
 | `traceId()`, `deadline()`, `cancellation()` | The request's trace ID, its absolute deadline, and the signal the runtime sets at it |
 
 [Endpoints](./endpoints.md) covers the rest: query parameters, lists and paging, failures and the runtime's own
@@ -951,8 +950,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -962,6 +961,8 @@ import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.IdGeneratorCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.error.ErrorCategory;
+import io.runtime.sdk.plugin.AccessDecision;
+import io.runtime.sdk.plugin.CancellationSignal;
 import io.runtime.sdk.plugin.EndpointInvocation;
 
 class PlaceOrderTest {
@@ -981,8 +982,10 @@ class PlaceOrderTest {
     }
 
     private static EndpointInvocation<PlaceOrderRequest> invocation(PlaceOrderRequest body) {
-        return new EndpointInvocation<>(body, Map.of(), Map.of(), Map.of(), Optional.of("42"), Optional.of("2001"),
-            Optional.empty(), Instant.now().plusSeconds(5));
+        // The tenant and the caller the runtime verified; this handler reads no more of its call.
+        return new EndpointInvocation<>(body, Optional.of("42"), Optional.of("2001"), Optional.empty(),
+            Optional.of("actor"), Optional.of("access"), Set.of(), Optional.empty(), Instant.now().plusSeconds(5),
+            AccessDecision.none(), CancellationSignal.none(), Optional.empty(), Optional.empty());
     }
 }
 ```

@@ -16,7 +16,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -52,7 +51,6 @@ import io.runtime.orchestrator.operational.OperationalModuleDescriptorLoader;
 import io.runtime.orchestrator.operational.OperationalModuleIdentity;
 import io.runtime.orchestrator.operational.RuntimeOperationalView;
 import io.runtime.sdk.plugin.EndpointHandler;
-import io.runtime.sdk.plugin.EndpointInvocation;
 
 class PlatformAdminReadOperationalHandlerTest {
 
@@ -80,7 +78,8 @@ class PlatformAdminReadOperationalHandlerTest {
             updatedAt));
         GetInstallationQuotaHandler handler = new GetInstallationQuotaHandler(context);
 
-        var response = handler.handle(invocation(Map.of())).toCompletableFuture().join();
+        var response = handler.handle(TestInvocations.<Void>call(null, Optional.of("1001"), Optional.empty()))
+            .toCompletableFuture().join();
 
         assertEquals("default", response.installationId());
         assertEquals(3, response.quota());
@@ -96,15 +95,7 @@ class PlatformAdminReadOperationalHandlerTest {
 
         assertThrows(
             IllegalStateException.class,
-            () -> handler.handle(new EndpointInvocation<>(
-            null,
-            Map.of(),
-            Map.of(),
-            Map.of(),
-            Optional.of("tenant-a"),
-            Optional.of("1001"),
-            Optional.of("trace-1"),
-            Instant.now().plusSeconds(30))));
+            () -> handler.handle(TestInvocations.call(null, Optional.of("1001"), Optional.of("tenant-a"))));
         org.mockito.Mockito.verifyNoInteractions(tenantAdministration);
     }
 
@@ -118,15 +109,7 @@ class PlatformAdminReadOperationalHandlerTest {
                 Optional.of("-5"))) {
             assertThrows(
                 IllegalStateException.class,
-                () -> handler.handle(new EndpointInvocation<>(
-                    null,
-                    Map.of(),
-                    Map.of(),
-                    Map.of(),
-                    Optional.empty(),
-                    actor,
-                    Optional.of("trace-1"),
-                    Instant.now().plusSeconds(30))),
+                () -> handler.handle(TestInvocations.call(null, actor, Optional.empty())),
                 actor.toString());
         }
         org.mockito.Mockito.verifyNoInteractions(identityAdministration);
@@ -372,18 +355,6 @@ class PlatformAdminReadOperationalHandlerTest {
         return new OperationalModuleDescriptorLoader()
             .load(getClass().getClassLoader().getResource(OperationalModuleDescriptorLoader.DESCRIPTOR_RESOURCE))
             .endpoints().get(endpointId);
-    }
-
-    private static EndpointInvocation<Void> invocation(Map<String, List<String>> queryParameters) {
-        return new EndpointInvocation<>(
-            null,
-            Map.of(),
-            queryParameters,
-            Map.of(),
-            Optional.empty(),
-            Optional.of("1001"),
-            Optional.of("trace-1"),
-            Instant.now().plusSeconds(30));
     }
 
     private record TestOperationalContext(

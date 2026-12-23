@@ -28,7 +28,6 @@ import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
@@ -143,9 +142,8 @@ class ListPlatformAuditLogsHandlerTest {
     void aTenantContextIsAnInvariantCheckedBeforeTheOwnerIsAsked() {
         // The runtime answers 403 endpoint.tenant_context_forbidden before the handler (standard-link queue item 39,
         // 39d, D263; PlatformAdminEndpointAuthorizationTest).
-        EndpointInvocation<PlatformAuditListRequest> withTenant = new EndpointInvocation<>(
-            times(null, null), Map.of(), Map.of(), Map.of(), Optional.of("910001"), Optional.of("1001"),
-            Optional.empty(), Instant.now().plusSeconds(30));
+        EndpointInvocation<PlatformAuditListRequest> withTenant = TestInvocations.call(
+            times(null, null), Optional.of("1001"), Optional.of("910001"));
 
         assertThrows(IllegalStateException.class, () -> handler.handle(withTenant));
         verifyNoInteractions(audit);
@@ -156,8 +154,6 @@ class ListPlatformAuditLogsHandlerTest {
     }
 
     private static EndpointInvocation<PlatformAuditListRequest> invocation(PlatformAuditListRequest request) {
-        return new EndpointInvocation<>(
-            request, Map.of(), Map.of(), Map.of(), Optional.empty(), Optional.of("1001"), Optional.empty(),
-            Instant.now().plusSeconds(30));
+        return TestInvocations.call(request, Optional.of("1001"), Optional.empty());
     }
 }

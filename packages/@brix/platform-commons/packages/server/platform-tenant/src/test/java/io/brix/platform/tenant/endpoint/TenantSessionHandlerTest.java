@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 
 import io.runtime.sdk.plugin.AccessDecision;
 import io.runtime.sdk.plugin.AccessScope;
+import io.runtime.sdk.plugin.CancellationSignal;
 import io.runtime.sdk.plugin.EndpointInvocation;
 
 class TenantSessionHandlerTest {
@@ -45,12 +46,12 @@ class TenantSessionHandlerTest {
         assertThrows(IllegalStateException.class,
                 () -> handler.handle(invocation(Optional.of("42"), AccessDecision.none())));
         assertThrows(IllegalStateException.class, () -> handler.handle(invocation(Optional.empty(),
-                new AccessDecision(Set.of(), Map.of(), Optional.of("MEMBER"), Optional.of("7")))));
+                new AccessDecision(Set.of(), Map.of(), Optional.of("MEMBER"), Optional.of("7"), Map.of()))));
     }
 
     private static EndpointInvocation<Void> invocation(Optional<String> tenantId, AccessDecision access) {
-        return new EndpointInvocation<>(null, Map.of(), Map.of(), Map.of(), tenantId, Optional.of("21"),
-                Optional.empty(), Optional.of("actor"), Optional.of("access"), Set.of(), Optional.empty(),
-                Instant.now().plusSeconds(30), access);
+        return new EndpointInvocation<>(null, tenantId, Optional.of("21"), Optional.empty(), Optional.of("actor"),
+                Optional.of("access"), Set.of(), Optional.empty(), Instant.now().plusSeconds(30), access,
+                CancellationSignal.none(), Optional.empty(), Optional.empty());
     }
 }

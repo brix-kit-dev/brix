@@ -67,9 +67,9 @@ class EndpointEntryDispatcherTest {
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
         dispatcher.replaceSnapshot(List.of(
             route("tenant.by-code", "GET", "/api/v1/tenants/by-code/{code}", EndpointPolicies.TIMEOUT_DEFAULT,
-                invocation -> "by-code " + invocation.pathVariables().get("code")),
+                invocation -> "by-code " + invocation.body().get("code").asString()),
             route("tenant.members", "GET", "/api/v1/tenants/{tenantId}/members", EndpointPolicies.TIMEOUT_DEFAULT,
-                invocation -> "members of " + invocation.pathVariables().get("tenantId"))));
+                invocation -> "members of " + invocation.body().get("tenantId").asString())));
 
         assertEquals("by-code members", get(dispatcher, "/api/v1/tenants/by-code/members"));
         assertEquals("members of 42", get(dispatcher, "/api/v1/tenants/42/members"));
@@ -84,7 +84,7 @@ class EndpointEntryDispatcherTest {
             EndpointTracing.NOOP, EndpointMetrics.NOOP);
         Map<String, Instant> deadlines = new ConcurrentHashMap<>();
         Function<EndpointInvocation<ObjectNode>, Object> record = invocation -> {
-            deadlines.put(invocation.pathVariables().get("name"), invocation.deadline());
+            deadlines.put(invocation.body().get("name").asString(), invocation.deadline());
             return "ok";
         };
         dispatcher.replaceSnapshot(List.of(
@@ -152,13 +152,13 @@ class EndpointEntryDispatcherTest {
         // Convergence list point 45l (the 2026-12-19 review's E14; 45c-5's review, item 17): what a handler may know of
         // a call comes typed. A header is the caller's word, a proxy's or the runtime's own, and no plugin parses
         // credentials, tenant or trace headers (root BRX-RS-MANIFEST-022). A setup-token entry takes its one-time
-        // token as a field of its request.
+        // token as a field of its request. An invocation has no place for headers (45u-6), so the test reads all of it.
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
-        Map<String, Map<String, List<String>>> seen = new ConcurrentHashMap<>();
+        Map<String, String> seen = new ConcurrentHashMap<>();
         Map<String, Set<String>> allowed = new ConcurrentHashMap<>();
         dispatcher.replaceSnapshot(List.of(
             route("plain", "GET", "/api/x/plain", EndpointPolicies.TIMEOUT_DEFAULT, invocation -> {
-                seen.put("plain", invocation.headers());
+                seen.put("plain", invocation.toString());
                 allowed.put("plain", invocation.allowedActions());
                 return "ok";
             }),
@@ -167,7 +167,7 @@ class EndpointEntryDispatcherTest {
                     Map.of("mode", "setup-token", "policyRef", "platform-setup-token"),
                     Map.of("resourcePolicyRef", "request-credential"), Map.of("mode", "forbidden")),
                 TestEndpointHandlers.typed(invocation -> {
-                    seen.put("setup", invocation.headers());
+                    seen.put("setup", invocation.toString());
                     return "ok";
                 }), TestEndpointContracts.any())));
         Map<String, List<String>> headers = Map.ofEntries(
@@ -187,17 +187,22 @@ class EndpointEntryDispatcherTest {
         dispatcher.invoke("GET", "/api/x/plain", NO_BODY, Map.of(), headers, NO_TRACE);
         dispatcher.invoke("GET", "/api/platform/auth/setup/validate", NO_BODY, Map.of(), headers, NO_TRACE);
 
-        assertEquals(Map.of(), seen.get("plain"));
         assertEquals(Set.of("first_owner_accept"), allowed.get("plain"),
             "the actions the controller wrote from the verified token come typed");
-        assertEquals(Map.of(), seen.get("setup"), "a setup-token entry gets no header either");
+        assertEquals(Set.of("plain", "setup"), seen.keySet());
+        headers.forEach((name, values) -> {
+            if (!name.equals("x-auth-allowed-action")) {
+                seen.forEach((entry, invocation) ->
+                    assertFalse(invocation.contains(values.get(0)), entry + " sees " + name + ": " + invocation));
+            }
+        });
     }
 
     @Test
     void aBootstrapHandlerGetsTheVerifiedSessionAndNotItsToken() {
         // Standard-link plan point 10b-7a (D96, D98): the runtime verified the session; the handler names it.
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
-        Map<String, Map<String, List<String>>> seen = new ConcurrentHashMap<>();
+        List<String> seen = new CopyOnWriteArrayList<>();
         List<Optional<String>> callers = new CopyOnWriteArrayList<>();
         dispatcher.replaceSnapshot(List.of(new EndpointRoute("platform-admin", "bootstrap", "POST",
             "/api/platform/bootstrap/create-first-admin",
@@ -205,7 +210,7 @@ class EndpointEntryDispatcherTest {
                 Map.of("permissions", List.of("bootstrap:create-first-admin"), "decision", "all", "resourcePolicyRef",
                     "granted-scope"), Map.of("mode", "forbidden")),
             TestEndpointHandlers.typed(invocation -> {
-                seen.put("bootstrap", invocation.headers());
+                seen.add(invocation.toString());
                 callers.add(invocation.actorId());
                 return "ok";
             }), TestEndpointContracts.any())));
@@ -219,7 +224,8 @@ class EndpointEntryDispatcherTest {
             "x-auth-permission", List.of("bootstrap:status", "bootstrap:session", "bootstrap:create-first-admin"),
             "accept-language", List.of("ja")), NO_TRACE);
 
-        assertEquals(Map.of(), seen.get("bootstrap"), "the handler sees neither the session token nor another header");
+        assertEquals(1, seen.size());
+        assertFalse(seen.get(0).contains("the-session-token"), seen.get(0));
         assertEquals(List.of(Optional.of("session-jti")), callers);
     }
 

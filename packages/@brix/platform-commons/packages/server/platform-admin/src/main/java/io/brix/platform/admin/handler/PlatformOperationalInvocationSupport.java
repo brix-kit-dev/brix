@@ -41,22 +41,6 @@ final class PlatformOperationalInvocationSupport {
         return parsed;
     }
 
-    static Long requirePathLong(EndpointInvocation<?> invocation, String name) {
-        String value = invocation.pathVariables().get(name);
-        if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException(name + " is required");
-        }
-        try {
-            long parsed = Long.parseLong(value);
-            if (parsed <= 0) {
-                throw new IllegalArgumentException(name + " is required");
-            }
-            return parsed;
-        } catch (NumberFormatException ex) {
-            throw new IllegalArgumentException(name + " is invalid", ex);
-        }
-    }
-
     static String platformOperatorRef(Long platformActorId) {
         if (platformActorId == null || platformActorId <= 0) {
             throw new IllegalArgumentException("platform actor is required");

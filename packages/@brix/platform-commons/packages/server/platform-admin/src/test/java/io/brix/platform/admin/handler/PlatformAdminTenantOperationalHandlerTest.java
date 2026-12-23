@@ -20,7 +20,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -85,7 +84,6 @@ class PlatformAdminTenantOperationalHandlerTest {
 
         var response = handler.handle(invocation(
             new CreatePlatformTenantRequest("acme", "Acme"),
-            Map.of(),
             Optional.of("1001"),
             Optional.empty())).toCompletableFuture().join();
 
@@ -418,7 +416,6 @@ class PlatformAdminTenantOperationalHandlerTest {
 
         assertThrows(IllegalStateException.class, () -> handler.handle(invocation(
             new CreatePlatformTenantRequest("acme", "Acme"),
-            Map.of(),
             Optional.of("1001"),
             Optional.of("tenant-a"))));
         org.mockito.Mockito.verifyNoInteractions(tenantAdministration);
@@ -432,10 +429,7 @@ class PlatformAdminTenantOperationalHandlerTest {
         CreateFirstOwnerInvitationHandler handler = new CreateFirstOwnerInvitationHandler(context);
 
         var response = handler.handle(invocation(
-            new CreateFirstOwnerInvitationRequest(
-                "owner@example.invalid",
-                "en-US"),
-            Map.of("tenantId", "42"),
+            new CreateFirstOwnerInvitationRequest(42L, "owner@example.invalid", "en-US"),
             Optional.of("1001"),
             Optional.empty())).toCompletableFuture().join();
 
@@ -459,8 +453,7 @@ class PlatformAdminTenantOperationalHandlerTest {
         TenantAdministrationException failure = assertThrows(
             TenantAdministrationException.class,
             () -> handler.handle(invocation(
-                new CreateFirstOwnerInvitationRequest("owner@example.invalid", "en-US"),
-                Map.of("tenantId", "42"),
+                new CreateFirstOwnerInvitationRequest(42L, "owner@example.invalid", "en-US"),
                 Optional.of("1001"),
                 Optional.empty())));
 
@@ -479,8 +472,7 @@ class PlatformAdminTenantOperationalHandlerTest {
         TenantAdministrationException failure = assertThrows(
             TenantAdministrationException.class,
             () -> handler.handle(invocation(
-                new CreateFirstOwnerInvitationRequest("owner@example.invalid", "en-US"),
-                Map.of("tenantId", "42"),
+                new CreateFirstOwnerInvitationRequest(42L, "owner@example.invalid", "en-US"),
                 Optional.of("1001"),
                 Optional.empty())));
 
@@ -499,8 +491,7 @@ class PlatformAdminTenantOperationalHandlerTest {
         TenantAdministrationException failure = assertThrows(
             TenantAdministrationException.class,
             () -> handler.handle(invocation(
-                new CreateFirstOwnerInvitationRequest("owner@example.invalid", "en-US"),
-                Map.of("tenantId", "42"),
+                new CreateFirstOwnerInvitationRequest(42L, "owner@example.invalid", "en-US"),
                 Optional.of("1001"),
                 Optional.empty())));
 
@@ -519,8 +510,7 @@ class PlatformAdminTenantOperationalHandlerTest {
         TenantAdministrationException failure = assertThrows(
             TenantAdministrationException.class,
             () -> handler.handle(invocation(
-                new CreateFirstOwnerInvitationRequest("owner@example.invalid", "en-US"),
-                Map.of("tenantId", "42"),
+                new CreateFirstOwnerInvitationRequest(42L, "owner@example.invalid", "en-US"),
                 Optional.of("1001"),
                 Optional.empty())));
 
@@ -537,8 +527,7 @@ class PlatformAdminTenantOperationalHandlerTest {
         ResendFirstOwnerInvitationHandler handler = new ResendFirstOwnerInvitationHandler(context);
 
         handler.handle(invocation(
-            new ResendFirstOwnerInvitationRequest("en-US"),
-            Map.of("tenantId", "42"),
+            new ResendFirstOwnerInvitationRequest(42L, "en-US"),
             Optional.of("1001"),
             Optional.empty()));
 
@@ -560,8 +549,7 @@ class PlatformAdminTenantOperationalHandlerTest {
         TenantAdministrationException failure = assertThrows(
             TenantAdministrationException.class,
             () -> handler.handle(invocation(
-                new ResendFirstOwnerInvitationRequest("en-US"),
-                Map.of("tenantId", "42"),
+                new ResendFirstOwnerInvitationRequest(42L, "en-US"),
                 Optional.of("1001"),
                 Optional.empty())));
 
@@ -576,7 +564,6 @@ class PlatformAdminTenantOperationalHandlerTest {
 
         Void response = handler.handle(invocation(
             new RevokeFirstOwnerInvitationRequest(42L, 7L),
-            Map.of("tenantId", "42", "invitationId", "7"),
             Optional.of("1001"),
             Optional.empty())).toCompletableFuture().join();
 
@@ -600,7 +587,6 @@ class PlatformAdminTenantOperationalHandlerTest {
             TenantAdministrationException.class,
             () -> handler.handle(invocation(
                 new RevokeFirstOwnerInvitationRequest(42L, 7L),
-                Map.of("tenantId", "42", "invitationId", "7"),
                 Optional.of("1001"),
                 Optional.empty())));
 
@@ -615,7 +601,7 @@ class PlatformAdminTenantOperationalHandlerTest {
             new TenantAdministrationTenant(42L, "acme", "Acme", "PENDING_ACTIVATION"));
 
         new CreatePlatformTenantHandler(context).handle(invocation(
-            new CreatePlatformTenantRequest("acme", "Acme"), Map.of(), Optional.of("1001"), Optional.empty()));
+            new CreatePlatformTenantRequest("acme", "Acme"), Optional.of("1001"), Optional.empty()));
 
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(tenantAdministration, audit);
         order.verify(tenantAdministration).createPendingTenant(any());
@@ -640,8 +626,8 @@ class PlatformAdminTenantOperationalHandlerTest {
 
         TenantAdministrationException failure = assertThrows(TenantAdministrationException.class,
             () -> new CreateFirstOwnerInvitationHandler(context).handle(invocation(
-                new CreateFirstOwnerInvitationRequest("owner@example.invalid", "en-US"),
-                Map.of("tenantId", "42"), Optional.of("1001"), Optional.empty())));
+                new CreateFirstOwnerInvitationRequest(42L, "owner@example.invalid", "en-US"),
+                Optional.of("1001"), Optional.empty())));
 
         assertEquals("platform-tenant.tenant_not_found", failure.errorCode().wireCode());
         RecordPlatformAuditCommand record = recorded(org.mockito.Mockito.inOrder(audit));
@@ -664,7 +650,7 @@ class PlatformAdminTenantOperationalHandlerTest {
 
         EndpointIdempotencyRefusedException failure = assertThrows(EndpointIdempotencyRefusedException.class,
             () -> new CreatePlatformTenantHandler(context).handle(invocation(
-                new CreatePlatformTenantRequest("acme", "Acme"), Map.of(), Optional.of("1001"), Optional.empty())));
+                new CreatePlatformTenantRequest("acme", "Acme"), Optional.of("1001"), Optional.empty())));
 
         assertEquals(running, failure);
         RecordPlatformAuditCommand record = recorded(org.mockito.Mockito.inOrder(audit));
@@ -683,7 +669,7 @@ class PlatformAdminTenantOperationalHandlerTest {
         // Standard-link queue item 39, 39d, D263: the code declares its category, which gives the 503 it had.
         PlatformAdminEndpointException failure = assertThrows(PlatformAdminEndpointException.class,
             () -> new CreatePlatformTenantHandler(context).handle(invocation(
-                new CreatePlatformTenantRequest("acme", "Acme"), Map.of(), Optional.of("1001"), Optional.empty())));
+                new CreatePlatformTenantRequest("acme", "Acme"), Optional.of("1001"), Optional.empty())));
 
         assertEquals("platform-admin.audit_write_failed", failure.errorCode().wireCode());
         assertEquals(ErrorCategory.UNAVAILABLE, failure.errorCode().category());
@@ -701,7 +687,7 @@ class PlatformAdminTenantOperationalHandlerTest {
 
         TenantAdministrationException failure = assertThrows(TenantAdministrationException.class,
             () -> new RevokeFirstOwnerInvitationHandler(context).handle(invocation(
-                new RevokeFirstOwnerInvitationRequest(42L, 7L), Map.of("tenantId", "42", "invitationId", "7"), Optional.of("1001"), Optional.empty())));
+                new RevokeFirstOwnerInvitationRequest(42L, 7L), Optional.of("1001"), Optional.empty())));
 
         assertEquals("platform-tenant.first_owner_invitation_not_revokable", failure.errorCode().wireCode());
         assertEquals(unavailable, failure.getSuppressed()[0]);
@@ -713,9 +699,9 @@ class PlatformAdminTenantOperationalHandlerTest {
             new FirstOwnerInvitationView(9L, 42L, "owner@example.invalid", "PENDING", OffsetDateTime.now().plusDays(7)));
 
         new RevokeFirstOwnerInvitationHandler(context).handle(invocation(
-            new RevokeFirstOwnerInvitationRequest(42L, 7L), Map.of("tenantId", "42", "invitationId", "7"), Optional.of("1001"), Optional.empty()));
+            new RevokeFirstOwnerInvitationRequest(42L, 7L), Optional.of("1001"), Optional.empty()));
         new ResendFirstOwnerInvitationHandler(context).handle(invocation(
-            new ResendFirstOwnerInvitationRequest("en-US"), Map.of("tenantId", "42"), Optional.of("1001"), Optional.empty()));
+            new ResendFirstOwnerInvitationRequest(42L, "en-US"), Optional.of("1001"), Optional.empty()));
 
         ArgumentCaptor<RecordPlatformAuditCommand> records = ArgumentCaptor.forClass(RecordPlatformAuditCommand.class);
         verify(audit, org.mockito.Mockito.times(2)).record(records.capture());
@@ -728,7 +714,7 @@ class PlatformAdminTenantOperationalHandlerTest {
     @Test
     void aRequestRefusedBeforeTheOperationIsNotRecorded() {
         assertThrows(IllegalStateException.class, () -> new CreatePlatformTenantHandler(context).handle(invocation(
-            new CreatePlatformTenantRequest("acme", "Acme"), Map.of(), Optional.of("1001"), Optional.of("tenant-a"))));
+            new CreatePlatformTenantRequest("acme", "Acme"), Optional.of("1001"), Optional.of("tenant-a"))));
 
         org.mockito.Mockito.verifyNoInteractions(audit);
     }
@@ -741,18 +727,9 @@ class PlatformAdminTenantOperationalHandlerTest {
 
     private static <T> EndpointInvocation<T> invocation(
             T body,
-            Map<String, String> pathVariables,
             Optional<String> actorId,
             Optional<String> tenantId) {
-        return new EndpointInvocation<>(
-            body,
-            pathVariables,
-            Map.of(),
-            Map.of(),
-            tenantId,
-            actorId,
-            Optional.of("trace-1"),
-            Instant.now().plusSeconds(30));
+        return TestInvocations.call(body, actorId, tenantId);
     }
 
     @SuppressWarnings({ "rawtypes", "unchecked" })

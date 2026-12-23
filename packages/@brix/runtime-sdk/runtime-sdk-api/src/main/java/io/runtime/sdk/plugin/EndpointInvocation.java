@@ -16,25 +16,20 @@
 package io.runtime.sdk.plugin;
 
 import java.time.Instant;
-import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
 /**
- * Immutable invocation context for a manifest-declared endpoint handler.
+ * One call of an endpoint, as the runtime hands it to the handler (root BRX-RS-MANIFEST-022, MANIFEST-028, §5.4). The
+ * runtime makes it once the call has passed its access checks and its request the endpoint's schema.
  *
- * <p>The Runtime Shell constructs this value after route matching and boundary
- * checks. It intentionally exposes only typed request data and stable policy
- * context, never Servlet, Spring MVC, bearer-token, registry, or infrastructure
- * objects.</p>
+ * <p>A handler reads the request through {@code body} alone: a path variable, and a query parameter of a {@code GET} or
+ * {@code DELETE}, is a member of it. The call as it was sent, with its path, its query and its headers, is not here,
+ * and neither is a Servlet or Spring type, a token or a registry (convergence list points 45l and 45u-6).</p>
  *
- * @param body schema-validated request body, or {@code null}
- * @param pathVariables path variables resolved from the manifest route template
- * @param queryParameters query parameters keyed by name
- * @param headers empty: a handler gets no header of the call, and what it may know of the call comes typed, as the
- *        runtime verified it (convergence list point 45l)
+ * @param body the request, checked against the endpoint's request schema; {@code null} for a handler whose request type
+ *        is {@code Void}
  * @param tenantId resolved tenant context, when the route policy requires one
  * @param actorId authenticated actor, when available
  * @param identityEmail authenticated identity email, when available
@@ -59,9 +54,6 @@ import java.util.Set;
  */
 public record EndpointInvocation<I>(
         I body,
-        Map<String, String> pathVariables,
-        Map<String, List<String>> queryParameters,
-        Map<String, List<String>> headers,
         Optional<String> tenantId,
         Optional<String> actorId,
         Optional<String> identityEmail,
@@ -76,146 +68,20 @@ public record EndpointInvocation<I>(
         Optional<String> callerAddress) {
 
     /**
-     * Creates an immutable endpoint invocation.
+     * Creates the invocation; the runtime builds it.
      */
     public EndpointInvocation {
-        pathVariables = Map.copyOf(Objects.requireNonNull(pathVariables, "pathVariables must not be null"));
-        queryParameters = copyMultiMap(queryParameters, "queryParameters");
-        headers = copyMultiMap(headers, "headers");
-        tenantId = tenantId != null ? tenantId : Optional.empty();
-        actorId = actorId != null ? actorId : Optional.empty();
-        identityEmail = identityEmail != null ? identityEmail : Optional.empty();
-        tokenRole = tokenRole != null ? tokenRole : Optional.empty();
-        tokenType = tokenType != null ? tokenType : Optional.empty();
-        allowedActions = allowedActions != null ? Set.copyOf(allowedActions) : Set.of();
-        traceId = traceId != null ? traceId : Optional.empty();
-        deadline = Objects.requireNonNull(deadline, "deadline must not be null");
-        access = access != null ? access : AccessDecision.none();
-        cancellation = cancellation != null ? cancellation : CancellationSignal.none();
-        idempotency = idempotency != null ? idempotency : Optional.empty();
-        callerAddress = callerAddress != null ? callerAddress : Optional.empty();
-    }
-
-    /**
-     * Creates an invocation of an endpoint whose results the runtime does not replay.
-     */
-    public EndpointInvocation(
-            I body,
-            Map<String, String> pathVariables,
-            Map<String, List<String>> queryParameters,
-            Map<String, List<String>> headers,
-            Optional<String> tenantId,
-            Optional<String> actorId,
-            Optional<String> identityEmail,
-            Optional<String> tokenRole,
-            Optional<String> tokenType,
-            Set<String> allowedActions,
-            Optional<String> traceId,
-            Instant deadline,
-            AccessDecision access,
-            CancellationSignal cancellation) {
-        this(body, pathVariables, queryParameters, headers, tenantId, actorId, identityEmail, tokenRole, tokenType,
-            allowedActions, traceId, deadline, access, cancellation, Optional.empty(), Optional.empty());
-    }
-
-    /**
-     * Creates an invocation without a cancellation signal, as runtimes before 3.3.0 did.
-     */
-    public EndpointInvocation(
-            I body,
-            Map<String, String> pathVariables,
-            Map<String, List<String>> queryParameters,
-            Map<String, List<String>> headers,
-            Optional<String> tenantId,
-            Optional<String> actorId,
-            Optional<String> identityEmail,
-            Optional<String> tokenRole,
-            Optional<String> tokenType,
-            Set<String> allowedActions,
-            Optional<String> traceId,
-            Instant deadline,
-            AccessDecision access) {
-        this(body, pathVariables, queryParameters, headers, tenantId, actorId, identityEmail, tokenRole, tokenType,
-            allowedActions, traceId, deadline, access, CancellationSignal.none());
-    }
-
-    /**
-     * Returns the same invocation with another body, as the runtime makes it once it has built the typed request.
-     *
-     * @param typed the typed body
-     * @param <B> its type
-     * @return the invocation
-     */
-    public <B> EndpointInvocation<B> withBody(B typed) {
-        return new EndpointInvocation<>(typed, pathVariables, queryParameters, headers, tenantId, actorId,
-            identityEmail, tokenRole, tokenType, allowedActions, traceId, deadline, access, cancellation, idempotency,
-            callerAddress);
-    }
-
-    /**
-     * Creates an invocation without an authorization result.
-     */
-    public EndpointInvocation(
-            I body,
-            Map<String, String> pathVariables,
-            Map<String, List<String>> queryParameters,
-            Map<String, List<String>> headers,
-            Optional<String> tenantId,
-            Optional<String> actorId,
-            Optional<String> identityEmail,
-            Optional<String> tokenRole,
-            Optional<String> tokenType,
-            Set<String> allowedActions,
-            Optional<String> traceId,
-            Instant deadline) {
-        this(
-            body,
-            pathVariables,
-            queryParameters,
-            headers,
-            tenantId,
-            actorId,
-            identityEmail,
-            tokenRole,
-            tokenType,
-            allowedActions,
-            traceId,
-            deadline,
-            AccessDecision.none());
-    }
-
-    /**
-     * Creates an invocation without extended authenticated identity details.
-     */
-    public EndpointInvocation(
-            I body,
-            Map<String, String> pathVariables,
-            Map<String, List<String>> queryParameters,
-            Map<String, List<String>> headers,
-            Optional<String> tenantId,
-            Optional<String> actorId,
-            Optional<String> traceId,
-            Instant deadline) {
-        this(
-            body,
-            pathVariables,
-            queryParameters,
-            headers,
-            tenantId,
-            actorId,
-            Optional.empty(),
-            Optional.empty(),
-            Optional.empty(),
-            Set.of(),
-            traceId,
-            deadline);
-    }
-
-    private static Map<String, List<String>> copyMultiMap(Map<String, List<String>> source, String name) {
-        Objects.requireNonNull(source, name + " must not be null");
-        return source.entrySet().stream()
-            .collect(java.util.stream.Collectors.toUnmodifiableMap(
-                Map.Entry::getKey,
-                entry -> List.copyOf(entry.getValue())));
+        Objects.requireNonNull(tenantId, "tenantId must not be null");
+        Objects.requireNonNull(actorId, "actorId must not be null");
+        Objects.requireNonNull(identityEmail, "identityEmail must not be null");
+        Objects.requireNonNull(tokenRole, "tokenRole must not be null");
+        Objects.requireNonNull(tokenType, "tokenType must not be null");
+        allowedActions = Set.copyOf(Objects.requireNonNull(allowedActions, "allowedActions must not be null"));
+        Objects.requireNonNull(traceId, "traceId must not be null");
+        Objects.requireNonNull(deadline, "deadline must not be null");
+        Objects.requireNonNull(access, "access must not be null");
+        Objects.requireNonNull(cancellation, "cancellation must not be null");
+        Objects.requireNonNull(idempotency, "idempotency must not be null");
+        Objects.requireNonNull(callerAddress, "callerAddress must not be null");
     }
 }

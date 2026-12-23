@@ -13,9 +13,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -78,7 +76,6 @@ class InitPlatformSetupTotpHandlerTest {
 
     /** The request the runtime has checked against its schema: a request without a link never reaches the handler. */
     private static EndpointInvocation<PlatformSetupTotpInitRequest> invocation(PlatformSetupTotpInitRequest body) {
-        return new EndpointInvocation<>(body, Map.of(), Map.of(), Map.of(), Optional.empty(), Optional.empty(),
-            Optional.of("trace-1"), Instant.now().plusSeconds(30));
+        return TestInvocations.call(body, Optional.empty(), Optional.empty());
     }
 }

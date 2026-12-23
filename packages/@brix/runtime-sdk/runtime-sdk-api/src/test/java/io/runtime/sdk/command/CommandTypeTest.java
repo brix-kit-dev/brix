@@ -17,10 +17,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import io.runtime.sdk.event.EventScope;
-import io.runtime.sdk.plugin.AccessDecision;
 import io.runtime.sdk.plugin.CommandInvocation;
 import io.runtime.sdk.plugin.IdempotencyContext;
-import io.runtime.sdk.plugin.TraceContext;
 
 /**
  * Typed commands in the SDK (root BRX-RS-MANIFEST-027, MANIFEST-028, A-22; standard-link plan L4.2).
@@ -62,19 +60,9 @@ class CommandTypeTest {
     }
 
     @Test
-    void anInvocationBuiltTheOldWayHasNoAccessAndTheEnvelopesKey() {
-        CommandInvocation<Cancel> invocation = new CommandInvocation<>(envelope(null),
-            new TraceContext("00-0123456789abcdef0123456789abcdef-0123456789abcdef-01", null), Instant.EPOCH,
-            () -> false, 1);
-
-        assertEquals(AccessDecision.none(), invocation.access());
-        assertEquals(new IdempotencyContext("order", "o-7"), invocation.idempotency());
-        assertEquals(null, invocation.command().actorId());
-    }
-
-    @Test
     void anEnvelopeCarriesTheUserItWasSentFor() {
         assertEquals("u-1", envelope("u-1").actorId());
+        assertEquals(null, envelope(null).actorId());
         assertEquals(null, envelope(" ").actorId());
     }
 

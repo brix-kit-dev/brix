@@ -41,8 +41,8 @@ public final class ResendFirstOwnerInvitationHandler
     public CompletionStage<FirstOwnerInvitationDto> handle(
             EndpointInvocation<ResendFirstOwnerInvitationRequest> invocation) {
         Long actorId = PlatformOperationalInvocationSupport.requirePlatformActorId(invocation);
-        Long tenantId = PlatformOperationalInvocationSupport.requirePathLong(invocation, "tenantId");
         ResendFirstOwnerInvitationRequest request = invocation.body();
+        Long tenantId = request.tenantId();
         return CompletableFuture.completedFuture(audit.run(invocation, actorId,
             PlatformAuditActions.FIRST_OWNER_INVITATION_RESENT,
             new PlatformOperationAudit.Target("INVITATION", null, tenantId),

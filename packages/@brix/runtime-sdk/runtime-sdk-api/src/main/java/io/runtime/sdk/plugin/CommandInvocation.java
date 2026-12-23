@@ -40,30 +40,13 @@ public record CommandInvocation<C>(
      */
     public CommandInvocation {
         command = Objects.requireNonNull(command, "command must not be null");
-        access = access != null ? access : AccessDecision.none();
+        access = Objects.requireNonNull(access, "access must not be null");
         trace = Objects.requireNonNull(trace, "trace must not be null");
         deadline = Objects.requireNonNull(deadline, "deadline must not be null");
         cancellation = Objects.requireNonNull(cancellation, "cancellation must not be null");
-        idempotency = idempotency != null
-            ? idempotency
-            : new IdempotencyContext(command.idempotencyScope(), command.idempotencyKey());
+        idempotency = Objects.requireNonNull(idempotency, "idempotency must not be null");
         if (deliveryAttempt <= 0) {
             throw new IllegalArgumentException("deliveryAttempt must be positive");
         }
-    }
-
-    /**
-     * Creates an invocation with no access decision and the envelope's idempotency key, as runtimes before 3.3.0
-     * did.
-     *
-     * @param command command envelope reconstructed by Runtime Shell
-     * @param trace the trace context the handler runs in
-     * @param deadline invocation deadline
-     * @param cancellation tells the handler when the runtime no longer waits for it
-     * @param deliveryAttempt durable delivery attempt count
-     */
-    public CommandInvocation(CommandEnvelope<C> command, TraceContext trace, Instant deadline,
-            CancellationSignal cancellation, int deliveryAttempt) {
-        this(command, null, trace, deadline, cancellation, null, deliveryAttempt);
     }
 }

@@ -14,9 +14,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -34,8 +32,6 @@ import io.runtime.sdk.capability.AuthFlowCapability.LoginResult;
 import io.runtime.sdk.capability.AuthFlowCapability.LoginStatus;
 import io.runtime.sdk.capability.AuthFlowCapability.MfaVerifyCommand;
 import io.runtime.sdk.plugin.EndpointHandlingException;
-import io.runtime.sdk.plugin.AccessDecision;
-import io.runtime.sdk.plugin.CancellationSignal;
 import io.runtime.sdk.plugin.EndpointInvocation;
 
 class PlatformAuthLoginHandlerTest {
@@ -68,7 +64,7 @@ class PlatformAuthLoginHandlerTest {
                 Optional.empty())).toCompletableFuture().join();
 
         verify(authFlow).loginPlatformAdmin(
-                new LoginCommand("admin@example.com", "Password!2026", "203.0.113.10"));
+                new LoginCommand("admin@example.com", "Password!2026", TestInvocations.ADDRESS));
         assertEquals("MFA_REQUIRED", response.status());
         assertEquals("challenge-token", response.mfaChallengeToken());
         assertEquals(0L, response.expiresIn());
@@ -95,7 +91,7 @@ class PlatformAuthLoginHandlerTest {
                 new PlatformTotpLoginRequest("challenge-token", "123456"),
                 Optional.empty())).toCompletableFuture().join();
 
-        verify(authFlow).mfaVerify(new MfaVerifyCommand("challenge-token", "123456", "203.0.113.10"));
+        verify(authFlow).mfaVerify(new MfaVerifyCommand("challenge-token", "123456", TestInvocations.ADDRESS));
         assertEquals("COMPLETE", response.status());
         assertEquals("access-token", response.accessToken());
         assertEquals(3600L, response.expiresIn());
@@ -162,25 +158,8 @@ class PlatformAuthLoginHandlerTest {
         verifyNoInteractions(authFlow);
     }
 
-    /** A call from 203.0.113.10, as the runtime judged it, whose caller writes another address (point 45c-5, D290). */
     private static <T> EndpointInvocation<T> invocation(T body, Optional<String> tenantId) {
-        return new EndpointInvocation<>(
-                body,
-                Map.of(),
-                Map.of(),
-                Map.of("x-forwarded-for", List.of("192.0.2.1"), "x-real-ip", List.of("192.0.2.1")),
-                tenantId,
-                Optional.empty(),
-                Optional.empty(),
-                Optional.empty(),
-                Optional.empty(),
-                Set.of(),
-                Optional.of("trace-1"),
-                Instant.now().plusSeconds(30),
-                AccessDecision.none(),
-                CancellationSignal.none(),
-                Optional.empty(),
-                Optional.of("203.0.113.10"));
+        return TestInvocations.call(body, Optional.empty(), tenantId);
     }
 
     private record TestOperationalContext(AuthFlowCapability authFlow) implements OperationalContext {

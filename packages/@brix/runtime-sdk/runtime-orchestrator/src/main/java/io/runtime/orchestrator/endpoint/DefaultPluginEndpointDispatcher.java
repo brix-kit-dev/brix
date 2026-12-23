@@ -314,11 +314,9 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
                 firstHeader(headers, ACTOR_HEADER), traceId);
             AtomicBoolean cancelled = new AtomicBoolean();
             EndpointInvocation<Object> invocation = new EndpointInvocation<>(
+                // The request alone, and nothing of the call as it was sent: what the handler may know of it comes
+                // typed (convergence list points 45l and 45u-6).
                 request,
-                match.pathVariables(),
-                queryParameters,
-                // No header of the call: what the handler may know of it comes typed (convergence list point 45l).
-                Map.of(),
                 firstHeader(headers, TENANT_HEADER),
                 firstHeader(headers, ACTOR_HEADER),
                 firstHeader(headers, IDENTITY_EMAIL_HEADER),
