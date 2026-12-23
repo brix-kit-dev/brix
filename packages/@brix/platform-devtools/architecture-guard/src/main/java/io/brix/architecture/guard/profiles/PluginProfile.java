@@ -300,7 +300,7 @@ public class PluginProfile {
 
     /**
      * No other way to data: no Spring ORM or DAO support and their exception types, no migration engine, no other SQL
-     * or ORM library, no R2DBC, no {@code DatabaseCapability} (root A-13, DATA-025, DATA-041, DATA-042)
+     * or ORM library, no R2DBC (root A-13, DATA-025, DATA-042)
      */
     @ArchTest
     static final ArchRule noOtherDataAccessApi = PersistenceBoundaryRule.noOtherDataAccessApi();

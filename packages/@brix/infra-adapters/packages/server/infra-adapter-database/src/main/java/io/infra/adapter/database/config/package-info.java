@@ -15,11 +15,8 @@
  */
 
 /**
- * Database capability adapter configuration package.
- * 
- * <p>Contains Spring Boot auto-configuration classes and configuration properties,
- * enabling configuration-driven database vendor switching.</p>
- * 
+ * The Spring Boot auto-configuration of the database adapter.
+ *
  * @author Brix Platform Authors
  * @since 3.0.0
  */

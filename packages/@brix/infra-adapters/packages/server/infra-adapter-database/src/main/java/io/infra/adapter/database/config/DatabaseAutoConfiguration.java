@@ -15,80 +15,34 @@
  */
 package io.infra.adapter.database.config;
 
-import io.infra.adapter.database.HikariDatabaseCapability;
 import io.infra.adapter.database.LostHostDetection;
 import io.infra.adapter.database.health.DatabaseHealthIndicator;
 import io.infra.adapter.database.metrics.HikariPoolMetricsExporter;
-import io.runtime.sdk.capability.DatabaseCapability;
-import io.runtime.sdk.capability.DatabaseDialect;
 
-import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.core.instrument.MeterRegistry;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 
-import java.util.Map;
-
 /**
- * Database capability auto-configuration.
- * 
- * <p>Spring Boot auto-configuration class responsible for initializing HikariCP data source and
- * DatabaseCapability bean. Automatically activates when HikariCP dependency is present in the
- * classpath and database connection information is configured.</p>
- * 
- * <h3>Activation Conditions</h3>
- * <ul>
- *   <li>{@link HikariDataSource} class exists in classpath</li>
- *   <li>Configuration property {@code brix.infra.database.enabled} is true (default)</li>
- * </ul>
- * 
- * <h3>Configuration Example</h3>
- * <pre>{@code
- * brix:
- *   infra:
- *     database:
- *       dialect: postgresql
- *       url: jdbc:postgresql://localhost:5432/brix
- *       username: postgres
- *       password: secret
- * }</pre>
- * 
- * <h3>Architecture Notes</h3>
- * <p>This configuration class encapsulates database drivers in the adapter layer (Layer 2.5).
- * Plugins access the database through the {@link DatabaseCapability} contract
- * without directly depending on PostgreSQL/Kingbase drivers.</p>
- * 
+ * What the platform adds to the host's own connection pool, which Spring Boot makes from {@code spring.datasource}: the
+ * database notices a lost host ({@link LostHostDetection}), the pool shows in the host's health, and its metrics are
+ * exported. It makes no pool and gives a plugin nothing: a plugin reaches its data through its
+ * {@code PersistenceCapability} (root BRX-RS-DATA-025, DATA-041). {@code brix.infra.database.enabled=false} leaves it
+ * out.
+ *
  * @author Brix Platform Authors
  * @since 3.0.0
- * @see DatabaseCapability
- * @see HikariDatabaseCapability
  */
 @AutoConfiguration
 @ConditionalOnClass(HikariDataSource.class)
 @ConditionalOnProperty(name = "brix.infra.database.enabled", havingValue = "true", matchIfMissing = true)
-@EnableConfigurationProperties(DatabaseProperties.class)
 public class DatabaseAutoConfiguration {
-
-    private static final Logger log = LoggerFactory.getLogger(DatabaseAutoConfiguration.class);
-
-    /**
-     * JDBC driver class name mapping - infrastructure details are managed by the adapter layer and not exposed to the SDK contract layer.
-     */
-    private static final Map<DatabaseDialect, String> DRIVER_CLASS_NAMES = Map.of(
-            DatabaseDialect.POSTGRESQL, "org.postgresql.Driver",
-            DatabaseDialect.KINGBASE, "com.kingbase8.Driver",
-            DatabaseDialect.MYSQL, "com.mysql.cj.jdbc.Driver",
-            DatabaseDialect.ORACLE, "oracle.jdbc.OracleDriver"
-    );
 
     /**
      * Has the database notice when this host is lost, whoever makes the pool: Spring Boot's own has its settings bound
@@ -105,76 +59,6 @@ public class DatabaseAutoConfiguration {
                 return bean;
             }
         };
-    }
-
-    /**
-     * Creates HikariCP data source.
-     * 
-     * <p>Builds HikariCP connection pool based on configuration properties, setting driver class,
-     * connection URL, credentials, and pool parameters. Driver class is automatically selected
-     * based on {@link DatabaseDialect}.</p>
-     * 
-     * @param properties Database configuration properties
-     * @return HikariCP data source
-     */
-    @Bean(destroyMethod = "close")
-    @ConditionalOnMissingBean(HikariDataSource.class)
-    @ConditionalOnProperty(name = "brix.infra.database.url")
-    public HikariDataSource brixHikariDataSource(DatabaseProperties properties) {
-        // Parse database dialect
-        DatabaseDialect dialect = DatabaseDialect.fromName(properties.getDialect());
-
-        // Build HikariCP configuration
-        HikariConfig config = new HikariConfig();
-        config.setPoolName("brix-database-pool");
-        config.setJdbcUrl(properties.getUrl());
-        config.setUsername(properties.getUsername());
-        config.setPassword(properties.getPassword());
-        config.setDriverClassName(DRIVER_CLASS_NAMES.getOrDefault(dialect, "org.postgresql.Driver"));
-
-        // Connection pool parameters
-        DatabaseProperties.HikariProperties hikariProps = properties.getHikari();
-        config.setMaximumPoolSize(hikariProps.getMaximumPoolSize());
-        config.setMinimumIdle(hikariProps.getMinimumIdle());
-        config.setConnectionTimeout(hikariProps.getConnectionTimeout());
-        config.setIdleTimeout(hikariProps.getIdleTimeout());
-        config.setMaxLifetime(hikariProps.getMaxLifetime());
-        config.setConnectionTestQuery(hikariProps.getConnectionTestQuery());
-
-        // Schema configuration
-        if (properties.getSchemaName() != null && !"public".equals(properties.getSchemaName())) {
-            config.setSchema(properties.getSchemaName());
-        }
-        LostHostDetection.apply(config); // the constructor below starts the pool
-
-        log.info("[Database] Creating HikariCP data source: dialect={}, url={}, poolSize={}-{}", 
-                dialect.getDisplayName(), properties.getUrl(),
-                hikariProps.getMinimumIdle(), hikariProps.getMaximumPoolSize());
-
-        return new HikariDataSource(config);
-    }
-
-    /**
-     * Creates DatabaseCapability instance.
-     * 
-     * <p>Wraps the HikariCP data source as the {@link DatabaseCapability}.</p>
-     * 
-     * @param dataSource  HikariCP data source
-     * @param properties  Database configuration properties
-     * @return DatabaseCapability instance
-     */
-    @Bean
-    @ConditionalOnMissingBean(DatabaseCapability.class)
-    public DatabaseCapability hikariDatabaseCapability(
-            HikariDataSource dataSource,
-            DatabaseProperties properties) {
-        DatabaseDialect dialect = DatabaseDialect.fromName(properties.getDialect());
-        return new HikariDatabaseCapability(
-                dataSource,
-                dialect,
-                properties.getDatabaseName(),
-                properties.getSchemaName()
-        );
     }
 
     /**
@@ -204,9 +88,9 @@ public class DatabaseAutoConfiguration {
      *
      * <h4>Exported Metric Examples</h4>
      * <pre>
-     * brix_hikari_connections_active{pool="brix-database-pool"}  5
-     * brix_hikari_connections_idle{pool="brix-database-pool"}    15
-     * brix_hikari_connections_usage_ratio{pool="brix-database-pool"}  0.25
+     * brix_hikari_connections_active{pool="HikariPool-1"}  5
+     * brix_hikari_connections_idle{pool="HikariPool-1"}    15
+     * brix_hikari_connections_usage_ratio{pool="HikariPool-1"}  0.25
      * </pre>
      *
      * @param dataSource    the HikariCP data source to monitor

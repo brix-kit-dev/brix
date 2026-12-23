@@ -115,13 +115,7 @@ class PersistenceCapabilityContractTest {
     }
 
     @Test
-    @SuppressWarnings("removal")
-    void legacyDatabaseCapabilityIsDeprecatedForRemoval() {
-        Deprecated capability = DatabaseCapability.class.getAnnotation(Deprecated.class);
-        Deprecated dialect = DatabaseDialect.class.getAnnotation(Deprecated.class);
-
-        assertTrue(capability != null && capability.forRemoval());
-        assertTrue(dialect != null && dialect.forRemoval());
+    void itDoesNotNameTheDatabase() {
         assertFalse(declaredMethods(PersistenceCapability.class).contains("getDialect"));
     }
 

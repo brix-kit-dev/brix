@@ -52,16 +52,15 @@ class SdkSurfaceTest {
         assertEquals(List.of("AuthCapability", "AuthContextCapability", "AuthFlowCapability", "AuthenticatedPrincipal",
             "BrixExternalHttpException", "CircuitBreakerOpenException", "CircuitBreakerState", "CommandCapability",
             "CommandReceipt", "CommandSubmission", "CommandSubmitException", "ConfigNotFoundException",
-            "ConfigStoreCapability", "DataAccessCapability", "DataAccessRecordBuilder", "DataScope",
-            "DatabaseCapability", "DatabaseDialect", "DistributedLock", "EventBusCapability", "EventPublishException",
-            "ExternalHttpCapability", "ExternalHttpRequest", "ExternalHttpResponse", "FileStorageCapability",
-            "FirstOwnerInviteeIdentitySetupCapability", "IdGeneratorCapability", "IdentityAccountCapability",
-            "JwtIssuerCapability", "LockCapability", "LogLevel", "NotificationCapability", "NotificationException",
-            "NotificationRequest", "NotificationTemplateKeys", "ObservabilityCapability", "PasswordCapability",
-            "PersistenceCapability", "PersistenceCapabilityException", "QueryCapability", "RateLimitExceededException",
-            "ResilienceCapability", "SecretEncryptionCapability", "SpanContext", "StateStoreCapability",
-            "TenantAccessCapability", "TenantAwarePrincipal", "TenantTarget", "TotpCapability", "UnitOfWork"),
-            types().get("capability"));
+            "ConfigStoreCapability", "DataAccessCapability", "DataAccessRecordBuilder", "DataScope", "DistributedLock",
+            "EventBusCapability", "EventPublishException", "ExternalHttpCapability", "ExternalHttpRequest",
+            "ExternalHttpResponse", "FileStorageCapability", "FirstOwnerInviteeIdentitySetupCapability",
+            "IdGeneratorCapability", "IdentityAccountCapability", "JwtIssuerCapability", "LockCapability", "LogLevel",
+            "NotificationCapability", "NotificationException", "NotificationRequest", "NotificationTemplateKeys",
+            "ObservabilityCapability", "PasswordCapability", "PersistenceCapability", "PersistenceCapabilityException",
+            "QueryCapability", "RateLimitExceededException", "ResilienceCapability", "SecretEncryptionCapability",
+            "SpanContext", "StateStoreCapability", "TenantAccessCapability", "TenantAwarePrincipal", "TenantTarget",
+            "TotpCapability", "UnitOfWork"), types().get("capability"));
     }
 
     /** The top-level types of the module's own classes, by package below {@code io.runtime.sdk}. */

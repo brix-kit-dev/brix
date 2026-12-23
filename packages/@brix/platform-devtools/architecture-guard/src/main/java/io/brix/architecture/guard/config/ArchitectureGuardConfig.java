@@ -123,7 +123,7 @@ public final class ArchitectureGuardConfig {
         forbidden.add("java.io.File");
         forbidden.add("java.nio.file..");
 
-        // Direct database access (should use DatabaseCapability)
+        // Direct database access (should use PersistenceCapability)
         forbidden.add("java.sql..");
         forbidden.add("javax.sql..");
         forbidden.add("org.springframework.jdbc..");

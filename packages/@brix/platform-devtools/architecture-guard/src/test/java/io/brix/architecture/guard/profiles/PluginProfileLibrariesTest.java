@@ -182,8 +182,7 @@ class PluginProfileLibrariesTest {
             "org.flywaydb.core.Flyway", "liquibase.Liquibase", "org.jooq.DSLContext", "org.apache.ibatis.session.SqlSession",
             "org.mybatis.spring.SqlSessionTemplate", "com.baomidou.mybatisplus.core.mapper.BaseMapper",
             "com.querydsl.jpa.impl.JPAQueryFactory", "org.eclipse.persistence.jpa.JpaEntityManager",
-            "org.apache.openjpa.persistence.OpenJPAEntityManager", "io.r2dbc.spi.ConnectionFactory",
-            "io.runtime.sdk.capability.DatabaseCapability"));
+            "org.apache.openjpa.persistence.OpenJPAEntityManager", "io.r2dbc.spi.ConnectionFactory"));
         LIBRARIES.put(PluginProfile.noSpringTransactionApi, List.of(
             "org.springframework.transaction.support.TransactionTemplate",
             "org.springframework.transaction.PlatformTransactionManager",

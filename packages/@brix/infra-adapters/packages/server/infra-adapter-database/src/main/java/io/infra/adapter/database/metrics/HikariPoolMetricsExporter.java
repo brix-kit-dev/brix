@@ -53,7 +53,7 @@ import io.micrometer.core.instrument.Tags;
  *
  * <h3>Tags</h3>
  * <ul>
- *   <li>{@code pool} — HikariCP pool name (e.g., "brix-database-pool")</li>
+ *   <li>{@code pool} — HikariCP pool name (e.g., "HikariPool-1")</li>
  * </ul>
  *
  * <h3>Architecture Compliance</h3>
@@ -64,13 +64,13 @@ import io.micrometer.core.instrument.Tags;
  * <h3>Prometheus Query Examples</h3>
  * <pre>{@code
  * # Pool utilization ratio
- * brix_hikari_connections_usage_ratio{pool="brix-database-pool"}
+ * brix_hikari_connections_usage_ratio{pool="HikariPool-1"}
  *
  * # Alert: pool near capacity (> 80%)
  * brix_hikari_connections_usage_ratio > 0.8
  *
  * # Threads waiting for a connection (should be 0)
- * brix_hikari_connections_pending{pool="brix-database-pool"} > 0
+ * brix_hikari_connections_pending{pool="HikariPool-1"} > 0
  * }</pre>
  *
  * @author Brix Platform Team

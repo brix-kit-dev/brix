@@ -3,7 +3,6 @@
  */
 package io.brix.platform.fixturepersistence.service;
 
-import io.runtime.sdk.capability.DatabaseCapability;
 import java.sql.Connection;
 import java.sql.SQLException;
 import javax.sql.DataSource;
@@ -40,15 +39,5 @@ public final class ReachesDataItself {
      */
     public Class<Flyway> migrate() {
         return Flyway.class;
-    }
-
-    /**
-     * Another way to data: the deprecated capability that names the dialect.
-     *
-     * @param database the capability
-     * @return the dialect
-     */
-    public String dialect(DatabaseCapability database) {
-        return database.getDialect();
     }
 }

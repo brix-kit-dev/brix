@@ -69,9 +69,6 @@ public final class PersistenceBoundaryRule {
         "io.r2dbc.."
     };
 
-    /** The deprecated capability that hands a plugin the database's dialect and names (root BRX-RS-DATA-041). */
-    public static final String DATABASE_CAPABILITY = "io.runtime.sdk.capability.DatabaseCapability";
-
     /** Spring's transaction API and JTA: annotations, templates, managers, synchronizations, transactional events. */
     private static final String[] TRANSACTION_API = {
         "org.springframework.transaction..", "jakarta.transaction..", "javax.transaction.."
@@ -227,8 +224,7 @@ public final class PersistenceBoundaryRule {
     }
 
     /**
-     * Refuses the other ways to data: Spring ORM and DAO, the migration engines, other SQL and ORM libraries, R2DBC and
-     * {@value #DATABASE_CAPABILITY}.
+     * Refuses the other ways to data: Spring ORM and DAO, the migration engines, other SQL and ORM libraries and R2DBC.
      *
      * @return ArchUnit rule instance
      */
@@ -236,12 +232,10 @@ public final class PersistenceBoundaryRule {
         return noClasses()
                 .should().dependOnClassesThat()
                 .resideInAnyPackage(OTHER_DATA_ACCESS)
-                .orShould().dependOnClassesThat()
-                .haveFullyQualifiedName(DATABASE_CAPABILITY)
-                .because("root A-13, DATA-025, DATA-031, DATA-041, DATA-042: a plugin uses no other ORM, SQL library or "
-                        + "migration engine, no Spring ORM or DAO support and no DatabaseCapability, and judges no ORM "
-                        + "or database exception type. Data goes through PersistenceCapability, the runtime runs the "
-                        + "migrations, and failures arrive as PersistenceCapabilityException codes");
+                .because("root A-13, DATA-025, DATA-031, DATA-042: a plugin uses no other ORM, SQL library or "
+                        + "migration engine and no Spring ORM or DAO support, and judges no ORM or database exception "
+                        + "type. Data goes through PersistenceCapability, the runtime runs the migrations, and "
+                        + "failures arrive as PersistenceCapabilityException codes");
     }
 
     /**

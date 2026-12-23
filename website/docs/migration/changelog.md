@@ -177,8 +177,8 @@ All notable changes to Brix Framework are documented here.
 - **Plugins reach their data only through `PersistenceCapability`** (root A-13, BRX-RS-DATA-025). The plugin profile
   refuses, in every class of a module: JDBC (`java.sql`, `javax.sql`, Spring JDBC's templates and data source
   support); Spring ORM and Spring DAO, their exception types included, even when a class only catches one; the
-  migration engines Flyway and Liquibase; jOOQ, MyBatis, MyBatis-Plus, Querydsl, EclipseLink and OpenJPA; R2DBC;
-  and the deprecated `DatabaseCapability`. It also refuses native SQL in any form: `@Query(nativeQuery = true)`,
+  migration engines Flyway and Liquibase; jOOQ, MyBatis, MyBatis-Plus, Querydsl, EclipseLink and OpenJPA; and
+  R2DBC. It also refuses native SQL in any form: `@Query(nativeQuery = true)`,
   `@NativeQuery`, `@Procedure`, named native queries, stored procedures and their result mappings, calls to
   `createNativeQuery` and the other methods that run native SQL, and JPQL that calls a database function through
   `FUNCTION(...)` or `sql(...)`; a mapping that names a schema or a catalog (DATA-037); and Spring's transaction
@@ -1283,6 +1283,12 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **`DatabaseCapability`, which told a plugin the database's dialect and schema** (root BRX-RS-DATA-041; standard-link
+  plan §11.1, point 45v-4), with `DatabaseDialect`, and in `infra-adapter-database` `HikariDatabaseCapability`,
+  `DatabaseProperties` and the pool the adapter made from `brix.infra.database.url`. Delete the settings `dialect`,
+  `url`, `username`, `password`, `database-name`, `schema-name` and `hikari.*` below `brix.infra.database`: a host's
+  database is `spring.datasource`. A plugin reaches its data through `PersistenceCapability`. The adapter keeps the
+  migrations, the detection of a lost host, the pool's health and its metrics, and `brix.infra.database.enabled`.
 - **`SchedulingCapability`, the scheduler inside one process** (root BRX-RS-MANIFEST-026; standard-link plan §11.1,
   point 45v-3), with `ScheduledTaskHandle`, `InMemorySchedulingCapability` of `infra-adapter-simple` and the setting
   `brix.infra.simple.scheduling.pool-size`: delete the setting. A task comes only from the manifest: declare it under

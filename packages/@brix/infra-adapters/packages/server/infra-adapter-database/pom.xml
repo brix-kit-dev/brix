@@ -31,21 +31,18 @@
 
     <name>Brix Infra Adapter - Database</name>
     <description>
-        Database Capability Adapter (Open Source)
+        Database Adapter (Open Source)
         
-        Provides a HikariCP-based DatabaseCapability implementation, including:
-        - Configuration-driven multi-vendor switching (PostgreSQL / Kingbase / MySQL / Oracle)
-        - Unified HikariCP connection pool management
-        - DatabaseDialect abstraction
-        - Multi-tenant schema isolation support
+        What the platform does with a host's database besides the plugins' persistence:
+        - runs the owners' migrations
+        - has PostgreSQL notice a lost host
+        - shows the host's HikariCP connection pool in its health and metrics
         
         Naming Convention:
         - Maven GroupId: io.brix (brand)
         - Java Package: io.infra.adapter.database (neutral)
         
         Architecture Layer: Layer 2.5 - Adapter Layer (Open Source)
-        
-        Blueprint Reference: v3.0.2 Section 3.3.1 "DatabaseCapability"
     </description>
 
     <licenses>
@@ -59,11 +56,6 @@
     </properties>
 
     <dependencies>
-        <!-- ========== Brix Runtime SDK API (Open Source Core Layer) ========== -->
-        <dependency>
-            <groupId>io.brix</groupId>
-            <artifactId>runtime-sdk-api</artifactId>
-        </dependency>
         <!-- Plugin manifests name each Owner's migration location (root BRX-RS-DATA-031) -->
         <dependency>
             <groupId>io.brix</groupId>
@@ -89,11 +81,6 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
-            <optional>true</optional>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-configuration-processor</artifactId>
             <optional>true</optional>
         </dependency>
 

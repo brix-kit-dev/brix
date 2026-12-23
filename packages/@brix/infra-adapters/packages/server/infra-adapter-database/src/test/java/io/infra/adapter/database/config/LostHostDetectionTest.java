@@ -29,8 +29,6 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -89,10 +87,9 @@ class LostHostDetectionTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"spring.datasource.", "brix.infra.database."})
-    void whoeverMakesThePoolItsConnectionsAskForIt(String settings, CapturedOutput output) {
-        host.withPropertyValues(postgres(settings)).run(context -> {
+    @Test
+    void theHostsPoolAsksForItOnItsConnections(CapturedOutput output) {
+        host.withPropertyValues(postgres()).run(context -> {
             assertThat(shown(context.getBean(HikariDataSource.class), false)).isEqualTo(SHOWN);
             assertThat(output).doesNotContain("lost_host_not_detected");
         });
@@ -100,7 +97,7 @@ class LostHostDetectionTest {
 
     @Test
     void aRollbackDoesNotTakeItBackFromAPoolWithoutAutoCommit() {
-        host.withPropertyValues(postgres("spring.datasource."))
+        host.withPropertyValues(postgres())
             .withPropertyValues("spring.datasource.hikari.auto-commit=false").run(context ->
                 assertThat(shown(context.getBean(HikariDataSource.class), true)).isEqualTo(SHOWN));
     }
@@ -111,11 +108,12 @@ class LostHostDetectionTest {
         return pool;
     }
 
-    private static String[] postgres(String settings) {
+    private static String[] postgres() {
         String url = System.getenv("BRIX_P0_POSTGRES_URL");
         assumeTrue(url != null, "BRIX_P0_POSTGRES_URL is not set");
-        return new String[] {settings + "url=" + url, settings + "username=" + System.getenv("BRIX_P0_POSTGRES_USER"),
-            settings + "password=" + System.getenv("BRIX_P0_POSTGRES_PASSWORD")};
+        return new String[] {"spring.datasource.url=" + url,
+            "spring.datasource.username=" + System.getenv("BRIX_P0_POSTGRES_USER"),
+            "spring.datasource.password=" + System.getenv("BRIX_P0_POSTGRES_PASSWORD")};
     }
 
     /** What the server says a connection of the pool has, after its first transaction rolled back when asked to. */

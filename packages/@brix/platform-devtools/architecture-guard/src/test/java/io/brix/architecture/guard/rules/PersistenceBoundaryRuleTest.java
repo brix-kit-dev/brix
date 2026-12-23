@@ -80,9 +80,8 @@ class PersistenceBoundaryRuleTest {
     private static final List<String> JDBC = List.of("<java.sql.Connection>", "<java.sql.SQLException>",
         "<javax.sql.DataSource", "<org.springframework.jdbc.core.JdbcTemplate>");
 
-    /** The migration engine's type and the deprecated capability, as a violation names them. */
-    private static final List<String> OTHER_DATA_ACCESS = List.of("<org.flywaydb.core.Flyway>",
-        "<" + PersistenceBoundaryRule.DATABASE_CAPABILITY);
+    /** The migration engine's type, as a violation names it. */
+    private static final List<String> OTHER_DATA_ACCESS = List.of("<org.flywaydb.core.Flyway>");
 
     @Test
     @DisplayName("A plugin class that uses JDBC fails, the JDK's and Spring's, and the rule names nothing else")
@@ -96,7 +95,7 @@ class PersistenceBoundaryRuleTest {
     }
 
     @Test
-    @DisplayName("A plugin class that uses a migration engine or DatabaseCapability fails, and the rule names no JDBC")
+    @DisplayName("A plugin class that uses a migration engine fails, and the rule names no JDBC")
     void otherDataAccessFails() {
         for (Class<?> violating : VIOLATING) {
             String message = failureOf(PersistenceBoundaryRule.noOtherDataAccessApi(), violating);

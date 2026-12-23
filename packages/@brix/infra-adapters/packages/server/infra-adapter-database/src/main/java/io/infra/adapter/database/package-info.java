@@ -15,26 +15,10 @@
  */
 
 /**
- * Database capability adapter implementation package.
- * 
- * <p>This package provides HikariCP-based {@link io.runtime.sdk.capability.DatabaseCapability} implementation,
- * part of the infrastructure adapter layer (Layer 2.5: Adapter Layer).</p>
- * 
- * <h2>Core Components</h2>
- * <ul>
- *   <li>{@link io.infra.adapter.database.HikariDatabaseCapability} - HikariCP-based database capability implementation</li>
- * </ul>
- * 
- * <h2>Design Principles</h2>
- * <ul>
- *   <li>Follows Runtime Shell architecture constraints, does not expose database driver details to plugins</li>
- *   <li>Supports configuration-driven multi-database vendor switching</li>
- *   <li>Assembled by Host layer via dependency injection</li>
- * </ul>
- * 
- * <h2>Architecture Compliance</h2>
- * <p>Database infrastructure adapter package.</p>
- * 
+ * What the platform does with a host's database besides the plugins' persistence, which is
+ * {@code infra-adapter-persistence-jpa}'s: it runs the owners' migrations, has the database notice a lost host, and
+ * shows the connection pool in the host's health and metrics.
+ *
  * @author Brix Platform Authors
  * @since 3.0.0
  */
