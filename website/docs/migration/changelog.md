@@ -1281,6 +1281,15 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The front end's view mode and tenant configuration** (multi-tenant BRX-TENANT-CONTRACT-002; standard-link plan
+  §11.1, point 45w-4). No web host provided either, so a component that used one failed. The packages on npm (1.0.0)
+  have none of it.
+  - `@brix-sdk/runtime-sdk-api-web`: `ViewModeCapability`, `ViewModeCapabilityType`, `VIEW_MODE_PLATFORM_ADMIN`,
+    `VIEW_MODE_TENANT_ACTOR` and `VIEW_MODE_TENANT_SUBJECT`; `TenantConfigCapability` and `TenantConfigCapabilityType`;
+    and the types only they used. `@brix-sdk/runtime-sdk-react`: `useViewMode` and `useTenantConfig`.
+  - `requiredViewMode` and `viewModeChecker` of the routes of `platform-navigation-web`, `platform-router-web` and
+    `platform-frame-web`: a route is gated by its `permission`, and the server checks each request. And `setToken` of
+    the service of `platform-auth-service-web`, which put in the token of the view one switched to.
 - **What nobody used in the platform's modules** (standard-link plan §11.1, point 45w-2). A host answers as before.
   - `platform-common`: `PageRequest`, `PageResponse`, `IdGenerator`, `JsonUtils`, `PlatformMarker`; of
     `PlatformErrorCode` the codes that no answer carried, with its methods; of `ApiResponse` everything but the host's
@@ -1394,7 +1403,7 @@ All notable changes to Brix Framework are documented here.
   `TenantQuotaCapability`, and `ViewModeCapability` with its two exceptions. No host provided one, so a plugin that
   required one did not start. The runtime checks an endpoint's permissions before the handler, and a handler finds the
   scope of each in its `AccessDecision`. Whether a member or principal belongs to the caller's tenant is the typed query
-  `platform-tenant.tenant-reference` of `platform-tenant-api`. The TypeScript contracts of the same names stay.
+  `platform-tenant.tenant-reference` of `platform-tenant-api`. The TypeScript `TenantCapability` stays.
 - **What an invocation held beside its typed content, and every shorter way to make one** (root §5.4,
   BRX-RS-MANIFEST-028; standard-link plan §11.1, point 45u-6).
   - `EndpointInvocation` loses `pathVariables()`, `queryParameters()`, `headers()` and `withBody`. The first two gave a

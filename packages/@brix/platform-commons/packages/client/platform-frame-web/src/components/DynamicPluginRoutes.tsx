@@ -92,14 +92,6 @@ export interface AggregatedRoute {
   component: string;
   /** Required permission (optional) */
   permission?: string;
-  /**
-   * Allowed view modes (optional). When set, the route is only rendered if
-   * {@link DynamicRoutesOptions.viewModeChecker} returns `true` for the
-   * supplied set. Mirrors the canonical AggregatedRoute in
-   * `@brix-sdk/platform-navigation-web` (Phase 2 / C-4).
-   * @since 3.3.0
-   */
-  requiredViewMode?: readonly string[];
   /** Source plugin information */
   plugin: {
     /** Plugin ID */
@@ -115,14 +107,6 @@ export interface AggregatedRoute {
 export interface DynamicRoutesOptions {
   /** Permission check function (optional) */
   checkPermission?: (permission: string) => boolean;
-  /**
-   * View-mode check function (optional). Receives the route's
-   * {@link AggregatedRoute.requiredViewMode} array and returns `true` if the
-   * current view mode is in the allowed set. Routes with no
-   * {@code requiredViewMode} bypass this check entirely.
-   * @since 3.3.0
-   */
-  viewModeChecker?: (allowed: readonly string[]) => boolean;
   /** Component to display when unauthorized */
   unauthorizedFallback?: ReactNode;
   /** Loading component factory function */
@@ -497,7 +481,6 @@ export function renderDynamicRoutes(
 ): ReactElement[] {
   const {
     checkPermission,
-    viewModeChecker,
     unauthorizedFallback = <DefaultUnauthorizedFallback />,
     loadingFallback = (title) => <DefaultLoadingFallback title={title} />,
     RemoteComponent,
@@ -514,14 +497,6 @@ export function renderDynamicRoutes(
     // Permission check — unauthorized routes get a static fallback, no lazy loading needed
     if (route.permission && checkPermission) {
       if (!checkPermission(route.permission)) {
-        return <Route key={route.path} path={route.path} element={unauthorizedFallback} />;
-      }
-    }
-    // View-mode check — Phase 2 / C-4. Routes outside the active mode are
-    // also surfaced via the unauthorized fallback so the renderer never
-    // mounts a component the caller cannot legitimately see.
-    if (route.requiredViewMode && route.requiredViewMode.length > 0 && viewModeChecker) {
-      if (!viewModeChecker(route.requiredViewMode)) {
         return <Route key={route.path} path={route.path} element={unauthorizedFallback} />;
       }
     }
@@ -582,7 +557,6 @@ export function convertToRouteObjects(
 ): RouteObject[] {
   const {
     checkPermission,
-    viewModeChecker,
     unauthorizedFallback = <DefaultUnauthorizedFallback />,
     loadingFallback = (title) => <DefaultLoadingFallback title={title} />,
     RemoteComponent,
@@ -598,18 +572,6 @@ export function convertToRouteObjects(
   return routes.map((route) => {
     // Permission check — unauthorized routes get a static fallback
     if (route.permission && checkPermission && !checkPermission(route.permission)) {
-      return {
-        path: route.path,
-        element: unauthorizedFallback,
-      };
-    }
-    // View-mode check (Phase 2 / C-4)
-    if (
-      route.requiredViewMode &&
-      route.requiredViewMode.length > 0 &&
-      viewModeChecker &&
-      !viewModeChecker(route.requiredViewMode)
-    ) {
       return {
         path: route.path,
         element: unauthorizedFallback,

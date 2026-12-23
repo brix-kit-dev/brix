@@ -54,6 +54,20 @@ const exactTokenChecks = [
     allowedIn: (relativePath) =>
       relativePath.includes('/db/migration/') || relativePath === RETIRED_PERMISSION_IDS_TEST,
   },
+  {
+    // Capabilities that the catalog does not have (multi-tenant BRX-TENANT-CONTRACT-002): tenants, their quotas and
+    // their settings are asked for by typed queries, and a platform administrator never looks at the console as a
+    // tenant's member (standard-link plan, convergence list, point 45w-4, D367).
+    id: 'capability-outside-the-catalog',
+    tokens: [
+      'TenantDirectoryCapability',
+      'TenantQuotaCapability',
+      'TenantConfigCapability',
+      'BusinessObjectCapability',
+      'AdminCapability',
+      'ViewModeCapability',
+    ],
+  },
 ];
 
 const legacyRoleLiteralPattern = /(["'])(PLATFORM_ADMIN|PLATFORM_OPERATOR|PLATFORM_AUDITOR|SUPPORT_ADMIN)\1/g;
@@ -132,7 +146,7 @@ function scanExactTokens(relativePath, line, lineNumber) {
 }
 
 function scanLegacyRoleLiterals(relativePath, line, lineNumber) {
-  if (isLegacyRoleLiteralAllowed(relativePath, line)) {
+  if (isLegacyRoleLiteralAllowed(relativePath)) {
     return;
   }
   legacyRoleLiteralPattern.lastIndex = 0;
@@ -150,7 +164,7 @@ function scanLegacyRoleLiterals(relativePath, line, lineNumber) {
   }
 }
 
-function isLegacyRoleLiteralAllowed(relativePath, line) {
+function isLegacyRoleLiteralAllowed(relativePath) {
   const normalized = relativePath.replaceAll('\\', '/');
   if (normalized.includes('/db/migration/')) {
     return true;
@@ -159,12 +173,6 @@ function isLegacyRoleLiteralAllowed(relativePath, line) {
     return true;
   }
   if (normalized.includes('/src/__tests__/') || /\.(test|spec)\.[jt]sx?$/.test(normalized)) {
-    return true;
-  }
-  if (normalized.includes('/view-mode') || normalized.includes('ViewMode')) {
-    return true;
-  }
-  if (line.includes('TENANT_ACTOR') && line.includes('TENANT_SUBJECT')) {
     return true;
   }
   return false;

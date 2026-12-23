@@ -14,7 +14,7 @@
 #   - Platform console architecture test (platform-admin-web's public API and View/Hook/Repository boundaries, 16e;
 #     its permission and role constants against the Java catalog, queue item 18, 18c)
 #   - Web runtime tests (runtime-orchestrator-web: a web host's checked composition and what the package exports,
-#     convergence list, point 45d-2)
+#     convergence list, point 45d-2; runtime-sdk-api-web: what the web contracts export, point 45w-4)
 #   - Lint of the SDK packages that have an ESLint configuration (16c)
 #   - Typecheck across the SDK packages
 #   - Scaffold smoke of create-brix's governed Phase 7 templates (16f)
@@ -304,6 +304,15 @@ jobs:
         env:
           CI: true
 
+      # What the web contracts export is a golden file: whoever adds or removes an export changes it on purpose
+      # (convergence list, point 45w-4, D367).
+      - name: Run the API package's tests
+        run: >-
+          pnpm --filter @brix-sdk/runtime-sdk-api-web run test
+          --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/web-api.xml"
+        env:
+          CI: true
+
       - name: Run the web runtime's tests
         run: >-
           pnpm --filter @brix-sdk/runtime-orchestrator-web run test
@@ -313,7 +322,7 @@ jobs:
 
       - name: Annotate failed tests
         if: failure()
-        run: node scripts/ci-test-annotations.mjs "$RUNNER_TEMP/web-runtime.xml"
+        run: node scripts/ci-test-annotations.mjs "$RUNNER_TEMP/web-api.xml" "$RUNNER_TEMP/web-runtime.xml"
 
   lint:
     name: Lint

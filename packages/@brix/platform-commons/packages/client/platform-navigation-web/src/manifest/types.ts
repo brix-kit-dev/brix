@@ -300,19 +300,6 @@ export interface AggregatedRoute {
   /** Required permission */
   permission?: string;
 
-  /**
-   * Phase 2 / C-4 \u2014 view-mode gate.
-   *
-   * If present, the route is only matchable when the active session's
-   * view mode (resolved from {@code ViewModeCapability}) is one of the
-   * listed values. Wire format mirrors {@code ViewMode} in
-   * {@code runtime-sdk-api-web}:
-   * `'PLATFORM_ADMIN' | 'TENANT_ACTOR' | 'TENANT_SUBJECT'`.
-   *
-   * @since 3.3.0
-   */
-  requiredViewMode?: readonly string[];
-
   /** Page configuration */
   config?: PageConfig;
 

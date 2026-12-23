@@ -81,21 +81,6 @@ export interface AggregatedRoute {
   /** Required permission */
   permission?: string;
 
-  /**
-   * Phase 2 / C-4 — view-mode gate.
-   *
-   * If present, the route is only matchable when the active session's
-   * view mode is one of the listed values. Resolution is delegated to
-   * the {@code viewModeChecker} prop on {@link DynamicRouteRendererProps}
-   * (the router package itself does NOT couple to the ViewMode contract).
-   *
-   * Wire format mirrors {@code ViewMode} in {@code runtime-sdk-api-web}:
-   * `'PLATFORM_ADMIN' | 'TENANT_ACTOR' | 'TENANT_SUBJECT'`.
-   *
-   * @since 3.3.0
-   */
-  requiredViewMode?: readonly string[];
-
   /** Remote entry URL */
   remoteEntry: string;
 }
@@ -125,18 +110,6 @@ export interface DynamicRouteRendererProps {
 
   /** Permission check function */
   permissionChecker?: PermissionChecker;
-
-  /**
-   * View-mode check function.
-   *
-   * Receives the {@code requiredViewMode} list declared by the route and
-   * MUST return {@code true} iff the active session's view mode is in the
-   * list. When omitted, routes that declare {@code requiredViewMode} are
-   * treated as always allowed (back-compat).
-   *
-   * @since 3.3.0
-   */
-  viewModeChecker?: (requiredViewMode: readonly string[]) => boolean;
 
   /** Loading component */
   loadingFallback?: ReactNode;
@@ -293,7 +266,6 @@ export const DynamicRouteRenderer: FC<DynamicRouteRendererProps> = ({
   routes,
   moduleLoader,
   permissionChecker,
-  viewModeChecker,
   loadingFallback = <DefaultLoadingFallback />,
   errorFallback: ErrorFallback = DefaultErrorFallback,
   unauthorizedFallback: UnauthorizedFallback = DefaultUnauthorizedFallback,
@@ -306,19 +278,8 @@ export const DynamicRouteRenderer: FC<DynamicRouteRendererProps> = ({
   const routeElements = useMemo(() => {
     return routes.map(route => {
       // Permission check
-      const hasPermission = !route.permission || 
+      const isAllowed = !route.permission ||
         (permissionChecker && permissionChecker(route.permission));
-
-      // View-mode check (Phase 2 / C-4). Routes that do not declare
-      // requiredViewMode are unrestricted; otherwise the host-supplied
-      // checker has the final say. When the checker is omitted we treat
-      // the route as allowed for backward compatibility.
-      const hasViewMode = !route.requiredViewMode
-        || route.requiredViewMode.length === 0
-        || !viewModeChecker
-        || viewModeChecker(route.requiredViewMode);
-
-      const isAllowed = hasPermission && hasViewMode;
 
       // Create lazy loading component
       const LazyComponent = createLazyComponent(route, moduleLoader, ErrorFallback);
@@ -353,7 +314,7 @@ export const DynamicRouteRenderer: FC<DynamicRouteRendererProps> = ({
         />
       );
     });
-  }, [routes, moduleLoader, permissionChecker, viewModeChecker, loadingFallback, ErrorFallback, UnauthorizedFallback, RouteWrapper]);
+  }, [routes, moduleLoader, permissionChecker, loadingFallback, ErrorFallback, UnauthorizedFallback, RouteWrapper]);
 
   return <>{routeElements}</>;
 };
@@ -370,7 +331,6 @@ export function createRouteElements(
   const {
     moduleLoader,
     permissionChecker,
-    viewModeChecker,
     loadingFallback = <DefaultLoadingFallback />,
     errorFallback: ErrorFallback = DefaultErrorFallback,
     unauthorizedFallback: UnauthorizedFallback = DefaultUnauthorizedFallback,
@@ -378,13 +338,8 @@ export function createRouteElements(
   } = options;
 
   return routes.map(route => {
-    const hasPermission = !route.permission || 
+    const isAllowed = !route.permission ||
       (permissionChecker && permissionChecker(route.permission));
-    const hasViewMode = !route.requiredViewMode
-      || route.requiredViewMode.length === 0
-      || !viewModeChecker
-      || viewModeChecker(route.requiredViewMode);
-    const isAllowed = hasPermission && hasViewMode;
 
     const LazyComponent = createLazyComponent(route, moduleLoader, ErrorFallback);
 

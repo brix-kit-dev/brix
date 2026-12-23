@@ -8,9 +8,9 @@
  *
  * The root contract exposes the manifest-backed route assembly of the staff console. FIRST_OWNER
  * invitees set up their account and accept on the hosted pages of the identity protocol surface
- * (identity-auth BRX-IA-ONBOARD-002), not in this plugin. Tenant selector, switcher,
- * context-provider and view-mode helpers must be reintroduced only through the ACTIVE
- * multi-tenant/auth contracts.
+ * (identity-auth BRX-IA-ONBOARD-002), not in this plugin. Tenant selector, switcher
+ * and context-provider helpers must be reintroduced only through the ACTIVE multi-tenant/auth
+ * contracts.
  */
 
 export * from './constants';

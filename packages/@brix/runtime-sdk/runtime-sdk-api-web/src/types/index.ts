@@ -120,11 +120,6 @@ export * from './ui';
 export * from './tenant';
 
 // =========================================
-// Tenant Config Capability Types (v3.1.0 Phase 3)
-// =========================================
-export * from './tenantConfig';
-
-// =========================================
 // Plugin Loader Capability Types (v3.2.0 D6 Fix)
 // =========================================
 export * from './plugin-loader-capability';
@@ -139,12 +134,6 @@ export * from './capability-config';
 // (v3.3.0 Frontend Stability Reform Plan v1.0 — C-2)
 // =========================================
 export * from './events';
-
-// =========================================
-// View Mode Capability Types
-// (v3.3.0 Frontend Stability Reform Plan v1.0 — C-4 Phase 2)
-// =========================================
-export * from './view-mode';
 
 // =========================================
 // Module Federation Capability Contracts

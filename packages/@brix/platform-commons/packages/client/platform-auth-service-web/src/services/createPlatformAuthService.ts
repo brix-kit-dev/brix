@@ -426,21 +426,6 @@ export function createPlatformAuthService(options: PlatformAuthServiceOptions = 
       return secureStorage.getToken();
     },
 
-    /**
-     * Replace the active access token without going through the regular
-     * login flow. Used by Phase 2 / C-4 ViewMode capability when the
-     * platform admin switches between viewing perspectives — the backend
-     * issues a fresh JWT with new {@code tid} / {@code original_sub}
-     * claims and the Host installs it via this entry point before
-     * triggering a reload.
-     *
-     * @param token the new JWT to install
-     * @since 3.3.0
-     */
-    setToken(token: string): void {
-      secureStorage.setToken(token);
-    },
-
     installSession(user: AuthUser, token: string, refreshToken?: string): void {
       saveAuthData(user, token, refreshToken);
     },

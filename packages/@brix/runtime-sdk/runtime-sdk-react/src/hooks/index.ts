@@ -56,10 +56,6 @@ export { useI18n, type UseI18nResult } from './useI18n';
 
 // Tenant Hook (v3.1.0 Phase 1.4 TenantCapability chain)
 export { useTenant, type UseTenantResult } from './useTenant';
-export { useViewMode, type UseViewModeResult } from './useViewMode';
-
-// Tenant Config Hook (v3.1.0 Phase 3 Three-layer merge)
-export { useTenantConfig, type UseTenantConfigResult } from './useTenantConfig';
 
 // =====================================================================
 // Stability Reform v1.0 — C-3 Page-state hooks (eliminate boilerplate)

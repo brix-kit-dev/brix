@@ -3,8 +3,8 @@
 Tenant web plugin contract for the ACTIVE Runtime Shell baseline.
 
 This package exposes the manifest-backed route assembly of the staff console (`/tenant`), which
-runs on the BFF session of the identity protocol surface. Tenant context, selector, switcher and
-view-mode helpers are not part of the current clean package surface.
+runs on the BFF session of the identity protocol surface. Tenant context, selector and
+switcher helpers are not part of the current clean package surface.
 
 ## Public Surface
 

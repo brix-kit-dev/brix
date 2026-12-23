@@ -17,10 +17,9 @@
 /**
  * Vitest configuration for @brix-sdk/platform-tenant-web.
  *
- * <p>Phase 3 / C-5: completes the test runner for ViewMode / Tenant
- * capabilities. Mirrors the runtime-sdk-react reference configuration
- * (jsdom + globals + v8 coverage) so plugin developers can move between
- * packages without re-learning conventions.</p>
+ * <p>Mirrors the runtime-sdk-react reference configuration (jsdom +
+ * globals + v8 coverage) so plugin developers can move between packages
+ * without re-learning conventions.</p>
  *
  * @see ../../../../../runtime-sdk/runtime-sdk-react/vitest.config.ts
  */
