@@ -31,10 +31,7 @@
         ├── platform-common/         # 公共 Entity/DTO/Exception
         ├── platform-common-starter/ # Host 的自动配置
         ├── platform-auth/           # 基础认证 Core（JWT 验证、权限注解、领域类型）
-        ├── platform-auth-servlet/   # 认证 Servlet 绑定（SecurityContextFilter）
-        ├── platform-auth-reactive/  # 认证 Reactive 绑定（OAuth2 WebFlux）
-        ├── platform-observability/  # 可观测性（链路追踪、日志、指标）
-        └── platform-config/         # 配置中心（基础配置下发）
+        └── platform-auth-servlet/   # 认证 Servlet 绑定（SecurityContextFilter）
     
     【开源协议】
     Apache License 2.0
@@ -59,7 +56,6 @@
         <!--
         =============================================
         Spring Version (all modules MUST use the same version)
-        platform-config's Spring Cloud 2025.1.x supports Spring Boot 4.0.x and 4.1.x
         Aligned with brix root POM spring-boot.version=4.1.1
         =============================================
         -->
@@ -104,9 +100,6 @@
         <module>packages/server/platform-auth</module>
         <module>packages/server/platform-auth-operational</module>
         <module>packages/server/platform-auth-servlet</module>
-        <module>packages/server/platform-auth-reactive</module>
-        <module>packages/server/platform-observability</module>
-        <module>packages/server/platform-config</module>
         <module>packages/server/platform-notification</module>
         <!-- 平台超管服务模块（Phase P-2 — 超管 CRUD / 审计 / 租户视图） -->
         <module>packages/server/platform-admin</module>
@@ -169,22 +162,7 @@
             </dependency>
             <dependency>
                 <groupId>io.brix.platform</groupId>
-                <artifactId>platform-auth-reactive</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>io.brix.platform</groupId>
                 <artifactId>platform-auth-operational</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>io.brix.platform</groupId>
-                <artifactId>platform-observability</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>io.brix.platform</groupId>
-                <artifactId>platform-config</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

@@ -49,8 +49,6 @@ packages/
     ©À©¤©¤ platform-auth/
     ©À©¤©¤ platform-common/
     ©À©¤©¤ platform-common-starter/
-    ©À©¤©¤ platform-config/
-    ©À©¤©¤ platform-observability/
     ©¸©¤©¤ platform-parent/
 ```
 
@@ -72,8 +70,6 @@ packages/
 |--------|-------------|------------------------|
 | Starter | `io.brix.platform:platform-common-starter` | Spring Boot auto-configuration entry point |
 | Auth | `io.brix.platform:platform-auth` | authentication and authorization support |
-| Observability | `io.brix.platform:platform-observability` | tracing, metrics, and logging support |
-| Config | `io.brix.platform:platform-config` | configuration loading and related platform concerns |
 
 ---
 

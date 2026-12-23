@@ -13,14 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.brix.platform.fixture.redis;
+package io.brix.platform.fixture;
 
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 /**
- * A platform class that uses Redis and is listed in the test class path's platform-redis-clients.txt.
+ * A platform class that uses Redis: forbidden.
  */
-public final class ListedRedisClient {
+public final class PlatformUsesRedis {
 
     /**
      * Returns the Redis type for bytecode import.

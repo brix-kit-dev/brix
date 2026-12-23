@@ -38,9 +38,11 @@ import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_
  * This allows the Host to switch config backends (local files, config center, env vars)
  * without affecting business code.</p>
  *
+ * <p>The root names this capability (BRX-RS-CAP-001), and a plugin declares its settings in its manifest
+ * (BRX-RS-MANIFEST-002). The SDK has no contract for it on the backend yet, and no plugin declares a setting.</p>
+ *
  * @author Brix Architecture Team
  * @since 3.1.0
- * @see io.runtime.sdk.capability.ConfigStoreCapability
  */
 public final class ConfigViaCapabilityRule {
 
@@ -68,7 +70,7 @@ public final class ConfigViaCapabilityRule {
      * No direct System.getenv() or System.getProperty() calls.
      *
      * <p>Business code should not read environment variables or system properties directly.
-     * Use ConfigCapability / ConfigStoreCapability instead: the Config capability gives declared, typed configuration
+     * Use ConfigCapability instead: the Config capability gives declared, typed configuration
      * and does not expose direct reads of the environment or files (root 3.3.0 §4, Capability boundaries).</p>
      *
      * <p>The condition reports each call as a violation, so the rule is {@code classes().should(...)}: under
@@ -131,7 +133,7 @@ public final class ConfigViaCapabilityRule {
         }
         return classes()
                 .should(new NoSpringValueCondition(listed))
-                .because("@Value annotation is forbidden. Use ConfigCapability / ConfigStoreCapability; a member that "
+                .because("@Value annotation is forbidden. Use ConfigCapability; a member that "
                         + "already reads configuration with it is listed in " + KNOWN_SPRING_VALUE_READERS
                         + " of its module until it reads through a capability, and the lists only shrink");
     }

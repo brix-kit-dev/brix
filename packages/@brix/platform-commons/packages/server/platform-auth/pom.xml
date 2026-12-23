@@ -11,20 +11,18 @@
 
     [D7 Refactoring — Solution B: Multi-runtime Support]
     Extracted from the original monolithic platform-auth module that mixed
-    Servlet and WebFlux dependencies. Now split into three modules:
+    Servlet and WebFlux dependencies. Now split into two modules:
 
       platform-auth           (this) — Pure API: JWT validation, permission
                                annotations, SecurityContext, domain exceptions.
                                Zero runtime-model dependency (no Servlet, no WebFlux).
       platform-auth-servlet   — Servlet Filter implementation + AutoConfiguration.
                                Used by synchronous Spring MVC hosts.
-      platform-auth-reactive  — OAuth2 WebFlux controllers, WebClient, ReactiveRedis.
-                               Used by reactive/gateway hosts or standalone OAuth2 flows.
 
     [Architecture Layer]
     Layer 2A: Capability Contract (pure interfaces and domain types).
-    Both platform-auth-servlet and platform-auth-reactive depend on this
-    core module and provide their own runtime bindings.
+    platform-auth-servlet depends on this core module and binds it to the
+    Servlet runtime.
 
     [Open-source License]
     Apache License 2.0

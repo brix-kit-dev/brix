@@ -145,7 +145,7 @@ static final ArchRule noKafkaInPlugins = noClasses()
 |------------|-------------|-------|
 | `EventBusCapability` | Publish/subscribe domain and integration events | 2A |
 | `StateStoreCapability` | Key-value state storage | 2A |
-| `ConfigStoreCapability` | Configuration retrieval | 2A |
+| `ConfigStoreCapability` | The configuration values of the front end | 2A |
 | `AuthCapability` | The current caller and its tenant | 2A |
 | `HttpCapability` | The front end's HTTP client, for this host's own API | 2A |
 | `ExternalHttpCapability` | Calls from the backend to the external services the manifest declares | 2A |

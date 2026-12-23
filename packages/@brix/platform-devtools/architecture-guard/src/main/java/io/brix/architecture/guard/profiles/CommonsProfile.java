@@ -19,7 +19,6 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
 import io.brix.architecture.guard.ArchitectureLayers;
-import io.brix.architecture.guard.rules.KnownViolations;
 import io.brix.architecture.guard.rules.NoRoleNameAuthorizationRule;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
@@ -127,12 +126,6 @@ public class CommonsProfile {
     // ==================== Infrastructure Independence ====================
 
     /**
-     * Where a platform-commons module lists its classes that used Redis before this profile applied to the platform
-     * root (see {@link KnownViolations}).
-     */
-    public static final String KNOWN_REDIS_CLIENTS = "META-INF/brix/guard/platform-redis-clients.txt";
-
-    /**
      * Commons should not directly depend on Kafka.
      */
     @ArchTest
@@ -143,17 +136,14 @@ public class CommonsProfile {
             .because("platform-commons must not depend on Kafka directly");
 
     /**
-     * Commons should not directly depend on Redis. The classes that already did are listed in
-     * {@value #KNOWN_REDIS_CLIENTS} of their module, under the exemption the list names; the lists only shrink.
+     * Commons should not directly depend on Redis.
      */
     @ArchTest
     static final ArchRule noRedisDependency = noClasses()
             .that().resideInAPackage(ArchitectureLayers.PLATFORM_ROOT)
-            .and(KnownViolations.notListedIn(KNOWN_REDIS_CLIENTS))
             .should().dependOnClassesThat()
             .resideInAnyPackage("redis.clients..", "org.springframework.data.redis..")
-            .because("platform-commons must not depend on Redis directly; a class that already does is listed in "
-                    + KNOWN_REDIS_CLIENTS + " until it reaches Redis through a capability, and the lists only shrink");
+            .because("platform-commons must not depend on Redis directly");
 
     /**
      * Commons should not directly depend on RabbitMQ.

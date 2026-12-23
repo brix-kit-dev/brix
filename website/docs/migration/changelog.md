@@ -939,9 +939,9 @@ All notable changes to Brix Framework are documented here.
   platform-auth-api, platform-identity, platform-tenant, platform-tenant-api), of its operational modules
   (platform-admin, platform-auth-operational) and of the samples' core and server modules reads the module's classes
   with `ModuleClasses` instead of naming packages, as the samples' api modules and a generated plugin already did.
-  platform-auth's test no longer also checks the classes of platform-auth-api, platform-auth-operational,
-  platform-auth-reactive and platform-auth-servlet, nor platform-tenant's those of platform-tenant-api, which share
-  their package names: each of those runs its own test. The guides' examples read classes the same way.
+  platform-auth's test no longer also checks the classes of platform-auth-api, platform-auth-operational and
+  platform-auth-servlet, nor platform-tenant's those of platform-tenant-api, which share their package names: each of
+  those runs its own test. The guides' examples read classes the same way.
 - **The platform's identity, tenant and audit owners register no entities themselves** (root BRX-RS-DATA-025,
   DATA-027). `PlatformIdentityAutoConfiguration`, `TenantAutoConfiguration` and `PlatformAuditAutoConfiguration` no
   longer declare `@EntityScan`: each manifest declares `PersistenceCapability`, and the persistence adapter registers
@@ -1281,6 +1281,20 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **Four modules no host had and no other module needed** (standard-link plan §11.1, point 45w-1).
+  - `platform-observability`: health checks for plugins registered as Spring beans, which a plugin is not any more (root
+    BRX-RS-LIFE-004: its `health()` answers); a filter that took a trace from any caller's headers; and metrics read
+    from a table that is gone. The runtime traces, measures and checks plugins itself.
+  - `platform-config`, whose refresh did nothing, and `infra-adapter-config`, which gave a plugin the host's whole
+    configuration by name. With it go `ConfigStoreCapability` and `ConfigNotFoundException` of `runtime-sdk-api`, which
+    nothing else implemented or used, without a deprecation, under exemption EX-2026-022. The root's capability for a
+    plugin's settings, `ConfigCapability` (BRX-RS-CAP-001), is not there yet. The front end's `ConfigStoreCapability`
+    stays.
+  - `platform-auth-reactive`, an older sign-in with Google that put the user's data into the address it redirected to,
+    with `OAuth2UserInfo`, `OAuth2Exception` and `PkceGenerationException` of `platform-auth`. Staff sign in through the
+    hosted login.
+  - `CommonsProfile.KNOWN_REDIS_CLIENTS`: the last platform classes that used Redis themselves were in two of these
+    modules, so `noRedisDependency` takes no list any more.
 - **`NotificationCapability.sendSetupLink`** (root BRX-RS-ERROR-017; standard-link plan §11.1, point 45v-11). It sent
   two of the platform's templates by a purpose code, and `send` fell back to it by default, so a provider could leave
   `send` out and fail for every other template. Nothing called it. A provider writes `send`, the one way to send. It is
@@ -1326,8 +1340,8 @@ All notable changes to Brix Framework are documented here.
   same. `FallbackAuthContextCapability` allowed everything, `FallbackObservabilityCapability` wrote log lines and
   `FallbackConfigStoreCapability` read any system property or environment variable. With it go
   `CapabilityLevel.FALLBACK` and the setting `brix.fallback.auth.enabled`: delete the setting. Take
-  `ObservabilityCapability` and `ConfigStoreCapability` out of a host's `brix.capability.required`, or give the host
-  the adapter: `infra-adapter-otel` with `brix.infra.otel.enabled=true`, or `infra-adapter-config`.
+  `ObservabilityCapability` out of a host's `brix.capability.required`, or give the host its adapter,
+  `infra-adapter-otel` with `brix.infra.otel.enabled=true`. Take `ConfigStoreCapability` out: it is gone (point 45w-1).
 - **`ResilienceCapability` and the module `infra-adapter-resilience`** (root BRX-RS-CAP-001; standard-link plan §11.1,
   point 45v-6), with `CircuitBreakerState`, `CircuitBreakerOpenException`, `RateLimitExceededException`, the settings
   below `brix.infra.resilience` and `FallbackResilienceCapability` of `infra-adapter-fallback`, which let every call
@@ -1494,8 +1508,8 @@ All notable changes to Brix Framework are documented here.
   adapter Spring ran each bean's `@Scheduled` methods, a plugin's too, on a scheduler the runtime neither knows nor
   stops. No class of the runtime or of the modules in a host has such a method, so a host loses only Spring Boot's
   unused scheduler (`taskScheduler`). A plugin's periodic work is a task the runtime runs, see
-  [Tasks](../guides/tasks.md). The three metric collectors of `platform-observability`, which no host uses, would not
-  run any more; the module goes with point 45w.
+  [Tasks](../guides/tasks.md). The three metric collectors of `platform-observability`, which no host used, went with
+  that module (point 45w-1).
 - **The Kafka adapter's clients as beans** (the event bus's row of root §4.7, BRX-RS-MANIFEST-029; standard-link plan
   §11.1, point 45p-1). `infra-adapter-kafka-core` registered its producer factory, `KafkaTemplate`, `KafkaAdmin`,
   `KafkaClientSettings`, `KafkaEventTopics` and `KafkaEventBroker`, so the container handed every other bean a raw

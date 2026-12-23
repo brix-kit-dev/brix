@@ -24,7 +24,7 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.lang.ArchRule;
 import io.brix.platform.fixture.CompliantPlatformService;
-import io.brix.platform.fixture.redis.UnlistedRedisClient;
+import io.brix.platform.fixture.PlatformUsesRedis;
 import io.brix.platform.fixturepersistence.config.WiresPersistence;
 import io.brix.platform.fixturepersistence.containerlisted.ListedPersistenceConfiguration;
 import io.brix.platform.fixturepersistence.service.ManagesTransactions;
@@ -327,7 +327,7 @@ class PersistenceBoundaryRuleTest {
     @DisplayName("The whitelist rule leaves the container's Spring Data, native SQL and Redis to their own rules")
     void whitelistLeavesOtherRulesTheirParts() {
         assertDoesNotThrow(() -> PersistenceBoundaryRule.noPersistenceApiOutsideWhitelist().check(importing(
-            WiresPersistence.class, NativeOrders.class, NamedNativeOrder.class, UnlistedRedisClient.class)));
+            WiresPersistence.class, NativeOrders.class, NamedNativeOrder.class, PlatformUsesRedis.class)));
     }
 
     @Test

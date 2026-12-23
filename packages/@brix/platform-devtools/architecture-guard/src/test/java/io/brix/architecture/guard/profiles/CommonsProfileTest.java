@@ -29,8 +29,7 @@ import io.brix.platform.fixture.PlatformUsesKafka;
 import io.brix.platform.fixture.PlatformUsesOrchestrator;
 import io.brix.platform.fixture.PlatformUsesPlugin;
 import io.brix.platform.fixture.PlatformUsesRabbit;
-import io.brix.platform.fixture.redis.ListedRedisClient;
-import io.brix.platform.fixture.redis.UnlistedRedisClient;
+import io.brix.platform.fixture.PlatformUsesRedis;
 import io.brix.samples.fixturebeta.core.BetaStock;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -83,12 +82,10 @@ class CommonsProfileTest {
     }
 
     @Test
-    @DisplayName("A platform class that uses Redis fails unless its module lists it")
-    void redisDependencyFailsUnlessListed() {
-        assertRejects(CommonsProfile.noRedisDependency, UnlistedRedisClient.class,
+    @DisplayName("A platform class that uses the Redis client fails")
+    void redisDependencyFails() {
+        assertRejects(CommonsProfile.noRedisDependency, PlatformUsesRedis.class,
             org.springframework.data.redis.core.StringRedisTemplate.class);
-        assertDoesNotThrow(() -> CommonsProfile.noRedisDependency.check(
-            new ClassFileImporter().importClasses(ListedRedisClient.class, CompliantPlatformService.class)));
     }
 
     @Test
