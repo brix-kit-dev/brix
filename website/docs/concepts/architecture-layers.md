@@ -101,7 +101,7 @@ Layer 2 has three sub-layers:
 ### Layer 2A: Contracts
 
 **What it is:** Pure interface definitions
-**Examples:** `EventBusCapability`, `StateStoreCapability`, `HttpCapability`
+**Examples:** `EventBusCapability`, `StateStoreCapability`, `ExternalHttpCapability`
 **Packages:** `io.brix.runtime.sdk.api`
 
 ```java

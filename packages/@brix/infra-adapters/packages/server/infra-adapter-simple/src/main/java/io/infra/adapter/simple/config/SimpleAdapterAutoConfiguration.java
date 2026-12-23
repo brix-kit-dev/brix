@@ -28,9 +28,7 @@ import io.infra.adapter.simple.auth.DelegatedAuthConfig;
 import io.infra.adapter.simple.InMemoryLockCapability;
 import io.infra.adapter.simple.InMemorySchedulingCapability;
 import io.infra.adapter.simple.InMemoryStateStoreCapability;
-import io.infra.adapter.simple.JdkHttpCapability;
 import io.runtime.sdk.capability.AuthContextCapability;
-import io.runtime.sdk.capability.HttpCapability;
 import io.runtime.sdk.capability.LockCapability;
 import io.runtime.sdk.capability.SchedulingCapability;
 import io.runtime.sdk.capability.StateStoreCapability;
@@ -145,20 +143,5 @@ public class SimpleAdapterAutoConfiguration {
         authConfig.setCacheTtl(config.getCacheTtl());
         
         return new DelegatedAuthContextCapability(authConfig);
-    }
-
-    /**
-     * Configures JDK HTTP capability
-     * 
-     * <p>Uses JDK standard HttpClient to provide HTTP communication capability,
-     * suitable for development and testing scenarios.</p>
-     * 
-     * @return HTTP capability instance
-     */
-    @Bean
-    @ConditionalOnMissingBean(HttpCapability.class)
-    public HttpCapability httpCapability() {
-        log.info("Configuring JDK HTTP capability: connectTimeout=10s");
-        return new JdkHttpCapability();
     }
 }

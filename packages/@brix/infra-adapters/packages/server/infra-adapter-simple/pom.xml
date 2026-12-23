@@ -53,12 +53,6 @@
             <artifactId>runtime-sdk-api</artifactId>
         </dependency>
 
-        <!-- Fallback Adapter (AbstractJdkHttpCapability base class) -->
-        <dependency>
-            <groupId>io.brix</groupId>
-            <artifactId>infra-adapter-fallback</artifactId>
-        </dependency>
-
         <!-- JSON Serialization -->
         <dependency>
             <groupId>tools.jackson.core</groupId>

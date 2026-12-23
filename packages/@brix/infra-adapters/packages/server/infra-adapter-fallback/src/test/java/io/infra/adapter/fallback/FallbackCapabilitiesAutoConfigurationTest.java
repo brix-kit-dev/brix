@@ -76,7 +76,7 @@ class FallbackCapabilitiesAutoConfigurationTest {
         contextRunner.run(context -> assertThat(Arrays.stream(context.getBeanDefinitionNames())
                 .filter(name -> name.startsWith("fallback")))
             .containsExactlyInAnyOrder("fallbackAuthContextCapability", "fallbackObservabilityCapability",
-                "fallbackConfigStoreCapability", "fallbackResilienceCapability", "fallbackHttpCapability"));
+                "fallbackConfigStoreCapability", "fallbackResilienceCapability"));
     }
 
     @Test

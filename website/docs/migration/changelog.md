@@ -1271,8 +1271,6 @@ All notable changes to Brix Framework are documented here.
 
 - `SchedulingCapability`: a task comes only from the manifest (root BRX-RS-MANIFEST-026). Declare it under
   `tasks.provides`.
-- `HttpCapability`: it takes any URL. Declare the service under `externalServices` and call it through
-  `ExternalHttpCapability`.
 - `AuthCapability.hasRole` and `AuthContextCapability.hasRole`, for removal in 4.0.0: authorize on a permission code
   with `hasPermission` or `hasAnyPermission`. The plugin profile already refuses a call.
 - In TypeScript, for removal in 4.0.0: `AuthCapability.hasRole`, `hasAnyRole` and `hasAllRoles` (web; `hasRole` on
@@ -1287,6 +1285,12 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **`HttpCapability` in Java, the HTTP client that takes any URL** (root BRX-RS-ERROR-014, §4.7; standard-link plan
+  §11.1, point 45v-2), with `HttpCapabilityException`, `JdkHttpCapability` of `infra-adapter-simple`, and
+  `AbstractJdkHttpCapability` and `FallbackHttpCapability` of `infra-adapter-fallback`. Declare the service under
+  `externalServices` and call it through `ExternalHttpCapability` (see
+  [External Services](../guides/external-services.md)). `infra-adapter-simple` no longer brings `infra-adapter-fallback`
+  with it: a host that wants both names both. The TypeScript `HttpCapability` stays.
 - **Capability types that nobody implemented or used** (root BRX-RS-CAP-001, multi-tenant BRX-TENANT-CONTRACT-002;
   standard-link plan §11.1, point 45v-1). `runtime-sdk-api` loses `AuthorizationCapability` with
   `ObjectAccessDeniedException`, `BusinessObjectCapability` with `BusinessObjectSummary`, `IdentityTenantCapability`,

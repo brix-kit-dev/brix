@@ -55,13 +55,12 @@ class SdkSurfaceTest {
             "ConfigStoreCapability", "DataAccessCapability", "DataAccessRecordBuilder", "DataScope",
             "DatabaseCapability", "DatabaseDialect", "DistributedLock", "EventBusCapability", "EventPublishException",
             "ExternalHttpCapability", "ExternalHttpRequest", "ExternalHttpResponse", "FileStorageCapability",
-            "FirstOwnerInviteeIdentitySetupCapability", "HttpCapability", "HttpCapabilityException",
-            "IdGeneratorCapability", "IdentityAccountCapability", "JwtIssuerCapability", "LockCapability", "LogLevel",
-            "NotificationCapability", "NotificationException", "NotificationRequest", "NotificationTemplateKeys",
-            "ObservabilityCapability", "PasswordCapability", "PersistenceCapability",
-            "PersistenceCapabilityException", "QueryCapability", "RateLimitExceededException", "ResilienceCapability",
-            "ScheduledTaskHandle", "SchedulingCapability", "SecretEncryptionCapability", "SpanContext",
-            "StateStoreCapability", "TenantAccessCapability", "TenantAwarePrincipal", "TenantTarget",
+            "FirstOwnerInviteeIdentitySetupCapability", "IdGeneratorCapability", "IdentityAccountCapability",
+            "JwtIssuerCapability", "LockCapability", "LogLevel", "NotificationCapability", "NotificationException",
+            "NotificationRequest", "NotificationTemplateKeys", "ObservabilityCapability", "PasswordCapability",
+            "PersistenceCapability", "PersistenceCapabilityException", "QueryCapability", "RateLimitExceededException",
+            "ResilienceCapability", "ScheduledTaskHandle", "SchedulingCapability", "SecretEncryptionCapability",
+            "SpanContext", "StateStoreCapability", "TenantAccessCapability", "TenantAwarePrincipal", "TenantTarget",
             "TotpCapability", "UnitOfWork"), types().get("capability"));
     }
 

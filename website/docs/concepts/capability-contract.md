@@ -147,7 +147,8 @@ Optional<UserSession> session = stateStore.get("session:" + sessionId, UserSessi
 
 ### HttpCapability
 
-HTTP client for external API calls.
+The front end's HTTP client, for this host's own API. A backend plugin calls out through `ExternalHttpCapability`, to
+the services its manifest declares (see [External Services](../guides/external-services.md)).
 
 ```typescript
 interface HttpCapability {

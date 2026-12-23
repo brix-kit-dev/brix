@@ -3,10 +3,6 @@
  */
 package io.brix.architecture.guard.rules;
 
-import com.tngtech.archunit.base.DescribedPredicate;
-import com.tngtech.archunit.core.domain.JavaClass;
-import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
-import static com.tngtech.archunit.core.domain.JavaClass.Predicates.simpleNameStartingWith;
 import com.tngtech.archunit.lang.ArchRule;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
@@ -101,25 +97,18 @@ public final class AdapterIsolationRule {
     }
 
     /**
-     * Simple adapter should not depend on fallback adapter (except shared base classes).
+     * Simple adapter should not depend on fallback adapter.
      *
-     * <p>Each adapter should implement its own strategy, not chain to others.
-     * However, shared abstract base classes like {@code AbstractJdkHttpCapability}
-     * are explicitly allowed for code reuse.</p>
+     * <p>Each adapter should implement its own strategy, not chain to others.</p>
      *
      * @return ArchUnit rule instance
      */
     public static ArchRule simpleAdapterIsolated() {
-        // Allow dependency on shared abstract base classes designed for reuse
-        DescribedPredicate<JavaClass> fallbackNonAbstract = resideInAPackage("io.infra.adapter.fallback..")
-                .and(DescribedPredicate.not(simpleNameStartingWith("Abstract")));
-        
         return noClasses()
                 .that().resideInAPackage("io.infra.adapter.simple..")
-                .should().dependOnClassesThat(fallbackNonAbstract)
+                .should().dependOnClassesThat().resideInAPackage("io.infra.adapter.fallback..")
                 .allowEmptyShould(true)
-                .because("Simple adapter should not depend on fallback adapter (D4), " +
-                         "except shared Abstract* base classes");
+                .because("Simple adapter should not depend on fallback adapter (D4)");
     }
 
     // ==================== Third-Party Type Leakage Rules ====================

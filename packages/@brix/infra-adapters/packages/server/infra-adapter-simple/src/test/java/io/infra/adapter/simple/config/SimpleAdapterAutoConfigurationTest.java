@@ -9,6 +9,8 @@ package io.infra.adapter.simple.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Arrays;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -36,6 +38,14 @@ class SimpleAdapterAutoConfigurationTest {
             assertThat(context).hasSingleBean(StateStoreCapability.class);
             assertThat(context).hasSingleBean(LockCapability.class);
         });
+    }
+
+    /** Convergence list point 45v-2: no HTTP client that takes any URL. */
+    @Test
+    void itMakesTheseCapabilitiesAndNoOther() {
+        contextRunner.run(context -> assertThat(Arrays.stream(context.getBeanDefinitionNames())
+                .filter(name -> name.endsWith("Capability")))
+            .containsExactlyInAnyOrder("stateStoreCapability", "lockCapability", "schedulingCapability"));
     }
 
     @Test

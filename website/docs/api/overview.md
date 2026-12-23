@@ -102,12 +102,14 @@ interface EventBusCapability extends Capability {
 ### HTTP Client
 
 ```java
-// Java
-public interface HttpCapability extends Capability {
-    <T> T get(String url, Class<T> responseType);
-    <T> T post(String url, Object body, Class<T> responseType);
-    <T> T put(String url, Object body, Class<T> responseType);
-    void delete(String url);
+// Java: the external services that the plugin's manifest declares, and no other address
+public interface ExternalHttpCapability {
+    ExternalService service(String serviceId);
+
+    interface ExternalService {
+        String id();
+        ExternalHttpResponse send(ExternalHttpRequest request);
+    }
 }
 ```
 
@@ -201,7 +203,7 @@ io.brix.runtime.sdk
 │   ├── DataAccessCapability.java
 │   ├── CacheCapability.java
 │   ├── EventBusCapability.java
-│   ├── HttpCapability.java
+│   ├── ExternalHttpCapability.java
 │   ├── FileStorageCapability.java
 │   ├── MessageQueueCapability.java
 │   ├── LockCapability.java

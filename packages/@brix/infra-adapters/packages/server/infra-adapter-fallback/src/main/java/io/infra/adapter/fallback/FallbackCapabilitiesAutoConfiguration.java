@@ -25,7 +25,6 @@ import org.springframework.context.annotation.Profile;
 
 import io.runtime.sdk.capability.AuthContextCapability;
 import io.runtime.sdk.capability.ConfigStoreCapability;
-import io.runtime.sdk.capability.HttpCapability;
 import io.runtime.sdk.capability.ObservabilityCapability;
 import io.runtime.sdk.capability.ResilienceCapability;
 
@@ -51,7 +50,6 @@ import io.runtime.sdk.capability.ResilienceCapability;
  *   <li>{@link ObservabilityCapability} - SLF4J-based logging implementation</li>
  *   <li>{@link ConfigStoreCapability} - Based on environment variables and system properties</li>
  *   <li>{@link ResilienceCapability} - Pass-through implementation, no real resilience protection</li>
- *   <li>{@link HttpCapability} - JDK HttpClient-based HTTP communication capability</li>
  * </ul>
  * 
  * @author Brix Team
@@ -133,28 +131,5 @@ public class FallbackCapabilitiesAutoConfiguration {
     public FallbackResilienceCapability fallbackResilienceCapability() {
         log.warn("[Fallback] Creating Fallback ResilienceCapability (pass-through, no real resilience protection) - Production should use Resilience4j adapter");
         return new FallbackResilienceCapability();
-    }
-
-    /**
-     * Default HTTP capability - Based on JDK HttpClient.
-     * 
-     * <p>Uses Java standard library {@link java.net.http.HttpClient} to provide HTTP communication capability.
-     * This implementation has zero external dependencies and is suitable for most scenarios.</p>
-     * 
-     * <h4>Technical Features</h4>
-     * <ul>
-     *   <li>Zero External Dependencies — Uses only JDK 11+ standard library</li>
-     *   <li>HTTP/2 Support — Automatic protocol version negotiation</li>
-     *   <li>Configurable Timeouts — Connection 10 seconds, request 30 seconds (default)</li>
-     * </ul>
-     * 
-     * <p>For advanced features (connection pooling, interceptors, etc.), consider using
-     * {@code infra-adapter-okhttp} or {@code infra-adapter-apache-http}.</p>
-     */
-    @Bean
-    @ConditionalOnMissingBean(HttpCapability.class)
-    public FallbackHttpCapability fallbackHttpCapability() {
-        log.info("[Fallback] Creating Fallback HttpCapability (JDK HttpClient-based)");
-        return new FallbackHttpCapability();
     }
 }

@@ -100,8 +100,3 @@ A call that gets no answer throws `BrixExternalHttpException`:
 
 With the OpenTelemetry adapter, each attempt is a CLIENT span named after the method and the service, with the
 server's address and port but not the path or the query.
-
-## `HttpCapability`
-
-`HttpCapability` takes any URL and is deprecated; it is removed in 4.0. Declare the service and use
-`ExternalHttpCapability` instead.
