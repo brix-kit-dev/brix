@@ -15,9 +15,9 @@ The runtime's scheduler runs it at each trigger:
 - with a deadline, retries if you ask for them, and metrics.
 
 A task comes only from your manifest. Do not create schedulers, timers or threads, and do not use Spring
-`@Scheduled`, Quartz or `SchedulingCapability`, which is deprecated. The architecture guard's plugin profile refuses
-them ([Standard Architecture Rules](./testing.md#standard-architecture-rules)), and a host does not start while a
-class of your plugin's with a `@Scheduled` method is a bean in its container.
+`@Scheduled` or Quartz. The architecture guard's plugin profile refuses them
+([Standard Architecture Rules](./testing.md#standard-architecture-rules)), and a host does not start while a class of
+your plugin's with a `@Scheduled` method is a bean in its container.
 
 `sample-orders` has a task, `sample-orders.heartbeat`, and `sample-e2e` runs it end to end on two hosts.
 
@@ -154,5 +154,5 @@ Finished runs are deleted after the run retention.
 
 - Do declare every task in the manifest and bind its factory in `configure`.
 - Do keep a run within its deadline, and check its cancellation signal in long work.
-- Don't start threads, timers or schedulers, and don't use `SchedulingCapability`.
+- Don't start threads, timers or schedulers.
 - Don't rely on a run being on a particular host. With `task-trigger` any host may run a trigger.

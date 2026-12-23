@@ -147,7 +147,6 @@ queries, commands, events, tasks and data. The [samples](../samples) are two com
 | Config store | `ConfigStoreCapability` | runtime configuration access |
 | Resilience | `ResilienceCapability` | retry, circuit breaker, and degradation support |
 | Locking | `LockCapability` | distributed locking support when required |
-| Scheduling | `SchedulingCapability` | runtime-driven task scheduling |
 
 ---
 

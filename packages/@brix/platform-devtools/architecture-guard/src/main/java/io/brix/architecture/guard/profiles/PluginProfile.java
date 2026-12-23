@@ -358,9 +358,8 @@ public class PluginProfile {
      * No thread, pool, timer, scheduler, process or shutdown hook of the plugin's own: no {@code Thread} it creates or
      * changes, no {@code Executor}, {@code Executors}, {@code ForkJoinTask}, {@code Timer} or {@code ProcessBuilder},
      * nothing run on the JDK's common pool ({@code *Async}, parallel streams), no Spring scheduling or tasks, no
-     * scheduler or library with threads of its own and no {@code SchedulingCapability}; a task comes from the
-     * manifest's {@code tasks.provides} as a {@code ManagedTask} (root A-24, MANIFEST-014, MANIFEST-026, MANIFEST-029,
-     * MANIFEST-030)
+     * scheduler or library with threads of its own; a task comes from the manifest's {@code tasks.provides} as a
+     * {@code ManagedTask} (root A-24, MANIFEST-014, MANIFEST-026, MANIFEST-029, MANIFEST-030)
      */
     @ArchTest
     static final ArchRule noUnmanagedThreads = NoUnmanagedThreadsRule.rule();

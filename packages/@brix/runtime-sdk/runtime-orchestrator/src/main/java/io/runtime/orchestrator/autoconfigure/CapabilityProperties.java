@@ -108,7 +108,7 @@ public class CapabilityProperties {
      * <pre>{@code
      * optional:
      *   - io.runtime.sdk.capability.LockCapability
-     *   - io.runtime.sdk.capability.SchedulingCapability
+     *   - io.runtime.sdk.capability.NotificationCapability
      * }</pre>
      */
     private List<String> optional = new ArrayList<>();

@@ -59,9 +59,9 @@ class SdkSurfaceTest {
             "JwtIssuerCapability", "LockCapability", "LogLevel", "NotificationCapability", "NotificationException",
             "NotificationRequest", "NotificationTemplateKeys", "ObservabilityCapability", "PasswordCapability",
             "PersistenceCapability", "PersistenceCapabilityException", "QueryCapability", "RateLimitExceededException",
-            "ResilienceCapability", "ScheduledTaskHandle", "SchedulingCapability", "SecretEncryptionCapability",
-            "SpanContext", "StateStoreCapability", "TenantAccessCapability", "TenantAwarePrincipal", "TenantTarget",
-            "TotpCapability", "UnitOfWork"), types().get("capability"));
+            "ResilienceCapability", "SecretEncryptionCapability", "SpanContext", "StateStoreCapability",
+            "TenantAccessCapability", "TenantAwarePrincipal", "TenantTarget", "TotpCapability", "UnitOfWork"),
+            types().get("capability"));
     }
 
     /** The top-level types of the module's own classes, by package below {@code io.runtime.sdk}. */

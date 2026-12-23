@@ -44,8 +44,8 @@ import java.util.Set;
  * });
  * 
  * // Check if capability is available
- * if (registry.isAvailable(SchedulingCapability.class)) {
- *     // Use scheduling capability
+ * if (registry.isAvailable(NotificationCapability.class)) {
+ *     // Use notification capability
  * }
  * }</pre>
  * 

@@ -25,8 +25,6 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import io.brix.architecture.guard.testsupport.CompiledModule;
 import io.brix.samples.fixturethreads.core.ExpiresHolds;
-import io.runtime.sdk.capability.ScheduledTaskHandle;
-import io.runtime.sdk.capability.SchedulingCapability;
 import io.runtime.sdk.plugin.ManagedTask;
 import java.io.IOException;
 import java.lang.ref.Cleaner;
@@ -36,7 +34,6 @@ import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.WatchService;
-import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -245,14 +242,6 @@ class NoUnmanagedThreadsRuleTest {
             "calls method <java.lang.Runtime.exec([Ljava.lang.String;)>");
         assertRejects(AddsShutdownHook.class, "calls method <java.lang.Runtime.addShutdownHook(java.lang.Thread)>",
             "calls method <java.lang.Runtime.removeShutdownHook(java.lang.Thread)>");
-    }
-
-    @Test
-    @DisplayName("The L2A's deprecated scheduling fails: the capability and its handle")
-    void deprecatedSchedulingFails() {
-        assertRejects(SchedulesATask.class,
-            "calls method <io.runtime.sdk.capability.SchedulingCapability.scheduleOnce(");
-        assertRejects(HoldsTaskHandle.class, "has type <io.runtime.sdk.capability.ScheduledTaskHandle>");
     }
 
     @Test
@@ -516,24 +505,6 @@ class NoUnmanagedThreadsRuleTest {
         void hook(Thread hook) {
             Runtime.getRuntime().addShutdownHook(hook);
             Runtime.getRuntime().removeShutdownHook(hook);
-        }
-    }
-
-    /** Schedules with the deprecated capability: forbidden. */
-    private static final class SchedulesATask {
-
-        void schedule(SchedulingCapability scheduling) {
-            scheduling.scheduleOnce("expire", Duration.ZERO, () -> { });
-        }
-    }
-
-    /** Holds a handle of the deprecated capability: forbidden. */
-    private static final class HoldsTaskHandle {
-
-        private ScheduledTaskHandle handle;
-
-        Object handle() {
-            return handle;
         }
     }
 }

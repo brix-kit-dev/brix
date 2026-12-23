@@ -266,10 +266,10 @@ All notable changes to Brix Framework are documented here.
   `WatchService`, the asynchronous file channel and channel group); starts or reaches a process or adds a shutdown
   hook; or uses, by their real names, Spring's scheduling and tasks (`@Scheduled`, `@Async`, `@EnableScheduling`,
   `@EnableAsync`, `TaskScheduler`, `TaskExecutor`, Spring Boot's task builders, `FutureUtils`), a scheduler (Quartz,
-  ShedLock, JobRunr, db-scheduler, XXL-JOB, ElasticJob, PowerJob), a library with threads of its own (Reactor, RxJava,
+  ShedLock, JobRunr, db-scheduler, XXL-JOB, ElasticJob, PowerJob) or a library with threads of its own (Reactor, RxJava,
   Kotlin's coroutines, Vert.x, Akka, Pekko, Guava's `util.concurrent`, Tomcat's thread pools, Hutool's threads and
-  cron, the thread factories, pools and schedulers of Commons Lang, Resilience4j and Micrometer) or the L2A's
-  deprecated `SchedulingCapability` and its `ScheduledTaskHandle`. The list of libraries is closed:
+  cron, the thread factories, pools and schedulers of Commons Lang, Resilience4j and Micrometer). The list of
+  libraries is closed:
   one it does not name passes, unless a type of it is assignable to one of the JDK's types. Waiting passes, and so do
   locks, atomics, concurrent collections, `ThreadLocal` and composing a `CompletionStage` without `Async`. A plugin
   declares a task under `tasks.provides` in its manifest and implements `ManagedTask`, a handler returns a
@@ -1269,8 +1269,6 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Deprecated
 
-- `SchedulingCapability`: a task comes only from the manifest (root BRX-RS-MANIFEST-026). Declare it under
-  `tasks.provides`.
 - `AuthCapability.hasRole` and `AuthContextCapability.hasRole`, for removal in 4.0.0: authorize on a permission code
   with `hasPermission` or `hasAnyPermission`. The plugin profile already refuses a call.
 - In TypeScript, for removal in 4.0.0: `AuthCapability.hasRole`, `hasAnyRole` and `hasAllRoles` (web; `hasRole` on
@@ -1285,6 +1283,11 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **`SchedulingCapability`, the scheduler inside one process** (root BRX-RS-MANIFEST-026; standard-link plan §11.1,
+  point 45v-3), with `ScheduledTaskHandle`, `InMemorySchedulingCapability` of `infra-adapter-simple` and the setting
+  `brix.infra.simple.scheduling.pool-size`: delete the setting. A task comes only from the manifest: declare it under
+  `tasks.provides` and implement `ManagedTask` (see [Tasks](../guides/tasks.md)). The guard's plugin profile no longer
+  names the two types; it refuses threads, timers and schedulers as before.
 - **`HttpCapability` in Java, the HTTP client that takes any URL** (root BRX-RS-ERROR-014, §4.7; standard-link plan
   §11.1, point 45v-2), with `HttpCapabilityException`, `JdkHttpCapability` of `infra-adapter-simple`, and
   `AbstractJdkHttpCapability` and `FallbackHttpCapability` of `infra-adapter-fallback`. Declare the service under

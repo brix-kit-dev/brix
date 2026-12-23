@@ -49,11 +49,6 @@ public class SimpleAdapterProperties {
     private LockConfig lock = new LockConfig();
 
     /**
-     * Scheduled task configuration
-     */
-    private SchedulingConfig scheduling = new SchedulingConfig();
-
-    /**
      * Delegated authentication configuration
      */
     private DelegatedAuthConfig delegatedAuth = new DelegatedAuthConfig();
@@ -82,14 +77,6 @@ public class SimpleAdapterProperties {
 
     public void setLock(LockConfig lock) {
         this.lock = lock;
-    }
-
-    public SchedulingConfig getScheduling() {
-        return scheduling;
-    }
-
-    public void setScheduling(SchedulingConfig scheduling) {
-        this.scheduling = scheduling;
     }
 
     public DelegatedAuthConfig getDelegatedAuth() {
@@ -148,24 +135,6 @@ public class SimpleAdapterProperties {
 
         public void setFair(boolean fair) {
             this.fair = fair;
-        }
-    }
-
-    /**
-     * Scheduled task configuration
-     */
-    public static class SchedulingConfig {
-        /**
-         * Thread pool size
-         */
-        private int poolSize = 4;
-
-        public int getPoolSize() {
-            return poolSize;
-        }
-
-        public void setPoolSize(int poolSize) {
-            this.poolSize = poolSize;
         }
     }
 

@@ -26,11 +26,9 @@ import org.springframework.context.annotation.Bean;
 import io.infra.adapter.simple.DelegatedAuthContextCapability;
 import io.infra.adapter.simple.auth.DelegatedAuthConfig;
 import io.infra.adapter.simple.InMemoryLockCapability;
-import io.infra.adapter.simple.InMemorySchedulingCapability;
 import io.infra.adapter.simple.InMemoryStateStoreCapability;
 import io.runtime.sdk.capability.AuthContextCapability;
 import io.runtime.sdk.capability.LockCapability;
-import io.runtime.sdk.capability.SchedulingCapability;
 import io.runtime.sdk.capability.StateStoreCapability;
 
 /**
@@ -53,8 +51,6 @@ import io.runtime.sdk.capability.StateStoreCapability;
  *         default-ttl: 1h
  *       lock:
  *         default-expiry: 5m
- *       scheduling:
- *         pool-size: 4
  * }</pre>
  * 
  * @author Brix Team
@@ -101,22 +97,6 @@ public class SimpleAdapterAutoConfiguration {
         log.info("Configuring in-memory distributed lock: fair={}", config.isFair());
         
         return new InMemoryLockCapability(config.isFair());
-    }
-
-    /**
-     * Configures in-memory scheduled tasks
-     * 
-     * @param properties Configuration properties
-     * @return Scheduling capability instance
-     */
-    @Bean
-    @ConditionalOnMissingBean(SchedulingCapability.class)
-    public SchedulingCapability schedulingCapability(SimpleAdapterProperties properties) {
-        SimpleAdapterProperties.SchedulingConfig config = properties.getScheduling();
-        
-        log.info("Configuring in-memory scheduled tasks: poolSize={}", config.getPoolSize());
-        
-        return new InMemorySchedulingCapability(config.getPoolSize());
     }
 
     /**

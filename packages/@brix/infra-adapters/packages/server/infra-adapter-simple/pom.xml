@@ -34,7 +34,6 @@
         Provides lightweight capability implementations for development and testing:
         - InMemoryStateStoreCapability: In-memory state store
         - InMemoryLockCapability: In-memory distributed lock
-        - InMemorySchedulingCapability: In-memory scheduled tasks
         
         Use Cases:
         - Local development environment (no Kafka/Redis required)

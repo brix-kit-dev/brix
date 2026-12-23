@@ -52,7 +52,7 @@ public enum CapabilityLevel {
      * 
      * <p>Recommended capabilities that Full Product Host should provide:</p>
      * <ul>
-     *   <li>SchedulingCapability - Scheduled Tasks</li>
+     *   <li>FileStorageCapability - File Storage</li>
      *   <li>LockCapability - Distributed Lock</li>
      * </ul>
      */

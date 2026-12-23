@@ -115,8 +115,7 @@ class PluginProfileLibrariesTest {
             "io.github.resilience4j.circuitbreaker.internal.SchedulerFactory",
             "io.github.resilience4j.bulkhead.ThreadPoolBulkhead",
             "io.github.resilience4j.bulkhead.internal.FixedThreadPoolBulkhead",
-            "io.micrometer.core.instrument.util.NamedThreadFactory", "io.runtime.sdk.capability.SchedulingCapability",
-            "io.runtime.sdk.capability.ScheduledTaskHandle"));
+            "io.micrometer.core.instrument.util.NamedThreadFactory"));
         LIBRARIES.put(PluginProfile.noSpringKafka, List.of("org.springframework.kafka.core.KafkaTemplate",
             "org.springframework.kafka.annotation.KafkaListener"));
         LIBRARIES.put(PluginProfile.noApacheKafka, List.of("org.apache.kafka.clients.producer.KafkaProducer",

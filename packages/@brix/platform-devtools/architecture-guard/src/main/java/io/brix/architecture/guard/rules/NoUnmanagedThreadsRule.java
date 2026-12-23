@@ -66,8 +66,7 @@ import java.util.Set;
  *   <li>libraries with threads of their own: Reactor, RxJava, Kotlin's coroutines, Vert.x, Akka, Pekko, Guava's
  *   {@code util.concurrent}, Tomcat's thread pools, Hutool's threads and cron, and the types the rule lists of
  *   commons-lang3, Resilience4j and Micrometer. A package is refused whole. The list is closed: a library it does not
- *   name passes, unless a type of it is assignable to one of the JDK's types above;</li>
- *   <li>the L2A's deprecated {@code SchedulingCapability} and {@code ScheduledTaskHandle}.</li>
+ *   name passes, unless a type of it is assignable to one of the JDK's types above.</li>
  * </ul>
  *
  * <p>Waiting passes ({@code Thread.sleep}, {@code TimeUnit}, {@code CountDownLatch}, {@code get} and {@code join} of a
@@ -166,10 +165,6 @@ public final class NoUnmanagedThreadsRule {
         "io.github.resilience4j.bulkhead.internal.FixedThreadPoolBulkhead",
         "io.micrometer.core.instrument.util.NamedThreadFactory");
 
-    /** The L2A's deprecated scheduling, to be removed in 4.0.0. */
-    static final Set<String> L2A_TYPES = Set.of(
-        "io.runtime.sdk.capability.SchedulingCapability", "io.runtime.sdk.capability.ScheduledTaskHandle");
-
     private static final PackageMatchers REFUSED_PACKAGES = PackageMatchers.of(
         with(JDK_PACKAGES, with(SPRING_PACKAGES, with(SCHEDULER_PACKAGES, LIBRARY_PACKAGES))));
 
@@ -198,8 +193,7 @@ public final class NoUnmanagedThreadsRule {
 
     /**
      * Refuses the JDK's threads, pools, timers, processes and shutdown hooks, work run on the JDK's common pool,
-     * Spring's scheduling and tasks, schedulers, libraries with threads of their own and the L2A's deprecated
-     * scheduling, in every class.
+     * Spring's scheduling and tasks, schedulers and libraries with threads of their own, in every class.
      *
      * @return ArchUnit rule instance
      */
@@ -224,7 +218,6 @@ public final class NoUnmanagedThreadsRule {
                 || KnownViolations.listed(name, JDK_TYPES)
                 || name.equals(THREAD_BUILDER) || name.startsWith(THREAD_BUILDER + "$")
                 || KnownViolations.listed(name, LIBRARY_TYPES)
-                || KnownViolations.listed(name, L2A_TYPES)
                 || target.isAssignableTo(REFUSED_JDK_TYPE);
     }
 

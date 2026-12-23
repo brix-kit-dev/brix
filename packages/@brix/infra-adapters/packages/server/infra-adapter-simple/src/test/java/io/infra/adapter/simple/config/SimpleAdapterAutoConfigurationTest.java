@@ -40,12 +40,12 @@ class SimpleAdapterAutoConfigurationTest {
         });
     }
 
-    /** Convergence list point 45v-2: no HTTP client that takes any URL. */
+    /** Convergence list points 45v-2 and 45v-3: no HTTP client that takes any URL, and no scheduler. */
     @Test
     void itMakesTheseCapabilitiesAndNoOther() {
         contextRunner.run(context -> assertThat(Arrays.stream(context.getBeanDefinitionNames())
                 .filter(name -> name.endsWith("Capability")))
-            .containsExactlyInAnyOrder("stateStoreCapability", "lockCapability", "schedulingCapability"));
+            .containsExactlyInAnyOrder("stateStoreCapability", "lockCapability"));
     }
 
     @Test
