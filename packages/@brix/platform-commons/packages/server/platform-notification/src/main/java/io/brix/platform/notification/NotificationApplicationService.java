@@ -19,7 +19,6 @@ import io.brix.platform.notification.template.TemplateRepository;
 import io.runtime.sdk.capability.NotificationCapability;
 import io.runtime.sdk.capability.NotificationException;
 import io.runtime.sdk.capability.NotificationRequest;
-import io.runtime.sdk.capability.NotificationTemplateKeys;
 
 /**
  * Application service that implements the reusable notification capability.
@@ -130,18 +129,6 @@ public class NotificationApplicationService implements NotificationCapability {
             }
         }
         return "-";
-    }
-
-    @Override
-    public void sendSetupLink(String email, String setupUrl, String purpose) {
-        String templateKey = switch (purpose) {
-            case "INITIAL_SETUP" -> NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_INITIAL;
-            case "PASSWORD_RESET" -> NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_PASSWORD_RESET;
-            default -> throw new NotificationException(
-                    NotificationException.Code.REQUEST_INVALID,
-                    Map.of("field", "purpose"));
-        };
-        send(new NotificationRequest(null, email, templateKey, defaultLocale, Map.of("setupUrl", setupUrl)));
     }
 
     private static String normalizeDefaultLocale(String value) {

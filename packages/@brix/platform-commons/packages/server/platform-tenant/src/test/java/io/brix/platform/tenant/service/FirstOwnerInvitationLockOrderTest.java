@@ -490,10 +490,6 @@ class FirstOwnerInvitationLockOrderTest {
     private static final class NoMail implements NotificationCapability {
 
         @Override
-        public void sendSetupLink(String email, String setupUrl, String purpose) {
-        }
-
-        @Override
         public void send(NotificationRequest request) {
         }
     }

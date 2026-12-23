@@ -1281,6 +1281,10 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **`NotificationCapability.sendSetupLink`** (root BRX-RS-ERROR-017; standard-link plan §11.1, point 45v-11). It sent
+  two of the platform's templates by a purpose code, and `send` fell back to it by default, so a provider could leave
+  `send` out and fail for every other template. Nothing called it. A provider writes `send`, the one way to send. It is
+  removed without a deprecation, under exemption EX-2026-022.
 - **The older ways to issue a token** (multi-tenant §8, super-admin BRX-SA-AUTH-001, identity-auth BRX-IA-SESSION-001
   and -003; standard-link plan §11.1, point 45v-10). Nothing used them, so no login changes. They are removed without
   a deprecation, under exemption EX-2026-022.
