@@ -108,6 +108,20 @@ class CapabilityAutoConfigurationTest {
     }
 
     @Test
+    void aRequiredCapabilityThatNobodyGivesFailsStartup() {
+        CapabilityProperties properties = new CapabilityProperties();
+        properties.setAutoDiscovery(false);
+        properties.setRequired(List.of(ObservabilityCapability.class.getName()));
+        CapabilityAutoConfiguration autoConfiguration = new CapabilityAutoConfiguration(properties);
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+            () -> autoConfiguration.capabilityRegistry(applicationContext(), observabilityProvider()));
+
+        assertTrue(refused.getMessage().contains("Required capability not registered: "
+            + ObservabilityCapability.class.getName()), refused.getMessage());
+    }
+
+    @Test
     void optionalCapabilityWithMissingClassDoesNotFailStartup() {
         CapabilityProperties properties = new CapabilityProperties();
         properties.setAutoDiscovery(false);

@@ -60,10 +60,6 @@ public class AdapterProfile {
     @ArchTest
     static final ArchRule outboxAdapterIsolated = AdapterIsolationRule.outboxAdapterIsolated();
 
-    /** Simple adapter should not depend on fallback adapter */
-    @ArchTest
-    static final ArchRule simpleAdapterIsolated = AdapterIsolationRule.simpleAdapterIsolated();
-
     // ==================== Third-Party Type Leakage Rules ====================
     // NOTE: Leakage rules are designed for CONSUMER tests (Plugins, Host),
     // not adapter internal tests. Adapter implementations naturally use

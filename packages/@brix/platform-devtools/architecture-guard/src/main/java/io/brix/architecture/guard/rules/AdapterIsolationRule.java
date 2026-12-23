@@ -41,7 +41,6 @@ public final class AdapterIsolationRule {
         "io.infra.adapter.redis..",
         "io.infra.adapter.outbox..",
         "io.infra.adapter.simple..",
-        "io.infra.adapter.fallback..",
         "io.infra.adapter.http..",
         "io.infra.adapter.biometric..",
         "io.infra.adapter.storage.."
@@ -94,21 +93,6 @@ public final class AdapterIsolationRule {
                 )
                 .allowEmptyShould(true)
                 .because("Outbox persistence adapter must stay independent from broker adapters.");
-    }
-
-    /**
-     * Simple adapter should not depend on fallback adapter.
-     *
-     * <p>Each adapter should implement its own strategy, not chain to others.</p>
-     *
-     * @return ArchUnit rule instance
-     */
-    public static ArchRule simpleAdapterIsolated() {
-        return noClasses()
-                .that().resideInAPackage("io.infra.adapter.simple..")
-                .should().dependOnClassesThat().resideInAPackage("io.infra.adapter.fallback..")
-                .allowEmptyShould(true)
-                .because("Simple adapter should not depend on fallback adapter (D4)");
     }
 
     // ==================== Third-Party Type Leakage Rules ====================

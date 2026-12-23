@@ -90,7 +90,6 @@ import io.runtime.sdk.capability.registry.CapabilityRegistry;
  * @see DefaultCapabilityRegistry
  */
 @AutoConfiguration(afterName = {
-    "io.infra.adapter.fallback.FallbackCapabilitiesAutoConfiguration",
     "io.infra.adapter.otel.autoconfigure.OTelAdapterAutoConfiguration",
     "io.infra.adapter.kafka.config.KafkaAutoConfiguration",
     "io.infra.adapter.redis.config.RedisAutoConfiguration"

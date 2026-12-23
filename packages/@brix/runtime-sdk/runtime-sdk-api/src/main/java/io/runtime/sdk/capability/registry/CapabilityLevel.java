@@ -41,8 +41,6 @@ public enum CapabilityLevel {
      *   <li>EventBusCapability - Event Bus</li>
      *   <li>StateStoreCapability - State Storage</li>
      *   <li>AuthContextCapability - Authentication Context</li>
-     *   <li>ObservabilityCapability - Observability</li>
-     *   <li>ConfigStoreCapability - Configuration Store</li>
      * </ul>
      */
     CORE(1, "Core", true),
@@ -73,17 +71,7 @@ public enum CapabilityLevel {
      * 
      * <p>Capabilities in experimental stage, API may change.</p>
      */
-    EXPERIMENTAL(4, "Experimental", false),
-
-    /**
-     * Fallback Capability
-     * 
-     * <p>Fallback implementation enabled when no higher priority implementation is available.
-     * Usually a zero-dependency simple implementation for development or testing scenarios.</p>
-     * 
-     * @since 3.2.0
-     */
-    FALLBACK(5, "Fallback", false);
+    EXPERIMENTAL(4, "Experimental", false);
 
     private final int order;
     private final String displayName;

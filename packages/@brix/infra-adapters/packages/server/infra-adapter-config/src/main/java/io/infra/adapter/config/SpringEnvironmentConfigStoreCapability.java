@@ -64,13 +64,6 @@ import io.runtime.sdk.capability.registry.CapabilityLevel;
  * notification.email.smtp-host=mail.example.com
  * }</pre>
  *
- * <h3>Priority vs. Fallback Adapter</h3>
- * <p>This adapter is registered with {@link CapabilityLevel#STANDARD} priority and will
- * automatically supersede the {@code FallbackConfigStoreCapability} (which only reads
- * raw {@code System.getProperty} / {@code System.getenv} without Spring relaxed binding).
- * When this adapter is on the classpath, the fallback is not instantiated thanks to
- * {@code @ConditionalOnMissingBean} on the fallback registration.</p>
- *
  * @author Brix Team
  * @version 3.1.0
  * @since 3.1.0

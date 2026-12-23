@@ -39,7 +39,6 @@ Layer 1: Plugin Layer                        <- must never depend on this reposi
 packages/
 ├── server/
 │   ├── infra-adapter-database/
-│   ├── infra-adapter-fallback/
 │   ├── infra-adapter-idgen/
 │   ├── infra-adapter-kafka/
 │   ├── infra-adapter-minio/

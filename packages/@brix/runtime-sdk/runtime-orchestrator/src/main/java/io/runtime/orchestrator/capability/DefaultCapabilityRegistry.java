@@ -252,7 +252,7 @@ public class DefaultCapabilityRegistry implements CapabilityRegistry {
     /**
      * Registers only when capability is not registered.
      *
-     * <p>Used for registering fallback implementations, avoiding overwriting existing formal implementations.</p>
+     * <p>Used for a capability the host finds by its type alone: one that is registered already stays.</p>
      *
      * @param capabilityType capability interface type
      * @param instance capability implementation instance

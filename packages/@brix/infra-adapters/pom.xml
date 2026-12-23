@@ -38,7 +38,6 @@
           - infra-adapter-minio: Object storage capability implementation
           - infra-adapter-otel: OpenTelemetry observability implementation
           - infra-adapter-simple: Lightweight in-memory implementation
-          - infra-adapter-fallback: Minimal fallback default implementation
         - web/     Frontend Web TypeScript adapters
         - mobile/  Frontend Mobile TypeScript adapters
         
@@ -88,7 +87,6 @@
         <module>packages/server/infra-adapter-outbox</module>
         <module>packages/server/infra-adapter-persistence-jpa</module>
         <module>packages/server/infra-adapter-otel</module>
-        <module>packages/server/infra-adapter-fallback</module>
         <module>packages/server/infra-adapter-idgen</module>
         <module>packages/server/infra-adapter-config</module>
         <module>packages/server/infra-adapter-email-smtp</module>
@@ -120,13 +118,6 @@
                 <version>${project.version}</version>
             </dependency>
             
-            <!-- Infra Adapter - Fallback (dependency for Simple module) -->
-            <dependency>
-                <groupId>io.brix</groupId>
-                <artifactId>infra-adapter-fallback</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-
             <!-- Infra Adapter - Config (Spring Environment-backed ConfigStoreCapability) -->
             <dependency>
                 <groupId>io.brix</groupId>

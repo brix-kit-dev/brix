@@ -42,7 +42,7 @@ public class ConfigAdapterProperties {
 
     /**
      * Whether the Spring Environment config store adapter is enabled.
-     * When {@code false}, the fallback adapter (system properties + env vars only) is used.
+     * When {@code false}, the host has no config store.
      */
     private boolean enabled = true;
 

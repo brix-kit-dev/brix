@@ -31,10 +31,7 @@ import io.runtime.sdk.capability.ConfigStoreCapability;
  * Spring Boot auto-configuration for the Config Store adapter.
  *
  * <p>This auto-configuration registers a production-grade
- * {@link SpringEnvironmentConfigStoreCapability} backed by the Spring {@link Environment}.
- * It supersedes the fallback implementation from {@code infra-adapter-fallback} by virtue of
- * {@code @ConditionalOnMissingBean} on the fallback side — when this module is on the
- * classpath and enabled, the fallback bean is not created.</p>
+ * {@link SpringEnvironmentConfigStoreCapability} backed by the Spring {@link Environment}.</p>
  *
  * <h3>Activation Conditions</h3>
  * <ul>

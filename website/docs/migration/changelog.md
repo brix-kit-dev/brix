@@ -1283,6 +1283,13 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The module `infra-adapter-fallback`** (root BRX-RS-BOOT-003, BRX-RS-RESILIENCE-005; standard-link plan §11.1, point
+  45v-7): stand-ins that a host got for a capability it did not have, so that a plugin that required it started all the
+  same. `FallbackAuthContextCapability` allowed everything, `FallbackObservabilityCapability` wrote log lines and
+  `FallbackConfigStoreCapability` read any system property or environment variable. With it go
+  `CapabilityLevel.FALLBACK` and the setting `brix.fallback.auth.enabled`: delete the setting. Take
+  `ObservabilityCapability` and `ConfigStoreCapability` out of a host's `brix.capability.required`, or give the host
+  the adapter: `infra-adapter-otel` with `brix.infra.otel.enabled=true`, or `infra-adapter-config`.
 - **`ResilienceCapability` and the module `infra-adapter-resilience`** (root BRX-RS-CAP-001; standard-link plan §11.1,
   point 45v-6), with `CircuitBreakerState`, `CircuitBreakerOpenException`, `RateLimitExceededException`, the settings
   below `brix.infra.resilience` and `FallbackResilienceCapability` of `infra-adapter-fallback`, which let every call
