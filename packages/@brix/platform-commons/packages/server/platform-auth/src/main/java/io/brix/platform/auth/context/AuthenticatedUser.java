@@ -141,19 +141,6 @@ public class AuthenticatedUser implements Serializable {
      */
     private String platformRole;
 
-    /**
-     * Original platform-admin identity that initiated an impersonation session
-     * (the {@code original_sub} JWT claim). Non-null only for a viewing token,
-     * i.e. when a platform admin is temporarily viewing the system as a tenant
-     * Actor or Subject.
-     *
-     * <p>Used by the front-end banner ("您正在以平台超管身份操作")
-     * and by the audit-log entry written on each view-mode switch.</p>
-     *
-     * @since 3.3.0
-     */
-    private String originalSub;
-
     // ========== Getters & Setters ==========
 
     public String getUserId() {
@@ -296,40 +283,6 @@ public class AuthenticatedUser implements Serializable {
 
     public void setPlatformRole(String platformRole) {
         this.platformRole = platformRole;
-    }
-
-    // ========== Phase 2 / C-4 ViewMode — Impersonation ==========
-
-    /**
-     * Returns the platform-admin identity ID that initiated the current
-     * impersonation session, or {@code null} if this token is not an
-     * impersonation token.
-     *
-     * @return the {@code original_sub} JWT claim value, or {@code null}
-     * @since 3.3.0
-     */
-    public String getOriginalSub() {
-        return originalSub;
-    }
-
-    /**
-     * Sets the {@code original_sub} value (extracted by {@code JwtValidator}).
-     *
-     * @since 3.3.0
-     */
-    public void setOriginalSub(String originalSub) {
-        this.originalSub = originalSub;
-    }
-
-    /**
-     * Convenience predicate — {@code true} when the current session represents
-     * a platform-admin impersonating a tenant view.
-     *
-     * @return {@code true} iff {@link #getOriginalSub()} is non-null
-     * @since 3.3.0
-     */
-    public boolean isImpersonating() {
-        return originalSub != null;
     }
 
     // ========== Phase 2 — 双轨 Getters & Setters ==========

@@ -292,16 +292,6 @@ class TestCapabilities {
             }
         }
 
-        @Override
-        public String issueActorAccessToken(ActorTokenRequest request) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public String issueSubjectAccessToken(SubjectTokenRequest request) {
-            throw new UnsupportedOperationException();
-        }
-
         /** Like the platform issuer: {@code aud=brix-identity} with the pre-context actions. */
         @Override
         public String issueIdentityToken(IdentityTokenRequest request) {
@@ -340,11 +330,6 @@ class TestCapabilities {
         @Override
         public long getIdentityTokenExpirationSeconds() {
             return 300;
-        }
-
-        @Override
-        public String issuePlatformAdminViewToken(PlatformAdminViewTokenRequest request) {
-            throw new UnsupportedOperationException();
         }
     }
 

@@ -1281,6 +1281,21 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The older ways to issue a token** (multi-tenant §8, super-admin BRX-SA-AUTH-001, identity-auth BRX-IA-SESSION-001
+  and -003; standard-link plan §11.1, point 45v-10). Nothing used them, so no login changes. They are removed without
+  a deprecation, under exemption EX-2026-022.
+  - `JwtIssuerCapability.issuePlatformAdminViewToken` with `PlatformAdminViewTokenRequest`, a platform administrator's
+    token that named a tenant, and `platform-auth`'s `AuthenticatedUser.getOriginalSub()`, `setOriginalSub` and
+    `isImpersonating()`, which read it.
+  - `issueSubjectAccessToken` with `SubjectTokenRequest`, and `issueActorAccessToken(ActorTokenRequest)`: both signed an
+    access token that does not say how and when its identity signed in, and that could outlive the 15 minutes an access
+    token may live. An actor's token is issued with its `AuthenticationContext`. A subject's comes back in that form
+    with a login for subjects; a host verifies one as before.
+  - `ActorTokenRequest.permissions`, which no token carried, `IdentityTokenRequest.jti`, which nobody gave, and the
+    shorter constructors, which left out a token's context.
+  - The default bodies of `issueActorAccessToken`, `issueOidcIdToken` and `publicJwkSet`: an issuer provides them.
+  - A request without what its token is checked by cannot be made: the identity, the tenant, the member with its type
+    and its context, the administrator with its role, and the bootstrap session.
 - **The lookups of `TenantAccessCapability` that named no tenant, and methods that nobody called** (multi-tenant §6.3,
   §6.4; standard-link plan §11.1, point 45v-9). `getActiveMemberships(Long)`, `getActivePrincipalships`,
   `findMembershipByContextId`, `findPrincipalshipByContextId`, `findPrincipalship`, `touchMemberAccess` and

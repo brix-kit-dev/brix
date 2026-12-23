@@ -20,7 +20,6 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.RSAPublicKeySpec;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,6 +35,7 @@ import io.brix.platform.auth.PlatformPermissions;
 import io.brix.platform.auth.context.AuthenticatedUser;
 import io.brix.platform.auth.enums.TokenRole;
 import io.brix.platform.auth.enums.TokenType;
+import io.brix.platform.auth.jwt.JwtValidator.JwtValidationException.Reason;
 import io.runtime.sdk.capability.IdentityAccountCapability;
 import io.runtime.sdk.capability.JwtIssuerCapability;
 import io.runtime.sdk.capability.JwtIssuerCapability.ActorTokenRequest;
@@ -44,21 +44,11 @@ import io.runtime.sdk.capability.JwtIssuerCapability.IdentityTokenRequest;
 import io.runtime.sdk.capability.JwtIssuerCapability.IssuedToken;
 import io.runtime.sdk.capability.JwtIssuerCapability.OidcIdTokenRequest;
 import io.runtime.sdk.capability.JwtIssuerCapability.PlatformAdminTokenRequest;
-import io.runtime.sdk.capability.JwtIssuerCapability.SubjectTokenRequest;
 import io.runtime.sdk.capability.TenantAccessCapability;
 
 class JwtIssuerCapabilityImplTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
-
-    @Test
-    void thePermissionsClaimKeepsTheGivenIdsInTheirOrder() {
-        List<String> given = new ArrayList<>(List.of("platform:admin:read", "platform:audit:read"));
-        given.add(1, null);
-
-        assertEquals(List.of("platform:admin:read", "platform:audit:read"), JwtIssuerCapabilityImpl.permissionsClaim(given));
-        assertEquals(List.of(), JwtIssuerCapabilityImpl.permissionsClaim(null));
-    }
 
     @Test
     void issuedPlatformAdminTokenCarriesTheCatalogAndNoTenantClaim(@TempDir Path tempDir) throws Exception {
@@ -95,12 +85,8 @@ class JwtIssuerCapabilityImplTest {
         JwtIssuerCapabilityImpl issuer = new JwtIssuerCapabilityImpl(properties, objectMapper);
         JwtValidator validator = host(properties);
         Map<String, String> tokens = Map.of(
-                "actor", issuer.issueActorAccessToken(new ActorTokenRequest(
-                        21L, "staff@example.invalid", "staff", 42L, 7L, "MEMBER",
-                        List.of("MEMBER"), List.of(), 1L, "ctx-actor", 3L)),
-                "subject", issuer.issueSubjectAccessToken(new SubjectTokenRequest(
-                        31L, "patient@example.invalid", "patient", 42L, 9L, "CUSTOMER",
-                        "Patient", 1L, "ctx-subject", 2L)));
+                "actor", actorToken(issuer),
+                "subject", subjectToken(keys, properties));
 
         for (Map.Entry<String, String> token : tokens.entrySet()) {
             Map<String, Object> claims = decodePayload(token.getValue());
@@ -122,34 +108,21 @@ class JwtIssuerCapabilityImplTest {
             assertThrows(JwtValidator.JwtValidationException.class,
                     () -> validator.validate(signed(keys, claims)), token.getKey() + " with tenant_id only");
         }
-        // The platform administrator's view token, which no flow issues (45v deletes it), carries no tenant_id either.
-        String view = issuer.issuePlatformAdminViewToken(new JwtIssuerCapability.PlatformAdminViewTokenRequest(
-                11L, 21L, "admin@example.invalid", "platform-admin", "PLATFORM_SUPER_ADMIN",
-                List.of("platform:tenant:read"), 1L, 42L, "platform-admin-11"));
-        assertFalse(decodePayload(view).containsKey("tenant_id"));
     }
 
     @Test
-    void tenantAccessTokensCarryNoPermissionList(@TempDir Path tempDir) throws Exception {
+    void actorTokensCarryNoPermissionList(@TempDir Path tempDir) throws Exception {
         JwtProperties properties = new JwtProperties();
         TestKeys keys = writeKeys(tempDir);
         properties.setPrivateKeyPath(keys.privateKeyPath().toUri().toString());
         JwtIssuerCapabilityImpl issuer = new JwtIssuerCapabilityImpl(properties, objectMapper);
 
-        Map<String, Object> actor = decodePayload(issuer.issueActorAccessToken(new ActorTokenRequest(
-                21L, "staff@example.invalid", "staff", 42L, 7L, "MEMBER",
-                List.of("MEMBER"), List.of("tenant:member:read"), 1L, "ctx-actor", 3L)));
-        Map<String, Object> subject = decodePayload(issuer.issueSubjectAccessToken(new SubjectTokenRequest(
-                31L, "patient@example.invalid", "patient", 42L, 9L, "CUSTOMER",
-                "Patient", 1L, "ctx-subject", 2L)));
+        Map<String, Object> actor = decodePayload(actorToken(issuer));
 
         assertEquals("MEMBER", actor.get("mtype"));
         assertEquals(3, ((Number) actor.get("mver")).intValue());
         assertFalse(actor.containsKey("permissions"), "actor tokens must not carry a permission list (T-30)");
-        assertEquals("CUSTOMER", subject.get("ptype"));
-        assertEquals(2, ((Number) subject.get("pver")).intValue());
-        assertFalse(subject.containsKey("roles"), "subject tokens have no roles claim (multi-tenant §8)");
-        assertFalse(subject.containsKey("permissions"), "subject tokens must not carry a permission list (T-30)");
+        assertFalse(actor.containsKey("pid"), "a token names a member or a principal, never both (T-5)");
     }
 
     @Test
@@ -216,12 +189,8 @@ class JwtIssuerCapabilityImplTest {
         JwtIssuerCapabilityImpl issuer = new JwtIssuerCapabilityImpl(properties, objectMapper);
         JwtValidator validator = host(properties);
         Map<String, String> tokens = Map.of(
-                "actor", issuer.issueActorAccessToken(new ActorTokenRequest(
-                        21L, "staff@example.invalid", "staff", 42L, 7L, "MEMBER",
-                        List.of("MEMBER"), List.of(), 1L, "ctx-actor", 3L)),
-                "subject", issuer.issueSubjectAccessToken(new SubjectTokenRequest(
-                        31L, "patient@example.invalid", "patient", 42L, 9L, "CUSTOMER",
-                        "Patient", 1L, "ctx-subject", 2L)),
+                "actor", actorToken(issuer),
+                "subject", subjectToken(keys, properties),
                 "platform", issuer.issuePlatformAdminToken(new PlatformAdminTokenRequest(
                         11L, 42L, "admin@example.invalid", "platform-admin", "PLATFORM_SUPER_ADMIN",
                         List.of("platform:admin:read"), 7L)),
@@ -256,9 +225,7 @@ class JwtIssuerCapabilityImplTest {
         properties.setPublicKeyPath(keys.publicKeyPath().toUri().toString());
         JwtIssuerCapabilityImpl issuer = new JwtIssuerCapabilityImpl(properties, objectMapper);
         JwtValidator validator = host(properties);
-        String actor = issuer.issueActorAccessToken(new ActorTokenRequest(
-                21L, "staff@example.invalid", "staff", 42L, 7L, "MEMBER",
-                List.of("MEMBER"), List.of(), 1L, "ctx-actor", 3L));
+        String actor = actorToken(issuer);
 
         List<Map.Entry<String, Object>> unknowns = List.of(Map.entry("token_type", "superuser"),
                 Map.entry("role", "root"), Map.entry("token_type", 7), Map.entry("role", List.of("actor")));
@@ -307,9 +274,13 @@ class JwtIssuerCapabilityImplTest {
     }
 
     private static void assertInvalid(JwtValidator validator, String token, String what) {
+        assertRefused(validator, token, Reason.INVALID, what);
+    }
+
+    private static void assertRefused(JwtValidator validator, String token, Reason reason, String what) {
         JwtValidator.JwtValidationException refused = assertThrows(JwtValidator.JwtValidationException.class,
                 () -> validator.validate(token), what);
-        assertEquals(JwtValidator.JwtValidationException.Reason.INVALID, refused.getReason(), what);
+        assertEquals(reason, refused.getReason(), what);
     }
 
     @Test
@@ -349,7 +320,7 @@ class JwtIssuerCapabilityImplTest {
 
         IssuedToken token = issuer.issueActorAccessToken(new ActorTokenRequest(
                 21L, "staff@example.invalid", "staff", 42L, 7L, "MEMBER",
-                List.of("MEMBER"), List.of(), 1L, "ctx-actor", 3L),
+                List.of("MEMBER"), 1L, "ctx-actor", 3L),
                 new AuthenticationContext("brix:aal2", List.of("pwd", "otp"), authTime, "sid-1"));
 
         Map<String, Object> claims = decodePayload(token.value());
@@ -363,12 +334,6 @@ class JwtIssuerCapabilityImplTest {
         assertEquals(JwtIssuerCapability.MAX_SESSION_ACCESS_TOKEN_SECONDS, lifetime);
         assertEquals(Duration.ofSeconds(lifetime), Duration.between(token.issuedAt(), token.expiresAt()));
         assertEquals("21", host(properties).validate(token.value()).getUserId());
-        // The legacy method keeps the configured lifetime for exempted callers.
-        Map<String, Object> legacy = decodePayload(issuer.issueActorAccessToken(new ActorTokenRequest(
-                21L, "staff@example.invalid", "staff", 42L, 7L, "MEMBER",
-                List.of("MEMBER"), List.of(), 1L, "ctx-actor", 3L)));
-        assertFalse(legacy.containsKey("acr"));
-        assertEquals(3600L, ((Number) legacy.get("exp")).longValue() - ((Number) legacy.get("iat")).longValue());
     }
 
     @Test
@@ -378,9 +343,7 @@ class JwtIssuerCapabilityImplTest {
         properties.setPrivateKeyPath(keys.privateKeyPath().toUri().toString());
         JwtIssuerCapabilityImpl issuer = new JwtIssuerCapabilityImpl(properties, objectMapper);
 
-        String token = issuer.issueSubjectAccessToken(new SubjectTokenRequest(
-                31L, "patient@example.invalid", "patient", 42L, 9L, "CUSTOMER",
-                "Patient", 1L, "ctx-subject", 2L));
+        String token = actorToken(issuer);
         List<?> jwks = (List<?>) issuer.publicJwkSet().get("keys");
         Map<?, ?> jwk = (Map<?, ?>) jwks.get(0);
         Map<String, Object> header = decodePart(token, 0);
@@ -545,12 +508,8 @@ class JwtIssuerCapabilityImplTest {
         JwtIssuerCapabilityImpl issuer = new JwtIssuerCapabilityImpl(properties, objectMapper);
         JwtValidator validator = host(properties);
         Map<String, String> tokens = Map.of(
-                "actor", issuer.issueActorAccessToken(new ActorTokenRequest(
-                        21L, "staff@example.invalid", "staff", 42L, 7L, "MEMBER",
-                        List.of("MEMBER"), List.of(), 1L, "ctx-actor", 3L)),
-                "subject", issuer.issueSubjectAccessToken(new SubjectTokenRequest(
-                        31L, "patient@example.invalid", "patient", 42L, 9L, "CUSTOMER",
-                        "Patient", 1L, "ctx-subject", 2L)));
+                "actor", actorToken(issuer),
+                "subject", subjectToken(keys, properties));
 
         for (Map.Entry<String, String> token : tokens.entrySet()) {
             assertNotNull(validator.validate(token.getValue()), token.getKey() + " as issued");
@@ -560,6 +519,43 @@ class JwtIssuerCapabilityImplTest {
             claims.put("cid", " ");
             assertInvalid(validator, signed(keys, claims), token.getKey() + " with a blank cid");
         }
+    }
+
+    @Test
+    void aTokenHoldsOnlyForTheMemberOrThePrincipalThatItsContextIs(@TempDir Path tempDir) throws Exception {
+        // multi-tenant §8.1 items 3 to 5, §8.2, T-5, T-11: the audience and the scope keep the two kinds of token
+        // apart, a token names a member or a principal and never both, and the tenant owner's record of its context
+        // decides: whose it is, and at which authorization version.
+        JwtProperties properties = new JwtProperties();
+        TestKeys keys = writeKeys(tempDir);
+        properties.setPrivateKeyPath(keys.privateKeyPath().toUri().toString());
+        properties.setPublicKeyPath(keys.publicKeyPath().toUri().toString());
+        JwtValidator validator = host(properties);
+        String actor = actorToken(new JwtIssuerCapabilityImpl(properties, objectMapper));
+        String subject = subjectToken(keys, properties);
+
+        for (Map.Entry<String, Object> stale : List.<Map.Entry<String, Object>>of(
+                Map.entry("mver", 2L), Map.entry("mver", 4L), Map.entry("mid", "8"), Map.entry("sub", "22"),
+                Map.entry("tid", "43"), Map.entry("cid", "ctx-subject"))) {
+            assertRefused(validator, changed(keys, actor, stale), Reason.REVOKED, "actor with " + stale);
+        }
+        for (Map.Entry<String, Object> stale : List.<Map.Entry<String, Object>>of(
+                Map.entry("pver", 1L), Map.entry("pver", 3L), Map.entry("pid", "8"), Map.entry("sub", "32"),
+                Map.entry("tid", "43"), Map.entry("cid", "ctx-actor"))) {
+            assertRefused(validator, changed(keys, subject, stale), Reason.REVOKED, "subject with " + stale);
+        }
+        for (Map.Entry<String, Object> mixed : List.<Map.Entry<String, Object>>of(
+                Map.entry("aud", JwtIssuerCapability.AUDIENCE_SUBJECT), Map.entry("scope", "subject"),
+                Map.entry("role", "subject"), Map.entry("pid", "9"))) {
+            assertInvalid(validator, changed(keys, actor, mixed), "actor with " + mixed);
+        }
+        for (Map.Entry<String, Object> mixed : List.<Map.Entry<String, Object>>of(
+                Map.entry("aud", JwtIssuerCapability.AUDIENCE_ACTOR), Map.entry("scope", "actor"),
+                Map.entry("role", "actor"), Map.entry("mid", "7"))) {
+            assertInvalid(validator, changed(keys, subject, mixed), "subject with " + mixed);
+        }
+        assertEquals("7", validator.validate(actor).getMemberId());
+        assertEquals("9", validator.validate(subject).getPrincipalId());
     }
 
     @Test
@@ -575,12 +571,8 @@ class JwtIssuerCapabilityImplTest {
         JwtIssuerCapabilityImpl issuer = new JwtIssuerCapabilityImpl(properties, objectMapper);
         JwtValidator validator = host(properties);
         Map<String, String> tokens = Map.of(
-                "actor", issuer.issueActorAccessToken(new ActorTokenRequest(
-                        21L, "staff@example.invalid", "staff", 42L, 7L, "MEMBER",
-                        List.of("MEMBER"), List.of(), 1L, "ctx-actor", 3L)),
-                "subject", issuer.issueSubjectAccessToken(new SubjectTokenRequest(
-                        31L, "patient@example.invalid", "patient", 42L, 9L, "CUSTOMER",
-                        "Patient", 1L, "ctx-subject", 2L)),
+                "actor", actorToken(issuer),
+                "subject", subjectToken(keys, properties),
                 "identity", issuer.issueIdentityToken(
                         new IdentityTokenRequest(21L, "owner@example.invalid", "owner", 1L)),
                 "platform", issuer.issuePlatformAdminToken(new PlatformAdminTokenRequest(
@@ -612,7 +604,7 @@ class JwtIssuerCapabilityImplTest {
 
     /**
      * The validator of a host with the identity and the tenant module, whose identities are all at token version 0 and
-     * whose contexts are the actor's and the subject's these tests issue tokens for.
+     * whose contexts are those of {@link #actorToken} and {@link #subjectToken}.
      */
     private static JwtValidator host(JwtProperties properties) {
         IdentityAccountCapability identities = org.mockito.Mockito.mock(IdentityAccountCapability.class);
@@ -624,6 +616,52 @@ class JwtIssuerCapabilityImplTest {
                 new TenantAccessCapability.TenantPrincipalRecord(9L, 42L, "acme", "Acme", 31L, "CUSTOMER", "Patient",
                         "ACTIVE", Instant.EPOCH, "ctx-subject", 2L)));
         return new JwtValidator(properties, identities, tenants);
+    }
+
+    /** The access token of member 7 of tenant 42, as the hosted login gets it. */
+    private static String actorToken(JwtIssuerCapability issuer) {
+        return issuer.issueActorAccessToken(new ActorTokenRequest(
+                21L, "staff@example.invalid", "staff", 42L, 7L, "MEMBER",
+                List.of("MEMBER"), 1L, "ctx-actor", 3L),
+                new AuthenticationContext("brix:aal2", List.of("pwd", "otp"), Instant.now(), "sid-1")).value();
+    }
+
+    /** The same token with one claim changed. */
+    private String changed(TestKeys keys, String token, Map.Entry<String, Object> claim) throws Exception {
+        Map<String, Object> claims = decodePayload(token);
+        claims.put(claim.getKey(), claim.getValue());
+        return signed(keys, claims);
+    }
+
+    /**
+     * The access token of principal 9 of tenant 42: the Subject claims of multi-tenant §8 but tcode and uid, and the
+     * authentication event. The host verifies such a token, and nothing issues one yet (convergence list point
+     * 45v-10), so the test signs it.
+     */
+    private String subjectToken(TestKeys keys, JwtProperties properties) throws Exception {
+        long now = Instant.now().getEpochSecond();
+        Map<String, Object> claims = new LinkedHashMap<>();
+        claims.put("iss", properties.getIssuer());
+        claims.put("aud", JwtIssuerCapability.AUDIENCE_SUBJECT);
+        claims.put("sub", "31");
+        claims.put("jti", "subject-jti");
+        claims.put("tv", 1L);
+        claims.put("token_type", "access");
+        claims.put("role", "subject");
+        claims.put("scope", "subject");
+        claims.put("tid", "42");
+        claims.put("cid", "ctx-subject");
+        claims.put("pid", "9");
+        claims.put("ptype", "CUSTOMER");
+        claims.put("pver", 2L);
+        claims.put("acr", "brix:aal2");
+        claims.put("amr", List.of("pwd", "otp"));
+        claims.put("auth_time", now);
+        claims.put("sid", "sid-2");
+        claims.put("iat", now);
+        claims.put("nbf", now);
+        claims.put("exp", now + 300);
+        return signed(keys, claims);
     }
 
     private static Map<String, Object> bootstrapClaims(JwtProperties properties) {

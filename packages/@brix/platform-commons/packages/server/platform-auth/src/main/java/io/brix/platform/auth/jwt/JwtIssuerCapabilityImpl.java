@@ -24,7 +24,6 @@ import java.security.spec.RSAPublicKeySpec;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Collections;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,9 +46,7 @@ import io.runtime.sdk.capability.JwtIssuerCapability;
 /**
  * <h2>JWT Issuer Capability — Default RS256 Implementation</h2>
  *
- * <p>Layer 2C platform binding for the {@link JwtIssuerCapability} contract.
- * Migrates the legacy plugin-side {@code JwtTokenService} (B2B2C dual-track
- * methods) into the platform layer where it belongs per blueprint v3.0.9.</p>
+ * <p>Layer 2C platform binding for the {@link JwtIssuerCapability} contract.</p>
  *
  * <h3>Architectural Position</h3>
  * <ul>
@@ -64,8 +61,8 @@ import io.runtime.sdk.capability.JwtIssuerCapability;
  *   <li>RS256 (SHA-256 with RSA) signature using an asymmetric key pair.</li>
  *   <li>Payload built via Jackson {@link ObjectMapper} — prevents JWT claim
  *       injection that would be possible with naive string concatenation.</li>
- *   <li>{@code mid} (B-side member) and {@code pid} (C-side principal) are
- *       written into mutually exclusive token kinds — never mixed.</li>
+ *   <li>An Actor's token names its member ({@code mid}) and no principal
+ *       ({@code pid}): one token never names both (multi-tenant T-5).</li>
  * </ul>
  *
  * <h3>Configuration</h3>
@@ -90,20 +87,14 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
     private static final String CLAIM_TID = "tid";
     private static final String CLAIM_CONTEXT_ID = "cid";
     private static final String CLAIM_MEMBER_AUTHZ_VERSION = "mver";
-    private static final String CLAIM_PRINCIPAL_AUTHZ_VERSION = "pver";
     private static final String CLAIM_MEMBER_ID = "mid";
     private static final String CLAIM_MEMBER_TYPE = "mtype";
-    private static final String CLAIM_PRINCIPAL_ID = "pid";
-    private static final String CLAIM_PRINCIPAL_TYPE = "ptype";
     private static final String CLAIM_ALLOWED_ACTIONS = "allowed_actions";
-    private static final String CLAIM_DISPLAY_NAME = "display_name";
     private static final String CLAIM_ROLES = "roles";
     private static final String CLAIM_PERMISSIONS = "permissions";
     private static final String CLAIM_PLATFORM_ROLE = "platform_role";
     private static final String CLAIM_SCOPE = "scope";
     private static final String CLAIM_MFA = "mfa";
-    /** Phase 2 / C-4 — claim recording the platform-admin identity that initiated impersonation. */
-    private static final String CLAIM_ORIGINAL_SUB = "original_sub";
     // identity-auth 1.0 BRX-IA-SESSION-003 — the authentication event
     private static final String CLAIM_ACR = "acr";
     private static final String CLAIM_AMR = "amr";
@@ -116,7 +107,6 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
     private static final String TOKEN_TYPE_MFA_CHALLENGE = "mfa_challenge";
 
     private static final String ROLE_ACTOR = "actor";
-    private static final String ROLE_SUBJECT = "subject";
     private static final String ROLE_PLATFORM_ADMIN = "platform-admin";
     private static final String ROLE_BOOTSTRAP = "bootstrap";
     /**
@@ -155,14 +145,22 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
     // ==================== Capability methods ====================
 
     @Override
-    public String issueActorAccessToken(ActorTokenRequest request) {
-        return signToken(actorClaims(request), properties.getAccessTokenExpirationSeconds());
-    }
-
-    @Override
     public IssuedToken issueActorAccessToken(ActorTokenRequest request, AuthenticationContext authentication) {
         Objects.requireNonNull(authentication, "authentication must not be null");
-        Map<String, Object> claims = actorClaims(request);
+        Map<String, Object> claims = buildBaseClaims(
+                request.identityId(), request.username(), request.email(),
+                request.tokenVersion(), JwtIssuerCapability.AUDIENCE_ACTOR);
+        claims.put(CLAIM_TOKEN_TYPE, TOKEN_TYPE_ACCESS);
+        claims.put(CLAIM_ROLE, ROLE_ACTOR);
+        claims.put(CLAIM_SCOPE, ROLE_ACTOR);
+        claims.put(CLAIM_TID, String.valueOf(request.tenantId()));
+        claims.put(CLAIM_CONTEXT_ID, request.contextId());
+        claims.put(CLAIM_MEMBER_ID, String.valueOf(request.memberId()));
+        claims.put(CLAIM_MEMBER_TYPE, request.memberType());
+        claims.put(CLAIM_MEMBER_AUTHZ_VERSION, request.authzVersion());
+        claims.put(CLAIM_ROLES, request.roles());
+        // multi-tenant 5.1 T-30: tenant tokens carry no permission list; the Runtime
+        // grant table expands the verified mtype on every request.
         putAuthentication(claims, authentication);
         return sign(claims, sessionTokenLifetimeSeconds());
     }
@@ -194,24 +192,6 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
         return Map.of("keys", List.of(Collections.unmodifiableMap(jwk)));
     }
 
-    private Map<String, Object> actorClaims(ActorTokenRequest request) {
-        Map<String, Object> claims = buildBaseClaims(
-                String.valueOf(request.identityId()), request.username(), request.email(),
-                request.tokenVersion(), JwtIssuerCapability.AUDIENCE_ACTOR, null);
-        claims.put(CLAIM_TOKEN_TYPE, TOKEN_TYPE_ACCESS);
-        claims.put(CLAIM_ROLE, ROLE_ACTOR);
-        claims.put(CLAIM_SCOPE, ROLE_ACTOR);
-        claims.put(CLAIM_TID, String.valueOf(request.tenantId()));
-        claims.put(CLAIM_CONTEXT_ID, request.contextId());
-        claims.put(CLAIM_MEMBER_ID, String.valueOf(request.memberId()));
-        claims.put(CLAIM_MEMBER_TYPE, request.memberType());
-        claims.put(CLAIM_MEMBER_AUTHZ_VERSION, request.authzVersion());
-        claims.put(CLAIM_ROLES, request.roles() != null ? request.roles() : Collections.emptyList());
-        // multi-tenant 5.1 T-30: tenant tokens carry no permission list; the Runtime
-        // grant table expands the verified mtype on every request.
-        return claims;
-    }
-
     private static void putAuthentication(Map<String, Object> claims, AuthenticationContext authentication) {
         claims.put(CLAIM_ACR, authentication.acr());
         claims.put(CLAIM_AMR, authentication.amr());
@@ -225,31 +205,10 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
     }
 
     @Override
-    public String issueSubjectAccessToken(SubjectTokenRequest request) {
-        Map<String, Object> claims = buildBaseClaims(
-                String.valueOf(request.identityId()), request.username(), request.email(),
-                request.tokenVersion(), JwtIssuerCapability.AUDIENCE_SUBJECT, null);
-        claims.put(CLAIM_TOKEN_TYPE, TOKEN_TYPE_ACCESS);
-        claims.put(CLAIM_ROLE, ROLE_SUBJECT);
-        claims.put(CLAIM_SCOPE, ROLE_SUBJECT);
-        claims.put(CLAIM_TID, String.valueOf(request.tenantId()));
-        claims.put(CLAIM_CONTEXT_ID, request.contextId());
-        claims.put(CLAIM_PRINCIPAL_ID, String.valueOf(request.principalId()));
-        claims.put(CLAIM_PRINCIPAL_TYPE, request.principalType());
-        claims.put(CLAIM_PRINCIPAL_AUTHZ_VERSION, request.authzVersion());
-        if (request.displayName() != null) {
-            claims.put(CLAIM_DISPLAY_NAME, request.displayName());
-        }
-        // multi-tenant §8: Subject Tokens have no roles or permissions claims; the
-        // Runtime grant table expands the verified ptype on every request.
-        return signToken(claims, properties.getAccessTokenExpirationSeconds());
-    }
-
-    @Override
     public String issueIdentityToken(IdentityTokenRequest request) {
         Map<String, Object> claims = buildBaseClaims(
-                String.valueOf(request.identityId()), request.username(), request.email(),
-                request.tokenVersion(), JwtIssuerCapability.AUDIENCE_IDENTITY, request.jti());
+                request.identityId(), request.username(), request.email(),
+                request.tokenVersion(), JwtIssuerCapability.AUDIENCE_IDENTITY);
         claims.put(CLAIM_TOKEN_TYPE, TOKEN_TYPE_IDENTITY);
         claims.put(CLAIM_SCOPE, TOKEN_TYPE_IDENTITY);
         claims.put(CLAIM_ALLOWED_ACTIONS, IDENTITY_TOKEN_ACTIONS);
@@ -259,8 +218,8 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
     @Override
     public String issuePlatformAdminToken(PlatformAdminTokenRequest request) {
         Map<String, Object> claims = buildBaseClaims(
-                String.valueOf(request.identityId()), request.username(), request.email(),
-                request.tokenVersion(), properties.getAudience(), null);
+                request.identityId(), request.username(), request.email(),
+                request.tokenVersion(), properties.getAudience());
         claims.put(CLAIM_TOKEN_TYPE, TOKEN_TYPE_ACCESS);
         claims.put(CLAIM_ROLE, ROLE_PLATFORM_ADMIN);
         claims.put(CLAIM_SCOPE, "PLATFORM");
@@ -274,7 +233,7 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
         claims.put(CLAIM_PLATFORM_ROLE, request.adminRole());
         claims.put(CLAIM_ROLES, List.of(request.adminRole()));
         claims.put(CLAIM_MFA, "TOTP");
-        claims.put(CLAIM_PERMISSIONS, permissionsClaim(request.permissions()));
+        claims.put(CLAIM_PERMISSIONS, request.permissions());
         return signToken(claims, properties.getAccessTokenExpirationSeconds());
     }
 
@@ -284,8 +243,8 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
             throw new IllegalArgumentException("PlatformMfaChallengeTokenRequest must not be null");
         }
         Map<String, Object> claims = buildBaseClaims(
-                String.valueOf(request.identityId()), request.username(), request.email(),
-                request.tokenVersion(), properties.getAudience(), null);
+                request.identityId(), request.username(), request.email(),
+                request.tokenVersion(), properties.getAudience());
         claims.put(CLAIM_TOKEN_TYPE, TOKEN_TYPE_MFA_CHALLENGE);
         claims.put(CLAIM_ROLE, ROLE_PLATFORM_ADMIN);
         claims.put(CLAIM_SCOPE, "PLATFORM");
@@ -303,13 +262,10 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
         if (request == null) {
             throw new IllegalArgumentException("BootstrapSetupTokenRequest must not be null");
         }
-        if (request.jti() == null || request.jti().isBlank()) {
-            throw new IllegalArgumentException("bootstrap setup token jti is required");
-        }
         long ttlSeconds = Math.max(30L, request.expiresInSeconds());
         Map<String, Object> claims = buildBaseClaims(
-                String.valueOf(request.identityId()), request.username(), request.email(),
-                request.tokenVersion(), properties.getAudience(), null);
+                request.identityId(), request.username(), request.email(),
+                request.tokenVersion(), properties.getAudience());
         claims.put("jti", request.jti());
         claims.put(CLAIM_TOKEN_TYPE, TOKEN_TYPE_BOOTSTRAP_SETUP);
         claims.put(CLAIM_ROLE, ROLE_BOOTSTRAP);
@@ -319,10 +275,7 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
         claims.put(CLAIM_PLATFORM_ROLE, PlatformPermissions.BOOTSTRAP_ROLE);
         claims.put(CLAIM_MFA, "NONE");
         claims.put(CLAIM_ROLES, List.of(PlatformPermissions.BOOTSTRAP_ROLE));
-        claims.put(CLAIM_PERMISSIONS,
-                request.permissions() != null && !request.permissions().isEmpty()
-                        ? request.permissions()
-                        : List.of());
+        claims.put(CLAIM_PERMISSIONS, request.permissions());
         return signToken(claims, ttlSeconds);
     }
 
@@ -336,81 +289,20 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
         return properties.getIdentityTokenExpirationSeconds();
     }
 
-    /**
-     * Phase 2 / C-4 — Signs a platform-admin viewing token. Preserves
-     * {@code role=platform-admin} (and all attendant privileges) but adds
-     * {@code tid} (the tenant being viewed) and {@code original_sub}
-     * (the platform admin who initiated the view session). Deliberately
-     * omits {@code mid} / {@code pid} — this is a tenant-context binding,
-     * not impersonation of a specific member/principal.
-     */
-    @Override
-    public String issuePlatformAdminViewToken(PlatformAdminViewTokenRequest request) {
-        if (request == null) {
-            throw new IllegalArgumentException("PlatformAdminViewTokenRequest must not be null");
-        }
-        if (request.viewTenantId() == null) {
-            throw new IllegalArgumentException("viewTenantId is required");
-        }
-        if (request.originalSub() == null || request.originalSub().isBlank()) {
-            throw new IllegalArgumentException("originalSub must not be blank");
-        }
-        if (request.adminRole() == null || request.adminRole().isBlank()) {
-            throw new IllegalArgumentException("adminRole must not be blank");
-        }
-
-        Map<String, Object> claims = buildBaseClaims(
-                String.valueOf(request.identityId()), request.username(), request.email(),
-                request.tokenVersion(), properties.getAudience(), null);
-        claims.put(CLAIM_TOKEN_TYPE, TOKEN_TYPE_ACCESS);
-        claims.put(CLAIM_ROLE, ROLE_PLATFORM_ADMIN);
-        claims.put(CLAIM_SCOPE, "PLATFORM");
-        claims.put("admin_id", String.valueOf(request.adminId()));
-        claims.put("admin_role", request.adminRole());
-        claims.put(CLAIM_PLATFORM_ROLE, request.adminRole());
-        claims.put(CLAIM_ROLES, List.of(request.adminRole()));
-        claims.put(CLAIM_PERMISSIONS, permissionsClaim(request.permissions()));
-        // C-4 specifics — tenant context + originalSub marker.
-        claims.put(CLAIM_TID, String.valueOf(request.viewTenantId()));
-        claims.put(CLAIM_ORIGINAL_SUB, request.originalSub());
-
-        log.info("[JwtIssuerCapability] platform-admin view token issued: originalSub={}, viewTenantId={}, adminRole={}",
-                request.originalSub(), request.viewTenantId(), request.adminRole());
-        return signToken(claims, properties.getAccessTokenExpirationSeconds());
-    }
-
-    /**
-     * The permissions claim of a platform token: the IDs the caller gives, in their order, nulls left out. Which IDs a
-     * role gets is decided by the caller ({@code PlatformPermissions.defaultPermissionsFor}), all from the catalog;
-     * there is no generic bypass to keep out any more (super-admin §3.3; standard-link plan queue item 18, D158).
-     */
-    static List<String> permissionsClaim(List<String> permissions) {
-        if (permissions == null || permissions.isEmpty()) {
-            return List.of();
-        }
-        List<String> claim = new ArrayList<>(permissions.size());
-        for (String permission : permissions) {
-            if (permission != null) {
-                claim.add(permission);
-            }
-        }
-        return List.copyOf(claim);
-    }
-
     // ==================== Internals ====================
 
-    private Map<String, Object> buildBaseClaims(String sub, String username, String email,
-                                                 long tokenVersion, String audience, String jti) {
+    private Map<String, Object> buildBaseClaims(Long identityId, String username, String email,
+                                                 long tokenVersion, String audience) {
         Map<String, Object> claims = new LinkedHashMap<>();
-        claims.put("sub", sub);
+        claims.put("sub", String.valueOf(identityId));
         claims.put("username", username);
         claims.put("iss", properties.getIssuer());
-        claims.put("aud", audience != null ? audience : properties.getAudience());
+        claims.put("aud", audience);
         claims.put("email", email != null ? email : "");
         // A3: per-user token version — JWT is rejected if DB value has been incremented
         //     (e.g. after password change). Replaces the old static global config value.
         claims.put("tv", tokenVersion);
-        claims.put("jti", jti != null && !jti.isBlank() ? jti : UUID.randomUUID().toString());
+        claims.put("jti", UUID.randomUUID().toString());
         return claims;
     }
 

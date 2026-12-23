@@ -7,20 +7,32 @@ package io.runtime.sdk.capability;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.RecordComponent;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 
+import io.runtime.sdk.capability.JwtIssuerCapability.ActorTokenRequest;
+import io.runtime.sdk.capability.JwtIssuerCapability.BootstrapSetupTokenRequest;
+import io.runtime.sdk.capability.JwtIssuerCapability.IdentityTokenRequest;
+import io.runtime.sdk.capability.JwtIssuerCapability.PlatformAdminTokenRequest;
+import io.runtime.sdk.capability.JwtIssuerCapability.PlatformMfaChallengeTokenRequest;
 import io.runtime.sdk.capability.TenantAccessCapability.DiscoveryContext;
 import io.runtime.sdk.capability.TenantAccessCapability.DiscoveryContext.Purpose;
 
 /**
- * What the identity protocol surface may ask the tenant and the identity module (multi-tenant §6.3, §6.4; convergence
- * list point 45v-9). One more lookup is a decision: each names its tenant, or is registered across tenants.
+ * What the identity protocol surface may ask the tenant module, the identity module and the token issuer
+ * (multi-tenant §6.3, §6.4, §8; convergence list points 45v-9 and 45v-10). One more lookup is a decision: each names
+ * its tenant, or is registered across tenants. So is one more way to issue a token.
  */
 class AccessContractsTest {
 
@@ -54,8 +66,63 @@ class AccessContractsTest {
             signatures(IdentityAccountCapability.class));
     }
 
+    @Test
+    void everyKindOfTokenIsIssuedInOneWay() {
+        assertEquals(List.of("getAccessTokenExpirationSeconds()", "getIdentityTokenExpirationSeconds()",
+            "issueActorAccessToken(ActorTokenRequest, AuthenticationContext)",
+            "issueBootstrapSetupToken(BootstrapSetupTokenRequest)", "issueIdentityToken(IdentityTokenRequest)",
+            "issueOidcIdToken(OidcIdTokenRequest)", "issuePlatformAdminToken(PlatformAdminTokenRequest)",
+            "issuePlatformMfaChallengeToken(PlatformMfaChallengeTokenRequest)", "publicJwkSet()"),
+            signatures(JwtIssuerCapability.class));
+        assertEquals(List.of(), Arrays.stream(JwtIssuerCapability.class.getMethods()).filter(Method::isDefault)
+            .map(Method::getName).toList(), "an issuer provides every one of them");
+    }
+
+    /** The host checks a token by its identity, its tenant and its context: no request leaves one of them out. */
+    @Test
+    void aTokenRequestNamesWhatItsTokenIsCheckedBy() throws ReflectiveOperationException {
+        Map<Class<? extends Record>, List<String>> required = Map.of(
+            ActorTokenRequest.class,
+            List.of("identityId", "tenantId", "memberId", "memberType", "roles", "contextId"),
+            IdentityTokenRequest.class, List.of("identityId"),
+            PlatformAdminTokenRequest.class, List.of("adminId", "identityId", "adminRole", "permissions"),
+            PlatformMfaChallengeTokenRequest.class, List.of("adminId", "identityId", "adminRole"),
+            BootstrapSetupTokenRequest.class, List.of("bootstrapAdminId", "identityId", "permissions", "jti"));
+
+        List<String> incomplete = new ArrayList<>();
+        for (var entry : required.entrySet()) {
+            Class<? extends Record> request = entry.getKey();
+            assertEquals(1, request.getDeclaredConstructors().length, "one way to make " + request.getSimpleName());
+            assertTrue(canBeMade(request, "nothing", null), request.getSimpleName() + " with everything");
+            for (String name : entry.getValue()) {
+                if (canBeMade(request, name, null) || canBeMade(request, name, " ")) {
+                    incomplete.add(request.getSimpleName() + " without " + name);
+                }
+            }
+        }
+        assertEquals(List.of(), incomplete, "requests that can be made without what their token is checked by");
+    }
+
+    /** Whether a request can be made of a value for each of its components, and of {@code instead} for one of them. */
+    private static boolean canBeMade(Class<? extends Record> request, String without, Object instead)
+            throws ReflectiveOperationException {
+        Map<Class<?>, Object> samples = Map.of(Long.class, 7L, long.class, 1L, String.class, "x",
+            List.class, List.of("x"));
+        RecordComponent[] components = request.getRecordComponents();
+        Object[] values = Arrays.stream(components)
+            .map(component -> component.getName().equals(without) ? instead : samples.get(component.getType()))
+            .toArray();
+        try {
+            request.getDeclaredConstructor(Arrays.stream(components).map(RecordComponent::getType)
+                .toArray(Class<?>[]::new)).newInstance(values);
+            return true;
+        } catch (InvocationTargetException | IllegalArgumentException refused) {
+            return false; // by the request itself, or because a text is no number and no list
+        }
+    }
+
     private static List<String> signatures(Class<?> contract) {
-        return Arrays.stream(contract.getDeclaredMethods()).filter(method -> !method.isSynthetic())
+        return Arrays.stream(contract.getDeclaredMethods()).filter(method -> Modifier.isPublic(method.getModifiers()))
             .map(AccessContractsTest::signature).sorted().toList();
     }
 

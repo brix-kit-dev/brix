@@ -92,7 +92,7 @@ public final class ActorTokenGenerator implements OAuth2TokenGenerator<OAuth2Tok
             IssuedToken token = issuer.issueActorAccessToken(new ActorTokenRequest(
                     identity.id(), identity.email(), identity.username(),
                     membership.tenantId(), membership.memberId(), membership.memberType(),
-                    List.of(membership.memberType()), List.of(), identity.tokenVersion(),
+                    List.of(membership.memberType()), identity.tokenVersion(),
                     membership.contextId(), membership.authzVersion()), principal.authenticationContext());
             return new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, token.value(),
                     token.issuedAt(), token.expiresAt(), context.getAuthorizedScopes());
