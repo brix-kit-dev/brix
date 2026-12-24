@@ -97,51 +97,45 @@ See [Commands](../guides/events-and-commands.md#commands).
 
 ### StateStoreCapability
 
-Key-value state storage for caching and session data.
+Values under a key, for as long as you say: a draft, a one-time ticket, an answer worth keeping for a minute. Every
+instance of the host sees them. What must not be lost belongs in the plugin's own tables.
 
 ```java
 public interface StateStoreCapability {
-    
-    /**
-     * Stores a value with the given key.
-     */
-    <T> void put(String key, T value);
-    
-    /**
-     * Stores a value with TTL.
-     */
-    <T> void put(String key, T value, Duration ttl);
-    
-    /**
-     * Retrieves a value by key.
-     */
+
     <T> Optional<T> get(String key, Class<T> type);
-    
-    /**
-     * Deletes a value by key.
-     */
-    void delete(String key);
-    
-    /**
-     * Checks if a key exists.
-     */
+
+    /** Keeps the value for the given time. */
+    void put(String key, Object value, Duration ttl);
+
+    /** Keeps the value until it is removed. */
+    void put(String key, Object value);
+
+    void remove(String key);
+
     boolean exists(String key);
+
+    /** Keeps the value only if the key has none, and says whether it did. */
+    default boolean putIfAbsent(String key, Object value, Duration ttl) { ... }
+
+    /** Reads the value and removes it, for something that may be used once. */
+    default <T> Optional<T> getAndRemove(String key, Class<T> type) { ... }
 }
 ```
 
 **Usage:**
 
 ```java
-// Store user session
-stateStore.put("session:" + sessionId, userSession, Duration.ofHours(24));
+StateStoreCapability state = context.require(StateStoreCapability.class);
 
-// Retrieve
-Optional<UserSession> session = stateStore.get("session:" + sessionId, UserSession.class);
+// All plugins and tenants share one store, so the key names the plugin and the tenant.
+String key = "my-plugin:draft:" + tenantId + ":" + userId;
+state.put(key, draft, Duration.ofMinutes(30));
+Optional<Draft> kept = state.get(key, Draft.class);
 ```
 
-**Implementations:**
-- `RedisStateStoreAdapter` - Production (Redis)
-- `SimpleStateStoreAdapter` - Development (In-memory ConcurrentHashMap)
+**Implementation:** `infra-adapter-redis`, which keeps the values as JSON in Redis. There `putIfAbsent` and
+`getAndRemove` are one step each: of several callers at once, one succeeds.
 
 ---
 
@@ -152,26 +146,26 @@ the services its manifest declares (see [External Services](../guides/external-s
 
 ```typescript
 interface HttpCapability {
-  get<T>(url: string, config?: RequestConfig): Promise<T>;
-  post<T>(url: string, body?: unknown, config?: RequestConfig): Promise<T>;
-  put<T>(url: string, body?: unknown, config?: RequestConfig): Promise<T>;
-  patch<T>(url: string, body?: unknown, config?: RequestConfig): Promise<T>;
-  delete<T>(url: string, config?: RequestConfig): Promise<T>;
+  get<T>(url: string, params?: Record<string, unknown>): Promise<T>;
+  post<T>(url: string, data?: unknown): Promise<T>;
+  put<T>(url: string, data?: unknown): Promise<T>;
+  patch<T>(url: string, data?: unknown): Promise<T>;
+  delete<T>(url: string): Promise<T>;
+  request<T>(config: HttpRequestConfig): Promise<HttpResponse<T>>; // with the status and the headers
 }
 ```
 
 **Usage:**
 
 ```typescript
-// Frontend - uses HttpCapability, not fetch/axios
-const http = useCapability(HttpCapability);
+import { useHttp } from '@brix-sdk/runtime-sdk-react';
+
+// In a component: useHttp, not fetch or axios
+const http = useHttp();
 const users = await http.get<User[]>('/api/users');
 ```
 
-**Implementations:**
-- `FetchHttpAdapter` - Browser fetch API
-- `AxiosHttpAdapter` - Axios client
-- `MockHttpAdapter` - Testing
+**Implementation:** `@brix-sdk/infra-adapter-http-web`.
 
 ---
 
@@ -249,47 +243,41 @@ List<Order> pending = orders.findByStatus(OrderStatus.PENDING);
 
 ### ObservabilityCapability
 
-Metrics, tracing, and logging integration.
+Log lines, measurements and attributes of the current span. The runtime opens the spans of requests, queries, commands
+and events itself (see [Traces](../guides/endpoints.md#traces)); a plugin adds what only it knows.
 
 ```java
 public interface ObservabilityCapability {
-    
-    /**
-     * Records a counter metric.
-     */
-    void incrementCounter(String name, Map<String, String> tags);
-    
-    /**
-     * Records a gauge value.
-     */
-    void recordGauge(String name, double value, Map<String, String> tags);
-    
-    /**
-     * Records operation duration.
-     */
-    void recordTimer(String name, Duration duration, Map<String, String> tags);
-    
-    /**
-     * Creates a trace span.
-     */
-    Span startSpan(String operationName);
+
+    /** Logs with SLF4J placeholders; info, warn, error and debug are short forms. */
+    void log(LogLevel level, String message, Object... args);
+
+    /** Records a measurement, such as a duration or a size. */
+    void recordMetric(String name, double value, Map<String, String> tags);
+
+    /** Counts one more. */
+    default void incrementCounter(String name, Map<String, String> tags) { ... }
+
+    /** The ids of the current span; empty outside a trace. */
+    SpanContext currentSpan();
+
+    void addSpanAttribute(String key, String value);
 }
 ```
 
 **Usage:**
 
 ```java
-ObservabilityCapability obs = context.require(ObservabilityCapability.class);
+ObservabilityCapability observability = context.require(ObservabilityCapability.class);
 
-obs.incrementCounter("orders.created", Map.of("region", "asia"));
-
-Span span = obs.startSpan("processPayment");
-try {
-    processPayment();
-} finally {
-    span.end();
-}
+observability.incrementCounter("orders.created", Map.of("channel", "web"));
+observability.addSpanAttribute("order.items", String.valueOf(items.size()));
 ```
+
+A tag takes few values: never a tenant, a user, an event or a URL (root BRX-RS-OTEL-006).
+
+**Implementation:** `infra-adapter-otel`, on a host that sets `brix.infra.otel.enabled=true`. It is off by default, and
+a plugin that requires this capability does not start on a host without it.
 
 ---
 

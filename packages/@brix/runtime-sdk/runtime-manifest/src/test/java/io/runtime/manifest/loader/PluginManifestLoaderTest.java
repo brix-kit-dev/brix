@@ -152,7 +152,8 @@ class PluginManifestLoaderTest {
     void aSubscriberThatKeepsAnInboxRequiresPersistence() {
         // Root BRX-RS-MESSAGE-025: the inbox record and the handler's effects share the Owner's transaction.
         assertThatThrownBy(() -> loader.loadFromString(subscriberManifest()
-                .replace("io.runtime.sdk.capability.PersistenceCapability", "io.runtime.sdk.capability.CacheCapability")))
+                .replace("io.runtime.sdk.capability.PersistenceCapability",
+                    "io.runtime.sdk.capability.LockCapability")))
             .isInstanceOf(ManifestValidationException.class)
             .hasMessageContaining("must require io.runtime.sdk.capability.PersistenceCapability");
     }

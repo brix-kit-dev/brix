@@ -135,7 +135,7 @@ import React from 'react'; // VIOLATION!
 ### Layer 2C: Implementations
 
 **What it is:** Concrete implementations of Layer 2A contracts
-**Examples:** `RedisStateStoreAdapter`, `OTelObservabilityCapability`
+**Examples:** `RedisStateStoreCapability`, `OTelObservabilityCapability`
 **Packages:** `io.brix.infra.adapter.*`, `io.brix.platform.*`
 
 ```java

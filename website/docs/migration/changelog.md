@@ -299,6 +299,15 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **The pages name only capabilities that exist** (standard-link plan §11.1, point 45x-9). The API overview, the
+  capability page, the FAQ, the testing guide and the README described a cache, a message queue, a scheduler, adapters,
+  packages and a test annotation the platform never had, and the state store and observability with methods they do not
+  have. A test keeps the capabilities the pages name to the types of this repository. The guide for a move from 2.x is
+  gone: it taught such names too, and what was right in it is in the guides. The site's sidebar no longer lists four
+  pages that are not there. The evidence files of the v3.0.10 plans under `docs/runtime-shell` and
+  `schemas/outbox-message-contract.v1.json` are gone; the event model page and the code hold today's envelope.
+- **The console's audit query has the server's fields** (point 45x-9): `AuditLogQuery` has no `tenantId` and no `sort`,
+  neither of which filtered or ordered anything.
 - **A plugin that declares events or commands does not run on a host without a relay** (root BRX-RS-MESSAGE-010,
   BOOT-004; standard-link plan §11.1, point 45x-8). With `brix.outbox.relay.enabled` not set, its messages stayed in
   its outbox and nothing reached its handlers, and no log said so; only a BEST_EFFORT event left a warning when it was
@@ -2299,10 +2308,6 @@ This release introduces the **Runtime Shell Architecture**, a fundamental shift 
 - `@Repository` annotation in plugin code
 - `@KafkaListener` annotation (use `@EventHandler`)
 
-### 📦 Migration
-
-See [Migration Guide](./from-v2) for detailed instructions.
-
 ---
 
 ## [2.7.0] - 2023-10-01
@@ -2427,9 +2432,3 @@ Brix follows [Semantic Versioning](https://semver.org/):
 | 2.7.x   | LTS    | Jan 2025      |
 | 2.6.x   | EOL    | Jul 2024      |
 | < 2.6   | EOL    | -             |
-
-## Upgrade Recommendations
-
-- **2.x → 3.x**: Follow [migration guide](./from-v2) carefully
-- **2.6 → 2.7**: Direct upgrade, no breaking changes
-- **< 2.6**: Upgrade to 2.7 first, then to 3.x

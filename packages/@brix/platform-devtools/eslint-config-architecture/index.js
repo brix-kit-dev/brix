@@ -153,7 +153,7 @@ const BASE_RESTRICTED_IMPORT_PATTERNS = [
   },
   {
     group: ['ioredis', 'redis', 'redis-client'],
-    message: '[Red Line 2] Direct use of Redis clients is prohibited. Use CacheCapability / StateCapability for state management.'
+    message: '[Red Line 2] Direct use of Redis clients is prohibited. Use PluginStateCapability for state management.'
   },
   {
     group: ['amqplib', 'amqp-connection-manager', 'rhea'],

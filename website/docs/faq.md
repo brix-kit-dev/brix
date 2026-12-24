@@ -35,17 +35,24 @@ The "shell" metaphor describes how the runtime wraps plugins and provides all in
 
 ## Architecture
 
-### What are the 5 layers in Brix?
+### What are the layers in Brix?
 
-1. **Layer 0 (Host)**: Ultra-thin application entry point
-2. **Layer 1 (Runtime)**: Capability loading and binding
-3. **Layer 2 (Adapters)**: Infrastructure implementations (2A/2B/2C)
-4. **Layer 3 (Contracts)**: Capability interfaces (SDK)
-5. **Layer 4 (Plugins)**: Business logic
+| Layer | Holds |
+|---|---|
+| 1, plugins | The business modules. They depend on layer 2A only |
+| 2A, contracts | The SDK: capabilities, handlers, events (`runtime-sdk-api`, `runtime-sdk-api-web`) |
+| 2B, runtime | Loads the plugins and runs their handlers (`runtime-orchestrator`) |
+| 2C, implementations | The adapters and the platform's own modules (`infra-adapters`, `platform-commons`) |
+| 3, host | Puts them together: dependencies and configuration, no business code |
+
+See [Architecture Layers](./concepts/architecture-layers.md).
 
 ### Why can't plugins depend on each other?
 
-Cross-plugin dependencies create tight coupling that makes independent deployment impossible. Plugins communicate via **Integration Events** through the EventBusCapability, maintaining loose coupling.
+A plugin that uses another one's classes or tables can only be built, deployed and changed together with it. A plugin
+uses at most another one's contracts, its `-api` artifact: it reads through a [typed query](./guides/queries.md), asks
+for a change with a [command](./guides/events-and-commands.md#commands), and learns what happened from an
+[event](./guides/events-and-commands.md).
 
 ### What is the "ultra-thin host" principle?
 
@@ -58,26 +65,18 @@ If you're adding code to the host, you're likely violating architecture.
 
 ### How do adapters work?
 
-Adapters implement capability contracts. The runtime binds adapters based on configuration:
+An adapter implements a capability's interface, and is a Spring bean of the host. Its class carries the annotation the
+runtime finds it by:
 
 ```java
-// Capability contract (Layer 3)
-public interface CacheCapability {
-    <T> Optional<T> get(String key, Class<T> type);
-    void set(String key, Object value, Duration ttl);
-}
-
-// Redis adapter (Layer 2A)
-@Adapter
-public class RedisCacheAdapter implements CacheCapability {
-    private final RedisTemplate<String, Object> redis;
-    
-    @Override
-    public <T> Optional<T> get(String key, Class<T> type) {
-        return Optional.ofNullable(type.cast(redis.opsForValue().get(key)));
-    }
+@Capability(type = StateStoreCapability.class, name = "redis-state-store", level = CapabilityLevel.CORE)
+public class RedisStateStoreCapability implements StateStoreCapability {
+    ...
 }
 ```
+
+The host names the adapter among its dependencies. A plugin only knows the interface and declares it in its manifest;
+see [Capability Contract](./concepts/capability-contract.md).
 
 ---
 
@@ -86,51 +85,18 @@ public class RedisCacheAdapter implements CacheCapability {
 ### How do I create a new plugin?
 
 ```bash
-# Using Maven archetype
-mvn archetype:generate \
-  -DarchetypeGroupId=io.brix \
-  -DarchetypeArtifactId=plugin-archetype \
-  -DgroupId=com.example \
-  -DartifactId=my-plugin
+pnpm add -g @brix-sdk/create-brix
+create-brix phase7 plugin my-plugin
 ```
 
-Or manually create the package structure:
-```
-my-plugin/
-├── core/          # Business logic
-├── shared/        # Types and DTOs
-├── web/           # Frontend (optional)
-└── pom.xml
-```
+This makes the `api`, `core` and `server` modules, the manifest and the entry point. See
+[Create Your First Plugin](./getting-started/create-first-plugin.md).
 
 ### How do I add a new capability?
 
-1. Define the interface in `runtime-sdk-api`:
-   ```java
-   public interface MyCapability extends Capability {
-       void doSomething();
-   }
-   ```
-
-2. Create adapter in `infra-adapters`:
-   ```java
-   @Adapter
-   public class MyCapabilityAdapter implements MyCapability {
-       @Override
-       public void doSomething() { /* implementation */ }
-   }
-   ```
-
-3. Register in configuration:
-   ```java
-   @Configuration
-   public class MyCapabilityConfig {
-       @Bean
-       public MyCapability myCapability() {
-           return new MyCapabilityAdapter();
-       }
-   }
-   ```
+A plugin adds none: the platform governs which capabilities there are. What a plugin needs of another plugin is a
+[typed query](./guides/queries.md) or a [command](./guides/events-and-commands.md#commands). A third party's API is an
+[external service](./guides/external-services.md) its manifest declares.
 
 ### How do I test my plugin?
 
@@ -186,7 +152,7 @@ Shared-runtime ensures all plugins use the same React instance, preventing multi
 
 ```typescript
 // ✅ Correct
-import { React, useState } from '@brix/shared-runtime-web';
+import { React, useState } from '@brix-sdk/shared-runtime-web/react';
 
 // ❌ Wrong - causes multiple React instances
 import React from 'react';
@@ -194,10 +160,12 @@ import React from 'react';
 
 ### How does HttpCapability work in the browser?
 
-HttpCapability provides type-safe API calls:
+`useHttp()` gives a component the host's HTTP client, an `HttpCapability`:
 
 ```typescript
-const http = useCapability(HttpCapability);
+import { useHttp } from '@brix-sdk/runtime-sdk-react';
+
+const http = useHttp();
 
 // GET request
 const orders = await http.get<Order[]>('/api/orders');
@@ -246,53 +214,26 @@ function OrderList() {
 
 ### How do I deploy to production?
 
-Build the host with all plugins:
-
-```bash
-cd enterprise-host
-mvn clean package -Pprod
-
-# Docker
-docker build -t brix-app .
-docker run -p 8080:8080 brix-app
-```
+The host is a Spring Boot application with the plugins among its dependencies. Build it with `mvn clean package` and run
+its jar, or the image made from it. See [Deployment](./guides/deployment.md).
 
 ### How do I switch infrastructure?
 
-Change adapter dependencies in the host's pom.xml:
-
-```xml
-<!-- From Redis to Memcached -->
-<dependency>
-    <groupId>io.brix</groupId>
-    <artifactId>infra-adapter-memcached</artifactId>
-</dependency>
-
-<!-- From PostgreSQL to MySQL -->
-<dependency>
-    <groupId>io.brix</groupId>
-    <artifactId>infra-adapter-mysql</artifactId>
-</dependency>
-```
-
-No plugin code changes required!
+Change the adapter in the host's `pom.xml` and its settings in the host's `application.yml`. No plugin changes, since
+none knows the adapter. Events go over Kafka and data is kept in PostgreSQL; there is no other adapter for either.
 
 ### How do I configure adapters?
 
-Use `application.yml` or environment variables:
+Under `brix.infra` in the host's `application.yml`, with the values from the environment:
 
 ```yaml
 brix:
-  adapters:
-    cache:
-      type: redis
-      redis:
-        host: ${REDIS_HOST:localhost}
-        port: ${REDIS_PORT:6379}
-    database:
-      type: postgresql
-      postgresql:
-        url: ${DATABASE_URL}
+  infra:
+    kafka:
+      enabled: true
+      bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    otel:
+      enabled: false
 ```
 
 ---
@@ -319,7 +260,7 @@ Ensure you import from shared-runtime:
 import { useState } from 'react';
 
 // To this:
-import { useState } from '@brix/shared-runtime-web';
+import { useState } from '@brix-sdk/shared-runtime-web/react';
 ```
 
 ### "Capability not found" error
@@ -357,14 +298,14 @@ See [Events and Commands](./guides/events-and-commands.md).
 
 ### How do I contribute to Brix?
 
-See [CONTRIBUTING.md](https://github.com/nickmao/brix/blob/main/CONTRIBUTING.md) for:
+See [CONTRIBUTING.md](https://github.com/brix-kit-dev/brix/blob/main/CONTRIBUTING.md) for:
 - Code style guidelines
 - PR requirements
 - Architecture decisions process
 
 ### Where do I report bugs?
 
-Create an issue on GitHub: https://github.com/nickmao/brix/issues
+Create an issue on GitHub: https://github.com/brix-kit-dev/brix/issues
 
 ### How do I propose a new feature?
 

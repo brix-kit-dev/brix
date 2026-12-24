@@ -62,17 +62,18 @@ Brix implements the **Runtime Shell Architecture** (v1.0.0), enabling you to bui
 **Key Constraints:**
 - Plugins depend ONLY on capability contracts (Layer 2A)
 - No Kafka/Redis/HTTP client code in plugins
-- Cross-plugin communication via events only
+- Plugins reach each other only through typed queries, commands and events
 - Host contains zero implementation code
 
 ## Packages
 
 | Package | Description | Layer |
 |---------|-------------|-------|
-| `@brix-sdk/runtime-sdk-api-web` | Runtime capability contracts and orchestration | 2A/2B |
-| `@brix-sdk/infra-adapters` | Infrastructure adapter implementations (Kafka, Redis, etc.) | 2C |
-| `@brix-sdk/platform-commons` | Platform capabilities (Auth, Tenants, Audit, Observability) | 2C |
-| `@brix-sdk/platform-devtools` | Architecture guard, scaffolding, and build tools | Tools |
+| `io.brix:runtime-sdk-api`, `@brix-sdk/runtime-sdk-api-web` | The contracts plugins compile against | 2A |
+| `io.brix:runtime-orchestrator`, `@brix-sdk/runtime-orchestrator-web` | The runtime: loads the plugins and runs their handlers | 2B |
+| [`infra-adapters`](packages/@brix/infra-adapters) | The adapters, such as Kafka, PostgreSQL, Redis and MinIO | 2C |
+| [`platform-commons`](packages/@brix/platform-commons) | The platform's own modules: sign-in, tenants, audit, administration | 2C |
+| [`platform-devtools`](packages/@brix/platform-devtools) | Architecture guard, lint rules and the scaffold `create-brix` | Tools |
 
 ## Quick Start
 
@@ -97,29 +98,26 @@ mvn verify
 
 ### Plugin Code Example
 
-```typescript
-// my-plugin/src/MyPluginModule.ts
-import { PluginModule, RuntimeContext } from '@brix-sdk/runtime-sdk-api-web';
-import { EventBusCapability, HttpCapability } from '@brix-sdk/runtime-sdk-api-web';
+A plugin binds a handler to each endpoint, query, command, event and task its manifest declares. The runtime creates the
+handlers with the capabilities the manifest names:
 
-export class MyPluginModule implements PluginModule {
-  async initialize(context: RuntimeContext): Promise<void> {
-    // Get capabilities from runtime - no infrastructure dependencies!
-    const eventBus = context.getCapability(EventBusCapability);
-    const http = context.getCapability(HttpCapability);
-    
-    // Subscribe to events from other plugins
-    eventBus.subscribe('user.created', this.handleUserCreated);
-    
-    // Publish events for other plugins
-    eventBus.publish('my-plugin.ready', { timestamp: Date.now() });
-  }
-  
-  private handleUserCreated = async (event: DomainEvent) => {
-    // Business logic here - completely infrastructure-agnostic
-  };
+```java
+public final class SampleOrdersPlugin implements BrixPlugin {
+
+    @Override
+    public void configure(PluginBootstrapContext bootstrap) {
+        bootstrap.bindEndpointHandlerFactory("sample-orders.place.v1", context -> new PlaceOrder(new OrderPlacement(
+            context.require(PersistenceCapability.class),
+            context.require(EventBusCapability.class),
+            context.require(IdGeneratorCapability.class),
+            Clock.systemUTC())));
+    }
+
+    // onStart, onStop and health
 }
 ```
+
+The [sample plugins](packages/@brix/samples) show the rest: two plugins that exchange events, queries and commands.
 
 ### Build from Source
 

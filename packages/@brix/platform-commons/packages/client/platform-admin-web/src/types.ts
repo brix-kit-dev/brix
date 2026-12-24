@@ -222,11 +222,11 @@ export interface PlatformAuditLogDto {
   writer?: string | null;
 }
 
-export interface AuditLogQuery extends PageRequest {
+/** The query of `GET /api/platform/audit-logs`. Records come newest first, the one order the server gives. */
+export interface AuditLogQuery extends Omit<PageRequest, 'sort'> {
   actorIdentityId?: string;
   action?: string;
   result?: 'SUCCESS' | 'FAILURE';
-  tenantId?: string;
   /** ISO-8601 lower bound (inclusive). */
   fromTime?: string;
   /** ISO-8601 upper bound (exclusive). */

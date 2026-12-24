@@ -17,7 +17,7 @@ Brix's capability-based architecture enables **fast, isolated unit tests** witho
 |-------------|------|
 | Integration tests with real DB | Unit tests with a mocked PersistenceCapability and its repositories |
 | TestContainers for Kafka | Mocked EventBusCapability |
-| Embedded Redis | Mocked CacheCapability |
+| Embedded Redis | Mocked StateStoreCapability |
 | Slow, flaky tests | Fast, reliable tests |
 
 ## Test Dependencies
@@ -464,28 +464,10 @@ The same test checks what the rules, which read bytecode, cannot see:
 
 ## Integration Tests
 
-For complex scenarios, use `@BrixIntegrationTest`:
-
-```java
-@BrixIntegrationTest
-@TestProfile("integration")
-class OrderIntegrationTest {
-    
-    @Autowired
-    private OrderService orderService;
-    
-    @Test
-    void shouldCreateOrder() {
-        var command = new CreateOrderCommand("customer-1", List.of(
-            new OrderItem("product-1", "Widget", 1, 49.99)
-        ));
-        
-        Order order = orderService.createOrder(command);
-        
-        assertThat(orderService.findById(order.getId())).isPresent();
-    }
-}
-```
+An integration test starts a host with the plugin in it: the real runtime reads the manifest, runs the migrations
+against a throwaway PostgreSQL and carries the messages over an embedded Kafka broker. No annotation makes such a host.
+[End to end](./backend-development.md#end-to-end) in the Backend Development Guide shows how `sample-e2e` starts one and
+which settings it needs.
 
 There is no in-memory event bus to read published events from or to publish into (standard-link plan D249, D250): a
 plugin's events leave through its Owner bus, and every host carries them over Kafka. A test that follows an event end
@@ -545,12 +527,7 @@ vi.mock('@brix/shared-runtime-web', async () => {
 ### Capability Mocking
 
 ```java
-// Java: Mockito
 private final StateStoreCapability state = mock(StateStoreCapability.class);
-
-// TypeScript
-const mockCache = mockCapability(CacheCapability);
-mockCache.get.mockResolvedValue({ key: 'value' });
 ```
 
 ### Event Testing

@@ -7,214 +7,59 @@ sidebar_position: 1
 
 # API Reference Overview
 
-This section contains the complete API reference documentation for the Brix Framework.
+A plugin uses the platform through its SDK and through nothing else. This page says what the SDK holds and which page
+explains each part. The signatures and their exact rules are in the sources: every public type carries its Javadoc or
+TSDoc.
 
-## API Documentation Types
+## Java: `io.brix:runtime-sdk-api`
 
-### TypeScript API (Frontend)
+The one artifact of the platform a plugin's server modules compile against.
 
-Generated from TypeScript source using [TypeDoc](https://typedoc.org/). Covers:
+### Packages
 
-- **@brix/runtime-sdk-api-web** - Frontend capability contracts
-- **@brix/shared-runtime-web** - Shared React utilities and exports
-- **@brix/platform-commons-web** - Common types and utilities
+| Package | Holds |
+|---|---|
+| `io.runtime.sdk.plugin` | `BrixPlugin`, the plugin's entry point, its `PluginBootstrapContext` and `PluginContext`; the handlers of endpoints, queries, commands, events and tasks, with the invocation each one gets |
+| `io.runtime.sdk.capability` | The capabilities listed below, and their requests, answers and errors |
+| `io.runtime.sdk.event` | `IntegrationEvent`, its scope and reliability |
+| `io.runtime.sdk.query`, `io.runtime.sdk.command` | The types and clients of typed queries and commands. The contract generator makes the owner's `QueryType` and `CommandType` constants from its schemas |
+| `io.runtime.sdk.page` | `Page` and `PageRequest`, for lists |
+| `io.runtime.sdk.error` | `BrixException`, `ErrorCode` and `ErrorCategory`, for a plugin's own errors |
+| `io.runtime.sdk.internalcontract` | Contracts between the platform's own modules; a business plugin uses none |
 
-[View TypeScript API →](./typescript/)
+### Capabilities
 
-### Java API (Backend)
+A plugin's manifest names each capability it uses, and its handler factories take it from the `PluginContext`; see
+[How a Plugin Gets a Capability](../concepts/capability-contract.md#how-a-plugin-gets-a-capability).
 
-Generated from Java source using [Javadoc](https://docs.oracle.com/javase/8/docs/technotes/tools/windows/javadoc.html). Covers:
+| Capability | For | Guide |
+|---|---|---|
+| `PersistenceCapability` | The plugin's own repositories and its unit of work, inside the caller's tenant | [Persistence](../guides/backend-development.md#persistence) |
+| `EventBusCapability` | Publishing the integration events the plugin declares | [Events and Commands](../guides/events-and-commands.md) |
+| `CommandCapability` | Asking the plugin that owns some data to change it | [Commands](../guides/events-and-commands.md#commands) |
+| `QueryCapability` | Reading another plugin's data | [Queries](../guides/queries.md) |
+| `ExternalHttpCapability` | Calling the external services the plugin declares, and no other address | [External Services](../guides/external-services.md) |
+| `AuthCapability` | The caller of the current request | [Endpoints](../guides/endpoints.md) |
+| `StateStoreCapability` | Values under a key, with a time to live, shared by every instance of the host | [StateStoreCapability](../concepts/capability-contract.md#statestorecapability) |
+| `LockCapability` | One holder of a key at a time, across the instances of the host | |
+| `FileStorageCapability` | Files: upload, download, and signed links for a browser | |
+| `IdGeneratorCapability` | Ids that are unique across the instances of the host | |
+| `NotificationCapability` | Emails made from the platform's templates | [Notifications](../guides/backend-development.md#notifications) |
+| `ObservabilityCapability` | Log lines, measurements and attributes of the current span | [ObservabilityCapability](../concepts/capability-contract.md#observabilitycapability) |
 
-- **io.brix.runtime.sdk.api** - Backend capability contracts
-- **io.brix.platform.commons** - Common types and utilities
-- **io.brix.infra.adapters** - Infrastructure adapters
+The other capabilities in the package serve the platform's own modules: sign-in, tokens, passwords, one-time codes and
+the tenants' memberships. A business plugin uses none of them.
 
-[View Java API →](./java/)
+There is no capability for a message queue or a cache of its own: work for later is an
+[event or a command](../guides/events-and-commands.md), and work at set times is a [task](../guides/tasks.md) the
+manifest declares.
 
----
+## TypeScript
 
-## Core Capability Contracts
+| Package | Holds |
+|---|---|
+| `@brix-sdk/runtime-sdk-api-web` | The contracts a plugin's pages use, such as `HttpCapability`, `EventBusCapability`, `AuthCapability` and `NavigationCapability`; no implementation and no framework |
+| `@brix-sdk/runtime-sdk-react` | Their React hooks: `useHttp`, `useEventBus`, `useAuth`, `useNavigation`, `useTenant`, `useTheme` and others |
+| `@brix-sdk/shared-runtime-web` | The one React instance the host and every plugin share |
 
-### Data Access
-
-```java
-// Java: the plugin's own repositories, in the unit of work the runtime opens and inside the caller's tenant
-public interface PersistenceCapability {
-    <R> R repository(Class<R> repositoryType);
-    UnitOfWork unitOfWork();
-}
-```
-
-### Cache
-
-```java
-// Java
-public interface CacheCapability extends Capability {
-    <T> Optional<T> get(String key, Class<T> type);
-    void set(String key, Object value, Duration ttl);
-    void delete(String key);
-    boolean exists(String key);
-}
-```
-
-```typescript
-// TypeScript
-interface CacheCapability extends Capability {
-    get<T>(key: string): Promise<T | null>;
-    set<T>(key: string, value: T, ttlSeconds?: number): Promise<void>;
-    delete(key: string): Promise<void>;
-    exists(key: string): Promise<boolean>;
-}
-```
-
-### Event Bus
-
-```java
-// Java
-public interface EventBusCapability {
-    void publishIntegration(IntegrationEvent event);
-}
-```
-
-```typescript
-// TypeScript
-interface EventBusCapability extends Capability {
-    publish(event: DomainEvent | IntegrationEvent): Promise<void>;
-    subscribe<T>(topic: string, handler: (event: T) => void): Subscription;
-    unsubscribe(subscription: Subscription): void;
-}
-```
-
-### HTTP Client
-
-```java
-// Java: the external services that the plugin's manifest declares, and no other address
-public interface ExternalHttpCapability {
-    ExternalService service(String serviceId);
-
-    interface ExternalService {
-        String id();
-        ExternalHttpResponse send(ExternalHttpRequest request);
-    }
-}
-```
-
-```typescript
-// TypeScript
-interface HttpCapability extends Capability {
-    get<T>(url: string, options?: HttpOptions): Promise<T>;
-    post<T>(url: string, body?: unknown, options?: HttpOptions): Promise<T>;
-    put<T>(url: string, body?: unknown, options?: HttpOptions): Promise<T>;
-    delete(url: string, options?: HttpOptions): Promise<void>;
-}
-```
-
-### File Storage
-
-```java
-// Java
-public interface FileStorageCapability extends Capability {
-    String upload(String path, InputStream content, String contentType);
-    InputStream download(String path);
-    void delete(String path);
-    String getUrl(String path, Duration expiration);
-}
-```
-
-### Message Queue
-
-```java
-// Java
-public interface MessageQueueCapability extends Capability {
-    void send(String queue, Message message);
-    void sendDelayed(String queue, Message message, Duration delay);
-    void receive(String queue, Consumer<Message> handler);
-}
-```
-
-### Lock
-
-```java
-// Java
-public interface LockCapability extends Capability {
-    Lock acquire(String key, Duration timeout);
-    void release(Lock lock);
-    boolean tryAcquire(String key);
-}
-```
-
-### Scheduler
-
-```java
-// Java
-public interface SchedulerCapability extends Capability {
-    ScheduledTask schedule(String cronExpression, Runnable task);
-    ScheduledTask scheduleOnce(Duration delay, Runnable task);
-    void cancel(ScheduledTask task);
-}
-```
-
----
-
-## Frontend React Hooks
-
-All capabilities are accessed via the `useCapability` hook:
-
-```typescript
-import { useCapability, HttpCapability } from '@brix/runtime-sdk-api-web';
-
-function MyComponent() {
-    const http = useCapability(HttpCapability);
-    // Use http...
-}
-```
-
-### Common Hooks
-
-| Hook | Purpose |
-|------|---------|
-| `useCapability(T)` | Access a capability by type |
-| `useEventBus()` | Subscribe to events |
-| `useHttp()` | Shorthand for HttpCapability |
-| `useStorage()` | Local/session storage capability |
-
----
-
-## Package Structure
-
-```
-io.brix.runtime.sdk
-├── api/                        # Capability contracts
-│   ├── Capability.java         # Base marker interface
-│   ├── PersistenceCapability.java
-│   ├── CacheCapability.java
-│   ├── EventBusCapability.java
-│   ├── ExternalHttpCapability.java
-│   ├── FileStorageCapability.java
-│   ├── MessageQueueCapability.java
-│   ├── LockCapability.java
-│   └── SchedulerCapability.java
-├── event/                      # Event types
-│   └── IntegrationEvent.java
-└── exception/                  # Standard exceptions
-    ├── CapabilityException.java
-    └── CapabilityNotFoundException.java
-```
-
----
-
-## Version Compatibility
-
-| Brix Version | Java | Spring Boot | TypeScript | React |
-|--------------|------|-------------|------------|-------|
-| 3.0.x        | 17+  | 3.2+        | 5.0+       | 18+   |
-| 2.x          | 11+  | 2.7         | 4.9+       | 17+   |
-
----
-
-## External Resources
-
-- [Spring Boot Reference](https://docs.spring.io/spring-boot/docs/current/reference/htmlsingle/)
-- [React Documentation](https://react.dev/)
-- [TypeScript Handbook](https://www.typescriptlang.org/docs/handbook/)
-- [ArchUnit Documentation](https://www.archunit.org/userguide/html/000_Index.html)
+[TypeScript pages](./typescript/runtime-sdk-api.md) · [Frontend Development](../guides/frontend-development.md)

@@ -47,7 +47,6 @@ on:
       - 'packages/@brix/platform-devtools/architecture-governance/**'
       - 'packages/@brix/platform-devtools/architecture-guard/**'
       - 'packages/@brix/platform-devtools/schemas/**'
-      - 'docs/runtime-shell/**'
       - 'packages/**/vitest.config.*'
       - 'packages/@brix/platform-devtools/@brix/create-brix/templates/**'
       - 'scripts/check-banned-tokens.mjs'

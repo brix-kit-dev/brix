@@ -118,7 +118,6 @@ class OutboxConsistencyRuleTest {
     @DisplayName("Production sources do not keep the global event_outbox table")
     void globalEventOutboxTableIsAbsentFromProductionSources() throws IOException {
         Set<String> allowedEvidenceFiles = Set.of(
-            "docs/runtime-shell/outbox/M0-phase4-anchor-contract-freeze.md",
             "packages/@brix/platform-devtools/architecture-guard/src/test/java/io/brix/architecture/guard/rules/OutboxConsistencyRuleTest.java"
         );
         Path repoRoot = locateRepoRoot();

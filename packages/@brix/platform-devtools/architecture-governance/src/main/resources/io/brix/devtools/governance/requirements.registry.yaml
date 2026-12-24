@@ -1023,14 +1023,6 @@ ruleInventory:
     test: future-ui-manifest-contract
     status: missing-blocking
     evidence: schemas/ui-manifest.schema.yaml
-  - id: schema-outbox-message-contract-v1
-    kind: schema
-    wired: false
-    scope: outbox-message
-    targetCount: not-counted-in-phase0
-    test: future-outbox-contract
-    status: missing-blocking
-    evidence: schemas/outbox-message-contract.v1.json
   - id: ci-platform-devtools-architecture-guard
     kind: ci
     wired: true

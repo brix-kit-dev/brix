@@ -27,7 +27,7 @@ export interface UseAuditLogResult {
 }
 
 export function useAuditLog(
-  initial: AuditLogQuery = { page: 0, size: 50, sort: 'createdAt,desc' },
+  initial: AuditLogQuery = { page: 0, size: 50 },
 ): UseAuditLogResult {
   const { audit } = useRepositories();
   const { data, isLoading, error, run } = usePageState<Page<PlatformAuditLogDto>>();

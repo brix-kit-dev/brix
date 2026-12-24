@@ -78,14 +78,11 @@ const sidebars: SidebarsConfig = {
       ],
     },
 
-    // Migration
+    // Changelog
     {
-      type: 'category',
-      label: 'Migration',
-      items: [
-        'migration/from-v2',
-        'migration/changelog',
-      ],
+      type: 'doc',
+      id: 'migration/changelog',
+      label: 'Changelog',
     },
 
     // FAQ
@@ -109,16 +106,6 @@ const sidebars: SidebarsConfig = {
       items: [
         'api/typescript/runtime-sdk-api',
         'api/typescript/shared-runtime-web',
-        'api/typescript/infra-adapters',
-      ],
-    },
-    {
-      type: 'category',
-      label: 'Java API',
-      items: [
-        'api/java/runtime-sdk-api',
-        'api/java/infra-adapters',
-        'api/java/platform-commons',
       ],
     },
   ],
