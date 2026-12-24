@@ -156,11 +156,10 @@ class PluginProfileTest {
     }
 
     @Test
-    @DisplayName("In a platform plugin, the rule about the platform's own classes also checks nothing: it selects "
-        + "business plugins")
-    void onlyTheLayerAndInternalsRulesCheckNothingInAPlatformPlugin() {
+    @DisplayName("In a platform plugin, the three rules that select business plugins also check nothing")
+    void onlyTheLayerRulesAndThoseForBusinessPluginsCheckNothingInAPlatformPlugin() {
         Set<String> expected = new TreeSet<>(LAYER_RULES);
-        expected.add("noPlatformInternals");
+        expected.addAll(Set.of("noPlatformInternals", "noSpringAssembly", "noSpringRegistration"));
 
         assertEquals(expected, rulesThatCheckNothingIn(CompliantPlatformService.class));
     }

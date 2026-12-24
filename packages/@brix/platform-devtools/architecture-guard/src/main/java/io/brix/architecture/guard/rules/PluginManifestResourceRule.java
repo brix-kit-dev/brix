@@ -18,22 +18,10 @@ package io.brix.architecture.guard.rules;
 import static com.tngtech.archunit.lang.SimpleConditionEvent.violated;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.all;
 
-import com.tngtech.archunit.core.domain.JavaClass;
-import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.lang.AbstractClassesTransformer;
 import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
-import com.tngtech.archunit.lang.ClassesTransformer;
 import com.tngtech.archunit.lang.ConditionEvents;
-import java.io.FileNotFoundException;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
-import java.net.URI;
-import java.net.URLConnection;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 
 /**
  * A plugin is declared by one file, {@value #ACTIVE_MANIFEST} in the artifact that publishes its {@code BrixPlugin}
@@ -71,28 +59,15 @@ public final class PluginManifestResourceRule {
      * @return the rule
      */
     public static ArchRule rule() {
-        return all(artifacts()).should(declareTheirPluginInOnePlace())
+        return all(ModuleArtifact.artifactsOf(type -> true)).should(declareTheirPluginInOnePlace())
             .because("a plugin has one declaration, the one the runtime reads "
                 + "(root BRX-RS-MANIFEST-001, MANIFEST-003, MANIFEST-011)");
     }
 
-    private static ClassesTransformer<Artifact> artifacts() {
-        return new AbstractClassesTransformer<>("artifacts") {
-            @Override
-            public Iterable<Artifact> doTransform(JavaClasses classes) {
-                Set<Artifact> artifacts = new LinkedHashSet<>();
-                for (JavaClass type : classes) {
-                    type.getSource().ifPresent(source -> artifacts.add(Artifact.of(type, source.getUri())));
-                }
-                return artifacts;
-            }
-        };
-    }
-
-    private static ArchCondition<Artifact> declareTheirPluginInOnePlace() {
+    private static ArchCondition<ModuleArtifact> declareTheirPluginInOnePlace() {
         return new ArchCondition<>("declare their plugin in " + ACTIVE_MANIFEST + " and nowhere else") {
             @Override
-            public void check(Artifact artifact, ConditionEvents events) {
+            public void check(ModuleArtifact artifact, ConditionEvents events) {
                 for (String place : OTHER_PLACES) {
                     if (artifact.holds(place)) {
                         events.add(violated(artifact, "Plugin manifest at another place: " + artifact.root() + place));
@@ -110,35 +85,5 @@ public final class PluginManifestResourceRule {
                 }
             }
         };
-    }
-
-    /**
-     * Where a module's classes and resources are.
-     *
-     * @param root the URI its resource names are appended to, such as {@code jar:file:/repo/plugin.jar!/}
-     */
-    private record Artifact(String root) {
-
-        static Artifact of(JavaClass type, URI classFile) {
-            String root = classFile.toString();
-            for (int segment = type.getName().split("\\.").length; segment > 0; segment--) {
-                root = root.substring(0, root.lastIndexOf('/'));
-            }
-            return new Artifact(root + '/');
-        }
-
-        boolean holds(String resource) {
-            try {
-                URLConnection connection = URI.create(root + resource).toURL().openConnection();
-                connection.setUseCaches(false);
-                try (InputStream content = connection.getInputStream()) {
-                    return content != null;
-                }
-            } catch (FileNotFoundException absent) {
-                return false;
-            } catch (IOException unreadable) {
-                throw new UncheckedIOException("cannot read " + root + resource, unreadable);
-            }
-        }
     }
 }

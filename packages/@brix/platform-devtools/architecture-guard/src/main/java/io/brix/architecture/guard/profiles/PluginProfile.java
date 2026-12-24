@@ -170,6 +170,20 @@ public class PluginProfile {
     @ArchTest
     static final ArchRule noContainerAssembly = NoContainerAssemblyRule.rule();
 
+    /**
+     * In every plugin but the platform's own: not even what Spring Boot still puts those together with, such as
+     * {@code @AutoConfiguration}, {@code @Bean} and {@code ObjectProvider} (root MANIFEST-016)
+     */
+    @ArchTest
+    static final ArchRule noSpringAssembly = NoContainerAssemblyRule.noSpringAssembly();
+
+    /**
+     * In every plugin but the platform's own: no registration with Spring Boot in the module's files, neither
+     * auto-configurations nor {@code spring.factories} (root MANIFEST-016)
+     */
+    @ArchTest
+    static final ArchRule noSpringRegistration = NoContainerAssemblyRule.noRegistration();
+
     // ==================== Rule 6: Config via Capability ====================
 
     /** No standard stream access (System.out/err/in) */

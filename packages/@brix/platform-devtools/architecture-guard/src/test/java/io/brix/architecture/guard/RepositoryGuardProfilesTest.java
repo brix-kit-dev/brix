@@ -72,7 +72,9 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
  * declare no dependency but the L2A contract {@code io.brix:runtime-sdk-api} outside test scope (MANIFEST-006): what an
  * api declares reaches every plugin that compiles against it, an annotation on a type argument included. An api or
  * core module ships no ServiceLoader registration and no Spring auto-configuration or factories in its main resources:
- * a plugin's server publishes its one provider (MANIFEST-011), and its api and core wire nothing into a container.</p>
+ * a plugin's server publishes its one provider (MANIFEST-011), and its api and core wire nothing into a container.
+ * Of the server and operational modules only the four of {@link #PUT_TOGETHER_BY_SPRING} register with Spring; the
+ * profile refuses it in a plugin outside the platform (point 45x-10, D377).</p>
  */
 class RepositoryGuardProfilesTest {
 
@@ -118,6 +120,14 @@ class RepositoryGuardProfilesTest {
     private static final List<String> REGISTRATIONS =
         List.of("META-INF/services", "META-INF/spring.factories", "META-INF/spring");
 
+    /**
+     * The platform's plugins that Spring Boot still puts together, until they move to the plugin SPI (exemption
+     * EX-2026-009). The profile lets every module under {@code io.brix.platform} register, so this list, which only
+     * shrinks, keeps another one from joining them.
+     */
+    private static final List<String> PUT_TOGETHER_BY_SPRING = List.of("io.brix.platform:platform-audit-server",
+        "io.brix.platform:platform-auth", "io.brix.platform:platform-identity", "io.brix.platform:platform-tenant");
+
     @Test
     @DisplayName("Every plugin and operational module of this repository runs the guard profile of its moduleKind")
     void everyPluginAndOperationalModuleRunsTheProfileOfItsKind() {
@@ -159,6 +169,14 @@ class RepositoryGuardProfilesTest {
             + "META-INF/spring) in src/main/resources (root BRX-RS-MANIFEST-006, MANIFEST-007, MANIFEST-011, "
             + "standard-link plan queue item 25, D202): the plugin's server module publishes its one provider. Move "
             + "the file to the server module:\n  " + String.join("\n  ", scan.registrations()));
+    }
+
+    @Test
+    @DisplayName("Of the server and operational modules only the platform's four plugins register with Spring")
+    void onlyThePlatformsFourPluginsRegisterWithSpring() {
+        assertEquals(PUT_TOGETHER_BY_SPRING, scan(repositoryRoot()).registeredWithSpring(), () -> "A plugin or "
+            + "operational module is put together by the runtime, not by Spring Boot (root BRX-RS-MANIFEST-016): bind "
+            + "its handlers in configure(). A module that no longer registers leaves the list");
     }
 
     @Test
@@ -357,14 +375,16 @@ class RepositoryGuardProfilesTest {
                 "plugins/rooms/rooms-core (plugin-core): ships src/main/resources/META-INF/spring.factories",
                 "plugins/rooms/rooms-core (plugin-core): ships src/main/resources/" + autoConfiguration),
             scan(repository).registrations());
+        assertEquals(List.of("io.brix.app:rooms-server"), scan(repository).registeredWithSpring());
     }
 
     /**
      * The kind of each module the metadata names, by path, and what is wrong, sorted: with the guard profiles, with an
-     * api module's dependencies and with an api or core module's registrations.
+     * api module's dependencies and with an api or core module's registrations. Then the coordinates of the server and
+     * operational modules that register with Spring.
      */
     private record Scan(Map<String, String> kinds, List<String> problems, List<String> dependencies,
-            List<String> registrations) {
+            List<String> registrations, List<String> registeredWithSpring) {
     }
 
     /** A Maven module: its directory, {@code groupId:artifactId}, its parent's (or null), its non-test dependencies. */
@@ -432,18 +452,24 @@ class RepositoryGuardProfilesTest {
         kinds.forEach((path, kind) -> problems.addAll(profileProblems(path, modules.get(path).directory(), kind)));
         List<String> dependencies = new ArrayList<>();
         List<String> registrations = new ArrayList<>();
+        List<String> registeredWithSpring = new ArrayList<>();
         kinds.forEach((path, kind) -> {
             if (kind.equals("plugin-api")) {
                 dependencies.addAll(dependencyProblems(path, modules, byCoordinates));
             }
+            Module module = modules.get(path);
+            List<String> shipped = registrationProblems(path, module.directory(), kind);
             if (kind.equals("plugin-api") || kind.equals("plugin-core")) {
-                registrations.addAll(registrationProblems(path, modules.get(path).directory(), kind));
+                registrations.addAll(shipped);
+            } else if (shipped.stream().anyMatch(file -> file.contains("/META-INF/spring"))) {
+                registeredWithSpring.add(module.coordinates());
             }
         });
         Collections.sort(problems);
         Collections.sort(dependencies);
         Collections.sort(registrations);
-        return new Scan(kinds, problems, dependencies, registrations);
+        Collections.sort(registeredWithSpring);
+        return new Scan(kinds, problems, dependencies, registrations, registeredWithSpring);
     }
 
     /** What an api module's pom and its parent poms declare outside test scope beyond the L2A contract (D202). */
@@ -474,7 +500,7 @@ class RepositoryGuardProfilesTest {
         return problems;
     }
 
-    /** The ServiceLoader registrations and Spring auto-configuration or factories an api or core module ships. */
+    /** The ServiceLoader registrations and Spring auto-configuration or factories a module ships. */
     private static List<String> registrationProblems(String path, Path module, String kind) {
         Path resources = module.resolve("src/main/resources");
         List<String> problems = new ArrayList<>();

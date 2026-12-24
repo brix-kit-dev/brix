@@ -35,12 +35,14 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Proves that the plugin profile refuses, by its real name, what only a container acts on (root BRX-RS-MANIFEST-016,
- * MANIFEST-021; standard-link plan, convergence list, point 45x-1), and lets through Spring's plain libraries and what
- * the platform's own plugins are still put together with.
+ * MANIFEST-021; standard-link plan, convergence list, points 45x-1 and 45x-10), and lets Spring's plain libraries
+ * through. What Spring Boot still puts the platform's own plugins together with passes in their modules only.
  */
 class PluginProfileContainerTest {
 
     private static final String MODULE_CLASS = "io.brix.samples.fixtureplugin.server.UsesContainer";
+
+    private static final String PLATFORM_CLASS = "io.brix.platform.fixtureplugin.config.UsesContainer";
 
     private static final List<String> REFUSED_ON_A_CLASS = List.of(
         "org.springframework.web.bind.annotation.RestController", "org.springframework.stereotype.Controller",
@@ -88,10 +90,17 @@ class PluginProfileContainerTest {
         "org.springframework.boot.context.properties.EnableConfigurationProperties",
         "org.springframework.context.annotation.Bean", "org.springframework.beans.factory.annotation.Qualifier");
 
+    private static final String PLATFORM_TYPE = "org.springframework.beans.factory.ObjectProvider";
+
+    /** Where Spring Boot finds an artifact's configuration classes. */
+    private static final List<String> REGISTRATIONS = List.of(
+        "META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports",
+        "META-INF/spring/org.springframework.boot.actuate.autoconfigure.web.ManagementContextConfiguration.imports",
+        "META-INF/spring.factories");
+
     private static final List<String> LIBRARIES = List.of(
-        "org.springframework.beans.factory.ObjectProvider", "org.springframework.util.StringUtils",
-        "org.springframework.web.util.UriComponentsBuilder", "org.springframework.core.io.DefaultResourceLoader",
-        "jakarta.annotation.Nonnull");
+        "org.springframework.util.StringUtils", "org.springframework.web.util.UriComponentsBuilder",
+        "org.springframework.core.io.DefaultResourceLoader", "jakarta.annotation.Nonnull");
 
     @TempDir
     private Path directory;
@@ -119,18 +128,52 @@ class PluginProfileContainerTest {
     }
 
     @Test
-    @DisplayName("Spring's plain libraries pass, and so does what the platform's own plugins are put together with")
-    void letsLibrariesAndThePlatformsAssemblyThrough() throws IOException {
+    @DisplayName("Spring's plain libraries pass")
+    void letsLibrariesThrough() throws IOException {
         Map<String, Set<String>> refused = new TreeMap<>();
-        for (String annotation : PLATFORM_ANNOTATIONS) {
-            refused.put(annotation,
-                refusing(CompiledModule.withMethodAnnotatedWith(module(), MODULE_CLASS, annotation)));
-        }
         for (String type : LIBRARIES) {
             refused.put(type, refusing(CompiledModule.using(module(), MODULE_CLASS, type)));
         }
         refused.values().removeIf(Set::isEmpty);
         assertEquals(Map.of(), refused);
+    }
+
+    @Test
+    @DisplayName("What Spring Boot puts the platform's own plugins together with passes there, and in no other plugin")
+    void letsTheAssemblyThroughInThePlatformsModulesOnly() throws IOException {
+        Map<String, Set<String>> inAPlugin = new TreeMap<>();
+        Map<String, Set<String>> inThePlatform = new TreeMap<>();
+        for (String annotation : PLATFORM_ANNOTATIONS) {
+            inAPlugin.put(annotation,
+                refusing(CompiledModule.withMethodAnnotatedWith(module(), MODULE_CLASS, annotation)));
+            inThePlatform.put(annotation,
+                refusing(CompiledModule.withMethodAnnotatedWith(module(), PLATFORM_CLASS, annotation)));
+        }
+        inAPlugin.put(PLATFORM_TYPE, refusing(CompiledModule.using(module(), MODULE_CLASS, PLATFORM_TYPE)));
+        inThePlatform.put(PLATFORM_TYPE, refusing(CompiledModule.using(module(), PLATFORM_CLASS, PLATFORM_TYPE)));
+
+        assertEquals(Set.of(Set.of("noSpringAssembly")), Set.copyOf(inAPlugin.values()), inAPlugin::toString);
+        assertEquals(Set.of(Set.of()), Set.copyOf(inThePlatform.values()), inThePlatform::toString);
+    }
+
+    @Test
+    @DisplayName("An artifact that registers with Spring Boot fails, whichever file it uses; the platform's own pass")
+    void refusesARegistrationWithSpringBoot() throws IOException {
+        for (String registration : REGISTRATIONS) {
+            Set<String> refusing = refusing(registering(MODULE_CLASS, registration));
+            assertEquals(Set.of("noSpringRegistration"), refusing, registration);
+            assertEquals(Set.of(), refusing(registering(PLATFORM_CLASS, registration)), registration);
+        }
+    }
+
+    /** A module of one class that uses a plain library, with the file next to it. */
+    private JavaClasses registering(String moduleClass, String file) throws IOException {
+        Path module = module();
+        JavaClasses classes = CompiledModule.using(module, moduleClass, LIBRARIES.get(0));
+        Path registration = module.resolve("classes").resolve(file);
+        Files.createDirectories(registration.getParent());
+        Files.writeString(registration, "io.brix.samples.fixtureplugin.server.UsesContainer\n");
+        return classes;
     }
 
     private Path module() throws IOException {

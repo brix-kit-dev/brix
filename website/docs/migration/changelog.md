@@ -299,6 +299,13 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A business plugin registers nothing with Spring Boot, and uses nothing that would** (root BRX-RS-MANIFEST-016;
+  standard-link plan §11.1, point 45x-10). The platform's own plugins are still put together by Spring Boot, so the
+  guard let `@AutoConfiguration`, `@Bean`, `ObjectProvider` and eight more types through in every plugin, and no rule
+  looked at the registration: a plugin's server module could ship a Spring auto-configuration, and the host's container
+  then made its objects past the manifest. Outside `io.brix.platform` two new rules of the plugin profile refuse both:
+  `noSpringRegistration` the files (`AutoConfiguration.imports`, `ManagementContextConfiguration.imports`,
+  `spring.factories`), `noSpringAssembly` the types. No business plugin of either repository did it.
 - **The pages name only capabilities that exist** (standard-link plan §11.1, point 45x-9). The API overview, the
   capability page, the FAQ, the testing guide and the README described a cache, a message queue, a scheduler, adapters,
   packages and a test annotation the platform never had, and the state store and observability with methods they do not
