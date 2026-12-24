@@ -299,6 +299,11 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **The pages on hosts give the settings the code reads** (standard-link plan §11.1, point 45x-11). The deployment guide
+  and Host Assembly set Kafka, Redis, files and plugins with 29 names that nothing reads, left out the relay, and
+  showed a main class that never starts the runtime: a host made after them carried no message and ran no plugin. They
+  now show what a host needs, what production adds (Kafka with TLS, 12 partitions, the management port, readiness) and
+  the number each host needs for its ids. A test keeps the settings of the pages' examples to those the code reads.
 - **A business plugin registers nothing with Spring Boot, and uses nothing that would** (root BRX-RS-MANIFEST-016;
   standard-link plan §11.1, point 45x-10). The platform's own plugins are still put together by Spring Boot, so the
   guard let `@AutoConfiguration`, `@Bean`, `ObjectProvider` and eight more types through in every plugin, and no rule

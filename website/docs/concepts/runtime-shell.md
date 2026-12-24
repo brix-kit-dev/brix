@@ -44,10 +44,10 @@ graph LR
 
 > **Runtime Shell is a capability model, not a concrete system.**
 
-This is the foundational constraint. Your plugins don't know (or care) whether:
-- Events go through Kafka or in-memory queues
-- State is stored in Redis or a simple map
-- HTTP calls go to real servers or mocks
+This is the foundational constraint. Your plugins don't know (or care):
+- How an event travels from the plugin's outbox to a subscriber
+- Which store keeps the values under a key
+- Whether a capability is the host's adapter or a test's mock
 
 ## How It Works
 
@@ -56,9 +56,9 @@ This is the foundational constraint. Your plugins don't know (or care) whether:
 Your plugin requests capabilities from the Runtime Shell:
 
 ```typescript
-// Frontend plugin
-const eventBus = context.getCapability(EventBusCapability);
-const http = context.getCapability(HttpCapability);
+// Frontend plugin, in a component; the hooks come from @brix-sdk/runtime-sdk-react
+const eventBus = useEventBus();
+const http = useHttp();
 ```
 
 ```java
@@ -69,21 +69,18 @@ bootstrap.bindEndpointHandlerFactory(PLACE_ORDER, context -> new PlaceOrder(
 
 ### 2. Host Assembly
 
-The Host decides which implementations there are:
+The Host decides which implementations there are, by the adapters among its dependencies:
 
-```yaml
-# Standalone Host (production): no event bus of its own; events go through
-# each plugin's Owner bus over Kafka
-brix:
-  capabilities:
-    state-store: redis
-
-# Embedded Host (lightweight): no event bus of its own; events go through
-# each plugin's Owner bus over Kafka when its plugins publish any
-brix:
-  capabilities:
-    state-store: simple
+```xml
+<!-- StateStoreCapability and LockCapability, on Redis -->
+<dependency>
+    <groupId>io.brix</groupId>
+    <artifactId>infra-adapter-redis</artifactId>
+    <version>3.2.0</version>
+</dependency>
 ```
+
+[Host Assembly](./host-assembly.md) lists the adapters and the settings a host needs.
 
 ### 3. Runtime Resolution
 
@@ -96,9 +93,9 @@ sequenceDiagram
     participant H as Host
     participant A as Adapter
     
-    P->>RS: getCapability(StateStoreCapability)
-    RS->>H: resolve(StateStoreCapability)
-    H->>A: return RedisStateStoreAdapter
+    P->>RS: context.require(StateStoreCapability)
+    RS->>H: which bean implements it?
+    H->>A: RedisStateStoreCapability
     A-->>P: StateStoreCapability instance
 ```
 
@@ -106,24 +103,18 @@ sequenceDiagram
 
 ### 1. Portability
 
-Same plugin code runs in:
-- Standalone mode with Kafka + Redis
-- Embedded mode with in-memory implementations
-- Test mode with mocks
+The same plugin code runs on any host that has an adapter for what its manifest requires, and in a unit test on mocks.
 
 ### 2. Testability
 
 ```java
 @Test
-void shouldPublishEventOnOrderComplete() {
-    // Mock capability - no Kafka needed!
-    MockEventBus mockEventBus = new MockEventBus();
-    OrderService service = new OrderService(mockEventBus);
-    
-    service.completeOrder("order-123");
-    
-    assertThat(mockEventBus.published())
-        .contains(new OrderCompletedEvent("order-123"));
+void publishesAnEventWhenAnOrderIsComplete() {
+    EventBusCapability events = mock(EventBusCapability.class); // no Kafka needed
+
+    new OrderService(orders, events).complete(1001L);
+
+    verify(events).publishIntegration(any(OrderCompleted.class));
 }
 ```
 
@@ -132,18 +123,19 @@ void shouldPublishEventOnOrderComplete() {
 Architecture Guard ensures plugins NEVER bypass the Runtime Shell:
 
 ```java
-@ArchTest
-static final ArchRule noKafkaInPlugins = noClasses()
-    .that().resideInAPackage("..plugin..")
-    .should().dependOnClassesThat()
-    .resideInAnyPackage("org.apache.kafka..");
+@AnalyzeClasses(locations = ModuleClasses.class)
+class ArchitectureTest {
+
+    @ArchTest
+    static final ArchTests rules = BrixArchitectureRules.pluginProfile();
+}
 ```
 
 ## Available Capabilities
 
 | Capability | Description | Layer |
 |------------|-------------|-------|
-| `EventBusCapability` | Publish/subscribe domain and integration events | 2A |
+| `EventBusCapability` | Publishes the events the plugin declares; in the browser, also hears those of other plugins' pages | 2A |
 | `StateStoreCapability` | Key-value state storage | 2A |
 | `ConfigStoreCapability` | The configuration values of the front end | 2A |
 | `AuthCapability` | The current caller and its tenant | 2A |

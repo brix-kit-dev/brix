@@ -91,11 +91,11 @@ class DocumentedCapabilitiesTest {
     }
 
     /** The names are ASCII, whatever else a file holds. */
-    private static String text(Path file) throws IOException {
+    static String text(Path file) throws IOException {
         return new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1);
     }
 
-    private static List<Path> files(Path root, String... endings) throws IOException {
+    static List<Path> files(Path root, String... endings) throws IOException {
         List<Path> found = new ArrayList<>();
         Files.walkFileTree(root, new SimpleFileVisitor<>() {
             @Override
@@ -117,7 +117,7 @@ class DocumentedCapabilitiesTest {
         return found;
     }
 
-    private static Path repository() {
+    static Path repository() {
         for (Path current = Path.of("").toAbsolutePath(); current != null; current = current.getParent()) {
             if (Files.isDirectory(current.resolve("website/docs")) && Files.isDirectory(current.resolve("packages"))) {
                 return current;

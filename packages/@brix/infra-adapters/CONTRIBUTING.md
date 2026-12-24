@@ -131,7 +131,7 @@ Confirm the following:
 
 - Issue tracking: GitHub Issues
 - Technical discussion: GitHub Discussions
-- Security reports: security@brix.dev
+- Security reports: as [SECURITY.md](../../../SECURITY.md) says, never in a public issue
 
 Thank you for contributing.
 

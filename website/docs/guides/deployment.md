@@ -7,98 +7,66 @@ sidebar_position: 5
 
 # Deployment Guide
 
-This guide covers deploying Brix applications to production environments.
+This guide covers running a host in production. [Host Assembly](../concepts/host-assembly.md) says what a host is made
+of and which settings every host needs; the examples here go on from its `application.yml`.
 
-## Build for Production
-
-### Backend Build
-
-```bash
-# Build all modules
-mvn clean package -Pprod -DskipTests
-
-# Build produces:
-# enterprise-host/target/enterprise-host-3.0.0.jar
-```
-
-### Frontend Build
+## Build
 
 ```bash
-# Install dependencies
-pnpm install
-
-# Build all packages
-pnpm build
-
-# Build produces optimized bundles in dist/ folders
+# In the host's project: one runnable JAR with the runtime, the adapters and the plugins
+mvn clean package
 ```
 
-### Combined Build
+Spring Boot's Maven plugin makes the JAR (`spring-boot-maven-plugin`, goal `repackage`). A new version of a plugin is a
+new build of the host; nothing is installed into a host that runs.
 
-```bash
-# Full build script
-./scripts/build-production.sh
+The web pages are a build of their own: `pnpm build` makes static files of them. Serve those under the host's address,
+from the proxy in front of it for example, because the login's session cookies belong to one address.
 
-# Or manually:
-mvn clean package -Pprod
-pnpm build
-```
-
-## Docker Deployment
-
-### Dockerfile
+## Container Image
 
 ```dockerfile
 # Dockerfile
 FROM eclipse-temurin:17-jre-alpine
 
-LABEL maintainer="Brix Team <team@brix.dev>"
-LABEL description="Brix Enterprise Application"
-
-# Create non-root user
+# Not root
 RUN addgroup -S brix && adduser -S brix -G brix
 USER brix
 
 WORKDIR /app
+COPY --chown=brix:brix target/my-host-*.jar app.jar
 
-# Copy application JAR
-COPY --chown=brix:brix enterprise-host/target/enterprise-host-*.jar app.jar
-
-# Copy frontend assets (served by Spring Boot)
-COPY --chown=brix:brix packages/@brix/enterprise-host/web/dist static/
-
-# Health check
-HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-    CMD wget --quiet --tries=1 --spider http://localhost:8080/actuator/health || exit 1
-
-# Expose port
 EXPOSE 8080
 
-# JVM options
-ENV JAVA_OPTS="-Xms256m -Xmx512m -XX:+UseG1GC -XX:+UseStringDeduplication"
+# On the management port, which is for the container's own network and is not published
+HEALTHCHECK --interval=30s --timeout=10s --start-period=180s --retries=3 \
+    CMD wget --no-verbose --tries=1 --spider http://localhost:9081/actuator/health || exit 1
 
-# Run application
-ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]
+ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError"
+
+# exec: the JVM gets the signal to stop, and the host finishes what it has begun
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar app.jar"]
 ```
 
-### Docker Compose
+## Docker Compose
+
+A host with everything it needs on one machine, to try it out:
 
 ```yaml
 # docker-compose.yml
-version: "3.9"
-
 services:
   app:
     build: .
     ports:
       - "127.0.0.1:8080:8080" # for a proxy on this machine, see "Behind a Proxy"
     environment:
-      - SPRING_PROFILES_ACTIVE=prod
-      - DATABASE_URL=jdbc:postgresql://db:5432/brix
-      - DATABASE_USERNAME=${DB_USERNAME}
-      - DATABASE_PASSWORD=${DB_PASSWORD}
-      - REDIS_HOST=redis
-      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      DB_HOST: db
+      DB_NAME: brix
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      MANAGEMENT_SERVER_PORT: 9081
     depends_on:
       db:
         condition: service_healthy
@@ -106,22 +74,17 @@ services:
         condition: service_started
       kafka:
         condition: service_started
-    healthcheck:
-      test: ["CMD", "wget", "--quiet", "--spider", "http://localhost:8080/actuator/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
 
   db:
     image: postgres:15-alpine
     environment:
-      - POSTGRES_DB=brix
-      - POSTGRES_USER=${DB_USERNAME}
-      - POSTGRES_PASSWORD=${DB_PASSWORD}
+      POSTGRES_DB: brix
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME}"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d brix"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -133,55 +96,52 @@ services:
       - redis_data:/data
 
   kafka:
-    image: confluentinc/cp-kafka:7.5.0
+    image: confluentinc/cp-kafka:7.7.0
     environment:
-      - KAFKA_BROKER_ID=1
-      - KAFKA_ZOOKEEPER_CONNECT=zookeeper:2181
-      - KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092
-      - KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1
-    depends_on:
-      - zookeeper
-
-  zookeeper:
-    image: confluentinc/cp-zookeeper:7.5.0
-    environment:
-      - ZOOKEEPER_CLIENT_PORT=2181
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk # any id of this form, always the same
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka_data:/var/lib/kafka/data
 
 volumes:
   postgres_data:
   redis_data:
+  kafka_data:
 ```
-
-### Build and Run
 
 ```bash
-# Build image
-docker build -t brix-app:latest .
-
-# Run with compose
-docker-compose up -d
-
-# View logs
-docker-compose logs -f app
-
-# Scale
-docker-compose up -d --scale app=3
+docker compose up -d --build
+docker compose logs -f app
 ```
+
+This is not production: one broker without TLS is what a host under the `prod` profile
+[refuses](#in-production).
 
 ## Kubernetes Deployment
 
-### Deployment Manifest
+A `StatefulSet` numbers its pods, and each host needs a number of its own ([More Than One Host](#more-than-one-host)):
 
 ```yaml
-# k8s/deployment.yaml
+# k8s/host.yaml
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: brix-app
   labels:
     app: brix
 spec:
   replicas: 3
+  serviceName: brix-service
+  podManagementPolicy: Parallel
   selector:
     matchLabels:
       app: brix
@@ -195,24 +155,22 @@ spec:
           image: brix-app:latest
           ports:
             - containerPort: 8080
+            - containerPort: 9081
+              name: management
           env:
             - name: SPRING_PROFILES_ACTIVE
               value: "prod"
-            - name: DATABASE_URL
+            - name: BRIX_IDGEN_SNOWFLAKE_WORKER_ID
               valueFrom:
-                secretKeyRef:
-                  name: brix-secrets
-                  key: database-url
-            - name: DATABASE_USERNAME
-              valueFrom:
-                secretKeyRef:
-                  name: brix-secrets
-                  key: database-username
-            - name: DATABASE_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: brix-secrets
-                  key: database-password
+                fieldRef:
+                  fieldPath: metadata.labels['apps.kubernetes.io/pod-index'] # Kubernetes 1.28 or later
+          envFrom:
+            - secretRef:
+                name: brix-secrets # DB_HOST, DB_PASSWORD and the other variables of application.yml
+          volumeMounts:
+            - name: kafka-stores
+              mountPath: /etc/brix/kafka
+              readOnly: true
           resources:
             requests:
               memory: "512Mi"
@@ -220,18 +178,26 @@ spec:
             limits:
               memory: "1Gi"
               cpu: "1000m"
+          startupProbe: # a host takes a minute or two to start
+            httpGet:
+              path: /actuator/health/liveness
+              port: management
+            periodSeconds: 10
+            failureThreshold: 30
           livenessProbe:
             httpGet:
               path: /actuator/health/liveness
-              port: 8080
-            initialDelaySeconds: 30
+              port: management
             periodSeconds: 10
           readinessProbe:
             httpGet:
               path: /actuator/health/readiness
-              port: 8080
-            initialDelaySeconds: 10
+              port: management
             periodSeconds: 5
+      volumes:
+        - name: kafka-stores
+          secret:
+            secretName: brix-kafka-stores
 ```
 
 ### Service
@@ -261,15 +227,14 @@ kind: Ingress
 metadata:
   name: brix-ingress
   annotations:
-    nginx.ingress.kubernetes.io/rewrite-target: /
     cert-manager.io/cluster-issuer: letsencrypt-prod
 spec:
   tls:
     - hosts:
-        - app.brix.dev
+        - app.example.com
       secretName: brix-tls
   rules:
-    - host: app.brix.dev
+    - host: app.example.com
       http:
         paths:
           - path: /
@@ -284,87 +249,70 @@ spec:
 ### Deploy
 
 ```bash
-# Create namespace
 kubectl create namespace brix
-
-# Apply secrets
-kubectl apply -f k8s/secrets.yaml -n brix
-
-# Deploy
 kubectl apply -f k8s/ -n brix
 
-# Check status
 kubectl get pods -n brix
-kubectl logs -f deployment/brix-app -n brix
+kubectl logs -f statefulset/brix-app -n brix
 ```
 
-## Environment Configuration
+## Settings
 
-### Application Properties
+### In Production
 
 ```yaml
-# application-prod.yml
-spring:
-  profiles:
-    active: prod
-  
-  datasource:
-    url: ${DATABASE_URL}
-    username: ${DATABASE_USERNAME}
-    password: ${DATABASE_PASSWORD}
-    hikari:
-      maximum-pool-size: 20
-      minimum-idle: 5
-      idle-timeout: 300000
-
-  jpa:
-    open-in-view: false   # with the persistence adapter the host does not start without it
-
+# application-prod.yml, on top of the settings every host needs
 brix:
-  adapters:
-    cache:
-      type: redis
-      redis:
-        host: ${REDIS_HOST:localhost}
-        port: ${REDIS_PORT:6379}
-        password: ${REDIS_PASSWORD:}
-        database: 0
-        timeout: 2000
-    
-    event-bus:
-      type: kafka
-      kafka:
-        bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
-        consumer:
-          group-id: ${KAFKA_GROUP_ID:brix-app}
-          auto-offset-reset: earliest
-        producer:
-          acks: all
-          retries: 3
-    
-    file-storage:
-      type: s3
-      s3:
-        region: ${AWS_REGION:us-east-1}
-        bucket: ${S3_BUCKET}
-        access-key: ${AWS_ACCESS_KEY_ID}
-        secret-key: ${AWS_SECRET_ACCESS_KEY}
+  infra:
+    kafka:
+      events:
+        partitions: 12
+        replication-factor: 3
+        min-insync-replicas: 2
+      client:
+        security.protocol: SSL
+        ssl.keystore.location: /etc/brix/kafka/host.p12       # the host's own certificate
+        ssl.keystore.password: ${KAFKA_KEYSTORE_PASSWORD}
+        ssl.truststore.location: /etc/brix/kafka/brokers.p12
+        ssl.truststore.password: ${KAFKA_TRUSTSTORE_PASSWORD}
 
 management:
+  server:
+    port: 9081                 # apart from the port callers reach
   endpoints:
     web:
       exposure:
-        include: health,info,metrics,prometheus
+        include: health,metrics,prometheus,outbox,events
   endpoint:
+    outbox:
+      access: unrestricted     # to replay and discard parked messages; by default the endpoint only lists them
+    events:
+      access: unrestricted
     health:
-      show-details: when_authorized
       probes:
         enabled: true
-  metrics:
-    export:
-      prometheus:
-        enabled: true
+      group:
+        readiness:
+          include: readinessState,runtimeShellReadiness   # ready once the plugins take calls and messages
 ```
+
+Under the `prod` or `production` profile a host does not start with less than this for Kafka:
+[Operating](./events-and-commands.md#operating) has each requirement and what happens to a topic that exists already.
+Passwords come from the environment or from a secret, never from the repository.
+
+Whoever reaches the management port can replay and discard messages. Keep it off the network that callers reach, and
+let only your monitoring and your operators in.
+
+### More Than One Host
+
+Hosts share nothing but the database, Redis and Kafka, and any of them takes any call. Two things to set:
+
+- **A number for each host.** `IdGeneratorCapability` makes ids from the time and the host's number,
+  `brix.idgen.snowflake.worker-id`, from 0 to 31 and 1 by default. Two hosts with the same number give out the same id
+  sooner or later. A host with the platform's identity and tenant modules needs the same for their own ids, under
+  `brix.identity.worker-id` and `brix.tenant.worker-id`.
+- **Enough partitions.** A subscription reads each partition of its topic on one host at a time, so with 12 partitions
+  up to 12 hosts share the work.
 
 ### A Host That Is Lost
 
@@ -475,117 +423,17 @@ in with that account, or, again, somebody else knows the password. Each host cou
 
 ### Environment Variables
 
-| Variable | Description | Required |
-|----------|-------------|----------|
-| `DATABASE_URL` | JDBC connection URL | Yes |
-| `DATABASE_USERNAME` | Database user | Yes |
-| `DATABASE_PASSWORD` | Database password | Yes |
-| `REDIS_HOST` | Redis hostname | Yes |
-| `REDIS_PASSWORD` | Redis password | No |
-| `KAFKA_BOOTSTRAP_SERVERS` | Kafka brokers | Yes |
-| `AWS_ACCESS_KEY_ID` | AWS access key | If using S3 |
-| `AWS_SECRET_ACCESS_KEY` | AWS secret key | If using S3 |
+The variables the examples name; a host's `application.yml` decides what they are called:
 
-## CI/CD Pipeline
+| Variable | Holds |
+|----------|-------|
+| `DB_HOST`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD` | The PostgreSQL database |
+| `REDIS_HOST` | Redis |
+| `KAFKA_BOOTSTRAP_SERVERS` | The Kafka brokers, separated by commas |
+| `KAFKA_KEYSTORE_PASSWORD`, `KAFKA_TRUSTSTORE_PASSWORD` | The passwords of the two key stores, in production |
+| `SPRING_PROFILES_ACTIVE` | `prod` in production |
 
-### GitHub Actions
-
-```yaml
-# .github/workflows/deploy.yml
-name: Deploy
-
-on:
-  push:
-    branches: [main]
-    tags: ['v*']
-
-env:
-  REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-    
-    steps:
-      - uses: actions/checkout@v4
-      
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: 'temurin'
-          cache: 'maven'
-      
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v2
-        with:
-          version: 8
-      
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'pnpm'
-      
-      - name: Get version
-        id: version
-        run: |
-          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            echo "version=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
-          else
-            echo "version=latest" >> $GITHUB_OUTPUT
-          fi
-      
-      - name: Build backend
-        run: mvn clean package -Pprod -DskipTests
-      
-      - name: Build frontend
-        run: |
-          pnpm install
-          pnpm build
-      
-      - name: Log in to registry
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      
-      - name: Build and push image
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          push: true
-          tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.version.outputs.version }}
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
-  
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment: production
-    
-    steps:
-      - uses: actions/checkout@v4
-      
-      - name: Set up kubectl
-        uses: azure/setup-kubectl@v3
-      
-      - name: Configure kubeconfig
-        run: |
-          echo "${{ secrets.KUBE_CONFIG }}" | base64 -d > kubeconfig
-          export KUBECONFIG=kubeconfig
-      
-      - name: Deploy to Kubernetes
-        run: |
-          kubectl set image deployment/brix-app \
-            brix=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.build.outputs.version }} \
-            -n brix
-          kubectl rollout status deployment/brix-app -n brix
-```
+Spring Boot also takes any setting from a variable of its name, as `BRIX_IDGEN_SNOWFLAKE_WORKER_ID` above.
 
 ## Monitoring
 
@@ -597,7 +445,7 @@ scrape_configs:
   - job_name: 'brix-app'
     metrics_path: '/actuator/prometheus'
     static_configs:
-      - targets: ['brix-app:8080']
+      - targets: ['brix-app:9081'] # the management port
 ```
 
 ### A Plugin the Host Leaves Out
@@ -668,18 +516,19 @@ Import dashboard ID `17175` for Spring Boot metrics or create custom:
 
 ### Logging
 
-Configure structured logging:
+Spring Boot writes each log line as JSON, with the ids of its trace:
 
 ```yaml
 # application-prod.yml
 logging:
-  pattern:
-    console: '{"timestamp":"%d","level":"%p","service":"brix","trace":"%X{traceId}","span":"%X{spanId}","message":"%m"}%n'
-  level:
-    root: WARN
-    io.brix: INFO
-    com.example: INFO
+  structured:
+    format:
+      console: ecs
 ```
+
+Keep the loggers `io.runtime`, `io.infra`, `io.brix` and `brix` at `INFO`, Spring Boot's default. The runtime says there
+what it started, refused, parked and left out, and `brix.identity.audit` and `brix.tenant.isolation.audit` are the
+security audit.
 
 The host logs no line for each call: the meter `brix.endpoint.calls` counts them, with their outcome and time, and the
 OpenTelemetry adapter has a span for each ([Endpoints](endpoints.md#traces)). For a line per call have Tomcat write its
@@ -713,7 +562,7 @@ metadata:
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
-    kind: Deployment
+    kind: StatefulSet
     name: brix-app
   minReplicas: 2
   maxReplicas: 10
@@ -738,30 +587,30 @@ spec:
 
 ```bash
 # Kubernetes
-kubectl exec -it deployment/brix-app -n brix -- wget -qO- http://localhost:8080/actuator/health
+kubectl exec statefulset/brix-app -n brix -- wget -qO- http://localhost:9081/actuator/health
 
-# Docker
-docker exec brix-app wget -qO- http://localhost:8080/actuator/health
+# Docker Compose
+docker compose exec app wget -qO- http://localhost:9081/actuator/health
 ```
 
 ### View Logs
 
 ```bash
 # Kubernetes
-kubectl logs -f deployment/brix-app -n brix --tail=100
+kubectl logs -f statefulset/brix-app -n brix --tail=100
 
-# Docker
-docker logs -f brix-app --tail=100
+# Docker Compose
+docker compose logs -f --tail=100 app
 ```
 
 ### Debug Container
 
 ```bash
 # Kubernetes
-kubectl exec -it deployment/brix-app -n brix -- /bin/sh
+kubectl exec -it statefulset/brix-app -n brix -- /bin/sh
 
-# Docker
-docker exec -it brix-app /bin/sh
+# Docker Compose
+docker compose exec app /bin/sh
 ```
 
 ## Next Steps
