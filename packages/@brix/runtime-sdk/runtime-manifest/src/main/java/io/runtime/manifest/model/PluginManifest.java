@@ -22,7 +22,7 @@ import java.util.Map;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
- * v3.0.10 plugin manifest model.
+ * Plugin manifest model: the fields {@code plugin-manifest.schema.json} takes, and no others.
  *
  * <p>The plugin manifest is the declarative source of truth for backend plugin
  * metadata, runtime compatibility, capability dependencies, integration
@@ -39,7 +39,6 @@ public class PluginManifest {
     private Metadata metadata;
     private Runtime runtime;
     private List<Module> modules = new ArrayList<>();
-    private List<Route> routes = new ArrayList<>();
     private EndpointSection endpoints;
     private CapabilitySection capabilities;
     private ContractSection queries;
@@ -93,14 +92,6 @@ public class PluginManifest {
         this.modules = modules != null ? modules : new ArrayList<>();
     }
 
-    public List<Route> getRoutes() {
-        return routes;
-    }
-
-    public void setRoutes(List<Route> routes) {
-        this.routes = routes != null ? routes : new ArrayList<>();
-    }
-
     public EndpointSection getEndpoints() {
         return endpoints;
     }
@@ -122,10 +113,7 @@ public class PluginManifest {
     }
 
     public List<Route> endpointDeclarations() {
-        if (endpoints != null && !endpoints.getProvides().isEmpty()) {
-            return endpoints.getProvides();
-        }
-        return routes;
+        return endpoints == null ? List.of() : endpoints.getProvides();
     }
 
     public CapabilitySection getCapabilities() {
@@ -360,15 +348,13 @@ public class PluginManifest {
     }
 
     /**
-     * Public route declaration.
+     * Endpoint declaration.
      */
     public static class Route {
-        private String id;
         private String endpointId;
         private String transport;
         private String path;
         private String method;
-        private String handler;
         private String handlerId;
         private Map<String, Object> request;
         private Map<String, Object> response;
@@ -377,18 +363,9 @@ public class PluginManifest {
         private Map<String, Object> tenantContext;
         private Map<String, Object> timeout;
         private Map<String, Object> idempotency;
-        private String accessPolicy;
-
-        public String getId() {
-            return id;
-        }
-
-        public void setId(String id) {
-            this.id = id;
-        }
 
         public String getEndpointId() {
-            return endpointId != null ? endpointId : id;
+            return endpointId;
         }
 
         public void setEndpointId(String endpointId) {
@@ -419,16 +396,8 @@ public class PluginManifest {
             this.method = method;
         }
 
-        public String getHandler() {
-            return handler;
-        }
-
-        public void setHandler(String handler) {
-            this.handler = handler;
-        }
-
         public String getHandlerId() {
-            return handlerId != null ? handlerId : handler;
+            return handlerId;
         }
 
         public void setHandlerId(String handlerId) {
@@ -499,14 +468,6 @@ public class PluginManifest {
 
         public void setIdempotency(Map<String, Object> idempotency) {
             this.idempotency = idempotency;
-        }
-
-        public String getAccessPolicy() {
-            return accessPolicy;
-        }
-
-        public void setAccessPolicy(String accessPolicy) {
-            this.accessPolicy = accessPolicy;
         }
     }
 
@@ -598,18 +559,15 @@ public class PluginManifest {
     }
 
     /**
-     * Query, command, or event contract reference.
+     * Query or command contract reference. Each of the four lists takes some of these fields (MANIFEST-025).
      */
     public static class ContractRef {
-        private String id;
         private String queryType;
         private String commandType;
-        private String schema;
         private Map<String, Object> request;
         private Map<String, Object> response;
         private String versionRange;
         private Boolean required;
-        private String handler;
         private String handlerId;
         private String scopePolicyRef;
         private String accessPolicyRef;
@@ -617,17 +575,6 @@ public class PluginManifest {
         private String concurrencyPolicyRef;
         private String retryPolicyRef;
         private String idempotencyPolicyRef;
-        private String availability;
-        private String idempotency;
-        private String authorization;
-
-        public String getId() {
-            return id;
-        }
-
-        public void setId(String id) {
-            this.id = id;
-        }
 
         public String getQueryType() {
             return queryType;
@@ -643,14 +590,6 @@ public class PluginManifest {
 
         public void setCommandType(String commandType) {
             this.commandType = commandType;
-        }
-
-        public String getSchema() {
-            return schema;
-        }
-
-        public void setSchema(String schema) {
-            this.schema = schema;
         }
 
         public Map<String, Object> getRequest() {
@@ -685,16 +624,8 @@ public class PluginManifest {
             this.required = required;
         }
 
-        public String getHandler() {
-            return handler;
-        }
-
-        public void setHandler(String handler) {
-            this.handler = handler;
-        }
-
         public String getHandlerId() {
-            return handlerId != null ? handlerId : handler;
+            return handlerId;
         }
 
         public void setHandlerId(String handlerId) {
@@ -748,30 +679,6 @@ public class PluginManifest {
         public void setIdempotencyPolicyRef(String idempotencyPolicyRef) {
             this.idempotencyPolicyRef = idempotencyPolicyRef;
         }
-
-        public String getAvailability() {
-            return availability;
-        }
-
-        public void setAvailability(String availability) {
-            this.availability = availability;
-        }
-
-        public String getIdempotency() {
-            return idempotency;
-        }
-
-        public void setIdempotency(String idempotency) {
-            this.idempotency = idempotency;
-        }
-
-        public String getAuthorization() {
-            return authorization;
-        }
-
-        public void setAuthorization(String authorization) {
-            this.authorization = authorization;
-        }
     }
 
     /**
@@ -802,39 +709,21 @@ public class PluginManifest {
      * Published integration event declaration.
      */
     public static class EventPublish {
-        private String id;
         private String eventType;
-        private String schema;
         private String schemaRef;
         private String version;
         private String reliability;
 
-        public String getId() {
-            return id;
-        }
-
-        public void setId(String id) {
-            this.id = id;
-        }
-
         public String getEventType() {
-            return eventType != null ? eventType : id;
+            return eventType;
         }
 
         public void setEventType(String eventType) {
             this.eventType = eventType;
         }
 
-        public String getSchema() {
-            return schema;
-        }
-
-        public void setSchema(String schema) {
-            this.schema = schema;
-        }
-
         public String getSchemaRef() {
-            return schemaRef != null ? schemaRef : schema;
+            return schemaRef;
         }
 
         public void setSchemaRef(String schemaRef) {
@@ -1263,7 +1152,6 @@ public class PluginManifest {
      */
     public static class InternalContractSection {
         private List<ProvidedInternalContract> provides = new ArrayList<>();
-        private List<RequiredInternalContract> requires = new ArrayList<>();
 
         public List<ProvidedInternalContract> getProvides() {
             return provides;
@@ -1271,14 +1159,6 @@ public class PluginManifest {
 
         public void setProvides(List<ProvidedInternalContract> provides) {
             this.provides = provides != null ? provides : new ArrayList<>();
-        }
-
-        public List<RequiredInternalContract> getRequires() {
-            return requires;
-        }
-
-        public void setRequires(List<RequiredInternalContract> requires) {
-            this.requires = requires != null ? requires : new ArrayList<>();
         }
     }
 
@@ -1345,57 +1225,6 @@ public class PluginManifest {
 
         public void setOwner(String owner) {
             this.owner = owner;
-        }
-    }
-
-    /**
-     * Required internal contract declaration.
-     */
-    public static class RequiredInternalContract {
-        private String contractId;
-        private String contractType;
-        private String versionRange;
-        private Boolean required;
-        private String privilegeAllowlistRef;
-
-        public String getContractId() {
-            return contractId;
-        }
-
-        public void setContractId(String contractId) {
-            this.contractId = contractId;
-        }
-
-        public String getContractType() {
-            return contractType;
-        }
-
-        public void setContractType(String contractType) {
-            this.contractType = contractType;
-        }
-
-        public String getVersionRange() {
-            return versionRange;
-        }
-
-        public void setVersionRange(String versionRange) {
-            this.versionRange = versionRange;
-        }
-
-        public Boolean getRequired() {
-            return required;
-        }
-
-        public void setRequired(Boolean required) {
-            this.required = required;
-        }
-
-        public String getPrivilegeAllowlistRef() {
-            return privilegeAllowlistRef;
-        }
-
-        public void setPrivilegeAllowlistRef(String privilegeAllowlistRef) {
-            this.privilegeAllowlistRef = privilegeAllowlistRef;
         }
     }
 

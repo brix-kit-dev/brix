@@ -28,13 +28,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -55,7 +58,6 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 import io.runtime.manifest.model.PluginManifest;
 import io.runtime.manifest.validation.ManifestValidationException;
 import io.runtime.manifest.validation.PluginManifestSchema;
-import io.runtime.manifest.version.BrixRange;
 
 /**
  * Standard-link queue item 17 (D152, D153): the loader takes only what the plugin manifest's JSON Schema allows, in
@@ -225,10 +227,7 @@ class PluginManifestVectorsTest {
             enabled: false
         """;
 
-    /**
-     * Where each class of the manifest model sits in {@link #BASE}, and the part of the schema that describes it. The
-     * model has a field for every property the schema allows; any further field it has is one the loader must refuse.
-     */
+    /** Where each class of the manifest model sits in {@link #BASE}, and the part of the schema that describes it. */
     private static final List<Section> SECTIONS = List.of(
         new Section("", PluginManifest.class, ""),
         new Section("metadata", PluginManifest.Metadata.class, "/definitions/metadata"),
@@ -290,9 +289,44 @@ class PluginManifestVectorsTest {
     }
 
     /**
-     * Every field the model has that a declaration's part of the schema leaves out, on that declaration: another
-     * entry's field, or an earlier name such as an endpoint's {@code handler} or an event's {@code schema}.
+     * The model has a field for what the schema takes and for nothing else, so that no code can read a name no manifest
+     * may have (convergence list 45x-5). Earlier names had stayed: {@code routes}, an event's {@code schema}.
      */
+    @Test
+    void theModelHasTheFieldsTheSchemaTakes() {
+        JsonNode schema = schema();
+        Map<Class<?>, Set<String>> taken = new LinkedHashMap<>();
+        for (Section section : SECTIONS) {
+            Set<String> names = taken.computeIfAbsent(section.model(), model -> new TreeSet<>());
+            schema.at(section.schemaPointer() + "/properties").propertyNames().forEach(names::add);
+        }
+        Map<Class<?>, Set<String>> held = new LinkedHashMap<>();
+        Stream.concat(Stream.of(PluginManifest.class), Stream.of(PluginManifest.class.getDeclaredClasses()))
+            .forEach(model -> held.put(model, Stream.of(model.getDeclaredFields())
+                .filter(field -> !field.isSynthetic() && !Modifier.isStatic(field.getModifiers()))
+                .map(PluginManifestVectorsTest::jsonName).collect(Collectors.toCollection(TreeSet::new))));
+
+        assertThat(held).containsExactlyInAnyOrderEntriesOf(taken);
+    }
+
+    /** The names a manifest had before the schema are refused like any other the schema does not take. */
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource({
+        "'', routes",
+        "endpoints.provides[0], id",
+        "endpoints.provides[0], handler",
+        "endpoints.provides[0], accessPolicy",
+        "queries.provides[0], id",
+        "queries.provides[0], schema",
+        "commands.provides[0], handler",
+        "events.publishes[0], id",
+        "events.publishes[0], schema"})
+    void anEarlierNameDoesNotLoad(String entry, String field) {
+        assertRefused(with(entry, field, JsonNodeFactory.instance.stringNode("sample")),
+            entry.isEmpty() ? field : entry + "." + field);
+    }
+
+    /** A query and a command, provided and consumed, share one class of the model: each takes only its own fields. */
     @TestFactory
     Stream<DynamicTest> noDeclarationTakesAFieldItsSchemaLeavesOut() {
         JsonNode schema = schema();
@@ -313,8 +347,7 @@ class PluginManifestVectorsTest {
         }
         // The fields queue item 17 found, among them: a run that generates none of them has stopped looking.
         assertThat(tests).extracting(DynamicTest::getDisplayName).contains("commands.consumes[0].handlerId",
-            "commands.provides[0].versionRange", "queries.provides[0].idempotencyPolicyRef", "routes",
-            "endpoints.provides[0].handler", "events.publishes[0].schema", "internalContracts.requires");
+            "commands.provides[0].versionRange", "queries.provides[0].idempotencyPolicyRef");
         return tests.stream();
     }
 

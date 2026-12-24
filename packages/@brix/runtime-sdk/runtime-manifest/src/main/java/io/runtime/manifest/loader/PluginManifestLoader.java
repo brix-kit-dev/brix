@@ -165,26 +165,6 @@ public final class PluginManifestLoader {
     }
 
     /**
-     * Loads the active plugin manifest resource from a class loader.
-     *
-     * @param classLoader class loader to search
-     * @return validated plugin manifest
-     */
-    public PluginManifest loadActiveFromClasspath(ClassLoader classLoader) {
-        ClassLoader effective = classLoader != null ? classLoader : Thread.currentThread().getContextClassLoader();
-        try (InputStream inputStream = effective.getResourceAsStream(
-                PluginManifestValidator.ACTIVE_MANIFEST_RESOURCE)) {
-            if (inputStream == null) {
-                throw new ManifestLoadException("Active plugin manifest not found in classpath: "
-                    + PluginManifestValidator.ACTIVE_MANIFEST_RESOURCE);
-            }
-            return load(inputStream);
-        } catch (IOException e) {
-            throw new ManifestLoadException("Failed to close plugin manifest classpath resource", e);
-        }
-    }
-
-    /**
      * Loads the active plugin manifest from the same artifact as the supplied
      * anchor type.
      *

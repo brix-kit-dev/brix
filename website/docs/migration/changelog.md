@@ -1273,6 +1273,13 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The names a plugin manifest had before its schema, in the runtime's model of it** (standard-link plan §11.1,
+  point 45x-5). No manifest could use them any more, so whoever read them found nothing.
+  - `PluginManifest` has no `routes`, an endpoint no `id`, `handler` or `accessPolicy`, a query or command no `id`,
+    `schema`, `handler`, `availability`, `idempotency` or `authorization`, an event no `id` or `schema`, and
+    `internalContracts` no `requires`, with the type `PluginManifest.RequiredInternalContract`.
+  - `PluginManifestLoader.loadActiveFromClasspath(ClassLoader)` took the first manifest it found, whoever's it was.
+    `loadActiveFromClasspath(Class)` and `findActiveFromClasspath(Class)` take the manifest of the type's artifact.
 - **The records of the descriptor before the plugin manifest** (standard-link plan §11.1, point 45x-4). The governance
   registry's `legacyTerms` and its status `legacy/migration-only`, which nothing read, are gone, and so is the module
   `io.brix:clean-baseline-scan`, the source scan of the move to v3.0.10 that nothing ran.

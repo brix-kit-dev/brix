@@ -504,9 +504,7 @@ public final class PluginManifestValidator {
         Set<String> ids = new HashSet<>();
         for (int i = 0; i < manifest.endpointDeclarations().size(); i++) {
             PluginManifest.Route route = manifest.endpointDeclarations().get(i);
-            String prefix = manifest.getEndpoints() != null && !manifest.getEndpoints().getProvides().isEmpty()
-                ? "endpoints.provides[" + i + "]"
-                : "routes[" + i + "]";
+            String prefix = "endpoints.provides[" + i + "]";
             if (route == null) {
                 result.addError(prefix, "Endpoint declaration is required");
                 continue;
@@ -718,26 +716,6 @@ public final class PluginManifestValidator {
             if (provided.getContractId() != null && !providedIds.add(provided.getContractId())) {
                 result.addError(prefix + ".contractId", "Duplicate internal contract id: "
                     + provided.getContractId());
-            }
-        }
-        Set<String> requiredIds = new HashSet<>();
-        for (int i = 0; i < contracts.getRequires().size(); i++) {
-            PluginManifest.RequiredInternalContract required = contracts.getRequires().get(i);
-            String prefix = "internalContracts.requires[" + i + "]";
-            if (required == null) {
-                result.addError(prefix, "Required internal contract is required");
-                continue;
-            }
-            requirePresent(result, prefix + ".contractId", required.getContractId());
-            requirePresent(result, prefix + ".contractType", required.getContractType());
-            requireRange(result, prefix + ".versionRange", required.getVersionRange());
-            if (required.getRequired() == null) {
-                result.addError(prefix + ".required", "Value is required");
-            }
-            requirePresent(result, prefix + ".privilegeAllowlistRef", required.getPrivilegeAllowlistRef());
-            if (required.getContractId() != null && !requiredIds.add(required.getContractId())) {
-                result.addError(prefix + ".contractId", "Duplicate internal contract id: "
-                    + required.getContractId());
             }
         }
     }
