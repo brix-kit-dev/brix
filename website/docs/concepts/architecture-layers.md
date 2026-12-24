@@ -22,7 +22,7 @@ Brix Framework implements a strict 5-layer architecture (Layer 0 through Layer 4
 │                                                                                          │
 │  Layer 3: Host Layer (Ultra-Thin Assembly Shell)                                        │
 │  ═══════════════════════════════════════════════════════════════════════════════════════│
-│  │ Standalone Host │ Embedded Host │ - Zero implementation code                        │
+│  │ Standalone Host │ - Zero implementation code                                        │
 │                                                                                          │
 │  Layer 2: Capability Layer                                                              │
 │  ═══════════════════════════════════════════════════════════════════════════════════════│
@@ -154,7 +154,7 @@ public class RedisStateStoreAdapter implements StateStoreCapability {
 
 **What it is:** Ultra-thin assembly shell
 **Content:** ONLY pom.xml + YAML + Boot class (<30 lines)
-**Examples:** `host-shell-standalone`, `host-shell-embedded`
+**Example:** `host-shell-standalone`
 
 ### Host Dependency Rules
 
@@ -171,7 +171,7 @@ public class RedisStateStoreAdapter implements StateStoreCapability {
 - **Full Platform**: All plugins + Standalone Host
 - **Solution Pack**: Curated plugin set for specific domain
 - **Plugin Bundle**: Multiple plugins sold together
-- **Single Plugin**: Individual plugin for Embedded mode
+- **Single Plugin**: One plugin on its own
 
 ## Dependency Flow Diagram
 

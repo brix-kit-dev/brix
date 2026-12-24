@@ -25,9 +25,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *
  * <h2>Architecture Position</h2>
  * <p>
- * This class defines capability scanning configuration properties, extracted from
- * the original Host layer's {@code StandaloneShellProperties.CapabilitiesConfig}
- * and enhanced. All Host modes (Standalone/Embedded) share this configuration structure.
+ * This class defines capability scanning configuration properties, the same for every host.
  * </p>
  *
  * <h2>Configuration Example</h2>

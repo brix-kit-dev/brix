@@ -151,7 +151,6 @@ class ArchitectureTest {
 | **Scope** | Classes within single app | Cross-plugin, cross-deployment |
 | **Configuration** | Code-based wiring | YAML/Host-driven assembly |
 | **Constraint Enforcement** | None | Architecture Guard red-lines |
-| **Deployment Mode Awareness** | No | Yes (Standalone/Embedded) |
 
 ## Next Steps
 

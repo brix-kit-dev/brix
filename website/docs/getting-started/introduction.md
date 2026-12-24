@@ -60,7 +60,7 @@ Brix enforces 8 core design constraints:
 |---|------------|-------------|
 | 1 | **Runtime Shell = Capability Model** | It's interfaces, not a framework or middleware |
 | 2 | **Plugins → Contracts Only** | No Kafka/Redis/HTTP client imports in plugins |
-| 3 | **Host Capability Equivalence** | Standalone and Embedded provide same interfaces |
+| 3 | **Host Capability Equivalence** | Every host gives plugins the same interfaces |
 | 4 | **Event-Based Plugin Communication** | Plugins communicate via events, never directly |
 | 5 | **Invisible Complexity** | Plugin devs only see Capability Contracts |
 | 6 | **Ultra-Thin Host** | Host = pom.xml + YAML + Boot class (<30 lines) |
@@ -88,15 +88,6 @@ Brix enforces 8 core design constraints:
 - Ultra-thin assembly shell
 - Zero implementation code
 - Configuration-driven capability selection
-
-## Deployment Modes
-
-| Mode | Description | Use Case |
-|------|-------------|----------|
-| **Standalone** | Full platform deployment | Customer buys complete product |
-| **Embedded** | Plugin as independent service | Plugin embedded in customer's system |
-
-Both modes provide **identical Capability Contracts** - your plugin code doesn't change.
 
 ## Next Steps
 

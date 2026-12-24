@@ -73,11 +73,7 @@ import io.runtime.sdk.annotation.Since;
  * }</pre>
  * 
  * <h3>Implementation Notes</h3>
- * <p>This interface is implemented by the Host layer:</p>
- * <ul>
- *   <li>Full Product Host: Redis implementation</li>
- *   <li>Embedded Host: Local ConcurrentHashMap or customer system-provided cache</li>
- * </ul>
+ * <p>{@code infra-adapter-redis} implements it on Redis.</p>
  * 
  * @author Runtime SDK Team
  * @since 3.0.0

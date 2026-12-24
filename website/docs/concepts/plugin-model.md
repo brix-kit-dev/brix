@@ -12,7 +12,8 @@ A **Plugin** is the smallest deployable and sellable business unit in Brix. It c
 ## Plugin Definition
 
 :::info Key Concept
-A plugin is self-contained. It can run in any host (Standalone or Embedded) without code changes.
+A plugin is self-contained. It runs, without code changes, in any host that has an adapter for what its manifest
+requires.
 :::
 
 ```mermaid

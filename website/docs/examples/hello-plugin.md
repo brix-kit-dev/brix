@@ -588,8 +588,8 @@ a Maven dependency, and the runtime finds `HelloPlugin` through its services fil
    `hello-plugin-api`.
 3. Give the host what the plugin needs:
    - the runtime, `io.brix:runtime-orchestrator`, and `spring-boot-starter-webmvc`;
-   - a `StateStoreCapability`, the one capability the manifest requires: `io.brix:infra-adapter-redis` for Redis, or
-     `io.brix:infra-adapter-simple` with `brix.infra.simple.enabled=true` for an in-memory store;
+   - a `StateStoreCapability`, the one capability the manifest requires: `io.brix:infra-adapter-redis`, with a Redis
+     that `spring.data.redis.host` names;
    - the identity provider your platform uses, because the endpoint requires a signed-in tenant member.
 4. List the plugin as required, so that the host is not ready without it:
 

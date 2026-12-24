@@ -995,7 +995,7 @@ You've created a complete plugin following Brix architecture:
 
 The Architecture Guard's plugin rules pass, so your plugin is:
 - Infrastructure agnostic
-- Portable between Standalone/Embedded modes
+- Portable: any host with the adapters it needs runs it
 - Easily testable with mocks
 
 ## Next Steps

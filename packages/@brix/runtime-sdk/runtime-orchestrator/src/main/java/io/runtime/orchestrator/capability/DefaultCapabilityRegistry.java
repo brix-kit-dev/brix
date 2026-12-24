@@ -49,11 +49,6 @@ import io.runtime.sdk.internalcontract.RuntimeModuleIdentity;
  * definitions, while implementations should reside in the orchestration or capability
  * implementation layers.
  * </p>
- * <p>
- * This class evolved from the original {@code StandaloneCapabilityRegistry} in
- * host-shell-standalone, serving as a common default implementation reused or extended
- * by various Hosts (Standalone/Embedded), eliminating duplicate code between Host modes.
- * </p>
  *
  * <h2>Core Features</h2>
  * <ul>

@@ -107,7 +107,7 @@ public final class BrixArchitectureRules {
     /**
      * Host layer rule profile (relaxed constraints).
      *
-     * <p>For host-shell-standalone and host-shell-embedded.
+     * <p>For host-shell-standalone.
      * Host layer may use infrastructure adapters and Spring APIs directly,
      * but still follows HTTP client and event publishing constraints.</p>
      *

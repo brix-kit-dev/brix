@@ -37,7 +37,6 @@
           - infra-adapter-database: Database capability implementation
           - infra-adapter-minio: Object storage capability implementation
           - infra-adapter-otel: OpenTelemetry observability implementation
-          - infra-adapter-simple: Lightweight in-memory implementation
         - web/     Frontend Web TypeScript adapters
         - mobile/  Frontend Mobile TypeScript adapters
         
@@ -83,7 +82,6 @@
         <module>packages/server/infra-adapter-redis</module>
         <module>packages/server/infra-adapter-database</module>
         <module>packages/server/infra-adapter-minio</module>
-        <module>packages/server/infra-adapter-simple</module>
         <module>packages/server/infra-adapter-outbox</module>
         <module>packages/server/infra-adapter-persistence-jpa</module>
         <module>packages/server/infra-adapter-otel</module>

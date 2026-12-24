@@ -55,7 +55,6 @@ import io.runtime.sdk.capability.registry.CapabilityLevel;
  * <h3>Usage Scenarios</h3>
  * <ul>
  *   <li><b>Distributed Systems</b>: Zero coordination required between nodes</li>
- *   <li><b>Embedded Mode</b>: When running as SDK within customer's system</li>
  *   <li><b>Testing</b>: Simple setup without worker ID configuration</li>
  * </ul>
  *

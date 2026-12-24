@@ -117,7 +117,7 @@ public class IdgenAutoConfiguration {
      *
      * <p>This strategy is suitable for:</p>
      * <ul>
-     *   <li>Embedded mode deployments where Snowflake coordination is not available</li>
+     *   <li>Hosts that cannot be given a worker id of their own</li>
      *   <li>Development and testing environments</li>
      *   <li>Scenarios where ID ordering is not required</li>
      * </ul>

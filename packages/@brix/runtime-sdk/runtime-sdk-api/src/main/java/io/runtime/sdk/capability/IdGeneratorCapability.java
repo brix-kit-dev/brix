@@ -73,11 +73,8 @@ import io.runtime.sdk.annotation.Since;
  * }</pre>
  *
  * <h3>Implementation Notes</h3>
- * <p>This interface is implemented by the Host layer:</p>
- * <ul>
- *   <li>Standalone Host: Snowflake algorithm with worker ID</li>
- *   <li>Embedded Host: UUID or customer-provided ID generator</li>
- * </ul>
+ * <p>{@code infra-adapter-idgen} implements it: with Snowflake ids, for which each host needs a worker id of its own,
+ * or with UUIDs.</p>
  *
  * <p><b>ID Generation Capability Contract</b></p>
  * <p>Provides distributed unique ID generation capability. Plugins use this interface to generate unique identifiers:</p>

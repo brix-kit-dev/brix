@@ -71,10 +71,7 @@ import io.runtime.sdk.annotation.Since;
  * }</pre>
  * 
  * <h3>Implementation Notes</h3>
- * <ul>
- *   <li>Full Product Host: OpenTelemetry + Prometheus + Jaeger</li>
- *   <li>Embedded Host: SLF4J logging + basic metrics</li>
- * </ul>
+ * <p>{@code infra-adapter-otel} implements it on OpenTelemetry.</p>
  * 
  * @author Runtime SDK Team
  * @since 3.0.0

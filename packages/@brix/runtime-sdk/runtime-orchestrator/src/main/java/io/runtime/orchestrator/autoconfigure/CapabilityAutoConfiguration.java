@@ -47,10 +47,8 @@ import io.runtime.sdk.capability.registry.CapabilityRegistry;
  *
  * <h2>Architecture Position</h2>
  * <p>
- * This class extracts common capability scanning logic from host-shell-standalone's
- * {@code StandaloneShellAutoConfiguration} and host-shell-embedded's 
- * {@code EmbeddedShellAutoConfiguration}. Follows the <b>Ultra-Thin Host</b> principle:
- * Host layer only handles assembly configuration and Import, containing no business logic.
+ * A host brings the adapters and scans nothing itself (<b>Ultra-Thin Host</b>); this class finds the capabilities
+ * they implement.
  * </p>
  *
  * <h2>Core Responsibilities</h2>

@@ -44,8 +44,7 @@ packages/
 │   ├── infra-adapter-minio/
 │   ├── infra-adapter-otel/
 │   ├── infra-adapter-outbox/
-│   ├── infra-adapter-redis/
-│   └── infra-adapter-simple/
+│   └── infra-adapter-redis/
 ├── web/
 │   ├── infra-adapter-http-web/
 │   ├── infra-adapter-iframe-web/

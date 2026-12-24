@@ -30,7 +30,7 @@ Brix implements the **Runtime Shell Architecture** (v3.0.7), a design pattern th
 | Benefit | Description |
 |---------|-------------|
 | **Infrastructure Agnostic** | Plugins never import Kafka, Redis, or database clients |
-| **Portable** | Same plugin runs in Standalone or Embedded mode |
+| **Portable** | The same plugin runs in any host that has the adapters it needs |
 | **Testable** | Mock capabilities easily, no infrastructure needed |
 | **Governable** | Architecture Guard enforces 13 red-line rules |
 

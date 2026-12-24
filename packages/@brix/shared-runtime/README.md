@@ -25,7 +25,7 @@ In Module Federation environments, proper runtime dependency management is criti
 
 ```
 ┌─────────────────────────────────────────────────────────�?
-�? Layer 3: Host Shell (Standalone/Embedded)              �?
+�? Layer 3: Host Shell                                    �?
 �? - Uses getHostSharedConfig() with eager: true          �?
 �? - Provides runtime dependencies to all plugins         �?
 └─────────────────────────────────────────────────────────�?

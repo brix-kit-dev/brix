@@ -1306,6 +1306,11 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **What only the embedded host used** (standard-link plan §11.1, point 45y). That host of brix-enterprise ran nowhere:
+  it had no database and no Kafka, so no plugin that keeps data or exchanges messages could run on it, and nobody could
+  sign in. It is gone, and so are `infra-adapter-simple`, a state store and locks in the memory of one process, with the
+  settings under `brix.infra.simple`, and `AbstractShellProperties` of platform-common-starter. The runtime keeps the
+  host mode `EMBEDDED`, which the root blueprint describes (BRX-RS-HOST-005, LIFE-018).
 - **The empty defaults of the message stores, and the messaging parts' forms only tests used** (standard-link plan
   §11.1, point 45x-7).
   - `OutboxMessageStore`, `EventInboxStore`, `OwnerCommandIdempotency` and `CommandProviders` have no default methods. A

@@ -18,7 +18,7 @@
  * Capability Registry Implementation Package.
  *
  * <p>This package provides default implementation of {@link io.runtime.sdk.capability.registry.CapabilityRegistry} interface,
- * belonging to the orchestration layer (runtime-orchestrator), reused by various Host modes.</p>
+ * belonging to the orchestration layer (runtime-orchestrator).</p>
  *
  * <h2>Core Components</h2>
  * <ul>
@@ -30,7 +30,7 @@
  * <p>
  * Contract interfaces ({@code CapabilityRegistry}, {@code @Capability}, {@code CapabilityDescriptor})
  * are defined in {@code runtime-sdk-api} (contract layer), this package provides their common default implementation.
- * Both Standalone and Embedded Hosts manage capability registration through this implementation.
+ * Every host registers its capabilities through this implementation.
  * </p>
  *
  * @since 3.0.0
