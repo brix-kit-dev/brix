@@ -23,17 +23,16 @@ class CommandMessagesTest {
 
     @Test
     void thePayloadInTheColumnIsTheVector() {
-        String column = CommandMessages.encode(PayloadVectors.CHARGE, "ChargeCard", "o-7", "user-1");
-
-        // The command type as the scope, for a host of the version before, which reads it (convergence list 45n-2).
+        // It names no scope of its key (convergence list point 45z).
         assertEquals("{\"payload\":" + PayloadVectors.CHARGE_JSON
-            + ",\"idempotencyScope\":\"ChargeCard\",\"idempotencyKey\":\"o-7\",\"actorId\":\"user-1\"}", column);
+            + ",\"idempotencyKey\":\"o-7\",\"actorId\":\"user-1\"}",
+            CommandMessages.encode(PayloadVectors.CHARGE, "o-7", "user-1"));
     }
 
     @Test
     void theProviderReadsThePayloadWithEveryDigitAndScale() {
         CommandMessages.Decoded decoded = CommandMessages.decode(
-            CommandMessages.encode(PayloadVectors.CHARGE, "ChargeCard", "o-7", null), Charge.class);
+            CommandMessages.encode(PayloadVectors.CHARGE, "o-7", null), Charge.class);
 
         assertEquals(PayloadVectors.CHARGE, decoded.payload(), "every member as sent: amount 10.50, not 10.5");
         assertEquals("o-7", decoded.idempotencyKey());
@@ -45,7 +44,7 @@ class CommandMessagesTest {
         // As the host's mapper wrote it: a null member, and the members in another order.
         String before = "{\"payload\":" + PayloadVectors.CHARGE_REWRITTEN.replace("{\"line\"", "{\"note\": null, \"line\"")
             + ",\"idempotencyScope\":\"order\",\"idempotencyKey\":\"o-7\"}";
-        String now = CommandMessages.encode(PayloadVectors.CHARGE, "ChargeCard", "o-7", null);
+        String now = CommandMessages.encode(PayloadVectors.CHARGE, "o-7", null);
 
         assertEquals(PayloadVectors.CHARGE, CommandMessages.decode(before, Charge.class).payload());
         assertEquals(CommandMessages.decode(now, Charge.class).fingerprint(),
@@ -55,11 +54,11 @@ class CommandMessagesTest {
     }
 
     @Test
-    void aColumnIsReadWithoutTheScopeTheRuntimeNoLongerReads() {
-        // Convergence list point 45n-2: the runtime derives the scope of the key and reads none from the column, so a
-        // column without one is read like any other.
-        CommandMessages.Decoded decoded = CommandMessages.decode(
-            "{\"payload\":" + PayloadVectors.CHARGE_JSON + ",\"idempotencyKey\":\"o-7\"}", Charge.class);
+    void aColumnThatStillNamesAScopeIsReadLikeAnyOther() {
+        // The version before point 45z wrote the command type as the scope: such commands may wait in an outbox or a
+        // topic, and such a host may run beside this one.
+        CommandMessages.Decoded decoded = CommandMessages.decode("{\"payload\":" + PayloadVectors.CHARGE_JSON
+            + ",\"idempotencyScope\":\"ChargeCard\",\"idempotencyKey\":\"o-7\"}", Charge.class);
 
         assertEquals(PayloadVectors.CHARGE, decoded.payload());
         assertEquals("o-7", decoded.idempotencyKey());
@@ -68,8 +67,8 @@ class CommandMessagesTest {
     @Test
     void aColumnWithoutItsKeyOrItsPayloadIsNoCommand() {
         assertThrows(IllegalArgumentException.class, () -> CommandMessages.decode(
-            "{\"payload\":" + PayloadVectors.CHARGE_JSON + ",\"idempotencyScope\":\"ChargeCard\"}", Charge.class));
+            "{\"payload\":" + PayloadVectors.CHARGE_JSON + "}", Charge.class));
         assertThrows(IllegalArgumentException.class, () -> CommandMessages.decode(
-            "{\"idempotencyScope\":\"ChargeCard\",\"idempotencyKey\":\"o-7\"}", Charge.class));
+            "{\"idempotencyKey\":\"o-7\"}", Charge.class));
     }
 }

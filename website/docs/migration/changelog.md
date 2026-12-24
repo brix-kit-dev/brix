@@ -498,8 +498,7 @@ All notable changes to Brix Framework are documented here.
   no scope from the command: a handler's `CommandEnvelope.idempotencyScope()` and `IdempotencyContext.scope()` are the
   command type. The generated clients always named the type, so nothing changes for them. A key that the string
   submission, removed below, took under another scope before the upgrade is not found after it; no caller in either
-  repository named one. The command still carries the type as `idempotencyScope`, which this runtime does not read, for
-  a host that goes back to the version before.
+  repository named one.
 - **The runtime fills in no partition key or event id** (standard-link plan §11.1, point 45n-1). An event whose
   `getRoutingKey()` was null or blank went out with its event id as the partition key. It is now refused in the publish
   call with `event.invalid` (`partition_key_missing`), whatever the reliability, before anything is written or sent. An
@@ -1306,6 +1305,15 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The second copies in a message on its way** (standard-link plan §11.1, point 45z).
+  - A command's payload column, and with it the `payload` of its Kafka record, no longer names the command type as
+    `idempotencyScope`. Only a host from before point 45n-2 read it: it parks a command of this version, so none may run
+    beside this version or take over from it.
+  - A Kafka record no longer repeats its envelope in eleven headers, `messageId`, `eventId`, `messageKind`,
+    `eventType`, `schemaVersion`, `reliability`, `producerPluginId`, `scope`, `tenantId`, `correlationId` and
+    `causationId`: nothing in the platform read them. The record's value has them all, under the same names; a tool of
+    your own that read a header reads the value. The headers keep the trace, `traceparent` and `tracestate`, where
+    tracing tools look for it, and a parked record keeps the ones that say why, when and from where it was parked.
 - **What only the embedded host used** (standard-link plan §11.1, point 45y). That host of brix-enterprise ran nowhere:
   it had no database and no Kafka, so no plugin that keeps data or exchanges messages could run on it, and nobody could
   sign in. It is gone, and so are `infra-adapter-simple`, a state store and locks in the memory of one process, with the

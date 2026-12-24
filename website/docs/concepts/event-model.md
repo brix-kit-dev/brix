@@ -28,14 +28,16 @@ Every message travels in the same canonical envelope, built by the runtime rathe
 | Field | Meaning |
 |---|---|
 | `eventId` / `messageId` | Unique id; it never changes, including on retry, replay or republish |
-| `messageKind`, `messageType`, `schemaVersion` | EVENT or COMMAND, the declared type, and the version of its schema |
+| `messageKind`, `messageType`, `schemaVersion` | EVENT or COMMAND, the declared type (a Kafka record names it `eventType`, of a command too), and the version of its schema |
 | `producerPluginId` | The plugin that published it, bound by the runtime from the publishing code |
 | `scope`, `tenantId` | TENANT with its tenant, or PLATFORM with none; the tenant must be one the publishing unit of work reaches |
 | `partitionKey` | The key whose order subscribers see within the type (the event's routing key) |
 | `traceparent`, `tracestate` | The trace of the call it was sent in, or a new one outside any call |
 | `correlationId`, `causationId` | The message's own id, and nothing: the runtime does not pass them on from one message to the next yet |
-| `payload` | The JSON the schema describes |
+| `payload` | The JSON the schema describes; in a command's record it stands beside the idempotency key and the user the sender acts for |
 | `reliability` | CRITICAL, STANDARD or BEST_EFFORT, from the manifest |
+
+On Kafka the envelope is the record's value. The record's headers carry only the trace.
 
 ## Reliability
 

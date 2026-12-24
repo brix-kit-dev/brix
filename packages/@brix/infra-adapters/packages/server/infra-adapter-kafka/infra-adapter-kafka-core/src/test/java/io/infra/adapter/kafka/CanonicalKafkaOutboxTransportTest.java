@@ -16,10 +16,12 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -87,7 +89,7 @@ class CanonicalKafkaOutboxTransportTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void publishesCanonicalEnvelopeWithPartitionKeyAndHeaders() throws Exception {
+    void publishesTheEnvelopeWithItsPartitionKeyAndOnlyItsTraceInTheHeaders() throws Exception {
         mockSendSuccess("prod-brix.event.TenantFirstOwnerAccepted");
         CanonicalOutboxMessage message = message("{\"tenantId\":100,\"memberId\":200}");
 
@@ -98,14 +100,17 @@ class CanonicalKafkaOutboxTransportTest {
         assertThat(record.topic()).isEqualTo("prod-brix.event.TenantFirstOwnerAccepted");
         verify(broker).ensureEventTopics(Set.of("TenantFirstOwnerAccepted"));
         assertThat(record.key()).isEqualTo("tenant-100");
-        assertHeader(record, "messageId", "msg-1");
-        assertHeader(record, "eventId", "evt-1");
-        assertHeader(record, "eventType", "TenantFirstOwnerAccepted");
-        assertHeader(record, "tenantId", "100");
+        // Convergence list point 45z: the envelope says the rest, once.
+        assertThat(headers(record))
+            .isEqualTo(Map.of("traceparent", message.traceparent(), "tracestate", "brix=tenant"));
         Map<String, Object> envelope = objectMapper.readValue(record.value(), new TypeReference<>() {
         });
         assertThat(envelope.get("messageId")).isEqualTo("msg-1");
         assertThat(envelope.get("eventId")).isEqualTo("evt-1");
+        assertThat(envelope.get("messageKind")).isEqualTo("EVENT");
+        assertThat(envelope.get("eventType")).isEqualTo("TenantFirstOwnerAccepted");
+        assertThat(envelope.get("producerPluginId")).isEqualTo("platform-tenant");
+        assertThat(envelope.get("tenantId")).isEqualTo(100);
         assertThat(envelope.get("partitionKey")).isEqualTo("tenant-100");
         assertThat((Map<String, Object>) envelope.get("payload")).containsEntry("tenantId", 100);
     }
@@ -234,6 +239,7 @@ class CanonicalKafkaOutboxTransportTest {
 
         verify(kafkaTemplate).send(recordCaptor.capture());
         assertThat(recordCaptor.getValue().topic()).isEqualTo("prod-brix.command.TenantFirstOwnerAccepted");
+        assertThat(headers(recordCaptor.getValue())).containsOnlyKeys("traceparent", "tracestate");
         verify(broker).ensureCommandTopics(Set.of("TenantFirstOwnerAccepted"));
     }
 
@@ -341,8 +347,10 @@ class CanonicalKafkaOutboxTransportTest {
             1);
     }
 
-    private static void assertHeader(ProducerRecord<String, String> record, String key, String expected) {
-        assertThat(record.headers().lastHeader(key)).isNotNull();
-        assertThat(new String(record.headers().lastHeader(key).value())).isEqualTo(expected);
+    private static Map<String, String> headers(ProducerRecord<String, String> record) {
+        Map<String, String> headers = new TreeMap<>();
+        record.headers().forEach(header ->
+            headers.put(header.key(), new String(header.value(), StandardCharsets.UTF_8)));
+        return headers;
     }
 }

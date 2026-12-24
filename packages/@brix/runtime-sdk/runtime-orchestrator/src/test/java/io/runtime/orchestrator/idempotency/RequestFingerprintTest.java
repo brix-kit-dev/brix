@@ -75,17 +75,18 @@ class RequestFingerprintTest {
 
     @Test
     void aCommandsFingerprintIsOfItsPayloadAloneWhateverItsKeyUserOrStoredForm() {
-        // The outbox's JSONB reorders members; the key, its scope and the user are not the request's content.
+        // The outbox's JSONB reorders members; the key, a scope that an earlier version wrote and the user are not the
+        // request's content.
         record Reserve(String sku, int quantity) {
         }
-        String sent = CommandMessages.encode(new Reserve("sku-1", 2), "ReserveStock", "o-7", "user-1");
+        String sent = CommandMessages.encode(new Reserve("sku-1", 2), "o-7", "user-1");
         String stored = "{\"actorId\": \"user-2\", \"payload\": {\"quantity\": 2, \"sku\": \"sku-1\"},"
             + " \"idempotencyKey\": \"o-8\", \"idempotencyScope\": \"other\"}";
 
         assertEquals(CommandMessages.decode(sent, Reserve.class).fingerprint(),
             CommandMessages.decode(stored, Reserve.class).fingerprint());
         assertNotEquals(CommandMessages.decode(sent, Reserve.class).fingerprint(), CommandMessages.decode(
-            CommandMessages.encode(new Reserve("sku-1", 3), "ReserveStock", "o-7", "user-1"), Reserve.class)
+            CommandMessages.encode(new Reserve("sku-1", 3), "o-7", "user-1"), Reserve.class)
             .fingerprint());
     }
 

@@ -315,14 +315,13 @@ class OwnerCommandBusTest {
     }
 
     @Test
-    void theColumnCarriesTheCommandTypeAsItsScope() {
-        // Root BRX-RS-MESSAGE-014 item 1, convergence list point 45n-2: the sender names no scope. The column carries
-        // the type for a host of the version before, which reads it; this runtime derives the scope and reads none.
+    void theColumnHoldsThePayloadAndTheKeyAndNamesNoScope() {
+        // Root BRX-RS-MESSAGE-014 item 1, convergence list points 45n-2 and 45z: the provider's runtime derives the
+        // scope of the key from the sender, the tenant and the command type.
         CommandSubmission submitted = bus.send(command(new Reserve("sku-1"), "o-8", null));
 
-        String column = jdbc.queryForObject("SELECT payload FROM " + outbox + " WHERE message_id = ?", String.class,
-            submitted.commandId());
-        assertTrue(column.contains("\"idempotencyScope\":\"stock.hold\""), column);
+        assertEquals("{\"payload\":{\"sku\":\"sku-1\"},\"idempotencyKey\":\"o-8\"}", jdbc.queryForObject(
+            "SELECT payload FROM " + outbox + " WHERE message_id = ?", String.class, submitted.commandId()));
     }
 
     @Test
@@ -465,7 +464,7 @@ class OwnerCommandBusTest {
         inUnitOfWork(TenantScope.none(),
             status -> bus.send(command(exactly, "order-8", null)));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM " + outbox, Integer.class),
-            "a payload of exactly the limit is written, with its key and scope around it");
+            "a payload of exactly the limit is written, with its key beside it");
     }
 
     @Test

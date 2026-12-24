@@ -595,7 +595,7 @@ public abstract class EventTransportConformance {
 
     @Test
     void aCommandAtTheSizeLimitReachesItsProviderWhole() {
-        // D242 (MESSAGE-034 item 4): a command too, whose record also carries its key and scope.
+        // D242 (MESSAGE-034 item 4): a command too, whose record also carries its key.
         CanonicalOutboxMessage committed = world.submitAtLimit("command-1", "order-7");
         String sku = skuOf(committed);
         assertAtTheLimit(MessagePayloads.write(new ConformanceWorld.Reserve(sku, null)));

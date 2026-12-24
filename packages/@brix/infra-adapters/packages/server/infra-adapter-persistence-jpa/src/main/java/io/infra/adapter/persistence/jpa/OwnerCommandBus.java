@@ -196,10 +196,7 @@ final class OwnerCommandBus implements CommandSender {
                 "limit", String.valueOf(PayloadLimit.MAX_BYTES)), null);
         }
         try {
-            // The sender names no scope: the provider's runtime derives it from the sender, the tenant and the type,
-            // and the column carries the type only for a host of the version before (convergence list point 45n-2).
-            return CommandMessages.encode(command.payload(), command.commandType(), command.idempotencyKey(),
-                command.actorId());
+            return CommandMessages.encode(command.payload(), command.idempotencyKey(), command.actorId());
         } catch (JacksonException unwritable) {
             throw invalid(command, unwritable);
         }

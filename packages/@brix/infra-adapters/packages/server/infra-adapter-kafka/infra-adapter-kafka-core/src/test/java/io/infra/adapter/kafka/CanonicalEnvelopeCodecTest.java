@@ -61,6 +61,24 @@ class CanonicalEnvelopeCodecTest {
     }
 
     @Test
+    void theValueOfARecordIsThisText() throws Exception {
+        // Root BRX-RS-MESSAGE-021, MESSAGE-032: hosts of two versions read each other's records, and only the value
+        // says what a message is (convergence list point 45z). So no member changes its name, not in both directions at
+        // once either.
+        assertThat(envelopes.write(new CanonicalOutboxMessage("msg-1", "evt-1", "EVENT", "TenantFirstOwnerAccepted",
+            "1.0.0", "CRITICAL", "platform-tenant", "TENANT", 910001L, "910001",
+            OffsetDateTime.parse("2026-10-29T08:59:00.123Z"), "corr-1", "cause-1",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", "brix=tenant", "{\"memberId\":7}", 4)))
+            .isEqualTo("{\"messageId\":\"msg-1\",\"eventId\":\"evt-1\",\"messageKind\":\"EVENT\","
+                + "\"eventType\":\"TenantFirstOwnerAccepted\",\"schemaVersion\":\"1.0.0\",\"reliability\":\"CRITICAL\","
+                + "\"producerPluginId\":\"platform-tenant\",\"scope\":\"TENANT\",\"tenantId\":910001,"
+                + "\"occurredAt\":\"2026-10-29T08:59:00.123Z\",\"correlationId\":\"corr-1\","
+                + "\"causationId\":\"cause-1\","
+                + "\"traceparent\":\"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\","
+                + "\"tracestate\":\"brix=tenant\",\"partitionKey\":\"910001\",\"payload\":{\"memberId\":7}}");
+    }
+
+    @Test
     void aPlatformEnvelopeHasNoTenant() throws Exception {
         CanonicalOutboxMessage written = new CanonicalOutboxMessage("msg-2", "evt-2", "EVENT", "IdentityAuditFactRecorded",
             "1.0.0", "CRITICAL", "platform-identity", "PLATFORM", null, "IDENTITY:7",

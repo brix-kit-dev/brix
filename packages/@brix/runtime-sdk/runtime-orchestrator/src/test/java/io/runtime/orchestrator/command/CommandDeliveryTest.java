@@ -850,23 +850,11 @@ class CommandDeliveryTest {
     }
 
     @Test
-    void aCommandWhoseColumnNamesNoScopeRuns() {
-        // The runtime reads no scope from the column (convergence list point 45n-2).
-        deliver(withScope(command("c-1", "order-7", "app-orders", "1.0.0"), null));
-
-        assertEquals(List.of("c-1"), handler.handled.stream().map(invocation -> invocation.command().commandId())
-            .toList());
-        assertTrue(keys.contains("app-stock/reserve-stock.v1/app-orders|platform|ReserveStock/order-7"),
-            keys.toString());
-    }
-
-    @Test
     void aDiscardedCommandIsRecordedUnderTheScopeTheRuntimeDerives() {
         delivery.discarded("app-stock", "reserve-stock.v1",
             withScope(command("c-3", "order-9", "app-orders", "1.0.0", 42L, null), "order"), "COMMAND_HANDLER_FAILED");
-        // A column with its key but no scope was not recorded: its key could not be matched to a scope.
         delivery.discarded("app-stock", "reserve-stock.v1",
-            withScope(command("c-4", "order-10", "app-orders", "1.0.0", 42L, null), null), "COMMAND_HANDLER_FAILED");
+            command("c-4", "order-10", "app-orders", "1.0.0", 42L, null), "COMMAND_HANDLER_FAILED");
 
         assertEquals(List.of("c-3 app-orders|42|ReserveStock", "c-4 app-orders|42|ReserveStock"),
             outcomes.stream().map(outcome -> outcome.commandId() + " " + outcome.idempotencyScope()).toList());
@@ -918,15 +906,14 @@ class CommandDeliveryTest {
             Long tenantId, String actorId, Reserve payload) {
         return new CanonicalOutboxMessage(commandId, commandId, "COMMAND", "ReserveStock", version, "STANDARD", producer,
             tenantId == null ? "PLATFORM" : "TENANT", tenantId, key, OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC),
-            commandId, null, null, null, CommandMessages.encode(payload, "ReserveStock", key, actorId), 1);
+            commandId, null, null, null, CommandMessages.encode(payload, key, actorId), 1);
     }
 
-    /** The command with a column that names {@code scope} as its idempotency scope, or names none when it is null. */
+    /** The command with a column that names {@code scope} as its idempotency scope, as earlier versions wrote one. */
     private static CanonicalOutboxMessage withScope(CanonicalOutboxMessage command, String scope) {
-        String written = "\"idempotencyScope\":\"ReserveStock\",";
-        assertTrue(command.payload().contains(written), command.payload());
-        String column = command.payload().replace(written,
-            scope == null ? "" : "\"idempotencyScope\":\"" + scope + "\",");
+        String key = "\"idempotencyKey\":";
+        assertTrue(command.payload().contains(key), command.payload());
+        String column = command.payload().replace(key, "\"idempotencyScope\":\"" + scope + "\"," + key);
         return new CanonicalOutboxMessage(command.messageId(), command.eventId(), command.messageKind(),
             command.messageType(), command.schemaVersion(), command.reliability(), command.producerPluginId(),
             command.scope(), command.tenantId(), command.partitionKey(), command.occurredAt(), command.correlationId(),

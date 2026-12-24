@@ -161,7 +161,7 @@ public final class CanonicalKafkaOutboxTransport implements OutboxTransport {
             null,
             message.partitionKey(),
             writeEnvelope(message),
-            headers(message));
+            trace(message));
         try {
             CompletableFuture<SendResult<String, String>> future = kafkaTemplate.send(record);
             future.get(publishTimeout.plus(VERDICT_MARGIN).toMillis(), TimeUnit.MILLISECONDS);
@@ -233,19 +233,13 @@ public final class CanonicalKafkaOutboxTransport implements OutboxTransport {
         }
     }
 
-    private Headers headers(CanonicalOutboxMessage message) {
+    /**
+     * The record's headers: its W3C trace context, where tracing tools look for it (root BRX-RS-OTEL-002, OTEL-005).
+     * Everything else a message says is in its envelope, the record's value, and only there (convergence list point
+     * 45z).
+     */
+    private static Headers trace(CanonicalOutboxMessage message) {
         RecordHeaders headers = new RecordHeaders();
-        add(headers, "messageId", message.messageId());
-        add(headers, "eventId", message.eventId());
-        add(headers, "messageKind", message.messageKind());
-        add(headers, "eventType", message.messageType());
-        add(headers, "schemaVersion", message.schemaVersion());
-        add(headers, "reliability", message.reliability());
-        add(headers, "producerPluginId", message.producerPluginId());
-        add(headers, "scope", message.scope());
-        add(headers, "tenantId", message.tenantId() == null ? null : String.valueOf(message.tenantId()));
-        add(headers, "correlationId", message.correlationId());
-        add(headers, "causationId", message.causationId());
         add(headers, "traceparent", message.traceparent());
         add(headers, "tracestate", message.tracestate());
         return headers;

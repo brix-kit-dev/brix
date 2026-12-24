@@ -243,7 +243,7 @@ class PayloadHostSettingsTest {
             payloads.put(String.valueOf(row.get("message_kind")), String.valueOf(row.get("payload"))));
         assertEquals(PayloadVectors.CHARGE_JSON, payloads.get("EVENT"), "the event the outbox records");
         assertEquals("{\"payload\":" + PayloadVectors.CHARGE_JSON
-            + ",\"idempotencyScope\":\"stock.hold\",\"idempotencyKey\":\"o-7\"}", payloads.get("COMMAND"),
+            + ",\"idempotencyKey\":\"o-7\"}", payloads.get("COMMAND"),
             "the command the outbox records");
         assertEquals(1, bestEffort.size());
         assertEquals(PayloadVectors.CHARGE_JSON, bestEffort.get(0).payload(), "the BEST_EFFORT event sent");

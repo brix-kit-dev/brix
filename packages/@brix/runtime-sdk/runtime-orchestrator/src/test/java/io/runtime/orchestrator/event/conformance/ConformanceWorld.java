@@ -409,7 +409,7 @@ public final class ConformanceWorld {
         CanonicalOutboxMessage message = new CanonicalOutboxMessage(commandId, commandId, "COMMAND", COMMAND, "1.0.0",
             "STANDARD", PUBLISHER, tenantId == null ? "PLATFORM" : "TENANT", tenantId, idempotencyKey,
             OffsetDateTime.now(ZoneOffset.UTC), "correlation-" + commandId, null, TRACEPARENT, "conformance=1",
-            CommandMessages.encode(content, COMMAND, idempotencyKey, actorId), 0);
+            CommandMessages.encode(content, idempotencyKey, actorId), 0);
         outbox.append(message);
         return message;
     }

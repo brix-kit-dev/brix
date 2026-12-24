@@ -21,11 +21,11 @@ import io.runtime.orchestrator.idempotency.RequestFingerprint;
  * The payload column of a canonical command message (root BRX-RS-MESSAGE-010): the typed payload with the business
  * idempotency key, which the provider's runtime needs before it runs the handler (MESSAGE-014).
  *
- * <pre>{"payload": {...}, "idempotencyScope": "...", "idempotencyKey": "...", "actorId": "..."}</pre>
+ * <pre>{"payload": {...}, "idempotencyKey": "...", "actorId": "..."}</pre>
  *
- * <p>The runtime derives the scope of the key from the sender, the tenant and the command type, and reads none from
- * the column: a sender names no scope (MESSAGE-014 item 1; convergence list point 45n-2). It still writes the type as
- * {@code idempotencyScope}, for a host of the version before, which reads it.</p>
+ * <p>The runtime derives the scope of the key from the sender, the tenant and the command type: a sender names none,
+ * and the column has none (MESSAGE-014 item 1; convergence list points 45n-2 and 45z). A column that still names one,
+ * as earlier versions wrote it, is read like any other.</p>
  *
  * <p>{@code actorId}, the user a sender acted for, is present only for an owner whose access policy is
  * {@code on-behalf-of:<permission>} (standard-link plan L4.4); a column without it reads as no user. The column and
@@ -44,16 +44,14 @@ public final class CommandMessages {
      * Writes a command's payload column, with the user the sender acted for.
      *
      * @param payload the typed payload
-     * @param commandType the command type, written as the scope for a host of the version before
      * @param idempotencyKey the business key
      * @param actorId the user the sender acted for, or {@code null}
      * @return the JSON
      * @throws JacksonException when the payload cannot be written as JSON
      */
-    public static String encode(Object payload, String commandType, String idempotencyKey, String actorId) {
+    public static String encode(Object payload, String idempotencyKey, String actorId) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("payload", payload);
-        body.put("idempotencyScope", Objects.requireNonNull(commandType, "commandType must not be null"));
         body.put("idempotencyKey", Objects.requireNonNull(idempotencyKey, "idempotencyKey must not be null"));
         if (actorId != null && !actorId.isBlank()) {
             body.put("actorId", actorId);
