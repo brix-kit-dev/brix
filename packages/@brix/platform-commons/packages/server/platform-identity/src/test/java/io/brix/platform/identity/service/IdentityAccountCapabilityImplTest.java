@@ -2,6 +2,7 @@ package io.brix.platform.identity.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -15,6 +16,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -99,62 +101,28 @@ class IdentityAccountCapabilityImplTest {
     }
 
     /**
-     * Versions before 3.3.0 locked the account as a whole. A host of such a version may run beside this one while an
-     * upgrade rolls out (root BRX-RS-HOST-013), or take over again when it is undone.
+     * Nobody but an operator locks an account as a whole, so nothing but an operator releases it: no lock of the
+     * platform login that runs out, and no login that was already on its way (convergence list point 45x-13).
      */
     @Test
-    void aLockThatAHostOfAnEarlierVersionSetsHoldsAtThePlatformLoginOnlyAndRunsOut() {
-        Identity identity = staff();
-        identity.setStatus(IdentityStatus.LOCKED);
-        identity.setFailedLoginCount(5);
-        identity.setLockedUntil(OffsetDateTime.now().plusMinutes(15));
-        IdentityAccountCapabilityImpl withTotp = capabilityThatAcceptsItsCode(identity);
+    void anAccountLockedAsAWholeStaysLockedInEveryEntryWhateverTheLockOfItsPlatformLoginSays() {
+        OffsetDateTime now = OffsetDateTime.now();
+        for (OffsetDateTime until : Arrays.asList(null, now.minusSeconds(1), now.plusMinutes(15))) {
+            Identity identity = staff();
+            identity.setStatus(IdentityStatus.LOCKED);
+            identity.setLockedUntil(until);
+            identity.setFailedLoginCount(4);
+            IdentityAccountCapabilityImpl withTotp = capabilityThatAcceptsItsCode(identity);
 
-        assertEquals("ACTIVE", withTotp.findIdentityById(7L).orElseThrow().status());
-        assertTrue(withTotp.verifyTotp(7L, "123456"));
-        assertTrue(withTotp.platformLoginLockedUntil(7L).isPresent());
-        assertEquals(PlatformLoginDecision.LOCKED, withTotp.completePlatformLogin(7L, "123456", 5, 15, "203.0.113.9"));
-
-        identity.setLockedUntil(OffsetDateTime.now().minusSeconds(1));
-        assertEquals("ACTIVE", withTotp.findIdentityById(7L).orElseThrow().status());
-        assertEquals(Optional.empty(), withTotp.platformLoginLockedUntil(7L));
-
-        assertEquals(PlatformLoginDecision.FAILED, withTotp.decidePlatformLogin(7L, false, 5, 15, "203.0.113.9"));
-        assertEquals(1, identity.getFailedLoginCount());
-        assertEquals("ACTIVE", withTotp.findIdentityById(7L).orElseThrow().status(), "the lock goes with its end");
-    }
-
-    /** Without its end, the status that the earlier version wrote would lock the account in every entry for good. */
-    @Test
-    void aSuccessfulPlatformLoginTakesAwayALockOfAnEarlierVersionWithItsStatus() {
-        Identity identity = staff();
-        identity.setStatus(IdentityStatus.LOCKED);
-        identity.setFailedLoginCount(5);
-        identity.setLockedUntil(OffsetDateTime.now().minusSeconds(1));
-        IdentityAccountCapabilityImpl withTotp = capabilityThatAcceptsItsCode(identity);
-
-        assertEquals(PlatformLoginDecision.PASSED, withTotp.completePlatformLogin(7L, "123456", 5, 15, "203.0.113.9"));
-
-        assertEquals(Optional.empty(), withTotp.platformLoginLockedUntil(7L));
-        assertEquals(0, identity.getFailedLoginCount());
-        assertEquals("ACTIVE", withTotp.findIdentityById(7L).orElseThrow().status());
-    }
-
-    /** Nobody but an operator locks an account without an end, so nothing but an operator releases it. */
-    @Test
-    void anAccountLockedWithoutAnEndStaysLockedInEveryEntry() {
-        Identity identity = staff();
-        identity.setStatus(IdentityStatus.LOCKED);
-        IdentityAccountCapabilityImpl withTotp = capabilityThatAcceptsItsCode(identity);
-
-        assertEquals("LOCKED", withTotp.findIdentityById(7L).orElseThrow().status());
-        assertFalse(withTotp.verifyTotp(7L, "123456"));
-
-        identity.setFailedLoginCount(4);
-        // Two logins that were already on their way.
-        withTotp.decidePlatformLogin(7L, false, 5, 15, "203.0.113.9");
-        assertEquals(PlatformLoginDecision.FAILED, withTotp.completePlatformLogin(7L, "123456", 5, 15, "203.0.113.9"));
-        assertEquals("LOCKED", withTotp.findIdentityById(7L).orElseThrow().status(), "they give the lock no end");
+            assertEquals("LOCKED", withTotp.findIdentityById(7L).orElseThrow().status(), "until " + until);
+            assertFalse(withTotp.verifyTotp(7L, "123456"), "until " + until);
+            withTotp.decidePlatformLogin(7L, false, 5, 15, "203.0.113.9");
+            assertNotEquals(PlatformLoginDecision.PASSED,
+                    withTotp.completePlatformLogin(7L, "123456", 5, 15, "203.0.113.9"), "until " + until);
+            assertEquals("LOCKED", withTotp.findIdentityById(7L).orElseThrow().status(), "until " + until);
+            assertEquals(until, identity.getLockedUntil(), "the account is as the operator left it");
+            assertEquals(4, identity.getFailedLoginCount(), "the account is as the operator left it");
+        }
     }
 
     @Test

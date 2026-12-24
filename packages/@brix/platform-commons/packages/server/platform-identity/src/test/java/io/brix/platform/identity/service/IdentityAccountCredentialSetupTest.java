@@ -123,8 +123,10 @@ class IdentityAccountCredentialSetupTest {
         assertTrue(capability.findCredentialSetup(RAW_TOKEN).isEmpty(), "expired");
 
         token.setExpiresAt(OffsetDateTime.now().plusHours(1));
-        identity.setStatus(IdentityStatus.ACTIVE);
-        assertTrue(capability.findCredentialSetup(RAW_TOKEN).isEmpty(), "already set up");
+        for (IdentityStatus status : List.of(IdentityStatus.ACTIVE, IdentityStatus.LOCKED, IdentityStatus.DISABLED)) {
+            identity.setStatus(status);
+            assertTrue(capability.findCredentialSetup(RAW_TOKEN).isEmpty(), "set up already, or closed: " + status);
+        }
 
         identity.setStatus(IdentityStatus.PENDING_SETUP);
         when(platformAdminRepository.findByIdentityId(IDENTITY_ID)).thenReturn(Optional.of(activeAdmin()));

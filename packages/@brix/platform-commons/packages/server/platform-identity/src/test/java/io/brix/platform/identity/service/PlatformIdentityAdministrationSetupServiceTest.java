@@ -16,6 +16,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 
@@ -133,8 +134,10 @@ class PlatformIdentityAdministrationSetupServiceTest {
         }
         assertEquals(IllegalArgumentException.class,
             assertThrows(IllegalArgumentException.class, () -> service.initTotp("works")).getClass());
-        identity.setStatus(IdentityStatus.ACTIVE);
-        assertThrows(SetupLinkRefusedException.class, () -> service.initTotp("works"));
+        for (IdentityStatus status : List.of(IdentityStatus.ACTIVE, IdentityStatus.LOCKED, IdentityStatus.DISABLED)) {
+            identity.setStatus(status);
+            assertThrows(SetupLinkRefusedException.class, () -> service.initTotp("works"), status.name());
+        }
         verify(identityRepository, never()).save(any());
     }
 

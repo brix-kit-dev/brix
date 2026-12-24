@@ -2192,12 +2192,21 @@ All notable changes to Brix Framework are documented here.
   - Identity tokens carry the version of the identity they are for. They all carried version 2, so that an identity
     whose version had risen above it, by a new password or a lock, could not accept an invitation any more: every
     attempt answered 401.
-  - An identity that a host of an earlier version has locked counts as active again, and only its platform login stays
-    locked, until that lock runs out. Such a host may run beside one of this version while an upgrade rolls out, or take
-    over again. An identity with the status `LOCKED` and no end (`locked_until`), which nothing but an operator's own SQL
-    ever made, stays locked in every login. An operator who wants to close an account writes the status `DISABLED` and
-    raises `token_version` by one; who writes `LOCKED` empties `locked_until` in the same statement, because a lock that
-    has an end counts as one of the platform login.
+  - An identity that an earlier version locked as a whole is active again, and only its platform login stays locked,
+    until that lock runs out: `platform-identity`'s V008 writes it so (point 45x-13). V008 first waits for the changes
+    of identities that are under way, for at most 10 seconds; otherwise it changes nothing, the host does not start, and
+    it runs again at the next start. Where a host does not run migrations itself, run V008 before the host starts.
+  - Before the upgrade, look at `SELECT id, email, locked_until FROM sys_identity WHERE status = 'LOCKED'`. V008 makes
+    those with an end (`locked_until`) active, as the version before read them. If an operator locked one of them on
+    purpose, empty its `locked_until`: an identity that is `LOCKED` without an end stays as it is.
+  - From then on the status `LOCKED` closes every login, whatever `locked_until` says, until an operator writes another
+    one; nothing but an operator's own SQL writes it. Empty `locked_until` and set `failed_login_count` to 0 in the same
+    statement: the version before reads a lock that has an end as one of the platform login, and so does V008 when it
+    runs again because the host died before its run was recorded; and an account that is active again starts without the
+    failures of before. To end the sessions that are open, too, raise `token_version` by one. An operator who closes an
+    account for good writes the status `DISABLED`, and raises `token_version` as well.
+  - A host built before this change must not run beside one of this version: it locks the whole identity as before, and
+    nothing here releases it.
   - The audit action `IDENTITY_LOCKED` keeps its name and now says that the platform console's login was locked; in the
     records of earlier versions the whole identity was.
 

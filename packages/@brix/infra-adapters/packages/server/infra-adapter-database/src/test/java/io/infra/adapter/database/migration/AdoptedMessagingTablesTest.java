@@ -172,7 +172,7 @@ class AdoptedMessagingTablesTest {
 
         assertTrue(stopped.getMessage().contains("module 'platform-tenant'")
             && stopped.getMessage().contains("the first: global"), stopped.getMessage());
-        assertEquals(List.of(version(7), version(7), version(7), version(3)),
+        assertEquals(List.of(version(7), version(8), version(7), version(3)),
             List.of(reached(AUTH, own), reached(MODULES.get(1), own), reached(MODULES.get(2), own),
                 reached(MODULES.get(0), own)));
 
@@ -281,7 +281,7 @@ class AdoptedMessagingTablesTest {
                     String.class, own, CanonicalMessagingTables.outboxOf(module.storageId())), row.getKey());
                 jdbc.update("DELETE FROM " + outbox + " WHERE message_id = ?", row.getKey());
             }
-            flyway(module, own, null).migrate();
+            flyway(module, own, module.after()).migrate();
             String platform = schema();
             createdByThePlatform(platform, CanonicalMessagingTables.Kind.OUTBOX, module.storageId());
 

@@ -38,11 +38,17 @@ final class IdentityPostgres {
     private final String schema = "identity_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
 
     void migrate() {
+        migrate("latest");
+    }
+
+    /** Runs the migrations up to this version. */
+    void migrate(String target) {
         Flyway.configure()
             .dataSource(url(), user(), password())
             .schemas(schema)
             .locations("classpath:db/migration/platform-identity")
             .table("flyway_schema_history_platform_identity")
+            .target(target)
             .load()
             .migrate();
     }
@@ -114,7 +120,7 @@ final class IdentityPostgres {
     }
 
     /** Returns once PostgreSQL shows this many sessions of the database waiting for a lock. */
-    private void awaitSessionsWaitingForALock(int sessions) throws Exception {
+    void awaitSessionsWaitingForALock(int sessions) throws Exception {
         long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(LIMIT_SECONDS / 2);
         int waiting = -1;
         // A connection of its own without a transaction: each statement then sees the sessions as they are now.

@@ -34,9 +34,8 @@ public enum IdentityStatus {
     ACTIVE,
 
     /**
-     * Account is locked as a whole, in every entry. Failed logins do not set it: they lock only the entry where they
-     * happened (root {@code BRX-RS-SECURITY-014}). Nothing sets it today; versions before 3.3.0 did, see
-     * {@link io.brix.platform.identity.entity.Identity#getStatus()}.
+     * Account is locked as a whole, in every entry, until an operator releases it. Nothing in the platform sets it:
+     * failed logins lock only the entry where they happened (root {@code BRX-RS-SECURITY-014}).
      */
     LOCKED,
 

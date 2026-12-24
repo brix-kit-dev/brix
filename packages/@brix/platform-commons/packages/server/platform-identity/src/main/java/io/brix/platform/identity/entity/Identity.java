@@ -119,7 +119,7 @@ public class Identity {
     private String passwordHash;
 
     /**
-     * Account status as stored, which is what a query compares; see {@link #getStatus()} for the one that counts.
+     * Account status, which counts in every entry.
      *
      * @see IdentityStatus
      */
@@ -304,7 +304,6 @@ public class Identity {
      * @since 3.3.0
      */
     public void clearFailedLogins() {
-        this.status = getStatus();
         this.failedLoginCount = 0;
         this.lockedUntil = null;
     }
@@ -326,8 +325,8 @@ public class Identity {
      * @since 3.2.0
      */
     public void recordFailedLogin(int maxAttempts, int lockMinutes) {
-        if (getStatus() == IdentityStatus.LOCKED) {
-            // An operator's lock, which has no end: a login that was already on its way must not give it one.
+        if (status == IdentityStatus.LOCKED) {
+            // An operator has locked the account: a login that was already on its way leaves it as the operator did.
             return;
         }
         if (lockedUntil != null && !isPlatformLoginLocked()) {
@@ -392,19 +391,8 @@ public class Identity {
         this.passwordHash = passwordHash;
     }
 
-    /**
-     * Returns the status of the account.
-     *
-     * <p>Versions before 3.3.0 also set {@link IdentityStatus#LOCKED} when the platform login failed too often. A host of
-     * such a version may run beside this one while an upgrade rolls out, or take over again when it is undone, and
-     * nothing here releases that lock. A lock with an end is therefore read as what it is: a lock of the platform login
-     * alone ({@link #isPlatformLoginLocked()}) on an active account. Once no such host is left, this reading goes, with a
-     * migration that makes these accounts {@code ACTIVE}.</p>
-     *
-     * @return the status that counts in every entry
-     */
     public IdentityStatus getStatus() {
-        return status == IdentityStatus.LOCKED && lockedUntil != null ? IdentityStatus.ACTIVE : status;
+        return status;
     }
 
     public void setStatus(IdentityStatus status) {

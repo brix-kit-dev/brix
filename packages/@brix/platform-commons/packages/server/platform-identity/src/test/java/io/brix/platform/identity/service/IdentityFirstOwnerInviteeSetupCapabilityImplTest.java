@@ -15,6 +15,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -93,6 +94,28 @@ class IdentityFirstOwnerInviteeSetupCapabilityImplTest {
             () -> platformPage.sendSetupIfRequired(5L, "owner@example.com", "platform-identity:1", "en"));
 
         assertEquals("FIRST_OWNER_SETUP_BASE_URL_INVALID", failure.code());
+        verify(notification, never()).send(any());
+    }
+
+    /** Convergence list point 45x-13: an account locked as a whole is no active one, whatever the lock's end. */
+    @Test
+    void anInviteeWhoseAccountIsLockedOrDisabledGetsNeitherASetupNorAnInvitation() {
+        Identity identity = new Identity("owner@example.com", "owner@example.com");
+        identity.setId(10L);
+        identity.setLockedUntil(OffsetDateTime.now().plusMinutes(15));
+        when(identityRepository.findByEmail("owner@example.com")).thenReturn(Optional.of(identity));
+        when(identityRepository.findById(10L)).thenReturn(Optional.of(identity));
+
+        for (IdentityStatus status : List.of(IdentityStatus.LOCKED, IdentityStatus.DISABLED)) {
+            identity.setStatus(status);
+            var setup = assertThrows(FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException.class,
+                () -> capability.sendSetupIfRequired(5L, "owner@example.com", "platform-identity:1", "en"),
+                status.name());
+            assertEquals("FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE", setup.code());
+            var invitation = assertThrows(FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException.class,
+                () -> capability.requireActiveIdentityEmail(10L), status.name());
+            assertEquals("FIRST_OWNER_INVITEE_IDENTITY_NOT_ACTIVE", invitation.code());
+        }
         verify(notification, never()).send(any());
     }
 
