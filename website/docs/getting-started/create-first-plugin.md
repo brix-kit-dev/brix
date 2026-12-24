@@ -20,8 +20,7 @@ A TODO management plugin that:
 ## Part 1: Scaffold the Plugin
 
 The scaffold CLI is `create-brix`, from the `@brix-sdk/create-brix` package
-(`packages/@brix/platform-devtools/@brix/create-brix` in the repository). Its `plugin`, `service`, `app` and
-`add-module` commands are legacy and fail. Generate a plugin with `phase7 plugin`:
+(`packages/@brix/platform-devtools/@brix/create-brix` in the repository). Generate a plugin with `phase7 plugin`:
 
 ```bash
 create-brix phase7 plugin todo --runtime-version 3.2.0 --runtime-range ">=3.2.0 <4.0.0"
@@ -52,7 +51,6 @@ app-todo/
 │   │       ├── brix/plugin-manifest.yaml
 │   │       └── services/io.runtime.sdk.plugin.BrixPlugin
 │   └── src/test/java/io/brix/app/todo/server/ArchitectureTest.java
-├── migration/phase7-migration-plan.yaml
 └── README.md
 ```
 

@@ -1273,6 +1273,15 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **`create-brix`'s old templates and commands** (standard-link plan §11.1, point 45x-3). `create-brix` generates a
+  governed plugin, operational or UI module (`create-brix phase7 <kind> <name>`) and nothing else.
+  - The commands `app`, `add-module`, `plugin` and `service` are gone, with `generateApp`, `generatePlugin`,
+    `generateService` and their types. Since Runtime Shell v3.0.10 they only failed. The package still shipped their
+    131 templates, which made Spring controllers, `module-manifest.yaml` and an outbox table of the plugin's own.
+  - `legacy-scan`, `scanLegacyScaffold` and `writeLegacyScanReport`, which looked for what those templates had made, are
+    gone. The Architecture Guard and the ESLint presets check a module, whatever made it.
+  - A new module no longer gets `migration/phase7-migration-plan.yaml`, a plan for moving an old module, and its README
+    says how to check the module instead. `--no-migration-plan` and `writeMigrationPlan` are gone.
 - **Rules of the guard that no profile ran, so that they checked nothing** (standard-link plan §11.1, point 45x-2).
   - `NoEnterpriseToPlatformAdminRule` alone kept a plugin out of platform-admin, and nobody ran it; of the platform's
     other modules only platform-tenant's tables were guarded. `NoPlatformInternalsRule`, in the plugin profile, takes
@@ -1836,8 +1845,7 @@ All notable changes to Brix Framework are documented here.
     says why it still calls `hasRole`, until 4.0.0 removes it.
   - create-brix's governed UI template ships `eslint.config.js` with `configs.ui`, a `lint` script and the rule
     package and ESLint as dev dependencies, and `test:phase7` lints the generated UI sources with the preset. The
-    template's `routes.ts` held JSX, which neither ESLint nor `tsc` parses in a `.ts` file: it is `routes.tsx` now. The
-    frozen legacy templates are unchanged.
+    template's `routes.ts` held JSX, which neither ESLint nor `tsc` parses in a `.ts` file: it is `routes.tsx` now.
   - Red Line 1 refuses the infrastructure adapters by the scope they are published under, `@brix-sdk/infra-adapter-*`.
     It named the old `@brix/` scope and matched no real import. `configs.ui` and the default export carry it;
     `configs.platform`, which a runtime profile that assembles the adapters uses, does not.
@@ -1862,8 +1870,7 @@ All notable changes to Brix Framework are documented here.
     pull request coverage job, whose failures never failed the job.
   - The scaffold job runs create-brix's governed Phase 7 smoke (`test:phase7`): the plugin, operational module and UI
     templates generate no controller, scan, broker or JDBC client, fetch, UI vendor or placeholder, and ship their
-    manifests and contract lock test. It used to run the legacy `create-brix app` entry, disabled since Runtime Shell
-    v3.0.10 Phase 0, and failed on every run.
+    manifests and contract lock test. It used to run the command `create-brix app`, which only failed.
   - The "Runtime Shell v3.0.10 Phase 0 Guard" job is gone. It could not pass on a fresh runner: it built
     runtime-sdk-api without the modules it depends on, and one of its greps looked for a phrase the manifest schema
     never contained. runtime-sdk-api's tests run in Code Coverage with the whole build; the v3.0.10 root is superseded.

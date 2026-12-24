@@ -49,7 +49,7 @@ create-brix phase7 plugin orders
 | `--output-dir <dir>` | `-o` | Directory the module is created in | Current dir |
 | `--display-name <name>` | | Display name | `<name>` in PascalCase, without `app-`, `platform-` or `-ui-web` |
 | `--description <text>` | | First paragraph of the generated README | `<module id> governed Runtime Shell module` |
-| `--owner <owner>` | | Owning team, written to the README, the migration plan and the `operational` and `ui` descriptors | `architecture-governance` |
+| `--owner <owner>` | | Owning team, written to the README and the `operational` and `ui` descriptors | `architecture-governance` |
 | `--vendor <vendor>` | | Vendor id in the `plugin` manifest | `brix` |
 | `--license <license>` | | SPDX license id in the `plugin` manifest | `Apache-2.0` |
 | `--runtime-version <version>` | | Exact runtime version the module is built against | `3.2.0`, the runtime this CLI targets |
@@ -57,7 +57,6 @@ create-brix phase7 plugin orders
 | `--version <version>` | | Version of the generated module | `0.1.0` |
 | `--permission <id>` | | Permission id in the `plugin` manifest and the `ui` manifest | `<module id>:read` |
 | `--endpoint-path <path>` | | Path of the status endpoint the `ui` module's repository calls; it must start with `/` | `/api/v1/<name>/status` |
-| `--no-migration-plan` | | Do not write `migration/phase7-migration-plan.yaml` | The plan is written |
 
 `--display-name`, `--description`, `--owner`, `--vendor` and `--license` may hold letters, digits, spaces and
 `. , ( ) _ + / -` only. `--version` and `--runtime-version` are exact versions, such as `1.4.0`; `--runtime-range` is
@@ -75,7 +74,6 @@ prints the CLI's own. The generated Maven modules build with Java 17.
 app-<name>/
 ├── pom.xml                       # Parent of the three modules; JUnit from the platform's BOM
 ├── README.md
-├── migration/phase7-migration-plan.yaml
 ├── app-<name>-api/               # plugin-api
 │   ├── pom.xml                   # Runs the contract lock and the guard at test scope
 │   └── src/test/java/io/brix/app/<name>/api/
@@ -115,7 +113,6 @@ and commit what it writes. Dashes in `<name>` become dots in the Java package, `
 platform-<name>/
 ├── pom.xml                       # Runs the guard at test scope; JUnit from the platform's BOM
 ├── README.md
-├── migration/phase7-migration-plan.yaml
 ├── src/main/
 │   ├── java/io/brix/platform/<name>/operational/<Name>OperationalModule.java
 │   └── resources/META-INF/
@@ -136,7 +133,6 @@ operational modules, to the module's own classes: `mvn verify` fails on a class 
 ├── tsconfig.json
 ├── ui-manifest.yaml
 ├── README.md
-├── migration/phase7-migration-plan.yaml
 └── src/
     ├── hooks/use<Name>Status.ts
     ├── pages/<Name>StatusPage.tsx
@@ -148,37 +144,12 @@ operational modules, to the module's own classes: `mvn verify` fails on a class 
 design tokens, the Page/Hook/Repository layers, the red lines and role checks, TypeScript parsed. `pnpm lint` runs it
 (`eslint src`); the package declares the rule package and ESLint as dev dependencies.
 
-## Scan Legacy Scaffolds
-
-```bash
-create-brix legacy-scan <path> [--output <file>]
-```
-
-`legacy-scan` reads every file under `<path>`, skipping `node_modules`, `dist` and `target`, and writes a JSON report
-to `--output` (`-o`, default `phase7-legacy-scan-report.json`). It exits with status 2 when it finds anything: every
-finding is blocking.
-
-| Rule | Finds, in file paths and contents |
-|------|-----------------------------------|
-| `PH7-C-001` | `module-manifest.yaml` or `.yml`, `startup-order`, `startupOrder` |
-| `PH7-C-002` | `@RestController`, `@RequestMapping`, `@Controller`, `ComponentScan`, `EnableJpaRepositories`, `EntityScan` |
-| `PH7-C-003` | `KafkaTemplate`, `KafkaProducer`, `RabbitTemplate`, `DataSource`, `JdbcTemplate`, `EntityManager`, `fetch(`, `axios` |
-| `PH7-C-004` | `@mui/material`, `@mui/icons-material`, `antd`, `element-plus`, `sx=` |
-| `PH7-C-005` | `TODO`, `FIXME`, `placeholder`, `fake`, `mock`, in any case |
-
-Because `PH7-C-005` ignores case, a module whose name contains the word `todo`, such as `app-todo`, is reported too.
-
-## Legacy Commands
-
-`plugin`, `service`, `app` and `add-module` are frozen by Runtime Shell v3.0.10 Phase 0: they fail without
-generating anything. Their templates are kept as migration inventory only; see `templates/LEGACY_MIGRATION_ONLY.md`.
-
 ## Development
 
 ```bash
 pnpm --filter @brix-sdk/create-brix build        # tsup, into dist/
-pnpm --filter @brix-sdk/create-brix test:phase7  # generates each kind and checks the output; lints the UI module's
-                                                 # sources with the configs.ui preset
+pnpm --filter @brix-sdk/create-brix test:phase7  # checks the command line, generates each kind and checks the output;
+                                                 # lints the UI module's sources with the configs.ui preset
 pnpm --filter @brix-sdk/create-brix test:phase7:maven
                                                  # builds a generated plugin and operational module with mvn verify
                                                  # and checks the guard ran in every module (install the brix modules

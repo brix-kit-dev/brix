@@ -455,9 +455,8 @@ jobs:
       # generated file is free of the forbidden patterns (controllers, scans,
       # broker and JDBC clients, fetch/axios, UI vendors, placeholders), the
       # manifests and the contract lock test are there, unsafe names are refused
-      # and the legacy scan finds nothing (standard-link plan queue item 16,
-      # 16f). This job used to run the legacy `create-brix app` entry, which
-      # Runtime Shell v3.0.10 Phase 0 disabled, and failed on every run.
+      # (standard-link plan queue item 16, 16f), and the command line offers no
+      # command and ships no template beside them (convergence list 45x-3).
       # ----------------------------------------------------------------------
       - name: Governed scaffold smoke (Phase 7)
         run: |

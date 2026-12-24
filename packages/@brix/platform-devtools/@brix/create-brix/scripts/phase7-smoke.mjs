@@ -1,14 +1,13 @@
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import {
-  createDefaultGovernedScaffoldConfig,
-  generateGovernedScaffold,
-  scanLegacyScaffold,
-} from '../dist/index.js';
+import { createDefaultGovernedScaffoldConfig, generateGovernedScaffold } from '../dist/index.js';
 
+const kinds = ['plugin', 'operational', 'ui'];
 const forbidden = [
   /module-manifest\.ya?ml/,
   /startup-order|startupOrder/,
@@ -19,6 +18,7 @@ const forbidden = [
   /fetch\s*\(|axios\b/,
   /@mui\/material|@mui\/icons-material|antd\b|element-plus|sx\s*=/,
   /\bTODO\b|\bFIXME\b|\bplaceholder\b|\bfake\b|\bmock\b/i,
+  /migration[- ](plan|inventory)/i,
 ];
 
 const require = createRequire(import.meta.url);
@@ -28,7 +28,8 @@ const architecture = require('@brix-sdk/eslint-config-architecture');
 const root = await mkdtemp(join(tmpdir(), 'brix-phase7-'));
 
 try {
-  for (const kind of ['plugin', 'operational', 'ui']) {
+  await checkCommandLine(join(root, 'command-line'));
+  for (const kind of kinds) {
     const config = createDefaultGovernedScaffoldConfig(kind, `phase7-${kind}`, root);
     config.displayName = `Phase7 ${kind}`;
     config.owner = 'architecture-governance';
@@ -39,7 +40,6 @@ try {
   assert(files.some((file) => file.endsWith('META-INF/brix/plugin-manifest.yaml')));
   assert(files.some((file) => file.endsWith('META-INF/brix/platform-operational.yaml')));
   assert(files.some((file) => file.endsWith('ui-manifest.yaml')));
-  assert(files.some((file) => file.endsWith('phase7-migration-plan.yaml')));
   // The directory data.migrationLocation names is there: a host does not start without it (convergence list 45s-2).
   assert(files.some((file) =>
     file.includes('app-phase7-plugin-server/src/main/resources/db/migration/app-phase7-plugin/')),
@@ -139,18 +139,30 @@ try {
   const named = createDefaultGovernedScaffoldConfig('plugin', 'phase7-named', join(root, 'named'));
   named.displayName = '订单 Orders (v2)';
   await generateGovernedScaffold(named);
-
-  const scan = await scanLegacyScaffold(root);
-  assert.equal(scan.findings.length, 0);
-
-  const legacyRoot = join(root, 'legacy');
-  await generateLegacyFixture(legacyRoot);
-  const legacyScan = await scanLegacyScaffold(legacyRoot);
-  assert(legacyScan.findings.some((finding) => finding.id === 'PH7-C-001'));
-  assert(legacyScan.findings.some((finding) => finding.id === 'PH7-C-002'));
-  assert(legacyScan.findings.some((finding) => finding.id === 'PH7-C-004'));
 } finally {
   await rm(root, { recursive: true, force: true });
+}
+
+/**
+ * The command line offers the kinds there are templates for, and the package ships no other template (convergence list
+ * 45x-3, D370): four commands that only failed, and 131 templates nothing rendered, had stayed beside them.
+ */
+async function checkCommandLine(outputDir) {
+  const run = (...args) => spawnSync(process.execPath,
+    [fileURLToPath(new URL('../dist/cli.js', import.meta.url)), ...args], { encoding: 'utf-8' });
+  const commands = run('--help').stdout.split('Commands:')[1].matchAll(/^ {2}([a-z]\S*)/gm);
+  assert.deepEqual([...commands].map((match) => match[1]), ['phase7', 'help'], 'the commands of create-brix');
+  const templates = new URL('../templates/', import.meta.url);
+  assert.deepEqual(await readdir(templates), ['governed'], 'the directories of templates');
+  assert.deepEqual((await readdir(new URL('governed/', templates))).sort(), ['common', ...kinds].sort(),
+    'the directories of governed templates');
+  for (const kind of kinds) {
+    const created = run('phase7', kind, 'orders', '--output-dir', outputDir);
+    assert.equal(created.status, 0, `create-brix phase7 ${kind} orders: ${created.stderr}`);
+  }
+  assert.deepEqual((await readdir(outputDir)).sort(), ['app-orders', 'orders-ui-web', 'platform-orders'],
+    'the modules create-brix wrote');
+  assert.equal(run('phase7', 'service', 'orders', '--output-dir', outputDir).status, 1, 'another kind is refused');
 }
 
 /**
@@ -205,12 +217,4 @@ async function listFiles(dir) {
     }
   }
   return result;
-}
-
-async function generateLegacyFixture(dir) {
-  const { mkdir, writeFile } = await import('node:fs/promises');
-  await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, 'module-manifest.yaml'), 'startup-order: 10\n', 'utf-8');
-  await writeFile(join(dir, 'Controller.java'), '@RestController\nclass Controller {}\n', 'utf-8');
-  await writeFile(join(dir, 'Page.tsx'), "import { Box } from '@mui/material';\n", 'utf-8');
 }

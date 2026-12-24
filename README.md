@@ -87,12 +87,12 @@ Brix implements the **Runtime Shell Architecture** (v1.0.0), enabling you to bui
 # Install the CLI
 pnpm add -g @brix-sdk/create-brix
 
-# Create a new plugin
-pnpm create @brix-sdk/brix plugin my-plugin
+# Create a new plugin: its api, core and server modules, its manifest and its entry point
+create-brix phase7 plugin my-plugin
 
-# Navigate and start development
-cd my-plugin
-pnpm dev
+# Build it and run its architecture tests
+cd app-my-plugin
+mvn verify
 ```
 
 ### Plugin Code Example

@@ -6,7 +6,7 @@ Platform DevTools contains development-time tooling for Brix. These packages sup
 
 | Package | Purpose | Typical Usage |
 |---------|---------|---------------|
-| `@brix-sdk/create-brix` | scaffolding CLI for plugins, applications, and services | `pnpm create @brix-sdk/brix` |
+| `@brix-sdk/create-brix` | scaffolding CLI for governed plugin, operational and UI modules | `create-brix phase7 <kind> <name>` |
 | `@brix-sdk/platform-design-tokens` | shared design tokens for frontend development | `devDependencies` |
 | `architecture-guard` | architecture conformance checks for Java modules | build and CI validation |
 | `eslint-config-architecture` | architecture-aware ESLint rules for frontend code | frontend linting |
@@ -16,13 +16,8 @@ Platform DevTools contains development-time tooling for Brix. These packages sup
 ### Create a Plugin
 
 ```bash
-pnpm create @brix-sdk/brix plugin
-```
-
-### Create a Service
-
-```bash
-pnpm create @brix-sdk/brix service
+pnpm add -g @brix-sdk/create-brix
+create-brix phase7 plugin orders
 ```
 
 ## Repository Layout

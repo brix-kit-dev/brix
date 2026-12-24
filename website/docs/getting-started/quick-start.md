@@ -20,9 +20,8 @@ Make sure you have completed the [Installation](./installation) guide.
 create-brix phase7 plugin todo --runtime-version 3.2.0 --runtime-range ">=3.2.0 <4.0.0"
 ```
 
-`create-brix` is the CLI of `@brix-sdk/create-brix` (see [Installation](./installation)). Its `plugin` command is
-legacy and disabled: `phase7 plugin` is the one that works. Pass the runtime version and range explicitly, so the
-plugin targets the runtime you run.
+`create-brix` is the CLI of `@brix-sdk/create-brix` (see [Installation](./installation)). Pass the runtime version and
+range explicitly, so the plugin targets the runtime you run.
 
 This generates the plugin's three backend modules and its entry point:
 
@@ -32,7 +31,6 @@ app-todo/
 ├── app-todo-api/         # plugin-api: records and JSON schemas
 ├── app-todo-core/        # plugin-core: domain logic, entities, repositories
 ├── app-todo-server/      # plugin-server: plugin class, manifest, services file
-├── migration/            # Phase 7 migration plan
 └── README.md
 ```
 

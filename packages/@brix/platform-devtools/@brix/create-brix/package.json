@@ -1,7 +1,7 @@
 {
   "name": "@brix-sdk/create-brix",
   "version": "3.2.0",
-  "description": "Brix Platform CLI - Create plugins and services",
+  "description": "Brix Platform scaffold CLI - governed plugin, operational and UI modules",
   "author": "Brix Platform Authors",
   "license": "Apache-2.0",
   "type": "module",
@@ -36,17 +36,13 @@
     "chalk": "^5.3.0",
     "commander": "^11.1.0",
     "ejs": "^3.1.9",
-    "inquirer": "^9.2.12",
-    "ora": "^8.0.1",
-    "validate-npm-package-name": "^5.0.0"
+    "ora": "^8.0.1"
   },
   "devDependencies": {
     "@brix-sdk/eslint-config-architecture": "workspace:*",
     "eslint": "^8.57.0",
     "@types/ejs": "^3.1.5",
-    "@types/inquirer": "^9.0.7",
     "@types/node": "^20.10.0",
-    "@types/validate-npm-package-name": "^4.0.2",
     "tsup": "^8.0.1",
     "typescript": "^5.3.3",
     "rimraf": "^5.0.5"
@@ -57,7 +53,6 @@
     "cli",
     "scaffold",
     "plugin",
-    "service",
     "generator"
   ],
   "repository": {
