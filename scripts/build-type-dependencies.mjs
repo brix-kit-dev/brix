@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Builds the brix packages whose type declarations live in dist/, in order: a package that imports one of them type-
 // checks only once it is built. One list for both repositories (standard-link plan queue item 19, 19h, D165): brix's
-// Typecheck job runs it before `pnpm -r run typecheck`, and brix-enterprise's Frontend Stability job runs it in the
+// root script `typecheck` runs it first, and brix-enterprise's Frontend Stability job runs it in the
 // brix checkout beside the enterprise repository before checking the plugins against their type-error baseline.
 //
 // Each name must be a package of this workspace (a renamed package fails here instead of being skipped), and the first

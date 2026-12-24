@@ -9,7 +9,10 @@
 // actions/setup-node as ESLint prints it. A failing package does not stop the next one; the exit code is non-zero when
 // any failed.
 //
-// Usage: node scripts/lint-configured-packages.mjs [--skip <package name>]...
+// A package whose script runs pnpm recursively fails too: inside a package that is the whole workspace once more, the
+// package itself included, and so on until the memory is used up (convergence list, point 45x-12).
+//
+// Usage: node scripts/lint-configured-packages.mjs
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -30,28 +33,28 @@ const CONFIG_FILES = [
 ];
 
 const root = resolve('.');
-const skipped = new Set();
 const args = process.argv.slice(2);
-for (let i = 0; i < args.length; i += 1) {
-  if (args[i] === '--skip' && i + 1 < args.length) {
-    skipped.add(args[i + 1]);
-    i += 1;
-  } else {
-    console.error(`unknown argument: ${args[i]}`);
-    process.exit(2);
-  }
+if (args.length > 0) {
+  console.error(`unknown argument: ${args.join(' ')}`);
+  process.exit(2);
 }
 
 const projects = JSON.parse(execFileSync('pnpm', ['-r', 'ls', '--depth', '-1', '--json'], { encoding: 'utf-8' }));
 const configured = [];
 const unconfigured = [];
 const withoutLint = [];
+const recursive = [];
 for (const project of projects) {
   const directory = resolve(project.path);
-  if (directory === root || skipped.has(project.name)) {
+  if (directory === root) {
     continue;
   }
   const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf-8'));
+  const endless = Object.entries(manifest.scripts ?? {}).filter(([, command]) => runsPnpmRecursively(command));
+  if (endless.length > 0) {
+    recursive.push({ name: project.name, directory, scripts: endless.map(([name]) => name).join(', ') });
+    continue;
+  }
   if (!manifest.scripts?.lint) {
     if (hasTypeScriptSources(join(directory, 'src'))) {
       withoutLint.push({ name: project.name, directory });
@@ -65,6 +68,7 @@ unconfigured.sort((a, b) => a.directory.localeCompare(b.directory));
 withoutLint.sort((a, b) => a.directory.localeCompare(b.directory));
 
 const refused = [
+  ...recursive.map((p) => ({ ...p, why: `runs pnpm over the whole workspace, itself included: ${p.scripts}` })),
   ...withoutLint.map((p) => ({ ...p, why: 'has TypeScript sources under src/ but no lint script' })),
   ...unconfigured.map((p) => ({ ...p, why: 'has a lint script but no ESLint configuration' })),
 ];
@@ -96,6 +100,10 @@ if (refused.length > 0) {
 }
 if (failed.length > 0 || refused.length > 0) {
   process.exit(1);
+}
+
+function runsPnpmRecursively(command) {
+  return /\bpnpm\s[^&|;]*(-r|--recursive|\brecursive)\b/.test(command);
 }
 
 /** Whether a directory holds a TypeScript source file, at any depth below it (node_modules and dist aside). */

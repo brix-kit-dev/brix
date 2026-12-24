@@ -41,10 +41,12 @@ platform-devtools/
 
 ## Development
 
+From the repository's root, for one package at a time:
+
 ```bash
 pnpm install
-pnpm build
-pnpm dev
+pnpm --filter @brix-sdk/create-brix run build
+pnpm --filter @brix-sdk/eslint-config-architecture run test
 ```
 
 ## License

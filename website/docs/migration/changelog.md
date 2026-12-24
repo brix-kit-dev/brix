@@ -1882,6 +1882,13 @@ All notable changes to Brix Framework are documented here.
 
 ### 🐛 Fixed
 
+- **The root scripts `lint`, `typecheck`, `test` and `build` of pnpm come to an end** (standard-link plan §11.1, point
+  45x-12). Five folders that once were repositories of their own (`infra-adapters`, `platform-commons`,
+  `platform-devtools`, `runtime-sdk`, `shared-runtime`) ran the same script over "their" workspace, which is this one,
+  themselves included, and so on until the memory was used up. Their scripts are gone: run the root's, or one package's
+  with `pnpm --filter <package> run <script>`. The root's `lint` and `typecheck` check what CI checks, and a package
+  that fails no longer hides the ones after it. `build:all`, the same as `build`, and `dev`, which never got past its
+  first package, are gone too. CI's Lint fails for a package whose script runs pnpm recursively.
 - **platform-tenant answers an unknown tenant with `IllegalArgumentException`** (root BRX-RS-DATA-025, DATA-042).
   `suspendTenant`, `activateTenant` and `terminateTenant` threw Jakarta Persistence's `EntityNotFoundException`, an
   ORM exception type that plugin code does not use; they now throw `IllegalArgumentException("Tenant not found:

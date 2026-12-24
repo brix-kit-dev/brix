@@ -17,16 +17,6 @@
     "url": "https://github.com/brix-platform/runtime-sdk"
   },
   "scripts": {
-    "build": "pnpm -r run build",
-    "dev": "pnpm -r run dev",
-    "lint": "pnpm -r run lint",
-    "test": "pnpm -r run test",
-    "clean": "pnpm -r run clean",
-    "typecheck": "pnpm -r run typecheck",
-    "changeset": "changeset",
-    "changeset:version": "changeset version",
-    "changeset:publish": "changeset publish",
-    "release": "pnpm build && pnpm changeset:publish",
     "docs": "typedoc"
   },
   "devDependencies": {

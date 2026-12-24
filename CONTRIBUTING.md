@@ -245,7 +245,7 @@ feat(scope): brief description
 pnpm test
 
 # Specific package tests
-pnpm --filter @brix/runtime-sdk test
+pnpm --filter @brix-sdk/runtime-sdk-api-web test
 
 # All backend tests
 mvn test

@@ -67,15 +67,11 @@ import { Button } from '@brix-sdk/shared-runtime-web/ui';
 
 ## Development
 
+From the repository's root:
+
 ```bash
-# Build all packages
-pnpm build
-
-# Test all packages
-pnpm test
-
-# Clean all packages
-pnpm clean
+pnpm --filter @brix-sdk/shared-runtime-web run build
+pnpm --filter @brix-sdk/shared-runtime-web run test
 ```
 
 ## License

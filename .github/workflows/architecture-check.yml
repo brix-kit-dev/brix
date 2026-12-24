@@ -352,17 +352,11 @@ jobs:
       # sources must have both, and lints with the preset of its layer from
       # @brix-sdk/eslint-config-architecture (queue item 19, 19d, D163): a
       # package that has sources but no lint script, or a lint script but no
-      # configuration, fails the step. The workspace roots below only run their
-      # members' lint and stay out.
+      # configuration, fails the step, and so does one whose script runs pnpm
+      # over the whole workspace again (convergence list, point 45x-12).
       # ----------------------------------------------------------------------
       - name: Lint
-        run: >-
-          node scripts/lint-configured-packages.mjs
-          --skip @brix-sdk/infra-adapters-workspace
-          --skip @brix-sdk/platform-commons
-          --skip platform-devtools
-          --skip @brix-sdk/runtime-sdk-workspace
-          --skip @brix-sdk/shared-runtime-workspace
+        run: node scripts/lint-configured-packages.mjs
         env:
           CI: true
 
@@ -389,28 +383,16 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # The packages whose declarations live in dist/. The list is in the script, shared with brix-enterprise's
-      # Frontend Stability job (standard-link plan queue item 19, 19h, D165).
-      - name: Build TypeScript type dependencies
-        run: node scripts/build-type-dependencies.mjs
-        env:
-          CI: true
-
       # ----------------------------------------------------------------------
-      # Step: Typecheck — fail-at-end so that a single broken package does
-      # not hide unrelated regressions.
+      # Step: Typecheck — the root script (convergence list, point 45x-12). It
+      # builds the packages whose declarations live in dist/ first; the list is
+      # in scripts/build-type-dependencies.mjs, shared with brix-enterprise's
+      # Frontend Stability job (standard-link plan queue item 19, 19h, D165).
+      # A package that fails does not hide the errors of the ones after it. The
+      # two UI adapters stay out until their type errors are fixed.
       # ----------------------------------------------------------------------
       - name: Typecheck
-        run: |
-          pnpm -r --if-present \
-            --filter '!@brix-sdk/infra-adapters-workspace' \
-            --filter '!@brix-sdk/platform-commons' \
-            --filter '!platform-devtools' \
-            --filter '!@brix-sdk/runtime-sdk-workspace' \
-            --filter '!@brix-sdk/shared-runtime-workspace' \
-            --filter '!@brix-sdk/infra-adapter-ui-mui' \
-            --filter '!@brix-sdk/infra-adapter-ui-native' \
-            run typecheck
+        run: pnpm run typecheck
         env:
           CI: true
 

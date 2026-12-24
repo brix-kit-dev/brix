@@ -9,19 +9,6 @@
     "url": "https://github.com/brix-platform/platform-commons.git"
   },
   "scripts": {
-    "build": "pnpm -r build",
-    "build:web": "pnpm --filter \"./platform-*-web\" build",
-    "build:mobile": "pnpm --filter \"./platform-*-mobile\" build",
-    "build:shared": "pnpm --filter \"./platform-shared\" build",
-    "dev": "pnpm -r --parallel dev",
-    "lint": "pnpm -r lint",
-    "test": "pnpm -r test",
-    "typecheck": "pnpm -r typecheck",
-    "clean": "pnpm -r clean",
-    "changeset": "changeset",
-    "changeset:version": "changeset version",
-    "changeset:publish": "changeset publish",
-    "release": "pnpm build && pnpm changeset:publish",
     "docs": "typedoc"
   },
   "devDependencies": {
