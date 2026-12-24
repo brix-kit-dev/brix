@@ -31,26 +31,6 @@ public final class AdapterIsolationRule {
         throw new UnsupportedOperationException("Utility class");
     }
 
-    // ==================== Adapter Package Patterns ====================
-
-    private static final String INFRA_ADAPTER_BASE = "io.infra.adapter..";
-    
-    // Known adapters - each should not depend on others
-    private static final String[] ADAPTER_PACKAGES = {
-        "io.infra.adapter.kafka..",
-        "io.infra.adapter.redis..",
-        "io.infra.adapter.outbox..",
-        "io.infra.adapter.simple..",
-        "io.infra.adapter.http..",
-        "io.infra.adapter.biometric..",
-        "io.infra.adapter.storage.."
-    };
-
-    // Third-party types that should NOT leak to consumers
-    private static final String KAFKA_TYPES = "org.apache.kafka..";
-    private static final String REDIS_TYPES = "io.lettuce..|redis.clients.jedis..";
-    private static final String RABBIT_TYPES = "com.rabbitmq..";
-
     // ==================== Cross-Adapter Dependency Rules ====================
 
     /**
@@ -156,30 +136,4 @@ public final class AdapterIsolationRule {
                         "core modules should use Capability interfaces (D5)");
     }
 
-    // ==================== Public Interface Rule ====================
-
-    /**
-     * Adapter public interfaces should only use runtime-sdk-api types.
-     *
-     * <p>Methods exposed by adapters (implementing Capability interfaces)
-     * should not expose third-party types in method signatures.</p>
-     *
-     * @return ArchUnit rule instance
-     */
-    public static ArchRule publicInterfaceNoThirdPartyTypes() {
-        // Note: This is a documentation rule; full implementation would
-        // require method signature analysis which is more complex
-        return noClasses()
-                .that().resideInAPackage("io.infra.adapter..")
-                .and().haveSimpleNameEndingWith("Capability")
-                .should().dependOnClassesThat()
-                .resideInAnyPackage(
-                        "org.apache.kafka..",
-                        "io.lettuce..",
-                        "redis.clients.jedis..",
-                        "com.rabbitmq.."
-                )
-                .allowEmptyShould(true)
-                .because("Capability interfaces must not leak third-party types in signatures (D5)");
-    }
 }

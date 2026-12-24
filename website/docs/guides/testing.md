@@ -309,10 +309,10 @@ class ArchitectureTest {
 
 ### Standard Architecture Rules
 
-`BrixArchitectureRules.pluginProfile()` refuses what the table lists. Every row but "Layers", "Other plugins" and the
-platform tenant half of "Data ownership" checks every class your test imports, whatever its package, and fails when the
-test imports none: a class is plugin code by the module it is in, not by the name of its package. So the test imports
-the module's own packages. "Plugin manifest" looks at the module's files next to those classes.
+`BrixArchitectureRules.pluginProfile()` refuses what the table lists. Every row but "Layers", "Other plugins" and
+"Platform modules" checks every class your test imports, whatever its package, and fails when the test imports none: a
+class is plugin code by the module it is in, not by the name of its package. So the test imports the module's own
+packages. "Plugin manifest" looks at the module's files next to those classes.
 
 | Area | Refused | In |
 |---|---|---|
@@ -333,7 +333,7 @@ the module's own packages. "Plugin manifest" looks at the module's files next to
 | Contract types | Calling or referencing `CommandType.of`, `QueryType.of` or `QueryType.optional`. Take a query or command type from the owner's generated constants class, which the contract generator marks `@GeneratedContractConstants`; only such a class may call them (root A-22) | Classes without that mark |
 | Other plugins | Another plugin's classes outside its `api` package | Plugin packages |
 | Data ownership | Another data owner's repository | All classes |
-| Data ownership | The platform tenant module's entities, repositories, mappers and validation | Plugin packages |
+| Platform modules | Everything of a platform module, `io.brix.platform.<module>`, but what its `api` package publishes: its entities, repositories and services, its internal contracts, platform-admin, and the platform's libraries. Ask with a typed query or command of its api module, such as `platform-tenant.tenant-reference` of `platform-tenant-api`, or take a capability from the `PluginContext` (root BRX-RS-LAYER-004) | Classes outside `io.brix.platform` |
 
 Capabilities live in `io.runtime.sdk.*`, the packages of `runtime-sdk-api`: use them instead. The guard has other
 profiles for other modules: `pluginApiProfile()` for a plugin's api module ([below](#plugin-api-modules)),
@@ -365,7 +365,7 @@ Plugin packages are those under the guard's plugin roots: `io.brix.app.<plugin>`
 puts a plugin, `io.brix.enterprise.app.<plugin>` and `io.brix.samples.<plugin>`. A plugin may use another plugin's
 `api` package, its published contract, and nothing else of it. A plugin in a package of its own, such as
 `com.example.todo`, gets every other rule in the table, but the guard cannot tell it from other plugins: the
-"Other plugins" and "Data ownership" rows do not apply to it.
+"Other plugins" and "Data ownership" rows do not apply to it, while "Platform modules" does.
 
 ### Plugin API Modules
 

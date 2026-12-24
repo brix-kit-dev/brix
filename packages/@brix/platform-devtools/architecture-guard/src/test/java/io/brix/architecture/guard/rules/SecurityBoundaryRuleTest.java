@@ -74,18 +74,6 @@ class SecurityBoundaryRuleTest {
     }
 
     @Test
-    @DisplayName("The combined rule refuses each of the four libraries")
-    void combinedRuleRefusesEveryLibrary() {
-        for (Class<?> violating : VIOLATING) {
-            AssertionError error = assertThrows(AssertionError.class,
-                () -> SecurityBoundaryRule.noCustomAuthImplementation().check(importing(violating)));
-            for (Class<?> library : libraries()) {
-                assertTrue(error.getMessage().contains(library.getName()), library + " in " + error.getMessage());
-            }
-        }
-    }
-
-    @Test
     @DisplayName("A class on the JWT list and its nested class pass the JWT rule, and only that rule")
     void listedJwtUserPassesItsRuleOnly() {
         JavaClasses classes = importing(ListedTokenValidator.class, ListedTokenValidator.Claims.class,
@@ -161,7 +149,6 @@ class SecurityBoundaryRuleTest {
 
     private static List<ArchRule> rules() {
         return List.of(SecurityBoundaryRule.noDirectJwtUsage(), SecurityBoundaryRule.noDirectAuth0Usage(),
-            SecurityBoundaryRule.noDirectCryptoUsage(), SecurityBoundaryRule.noDirectOAuth2ClientUsage(),
-            SecurityBoundaryRule.noCustomAuthImplementation());
+            SecurityBoundaryRule.noDirectCryptoUsage(), SecurityBoundaryRule.noDirectOAuth2ClientUsage());
     }
 }

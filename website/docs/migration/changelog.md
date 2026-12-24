@@ -1273,6 +1273,22 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **Rules of the guard that no profile ran, so that they checked nothing** (standard-link plan §11.1, point 45x-2).
+  - `NoEnterpriseToPlatformAdminRule` alone kept a plugin out of platform-admin, and nobody ran it; of the platform's
+    other modules only platform-tenant's tables were guarded. `NoPlatformInternalsRule`, in the plugin profile, takes
+    the place of it and of `NoPlatformTenantRelationshipAccessRule`: of the platform's modules a plugin uses only their
+    `api` packages (root BRX-RS-LAYER-004). No plugin of either repository reaches further.
+  - Gone, as another rule, Maven or the runtime refuses the same: `WhitelistDependencyRule` with
+    `ArchitectureGuardConfig` and the system property `brix.architecture.plugin-pattern`;
+    `AdapterIsolationRule.publicInterfaceNoThirdPartyTypes`; of `DataOwnershipRule` everything but
+    `noCrossPluginRepositoryAccess`; `NoCyclicDependencyRule.noCyclesBetweenPlugins` and `noCyclesBetweenAdapters`;
+    `NoDirectPluginDependencyRule.forPlugin`; `OutboxConsistencyRule.noDirectRabbitConnectionUsage`,
+    `noLegacyL2cOutboxSsoTTypes` and `check`; `SecurityBoundaryRule.noCustomAuthImplementation` and
+    `noHardcodedCredentials`; and the second names `rule()` of `NoCyclicDependencyRule`, `OnlyRuntimeSdkApiRule` and
+    `SecurityBoundaryRule`. The guard's `EveryRuleRunsTest` fails the build when a rule runs in no profile.
+  - The rules' messages say what the SDK has: a plugin publishes with `EventBusCapability.publishIntegration()`,
+    declares its subscriptions in its manifest and keeps state with `StateStoreCapability`. They named
+    `EventBusCapability.subscribe()` and `CacheCapability`, which do not exist.
 - **A plugin written for a container no longer passes the guard, and the lists and the profile of the old plugins are
   gone** (root BRX-RS-MANIFEST-016, MANIFEST-021; standard-link plan §11.1, point 45x-1).
   - `NoContainerAssemblyRule` of the plugin profile refuses what only a container acts on: of Spring everything but its
@@ -1723,8 +1739,7 @@ All notable changes to Brix Framework are documented here.
 - Architecture Guard rules that refused packages no module has, `io.runtime.sdk.impl`, `io.runtime.sdk.internal`
   and `io.runtime.sdk.api`: `OnlyRuntimeSdkApiRule.noRuntimeSdkImpl()` and `noRuntimeSdkInternal()`,
   `NoCyclicDependencyRule.sdkApiNotDependOnImpl()` and `SdkProfile.apiNotDependOnImpl`. The runtime's
-  implementation, `io.runtime.orchestrator`, stays refused. `OnlyRuntimeSdkApiRule.rule()` is now
-  `noRuntimeOrchestrator()`.
+  implementation, `io.runtime.orchestrator`, stays refused, by `OnlyRuntimeSdkApiRule.noRuntimeOrchestrator()`.
 - `io.brix.platform.auth.RoleCode`: use `io.brix.platform.auth.api.RoleCode`. Bootstrap is no platform role; the
   bootstrap setup token keeps `BOOTSTRAP` as its role claim, now `PlatformPermissions.BOOTSTRAP_ROLE`.
 - The ten catalog constants of `PlatformPermissions` (`ADMIN_READ`, `TENANT_READ` and the others): use

@@ -38,28 +38,28 @@ public final class NoMiddlewareClientsRule {
         return noClasses()
                 .should().dependOnClassesThat()
                 .resideInAPackage(ArchitectureLayers.SPRING_DATA_REDIS)
-                .because("Direct Spring Data Redis usage is forbidden. Use StateStoreCapability/CacheCapability");
+                .because("Direct Spring Data Redis usage is forbidden. Use StateStoreCapability");
     }
 
     public static ArchRule noJedis() {
         return noClasses()
                 .should().dependOnClassesThat()
                 .resideInAPackage(ArchitectureLayers.JEDIS)
-                .because("Direct Jedis client usage is forbidden. Use StateStoreCapability/CacheCapability");
+                .because("Direct Jedis client usage is forbidden. Use StateStoreCapability");
     }
 
     public static ArchRule noLettuce() {
         return noClasses()
                 .should().dependOnClassesThat()
                 .resideInAPackage(ArchitectureLayers.LETTUCE)
-                .because("Direct Lettuce client usage is forbidden. Use StateStoreCapability/CacheCapability");
+                .because("Direct Lettuce client usage is forbidden. Use StateStoreCapability");
     }
 
     public static ArchRule noRedisson() {
         return noClasses()
                 .should().dependOnClassesThat()
                 .resideInAPackage(ArchitectureLayers.REDISSON)
-                .because("Direct Redisson client usage is forbidden. Use StateStoreCapability/CacheCapability/LockCapability");
+                .because("Direct Redisson client usage is forbidden. Use StateStoreCapability or LockCapability");
     }
 
     public static ArchRule noSpringAmqp() {

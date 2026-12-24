@@ -29,7 +29,7 @@ import io.brix.architecture.guard.rules.NoDirectPluginDependencyRule;
 import io.brix.architecture.guard.rules.NoInfraAdapterRule;
 import io.brix.architecture.guard.rules.NoInfrastructureSdkRule;
 import io.brix.architecture.guard.rules.NoMiddlewareClientsRule;
-import io.brix.architecture.guard.rules.NoPlatformTenantRelationshipAccessRule;
+import io.brix.architecture.guard.rules.NoPlatformInternalsRule;
 import io.brix.architecture.guard.rules.NoReflectionRule;
 import io.brix.architecture.guard.rules.NoRoleNameAuthorizationRule;
 import io.brix.architecture.guard.rules.NoSpringContainerApiRule;
@@ -219,9 +219,9 @@ public class PluginProfile {
     @ArchTest
     static final ArchRule noCrossPluginRepositoryAccess = DataOwnershipRule.noCrossPluginRepositoryAccess();
 
-    /** Plugins must not import platform tenant relationship internals */
+    /** Of the platform's modules only what they publish for plugins, their api packages (root §3.2, LAYER-004) */
     @ArchTest
-    static final ArchRule noPlatformTenantRelationshipAccess = NoPlatformTenantRelationshipAccessRule.rule();
+    static final ArchRule noPlatformInternals = NoPlatformInternalsRule.rule();
 
     // ==================== Rule 11: No Cyclic Dependencies (Red Line 11) ====================
 

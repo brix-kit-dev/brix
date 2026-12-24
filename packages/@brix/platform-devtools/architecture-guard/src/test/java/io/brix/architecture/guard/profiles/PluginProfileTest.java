@@ -156,11 +156,11 @@ class PluginProfileTest {
     }
 
     @Test
-    @DisplayName("In a platform plugin, the rule about the platform tenant's tables also checks nothing: it selects "
+    @DisplayName("In a platform plugin, the rule about the platform's own classes also checks nothing: it selects "
         + "business plugins")
-    void onlyTheLayerAndTenantRulesCheckNothingInAPlatformPlugin() {
+    void onlyTheLayerAndInternalsRulesCheckNothingInAPlatformPlugin() {
         Set<String> expected = new TreeSet<>(LAYER_RULES);
-        expected.add("noPlatformTenantRelationshipAccess");
+        expected.add("noPlatformInternals");
 
         assertEquals(expected, rulesThatCheckNothingIn(CompliantPlatformService.class));
     }

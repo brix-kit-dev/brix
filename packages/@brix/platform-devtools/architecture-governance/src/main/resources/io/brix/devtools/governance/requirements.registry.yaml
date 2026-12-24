@@ -875,14 +875,6 @@ ruleInventory:
     test: DataOwnerPhase4Test
     status: partial
     evidence: ReliableMessageEvidenceVerifier.java
-  - id: java-no-enterprise-to-platform-admin-rule
-    kind: java
-    wired: true
-    scope: enterprise-boundary
-    targetCount: consumer-dependent
-    test: NoEnterpriseToPlatformAdminRuleTest
-    status: partial
-    evidence: NoEnterpriseToPlatformAdminRule.java
   - id: java-cross-module-via-capability-rule
     kind: java
     wired: true
@@ -899,14 +891,14 @@ ruleInventory:
     test: NoInfraAdapterRuleTest
     status: partial
     evidence: NoInfraAdapterRule.java
-  - id: java-no-platform-tenant-relationship-access-rule
+  - id: java-no-platform-internals-rule
     kind: java
     wired: true
-    scope: tenant-boundary
+    scope: plugin-source
     targetCount: consumer-dependent
-    test: NoPlatformTenantRelationshipAccessRuleTest
+    test: NoPlatformInternalsRuleTest
     status: partial
-    evidence: NoPlatformTenantRelationshipAccessRule.java
+    evidence: NoPlatformInternalsRule.java
   - id: phase1-artifact-inventory-builder
     kind: artifact-graph
     wired: true

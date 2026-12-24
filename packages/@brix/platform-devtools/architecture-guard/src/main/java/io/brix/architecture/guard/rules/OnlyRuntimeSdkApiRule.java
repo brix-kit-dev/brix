@@ -66,13 +66,4 @@ public final class OnlyRuntimeSdkApiRule {
                 .because("Plugin modules (Layer 1) must not depend on " +
                         "runtime-orchestrator (Layer 2.5). Only depend on Layer 2 (runtime-sdk-api)");
     }
-
-    /**
-     * Combined rule: plugin modules only depend on runtime-sdk-api.
-     *
-     * @return ArchUnit rule instance
-     */
-    public static ArchRule rule() {
-        return noRuntimeOrchestrator();
-    }
 }

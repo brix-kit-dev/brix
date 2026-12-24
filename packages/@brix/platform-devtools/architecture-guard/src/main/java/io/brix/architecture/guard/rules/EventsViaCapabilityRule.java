@@ -13,8 +13,8 @@ import io.brix.architecture.guard.ArchitectureLayers;
  * Events Must Be Published Via EventBusCapability Rule.
  *
  * <p>Direct use of Spring ApplicationEventPublisher is forbidden.
- * All event publishing/subscribing must go through EventBusCapability
- * to ensure events can propagate across processes (e.g., via Kafka).</p>
+ * A plugin publishes with EventBusCapability and declares its subscriptions in its manifest,
+ * so that events reach other processes (via Kafka) and the runtime delivers them.</p>
  *
  * <h2>Checks</h2>
  * <ul>
@@ -35,14 +35,14 @@ public final class EventsViaCapabilityRule {
                 .should().dependOnClassesThat()
                 .haveFullyQualifiedName(ArchitectureLayers.APPLICATION_EVENT_PUBLISHER)
                 .because("Direct Spring ApplicationEventPublisher usage is forbidden. " +
-                        "Use EventBusCapability for cross-process event propagation");
+                        "Publish with EventBusCapability.publishIntegration()");
     }
 
     /**
      * Forbid @EventListener annotation in business modules.
      *
-     * <p>Event subscription must go through EventBusCapability.subscribe(),
-     * not Spring's @EventListener annotation.</p>
+     * <p>A plugin declares a subscription under {@code events.subscribes} of its manifest and binds an
+     * {@code EventHandler} factory to it; the runtime delivers the events.</p>
      *
      * <p>A module without methods, such as an api artifact of constants, has nothing to check: the rule passes it.
      * The rules about classes still fail a module without classes.</p>
@@ -53,7 +53,7 @@ public final class EventsViaCapabilityRule {
         return noMethods()
                 .should().beAnnotatedWith(ArchitectureLayers.EVENT_LISTENER)
                 .because("@EventListener annotation is forbidden in business modules. " +
-                        "Use EventBusCapability.subscribe() for event subscription")
+                        "Declare the subscription under events.subscribes in the manifest and bind an EventHandler")
                 .allowEmptyShould(true);
     }
 

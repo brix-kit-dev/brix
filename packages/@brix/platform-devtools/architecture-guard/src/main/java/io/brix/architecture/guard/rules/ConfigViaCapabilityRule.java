@@ -29,7 +29,7 @@ import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_
  *   <li>No direct {@code System.getenv()} calls - use ConfigCapability for env vars</li>
  *   <li>No direct {@code System.getProperty()} calls - use ConfigCapability for sys props</li>
  *   <li>No {@code @Value} annotation - use ConfigCapability instead of Spring injection</li>
- *   <li>No direct {@code System.out/err/in} access - use logging via ObservabilityCapability</li>
+ *   <li>No direct {@code System.out/err/in} access - use a logger</li>
  * </ul>
  *
  * <h2>Rationale</h2>

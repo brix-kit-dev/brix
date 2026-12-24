@@ -42,7 +42,8 @@ class OnlyRuntimeSdkApiRuleTest {
     @DisplayName("A plugin core class that uses the Runtime implementation fails")
     void runtimeImplementationFails() {
         AssertionError error = assertThrows(AssertionError.class,
-            () -> OnlyRuntimeSdkApiRule.rule().check(new ClassFileImporter().importClasses(AlphaUsesRuntime.class)));
+            () -> OnlyRuntimeSdkApiRule.noRuntimeOrchestrator()
+                .check(new ClassFileImporter().importClasses(AlphaUsesRuntime.class)));
         assertTrue(error.getMessage().contains(RuntimeShellFatalAction.class.getName()), error.getMessage());
     }
 
@@ -55,7 +56,7 @@ class OnlyRuntimeSdkApiRuleTest {
                 "io.runtime.orchestrator.plugin.PluginRuntimeManager");
 
             AssertionError error = assertThrows(AssertionError.class,
-                () -> OnlyRuntimeSdkApiRule.rule().check(module), violating);
+                () -> OnlyRuntimeSdkApiRule.noRuntimeOrchestrator().check(module), violating);
             assertTrue(error.getMessage().contains(violating), error.getMessage());
         }
     }
@@ -64,13 +65,14 @@ class OnlyRuntimeSdkApiRuleTest {
     @DisplayName("A module without classes fails rather than passing on nothing")
     void noClassFails(@TempDir Path empty) {
         assertThrows(AssertionError.class,
-            () -> OnlyRuntimeSdkApiRule.rule().check(new ClassFileImporter().importPath(empty)));
+            () -> OnlyRuntimeSdkApiRule.noRuntimeOrchestrator().check(new ClassFileImporter().importPath(empty)));
     }
 
     @Test
     @DisplayName("A plugin core class that uses only the JDK passes")
     void jdkOnlyCorePasses() {
         assertDoesNotThrow(
-            () -> OnlyRuntimeSdkApiRule.rule().check(new ClassFileImporter().importClasses(AlphaPrice.class)));
+            () -> OnlyRuntimeSdkApiRule.noRuntimeOrchestrator()
+                .check(new ClassFileImporter().importClasses(AlphaPrice.class)));
     }
 }

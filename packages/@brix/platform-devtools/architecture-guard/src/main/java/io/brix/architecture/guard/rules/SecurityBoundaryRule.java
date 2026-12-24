@@ -4,10 +4,8 @@
 package io.brix.architecture.guard.rules;
 
 import com.tngtech.archunit.lang.ArchRule;
-import com.tngtech.archunit.lang.CompositeArchRule;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 
 /**
  * Security Boundary Rules - Red Line 12.
@@ -26,10 +24,9 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
  * <blockquote>
  * Red Line 12: Security Boundary Cannot Be Bypassed
  * ✗ Prohibited: Plugins implementing authentication logic themselves (bypassing AuthCapability)
- * ✗ Prohibited: Outputting sensitive data in logs/error messages
- * ✗ Prohibited: Hardcoded credentials
- * ✗ Prohibited: Direct credential passing between plugins
  * </blockquote>
+ *
+ * <p>Credentials in the code are the secret scan's matter: it reads every commit of both repositories.</p>
  *
  * <h2>Source</h2>
  * AWS IAM / Zero Trust Architecture
@@ -140,48 +137,4 @@ public final class SecurityBoundaryRule {
                         "Use AuthCapability for OAuth2 flows.");
     }
 
-    // ==================== Combined Rules ====================
-
-    /**
-     * Plugins must not implement any authentication logic: the four library rules above, with their lists, as one rule.
-     *
-     * @return ArchUnit rule instance
-     */
-    public static ArchRule noCustomAuthImplementation() {
-        return CompositeArchRule.of(noDirectJwtUsage())
-                .and(noDirectAuth0Usage())
-                .and(noDirectCryptoUsage())
-                .and(noDirectOAuth2ClientUsage())
-                .because("Red Line 12: Plugins must not implement authentication logic. " +
-                        "All auth operations must go through AuthCapability and PasswordCapability.");
-    }
-
-    // ==================== Hardcoded Credentials Detection ====================
-
-    /**
-     * No fields with suspicious credential-like names should be plain strings.
-     *
-     * <p>This is a heuristic rule to catch potential hardcoded credentials.</p>
-     *
-     * @return ArchUnit rule instance
-     */
-    public static ArchRule noHardcodedCredentials() {
-        return noFields()
-                .that().areDeclaredInClassesThat().resideInAPackage("..core..")
-                .and().haveNameMatching(".*(?i)(password|secret|apikey|api_key|token|credential).*")
-                .and().haveRawType(String.class)
-                .should().bePrivate()
-                .andShould().beFinal()
-                .because("Red Line 12: Potential hardcoded credentials detected. " +
-                        "Sensitive values must be obtained from ConfigStore.");
-    }
-
-    /**
-     * Default rule: no custom auth implementation.
-     *
-     * @return ArchUnit rule instance
-     */
-    public static ArchRule rule() {
-        return noCustomAuthImplementation();
-    }
 }

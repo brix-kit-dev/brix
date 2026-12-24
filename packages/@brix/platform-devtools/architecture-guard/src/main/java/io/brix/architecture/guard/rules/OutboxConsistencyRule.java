@@ -15,9 +15,6 @@
  */
 package io.brix.architecture.guard.rules;
 
-import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.core.domain.JavaClass;
-import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.lang.ArchRule;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
@@ -36,7 +33,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
  * 
  * <p>Correct approach:
  * <ul>
- *   <li>Publish events through EventBusCapability.publish()</li>
+ *   <li>Publish events through EventBusCapability.publishIntegration()</li>
  *   <li>Runtime Shell decides reliability from the active plugin manifest</li>
  *   <li>Plugins never import Outbox repositories, Relay, broker SDKs, or adapter types</li>
  * </ul>
@@ -58,19 +55,6 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
  */
 public class OutboxConsistencyRule {
 
-    private static final DescribedPredicate<JavaClass> LEGACY_OUTBOX_SSOT_TYPES =
-        new DescribedPredicate<>("legacy L2C Outbox SSoT types") {
-            @Override
-            public boolean test(JavaClass javaClass) {
-                String name = javaClass.getName();
-                return name.equals("io.infra.adapter.outbox.CriticalEventOutboxAspect")
-                    || name.equals("io.infra.adapter.outbox.OutboxEvent")
-                    || name.equals("io.infra.adapter.outbox.OutboxEventPublisher")
-                    || name.equals("io.infra.adapter.outbox.OutboxEventRepository")
-                    || name.equals("io.infra.adapter.outbox.config.OutboxAutoConfiguration");
-            }
-        };
-
     private OutboxConsistencyRule() {
         // Utility class
     }
@@ -78,14 +62,14 @@ public class OutboxConsistencyRule {
     /**
      * Prohibit plugins from directly using KafkaTemplate
      * 
-     * <p>Plugins must publish events through EventBusCapability.publish(),
+     * <p>Plugins must publish events through EventBusCapability.publishIntegration(),
      * Runtime Shell will uniformly use Outbox pattern to ensure transaction consistency
      */
     public static ArchRule noDirectKafkaTemplateUsage() {
         return noClasses()
             .should().dependOnClassesThat()
             .haveFullyQualifiedName("org.springframework.kafka.core.KafkaTemplate")
-            .because("Red Line 13: Direct KafkaTemplate calls prohibited, must use EventBusCapability.publish()");
+            .because("Red Line 13: no direct KafkaTemplate, publish with EventBusCapability.publishIntegration()");
     }
 
     /**
@@ -97,7 +81,7 @@ public class OutboxConsistencyRule {
         return noClasses()
             .should().dependOnClassesThat()
             .haveFullyQualifiedName("org.springframework.amqp.rabbit.core.RabbitTemplate")
-            .because("Red Line 13: Direct RabbitTemplate calls prohibited, must use EventBusCapability.publish()");
+            .because("Red Line 13: no direct RabbitTemplate, publish with EventBusCapability.publishIntegration()");
     }
 
     /**
@@ -109,19 +93,7 @@ public class OutboxConsistencyRule {
         return noClasses()
             .should().dependOnClassesThat()
             .haveFullyQualifiedName("org.apache.kafka.clients.producer.KafkaProducer")
-            .because("Red Line 13: Direct new KafkaProducer() prohibited, must use EventBusCapability.publish()");
-    }
-
-    /**
-     * Prohibit plugins from directly creating RabbitMQ ConnectionFactory
-     * 
-     * <p>Direct connection creation bypasses Outbox pattern
-     */
-    public static ArchRule noDirectRabbitConnectionUsage() {
-        return noClasses()
-            .should().dependOnClassesThat()
-            .haveFullyQualifiedName("com.rabbitmq.client.ConnectionFactory")
-            .because("Red Line 13: Direct RabbitMQ connection creation prohibited, must use EventBusCapability");
+            .because("Red Line 13: no direct KafkaProducer, publish with EventBusCapability.publishIntegration()");
     }
 
     /**
@@ -133,7 +105,7 @@ public class OutboxConsistencyRule {
         return noClasses()
             .should().dependOnClassesThat()
             .haveFullyQualifiedName("org.springframework.cloud.stream.function.StreamBridge")
-            .because("Red Line 13: Direct StreamBridge usage prohibited, must use EventBusCapability.publish()");
+            .because("Red Line 13: no direct StreamBridge, publish with EventBusCapability.publishIntegration()");
     }
 
     /**
@@ -145,7 +117,7 @@ public class OutboxConsistencyRule {
         return noClasses()
             .should().dependOnClassesThat()
             .haveFullyQualifiedName("org.springframework.jms.core.JmsTemplate")
-            .because("Red Line 13: Direct JmsTemplate usage prohibited, must use EventBusCapability.publish()");
+            .because("Red Line 13: no direct JmsTemplate, publish with EventBusCapability.publishIntegration()");
     }
 
     /**
@@ -181,32 +153,5 @@ public class OutboxConsistencyRule {
                 "jakarta.jms..",
                 "javax.jms..")
             .because("A-10/M1: plugins must publish through EventBusCapability and never import broker SDKs");
-    }
-
-    /**
-     * Prohibit the retired Kafka Outbox AOP/global-table implementation from
-     * re-entering the production classpath.
-     */
-    public static ArchRule noLegacyL2cOutboxSsoTTypes() {
-        return noClasses()
-            .that(LEGACY_OUTBOX_SSOT_TYPES)
-            .should().resideInAnyPackage("..")
-            .because("M6 retires the Kafka AOP Outbox implementation and global table production path")
-            .allowEmptyShould(true);
-    }
-
-    /**
-     * Validate all Outbox rules
-     */
-    public static void check(JavaClasses classes) {
-        noDirectKafkaTemplateUsage().check(classes);
-        noDirectRabbitTemplateUsage().check(classes);
-        noDirectKafkaProducerUsage().check(classes);
-        noDirectRabbitConnectionUsage().check(classes);
-        noDirectStreamBridgeUsage().check(classes);
-        noDirectJmsTemplateUsage().check(classes);
-        noDirectOutboxImplementationDependency().check(classes);
-        noBrokerSdkDependencies().check(classes);
-        noLegacyL2cOutboxSsoTTypes().check(classes);
     }
 }

@@ -72,7 +72,6 @@ class OutboxConsistencyRuleTest {
             List.of("org.springframework.amqp.rabbit.core.RabbitTemplate"),
             OutboxConsistencyRule.noDirectKafkaProducerUsage(),
             List.of("org.apache.kafka.clients.producer.KafkaProducer"),
-            OutboxConsistencyRule.noDirectRabbitConnectionUsage(), List.of("com.rabbitmq.client.ConnectionFactory"),
             OutboxConsistencyRule.noDirectStreamBridgeUsage(),
             List.of("org.springframework.cloud.stream.function.StreamBridge"),
             OutboxConsistencyRule.noDirectJmsTemplateUsage(), List.of("org.springframework.jms.core.JmsTemplate"),
@@ -81,7 +80,7 @@ class OutboxConsistencyRuleTest {
                 "io.runtime.orchestrator.event.EventDelivery"),
             OutboxConsistencyRule.noBrokerSdkDependencies(),
             List.of("org.apache.kafka.clients.consumer.KafkaConsumer",
-                "org.springframework.kafka.listener.MessageListener", "com.rabbitmq.client.Channel",
+                "org.springframework.kafka.listener.MessageListener", "com.rabbitmq.client.ConnectionFactory",
                 "org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer",
                 "org.springframework.cloud.stream.messaging.Source", "jakarta.jms.Session", "javax.jms.Session"));
     }
@@ -113,15 +112,6 @@ class OutboxConsistencyRuleTest {
             assertThrows(AssertionError.class, () -> rule.check(new ClassFileImporter().importPath(empty)),
                 rule.getDescription());
         }
-    }
-
-    @Test
-    @DisplayName("Retired Kafka Outbox SSoT types are absent from production sources")
-    void retiredKafkaOutboxSsoTTypesAreAbsent() {
-        var classes = new ClassFileImporter()
-            .importPackages("io.infra.adapter.outbox");
-
-        assertDoesNotThrow(() -> OutboxConsistencyRule.noLegacyL2cOutboxSsoTTypes().check(classes));
     }
 
     @Test

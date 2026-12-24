@@ -39,7 +39,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
  * class ArchitectureTest {
  *     @ArchTest
  *     static final ArchRule noDirectPluginDependency =
- *         NoDirectPluginDependencyRule.forPlugin("io.brix.samples.orders");
+ *         NoDirectPluginDependencyRule.rule();
  * }
  * }</pre>
  *
@@ -53,19 +53,6 @@ public final class NoDirectPluginDependencyRule {
     }
 
     /**
-     * Creates a rule that forbids the specified plugin from depending on other plugins.
-     *
-     * @param currentPluginPackage the package of the current plugin (e.g., "io.brix.samples.orders")
-     * @return ArchUnit rule instance
-     */
-    public static ArchRule forPlugin(String currentPluginPackage) {
-        return classes()
-                .should(new NoOtherPluginDependencyCondition(currentPluginPackage))
-                .because("Plugin modules must not directly depend on other plugins. Use another plugin's api "
-                        + "contract (typed Query, Command, Event) for cross-plugin communication");
-    }
-
-    /**
      * Creates a rule using automatic plugin detection.
      *
      * <p>Each analyzed class under a plugin root may depend on its own plugin and on other plugins' {@code api}
@@ -75,7 +62,7 @@ public final class NoDirectPluginDependencyRule {
      */
     public static ArchRule rule() {
         return classes()
-                .should(new NoOtherPluginDependencyCondition(null))
+                .should(new NoOtherPluginDependencyCondition())
                 .because("Plugin modules must not directly depend on other plugins. " +
                         "Use another plugin's api contract for cross-plugin communication")
                 .allowEmptyShould(true);
@@ -88,21 +75,15 @@ public final class NoDirectPluginDependencyRule {
      */
     private static class NoOtherPluginDependencyCondition extends ArchCondition<JavaClass> {
 
-        private final String currentPluginPackage;
-
-        NoOtherPluginDependencyCondition(String currentPluginPackage) {
+        NoOtherPluginDependencyCondition() {
             super("not depend on other plugins except their api contracts");
-            this.currentPluginPackage = currentPluginPackage;
         }
 
         @Override
         public void check(JavaClass javaClass, ConditionEvents events) {
-            String classPackage = javaClass.getPackageName();
-            String plugin = currentPluginPackage != null
-                    ? currentPluginPackage
-                    : ArchitectureLayers.pluginOf(classPackage);
-            if (plugin == null || !(classPackage.equals(plugin) || classPackage.startsWith(plugin + "."))) {
-                return; // not a class of the plugin under test
+            String plugin = ArchitectureLayers.pluginOf(javaClass.getPackageName());
+            if (plugin == null) {
+                return; // not a class under a plugin root
             }
             for (Dependency dependency : javaClass.getDirectDependenciesFromSelf()) {
                 JavaClass target = dependency.getTargetClass();

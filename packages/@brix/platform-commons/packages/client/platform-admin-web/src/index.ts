@@ -12,10 +12,9 @@
  *
  * Architectural note (SSOT §11):
  *   This package is part of `platform-commons` and MUST NOT depend on any
- *   `enterprise-*` package. The architecture-guard ArchUnit rule
- *   `NoEnterpriseToPlatformAdminRule` is the inverse safeguard — it
- *   forbids enterprise plugins from reaching back into platform-admin
- *   internals.
+ *   `enterprise-*` package. On the server the architecture guard's
+ *   `NoPlatformInternalsRule` keeps the other direction: a plugin reaches
+ *   nothing of platform-admin.
  */
 
 export * from './constants';

@@ -46,15 +46,6 @@ class NoDirectPluginDependencyRuleTest {
     }
 
     @Test
-    @DisplayName("The rule for a named plugin refuses another plugin's implementation class")
-    void namedPluginRefusesAnotherPluginsImplementation() {
-        JavaClasses classes = new ClassFileImporter().importClasses(AlphaCatalog.class, BetaStock.class);
-
-        assertThrows(AssertionError.class,
-            () -> NoDirectPluginDependencyRule.forPlugin("io.brix.samples.fixturealpha").check(classes));
-    }
-
-    @Test
     @DisplayName("A plugin that uses only another plugin's api contract passes")
     void anotherPluginsContractPasses() {
         JavaClasses classes = new ClassFileImporter().importClasses(AlphaEndpoint.class, BetaStockQuery.class);

@@ -12,21 +12,14 @@ import com.tngtech.archunit.lang.SimpleConditionEvent;
 import io.brix.architecture.guard.ArchitectureLayers;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 /**
  * Data Ownership Rules - Red Line 8.
  *
- * <p>Enforces data isolation between plugins. Each plugin owns its data
- * and must not directly access other plugins' database entities.</p>
- *
- * <h2>Architecture Principle</h2>
- * <blockquote>
- * Red Line 8: Data Isolation (Data Ownership)
- * ✗ Prohibited: Direct access to other plugins' database tables
- * ✗ Prohibited: Cross-plugin foreign key constraints
- * ✓ Allowed: Obtain data copies through Integration Events
- * </blockquote>
+ * <p>A data owner, a plugin or a platform module, reads and writes its own data alone. This rule keeps it from another
+ * owner's repositories; {@link NoDirectPluginDependencyRule} and {@link NoPlatformInternalsRule} keep a plugin from
+ * everything else of another plugin and of the platform but their published contracts. What it needs of another
+ * owner's data it asks for with a typed query, or receives as events.</p>
  *
  * <h2>Source</h2>
  * Amazon Two-Pizza Team / Netflix Data Mesh
@@ -43,25 +36,6 @@ public final class DataOwnershipRule {
     // ==================== Rules ====================
 
     /**
-     * Plugin should not depend on other plugins' entity classes.
-     *
-     * <p>Each plugin must own its data exclusively. Cross-plugin data access
-     * must go through Integration Events or Capability interfaces.</p>
-     *
-     * @param pluginPackage The package of the plugin being tested (e.g., "io.brix.samples.orders..")
-     * @param forbiddenEntityPackages Other plugins' entity packages
-     * @return ArchUnit rule instance
-     */
-    public static ArchRule noAccessToOtherPluginEntities(String pluginPackage, String... forbiddenEntityPackages) {
-        return noClasses()
-                .that().resideInAPackage(pluginPackage)
-                .should().dependOnClassesThat()
-                .resideInAnyPackage(forbiddenEntityPackages)
-                .because("Red Line 8: Plugins must not directly access " +
-                        "other plugins' database entities. Use Integration Events instead.");
-    }
-
-    /**
      * No repository access across owner boundaries.
      *
      * <p>A plugin or platform class may not use another owner's Repository type. Same-owner repositories remain
@@ -75,63 +49,6 @@ public final class DataOwnershipRule {
         return classes()
                 .should(notDependOnForeignRepository())
                 .because("A-8/Phase 4: cross-Owner Repository access is forbidden; use typed contracts or events");
-    }
-
-    /**
-     * Specific rule: Plugin A cannot access Plugin B's repositories.
-     *
-     * <p>Example usage:</p>
-     * <pre>{@code
-     * // In booking-core's ArchitectureTest:
-     * @ArchTest
-     * static final ArchRule bookingCannotAccessUserRepo = 
-     *     DataOwnershipRule.noAccessToOtherPluginRepositories(
-     *         "io.brix.samples.orders..",
-     *         "io.brix.samples.shipping..repository.."
-     *     );
-     * }</pre>
-     *
-     * @param ownPluginPackage The current plugin's package
-     * @param otherPluginRepoPackages Other plugins' repository packages
-     * @return ArchUnit rule instance
-     */
-    public static ArchRule noAccessToOtherPluginRepositories(
-            String ownPluginPackage, String... otherPluginRepoPackages) {
-        return noClasses()
-                .that().resideInAPackage(ownPluginPackage)
-                .should().dependOnClassesThat()
-                .resideInAnyPackage(otherPluginRepoPackages)
-                .because("Red Line 8: Plugins must not directly access " +
-                        "other plugins' repositories. Use Integration Events instead.")
-                .allowEmptyShould(true);
-    }
-
-    /**
-     * Plugin domain entities should not reference other plugin's entities.
-     *
-     * <p>This prevents accidental foreign key constraints across plugins.
-     * Note: This is a simplified rule checking package-level separation.</p>
-     *
-     * @return ArchUnit rule instance
-     */
-    public static ArchRule noForeignKeyAcrossPlugins() {
-        return noClasses()
-                .that().resideInAPackage("..entity..")
-                .and().haveSimpleNameEndingWith("Entity")
-                .should().dependOnClassesThat()
-                .resideInAPackage("..entity..")
-                .because("Red Line 8: Entity classes must not reference " +
-                        "entities from other plugins (no cross-plugin foreign keys)")
-                .allowEmptyShould(true);
-    }
-
-    /**
-     * Default rule for data ownership.
-     *
-     * @return ArchUnit rule instance
-     */
-    public static ArchRule rule() {
-        return noCrossPluginRepositoryAccess();
     }
 
     private static ArchCondition<JavaClass> notDependOnForeignRepository() {

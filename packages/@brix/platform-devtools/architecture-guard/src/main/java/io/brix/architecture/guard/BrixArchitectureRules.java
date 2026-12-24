@@ -60,7 +60,7 @@ import io.brix.architecture.guard.profiles.SdkProfile;
  *   <li>Host layer must be ultra-thin</li>
  *   <li>Plugins must support independent start/stop</li>
  *   <li>Frontend and backend physical separation</li>
- *   <li>Configuration must go through ConfigStore</li>
+ *   <li>Configuration must go through ConfigCapability</li>
  *   <li>Data isolation (Data Ownership)</li>
  *   <li>API version compatibility</li>
  *   <li>Fault Isolation</li>
