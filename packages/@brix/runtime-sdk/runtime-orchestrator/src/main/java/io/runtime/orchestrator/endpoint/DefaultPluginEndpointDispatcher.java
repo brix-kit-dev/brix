@@ -34,7 +34,6 @@ import java.util.function.Supplier;
 import org.slf4j.MDC;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.json.JsonMapper;
 
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
@@ -93,55 +92,8 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
     private final EndpointMetrics metrics;
 
     /**
-     * Creates a dispatcher that invokes handlers directly.
-     *
-     * @param endpointDeadline maximum endpoint handling duration
-     */
-    public DefaultPluginEndpointDispatcher(Duration endpointDeadline) {
-        this(endpointDeadline, EndpointInvocationBoundary.direct());
-    }
-
-    /**
-     * Creates a dispatcher with a runtime invocation boundary.
-     *
-     * @param endpointDeadline maximum endpoint handling duration
-     * @param invocationBoundary runtime policy applied around every handler invocation
-     */
-    public DefaultPluginEndpointDispatcher(Duration endpointDeadline, EndpointInvocationBoundary invocationBoundary) {
-        this(endpointDeadline, invocationBoundary, JsonMapper.builder().build());
-    }
-
-    /**
-     * Creates a dispatcher that reads and checks typed requests and responses with the host's mapper (standard-link
-     * plan L7.2, L7.3).
-     *
-     * @param endpointDeadline maximum endpoint handling duration
-     * @param invocationBoundary runtime policy applied around every handler invocation
-     * @param json the host's mapper, which also writes the responses
-     */
-    public DefaultPluginEndpointDispatcher(Duration endpointDeadline, EndpointInvocationBoundary invocationBoundary,
-            ObjectMapper json) {
-        this(EndpointPolicies.Limits.defaults(positive(endpointDeadline)), invocationBoundary, json,
-            EndpointTracing.NOOP, EndpointMetrics.NOOP);
-    }
-
-    /**
-     * Creates a dispatcher with the host's endpoint limits, server spans and meters (standard-link plan L7.5, L7.6).
-     *
-     * @param limits the host's deadlines and per-endpoint concurrency
-     * @param invocationBoundary runtime policy applied around every handler invocation
-     * @param json the host's mapper, which also writes the responses
-     * @param tracing starts each call's server span
-     * @param metrics records each call
-     */
-    public DefaultPluginEndpointDispatcher(EndpointPolicies.Limits limits, EndpointInvocationBoundary invocationBoundary,
-            ObjectMapper json, EndpointTracing tracing, EndpointMetrics metrics) {
-        this(limits, invocationBoundary, json, tracing, metrics, () -> null);
-    }
-
-    /**
-     * Creates a dispatcher that also replays the results of endpoints that declare {@code idempotency.mode: required}
-     * (root BRX-RS-MANIFEST-018; standard-link plan point 10a).
+     * Creates the host's dispatcher, which also replays the results of endpoints that declare
+     * {@code idempotency.mode: required} (root BRX-RS-MANIFEST-018; standard-link plan point 10a).
      *
      * @param limits the host's deadlines and per-endpoint concurrency
      * @param invocationBoundary runtime policy applied around every handler invocation
@@ -161,14 +113,6 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
         this.replays = new EndpointReplay(idempotency, json);
         this.tracing = Objects.requireNonNull(tracing, "tracing must not be null");
         this.metrics = Objects.requireNonNull(metrics, "metrics must not be null");
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public void replaceSnapshot(Collection<EndpointRoute> routes) {
-        replaceSnapshot(routes, TenantGrantTable.empty());
     }
 
     /**
@@ -411,13 +355,6 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
             throw new EndpointDispatchException("Ambiguous Runtime Shell endpoint route for " + method + " " + path);
         }
         return Optional.ofNullable(best);
-    }
-
-    private static Duration positive(Duration endpointDeadline) {
-        if (endpointDeadline == null || endpointDeadline.isZero() || endpointDeadline.isNegative()) {
-            throw new IllegalArgumentException("endpointDeadline must be positive");
-        }
-        return endpointDeadline;
     }
 
     private static void restore(String key, String value) {

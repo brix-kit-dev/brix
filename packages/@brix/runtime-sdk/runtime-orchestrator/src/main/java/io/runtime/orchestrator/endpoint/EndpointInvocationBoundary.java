@@ -29,18 +29,7 @@ import io.runtime.sdk.plugin.EndpointInvocation;
  * @author Runtime SDK Team
  * @since 3.3.0
  */
-@FunctionalInterface
 public interface EndpointInvocationBoundary {
-
-    /**
-     * Runs the handler call for {@code route}.
-     *
-     * @param route matched route
-     * @param handlerCall gives the call's answer: the handler's, checked against the response schema, or the one kept
-     *     from an earlier call with the same idempotency key
-     * @return the answer, never {@code null}
-     */
-    EndpointResponse invoke(EndpointRoute route, Supplier<EndpointResponse> handlerCall);
 
     /**
      * Runs the handler call for {@code route} with the invocation the dispatcher built, so the
@@ -52,10 +41,8 @@ public interface EndpointInvocationBoundary {
      *     from an earlier call with the same idempotency key
      * @return the answer, never {@code null}
      */
-    default EndpointResponse invoke(EndpointRoute route, EndpointInvocation<?> invocation,
-            Supplier<EndpointResponse> handlerCall) {
-        return invoke(route, handlerCall);
-    }
+    EndpointResponse invoke(EndpointRoute route, EndpointInvocation<?> invocation,
+            Supplier<EndpointResponse> handlerCall);
 
     /**
      * Runs the runtime's own work on an owner's records, outside any handler, in a short transaction of that owner that
@@ -68,16 +55,5 @@ public interface EndpointInvocationBoundary {
      * @param <T> result type
      * @return the work's result
      */
-    default <T> T inOwner(EndpointRoute route, String ownerId, Instant deadline, Supplier<T> work) {
-        return work.get();
-    }
-
-    /**
-     * Returns a boundary that calls the handler directly.
-     *
-     * @return the pass-through boundary
-     */
-    static EndpointInvocationBoundary direct() {
-        return (route, handlerCall) -> handlerCall.get();
-    }
+    <T> T inOwner(EndpointRoute route, String ownerId, Instant deadline, Supplier<T> work);
 }

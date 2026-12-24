@@ -29,25 +29,14 @@ import java.util.function.Consumer;
 public interface PluginEndpointDispatcher {
 
     /**
-     * Atomically replaces the complete Host route snapshot.
-     *
-     * @param routes manifest-backed routes
-     */
-    void replaceSnapshot(Collection<EndpointRoute> routes);
-
-    /**
      * Atomically replaces the complete Host route snapshot together with the
      * tenant grant table of the same entry generation.
-     *
-     * <p>Dispatchers that do not authorize tenant callers ignore the table.</p>
      *
      * @param routes manifest-backed routes
      * @param grants tenant grant table built from the same selected plugins
      * @since 3.2.0
      */
-    default void replaceSnapshot(Collection<EndpointRoute> routes, TenantGrantTable grants) {
-        replaceSnapshot(routes);
-    }
+    void replaceSnapshot(Collection<EndpointRoute> routes, TenantGrantTable grants);
 
     /**
      * Invokes a published endpoint (root BRX-RS-MANIFEST-022, 3.4.0; standard-link plan queue item 10, Q10b, D130). Its
@@ -91,35 +80,6 @@ public interface PluginEndpointDispatcher {
      * Clears all published routes.
      */
     default void clear() {
-        replaceSnapshot(List.of());
-    }
-
-    /**
-     * No-operation dispatcher for tests that do not exercise endpoints.
-     *
-     * @return dispatcher
-     */
-    static PluginEndpointDispatcher none() {
-        return new PluginEndpointDispatcher() {
-            @Override
-            public void replaceSnapshot(Collection<EndpointRoute> routes) {
-            }
-
-            @Override
-            public EndpointResponse invoke(
-                    String method,
-                    String path,
-                    EndpointRequestBody body,
-                    Map<String, List<String>> queryParameters,
-                    Map<String, List<String>> headers,
-                    Consumer<String> traceIds) {
-                throw new EndpointDispatchException("No Runtime Shell endpoint dispatcher is configured");
-            }
-
-            @Override
-            public List<EndpointRoute> routes() {
-                return List.of();
-            }
-        };
+        replaceSnapshot(List.of(), TenantGrantTable.empty());
     }
 }

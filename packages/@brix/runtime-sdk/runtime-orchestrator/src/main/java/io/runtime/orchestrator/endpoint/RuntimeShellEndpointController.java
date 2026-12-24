@@ -23,11 +23,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Supplier;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -38,7 +36,6 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.json.JsonMapper;
 
 import io.runtime.sdk.capability.AuthCapability;
 import io.runtime.sdk.capability.AuthenticatedPrincipal;
@@ -89,59 +86,22 @@ public class RuntimeShellEndpointController {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(RuntimeShellEndpointController.class);
 
     private final PluginEndpointDispatcher dispatcher;
-    private final Supplier<AuthCapability> authCapabilitySupplier;
+    private final ObjectProvider<AuthCapability> authCapabilityProvider;
     private final ObjectMapper json;
 
     /**
-     * Creates a controller.
-     *
-     * @param dispatcher Runtime Shell endpoint dispatcher
-     */
-    public RuntimeShellEndpointController(PluginEndpointDispatcher dispatcher) {
-        this(dispatcher, () -> null);
-    }
-
-    /**
-     * Creates a controller with a Runtime authentication capability.
+     * Creates the controller.
      *
      * @param dispatcher Runtime Shell endpoint dispatcher
      * @param authCapabilityProvider current request authentication context provider
+     * @param json the host's mapper, which reads request bodies as the host's JSON converter would
      */
-    public RuntimeShellEndpointController(
-            PluginEndpointDispatcher dispatcher,
-            ObjectProvider<AuthCapability> authCapabilityProvider) {
-        this(dispatcher, authCapabilityProvider::getIfAvailable);
-    }
-
-    /**
-     * Creates a controller with a Runtime authentication capability and the host's JSON mapper, which reads request
-     * bodies as the host's JSON converter would.
-     *
-     * @param dispatcher Runtime Shell endpoint dispatcher
-     * @param authCapabilityProvider current request authentication context provider
-     * @param json the host's mapper
-     * @since 3.4.0
-     */
-    @Autowired
     public RuntimeShellEndpointController(
             PluginEndpointDispatcher dispatcher,
             ObjectProvider<AuthCapability> authCapabilityProvider,
             ObjectMapper json) {
-        this(dispatcher, authCapabilityProvider::getIfAvailable, json);
-    }
-
-    RuntimeShellEndpointController(
-            PluginEndpointDispatcher dispatcher,
-            Supplier<AuthCapability> authCapabilitySupplier) {
-        this(dispatcher, authCapabilitySupplier, JsonMapper.builder().build());
-    }
-
-    RuntimeShellEndpointController(
-            PluginEndpointDispatcher dispatcher,
-            Supplier<AuthCapability> authCapabilitySupplier,
-            ObjectMapper json) {
         this.dispatcher = dispatcher;
-        this.authCapabilitySupplier = authCapabilitySupplier;
+        this.authCapabilityProvider = authCapabilityProvider;
         this.json = json;
     }
 
@@ -255,7 +215,7 @@ public class RuntimeShellEndpointController {
         result.remove(COOKIE_HEADER);
 
         nonBlank(callerAddress).ifPresent(address -> result.put(CALLER_ADDRESS_HEADER, List.of(address)));
-        AuthCapability auth = authCapabilitySupplier.get();
+        AuthCapability auth = authCapabilityProvider.getIfAvailable();
         authenticatedActorId(auth).ifPresent(actorId -> result.put(ACTOR_HEADER, List.of(actorId)));
         authenticatedTenantId(auth).ifPresent(tenantId -> result.put(TENANT_HEADER, List.of(tenantId)));
         Optional<AuthenticatedPrincipal> principal = authenticatedPrincipal(auth);

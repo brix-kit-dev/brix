@@ -28,7 +28,6 @@ import io.runtime.orchestrator.endpoint.EndpointInvocationBoundary;
 import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.sdk.capability.PersistenceCapability;
-import io.runtime.sdk.capability.UnitOfWork;
 import io.runtime.sdk.plugin.EndpointInvocation;
 
 /**
@@ -61,11 +60,6 @@ public final class OwnerUnitOfWorkEndpointBoundary implements EndpointInvocation
     }
 
     @Override
-    public EndpointResponse invoke(EndpointRoute route, Supplier<EndpointResponse> handlerCall) {
-        return invoke(route, null, handlerCall);
-    }
-
-    @Override
     public EndpointResponse invoke(EndpointRoute route, EndpointInvocation<?> invocation,
             Supplier<EndpointResponse> handlerCall) {
         Optional<PersistenceCapability> persistence = ownerPersistence.forOwner(route.pluginId());
@@ -73,12 +67,6 @@ public final class OwnerUnitOfWorkEndpointBoundary implements EndpointInvocation
             return handlerCall.get();
         }
         boolean readOnly = READ_ONLY_METHODS.contains(route.method());
-        if (invocation == null) {
-            UnitOfWork unitOfWork = persistence.get().unitOfWork();
-            return TenantScopes.within(scopeOf(route.accessPolicy(), null), () -> readOnly
-                ? unitOfWork.readOnly(handlerCall)
-                : unitOfWork.required(handlerCall));
-        }
         // Standard-link plan L7.5: the transaction lasts no longer than the time left before the endpoint's deadline.
         Duration left = Duration.between(Instant.now(), invocation.deadline());
         if (left.isZero() || left.isNegative()) {
@@ -102,11 +90,11 @@ public final class OwnerUnitOfWorkEndpointBoundary implements EndpointInvocation
      * Chooses the tenant scope of an endpoint call.
      *
      * @param policy declared access policy of the route
-     * @param invocation verified invocation, or {@code null} when the caller has none
+     * @param invocation verified invocation
      * @return the scope the owner unit of work binds
      */
     static TenantScope scopeOf(EndpointAccessPolicy policy, EndpointInvocation<?> invocation) {
-        Optional<String> tenant = invocation == null ? Optional.empty() : invocation.tenantId();
+        Optional<String> tenant = invocation.tenantId();
         if (policy.tenantContext() != EndpointAccessPolicy.TenantContextMode.FORBIDDEN && tenant.isPresent()) {
             try {
                 return TenantScope.tenant(Long.valueOf(tenant.get()));

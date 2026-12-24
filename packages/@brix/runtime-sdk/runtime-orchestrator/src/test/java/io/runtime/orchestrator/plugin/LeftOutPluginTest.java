@@ -40,7 +40,6 @@ import io.runtime.orchestrator.command.CommandProviders;
 import io.runtime.orchestrator.command.CommandRecord;
 import io.runtime.orchestrator.command.CommandStatusReader;
 import io.runtime.orchestrator.command.OwnerCommandIdempotency;
-import io.runtime.orchestrator.endpoint.PluginEndpointDispatcher;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.query.QueryPolicies;
@@ -251,10 +250,15 @@ class LeftOutPluginTest {
     }
 
     private PluginRuntimeManager start(List<String> required) {
-        PluginRuntimeManager manager = new PluginRuntimeManager(() -> List.copyOf(installed.keySet()),
-            plugin -> Optional.of(installed.get(plugin)), new DefaultCapabilityRegistry(), required,
-            PluginEndpointDispatcher.none(), List::of, null, new OwnersWithABus());
-        manager.start();
+        PluginRuntimeManager manager = TestPluginRuntimes.manager(
+            () -> List.copyOf(installed.keySet()),
+            plugin -> Optional.of(installed.get(plugin)),
+            new DefaultCapabilityRegistry(),
+            required,
+            List::of,
+            null,
+            new OwnersWithABus());
+        TestPluginRuntimes.start(manager);
         return manager;
     }
 

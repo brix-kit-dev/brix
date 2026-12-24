@@ -50,6 +50,7 @@ import io.runtime.orchestrator.endpoint.EndpointRequestBody;
 import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.PluginEndpointDispatcher;
+import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.orchestrator.endpoint.RequestBodyLimitFilter;
 import io.runtime.orchestrator.endpoint.RuntimeShellEndpointController;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
@@ -277,7 +278,7 @@ class RuntimeShellBootstrapAutoConfigurationTest {
         private Map<String, List<String>> headers = Map.of();
 
         @Override
-        public void replaceSnapshot(Collection<EndpointRoute> routes) {
+        public void replaceSnapshot(Collection<EndpointRoute> routes, TenantGrantTable grants) {
         }
 
         @Override

@@ -102,14 +102,5 @@ public final class ExternalHttpPolicies {
                 throw new IllegalArgumentException("concurrency, attempts and maxResponseBytes must be at least 1");
             }
         }
-
-        /**
-         * Returns the defaults of {@code brix.external-http.*}.
-         *
-         * @return 5 s, 16 calls at once, 3 attempts 100 ms apart, answers up to 1 MiB
-         */
-        public static Limits defaults() {
-            return new Limits(Duration.ofSeconds(5), 16, 3, Duration.ofMillis(100), 1024 * 1024);
-        }
     }
 }

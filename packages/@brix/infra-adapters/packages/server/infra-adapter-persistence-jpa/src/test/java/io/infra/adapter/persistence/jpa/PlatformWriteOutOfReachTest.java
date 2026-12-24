@@ -70,6 +70,7 @@ import io.runtime.orchestrator.endpoint.EndpointMetrics;
 import io.runtime.orchestrator.endpoint.EndpointPolicies;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.EndpointTracing;
+import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.OwnerUnitOfWorkEndpointBoundary;
 import io.runtime.orchestrator.persistence.PolicyUseRecord;
@@ -344,12 +345,12 @@ class PlatformWriteOutOfReachTest {
         };
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(
             EndpointPolicies.Limits.defaults(AMPLE), new OwnerUnitOfWorkEndpointBoundary(owners),
-            JsonMapper.builder().build(), tracing, EndpointMetrics.NOOP);
+            JsonMapper.builder().build(), tracing, EndpointMetrics.NOOP, () -> null);
         EndpointAccessPolicy anonymous = EndpointAccessPolicy.fromDeclaration(
             Map.of("mode", "anonymous", "policyRef", "approved-anonymous"),
             Map.of("resourcePolicyRef", "public-data"), Map.of("mode", "forbidden"));
         dispatcher.replaceSnapshot(List.of(new EndpointRoute(OWNER, "test.stock.hold.v1", "POST", PATH, anonymous,
-            handler, TestEndpointSchemas.any())));
+            handler, TestEndpointSchemas.any())), TenantGrantTable.empty());
         return dispatcher;
     }
 

@@ -23,7 +23,6 @@ import static org.mockito.Mockito.when;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -38,6 +37,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
+import io.brix.platform.admin.TestEndpointCalls;
 import io.brix.platform.audit.internal.PlatformAuditAdministration;
 import io.brix.platform.audit.internal.PlatformAuditEntryView;
 import io.brix.platform.audit.internal.PlatformAuditPage;
@@ -60,6 +60,7 @@ import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointRequestInvalidException;
 import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
+import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.orchestrator.endpoint.TypedEndpointRules;
 import io.runtime.orchestrator.operational.OperationalBootstrapContext;
 import io.runtime.orchestrator.operational.OperationalContext;
@@ -449,8 +450,8 @@ class PlatformAdminTypedEntriesTest {
                 new EndpointContract(contract.requestSchemaRef(), contract.responseSchemaRef(), contract.status(),
                     contract.timeoutPolicyRef())));
         }
-        DefaultPluginEndpointDispatcher result = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
-        result.replaceSnapshot(routes);
+        DefaultPluginEndpointDispatcher result = TestEndpointCalls.dispatcher();
+        result.replaceSnapshot(routes, TenantGrantTable.empty());
         return result;
     }
 

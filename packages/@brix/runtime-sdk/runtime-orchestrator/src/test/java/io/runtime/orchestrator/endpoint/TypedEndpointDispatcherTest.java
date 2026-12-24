@@ -29,7 +29,6 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 import io.runtime.sdk.page.PageRequest;
 import io.runtime.sdk.plugin.EndpointHandler;
@@ -353,10 +352,9 @@ class TypedEndpointDispatcherTest {
             received.set(invocation);
             return new CompletableFuture<>();
         });
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofMillis(200),
-            boundary, JsonMapper.builder().build());
+        DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher(Duration.ofMillis(200), boundary);
         dispatcher.replaceSnapshot(List.of(route("GET", "/api/test/slow", slow,
-            new EndpointContract(NO_REQUEST, THING, 200))));
+            new EndpointContract(NO_REQUEST, THING, 200))), TenantGrantTable.empty());
 
         assertThrows(EndpointDeadlineExceededException.class,
             () -> dispatcher.invoke("GET", "/api/test/slow", NO_BODY, Map.of(), Map.of(), NO_TRACE));
@@ -372,10 +370,9 @@ class TypedEndpointDispatcherTest {
             pause(Duration.ofMillis(300));
             return CompletableFuture.completedFuture(new Thing("t-1", "lamp"));
         });
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofMillis(200),
-            boundary, JsonMapper.builder().build());
+        DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher(Duration.ofMillis(200), boundary);
         dispatcher.replaceSnapshot(List.of(route("POST", "/api/test/late", late,
-            new EndpointContract(NO_REQUEST, THING, 200))));
+            new EndpointContract(NO_REQUEST, THING, 200))), TenantGrantTable.empty());
 
         assertThrows(EndpointDeadlineExceededException.class,
             () -> dispatcher.invoke("POST", "/api/test/late", bodyOf(Map.of()), Map.of(), Map.of(), NO_TRACE));
@@ -391,10 +388,10 @@ class TypedEndpointDispatcherTest {
             pause(Duration.ofMillis(300));
             return CompletableFuture.completedFuture(new Thing("t-1", "lamp"));
         });
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofMillis(200),
-            EndpointInvocationBoundary.direct(), JsonMapper.builder().build());
+        DefaultPluginEndpointDispatcher dispatcher =
+            TestEndpointCalls.dispatcher(Duration.ofMillis(200), TestEndpointCalls.DIRECT);
         dispatcher.replaceSnapshot(List.of(route("POST", "/api/test/late", late,
-            new EndpointContract(NO_REQUEST, THING, 200))));
+            new EndpointContract(NO_REQUEST, THING, 200))), TenantGrantTable.empty());
 
         assertThrows(EndpointDeadlineExceededException.class,
             () -> dispatcher.invoke("POST", "/api/test/late", bodyOf(Map.of()), Map.of(), Map.of(), NO_TRACE));
@@ -407,10 +404,9 @@ class TypedEndpointDispatcherTest {
             received.set(invocation);
             return CompletableFuture.completedFuture(new Thing("t-1", "lamp"));
         });
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofMillis(200),
-            boundary, JsonMapper.builder().build());
+        DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher(Duration.ofMillis(200), boundary);
         dispatcher.replaceSnapshot(List.of(route("POST", "/api/test/prompt", prompt,
-            new EndpointContract(NO_REQUEST, THING, 200))));
+            new EndpointContract(NO_REQUEST, THING, 200))), TenantGrantTable.empty());
 
         dispatcher.invoke("POST", "/api/test/prompt", bodyOf(Map.of()), Map.of(), Map.of(), NO_TRACE);
 
@@ -437,9 +433,8 @@ class TypedEndpointDispatcherTest {
     private static final String BY_ID = "brix://schemas/test-endpoints/thing-by-id-request/1.0.0";
 
     private DefaultPluginEndpointDispatcher dispatcher(EndpointRoute route) {
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5),
-            boundary, JsonMapper.builder().build());
-        dispatcher.replaceSnapshot(List.of(route));
+        DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher(Duration.ofSeconds(5), boundary);
+        dispatcher.replaceSnapshot(List.of(route), TenantGrantTable.empty());
         return dispatcher;
     }
 
@@ -450,12 +445,13 @@ class TypedEndpointDispatcherTest {
     }
 
     /** A unit of work that commits when the call returns and rolls back when it throws. */
-    private static final class Boundary implements EndpointInvocationBoundary {
+    private static final class Boundary implements TestEndpointCalls.Direct {
 
         volatile boolean committed;
 
         @Override
-        public EndpointResponse invoke(EndpointRoute route, Supplier<EndpointResponse> handlerCall) {
+        public EndpointResponse invoke(EndpointRoute route, EndpointInvocation<?> invocation,
+                Supplier<EndpointResponse> handlerCall) {
             EndpointResponse answer = handlerCall.get();
             committed = true;
             return answer;

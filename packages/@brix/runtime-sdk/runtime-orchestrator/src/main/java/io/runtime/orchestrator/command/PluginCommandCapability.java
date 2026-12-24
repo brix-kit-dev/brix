@@ -53,15 +53,14 @@ public final class PluginCommandCapability implements CommandCapability {
      * @param pluginId the sending plugin
      * @param bus the plugin's outbox bus
      * @param consumed the commands the plugin declares under {@code commands.consumes}
-     * @param providers the providers on this host, or {@code null} when they are not known, as in a unit test of a
-     *     plugin context: then neither the owner's access policy nor its presence is checked at submission
+     * @param providers the providers on this host
      */
     public PluginCommandCapability(String pluginId, CommandSender bus,
             Map<String, PluginRuntimeDescriptor.ConsumedCommand> consumed, CommandProviders providers) {
         this.pluginId = Objects.requireNonNull(pluginId, "pluginId must not be null");
         this.bus = Objects.requireNonNull(bus, "bus must not be null");
         this.consumed = Map.copyOf(Objects.requireNonNull(consumed, "consumed must not be null"));
-        this.providers = providers;
+        this.providers = Objects.requireNonNull(providers, "providers must not be null");
     }
 
     @Override
@@ -87,8 +86,8 @@ public final class PluginCommandCapability implements CommandCapability {
     private void requireRequestSchema(CommandType<?> type) {
         ContractSchema carried = type.requestType().getAnnotation(ContractSchema.class);
         String found = carried == null ? "none" : carried.value();
-        Optional<String> declared = providers == null ? Optional.empty()
-            : providers.providerOf(type.commandType()).map(provider -> provider.command().requestSchemaRef());
+        Optional<String> declared =
+            providers.providerOf(type.commandType()).map(provider -> provider.command().requestSchemaRef());
         boolean matches = carried != null && (declared.isPresent()
             ? declared.get().equals(carried.value())
             : type.version().equals(carried.value().substring(carried.value().lastIndexOf('/') + 1)));
@@ -127,8 +126,7 @@ public final class PluginCommandCapability implements CommandCapability {
                 // A command's tenant is a number, or it could not have been submitted.
                 return CommandStatus.unknown(commandId);
             }
-            CommandStatuses statuses = providers == null ? CommandStatuses.NONE : providers.statuses();
-            return statuses.status(pluginId, type.commandType(), tenantId, commandId, bus);
+            return providers.statuses().status(pluginId, type.commandType(), tenantId, commandId, bus);
         }
     }
 
@@ -143,16 +141,14 @@ public final class PluginCommandCapability implements CommandCapability {
         }
         Optional<RuntimeInvocation> current = RuntimeInvocations.current();
         String actorId = null;
-        if (providers != null) {
-            OwnerAccess owner = ownerOf(type);
-            if (owner.access().kind() == CommandPolicies.Access.Kind.ON_BEHALF_OF) {
-                RuntimeInvocation caller = current.filter(call -> call.caller().hasPrincipal())
-                    .orElseThrow(() -> refused(CommandSubmitException.Code.ACCESS_DENIED, type, "no-principal"));
-                if (!caller.holds(owner.access().permission())) {
-                    throw refused(CommandSubmitException.Code.ACCESS_DENIED, type, "permission");
-                }
-                actorId = caller.caller().principalId().orElseThrow();
+        OwnerAccess owner = ownerOf(type);
+        if (owner.access().kind() == CommandPolicies.Access.Kind.ON_BEHALF_OF) {
+            RuntimeInvocation caller = current.filter(call -> call.caller().hasPrincipal())
+                .orElseThrow(() -> refused(CommandSubmitException.Code.ACCESS_DENIED, type, "no-principal"));
+            if (!caller.holds(owner.access().permission())) {
+                throw refused(CommandSubmitException.Code.ACCESS_DENIED, type, "permission");
             }
+            actorId = caller.caller().principalId().orElseThrow();
         }
         String tenantId = current.flatMap(call -> call.scope().tenantId()).orElse(null);
         return bus.send(new OutgoingCommand(type, command, idempotencyKey, partitionKey, tenantId, actorId));

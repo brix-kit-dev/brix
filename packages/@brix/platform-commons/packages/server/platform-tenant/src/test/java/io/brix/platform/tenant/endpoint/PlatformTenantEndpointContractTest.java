@@ -18,7 +18,6 @@ import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -98,7 +97,7 @@ class PlatformTenantEndpointContractTest {
 
     @Test
     void theSessionTakesNoParametersAndItsAnswerFitsItsSchema() {
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
+        DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher();
         dispatcher.replaceSnapshot(List.of(new EndpointRoute("platform-tenant", "platform-tenant.session.v1", "GET",
             "/api/tenant/session",
             EndpointAccessPolicy.fromDeclaration(
@@ -133,7 +132,7 @@ class PlatformTenantEndpointContractTest {
         TenantAdministration administration = mock(TenantAdministration.class);
         when(administration.acceptFirstOwnerInvitation(any())).thenReturn(
             new FirstOwnerAcceptanceResult(42L, 500L, 600L, "ACTIVE"));
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
+        DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher();
         dispatcher.replaceSnapshot(List.of(new EndpointRoute("platform-tenant", "platform-tenant.first-owner.accept.v1",
             "POST", "/api/tenant/first-owner-invitations/accept",
             EndpointAccessPolicy.fromDeclaration(
@@ -142,7 +141,7 @@ class PlatformTenantEndpointContractTest {
                 Map.of("mode", "forbidden", "sourcePolicyRef", "first-owner-invitation-resolution")),
             new AcceptFirstOwnerInvitationHandler(() -> administration),
             new EndpointContract(SCHEMAS + "accept-first-owner-invitation-request/1.0.0",
-                SCHEMAS + "first-owner-acceptance/1.0.0", 200))));
+                SCHEMAS + "first-owner-acceptance/1.0.0", 200))), TenantGrantTable.empty());
         Map<String, List<String>> invitee = headers(INVITEE);
 
         EndpointResponse answer = dispatcher.invoke("POST",
@@ -250,7 +249,7 @@ class PlatformTenantEndpointContractTest {
             .map(declared -> new TenantGrantTable.EndpointPolicyDeclaration("platform-tenant", declared.id(),
                 declared.accessPolicy()))
             .toList();
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
+        DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher();
         dispatcher.replaceSnapshot(List.of(new EndpointRoute("platform-tenant", endpoint.id(), endpoint.method(),
             endpoint.path(), endpoint.accessPolicy(), handler, new EndpointContract(
                 endpoint.contract().requestSchemaRef(), endpoint.contract().responseSchemaRef(),

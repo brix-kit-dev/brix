@@ -9,7 +9,6 @@ package io.runtime.orchestrator.external;
 import java.net.URI;
 import java.util.Collection;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -51,17 +50,6 @@ public final class ExternalHttpRuntime {
     public ExternalHttpRuntime(ExternalServiceDirectory directory, ExternalHttpGateway gateway) {
         this.directory = Objects.requireNonNull(directory, "directory must not be null");
         this.gateway = Objects.requireNonNull(gateway, "gateway must not be null");
-    }
-
-    /**
-     * Returns a runtime with an empty directory, for hosts and tests whose modules call no external service.
-     *
-     * @return the runtime
-     */
-    public static ExternalHttpRuntime none() {
-        return new ExternalHttpRuntime(ExternalServiceDirectory.empty(), new ExternalHttpGateway(
-            ExternalHttpPolicies.Limits.defaults(), new JdkExternalHttpTransport(), new ExternalTargetPolicy(List.of()),
-            ExternalHttpTracing.NOOP, ExternalHttpMetrics.NOOP));
     }
 
     /**

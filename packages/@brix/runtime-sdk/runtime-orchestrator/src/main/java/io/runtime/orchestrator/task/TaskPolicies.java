@@ -87,15 +87,6 @@ public final class TaskPolicies {
             }
         }
 
-        /**
-         * Returns the defaults of {@code brix.tasks.*}.
-         *
-         * @return a minute between runs at most once, a five-minute deadline, three attempts a second apart
-         */
-        public static Limits defaults() {
-            return new Limits(Duration.ofMinutes(1), Duration.ofMinutes(5), 3, Duration.ofSeconds(1));
-        }
-
         private static void requirePositive(Duration value, String name) {
             Objects.requireNonNull(value, name + " must not be null");
             if (value.isZero() || value.isNegative()) {

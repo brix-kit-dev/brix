@@ -40,8 +40,8 @@ class OwnerUnitOfWorkEndpointBoundaryTest {
         OwnerUnitOfWorkEndpointBoundary boundary =
             new OwnerUnitOfWorkEndpointBoundary(owner -> Optional.of(persistence));
 
-        assertSame(ANSWER, boundary.invoke(route("GET"), () -> ANSWER));
-        assertSame(ANSWER, boundary.invoke(route("HEAD"), () -> ANSWER));
+        assertSame(ANSWER, boundary.invoke(route("GET"), invocation(null), () -> ANSWER));
+        assertSame(ANSWER, boundary.invoke(route("HEAD"), invocation(null), () -> ANSWER));
         assertEquals(List.of("readOnly", "readOnly"), persistence.modes());
     }
 
@@ -52,7 +52,7 @@ class OwnerUnitOfWorkEndpointBoundaryTest {
             new OwnerUnitOfWorkEndpointBoundary(owner -> Optional.of(persistence));
 
         for (String method : List.of("POST", "PUT", "PATCH", "DELETE")) {
-            boundary.invoke(route(method), () -> ANSWER);
+            boundary.invoke(route(method), invocation(null), () -> ANSWER);
         }
         assertEquals(List.of("required", "required", "required", "required"), persistence.modes());
     }
@@ -62,7 +62,7 @@ class OwnerUnitOfWorkEndpointBoundaryTest {
         OwnerUnitOfWorkEndpointBoundary boundary =
             new OwnerUnitOfWorkEndpointBoundary(OwnerPersistenceProvider.none());
 
-        assertSame(ANSWER, boundary.invoke(route("POST"), () -> ANSWER));
+        assertSame(ANSWER, boundary.invoke(route("POST"), invocation(null), () -> ANSWER));
     }
 
     @Test
@@ -73,7 +73,7 @@ class OwnerUnitOfWorkEndpointBoundaryTest {
 
         boundary.invoke(new EndpointRoute("other-plugin", "other.read", "GET", "/api/other",
             TestEndpointAccessPolicies.tenantActor("other:read"), invocation -> null, TestEndpointContracts.any()),
-            () -> null);
+            invocation(null), () -> null);
         assertTrue(persistence.modes().isEmpty());
     }
 
@@ -95,13 +95,11 @@ class OwnerUnitOfWorkEndpointBoundaryTest {
         OwnerUnitOfWorkEndpointBoundary boundary =
             new OwnerUnitOfWorkEndpointBoundary(owner -> Optional.of(persistence));
 
-        boundary.invoke(route("GET"), () -> null);
         boundary.invoke(route("GET"), invocation(null), () -> null);
         boundary.invoke(route("GET"), invocation("not-a-tenant"), () -> null);
         boundary.invoke(route("POST", TestEndpointAccessPolicies.anonymous()), invocation("7"), () -> null);
 
-        assertEquals(List.of(TenantScope.none(), TenantScope.none(), TenantScope.none(), TenantScope.none()),
-            persistence.scopes());
+        assertEquals(List.of(TenantScope.none(), TenantScope.none(), TenantScope.none()), persistence.scopes());
     }
 
     @Test

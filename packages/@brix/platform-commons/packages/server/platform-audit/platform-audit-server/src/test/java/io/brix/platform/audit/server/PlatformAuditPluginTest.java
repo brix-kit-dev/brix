@@ -13,10 +13,13 @@ import org.springframework.core.ResolvableType;
 import io.brix.platform.audit.core.repository.PlatformAuditLogRepository;
 import io.brix.platform.audit.server.event.IdentityAuditFactPayload;
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
+import io.runtime.orchestrator.command.CommandProviders;
+import io.runtime.orchestrator.external.ExternalHttpRuntime;
 import io.runtime.orchestrator.plugin.ClasspathPluginRuntimeDescriptorResolver;
 import io.runtime.orchestrator.plugin.DefaultPluginBootstrapContext;
 import io.runtime.orchestrator.plugin.DefaultPluginContext;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
+import io.runtime.orchestrator.query.QueryRuntime;
 import io.runtime.sdk.capability.IdGeneratorCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.plugin.EventHandler;
@@ -47,7 +50,8 @@ class PlatformAuditPluginTest {
         DefaultCapabilityRegistry capabilities = new DefaultCapabilityRegistry();
         capabilities.register(IdGeneratorCapability.class, mock(IdGeneratorCapability.class));
         PluginContext context = new DefaultPluginContext(descriptor, capabilities,
-            owner -> "platform-audit".equals(owner) ? Optional.of(persistence) : Optional.empty());
+            owner -> "platform-audit".equals(owner) ? Optional.of(persistence) : Optional.empty(),
+            QueryRuntime.unconfigured(), mock(CommandProviders.class), mock(ExternalHttpRuntime.class));
 
         EventHandler<?> handler = configured().eventHandlerFactories()
             .get(PlatformAuditPlugin.HANDLER_IDENTITY_AUDIT_FACT).create(context);

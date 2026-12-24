@@ -41,8 +41,6 @@ import io.runtime.manifest.version.SemVer;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.EndpointRouteDeclaration;
 import io.runtime.orchestrator.external.ExternalHttpRuntime;
-import io.runtime.orchestrator.endpoint.EndpointRouteValidator;
-import io.runtime.orchestrator.endpoint.PluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.orchestrator.endpoint.TypedEndpointRules;
 import io.runtime.orchestrator.command.CommandPolicies;
@@ -97,7 +95,6 @@ public final class PluginRuntimeManager {
     private final PluginRuntimeDescriptorResolver descriptorResolver;
     private final CapabilityRegistry capabilityRegistry;
     private final Set<String> requiredPluginIds;
-    private final PluginEndpointDispatcher endpointDispatcher;
     private final Supplier<List<InternalContractProvider>> internalProviderDiscovery;
     private final InternalContractBinder internalContracts;
     private final OwnerPersistenceProvider ownerPersistence;
@@ -113,159 +110,12 @@ public final class PluginRuntimeManager {
     private boolean entriesPublished;
 
     /**
-     * Creates a runtime manager.
+     * Creates the host's plugin manager.
      *
      * @param discovery plugin discovery supplier
      * @param descriptorResolver descriptor resolver
      * @param capabilityRegistry capability registry
      * @param requiredPluginIds composition-required plugin ids
-     */
-    public PluginRuntimeManager(
-            Supplier<List<BrixPlugin>> discovery,
-            PluginRuntimeDescriptorResolver descriptorResolver,
-            CapabilityRegistry capabilityRegistry,
-            Collection<String> requiredPluginIds) {
-        this(discovery, descriptorResolver, capabilityRegistry, requiredPluginIds, PluginEndpointDispatcher.none());
-    }
-
-    /**
-     * Creates a runtime manager.
-     *
-     * @param discovery plugin discovery supplier
-     * @param descriptorResolver descriptor resolver
-     * @param capabilityRegistry capability registry
-     * @param requiredPluginIds composition-required plugin ids
-     * @param endpointDispatcher Runtime Shell endpoint dispatcher
-     */
-    public PluginRuntimeManager(
-            Supplier<List<BrixPlugin>> discovery,
-            PluginRuntimeDescriptorResolver descriptorResolver,
-            CapabilityRegistry capabilityRegistry,
-            Collection<String> requiredPluginIds,
-            PluginEndpointDispatcher endpointDispatcher) {
-        this(discovery, descriptorResolver, capabilityRegistry, requiredPluginIds, endpointDispatcher, List::of, null);
-    }
-
-    /**
-     * Creates a runtime manager with plugin-owned internal contract binding.
-     *
-     * @param discovery plugin discovery supplier
-     * @param descriptorResolver descriptor resolver
-     * @param capabilityRegistry capability registry
-     * @param requiredPluginIds composition-required plugin ids
-     * @param endpointDispatcher Runtime Shell endpoint dispatcher
-     * @param internalProviderDiscovery internal contract provider discovery
-     * @param internalContracts internal contract binder
-     */
-    public PluginRuntimeManager(
-            Supplier<List<BrixPlugin>> discovery,
-            PluginRuntimeDescriptorResolver descriptorResolver,
-            CapabilityRegistry capabilityRegistry,
-            Collection<String> requiredPluginIds,
-            PluginEndpointDispatcher endpointDispatcher,
-            Supplier<List<InternalContractProvider>> internalProviderDiscovery,
-            InternalContractBinder internalContracts) {
-        this(
-            discovery,
-            descriptorResolver,
-            capabilityRegistry,
-            requiredPluginIds,
-            endpointDispatcher,
-            internalProviderDiscovery,
-            internalContracts,
-            OwnerPersistenceProvider.none());
-    }
-
-    /**
-     * Creates a runtime manager with internal contract binding and owner persistence.
-     *
-     * @param discovery plugin discovery supplier
-     * @param descriptorResolver descriptor resolver
-     * @param capabilityRegistry capability registry
-     * @param requiredPluginIds composition-required plugin ids
-     * @param endpointDispatcher Runtime Shell endpoint dispatcher
-     * @param internalProviderDiscovery internal contract provider discovery
-     * @param internalContracts internal contract binder
-     * @param ownerPersistence source of owner-scoped persistence capabilities
-     */
-    public PluginRuntimeManager(
-            Supplier<List<BrixPlugin>> discovery,
-            PluginRuntimeDescriptorResolver descriptorResolver,
-            CapabilityRegistry capabilityRegistry,
-            Collection<String> requiredPluginIds,
-            PluginEndpointDispatcher endpointDispatcher,
-            Supplier<List<InternalContractProvider>> internalProviderDiscovery,
-            InternalContractBinder internalContracts,
-            OwnerPersistenceProvider ownerPersistence) {
-        this(discovery, descriptorResolver, capabilityRegistry, requiredPluginIds, endpointDispatcher,
-            internalProviderDiscovery, internalContracts, ownerPersistence, QueryRuntime.unconfigured());
-    }
-
-    /**
-     * Creates a runtime manager whose plugins may provide and call typed queries.
-     *
-     * @param discovery plugin discovery supplier
-     * @param descriptorResolver descriptor resolver
-     * @param capabilityRegistry capability registry
-     * @param requiredPluginIds composition-required plugin ids
-     * @param endpointDispatcher Runtime Shell endpoint dispatcher
-     * @param internalProviderDiscovery internal contract provider discovery
-     * @param internalContracts internal contract binder
-     * @param ownerPersistence source of owner-scoped persistence capabilities
-     * @param queries the typed queries of this host (root BRX-RS-MESSAGE-002 to MESSAGE-009)
-     */
-    public PluginRuntimeManager(
-            Supplier<List<BrixPlugin>> discovery,
-            PluginRuntimeDescriptorResolver descriptorResolver,
-            CapabilityRegistry capabilityRegistry,
-            Collection<String> requiredPluginIds,
-            PluginEndpointDispatcher endpointDispatcher,
-            Supplier<List<InternalContractProvider>> internalProviderDiscovery,
-            InternalContractBinder internalContracts,
-            OwnerPersistenceProvider ownerPersistence,
-            QueryRuntime queries) {
-        this(discovery, descriptorResolver, capabilityRegistry, requiredPluginIds, endpointDispatcher,
-            internalProviderDiscovery, internalContracts, ownerPersistence, queries, TaskPolicies.Limits.defaults());
-    }
-
-    /**
-     * Creates a runtime manager whose plugins may provide and call typed queries and declare tasks.
-     *
-     * @param discovery plugin discovery supplier
-     * @param descriptorResolver descriptor resolver
-     * @param capabilityRegistry capability registry
-     * @param requiredPluginIds composition-required plugin ids
-     * @param endpointDispatcher Runtime Shell endpoint dispatcher
-     * @param internalProviderDiscovery internal contract provider discovery
-     * @param internalContracts internal contract binder
-     * @param ownerPersistence source of owner-scoped persistence capabilities
-     * @param queries the typed queries of this host (root BRX-RS-MESSAGE-002 to MESSAGE-009)
-     * @param taskLimits the host's limits on tasks, which a task's policies are checked against at startup
-     */
-    public PluginRuntimeManager(
-            Supplier<List<BrixPlugin>> discovery,
-            PluginRuntimeDescriptorResolver descriptorResolver,
-            CapabilityRegistry capabilityRegistry,
-            Collection<String> requiredPluginIds,
-            PluginEndpointDispatcher endpointDispatcher,
-            Supplier<List<InternalContractProvider>> internalProviderDiscovery,
-            InternalContractBinder internalContracts,
-            OwnerPersistenceProvider ownerPersistence,
-            QueryRuntime queries,
-            TaskPolicies.Limits taskLimits) {
-        this(discovery, descriptorResolver, capabilityRegistry, requiredPluginIds, endpointDispatcher,
-            internalProviderDiscovery, internalContracts, ownerPersistence, queries, taskLimits,
-            ExternalHttpRuntime.none());
-    }
-
-    /**
-     * Creates a runtime manager whose plugins may also call external services (standard-link plan L8).
-     *
-     * @param discovery plugin discovery supplier
-     * @param descriptorResolver descriptor resolver
-     * @param capabilityRegistry capability registry
-     * @param requiredPluginIds composition-required plugin ids
-     * @param endpointDispatcher Runtime Shell endpoint dispatcher
      * @param internalProviderDiscovery internal contract provider discovery
      * @param internalContracts internal contract binder
      * @param ownerPersistence source of owner-scoped persistence capabilities
@@ -278,7 +128,6 @@ public final class PluginRuntimeManager {
             PluginRuntimeDescriptorResolver descriptorResolver,
             CapabilityRegistry capabilityRegistry,
             Collection<String> requiredPluginIds,
-            PluginEndpointDispatcher endpointDispatcher,
             Supplier<List<InternalContractProvider>> internalProviderDiscovery,
             InternalContractBinder internalContracts,
             OwnerPersistenceProvider ownerPersistence,
@@ -289,7 +138,6 @@ public final class PluginRuntimeManager {
         this.descriptorResolver = Objects.requireNonNull(descriptorResolver, "descriptorResolver must not be null");
         this.capabilityRegistry = Objects.requireNonNull(capabilityRegistry, "capabilityRegistry must not be null");
         this.requiredPluginIds = normalize(requiredPluginIds);
-        this.endpointDispatcher = Objects.requireNonNull(endpointDispatcher, "endpointDispatcher must not be null");
         this.internalProviderDiscovery = Objects.requireNonNull(
             internalProviderDiscovery,
             "internalProviderDiscovery must not be null");
@@ -301,29 +149,10 @@ public final class PluginRuntimeManager {
     }
 
     /**
-     * Discovers, resolves, wires, and starts all visible plugins.
-     *
-     * @return immutable runtime states after bootstrap
-     * @throws PluginRuntimeException if required plugin startup cannot reach readiness
-     */
-    public synchronized List<PluginRuntimeState> start() {
-        prepare();
-        List<EndpointRouteDeclaration> declarations = preparedRouteDeclarations();
-        EndpointRouteValidator.validatePluginRoutes(declarations);
-        EndpointRouteValidator.validateOpenRoutes(declarations);
-        EndpointRouteValidator.validate(declarations);
-        TenantGrantTable grants = preparedGrantTable();
-        startPrepared();
-        endpointDispatcher.replaceSnapshot(preparedRoutes(), grants);
-        markPublished();
-        return states();
-    }
-
-    /**
      * Executes plugin discovery and resolution while keeping Handler bindings uncreated.
      *
-     * <p>This is the Host coordinator entry point used to preserve the B3
-     * Plugin/Operational atomic publication boundary.</p>
+     * <p>The Host coordinator calls it first, then {@link #startPrepared()}, and publishes the entries of plugins and
+     * operational modules together (B3) before {@link #markPublished()}.</p>
      *
      * @return immutable runtime states before publication
      */
@@ -470,7 +299,6 @@ public final class PluginRuntimeManager {
      * Drains and stops started plugins.
      */
     public synchronized void stop() {
-        endpointDispatcher.clear();
         queries.close();
         entriesPublished = false;
         List<ManagedPlugin> ordered = new ArrayList<>(plugins.values());

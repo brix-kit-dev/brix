@@ -15,11 +15,11 @@
  */
 package io.runtime.orchestrator.bootstrap;
 
+import java.util.List;
 import java.util.Objects;
 
 import org.springframework.context.ConfigurableApplicationContext;
 
-import io.runtime.orchestrator.plugin.PluginRuntimeManager;
 import io.runtime.orchestrator.plugin.PluginRuntimeState;
 import io.runtime.orchestrator.operational.OperationalModuleRuntimeState;
 
@@ -35,29 +35,15 @@ import io.runtime.orchestrator.operational.OperationalModuleRuntimeState;
  */
 public final class RuntimeShellBootstrap {
 
-    private final PluginRuntimeManager pluginRuntimeManager;
     private final HostBootstrapCoordinator coordinator;
     private RuntimeShellBootstrapHandle handle;
 
     /**
-     * Creates a bootstrap API backed by a plugin runtime manager.
-     *
-     * @param pluginRuntimeManager plugin runtime manager
-     */
-    public RuntimeShellBootstrap(PluginRuntimeManager pluginRuntimeManager) {
-        this.pluginRuntimeManager = Objects.requireNonNull(
-            pluginRuntimeManager,
-            "pluginRuntimeManager must not be null");
-        this.coordinator = null;
-    }
-
-    /**
-     * Creates the production bootstrap API backed by the Host coordinator.
+     * Creates the bootstrap API of a Host.
      *
      * @param coordinator Host bootstrap coordinator
      */
     public RuntimeShellBootstrap(HostBootstrapCoordinator coordinator) {
-        this.pluginRuntimeManager = null;
         this.coordinator = Objects.requireNonNull(coordinator, "coordinator must not be null");
     }
 
@@ -87,15 +73,7 @@ public final class RuntimeShellBootstrap {
      * @return plugin runtime states after startup
      */
     public synchronized RuntimeShellBootstrapHandle start() {
-        if (coordinator != null) {
-            handle = coordinator.start();
-            return handle;
-        }
-        pluginRuntimeManager.start();
-        handle = new RuntimeShellBootstrapHandle(pluginRuntimeManager::ready, pluginRuntimeManager::stop);
-        if (pluginRuntimeManager.ready()) {
-            handle.completeReady();
-        }
+        handle = coordinator.start();
         return handle;
     }
 
@@ -105,8 +83,6 @@ public final class RuntimeShellBootstrap {
     public void stop() {
         if (handle != null) {
             handle.shutdown();
-        } else if (pluginRuntimeManager != null) {
-            pluginRuntimeManager.stop();
         }
     }
 
@@ -116,10 +92,7 @@ public final class RuntimeShellBootstrap {
      * @return true when every required plugin is ready
      */
     public boolean ready() {
-        if (handle != null) {
-            return handle.ready();
-        }
-        return coordinator != null ? coordinator.ready() : pluginRuntimeManager.ready();
+        return handle != null ? handle.ready() : coordinator.ready();
     }
 
     /**
@@ -127,8 +100,8 @@ public final class RuntimeShellBootstrap {
      *
      * @return immutable plugin states
      */
-    public java.util.List<PluginRuntimeState> pluginStates() {
-        return pluginRuntimeManager != null ? pluginRuntimeManager.states() : coordinator.pluginStates();
+    public List<PluginRuntimeState> pluginStates() {
+        return coordinator.pluginStates();
     }
 
     /**
@@ -136,7 +109,7 @@ public final class RuntimeShellBootstrap {
      *
      * @return immutable operational states
      */
-    public java.util.List<OperationalModuleRuntimeState> operationalStates() {
-        return coordinator != null ? coordinator.operationalStates() : java.util.List.of();
+    public List<OperationalModuleRuntimeState> operationalStates() {
+        return coordinator.operationalStates();
     }
 }

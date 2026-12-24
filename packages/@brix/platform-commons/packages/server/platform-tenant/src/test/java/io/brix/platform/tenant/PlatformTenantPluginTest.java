@@ -31,6 +31,8 @@ import io.brix.platform.tenant.repository.PlatformTenantFirstOwnerProjectionRepo
 import io.brix.platform.tenant.repository.TenantMemberRepository;
 import io.brix.platform.tenant.repository.TenantPrincipalRepository;
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
+import io.runtime.orchestrator.command.CommandProviders;
+import io.runtime.orchestrator.external.ExternalHttpRuntime;
 import io.runtime.orchestrator.plugin.ClasspathPluginRuntimeDescriptorResolver;
 import io.runtime.orchestrator.plugin.DefaultPluginBootstrapContext;
 import io.runtime.orchestrator.plugin.DefaultPluginContext;
@@ -76,7 +78,8 @@ class PlatformTenantPluginTest {
         when(persistence.repository(PlatformTenantFirstOwnerProjectionRepository.class))
             .thenReturn(mock(PlatformTenantFirstOwnerProjectionRepository.class));
         PluginContext context = new DefaultPluginContext(descriptor, new DefaultCapabilityRegistry(),
-            owner -> "platform-tenant".equals(owner) ? Optional.of(persistence) : Optional.empty());
+            owner -> "platform-tenant".equals(owner) ? Optional.of(persistence) : Optional.empty(),
+            QueryRuntime.unconfigured(), mock(CommandProviders.class), mock(ExternalHttpRuntime.class));
         DefaultPluginBootstrapContext bootstrap = configured();
 
         assertEquals(TenantFirstOwnerAcceptedPayload.class,
@@ -94,7 +97,8 @@ class PlatformTenantPluginTest {
         when(persistence.repository(TenantMemberRepository.class)).thenReturn(mock(TenantMemberRepository.class));
         when(persistence.repository(TenantPrincipalRepository.class)).thenReturn(mock(TenantPrincipalRepository.class));
         PluginContext context = new DefaultPluginContext(descriptor, new DefaultCapabilityRegistry(),
-            owner -> "platform-tenant".equals(owner) ? Optional.of(persistence) : Optional.empty());
+            owner -> "platform-tenant".equals(owner) ? Optional.of(persistence) : Optional.empty(),
+            QueryRuntime.unconfigured(), mock(CommandProviders.class), mock(ExternalHttpRuntime.class));
         DefaultPluginBootstrapContext bootstrap = configured();
         Set<String> declared = descriptor.providedQueries().values().stream()
             .map(PluginRuntimeDescriptor.ProvidedQuery::handlerId).collect(Collectors.toSet());
@@ -116,7 +120,8 @@ class PlatformTenantPluginTest {
         // Standard-link queue item 39, 39c, D263: while the runtime has bound no provider, the plugin's supplier throws
         // instead of handing the handler null, so the handler's own check is an invariant.
         PluginContext context = new DefaultPluginContext(descriptor, new DefaultCapabilityRegistry(),
-            owner -> Optional.empty());
+            owner -> Optional.empty(),
+            QueryRuntime.unconfigured(), mock(CommandProviders.class), mock(ExternalHttpRuntime.class));
         @SuppressWarnings("unchecked")
         EndpointHandler<AcceptFirstOwnerInvitationRequest, ?> handler =
             (EndpointHandler<AcceptFirstOwnerInvitationRequest, ?>) configured()

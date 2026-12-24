@@ -53,7 +53,7 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
 
     private final RecordingHandler handler = new RecordingHandler();
     private final DefaultPluginEndpointDispatcher dispatcher =
-        new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
+        TestEndpointCalls.dispatcher(Duration.ofSeconds(5));
 
     @Test
     void platformEndpointRejectsMissingPrincipalBeforeHandler() {
@@ -167,13 +167,8 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
     @Test
     void invocationBoundaryReceivesTheVerifiedInvocation() {
         List<Optional<String>> boundaryTenants = new ArrayList<>();
-        DefaultPluginEndpointDispatcher bounded = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5),
-            new EndpointInvocationBoundary() {
-                @Override
-                public EndpointResponse invoke(EndpointRoute route, Supplier<EndpointResponse> handlerCall) {
-                    throw new AssertionError("the dispatcher must pass the verified invocation");
-                }
-
+        DefaultPluginEndpointDispatcher bounded = TestEndpointCalls.dispatcher(Duration.ofSeconds(5),
+            new TestEndpointCalls.Direct() {
                 @Override
                 public EndpointResponse invoke(EndpointRoute route, EndpointInvocation<?> invocation,
                         Supplier<EndpointResponse> handlerCall) {

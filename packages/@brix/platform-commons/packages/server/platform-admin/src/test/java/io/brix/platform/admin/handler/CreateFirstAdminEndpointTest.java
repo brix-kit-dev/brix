@@ -15,7 +15,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +28,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.JsonNode;
 
+import io.brix.platform.admin.TestEndpointCalls;
 import io.brix.platform.identity.internal.CreateFirstPlatformAdminCommand;
 import io.brix.platform.identity.internal.PlatformAdminCreationView;
 import io.brix.platform.identity.internal.PlatformBootstrapAdministration;
@@ -37,6 +37,7 @@ import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointRequestInvalidException;
 import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
+import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.orchestrator.endpoint.TypedEndpointRules;
 import io.runtime.orchestrator.operational.OperationalContext;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
@@ -114,11 +115,11 @@ class CreateFirstAdminEndpointTest {
     private EndpointResponse create(Map<String, Object> request) {
         OperationalModuleDescriptor.EndpointDeclaration endpoint = endpoint();
         EndpointContract contract = endpoint.contract();
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
+        DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher();
         dispatcher.replaceSnapshot(List.of(new EndpointRoute("platform-admin", endpoint.endpointId(), endpoint.method(),
                 endpoint.path(), endpoint.accessPolicy(), new CreateFirstAdminHandler(context),
                 new EndpointContract(contract.requestSchemaRef(), contract.responseSchemaRef(), contract.status(),
-                        contract.timeoutPolicyRef()))));
+                        contract.timeoutPolicyRef()))), TenantGrantTable.empty());
         return dispatcher.invoke(endpoint.method(), endpoint.path(), bodyOf(request), Map.of(), Map.of(
                 "x-actor-id", List.of("session-jti"),
                 "x-auth-token-role", List.of("bootstrap"),

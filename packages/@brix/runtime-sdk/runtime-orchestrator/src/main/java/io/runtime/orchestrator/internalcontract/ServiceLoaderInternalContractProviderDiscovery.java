@@ -25,13 +25,6 @@ public final class ServiceLoaderInternalContractProviderDiscovery {
     private final ClassLoader classLoader;
 
     /**
-     * Creates discovery using the thread context class loader.
-     */
-    public ServiceLoaderInternalContractProviderDiscovery() {
-        this(Thread.currentThread().getContextClassLoader());
-    }
-
-    /**
      * Creates discovery with an explicit class loader.
      *
      * @param classLoader provider class loader

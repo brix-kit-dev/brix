@@ -159,13 +159,13 @@ class EndpointAnswersAreJsonTest {
 
     /** Through the controller and Spring MVC, as a host answers. */
     private static MockMvc mvc(PluginEndpointDispatcher dispatcher) {
-        return MockMvcBuilders.standaloneSetup(new RuntimeShellEndpointController(dispatcher, () -> null, JSON))
+        return MockMvcBuilders.standaloneSetup(TestEndpointCalls.controller(dispatcher, () -> null, JSON))
             .build();
     }
 
     private DefaultPluginEndpointDispatcher dispatcher() {
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5),
-            EndpointInvocationBoundary.direct(), JSON);
+        DefaultPluginEndpointDispatcher dispatcher =
+            TestEndpointCalls.dispatcher(Duration.ofSeconds(5), TestEndpointCalls.DIRECT, JSON);
         dispatcher.replaceSnapshot(List.of(
             new EndpointRoute("test-plugin", "test.public-things.create.v1", "POST", PUBLIC_THINGS,
                 TestEndpointAccessPolicies.anonymous(), new CreateHandler(),
@@ -175,7 +175,7 @@ class EndpointAnswersAreJsonTest {
                 new EndpointContract(BY_ID, TestEndpointContracts.NO_CONTENT, 204)),
             new EndpointRoute("test-plugin", "test.things.create.v1", "POST", PLATFORM_THINGS,
                 TestEndpointAccessPolicies.platform("platform:thing:create"), new CreateHandler(),
-                new EndpointContract(CREATE, THING, 201))));
+                new EndpointContract(CREATE, THING, 201))), TenantGrantTable.empty());
         return dispatcher;
     }
 
@@ -189,7 +189,7 @@ class EndpointAnswersAreJsonTest {
         }
 
         @Override
-        public void replaceSnapshot(Collection<EndpointRoute> routes) {
+        public void replaceSnapshot(Collection<EndpointRoute> routes, TenantGrantTable grants) {
         }
 
         @Override

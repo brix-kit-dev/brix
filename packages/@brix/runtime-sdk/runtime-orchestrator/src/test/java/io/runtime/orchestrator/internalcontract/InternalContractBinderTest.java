@@ -48,7 +48,7 @@ class InternalContractBinderTest {
     void bindsAndResolvesOneDescriptorDeclaredProvider() {
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         InternalContractBinder binder =
-            new InternalContractBinder(registry, registry, getClass().getClassLoader());
+            TestInternalContracts.binder(registry);
         binder.bind(providerDescriptor(), provider(), Set.of());
         binder.activateAndFreeze();
 
@@ -69,7 +69,7 @@ class InternalContractBinderTest {
         Runnable ownerCapability = () -> { };
         registry.register(Runnable.class, ownerCapability);
         InternalContractBinder binder =
-            new InternalContractBinder(registry, registry, getClass().getClassLoader());
+            TestInternalContracts.binder(registry);
         binder.bindPlugin(pluginDescriptor(), ownerCapabilityProvider(), Set.of(Runnable.class));
         binder.activateAndFreeze();
 
@@ -88,7 +88,7 @@ class InternalContractBinderTest {
     void missingBindingFailsBidirectionalValidation() {
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         InternalContractBinder binder =
-            new InternalContractBinder(registry, registry, getClass().getClassLoader());
+            TestInternalContracts.binder(registry);
 
         OperationalRuntimeException failure = assertThrows(
             OperationalRuntimeException.class,
@@ -101,7 +101,7 @@ class InternalContractBinderTest {
     void versionMismatchFailsClosed() {
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         InternalContractBinder binder =
-            new InternalContractBinder(registry, registry, getClass().getClassLoader());
+            TestInternalContracts.binder(registry);
         binder.bind(providerDescriptor(), provider(), Set.of());
         binder.activateAndFreeze();
 
@@ -116,7 +116,7 @@ class InternalContractBinderTest {
     void h3FreezeRejectsLateProviderMutation() {
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         InternalContractBinder binder =
-            new InternalContractBinder(registry, registry, getClass().getClassLoader());
+            TestInternalContracts.binder(registry);
         binder.activateAndFreeze();
 
         assertThrows(
@@ -129,8 +129,7 @@ class InternalContractBinderTest {
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         RecordingPersistence persistence = new RecordingPersistence();
         List<Boolean> insideUnitOfWork = new ArrayList<>();
-        InternalContractBinder binder = new InternalContractBinder(
-            registry, registry, getClass().getClassLoader(), ownerPersistence(persistence));
+        InternalContractBinder binder = TestInternalContracts.binder(registry, ownerPersistence(persistence));
 
         binder.bindPlugin(pluginDescriptor(), bootstrap -> bootstrap.bind(
             "test.contract",
@@ -148,8 +147,7 @@ class InternalContractBinderTest {
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         RecordingPersistence persistence = new RecordingPersistence();
         List<PersistenceCapability> received = new ArrayList<>();
-        InternalContractBinder binder = new InternalContractBinder(
-            registry, registry, getClass().getClassLoader(), ownerPersistence(persistence));
+        InternalContractBinder binder = TestInternalContracts.binder(registry, ownerPersistence(persistence));
 
         binder.bindPlugin(pluginDescriptor(), bootstrap -> bootstrap.bind(
             "test.contract",
@@ -166,8 +164,8 @@ class InternalContractBinderTest {
     @Test
     void undeclaredOwnerPersistenceFailsClosed() {
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
-        InternalContractBinder binder = new InternalContractBinder(
-            registry, registry, getClass().getClassLoader(), ownerPersistence(new RecordingPersistence()));
+        InternalContractBinder binder =
+            TestInternalContracts.binder(registry, ownerPersistence(new RecordingPersistence()));
 
         binder.bindPlugin(pluginDescriptor(), bootstrap -> bootstrap.bind(
             "test.contract",
@@ -193,8 +191,7 @@ class InternalContractBinderTest {
         RecordingPersistence persistence = new RecordingPersistence();
         RecordingEventBus ownerBus = new RecordingEventBus(persistence);
         List<EventBusCapability> received = new ArrayList<>();
-        InternalContractBinder binder = new InternalContractBinder(
-            registry, registry, getClass().getClassLoader(), ownerPersistence(persistence, ownerBus));
+        InternalContractBinder binder = TestInternalContracts.binder(registry, ownerPersistence(persistence, ownerBus));
 
         binder.bindPlugin(pluginDescriptor(), bootstrap -> bootstrap.bind(
             "test.contract",
@@ -219,8 +216,7 @@ class InternalContractBinderTest {
         RecordingPersistence persistence = new RecordingPersistence();
         RecordingEventBus ownerBus = new RecordingEventBus(persistence);
         List<EventBusCapability> received = new ArrayList<>();
-        InternalContractBinder binder = new InternalContractBinder(
-            registry, registry, getClass().getClassLoader(), ownerPersistence(persistence, ownerBus));
+        InternalContractBinder binder = TestInternalContracts.binder(registry, ownerPersistence(persistence, ownerBus));
 
         binder.bindPlugin(pluginDescriptor(), bootstrap -> bootstrap.bind(
             "test.contract",
@@ -249,8 +245,8 @@ class InternalContractBinderTest {
         // D125, D249: never a bus the registry holds, which takes no part in the owner's transaction.
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         registry.register(EventBusCapability.class, new RecordingEventBus(null));
-        InternalContractBinder binder = new InternalContractBinder(
-            registry, registry, getClass().getClassLoader(), ownerPersistence(new RecordingPersistence()));
+        InternalContractBinder binder =
+            TestInternalContracts.binder(registry, ownerPersistence(new RecordingPersistence()));
 
         binder.bindPlugin(pluginDescriptor(), bootstrap -> bootstrap.bind(
             "test.contract",
@@ -272,8 +268,8 @@ class InternalContractBinderTest {
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         registry.register(EventBusCapability.class, new RecordingEventBus(null));
         RecordingPersistence persistence = new RecordingPersistence();
-        InternalContractBinder binder = new InternalContractBinder(registry, registry, getClass().getClassLoader(),
-            ownerPersistence(persistence, new RecordingEventBus(persistence)));
+        InternalContractBinder binder =
+            TestInternalContracts.binder(registry, ownerPersistence(persistence, new RecordingEventBus(persistence)));
 
         binder.bindPlugin(pluginDescriptor(), bootstrap -> bootstrap.bind(
             "test.contract",
@@ -294,8 +290,8 @@ class InternalContractBinderTest {
     void theOwnerOfReplayableWritesIsKnownOnceTheyAreBound() {
         // Idempotency design D79: an operational endpoint's record goes to this owner's table.
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
-        InternalContractBinder binder = new InternalContractBinder(
-            registry, registry, getClass().getClassLoader(), ownerPersistence(new RecordingPersistence()));
+        InternalContractBinder binder =
+            TestInternalContracts.binder(registry, ownerPersistence(new RecordingPersistence()));
 
         binder.bindPlugin(pluginDescriptor(Set.of("run")), provider(), Set.of());
 
@@ -305,8 +301,8 @@ class InternalContractBinderTest {
     @Test
     void aContractWithoutReplayableWritesKeepsNoResults() {
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
-        InternalContractBinder binder = new InternalContractBinder(
-            registry, registry, getClass().getClassLoader(), ownerPersistence(new RecordingPersistence()));
+        InternalContractBinder binder =
+            TestInternalContracts.binder(registry, ownerPersistence(new RecordingPersistence()));
 
         binder.bindPlugin(pluginDescriptor(), provider(), Set.of());
 
@@ -317,8 +313,8 @@ class InternalContractBinderTest {
     @Test
     void aReplayableWriteIsAMethodOfTheContract() {
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
-        InternalContractBinder binder = new InternalContractBinder(
-            registry, registry, getClass().getClassLoader(), ownerPersistence(new RecordingPersistence()));
+        InternalContractBinder binder =
+            TestInternalContracts.binder(registry, ownerPersistence(new RecordingPersistence()));
 
         OperationalRuntimeException failure = assertThrows(OperationalRuntimeException.class,
             () -> binder.bindPlugin(pluginDescriptor(Set.of("walk")), provider(), Set.of()));
@@ -330,8 +326,8 @@ class InternalContractBinderTest {
     void aReplayableWriteIsNotAnOverloadedMethod() {
         // Its result is read back as the method's type, so the name has to mean one method.
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
-        InternalContractBinder binder = new InternalContractBinder(
-            registry, registry, getClass().getClassLoader(), ownerPersistence(new RecordingPersistence()));
+        InternalContractBinder binder =
+            TestInternalContracts.binder(registry, ownerPersistence(new RecordingPersistence()));
         PluginRuntimeDescriptor descriptor =
             PluginRuntimeDescriptor.builder("owner-plugin", "3.2.0", TestRanges.RUNTIME)
             .providedInternalContract(new PluginRuntimeDescriptor.ProvidedInternalContract("test.contract",
@@ -357,7 +353,7 @@ class InternalContractBinderTest {
     @Test
     void anOwnerOfReplayableWritesHasItsPersistence() {
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
-        InternalContractBinder binder = new InternalContractBinder(registry, registry, getClass().getClassLoader());
+        InternalContractBinder binder = TestInternalContracts.binder(registry);
         binder.bindPlugin(pluginDescriptor(Set.of("run")), provider(), Set.of());
 
         OperationalRuntimeException failure = assertThrows(OperationalRuntimeException.class, binder::activateAndFreeze);

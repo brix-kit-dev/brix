@@ -15,6 +15,7 @@
  */
 package io.runtime.orchestrator.plugin;
 
+import static io.runtime.orchestrator.plugin.TestPluginRuntimes.start;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -52,7 +53,7 @@ class PluginRuntimeRangeTest {
         try (PluginArtifact classPath = artifactFor(compiledAgainst, supported, artifact)) {
             PluginRuntimeManager manager = manager(classPath, List.of(PLUGIN_ID));
 
-            PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+            PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, () -> start(manager));
 
             assertEquals("Plugin '" + PLUGIN_ID + "' supports runtime-sdk-api " + supported + ", but this host carries "
                 + ArtifactVersion.read("runtime-sdk-api", getClass().getClassLoader()), refused.getMessage());
@@ -63,7 +64,7 @@ class PluginRuntimeRangeTest {
     @DisplayName("An optional plugin that does not support the host's runtime is left out")
     void anOptionalPluginThatDoesNotSupportTheRuntimeIsLeftOut(@TempDir Path artifact) throws Exception {
         try (PluginArtifact classPath = artifactFor("9.0.0", ">=9.0.0 <10.0.0", artifact)) {
-            PluginRuntimeState state = manager(classPath, List.of()).start().get(0);
+            PluginRuntimeState state = start(manager(classPath, List.of())).get(0);
 
             assertEquals(PLUGIN_ID, state.identity().pluginId());
             assertEquals(PluginLifecycleState.STOPPED, state.lifecycleState());
@@ -74,7 +75,7 @@ class PluginRuntimeRangeTest {
     @DisplayName("A plugin that supports the host's runtime starts")
     void aPluginThatSupportsTheRuntimeStarts(@TempDir Path artifact) throws Exception {
         try (PluginArtifact classPath = artifactFor("3.2.0", ">=3.2.0 <4.0.0", artifact)) {
-            PluginRuntimeState state = manager(classPath, List.of(PLUGIN_ID)).start().get(0);
+            PluginRuntimeState state = start(manager(classPath, List.of(PLUGIN_ID))).get(0);
 
             assertEquals(PluginLifecycleState.STARTED, state.lifecycleState());
         }
@@ -98,7 +99,10 @@ class PluginRuntimeRangeTest {
 
     private static PluginRuntimeManager manager(PluginArtifact classPath, List<String> required) throws Exception {
         BrixPlugin plugin = classPath.plugin();
-        return new PluginRuntimeManager(() -> List.of(plugin), new ClasspathPluginRuntimeDescriptorResolver(classPath),
-            new DefaultCapabilityRegistry(), required);
+        return TestPluginRuntimes.manager(
+            () -> List.of(plugin),
+            new ClasspathPluginRuntimeDescriptorResolver(classPath),
+            new DefaultCapabilityRegistry(),
+            required);
     }
 }

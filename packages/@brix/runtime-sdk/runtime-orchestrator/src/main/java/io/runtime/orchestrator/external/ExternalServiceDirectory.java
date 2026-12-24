@@ -54,15 +54,6 @@ public final class ExternalServiceDirectory {
     }
 
     /**
-     * Returns an empty directory.
-     *
-     * @return a directory that has no address
-     */
-    public static ExternalServiceDirectory empty() {
-        return new ExternalServiceDirectory(Map.of());
-    }
-
-    /**
      * Returns the address of a {@code baseUrlRef}.
      *
      * @param baseUrlRef the reference

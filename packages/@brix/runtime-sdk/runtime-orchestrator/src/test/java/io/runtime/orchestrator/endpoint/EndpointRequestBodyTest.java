@@ -550,8 +550,8 @@ class EndpointRequestBodyTest {
             }
         };
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(
-            EndpointPolicies.Limits.defaults(Duration.ofSeconds(5)), EndpointInvocationBoundary.direct(), JSON, tracing,
-            metrics);
+            EndpointPolicies.Limits.defaults(Duration.ofSeconds(5)), TestEndpointCalls.DIRECT, JSON, tracing,
+            metrics, () -> null);
         EndpointHandler<ObjectNode, Object> plain = TestEndpointHandlers.typed(invocation -> {
             handled.incrementAndGet();
             plainBody.set(invocation.body());
@@ -566,8 +566,9 @@ class EndpointRequestBodyTest {
             new EndpointRoute("test-plugin", "test.plain-read.v1", "GET", PLAIN, anyone, plain,
                 TestEndpointContracts.any()),
             new EndpointRoute("test-plugin", "test.guarded.v1", "POST", GUARDED,
-                TestEndpointAccessPolicies.platform(PERMISSION), plain, TestEndpointContracts.any())));
-        return new RuntimeShellEndpointController(dispatcher, () -> auth, JSON);
+                TestEndpointAccessPolicies.platform(PERMISSION), plain, TestEndpointContracts.any())),
+                TenantGrantTable.empty());
+        return TestEndpointCalls.controller(dispatcher, () -> auth, JSON);
     }
 
     /** A servlet request whose body and parameters fail the test when anything reads them. */

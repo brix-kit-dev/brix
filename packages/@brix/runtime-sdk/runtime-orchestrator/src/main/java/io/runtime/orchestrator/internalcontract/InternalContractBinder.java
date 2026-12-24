@@ -47,21 +47,7 @@ public final class InternalContractBinder {
     private boolean activated;
 
     /**
-     * Creates an internal contract binder.
-     *
-     * @param registry existing L2B capability registry implementation
-     * @param ownerCapabilities source of owner-scoped capabilities
-     * @param classLoader contract type class loader
-     */
-    public InternalContractBinder(
-            DefaultCapabilityRegistry registry,
-            CapabilityRegistry ownerCapabilities,
-            ClassLoader classLoader) {
-        this(registry, ownerCapabilities, classLoader, OwnerPersistenceProvider.none());
-    }
-
-    /**
-     * Creates an internal contract binder that runs owner contracts in the owner's unit of work.
+     * Creates the host's internal contract binder.
      *
      * <p>When the providing data owner has a persistence unit, every registered contract instance
      * is wrapped so that each call suspends the caller's transaction and runs in the owner's own
@@ -71,24 +57,7 @@ public final class InternalContractBinder {
      * @param ownerCapabilities source of owner-scoped capabilities
      * @param classLoader contract type class loader
      * @param ownerPersistence source of owner-scoped persistence capabilities
-     */
-    public InternalContractBinder(
-            DefaultCapabilityRegistry registry,
-            CapabilityRegistry ownerCapabilities,
-            ClassLoader classLoader,
-            OwnerPersistenceProvider ownerPersistence) {
-        this(registry, ownerCapabilities, classLoader, ownerPersistence, null);
-    }
-
-    /**
-     * Creates an internal contract binder whose contracts keep the results of their replayable writes (idempotency design
-     * §5.6, D79).
-     *
-     * @param registry existing L2B capability registry implementation
-     * @param ownerCapabilities source of owner-scoped capabilities
-     * @param classLoader contract type class loader
-     * @param ownerPersistence source of owner-scoped persistence capabilities
-     * @param writes keeps those results, or {@code null} on a host that has no replay
+     * @param writes keeps the results of the contracts' replayable writes (idempotency design §5.6, D79)
      */
     public InternalContractBinder(
             DefaultCapabilityRegistry registry,
@@ -100,7 +69,7 @@ public final class InternalContractBinder {
         this.ownerCapabilities = Objects.requireNonNull(ownerCapabilities, "ownerCapabilities must not be null");
         this.classLoader = classLoader != null ? classLoader : InternalContractBinder.class.getClassLoader();
         this.ownerPersistence = Objects.requireNonNull(ownerPersistence, "ownerPersistence must not be null");
-        this.writes = writes;
+        this.writes = Objects.requireNonNull(writes, "writes must not be null");
     }
 
     /**
@@ -291,7 +260,7 @@ public final class InternalContractBinder {
     private <C> C wrap(Binding<?> binding, Object instance, PersistenceCapability persistence,
             RuntimeModuleIdentity ownerIdentity, InternalContractDeclaration declaration) {
         Class<C> type = (Class<C>) binding.contractType;
-        if (declaration.replayableWrites().isEmpty() || writes == null) {
+        if (declaration.replayableWrites().isEmpty()) {
             return OwnerBoundaryProxies.wrap(type, (C) instance, persistence.unitOfWork());
         }
         return OwnerBoundaryProxies.wrap(type, (C) instance, persistence.unitOfWork(), ownerIdentity.moduleId(),

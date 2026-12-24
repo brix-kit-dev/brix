@@ -162,7 +162,6 @@ public class RuntimeShellBootstrapAutoConfiguration {
             ServiceLoaderPluginDiscovery discovery,
             ClasspathPluginRuntimeDescriptorResolver descriptorResolver,
             ObjectProvider<CapabilityRegistry> capabilityRegistry,
-            PluginEndpointDispatcher endpointDispatcher,
             ObjectProvider<InternalContractBinder> internalContracts,
             ObjectProvider<OwnerPersistenceProvider> ownerPersistence,
             RuntimeShellBootstrapProperties properties,
@@ -177,7 +176,6 @@ public class RuntimeShellBootstrapAutoConfiguration {
             descriptorResolver,
             registry,
             properties.getRequiredPlugins(),
-            endpointDispatcher,
             () -> new ServiceLoaderInternalContractProviderDiscovery(
                 Thread.currentThread().getContextClassLoader()).discover().stream()
                 .map(ServiceLoaderInternalContractProviderDiscovery

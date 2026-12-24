@@ -25,17 +25,17 @@ import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.Status;
 
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
-import io.runtime.orchestrator.plugin.PluginRuntimeManager;
+import io.runtime.orchestrator.plugin.TestPluginRuntimes;
 
 class RuntimeShellReadinessHealthIndicatorTest {
 
     @Test
     void healthIsUpWhenRuntimeShellReady() {
-        RuntimeShellBootstrap bootstrap = new RuntimeShellBootstrap(new PluginRuntimeManager(
+        RuntimeShellBootstrap bootstrap = new RuntimeShellBootstrap(TestPluginRuntimes.host(TestPluginRuntimes.manager(
             () -> List.of(),
             plugin -> Optional.empty(),
             new DefaultCapabilityRegistry(),
-            List.of()));
+            List.of())));
         bootstrap.start();
 
         Health health = new RuntimeShellReadinessHealthIndicator(bootstrap).health();
@@ -46,11 +46,11 @@ class RuntimeShellReadinessHealthIndicatorTest {
 
     @Test
     void healthIsOutOfServiceWhenRequiredPluginIsNotReady() {
-        RuntimeShellBootstrap bootstrap = new RuntimeShellBootstrap(new PluginRuntimeManager(
+        RuntimeShellBootstrap bootstrap = new RuntimeShellBootstrap(TestPluginRuntimes.host(TestPluginRuntimes.manager(
             () -> List.of(),
             plugin -> Optional.empty(),
             new DefaultCapabilityRegistry(),
-            List.of("brix-app-tenant")));
+            List.of("brix-app-tenant"))));
 
         Health health = new RuntimeShellReadinessHealthIndicator(bootstrap).health();
 

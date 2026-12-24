@@ -27,17 +27,18 @@ import org.springframework.context.support.GenericApplicationContext;
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
 import io.runtime.orchestrator.plugin.PluginRuntimeException;
+import io.runtime.orchestrator.plugin.TestPluginRuntimes;
 
 class RuntimeShellBootstrapTest {
 
     @Test
     void staticStartClosesApplicationContextWhenBootstrapFails() {
-        PluginRuntimeManager manager = new PluginRuntimeManager(
+        PluginRuntimeManager manager = TestPluginRuntimes.manager(
             List::of,
             plugin -> Optional.empty(),
             new DefaultCapabilityRegistry(),
             List.of("required-plugin"));
-        RuntimeShellBootstrap bootstrap = new RuntimeShellBootstrap(manager);
+        RuntimeShellBootstrap bootstrap = new RuntimeShellBootstrap(TestPluginRuntimes.host(manager));
         GenericApplicationContext context = new GenericApplicationContext();
         context.registerBean(RuntimeShellBootstrap.class, () -> bootstrap);
         context.refresh();

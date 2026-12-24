@@ -33,8 +33,9 @@ import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointDispatchException;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
+import io.runtime.orchestrator.endpoint.TestEndpointCalls;
 import io.runtime.orchestrator.endpoint.TestEndpointHandlers;
-import io.runtime.orchestrator.internalcontract.InternalContractBinder;
+import io.runtime.orchestrator.internalcontract.TestInternalContracts;
 import io.runtime.orchestrator.operational.OperationalBootstrapContext;
 import io.runtime.orchestrator.operational.OperationalContext;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
@@ -44,6 +45,7 @@ import io.runtime.orchestrator.operational.PlatformOperationalModule;
 import io.runtime.orchestrator.operational.ServiceLoaderOperationalModuleDiscovery;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
+import io.runtime.orchestrator.plugin.TestPluginRuntimes;
 import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.sdk.plugin.BrixHealth;
 import io.runtime.sdk.plugin.BrixPlugin;
@@ -99,10 +101,7 @@ class HostBootstrapCoordinatorTest {
         fixture.operational = new OperationalModuleRuntimeManager(
             List::of,
             List::of,
-            new InternalContractBinder(
-                new DefaultCapabilityRegistry(),
-                new DefaultCapabilityRegistry(),
-                getClass().getClassLoader()),
+            TestInternalContracts.binder(new DefaultCapabilityRegistry()),
             fixture.runtimeView,
             List.of("missing-operational"));
         fixture.coordinator = new HostBootstrapCoordinator(
@@ -265,21 +264,20 @@ class HostBootstrapCoordinatorTest {
             Supplier<List<ServiceLoaderOperationalModuleDiscovery.DiscoveredOperationalModule>> discovery,
             List<BrixPlugin> installed, PluginRuntimeDescriptor descriptor) {
         DefaultPluginEndpointDispatcher dispatcher =
-            new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
+            TestEndpointCalls.dispatcher(Duration.ofSeconds(5));
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         MeterRegistry meters = new SimpleMeterRegistry();
-        PluginRuntimeManager plugins = new PluginRuntimeManager(
+        PluginRuntimeManager plugins = TestPluginRuntimes.manager(
             () -> installed,
             ignored -> Optional.ofNullable(descriptor),
             registry,
-            List.of(),
-            dispatcher);
+            List.of());
         HostRuntimeOperationalView runtimeView =
             new HostRuntimeOperationalView(List.of("runtime-test-operational"));
         OperationalModuleRuntimeManager operational = new OperationalModuleRuntimeManager(
             discovery,
             List::of,
-            new InternalContractBinder(registry, registry, getClass().getClassLoader()),
+            TestInternalContracts.binder(registry),
             runtimeView,
             List.of("runtime-test-operational"));
         HostBootstrapCoordinator coordinator = new HostBootstrapCoordinator(

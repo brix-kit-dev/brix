@@ -239,7 +239,7 @@ class EndpointAccessBeforeRequestTest {
     }
 
     private MockHttpServletResponse send(DefaultPluginEndpointDispatcher dispatcher, Auth auth) throws Exception {
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(new RuntimeShellEndpointController(dispatcher, () -> auth, JSON))
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(TestEndpointCalls.controller(dispatcher, () -> auth, JSON))
             .build();
         return mvc.perform(post(THINGS).contentType(MediaType.APPLICATION_JSON).content(INVALID_TEXT))
             .andReturn().getResponse();
@@ -250,8 +250,8 @@ class EndpointAccessBeforeRequestTest {
     }
 
     private DefaultPluginEndpointDispatcher dispatcher() {
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5),
-            EndpointInvocationBoundary.direct(), JSON);
+        DefaultPluginEndpointDispatcher dispatcher =
+            TestEndpointCalls.dispatcher(Duration.ofSeconds(5), TestEndpointCalls.DIRECT, JSON);
         dispatcher.replaceSnapshot(List.of(
             new EndpointRoute("test-plugin", "test.things.create.v1", "POST", THINGS,
                 TestEndpointAccessPolicies.platform(CREATE_THING), new CreateHandler(),

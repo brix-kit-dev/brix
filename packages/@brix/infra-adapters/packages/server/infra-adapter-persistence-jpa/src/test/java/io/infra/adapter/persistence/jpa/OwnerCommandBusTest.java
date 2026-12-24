@@ -37,6 +37,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 
 import javax.sql.DataSource;
 
@@ -60,8 +61,12 @@ import io.runtime.orchestrator.command.SentCommand;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointInvocationBoundary;
+import io.runtime.orchestrator.endpoint.EndpointMetrics;
+import io.runtime.orchestrator.endpoint.EndpointPolicies;
 import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
+import io.runtime.orchestrator.endpoint.EndpointTracing;
+import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.orchestrator.event.DeliveryDeadline;
 import io.runtime.orchestrator.event.PayloadLimit;
 import io.runtime.orchestrator.event.conformance.ConformanceWorld;
@@ -71,6 +76,7 @@ import io.runtime.sdk.capability.CommandSubmission;
 import io.runtime.sdk.capability.CommandSubmitException;
 import io.runtime.sdk.command.CommandType;
 import io.runtime.sdk.plugin.EndpointHandler;
+import io.runtime.sdk.plugin.EndpointInvocation;
 
 /**
  * Kafka design §14 K22 (root BRX-RS-MESSAGE-010 to MESSAGE-013): an owner's commands go to its own outbox, with the
@@ -267,19 +273,29 @@ class OwnerCommandBusTest {
     @Test
     void anEndpointThatAnswersWithItsOwnReceiptFailsAtOnceAndNotAtItsDeadline() {
         // The dispatcher waits for the answer inside the unit of work that the boundary opened.
-        EndpointInvocationBoundary boundary = (route, handlerCall) -> {
-            EndpointResponse[] answer = new EndpointResponse[1];
-            inUnitOfWork(TenantScope.none(), status -> answer[0] = handlerCall.get());
-            return answer[0];
+        EndpointInvocationBoundary boundary = new EndpointInvocationBoundary() {
+            @Override
+            public EndpointResponse invoke(EndpointRoute route, EndpointInvocation<?> invocation,
+                    Supplier<EndpointResponse> handlerCall) {
+                EndpointResponse[] answer = new EndpointResponse[1];
+                inUnitOfWork(TenantScope.none(), status -> answer[0] = handlerCall.get());
+                return answer[0];
+            }
+
+            @Override
+            public <T> T inOwner(EndpointRoute route, String ownerId, Instant deadline, Supplier<T> work) {
+                throw new AssertionError("the endpoint replays no results");
+            }
         };
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(20), boundary,
-            JsonMapper.builder().build());
+        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(
+            EndpointPolicies.Limits.defaults(Duration.ofSeconds(20)), boundary,
+            JsonMapper.builder().build(), EndpointTracing.NOOP, EndpointMetrics.NOOP, () -> null);
         EndpointHandler<JsonNode, Map<String, String>> handler = typed(invocation ->
             reserve().durableReceipt().thenApply(done -> Map.of("commandId", done.commandId())));
         dispatcher.replaceSnapshot(List.of(new EndpointRoute(OWNER, "test.stock.hold.v1", "POST", "/api/test/stock",
             EndpointAccessPolicy.fromDeclaration(Map.of("mode", "anonymous", "policyRef", "approved-anonymous"),
                 Map.of("resourcePolicyRef", "public-data"), Map.of("mode", "forbidden")), handler,
-            TestEndpointSchemas.any())));
+            TestEndpointSchemas.any())), TenantGrantTable.empty());
 
         assertRefusedAtOnce(() -> dispatcher.invoke("POST", "/api/test/stock", EMPTY_OBJECT, Map.of(), Map.of(),
             NO_TRACE));

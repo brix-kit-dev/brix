@@ -29,6 +29,7 @@ import io.runtime.manifest.loader.PluginManifestLoader;
 import io.runtime.manifest.model.PluginManifest;
 import io.runtime.manifest.version.BrixRange;
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
+import io.runtime.orchestrator.endpoint.ContractWrites;
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
@@ -38,6 +39,7 @@ import io.runtime.sdk.capability.EventPublishException;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.TenantTarget;
 import io.runtime.sdk.event.IntegrationEvent;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * A plugin's internal contract publishes through the plugin's own event bus (standard-link plan D125; root
@@ -108,7 +110,9 @@ class InternalContractEventTest {
         };
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         registry.register(EventBusCapability.class, hostBus);
-        InternalContractBinder binder = new InternalContractBinder(registry, registry, getClass().getClassLoader(), host);
+        InternalContractBinder binder =
+            new InternalContractBinder(registry, registry, getClass().getClassLoader(), host,
+            new ContractWrites(() -> null, JsonMapper.builder().build()));
         binder.bindPlugin(
             PluginRuntimeDescriptor.builder(OWNER, "3.2.0", BrixRange.parse(">=3.2.0 <4.0.0"))
                 .providedInternalContract(new PluginRuntimeDescriptor.ProvidedInternalContract("test.notes",

@@ -65,7 +65,11 @@ import io.infra.adapter.persistence.jpa.fixture.OwnedNote;
 import io.infra.adapter.persistence.jpa.fixture.OwnedNoteRepository;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
+import io.runtime.orchestrator.endpoint.EndpointMetrics;
+import io.runtime.orchestrator.endpoint.EndpointPolicies;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
+import io.runtime.orchestrator.endpoint.EndpointTracing;
+import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.orchestrator.event.DeliveryDeadline;
 import io.runtime.orchestrator.event.EventDelivery;
 import io.runtime.orchestrator.event.EventDeliveryException;
@@ -444,13 +448,14 @@ class UnitOfWorkPastDeadlineTest {
             Function<EndpointInvocation<JsonNode>, CompletionStage<Map<String, Integer>>> work) {
         // Convergence list point 45k-2b-3: a class that names its request type; the runtime starts no lambda.
         EndpointHandler<JsonNode, Map<String, Integer>> handler = typed(work);
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(DEADLINE,
-            new OwnerUnitOfWorkEndpointBoundary(owners()), JsonMapper.builder().build());
+        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(
+            EndpointPolicies.Limits.defaults(DEADLINE), new OwnerUnitOfWorkEndpointBoundary(owners()),
+            JsonMapper.builder().build(), EndpointTracing.NOOP, EndpointMetrics.NOOP, () -> null);
         EndpointAccessPolicy anonymous = EndpointAccessPolicy.fromDeclaration(
             Map.of("mode", "anonymous", "policyRef", "approved-anonymous"),
             Map.of("resourcePolicyRef", "public-data"), Map.of("mode", "forbidden"));
         dispatcher.replaceSnapshot(List.of(new EndpointRoute(OWNER, "test.notes.create.v1", "POST", PATH, anonymous,
-            handler, TestEndpointSchemas.any())));
+            handler, TestEndpointSchemas.any())), TenantGrantTable.empty());
         return dispatcher;
     }
 

@@ -11,6 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -31,6 +33,7 @@ import java.util.function.BooleanSupplier;
 
 import org.junit.jupiter.api.Test;
 
+import io.runtime.orchestrator.command.CommandProviders;
 import io.runtime.orchestrator.command.CommandSender;
 import io.runtime.orchestrator.command.OutgoingCommand;
 import io.runtime.orchestrator.command.PluginCommandCapability;
@@ -41,6 +44,7 @@ import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.RecordingPersistence;
 import io.runtime.orchestrator.persistence.TenantScope;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
+import io.runtime.orchestrator.plugin.PluginRuntimeManager;
 import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.sdk.capability.CommandReceipt;
 import io.runtime.sdk.capability.CommandSubmission;
@@ -267,9 +271,15 @@ class RuntimeTaskSchedulerTest {
         // platform scope.
         List<OutgoingCommand> sent = new CopyOnWriteArrayList<>();
         CommandType<Cancel> cancel = CommandType.of("sample-shipping.recall", "1.0.0", Cancel.class);
+        CommandProviders provided = mock(CommandProviders.class);
+        when(provided.providerOf(cancel.commandType())).thenReturn(Optional.of(new PluginRuntimeManager.CommandProvider(
+            "sample-shipping", new PluginRuntimeDescriptor.ProvidedCommand(cancel.commandType(), "recall.v1",
+                "command-transient-retry", "command-standard", "partition-serial", "command-envelope",
+                "declared-consumers", "command-key", Cancel.class.getAnnotation(ContractSchema.class).value()), null,
+            Cancel.class)));
         CommandClient<Cancel> recalls = new PluginCommandCapability(MODULE, new Bus(sent),
             Map.of(cancel.commandType(), new PluginRuntimeDescriptor.ConsumedCommand(cancel.commandType(),
-                TestRanges.V1, false)), null).client(cancel);
+                TestRanges.V1, false)), provided).client(cancel);
         TaskProvider sender = new TaskProvider(MODULE, task(TaskPolicies.RETRY_NONE, TaskPolicies.IDEMPOTENCY_LOCAL, null),
             new ManagedTask() {
                 @Override

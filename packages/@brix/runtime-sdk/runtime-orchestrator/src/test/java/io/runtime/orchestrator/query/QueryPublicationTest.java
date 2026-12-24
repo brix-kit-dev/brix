@@ -8,6 +8,7 @@ package io.runtime.orchestrator.query;
 
 import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_BODY;
 import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_TRACE;
+import static io.runtime.orchestrator.plugin.TestPluginRuntimes.start;
 import static io.runtime.orchestrator.query.QueryFixtures.CONSUMER;
 import static io.runtime.orchestrator.query.QueryFixtures.FIND_THING;
 import static io.runtime.orchestrator.query.QueryFixtures.PROVIDER;
@@ -32,12 +33,14 @@ import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
+import io.runtime.orchestrator.endpoint.TestEndpointCalls;
 import io.runtime.orchestrator.endpoint.TestEndpointHandlers;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.TenantScope;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.orchestrator.plugin.PluginRuntimeException;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
+import io.runtime.orchestrator.plugin.TestPluginRuntimes;
 import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.sdk.capability.QueryCapability;
 import io.runtime.sdk.plugin.BrixHealth;
@@ -60,13 +63,13 @@ class QueryPublicationTest {
     private final QueryRuntime queries = QueryRuntime.of(new QueryGateway(settings(Duration.ofSeconds(2)),
         new InProcessQueryTransport(new QueryFixtures.RecordingOwners(), QueryTracing.NOOP, Clock.systemUTC()),
         QueryTracing.NOOP, QueryMetrics.NOOP, Clock.systemUTC()));
-    private final DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
+    private final DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher(Duration.ofSeconds(5));
 
     @Test
     void anEndpointOfOnePluginReadsAnotherPluginsQuery() {
         PluginRuntimeManager manager = manager(new ProviderPlugin(handler), queries, List.of(PROVIDER, CONSUMER));
 
-        manager.start();
+        start(manager, dispatcher);
 
         assertEquals(Map.of("id", "7", "name", "thing"),
             TestEndpointHandlers.body(dispatcher.invoke("GET", "/api/things/7", NO_BODY, Map.of(), TENANT_REQUEST,
@@ -80,26 +83,27 @@ class QueryPublicationTest {
     void aRequiredQueryWhoseProviderDoesNotStartStopsTheHost() {
         PluginRuntimeManager manager = manager(new ProviderPlugin(null), queries, List.of(CONSUMER));
 
-        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, () -> start(manager, dispatcher));
 
         assertTrue(refused.getMessage().contains("which no plugin on this host provides"), "root BRX-RS-BOOT-012");
     }
 
     @Test
-    void aProviderThatIsNotReadyKeepsItsConsumerNotReady() {
+    void aProviderThatIsNotReadyKeepsItsConsumerNotReadyAndStopsTheHost() {
         PluginRuntimeManager manager = manager(new ProviderPlugin(handler, BrixHealth.down("no connection")), queries,
             List.of(CONSUMER));
 
-        manager.start();
+        IllegalStateException refused =
+            assertThrows(IllegalStateException.class, () -> start(manager, dispatcher), "root BRX-RS-LIFE-002");
 
-        assertFalse(manager.ready(), "root BRX-RS-LIFE-002");
+        assertEquals("Required Runtime Shell modules did not reach readiness", refused.getMessage());
     }
 
     @Test
     void anOptionalQueryWhoseProviderDoesNotStartIsAnsweredAsMissing() {
         PluginRuntimeManager manager = manager(new ProviderPlugin(null), queries, List.of(CONSUMER), consumer(false));
 
-        manager.start();
+        start(manager, dispatcher);
 
         assertTrue(manager.ready());
         BrixQueryException missing = assertThrows(BrixQueryException.class,
@@ -110,7 +114,7 @@ class QueryPublicationTest {
     @Test
     void stoppingTheHostClosesItsQueries() {
         PluginRuntimeManager manager = manager(new ProviderPlugin(handler), queries, List.of(PROVIDER, CONSUMER));
-        manager.start();
+        start(manager, dispatcher);
 
         manager.stop();
 
@@ -122,7 +126,7 @@ class QueryPublicationTest {
         PluginRuntimeManager manager = manager(new ProviderPlugin(handler), QueryRuntime.unconfigured(),
             List.of(PROVIDER, CONSUMER));
 
-        assertThrows(PluginRuntimeException.class, manager::start);
+        assertThrows(PluginRuntimeException.class, () -> start(manager, dispatcher));
         assertTrue(handler.seen.isEmpty());
     }
 
@@ -133,12 +137,11 @@ class QueryPublicationTest {
     private PluginRuntimeManager manager(ProviderPlugin provider, QueryRuntime runtime, List<String> required,
             PluginRuntimeDescriptor consumer) {
         ConsumerPlugin consumerPlugin = new ConsumerPlugin();
-        return new PluginRuntimeManager(
+        return TestPluginRuntimes.manager(
             () -> List.of(provider, consumerPlugin),
             plugin -> Optional.of(plugin == provider ? provider() : consumer),
             new DefaultCapabilityRegistry(),
             required,
-            dispatcher,
             List::of,
             null,
             OwnerPersistenceProvider.none(),

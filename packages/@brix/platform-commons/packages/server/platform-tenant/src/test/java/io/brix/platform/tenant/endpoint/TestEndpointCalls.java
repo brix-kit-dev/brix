@@ -6,12 +6,19 @@
  */
 package io.brix.platform.tenant.endpoint;
 
+import java.time.Duration;
 import java.util.function.Consumer;
 
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
+import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
+import io.runtime.orchestrator.endpoint.EndpointMetrics;
+import io.runtime.orchestrator.endpoint.EndpointPolicies;
 import io.runtime.orchestrator.endpoint.EndpointRequestBody;
+import io.runtime.orchestrator.endpoint.EndpointTracing;
+import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
+import io.runtime.orchestrator.persistence.OwnerUnitOfWorkEndpointBoundary;
 
 /**
  * What a test passes to a dispatcher's one way in: a body not read yet, as the runtime's controller passes it, and a
@@ -43,5 +50,17 @@ final class TestEndpointCalls {
         }
         String text = JSON.writeValueAsString(value);
         return () -> JSON.reader().with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readTree(text);
+    }
+
+    /**
+     * Returns the host's dispatcher, for handlers without a database of their own: nothing is traced, measured or
+     * replayed.
+     *
+     * @return the dispatcher, without routes
+     */
+    static DefaultPluginEndpointDispatcher dispatcher() {
+        return new DefaultPluginEndpointDispatcher(EndpointPolicies.Limits.defaults(Duration.ofSeconds(5)),
+            new OwnerUnitOfWorkEndpointBoundary(OwnerPersistenceProvider.none()), JSON, EndpointTracing.NOOP,
+            EndpointMetrics.NOOP, () -> null);
     }
 }

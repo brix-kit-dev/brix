@@ -58,7 +58,7 @@ class RuntimeShellEndpointControllerTest {
     @Test
     void dispatchUsesVerifiedAuthCapabilityActorInsteadOfClientActorHeader() throws Exception {
         CapturingDispatcher dispatcher = new CapturingDispatcher();
-        RuntimeShellEndpointController controller = new RuntimeShellEndpointController(
+        RuntimeShellEndpointController controller = TestEndpointCalls.controller(
             dispatcher,
             () -> new TestAuthCapability("1001", null));
 
@@ -76,7 +76,7 @@ class RuntimeShellEndpointControllerTest {
     void theCallersAddressIsTheHostsWordAndNotTheCallers() throws Exception {
         // Standard-link plan §11.1, point 45c-5, D290.
         CapturingDispatcher dispatcher = new CapturingDispatcher();
-        RuntimeShellEndpointController controller = new RuntimeShellEndpointController(
+        RuntimeShellEndpointController controller = TestEndpointCalls.controller(
             dispatcher,
             () -> new TestAuthCapability(null, null));
         HttpServletRequest request = request(Map.of("X-Caller-Address", List.of("192.0.2.1")));
@@ -93,7 +93,7 @@ class RuntimeShellEndpointControllerTest {
     @Test
     void dispatchNeverPassesBrowserCookiesToHandlers() throws Exception {
         CapturingDispatcher dispatcher = new CapturingDispatcher();
-        RuntimeShellEndpointController controller = new RuntimeShellEndpointController(
+        RuntimeShellEndpointController controller = TestEndpointCalls.controller(
             dispatcher,
             () -> new TestAuthCapability("1001", null));
 
@@ -110,7 +110,7 @@ class RuntimeShellEndpointControllerTest {
         // Standard-link plan point 10a.
         CapturingDispatcher dispatcher = new CapturingDispatcher();
         dispatcher.answer = new EndpointResponse(201, JSON.valueToTree(Map.of("id", "t-1")), true);
-        RuntimeShellEndpointController controller = new RuntimeShellEndpointController(
+        RuntimeShellEndpointController controller = TestEndpointCalls.controller(
             dispatcher,
             () -> new TestAuthCapability("1001", null));
 
@@ -124,7 +124,7 @@ class RuntimeShellEndpointControllerTest {
     @Test
     void dispatchRemovesClientActorHeaderWhenNoVerifiedPrincipalExists() throws Exception {
         CapturingDispatcher dispatcher = new CapturingDispatcher();
-        RuntimeShellEndpointController controller = new RuntimeShellEndpointController(
+        RuntimeShellEndpointController controller = TestEndpointCalls.controller(
             dispatcher,
             () -> new TestAuthCapability(null, null));
 
@@ -139,7 +139,7 @@ class RuntimeShellEndpointControllerTest {
     @Test
     void dispatchInjectsOnlyVerifiedExtendedAuthContext() throws Exception {
         CapturingDispatcher dispatcher = new CapturingDispatcher();
-        RuntimeShellEndpointController controller = new RuntimeShellEndpointController(
+        RuntimeShellEndpointController controller = TestEndpointCalls.controller(
             dispatcher,
             () -> new TestAuthCapability(
                 "1001",
@@ -165,7 +165,7 @@ class RuntimeShellEndpointControllerTest {
     @Test
     void dispatchForwardsOnlyVerifiedTokenScopeAndPermissions() throws Exception {
         CapturingDispatcher dispatcher = new CapturingDispatcher();
-        RuntimeShellEndpointController controller = new RuntimeShellEndpointController(
+        RuntimeShellEndpointController controller = TestEndpointCalls.controller(
             dispatcher,
             () -> platformAdmin(Set.of("platform:tenant:read")));
 
@@ -180,7 +180,7 @@ class RuntimeShellEndpointControllerTest {
     @Test
     void dispatchForwardsOnlyVerifiedTenantRoleTypeAndReference() throws Exception {
         CapturingDispatcher dispatcher = new CapturingDispatcher();
-        RuntimeShellEndpointController controller = new RuntimeShellEndpointController(
+        RuntimeShellEndpointController controller = TestEndpointCalls.controller(
             dispatcher,
             () -> new TenantAuthCapability("2001", "42", "actor", "MEMBER", "77"));
 
@@ -195,7 +195,7 @@ class RuntimeShellEndpointControllerTest {
     @Test
     void dispatchDropsClientTenantRoleHeadersWhenNoVerifiedPrincipalExists() throws Exception {
         CapturingDispatcher dispatcher = new CapturingDispatcher();
-        RuntimeShellEndpointController controller = new RuntimeShellEndpointController(
+        RuntimeShellEndpointController controller = TestEndpointCalls.controller(
             dispatcher,
             () -> new TestAuthCapability(null, null));
 
@@ -210,7 +210,7 @@ class RuntimeShellEndpointControllerTest {
     @Test
     void dispatchDropsClientPermissionHeadersWhenNoVerifiedPrincipalExists() throws Exception {
         CapturingDispatcher dispatcher = new CapturingDispatcher();
-        RuntimeShellEndpointController controller = new RuntimeShellEndpointController(
+        RuntimeShellEndpointController controller = TestEndpointCalls.controller(
             dispatcher,
             () -> new TestAuthCapability(null, null));
 
@@ -229,7 +229,7 @@ class RuntimeShellEndpointControllerTest {
     @Test
     void dispatcherDenialBecomesProtocolErrorBeforeHandlerRuns() throws Exception {
         AtomicInteger handled = new AtomicInteger();
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
+        DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher(Duration.ofSeconds(5));
         dispatcher.replaceSnapshot(List.of(new EndpointRoute(
             "platform-admin",
             "platform.admins.list.v1",
@@ -239,16 +239,16 @@ class RuntimeShellEndpointControllerTest {
             TestEndpointHandlers.typed(invocation -> {
                 handled.incrementAndGet();
                 return Map.of("ok", true);
-            }), TestEndpointContracts.any())));
+            }), TestEndpointContracts.any())), TenantGrantTable.empty());
 
-        ResponseEntity<Object> anonymous = new RuntimeShellEndpointController(
+        ResponseEntity<Object> anonymous = TestEndpointCalls.controller(
             dispatcher, () -> new TestAuthCapability(null, null))
             .dispatch(request(Map.of()));
-        ResponseEntity<Object> actor = new RuntimeShellEndpointController(
+        ResponseEntity<Object> actor = TestEndpointCalls.controller(
             dispatcher, () -> new TestAuthCapability(
                 "2001", "42", null, "actor", "access", Set.of(), "actor", Set.of("platform:admin:read")))
             .dispatch(request(Map.of("X-Auth-Permission", List.of("platform:admin:read"))));
-        ResponseEntity<Object> unprivileged = new RuntimeShellEndpointController(
+        ResponseEntity<Object> unprivileged = TestEndpointCalls.controller(
             dispatcher, () -> platformAdmin(Set.of("platform:tenant:read")))
             .dispatch(request(Map.of()));
 
@@ -262,7 +262,7 @@ class RuntimeShellEndpointControllerTest {
         assertEquals(EndpointAccessDeniedException.PERMISSION_DENIED, errorCode(unprivileged));
         assertEquals(0, handled.get());
 
-        ResponseEntity<Object> granted = new RuntimeShellEndpointController(
+        ResponseEntity<Object> granted = TestEndpointCalls.controller(
             dispatcher, () -> platformAdmin(Set.of("platform:admin:read")))
             .dispatch(request(Map.of()));
 
@@ -285,7 +285,7 @@ class RuntimeShellEndpointControllerTest {
             BrixQueryException.Code.PROVIDER_FAILED, List.of(500, "platform.unknown"));
         assertEquals(EnumSet.allOf(BrixQueryException.Code.class), EnumSet.copyOf(expected.keySet()));
         expected.forEach((code, response) -> {
-            DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
+            DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher(Duration.ofSeconds(5));
             dispatcher.replaceSnapshot(List.of(new EndpointRoute(
                 "platform-admin",
                 "platform.admins.list.v1",
@@ -295,9 +295,9 @@ class RuntimeShellEndpointControllerTest {
                 TestEndpointHandlers.typed(invocation -> {
                     throw new BrixQueryException(code, Map.of("query", "platform-tenant.tenant-reference"),
                         new IllegalStateException("connection refused by db-7.internal"));
-                }), TestEndpointContracts.any())));
+                }), TestEndpointContracts.any())), TenantGrantTable.empty());
 
-            ResponseEntity<Object> failed = send(new RuntimeShellEndpointController(
+            ResponseEntity<Object> failed = send(TestEndpointCalls.controller(
                 dispatcher, () -> platformAdmin(Set.of("platform:admin:read"))), request(Map.of()));
 
             assertEquals(response.get(0), failed.getStatusCode().value(), code.name());
@@ -488,7 +488,7 @@ class RuntimeShellEndpointControllerTest {
         AtomicReference<JsonNode> received = new AtomicReference<>();
         PluginEndpointDispatcher own = new PluginEndpointDispatcher() {
             @Override
-            public void replaceSnapshot(Collection<EndpointRoute> routes) {
+            public void replaceSnapshot(Collection<EndpointRoute> routes, TenantGrantTable grants) {
             }
 
             @Override
@@ -504,7 +504,7 @@ class RuntimeShellEndpointControllerTest {
                 return List.of();
             }
         };
-        RuntimeShellEndpointController controller = new RuntimeShellEndpointController(own, () -> null,
+        RuntimeShellEndpointController controller = TestEndpointCalls.controller(own, () -> null,
             JsonMapper.builder().build());
 
         assertEquals(200, controller.dispatch(post("application/json", "{\"amount\": 2.5}")).getStatusCode().value());
@@ -525,7 +525,7 @@ class RuntimeShellEndpointControllerTest {
     private static ResponseEntity<Object> dispatchThrowing(RuntimeException failure) {
         PluginEndpointDispatcher dispatcher = new PluginEndpointDispatcher() {
             @Override
-            public void replaceSnapshot(Collection<EndpointRoute> routes) {
+            public void replaceSnapshot(Collection<EndpointRoute> routes, TenantGrantTable grants) {
             }
 
             @Override
@@ -540,7 +540,7 @@ class RuntimeShellEndpointControllerTest {
                 return List.of();
             }
         };
-        return send(new RuntimeShellEndpointController(dispatcher, () -> platformAdmin(Set.of())), request(Map.of()));
+        return send(TestEndpointCalls.controller(dispatcher, () -> platformAdmin(Set.of())), request(Map.of()));
     }
 
     /** Dispatches a request that has no body, whose content type the controller therefore never refuses. */
@@ -598,7 +598,7 @@ class RuntimeShellEndpointControllerTest {
         private EndpointResponse answer = new EndpointResponse(200, JSON.valueToTree(Map.of("ok", true)));
 
         @Override
-        public void replaceSnapshot(Collection<EndpointRoute> routes) {
+        public void replaceSnapshot(Collection<EndpointRoute> routes, TenantGrantTable grants) {
         }
 
         @Override

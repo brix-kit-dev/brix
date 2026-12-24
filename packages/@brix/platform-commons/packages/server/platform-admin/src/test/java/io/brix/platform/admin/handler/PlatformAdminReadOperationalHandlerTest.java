@@ -15,7 +15,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +30,7 @@ import org.mockito.ArgumentCaptor;
 
 import tools.jackson.databind.JsonNode;
 
+import io.brix.platform.admin.TestEndpointCalls;
 import io.brix.platform.identity.internal.PlatformAdminView;
 import io.brix.platform.identity.internal.PlatformIdentityAdministration;
 import io.brix.platform.identity.internal.PlatformPageRequest;
@@ -44,6 +44,7 @@ import io.runtime.orchestrator.endpoint.EndpointRequestInvalidException;
 import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointResponseInvalidException;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
+import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.orchestrator.endpoint.TypedEndpointRules;
 import io.runtime.orchestrator.operational.OperationalContext;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
@@ -338,11 +339,11 @@ class PlatformAdminReadOperationalHandlerTest {
             Map<String, List<String>> query, String permission) {
         OperationalModuleDescriptor.EndpointDeclaration endpoint = endpoint(endpointId);
         EndpointContract contract = endpoint.contract();
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
+        DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher();
         dispatcher.replaceSnapshot(List.of(new EndpointRoute("platform-admin", endpoint.endpointId(), endpoint.method(),
             endpoint.path(), endpoint.accessPolicy(), handler,
             new EndpointContract(contract.requestSchemaRef(), contract.responseSchemaRef(), contract.status(),
-                contract.timeoutPolicyRef()))));
+                contract.timeoutPolicyRef()))), TenantGrantTable.empty());
         return dispatcher.invoke(endpoint.method(), path, NO_BODY, query, Map.of(
             "x-actor-id", List.of("1001"),
             "x-auth-token-role", List.of("platform-admin"),

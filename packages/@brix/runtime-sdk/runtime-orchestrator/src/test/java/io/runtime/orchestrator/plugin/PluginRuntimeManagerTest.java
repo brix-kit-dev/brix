@@ -17,6 +17,7 @@ package io.runtime.orchestrator.plugin;
 
 import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_BODY;
 import static io.runtime.orchestrator.endpoint.TestEndpointCalls.NO_TRACE;
+import static io.runtime.orchestrator.plugin.TestPluginRuntimes.start;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -48,12 +49,13 @@ import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointDispatchException;
 import io.runtime.orchestrator.endpoint.EndpointPolicies;
 import io.runtime.orchestrator.endpoint.EndpointResponse;
-import io.runtime.orchestrator.endpoint.PluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
+import io.runtime.orchestrator.endpoint.TestEndpointCalls;
 import io.runtime.orchestrator.endpoint.TestEndpointHandlers;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
 import io.runtime.orchestrator.event.PluginEventSubscribers;
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
+import io.runtime.orchestrator.internalcontract.TestInternalContracts;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.query.InProcessQueryTransport;
@@ -70,7 +72,6 @@ import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.QueryCapability;
 import io.runtime.sdk.capability.registry.CapabilityDescriptor;
 import io.runtime.sdk.event.EventReliability;
-import io.runtime.sdk.event.IntegrationEvent;
 import io.runtime.sdk.internalcontract.InternalContractProvider;
 import io.runtime.sdk.plugin.BrixHealth;
 import io.runtime.sdk.plugin.BrixPlugin;
@@ -93,7 +94,7 @@ class PluginRuntimeManagerTest {
     void noPluginsStartsAndReportsEmptyRuntimeCollection() {
         PluginRuntimeManager manager = manager(List.of(), Map.of(), new DefaultCapabilityRegistry(), List.of());
 
-        assertEquals(List.of(), manager.start());
+        assertEquals(List.of(), start(manager));
         assertTrue(manager.ready());
         assertEquals(List.of(), manager.states());
     }
@@ -108,7 +109,7 @@ class PluginRuntimeManagerTest {
         assertFalse(new PluginEventSubscribers(manager).ready());
         assertFalse(CommandProviders.of(manager).ready());
 
-        manager.start();
+        start(manager);
         assertTrue(manager.ready());
         manager.stop();
         assertFalse(manager.ready());
@@ -122,7 +123,7 @@ class PluginRuntimeManagerTest {
             new DefaultCapabilityRegistry(),
             List.of("required-plugin"));
 
-        assertThrows(PluginRuntimeException.class, manager::start);
+        assertThrows(PluginRuntimeException.class, () -> start(manager));
         assertFalse(manager.ready());
     }
 
@@ -135,7 +136,7 @@ class PluginRuntimeManagerTest {
             new DefaultCapabilityRegistry(),
             List.of());
 
-        assertThrows(PluginRuntimeException.class, manager::start);
+        assertThrows(PluginRuntimeException.class, () -> start(manager));
     }
 
     @Test
@@ -150,7 +151,7 @@ class PluginRuntimeManagerTest {
             new DefaultCapabilityRegistry(),
             List.of());
 
-        assertThrows(PluginRuntimeException.class, manager::start);
+        assertThrows(PluginRuntimeException.class, () -> start(manager));
     }
 
     @Test
@@ -164,7 +165,7 @@ class PluginRuntimeManagerTest {
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
 
-        assertThrows(PluginRuntimeException.class, manager::start);
+        assertThrows(PluginRuntimeException.class, () -> start(manager));
         assertFalse(manager.ready());
         assertEquals(PluginLifecycleState.STOPPED, manager.states().get(0).lifecycleState());
     }
@@ -204,7 +205,7 @@ class PluginRuntimeManagerTest {
         for (Class<?> capability : List.of(PersistenceCapability.class, EventBusCapability.class,
                 CommandCapability.class, QueryCapability.class, TestCapability.class)) {
             PluginRuntimeManager given = requiring("plugin-a", capability.getName(), registry, pluginAsOwn, queries);
-            given.start();
+            start(given);
             assertTrue(given.ready(), capability.getName());
 
             assertMissing(capability.getName(), requiring("plugin-b", capability.getName(),
@@ -217,21 +218,20 @@ class PluginRuntimeManagerTest {
     }
 
     private static void assertMissing(String capability, PluginRuntimeManager manager) {
-        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start, capability);
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, () -> start(manager), capability);
         assertTrue(refused.getMessage().contains("is missing required capabilities: [" + capability + "]"),
             refused.getMessage());
     }
 
     private static PluginRuntimeManager requiring(String pluginId, String capability,
             DefaultCapabilityRegistry registry, OwnerPersistenceProvider owners, QueryRuntime queries) {
-        return new PluginRuntimeManager(
+        return TestPluginRuntimes.manager(
             () -> List.of(new RecordingPlugin()),
             plugin -> Optional.of(PluginRuntimeDescriptor.builder(pluginId, "1.0.0", TestRanges.RUNTIME)
                 .requiredCapabilities(List.of(capability))
                 .build()),
             registry,
             List.of(pluginId),
-            PluginEndpointDispatcher.none(),
             List::of,
             null,
             owners,
@@ -252,7 +252,7 @@ class PluginRuntimeManagerTest {
             registry,
             List.of("plugin-a"));
 
-        assertThrows(PluginRuntimeException.class, manager::start);
+        assertThrows(PluginRuntimeException.class, () -> start(manager));
         assertFalse(plugin.started);
         assertFalse(manager.ready());
     }
@@ -271,7 +271,7 @@ class PluginRuntimeManagerTest {
             registry,
             List.of("plugin-a"));
 
-        assertThrows(PluginRuntimeException.class, manager::start);
+        assertThrows(PluginRuntimeException.class, () -> start(manager));
         assertFalse(plugin.started);
         assertFalse(manager.ready());
     }
@@ -282,7 +282,7 @@ class PluginRuntimeManagerTest {
         RecordingPlugin plugin = new RecordingPlugin();
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         registry.register(EventBusCapability.class, new NoEventBus());
-        PluginRuntimeManager manager = new PluginRuntimeManager(
+        PluginRuntimeManager manager = TestPluginRuntimes.manager(
             () -> List.of(plugin),
             candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME)
                 .requiredCapabilities(List.of(EventBusCapability.class.getName()))
@@ -293,7 +293,7 @@ class PluginRuntimeManagerTest {
             registry,
             List.of("plugin-a"));
 
-        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, () -> start(manager));
         assertTrue(refused.getMessage().contains("is missing required capabilities: ["
             + EventBusCapability.class.getName() + "]"), refused.getMessage());
         assertFalse(plugin.started);
@@ -315,7 +315,7 @@ class PluginRuntimeManagerTest {
             registry,
             List.of("plugin-a"));
 
-        manager.start();
+        start(manager);
 
         assertTrue(plugin.started);
         assertTrue(manager.ready());
@@ -336,7 +336,7 @@ class PluginRuntimeManagerTest {
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
 
-        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, () -> start(manager));
         assertTrue(refused.getMessage().contains("publication 'BrokenPattern': the schema "
             + "brix://schemas/plugin-a/broken-pattern/1.0.0 does not compile"), refused.getMessage());
         assertFalse(plugin.started);
@@ -366,7 +366,7 @@ class PluginRuntimeManagerTest {
                 throw new IllegalStateException("plugin_a_outbox has no column seq");
             }
         };
-        PluginRuntimeManager manager = new PluginRuntimeManager(
+        PluginRuntimeManager manager = TestPluginRuntimes.manager(
             () -> List.of(plugin),
             candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME)
                 .requiredCapabilities(List.of(EventBusCapability.class.getName()))
@@ -376,12 +376,11 @@ class PluginRuntimeManagerTest {
                 .build()),
             registry,
             List.of("plugin-a"),
-            PluginEndpointDispatcher.none(),
             List::of,
-            new InternalContractBinder(registry, registry, getClass().getClassLoader()),
+            TestInternalContracts.binder(registry),
             persistence);
 
-        assertThrows(PluginRuntimeException.class, manager::start);
+        assertThrows(PluginRuntimeException.class, () -> start(manager));
         assertEquals(List.of("plugin-a"), checked);
         assertFalse(plugin.started);
         assertFalse(manager.ready());
@@ -399,7 +398,7 @@ class PluginRuntimeManagerTest {
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
 
-        assertThrows(PluginRuntimeException.class, manager::start);
+        assertThrows(PluginRuntimeException.class, () -> start(manager));
         assertFalse(plugin.started);
         assertFalse(manager.ready());
     }
@@ -420,7 +419,7 @@ class PluginRuntimeManagerTest {
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
 
-        manager.start();
+        start(manager);
 
         assertTrue(plugin.started);
         assertEquals(1, manager.eventSubscribers("MemberSeen").size());
@@ -444,7 +443,7 @@ class PluginRuntimeManagerTest {
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
 
-        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, () -> start(manager));
         assertTrue(refused.getMessage().contains("keeps no inbox"), refused.getMessage());
         assertFalse(plugin.started);
     }
@@ -464,7 +463,7 @@ class PluginRuntimeManagerTest {
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
 
-        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, () -> start(manager));
         assertTrue(refused.getMessage().contains("unknown retry policy 'retry-forever'"), refused.getMessage());
         assertFalse(plugin.started);
     }
@@ -483,7 +482,7 @@ class PluginRuntimeManagerTest {
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
 
-        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, () -> start(manager));
         assertTrue(refused.getMessage().contains("unknown concurrency policy 'ten-at-once'"), refused.getMessage());
     }
 
@@ -506,7 +505,7 @@ class PluginRuntimeManagerTest {
                 new DefaultCapabilityRegistry(),
                 List.of("plugin-a"));
 
-            PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+            PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, () -> start(manager));
             assertTrue(refused.getMessage().contains("unknown scope policy '" + scope + "'"), refused.getMessage());
             assertFalse(plugin.started);
         }
@@ -526,7 +525,7 @@ class PluginRuntimeManagerTest {
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
 
-        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, () -> start(manager));
         assertTrue(refused.getMessage().contains("is not a legal name"), refused.getMessage());
     }
 
@@ -541,7 +540,7 @@ class PluginRuntimeManagerTest {
             new DefaultCapabilityRegistry(),
             List.of());
 
-        manager.start();
+        start(manager);
 
         assertFalse(first.started);
         assertFalse(second.started);
@@ -558,7 +557,7 @@ class PluginRuntimeManagerTest {
             new DefaultCapabilityRegistry(),
             List.of());
 
-        manager.start();
+        start(manager);
 
         assertTrue(publisher.started);
         assertFalse(subscriber.started, "accepts >=1.0.0 <2.0.0 of an event published as 2.0.0");
@@ -575,7 +574,7 @@ class PluginRuntimeManagerTest {
             new DefaultCapabilityRegistry(),
             List.of());
 
-        manager.start();
+        start(manager);
 
         assertTrue(publisher.started);
         assertFalse(subscriber.started, "trusts plugin-x, but plugin-a publishes the event type");
@@ -594,7 +593,7 @@ class PluginRuntimeManagerTest {
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
 
-        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, () -> start(manager));
         assertTrue(refused.getMessage().contains("provided command"), refused.getMessage());
         assertFalse(plugin.started);
     }
@@ -604,7 +603,7 @@ class PluginRuntimeManagerTest {
         // Standard-link plan D101: commands have policy names of their own, like queries and tasks.
         RecordingPlugin provider = commandProvider();
 
-        managerProviding(provider, "command-transient-retry", "command-standard", "command-key").start();
+        start(managerProviding(provider, "command-transient-retry", "command-standard", "command-key"));
 
         assertTrue(provider.started);
     }
@@ -623,7 +622,7 @@ class PluginRuntimeManagerTest {
     private void assertCommandRefused(String retry, String timeout, String idempotency, String expected) {
         RecordingPlugin provider = commandProvider();
         PluginRuntimeException refused = assertThrows(PluginRuntimeException.class,
-            managerProviding(provider, retry, timeout, idempotency)::start);
+            () -> start(managerProviding(provider, retry, timeout, idempotency)));
         assertTrue(refused.getMessage().contains("Plugin 'plugin-a' command 'ReserveStock' " + expected),
             refused.getMessage());
         assertFalse(provider.started);
@@ -656,7 +655,7 @@ class PluginRuntimeManagerTest {
         RecordingPlugin provider = commandProvider();
         PluginRuntimeManager manager = managerDeclaring(provider, "brix://schemas/plugin-a/reserve-stock/1.0.0");
 
-        manager.start();
+        start(manager);
 
         assertTrue(provider.started);
         assertEquals(ReserveStockHandler.ReserveStock.class,
@@ -668,7 +667,7 @@ class PluginRuntimeManagerTest {
         RecordingPlugin provider = commandProvider();
         PluginRuntimeManager manager = managerDeclaring(provider, "brix://schemas/plugin-a/reserve-stock/2.0.0");
 
-        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, () -> start(manager));
 
         assertEquals("The request type " + ReserveStockHandler.ReserveStock.class.getName()
             + " of command ReserveStock in plugin 'plugin-a' carries schema "
@@ -684,7 +683,7 @@ class PluginRuntimeManagerTest {
         provider.commandHandlers.put("reserve-stock.v1", context -> new ReserveHandler());
         PluginRuntimeManager manager = managerDeclaring(provider, "brix://schemas/plugin-a/reserve-stock/1.0.0");
 
-        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, () -> start(manager));
 
         assertTrue(refused.getMessage().contains(ReserveHandler.Reserve.class.getName() + " of command ReserveStock in "
             + "plugin 'plugin-a' carries schema none, but the manifest declares"), refused.getMessage());
@@ -701,7 +700,7 @@ class PluginRuntimeManagerTest {
             declared("ReserveStock", "reserve-stock.v1", "brix://schemas/plugin-a/reserve-stock/1.0.0"),
             declared("ReleaseStock", "release-stock.v1", "brix://schemas/plugin-a/release-stock/1.0.0"));
 
-        manager.start();
+        start(manager);
 
         assertTrue(provider.started);
         assertEquals(ReleaseStockHandler.ReleaseStock.class,
@@ -744,7 +743,7 @@ class PluginRuntimeManagerTest {
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
 
-        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, () -> start(manager));
         assertTrue(refused.getMessage().contains("no plugin on this host provides"), refused.getMessage());
     }
 
@@ -768,7 +767,7 @@ class PluginRuntimeManagerTest {
             new DefaultCapabilityRegistry(),
             List.of());
 
-        manager.start();
+        start(manager);
 
         assertTrue(provider.started);
         assertFalse(consumer.started);
@@ -793,7 +792,7 @@ class PluginRuntimeManagerTest {
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
 
-        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, () -> start(manager));
         assertTrue(refused.getMessage().contains("at-most-once"), refused.getMessage());
         assertFalse(plugin.started);
     }
@@ -807,7 +806,7 @@ class PluginRuntimeManagerTest {
         PluginEventSubscribers delivery = new PluginEventSubscribers(manager);
         assertFalse(delivery.ready(), "the relay delivers nothing before the plugins start");
 
-        manager.start();
+        start(manager);
 
         assertTrue(delivery.ready());
         List<PluginRuntimeManager.EventSubscriber> subscribers = manager.eventSubscribers("TenantFirstOwnerAccepted");
@@ -833,7 +832,7 @@ class PluginRuntimeManagerTest {
             List.of(plugin), Map.of(plugin, descriptor), new DefaultCapabilityRegistry(), List.of("plugin-a"));
         PluginEventSubscribers declared = new PluginEventSubscribers(manager);
 
-        manager.start();
+        start(manager);
 
         assertEquals(Set.of("TenantFirstOwnerAccepted"), declared.publishedEventTypes());
         assertEquals(1, declared.subscriptions().size());
@@ -849,7 +848,7 @@ class PluginRuntimeManagerTest {
         PluginRuntimeManager manager = manager(
             List.of(plugin), Map.of(plugin, subscriber()), new DefaultCapabilityRegistry(), List.of("plugin-a"));
 
-        assertThrows(PluginRuntimeException.class, manager::start);
+        assertThrows(PluginRuntimeException.class, () -> start(manager));
         assertFalse(manager.ready());
     }
 
@@ -859,7 +858,7 @@ class PluginRuntimeManagerTest {
         PluginRuntimeManager manager = manager(
             List.of(plugin), Map.of(plugin, subscriber()), new DefaultCapabilityRegistry(), List.of("plugin-a"));
 
-        assertThrows(PluginRuntimeException.class, manager::start);
+        assertThrows(PluginRuntimeException.class, () -> start(manager));
         assertTrue(plugin.configured);
         assertFalse(plugin.started);
         assertFalse(manager.ready());
@@ -879,7 +878,7 @@ class PluginRuntimeManagerTest {
             registry,
             List.of("plugin-a"));
 
-        List<PluginRuntimeState> states = manager.start();
+        List<PluginRuntimeState> states = start(manager);
 
         assertTrue(plugin.started);
         assertTrue(manager.ready());
@@ -897,7 +896,7 @@ class PluginRuntimeManagerTest {
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
 
-        assertThrows(PluginRuntimeException.class, manager::start);
+        assertThrows(PluginRuntimeException.class, () -> start(manager));
         assertTrue(plugin.stopped);
         assertEquals(PluginLifecycleState.STOPPED, manager.states().get(0).lifecycleState());
     }
@@ -912,7 +911,7 @@ class PluginRuntimeManagerTest {
             new DefaultCapabilityRegistry(),
             List.of("plugin-a"));
 
-        assertThrows(PluginRuntimeException.class, manager::start);
+        assertThrows(PluginRuntimeException.class, () -> start(manager));
         assertFalse(manager.ready());
         assertEquals(PluginLifecycleState.STOPPED, manager.states().get(0).lifecycleState());
     }
@@ -927,7 +926,7 @@ class PluginRuntimeManagerTest {
             new DefaultCapabilityRegistry(),
             List.of());
 
-        manager.start();
+        start(manager);
 
         assertTrue(manager.ready());
         assertEquals(PluginLifecycleState.STOPPED, manager.states().get(0).lifecycleState());
@@ -937,18 +936,17 @@ class PluginRuntimeManagerTest {
     void publishesEndpointSnapshotAfterPluginStart() {
         RecordingPlugin plugin = new RecordingPlugin();
         plugin.endpointId = "tenant.list";
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(java.time.Duration.ofSeconds(30));
-        PluginRuntimeManager manager = new PluginRuntimeManager(
+        DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher(java.time.Duration.ofSeconds(30));
+        PluginRuntimeManager manager = TestPluginRuntimes.manager(
             () -> List.of(plugin),
             candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME)
                 .endpoint(tenantList("tenant.list"))
                 .permission("tenant:admin:read", List.of(new TenantGrantTable.Grant("OWNER", "TENANT")))
                 .build()),
             new DefaultCapabilityRegistry(),
-            List.of("plugin-a"),
-            dispatcher);
+            List.of("plugin-a"));
 
-        manager.start();
+        start(manager, dispatcher);
 
         assertEquals("plugin-a", plugin.endpointContext.pluginIdentity().pluginId(),
             "the endpoint's factory got the plugin's own context (root BRX-RS-MANIFEST-019)");
@@ -965,18 +963,17 @@ class PluginRuntimeManagerTest {
     void anEndpointIsBoundByTheHandlerIdItsRouteNames() {
         RecordingPlugin plugin = new RecordingPlugin();
         plugin.endpointId = "tenants.list-handler";
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(java.time.Duration.ofSeconds(30));
-        PluginRuntimeManager manager = new PluginRuntimeManager(
+        DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher(java.time.Duration.ofSeconds(30));
+        PluginRuntimeManager manager = TestPluginRuntimes.manager(
             () -> List.of(plugin),
             candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME)
                 .endpoint(tenantList("tenants.list-handler"))
                 .permission("tenant:admin:read", List.of(new TenantGrantTable.Grant("OWNER", "TENANT")))
                 .build()),
             new DefaultCapabilityRegistry(),
-            List.of("plugin-a"),
-            dispatcher);
+            List.of("plugin-a"));
 
-        manager.start();
+        start(manager, dispatcher);
 
         assertAnsweredThing(dispatcher.invoke("GET", "/api/v1/tenants", NO_BODY, Map.of(),
             TestEndpointAccessPolicies.tenantOwner("1001", "42"), NO_TRACE));
@@ -986,18 +983,17 @@ class PluginRuntimeManagerTest {
     void anEndpointWithoutItsHandlerFactoryStopsThePlugin() {
         // Root BRX-RS-MANIFEST-026, BOOT-005, GOVERNANCE-021: a declared endpoint nobody serves would answer 404.
         RecordingPlugin plugin = new RecordingPlugin();
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(java.time.Duration.ofSeconds(30));
-        PluginRuntimeManager manager = new PluginRuntimeManager(
+        DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher(java.time.Duration.ofSeconds(30));
+        PluginRuntimeManager manager = TestPluginRuntimes.manager(
             () -> List.of(plugin),
             candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME)
                 .endpoint(tenantList("tenants.list-handler"))
                 .permission("tenant:admin:read", List.of())
                 .build()),
             new DefaultCapabilityRegistry(),
-            List.of("plugin-a"),
-            dispatcher);
+            List.of("plugin-a"));
 
-        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, () -> start(manager, dispatcher));
 
         assertEquals("Plugin 'plugin-a' binds no handler factory for its endpoint(s) [tenants.list-handler]",
             refused.getMessage());
@@ -1010,18 +1006,18 @@ class PluginRuntimeManagerTest {
     void invalidTenantGrantStopsStartupBeforePluginStartAndPublication() {
         RecordingPlugin plugin = new RecordingPlugin();
         plugin.endpointId = "tenant.list";
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(java.time.Duration.ofSeconds(30));
-        PluginRuntimeManager manager = new PluginRuntimeManager(
+        DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher(java.time.Duration.ofSeconds(30));
+        PluginRuntimeManager manager = TestPluginRuntimes.manager(
             () -> List.of(plugin),
             candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME)
                 .endpoint(tenantList("tenant.list"))
                 .permission("tenant:admin:read", List.of(new TenantGrantTable.Grant("CUSTOMER", "TENANT")))
                 .build()),
             new DefaultCapabilityRegistry(),
-            List.of("plugin-a"),
-            dispatcher);
+            List.of("plugin-a"));
 
-        EndpointDispatchException invalid = assertThrows(EndpointDispatchException.class, manager::start);
+        EndpointDispatchException invalid =
+            assertThrows(EndpointDispatchException.class, () -> start(manager, dispatcher));
 
         assertTrue(invalid.getMessage().contains("Subject roles may only receive SELF"), invalid.getMessage());
         assertFalse(plugin.started, "plugins must not start after a failed B2 grant check");
@@ -1055,15 +1051,14 @@ class PluginRuntimeManagerTest {
         Runnable ownerCapability = () -> { };
         registry.register(Runnable.class, ownerCapability);
         InternalContractBinder binder =
-            new InternalContractBinder(registry, registry, getClass().getClassLoader());
-        PluginRuntimeManager manager = new PluginRuntimeManager(
+            TestInternalContracts.binder(registry);
+        PluginRuntimeManager manager = TestPluginRuntimes.manager(
             () -> List.of(plugin),
             candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME)
                 .providedInternalContract(runnableContract())
                 .build()),
             registry,
             List.of("plugin-a"),
-            PluginEndpointDispatcher.none(),
             () -> List.of(ownerCapabilityProvider()),
             binder);
 
@@ -1077,8 +1072,8 @@ class PluginRuntimeManagerTest {
     void aPluginThatIsLeftOutProvidesNoInternalContract() {
         // Root BRX-RS-BOOT-012: what a plugin provides is gone with it, so no code of it runs.
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
-        InternalContractBinder binder = new InternalContractBinder(registry, registry, getClass().getClassLoader());
-        PluginRuntimeManager manager = new PluginRuntimeManager(
+        InternalContractBinder binder = TestInternalContracts.binder(registry);
+        PluginRuntimeManager manager = TestPluginRuntimes.manager(
             () -> List.of(new RecordingPlugin()),
             candidate -> Optional.of(PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME)
                 .requiredCapabilities(List.of(TestCapability.class.getName()))
@@ -1086,7 +1081,6 @@ class PluginRuntimeManagerTest {
                 .build()),
             registry,
             List.of(),
-            PluginEndpointDispatcher.none(),
             () -> List.of(bootstrap -> {
                 throw new AssertionError("a plugin that is left out binds nothing");
             }),
@@ -1152,7 +1146,7 @@ class PluginRuntimeManagerTest {
                 }
             };
         InternalContractBinder binder =
-            new InternalContractBinder(registry, registry, getClass().getClassLoader(), persistence);
+            TestInternalContracts.binder(registry, persistence);
         PluginRuntimeDescriptor.Builder descriptor =
             PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME)
             .providedInternalContract(runnableContract());
@@ -1163,12 +1157,11 @@ class PluginRuntimeManagerTest {
             received.add(context.requireOwnerCapability(EventBusCapability.class));
             return () -> { };
         });
-        PluginRuntimeManager manager = new PluginRuntimeManager(
+        PluginRuntimeManager manager = TestPluginRuntimes.manager(
             () -> List.of(plugin),
             candidate -> Optional.of(descriptor.build()),
             registry,
             List.of("plugin-a"),
-            PluginEndpointDispatcher.none(),
             () -> List.of(provider),
             binder,
             persistence);
@@ -1193,7 +1186,7 @@ class PluginRuntimeManagerTest {
         PluginRuntimeManager manager = manager(List.of(plugin),
             Map.of(plugin, taskDescriptor("task-forever")), new DefaultCapabilityRegistry(), List.of("plugin-a"));
 
-        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, () -> start(manager));
         assertTrue(refused.getMessage().contains("retry"), refused.getMessage());
         assertFalse(plugin.started);
     }
@@ -1204,7 +1197,7 @@ class PluginRuntimeManagerTest {
         PluginRuntimeManager manager = manager(List.of(plugin),
             Map.of(plugin, taskDescriptor("task-no-retry")), new DefaultCapabilityRegistry(), List.of("plugin-a"));
 
-        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, manager::start);
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, () -> start(manager));
         assertTrue(refused.getMessage().contains("does not bind"), refused.getMessage());
     }
 
@@ -1252,14 +1245,14 @@ class PluginRuntimeManagerTest {
         PluginRuntimeManager refused = manager(List.of(missing), Map.of(missing, typedDescriptor(
             "brix://schemas/test-endpoints/absent/1.0.0")), new DefaultCapabilityRegistry(), List.of("plugin-t"));
 
-        PluginRuntimeException failure = assertThrows(PluginRuntimeException.class, refused::start);
+        PluginRuntimeException failure = assertThrows(PluginRuntimeException.class, () -> start(refused));
         assertTrue(failure.getMessage().contains("request schema"), failure.getMessage());
 
         TypedPlugin present = new TypedPlugin();
         PluginRuntimeManager started = manager(List.of(present), Map.of(present, typedDescriptor(
             "brix://schemas/test-endpoints/create-thing-request/1.0.0")), new DefaultCapabilityRegistry(),
             List.of("plugin-t"));
-        started.start();
+        start(started);
         assertTrue(started.ready());
     }
 
@@ -1270,7 +1263,7 @@ class PluginRuntimeManagerTest {
         PluginRuntimeManager refused = manager(List.of(credential), Map.of(credential, replayedDescriptor(
             "brix://schemas/test-endpoints/session/1.0.0")), new DefaultCapabilityRegistry(), List.of("plugin-t"));
 
-        PluginRuntimeException failure = assertThrows(PluginRuntimeException.class, refused::start);
+        PluginRuntimeException failure = assertThrows(PluginRuntimeException.class, () -> start(refused));
         assertTrue(failure.getMessage().contains("session/1.0.0/properties/token"), failure.getMessage());
     }
 
@@ -1287,7 +1280,7 @@ class PluginRuntimeManagerTest {
                 .permission("tenant:admin:read", List.of())
                 .build()), new DefaultCapabilityRegistry(), List.of("plugin-a"));
 
-        PluginRuntimeException failure = assertThrows(PluginRuntimeException.class, refused::start);
+        PluginRuntimeException failure = assertThrows(PluginRuntimeException.class, () -> start(refused));
         assertTrue(failure.getMessage().startsWith(
             "Plugin 'plugin-a' endpoint 'tenant.list' has a handler whose class names no request type"),
             failure.getMessage());
@@ -1301,14 +1294,14 @@ class PluginRuntimeManagerTest {
         PluginRuntimeManager refused = manager(List.of(missing), Map.of(missing, noContentDescriptor(
             "brix://schemas/test-endpoints/absent/1.0.0")), new DefaultCapabilityRegistry(), List.of("plugin-t"));
 
-        PluginRuntimeException failure = assertThrows(PluginRuntimeException.class, refused::start);
+        PluginRuntimeException failure = assertThrows(PluginRuntimeException.class, () -> start(refused));
         assertTrue(failure.getMessage().contains("endpoint 'plugin-t.create.v1' names the response schema "
             + "'brix://schemas/test-endpoints/absent/1.0.0', which is not on its class path"), failure.getMessage());
 
         TypedPlugin present = new TypedPlugin();
         PluginRuntimeManager started = manager(List.of(present), Map.of(present, noContentDescriptor(
             "brix://schemas/test-endpoints/no-content/1.0.0")), new DefaultCapabilityRegistry(), List.of("plugin-t"));
-        started.start();
+        start(started);
         assertTrue(started.ready());
     }
 
@@ -1324,7 +1317,7 @@ class PluginRuntimeManagerTest {
                     "brix://schemas/test-endpoints/thing/1.0.0", 200)))
             .build()), new DefaultCapabilityRegistry(), List.of("plugin-t"));
 
-        EndpointDispatchException failure = assertThrows(EndpointDispatchException.class, refused::start);
+        EndpointDispatchException failure = assertThrows(EndpointDispatchException.class, () -> start(refused));
         assertTrue(failure.getMessage().contains("plugin-t.create.v1"), failure.getMessage());
         assertTrue(failure.getMessage().contains("not on the platform's list"), failure.getMessage());
     }
@@ -1344,7 +1337,7 @@ class PluginRuntimeManagerTest {
             .build()), new DefaultCapabilityRegistry(), List.of("plugin-t"));
 
         io.runtime.orchestrator.endpoint.EndpointDispatchException failure =
-            assertThrows(io.runtime.orchestrator.endpoint.EndpointDispatchException.class, refused::start);
+            assertThrows(io.runtime.orchestrator.endpoint.EndpointDispatchException.class, () -> start(refused));
         assertTrue(failure.getMessage().contains("/api/platform/**"), failure.getMessage());
     }
 
@@ -1356,7 +1349,7 @@ class PluginRuntimeManagerTest {
                 io.runtime.orchestrator.external.ExternalServiceDirectory.of(
                     Map.of("billing", "https://203.0.113.10", "self", "https://127.0.0.1:8443"), false),
                 new io.runtime.orchestrator.external.ExternalHttpGateway(
-                    io.runtime.orchestrator.external.ExternalHttpPolicies.Limits.defaults(),
+                    new io.runtime.orchestrator.external.ExternalHttpProperties().limits(),
                     new io.runtime.orchestrator.external.JdkExternalHttpTransport(),
                     new io.runtime.orchestrator.external.ExternalTargetPolicy(List.of()),
                     io.runtime.orchestrator.external.ExternalHttpTracing.NOOP,
@@ -1364,7 +1357,7 @@ class PluginRuntimeManagerTest {
         ExternalPlugin billing = new ExternalPlugin("billing");
 
         PluginRuntimeManager started = externalManager(billing, external);
-        started.start();
+        start(started);
 
         assertTrue(started.ready());
         assertEquals("billing", billing.service.id());
@@ -1373,7 +1366,7 @@ class PluginRuntimeManagerTest {
         assertEquals(io.runtime.sdk.capability.BrixExternalHttpException.Code.UNDECLARED_SERVICE, undeclared.code());
 
         PluginRuntimeException refused = assertThrows(PluginRuntimeException.class,
-            externalManager(new ExternalPlugin("self"), external)::start);
+            () -> start(externalManager(new ExternalPlugin("self"), external)));
         assertTrue(messages(refused).contains("resolves to this host"), messages(refused));
     }
 
@@ -1389,12 +1382,11 @@ class PluginRuntimeManagerTest {
                 .build()),
             registry,
             List.of("plugin-x"),
-            PluginEndpointDispatcher.none(),
             List::of,
-            new InternalContractBinder(registry, registry, PluginRuntimeManagerTest.class.getClassLoader()),
+            TestInternalContracts.binder(registry),
             io.runtime.orchestrator.persistence.OwnerPersistenceProvider.none(),
             io.runtime.orchestrator.query.QueryRuntime.unconfigured(),
-            io.runtime.orchestrator.task.TaskPolicies.Limits.defaults(),
+            new io.runtime.orchestrator.task.TaskProperties().limits(),
             external);
     }
 
@@ -1510,12 +1502,11 @@ class PluginRuntimeManagerTest {
             Map<BrixPlugin, PluginRuntimeDescriptor> descriptors,
             DefaultCapabilityRegistry registry,
             List<String> requiredPlugins) {
-        return new PluginRuntimeManager(
+        return TestPluginRuntimes.manager(
             () -> plugins,
             plugin -> Optional.ofNullable(descriptors.get(plugin)),
             registry,
             requiredPlugins,
-            PluginEndpointDispatcher.none(),
             List::of,
             null,
             ownerBuses(descriptors.values()));

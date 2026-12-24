@@ -32,6 +32,7 @@ import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointPolicies;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
+import io.runtime.orchestrator.internalcontract.TestInternalContracts;
 import io.runtime.orchestrator.persistence.RecordingPersistence;
 import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.sdk.internalcontract.InternalContractProvider;
@@ -369,8 +370,9 @@ class OperationalModuleRuntimeManagerTest {
             descriptor,
             provider.getClass().getProtectionDomain().getCodeSource().getLocation());
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
-        InternalContractBinder contracts = new InternalContractBinder(registry, registry, getClass().getClassLoader(),
-            owner -> "owner-plugin".equals(owner) ? java.util.Optional.of(new RecordingPersistence())
+        InternalContractBinder contracts = TestInternalContracts.binder(registry,
+            owner -> "owner-plugin".equals(owner)
+                ? java.util.Optional.of(new RecordingPersistence())
                 : java.util.Optional.empty());
         contracts.bindPlugin(
             io.runtime.orchestrator.plugin.PluginRuntimeDescriptor.builder("owner-plugin", "3.2.0", TestRanges.RUNTIME)
@@ -499,7 +501,7 @@ class OperationalModuleRuntimeManagerTest {
         OperationalModuleRuntimeManager manager = new OperationalModuleRuntimeManager(
             () -> List.of(discovered),
             () -> List.of(first, second),
-            new InternalContractBinder(registry, registry, getClass().getClassLoader()),
+            TestInternalContracts.binder(registry),
             new HostRuntimeOperationalView(List.of("provider-duplicate")),
             List.of("provider-duplicate"));
 
@@ -545,7 +547,7 @@ class OperationalModuleRuntimeManagerTest {
         OperationalModuleRuntimeManager manager = new OperationalModuleRuntimeManager(
             () -> List.of(discovered),
             () -> List.of(provider),
-            new InternalContractBinder(registry, registry, getClass().getClassLoader()),
+            TestInternalContracts.binder(registry),
             new HostRuntimeOperationalView(List.of("provider-owner-capability")),
             List.of("provider-owner-capability"));
 
@@ -605,7 +607,7 @@ class OperationalModuleRuntimeManagerTest {
         OperationalModuleRuntimeManager manager = new OperationalModuleRuntimeManager(
             () -> List.of(discovered),
             () -> List.of(provider),
-            new InternalContractBinder(registry, registry, getClass().getClassLoader(), persistence),
+            TestInternalContracts.binder(registry, persistence),
             new HostRuntimeOperationalView(List.of("provider-owner-capability")),
             List.of("provider-owner-capability"));
 
@@ -624,7 +626,7 @@ class OperationalModuleRuntimeManagerTest {
         return new OperationalModuleRuntimeManager(
             discovery,
             List::of,
-            new InternalContractBinder(registry, registry, getClass().getClassLoader()),
+            TestInternalContracts.binder(registry),
             new HostRuntimeOperationalView(required),
             required);
     }

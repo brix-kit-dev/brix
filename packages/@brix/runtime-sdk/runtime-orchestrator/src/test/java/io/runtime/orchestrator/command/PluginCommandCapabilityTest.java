@@ -143,8 +143,7 @@ class PluginCommandCapabilityTest {
     }
 
     @Test
-    void withoutTheHostsProvidersEveryCommandIsUnknown() {
-        assertEquals(CommandStatus.unknown("c-9"), capability(null).client(CANCEL).status("c-9"));
+    void aStatusIsReadOfOneCommand() {
         assertThrows(IllegalArgumentException.class, () -> capability(providers).client(CANCEL).status(" "));
     }
 
@@ -205,14 +204,6 @@ class PluginCommandCapabilityTest {
     }
 
     @Test
-    void withoutTheHostsProvidersTheTypesVersionIsChecked() {
-        // A plugin context in a unit test knows no providers.
-        capability(null).client(CANCEL);
-        assertThrows(CommandSubmitException.class,
-            () -> capability(null).client(CommandType.of(CANCEL.commandType(), "1.0.0", Unmarked.class)));
-    }
-
-    @Test
     void withoutAnOwnerOnThisHostTheSubmissionIsRefusedAtOnce() {
         providerPresent = false;
 
@@ -267,15 +258,6 @@ class PluginCommandCapabilityTest {
 
         assertEquals(BrixQueryException.Code.PROVIDER_FAILED, refused.code());
         assertEquals(List.of(), bus.sent);
-    }
-
-    @Test
-    void withoutKnownProvidersTheOwnersPolicyIsNotChecked() {
-        accessPolicy = "on-behalf-of:orders:cancel";
-
-        capability(null).client(CANCEL).submit(new Cancel("o-7"), "o-7");
-
-        assertNull(bus.sent.get(0).actorId());
     }
 
     @Test

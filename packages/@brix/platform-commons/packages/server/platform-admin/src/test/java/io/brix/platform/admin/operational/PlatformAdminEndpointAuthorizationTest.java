@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -25,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import io.brix.platform.admin.TestEndpointCalls;
 import io.brix.platform.auth.PlatformPermissions;
 import io.brix.platform.auth.api.PermissionCode;
 import io.brix.platform.auth.api.RoleCode;
@@ -36,6 +36,7 @@ import io.runtime.orchestrator.endpoint.EndpointContract;
 import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.EndpointRouteDeclaration;
+import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptorLoader;
 import io.runtime.sdk.plugin.EndpointHandler;
@@ -292,8 +293,8 @@ class PlatformAdminEndpointAuthorizationTest {
                 // Who may call is the subject, not what: any request, and an answer with a body to read.
                 new EndpointContract(ANY_REQUEST, ANY_ANSWER, 200)));
         }
-        DefaultPluginEndpointDispatcher result = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
-        result.replaceSnapshot(routes);
+        DefaultPluginEndpointDispatcher result = TestEndpointCalls.dispatcher();
+        result.replaceSnapshot(routes, TenantGrantTable.empty());
         return result;
     }
 

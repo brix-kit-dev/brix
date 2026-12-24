@@ -318,7 +318,7 @@ class EndpointReplayTest {
             EndpointTracing.NOOP, metrics, () -> null);
 
         assertThrows(IllegalStateException.class, () -> dispatcher.replaceSnapshot(List.of(
-            route(contract(201)))));
+            route(contract(201))), TenantGrantTable.empty()));
     }
 
     @Test
@@ -390,12 +390,13 @@ class EndpointReplayTest {
     }
 
     /** A unit of work: what the call wrote to the records commits when it returns, and goes when it throws. */
-    private final class UnitOfWork implements EndpointInvocationBoundary {
+    private final class UnitOfWork implements TestEndpointCalls.Direct {
 
         private int began;
 
         @Override
-        public EndpointResponse invoke(EndpointRoute route, Supplier<EndpointResponse> handlerCall) {
+        public EndpointResponse invoke(EndpointRoute route, EndpointInvocation<?> invocation,
+                Supplier<EndpointResponse> handlerCall) {
             began++;
             try {
                 EndpointResponse answer = handlerCall.get();

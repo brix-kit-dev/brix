@@ -203,7 +203,7 @@ class EndpointExactNumbersTest {
 
     private DefaultPluginEndpointDispatcher dispatcher(EndpointRoute route) {
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(
-            EndpointPolicies.Limits.defaults(Duration.ofSeconds(5)), EndpointInvocationBoundary.direct(), JSON,
+            EndpointPolicies.Limits.defaults(Duration.ofSeconds(5)), TestEndpointCalls.DIRECT, JSON,
             EndpointTracing.NOOP, EndpointMetrics.NOOP, () -> records);
         dispatcher.replaceSnapshot(List.of(route), TestEndpointAccessPolicies.ownerGrants("payments:create"));
         return dispatcher;

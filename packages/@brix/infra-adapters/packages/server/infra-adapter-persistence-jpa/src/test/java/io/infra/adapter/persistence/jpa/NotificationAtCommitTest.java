@@ -51,6 +51,7 @@ import io.runtime.orchestrator.endpoint.EndpointPolicies;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.EndpointTracing;
 import io.runtime.orchestrator.endpoint.OwnerEndpointIdempotency;
+import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.OwnerUnitOfWorkEndpointBoundary;
@@ -242,7 +243,7 @@ class NotificationAtCommitTest {
         dispatcher.replaceSnapshot(List.of(new EndpointRoute(TenantTestEnvironment.OWNER, "test.globals.create.v1",
             "POST", PATH, platform, handler, new EndpointContract(TestEndpointSchemas.ANY_REQUEST,
                 TestEndpointSchemas.ANY_ANSWER, 201, EndpointPolicies.TIMEOUT_DEFAULT,
-                new EndpointContract.Replay("test.globals.create", Duration.ofHours(24))))));
+                new EndpointContract.Replay("test.globals.create", Duration.ofHours(24))))), TenantGrantTable.empty());
         return dispatcher;
     }
 

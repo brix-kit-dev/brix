@@ -63,71 +63,13 @@ public final class DefaultPluginContext implements PluginContext {
     private final ExternalHttpRuntime external;
 
     /**
-     * Creates a plugin context without owner persistence.
-     *
-     * @param descriptor runtime descriptor resolved from the plugin manifest
-     * @param capabilityRegistry runtime capability registry
-     */
-    public DefaultPluginContext(PluginRuntimeDescriptor descriptor, CapabilityRegistry capabilityRegistry) {
-        this(descriptor, capabilityRegistry, OwnerPersistenceProvider.none());
-    }
-
-    /**
-     * Creates a plugin context.
-     *
-     * @param descriptor runtime descriptor resolved from the plugin manifest
-     * @param capabilityRegistry runtime capability registry
-     * @param ownerPersistence source of the plugin's owner-scoped persistence
-     */
-    public DefaultPluginContext(
-            PluginRuntimeDescriptor descriptor,
-            CapabilityRegistry capabilityRegistry,
-            OwnerPersistenceProvider ownerPersistence) {
-        this(descriptor, capabilityRegistry, ownerPersistence, QueryRuntime.unconfigured());
-    }
-
-    /**
-     * Creates a plugin context whose plugin may call typed queries.
-     *
-     * @param descriptor runtime descriptor resolved from the plugin manifest
-     * @param capabilityRegistry runtime capability registry
-     * @param ownerPersistence source of the plugin's owner-scoped persistence
-     * @param queries the typed queries of this host
-     */
-    public DefaultPluginContext(
-            PluginRuntimeDescriptor descriptor,
-            CapabilityRegistry capabilityRegistry,
-            OwnerPersistenceProvider ownerPersistence,
-            QueryRuntime queries) {
-        this(descriptor, capabilityRegistry, ownerPersistence, queries, null);
-    }
-
-    /**
-     * Creates the context of a plugin on a host whose command providers are known, so that its typed command clients
-     * check the owner's access policy and presence (standard-link plan L4.2).
+     * Creates a plugin's context.
      *
      * @param descriptor the plugin's descriptor
      * @param capabilityRegistry the host's capabilities
      * @param ownerPersistence the owners' persistence
      * @param queries the host's query runtime
-     * @param commands the host's command providers, or {@code null} when not known
-     */
-    public DefaultPluginContext(
-            PluginRuntimeDescriptor descriptor,
-            CapabilityRegistry capabilityRegistry,
-            OwnerPersistenceProvider ownerPersistence,
-            QueryRuntime queries,
-            CommandProviders commands) {
-        this(descriptor, capabilityRegistry, ownerPersistence, queries, commands, ExternalHttpRuntime.none());
-    }
-
-    /**
-     * Creates the context of a plugin that may also call the external services it declares (standard-link plan L8.1).
-     * @param descriptor the plugin's descriptor
-     * @param capabilityRegistry the host's capabilities
-     * @param ownerPersistence the owners' persistence
-     * @param queries the host's query runtime
-     * @param commands the host's command providers, or {@code null} when not known
+     * @param commands the host's command providers
      * @param external the host's external calls
      */
     public DefaultPluginContext(
@@ -138,7 +80,7 @@ public final class DefaultPluginContext implements PluginContext {
             CommandProviders commands,
             ExternalHttpRuntime external) {
         this.external = Objects.requireNonNull(external, "external must not be null");
-        this.commands = commands;
+        this.commands = Objects.requireNonNull(commands, "commands must not be null");
         this.queries = Objects.requireNonNull(queries, "queries must not be null");
         this.descriptor = Objects.requireNonNull(descriptor, "descriptor must not be null");
         this.capabilityRegistry = Objects.requireNonNull(capabilityRegistry, "capabilityRegistry must not be null");

@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.Optional;
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.Test;
 
 import io.runtime.orchestrator.query.QuerySideEffects;
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
+import io.runtime.orchestrator.command.CommandProviders;
 import io.runtime.orchestrator.command.CommandSender;
 import io.runtime.orchestrator.command.OutgoingCommand;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
@@ -48,7 +50,7 @@ class DefaultPluginContextTest {
         };
         DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
         registry.register(TestCapability.class, capability);
-        DefaultPluginContext context = new DefaultPluginContext(
+        DefaultPluginContext context = TestPluginRuntimes.context(
             PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME)
                 .requiredCapabilities(List.of(TestCapability.class.getName()))
                 .build(),
@@ -66,7 +68,7 @@ class DefaultPluginContextTest {
         }, CapabilityDescriptor.builder(TestCapability.class).name("test-capability").build());
 
         for (String name : List.of(TestCapability.class.getSimpleName(), "test-capability")) {
-            DefaultPluginContext context = new DefaultPluginContext(
+            DefaultPluginContext context = TestPluginRuntimes.context(
                 PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME)
                     .requiredCapabilities(List.of(name))
                     .optionalCapabilities(List.of(name))
@@ -80,7 +82,7 @@ class DefaultPluginContextTest {
 
     @Test
     void optionalCapabilityCanBeAbsentWhenDeclared() {
-        DefaultPluginContext context = new DefaultPluginContext(
+        DefaultPluginContext context = TestPluginRuntimes.context(
             PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME)
                 .optionalCapabilities(List.of(TestCapability.class.getName()))
                 .build(),
@@ -91,7 +93,7 @@ class DefaultPluginContextTest {
 
     @Test
     void rejectsUndeclaredCapabilityAccess() {
-        DefaultPluginContext context = new DefaultPluginContext(
+        DefaultPluginContext context = TestPluginRuntimes.context(
             PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME).build(),
             new DefaultCapabilityRegistry());
 
@@ -102,7 +104,7 @@ class DefaultPluginContextTest {
     @Test
     void persistenceIsResolvedForThePluginOwner() {
         RecordingPersistence persistence = new RecordingPersistence();
-        DefaultPluginContext context = new DefaultPluginContext(
+        DefaultPluginContext context = TestPluginRuntimes.context(
             PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME)
                 .requiredCapabilities(List.of(PersistenceCapability.class.getName()))
                 .build(),
@@ -114,7 +116,7 @@ class DefaultPluginContextTest {
 
     @Test
     void requiredPersistenceWithoutOwnerUnitFails() {
-        DefaultPluginContext context = new DefaultPluginContext(
+        DefaultPluginContext context = TestPluginRuntimes.context(
             PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME)
                 .requiredCapabilities(List.of(PersistenceCapability.class.getName()))
                 .build(),
@@ -126,7 +128,7 @@ class DefaultPluginContextTest {
 
     @Test
     void optionalPersistenceMayBeAbsent() {
-        DefaultPluginContext context = new DefaultPluginContext(
+        DefaultPluginContext context = TestPluginRuntimes.context(
             PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME)
                 .optionalCapabilities(List.of(PersistenceCapability.class.getName()))
                 .build(),
@@ -155,13 +157,13 @@ class DefaultPluginContextTest {
             }
         };
 
-        DefaultPluginContext publisher = new DefaultPluginContext(
+        DefaultPluginContext publisher = TestPluginRuntimes.context(
             PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME)
             .requiredCapabilities(List.of(EventBusCapability.class.getName())).build(), registry, owners);
-        DefaultPluginContext optional = new DefaultPluginContext(
+        DefaultPluginContext optional = TestPluginRuntimes.context(
             PluginRuntimeDescriptor.builder("plugin-b", "1.0.0", TestRanges.RUNTIME)
             .optionalCapabilities(List.of(EventBusCapability.class.getName())).build(), registry, owners);
-        DefaultPluginContext required = new DefaultPluginContext(
+        DefaultPluginContext required = TestPluginRuntimes.context(
             PluginRuntimeDescriptor.builder("plugin-c", "1.0.0", TestRanges.RUNTIME)
             .requiredCapabilities(List.of(EventBusCapability.class.getName())).build(), registry, owners);
 
@@ -197,11 +199,17 @@ class DefaultPluginContextTest {
     }
 
     private static DefaultPluginContext contextOf(String pluginId, OwnerPersistenceProvider owners) {
-        return new DefaultPluginContext(PluginRuntimeDescriptor.builder(pluginId, "1.0.0", TestRanges.RUNTIME)
+        CommandProviders provided = mock(CommandProviders.class);
+        when(provided.providerOf("sample-orders.cancel-order")).thenReturn(Optional.of(
+            new PluginRuntimeManager.CommandProvider("sample-orders", new PluginRuntimeDescriptor.ProvidedCommand(
+                "sample-orders.cancel-order", "cancel-order.v1", "command-transient-retry", "command-standard",
+                "partition-serial", "command-envelope", "declared-consumers", "command-key",
+                "brix://schemas/sample-orders/cancel-order/1.0.0"), null, Cancel.class)));
+        return TestPluginRuntimes.context(PluginRuntimeDescriptor.builder(pluginId, "1.0.0", TestRanges.RUNTIME)
             .requiredCapabilities(List.of(CommandCapability.class.getName()))
             .consumedCommand(new PluginRuntimeDescriptor.ConsumedCommand("sample-orders.cancel-order",
                 TestRanges.V1, false))
-            .build(), new DefaultCapabilityRegistry(), owners);
+            .build(), new DefaultCapabilityRegistry(), owners, provided);
     }
 
     @ContractSchema("brix://schemas/sample-orders/cancel-order/1.0.0")

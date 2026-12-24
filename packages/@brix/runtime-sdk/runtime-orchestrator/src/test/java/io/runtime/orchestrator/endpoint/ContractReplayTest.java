@@ -474,10 +474,10 @@ class ContractReplayTest {
             EndpointPolicies.TIMEOUT_DEFAULT,
             new EndpointContract.Replay("ops.things.create", Duration.ofHours(24), "test.things", OWNER));
         DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(
-            EndpointPolicies.Limits.defaults(deadline), EndpointInvocationBoundary.direct(),
+            EndpointPolicies.Limits.defaults(deadline), TestEndpointCalls.DIRECT,
             JsonMapper.builder().build(), EndpointTracing.NOOP, metrics, () -> records);
         dispatcher.replaceSnapshot(List.of(new EndpointRoute("ops-module", "ops.things.create.v1", "POST", PATH,
-            TestEndpointAccessPolicies.platform("things:create"), new Handler(), contract)));
+            TestEndpointAccessPolicies.platform("things:create"), new Handler(), contract)), TenantGrantTable.empty());
         return dispatcher;
     }
 

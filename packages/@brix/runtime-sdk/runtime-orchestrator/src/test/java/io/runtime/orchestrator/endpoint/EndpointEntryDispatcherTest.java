@@ -64,12 +64,12 @@ class EndpointEntryDispatcherTest {
     @Test
     void theRouteWithALiteralWhereTheOtherHasAVariableAnswers() {
         // app-tenant's pair: GET /api/v1/tenants/by-code/members used to match both and answer 404.
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
+        DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher(Duration.ofSeconds(5));
         dispatcher.replaceSnapshot(List.of(
             route("tenant.by-code", "GET", "/api/v1/tenants/by-code/{code}", EndpointPolicies.TIMEOUT_DEFAULT,
                 invocation -> "by-code " + invocation.body().get("code").asString()),
             route("tenant.members", "GET", "/api/v1/tenants/{tenantId}/members", EndpointPolicies.TIMEOUT_DEFAULT,
-                invocation -> "members of " + invocation.body().get("tenantId").asString())));
+                invocation -> "members of " + invocation.body().get("tenantId").asString())), TenantGrantTable.empty());
 
         assertEquals("by-code members", get(dispatcher, "/api/v1/tenants/by-code/members"));
         assertEquals("members of 42", get(dispatcher, "/api/v1/tenants/42/members"));
@@ -90,7 +90,8 @@ class EndpointEntryDispatcherTest {
         dispatcher.replaceSnapshot(List.of(
             route("read", "GET", "/api/x/read/{name}", "interactive-read", record),
             route("write", "GET", "/api/x/write/{name}", "interactive-write", record),
-            route("default", "GET", "/api/x/default/{name}", EndpointPolicies.TIMEOUT_DEFAULT, record)));
+            route("default", "GET", "/api/x/default/{name}", EndpointPolicies.TIMEOUT_DEFAULT, record)),
+            TenantGrantTable.empty());
 
         Instant before = Instant.now();
         get(dispatcher, "/api/x/read/read");
@@ -132,7 +133,8 @@ class EndpointEntryDispatcherTest {
                 await(release);
                 return "done";
             }),
-            route("other", "GET", "/api/x/other", EndpointPolicies.TIMEOUT_DEFAULT, invocation -> "other")));
+            route("other", "GET", "/api/x/other", EndpointPolicies.TIMEOUT_DEFAULT, invocation -> "other")),
+            TenantGrantTable.empty());
 
         Future<Object> first = pool.submit(() -> get(dispatcher, "/api/x/slow"));
         assertTrue(entered.await(5, TimeUnit.SECONDS));
@@ -153,7 +155,7 @@ class EndpointEntryDispatcherTest {
         // a call comes typed. A header is the caller's word, a proxy's or the runtime's own, and no plugin parses
         // credentials, tenant or trace headers (root BRX-RS-MANIFEST-022). A setup-token entry takes its one-time
         // token as a field of its request. An invocation has no place for headers (45u-6), so the test reads all of it.
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
+        DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher(Duration.ofSeconds(5));
         Map<String, String> seen = new ConcurrentHashMap<>();
         Map<String, Set<String>> allowed = new ConcurrentHashMap<>();
         dispatcher.replaceSnapshot(List.of(
@@ -169,7 +171,7 @@ class EndpointEntryDispatcherTest {
                 TestEndpointHandlers.typed(invocation -> {
                     seen.put("setup", invocation.toString());
                     return "ok";
-                }), TestEndpointContracts.any())));
+                }), TestEndpointContracts.any())), TenantGrantTable.empty());
         Map<String, List<String>> headers = Map.ofEntries(
             Map.entry("Authorization", List.of("Bearer one-time")),
             Map.entry("proxy-authorization", List.of("Basic cHJveHk=")),
@@ -201,7 +203,7 @@ class EndpointEntryDispatcherTest {
     @Test
     void aBootstrapHandlerGetsTheVerifiedSessionAndNotItsToken() {
         // Standard-link plan point 10b-7a (D96, D98): the runtime verified the session; the handler names it.
-        DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(Duration.ofSeconds(5));
+        DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher(Duration.ofSeconds(5));
         List<String> seen = new CopyOnWriteArrayList<>();
         List<Optional<String>> callers = new CopyOnWriteArrayList<>();
         dispatcher.replaceSnapshot(List.of(new EndpointRoute("platform-admin", "bootstrap", "POST",
@@ -213,7 +215,7 @@ class EndpointEntryDispatcherTest {
                 seen.add(invocation.toString());
                 callers.add(invocation.actorId());
                 return "ok";
-            }), TestEndpointContracts.any())));
+            }), TestEndpointContracts.any())), TenantGrantTable.empty());
 
         dispatcher.invoke("POST", "/api/platform/bootstrap/create-first-admin", bodyOf(Map.of()), Map.of(), Map.of(
             "authorization", List.of("Bearer the-session-token"),
@@ -241,7 +243,7 @@ class EndpointEntryDispatcherTest {
                 inside.add(MDC.get("traceparent"));
                 inside.add(RuntimeInvocations.current().orElseThrow().trace().orElseThrow().traceparent());
                 return "ok";
-            })));
+            })), TenantGrantTable.empty());
         AtomicReference<String> reported = new AtomicReference<>();
 
         dispatcher.invoke("GET", "/api/x/traced", NO_BODY, Map.of(), Map.of(
@@ -283,7 +285,7 @@ class EndpointEntryDispatcherTest {
             }),
             route("busy", "GET", "/api/x/busy", EndpointPolicies.TIMEOUT_DEFAULT, invocation -> {
                 throw new SampleFailure(ErrorCategory.ABORTED);
-            })));
+            })), TenantGrantTable.empty());
 
         assertThrows(SampleFailure.class, () -> get(dispatcher, "/api/x/missing"));
         assertThrows(IllegalStateException.class, () -> get(dispatcher, "/api/x/broken"));
@@ -298,8 +300,8 @@ class EndpointEntryDispatcherTest {
 
     private static DefaultPluginEndpointDispatcher dispatcher(EndpointPolicies.Limits limits, EndpointTracing tracing,
             EndpointMetrics metrics) {
-        return new DefaultPluginEndpointDispatcher(limits, EndpointInvocationBoundary.direct(),
-            JsonMapper.builder().build(), tracing, metrics);
+        return new DefaultPluginEndpointDispatcher(limits, TestEndpointCalls.DIRECT,
+            JsonMapper.builder().build(), tracing, metrics, () -> null);
     }
 
     private static EndpointRoute route(String endpointId, String method, String path, String timeoutPolicy,

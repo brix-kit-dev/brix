@@ -1273,6 +1273,21 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The runtime's ways to build and start a host that only tests used** (standard-link plan §11.1, point 45x-6). Each
+  left out something a host has, so a test could pass on a host nobody runs. A test builds the parts as the
+  auto-configuration does and starts them with `HostBootstrapCoordinator`.
+  - `PluginRuntimeManager`, `DefaultPluginContext`, `DefaultPluginEndpointDispatcher`, `RuntimeShellEndpointController`,
+    `InternalContractBinder` and `ServiceLoaderInternalContractProviderDiscovery` have the one constructor the host
+    calls. `PluginRuntimeManager` takes no endpoint dispatcher: the coordinator publishes and clears the routes.
+  - `PluginRuntimeManager.start()` and `new RuntimeShellBootstrap(PluginRuntimeManager)`, the start without operational
+    modules, are gone.
+  - `PluginEndpointDispatcher.replaceSnapshot(routes)`, which published routes without the tenants' grants, is gone,
+    with `none()`. So is `EndpointInvocationBoundary.invoke(route, call)`, which dropped the verified invocation, with
+    `direct()`; a boundary says itself what `inOwner` does.
+  - A plugin's command client always knows the host's command providers. Given none, it had checked neither the owner's
+    access policy nor whether an owner is there.
+  - `ExternalHttpRuntime.none()`, `ExternalServiceDirectory.empty()` and `Limits.defaults()` of `TaskPolicies` and
+    `ExternalHttpPolicies` repeated what `ExternalHttpProperties` and `TaskProperties` hold.
 - **The names a plugin manifest had before its schema, in the runtime's model of it** (standard-link plan §11.1,
   point 45x-5). No manifest could use them any more, so whoever read them found nothing.
   - `PluginManifest` has no `routes`, an endpoint no `id`, `handler` or `accessPolicy`, a query or command no `id`,
