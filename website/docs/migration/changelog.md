@@ -1602,8 +1602,12 @@ All notable changes to Brix Framework are documented here.
     the host's application class.
   - `JwtIssuerCapability.AUDIENCE_REFRESH` and `platform-auth`'s `TokenType.REFRESH`: the platform signs no refresh
     token, so a token that calls itself one is refused like any other of an unknown type.
-  - The tables `auth_refresh_token` and `auth_context_selection_ticket` stay for now: the host's earlier version checks
-    at start that they are there. Nothing reads or writes them.
+  - The tables `auth_context_selection_ticket` and `auth_refresh_token` go in migrations of their own, V6 and V7 of
+    `platform-auth` (point 45q-4), with whatever they hold: no host takes a ticket or token from them any more. Each
+    stops when it waits more than 10 seconds for its table's lock, such as during a backup; then it changes nothing,
+    the host does not start, and it runs again at the next start. A host from before point 45q-3 checks at start that
+    both tables are there, so it does not start on this database any more: to go back that far, first create both
+    again, empty, with the statements V1 has for them. A later upgrade then leaves them there; drop them by hand.
 - **The older password login** (identity-auth BRX-IA-FLOW-006; standard-link plan §11.1, point 45q-2).
   `AuthFlowCapability` still had entries that take anybody's password on the way to a tenant's token, and one that
   changes a password. Nothing called them, and none got as far as such a token any more: each ended in a call to the

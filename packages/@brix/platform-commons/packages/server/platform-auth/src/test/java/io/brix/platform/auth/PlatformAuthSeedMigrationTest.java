@@ -27,8 +27,9 @@ import io.brix.platform.auth.api.PermissionCode;
  * The platform permission seed is the catalog and nothing else (super-admin §3.3, BRX-SA-AUTH-006; standard-link plan
  * queue item 18, 18f, D158, D160): after platform-auth's migrations, {@code auth_permission} holds exactly the IDs of
  * {@link PermissionCode} (read by reflection), the super administrator is granted exactly them, and the only platform
- * role is {@code PLATFORM_SUPER_ADMIN}. Runs on a throwaway PostgreSQL named by {@code BRIX_P0_POSTGRES_URL}, in a schema
- * of its own.
+ * role is {@code PLATFORM_SUPER_ADMIN}. The two tables the older password login kept its tokens in are gone
+ * (convergence list point 45q-4). Runs on a throwaway PostgreSQL named by {@code BRIX_P0_POSTGRES_URL}, in a schema of
+ * its own.
  */
 class PlatformAuthSeedMigrationTest {
 
@@ -61,9 +62,7 @@ class PlatformAuthSeedMigrationTest {
         migrate(null);
 
         assertSeedIsTheCatalog();
-        // Flyway also records creating the schema, with no version.
-        assertEquals(List.of("1", "2", "3", "4", "5"), strings("SELECT version FROM flyway_schema_history_platform_auth"
-            + " WHERE success AND version IS NOT NULL ORDER BY installed_rank"));
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7"), versions());
     }
 
     @Test
@@ -85,6 +84,43 @@ class PlatformAuthSeedMigrationTest {
         assertEquals(List.of("linked"), strings("SELECT username FROM auth_user WHERE id = 'u-18f'"));
         // The tenant roles are not this migration's: they leave with super-admin's role assignment (RFC-003 Q10).
         assertEquals(List.of("TENANT_ADMIN", "USER"), strings("SELECT code FROM auth_role WHERE scope = 'TENANT' ORDER BY code"));
+    }
+
+    @Test
+    void theOlderLoginsTwoTablesGoWithWhatTheyHoldAndNoOther() throws Exception {
+        migrate("5");
+        List<String> before = tables();
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("INSERT INTO auth_context_selection_ticket (id, ticket_hash, identity_id,"
+                + " identity_token_jti, role_type, tenant_id, ref_id, context_id, expires_at)"
+                + " VALUES (1, 'hash', 7, 'jti', 'actor', 70, 700, 'context', CURRENT_TIMESTAMP)");
+            statement.execute("INSERT INTO auth_refresh_token (id, token_id, identity_id, expires_at)"
+                + " VALUES (1, 'token', 7, CURRENT_TIMESTAMP)");
+        }
+
+        migrate(null);
+
+        List<String> gone = new ArrayList<>(before);
+        gone.removeAll(tables());
+        assertEquals(List.of("auth_context_selection_ticket", "auth_refresh_token"), gone);
+
+        // A host died after the drops and before Flyway had noted them: the next one runs them again.
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("DELETE FROM flyway_schema_history_platform_auth WHERE version IN ('6', '7')");
+        }
+        migrate(null);
+
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7"), versions());
+    }
+
+    /** The versions that ran, in order; Flyway also records creating the schema, with no version. */
+    private List<String> versions() throws SQLException {
+        return strings("SELECT version FROM flyway_schema_history_platform_auth"
+            + " WHERE success AND version IS NOT NULL ORDER BY installed_rank");
+    }
+
+    private List<String> tables() throws SQLException {
+        return strings("SELECT tablename FROM pg_tables WHERE schemaname = '" + schema + "' ORDER BY tablename");
     }
 
     private void assertSeedIsTheCatalog() throws Exception {

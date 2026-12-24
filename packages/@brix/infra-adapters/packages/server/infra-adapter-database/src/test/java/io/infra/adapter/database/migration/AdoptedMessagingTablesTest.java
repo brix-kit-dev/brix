@@ -34,6 +34,7 @@ import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import io.runtime.orchestrator.outbox.CanonicalMessagingTables;
@@ -62,14 +63,18 @@ class AdoptedMessagingTablesTest {
         new Module("platform-audit/platform-audit-server/src/main/resources/db/migration/platform-audit",
             "platform_audit", 6, List.of("platform_audit_inbox")));
 
-    /** The module without a messaging table, at its last version. */
+    /** The module without a messaging table: its migrations since version 5 drop two tables (point 45q-4). */
     private static final Module AUTH =
-        new Module("platform-auth/src/main/resources/db/migration/platform-auth", "platform_auth", 5, List.of());
+        new Module("platform-auth/src/main/resources/db/migration/platform-auth", "platform_auth", 5,
+            List.of("auth_context_selection_ticket", "auth_refresh_token"));
 
     /** Outbox rows the runtime never wrote, by id: a scope the platform refuses, a reliability in lower case. */
     private static final Map<String, String> NEVER_WRITTEN = Map.of(
         "global", "'GLOBAL', NULL, 'CRITICAL'",
         "lower", "'TENANT', 7, 'critical'");
+
+    /** PostgreSQL ends a session that holds a lock this long, so a migration that waits for ever fails its test. */
+    private static final String ENDED_AFTER_A_MINUTE = "SET idle_in_transaction_session_timeout = '60s'";
 
     private final List<String> schemas = new ArrayList<>();
     private DataSource dataSource;
@@ -167,7 +172,7 @@ class AdoptedMessagingTablesTest {
 
         assertTrue(stopped.getMessage().contains("module 'platform-tenant'")
             && stopped.getMessage().contains("the first: global"), stopped.getMessage());
-        assertEquals(List.of(version(5), version(7), version(7), version(3)),
+        assertEquals(List.of(version(7), version(7), version(7), version(3)),
             List.of(reached(AUTH, own), reached(MODULES.get(1), own), reached(MODULES.get(2), own),
                 reached(MODULES.get(0), own)));
 
@@ -178,13 +183,50 @@ class AdoptedMessagingTablesTest {
                 .map(result -> result.module() + " " + result.migrationsApplied()).toList());
     }
 
+    @Test
+    void aHostOfTheVersionBeforeStartsOnTheDatabaseOfThisOne(@TempDir Path before) throws Exception {
+        // Root BRX-RS-HOST-013, convergence list point 45q-4: it finds migrations noted that it does not have, and
+        // runs nothing.
+        String own = schema();
+        jdbc.execute("CREATE SCHEMA " + own);
+        aHostStarts(own);
+        Path manifest = before.resolve("META-INF/brix/plugin-manifest.yaml");
+        Files.createDirectories(manifest.getParent());
+        Files.copy(resourcesOf("platform-auth").resolve("META-INF/brix/plugin-manifest.yaml"), manifest);
+        Path scripts = Files.createDirectories(before.resolve("db/migration/platform-auth"));
+        try (Stream<Path> all = Files.list(AUTH.location())) {
+            for (Path script : all.filter(script -> script.getFileName().toString().matches("V[1-5]__.*")).toList()) {
+                Files.copy(script, scripts.resolve(script.getFileName()));
+            }
+        }
+
+        List<FlywayModuleMigrationRunner.ModuleMigrationResult> started = aHostStarts(own, List.of(before));
+
+        assertEquals(List.of("platform-auth 0"),
+            started.stream().map(result -> result.module() + " " + result.migrationsApplied()).toList());
+        assertEquals(version(7), reached(AUTH, own));
+    }
+
     /** The migrations of a host with the four platform modules on its class path, in this schema. */
     private List<FlywayModuleMigrationRunner.ModuleMigrationResult> aHostStarts(String schema) throws IOException {
-        List<java.net.URL> resources = new ArrayList<>();
+        List<Path> resources = new ArrayList<>();
         for (String module : List.of("platform-auth", "platform-identity", "platform-audit/platform-audit-server",
                 "platform-tenant")) {
-            resources.add(repository().resolve("packages/@brix/platform-commons/packages/server").resolve(module)
-                .resolve("src/main/resources").toUri().toURL());
+            resources.add(resourcesOf(module));
+        }
+        return aHostStarts(schema, resources);
+    }
+
+    private static Path resourcesOf(String module) {
+        return repository().resolve("packages/@brix/platform-commons/packages/server").resolve(module)
+            .resolve("src/main/resources");
+    }
+
+    private List<FlywayModuleMigrationRunner.ModuleMigrationResult> aHostStarts(String schema, List<Path> classPath)
+            throws IOException {
+        List<java.net.URL> resources = new ArrayList<>();
+        for (Path directory : classPath) {
+            resources.add(directory.toUri().toURL());
         }
         ClassLoader previous = Thread.currentThread().getContextClassLoader();
         try (URLClassLoader modules = new URLClassLoader(resources.toArray(java.net.URL[]::new),
@@ -254,8 +296,9 @@ class AdoptedMessagingTablesTest {
     void eachMigrationTakesOneTablesLockAndWaitsForItAtMostTenSeconds() throws Exception {
         // While a migration waits for its table's lock, the messages of hosts still running queue behind it, so it
         // waits no longer than 10 seconds, stops, and runs at the next start. It takes no other table's lock: holding
-        // one while it waited for another, it could deadlock with a delivery, which writes the inbox, then the outbox.
-        for (Module module : MODULES) {
+        // one while it waited for another, it could deadlock with a delivery, which writes the inbox, then the outbox,
+        // or with a backup, which locks every table in an order of its own.
+        for (Module module : Stream.concat(MODULES.stream(), Stream.of(AUTH)).toList()) {
             String own = schema();
             flyway(module, own, module.before()).migrate();
             for (int taken = 0; taken < module.tables().size(); taken++) {
@@ -264,6 +307,7 @@ class AdoptedMessagingTablesTest {
 
                 // A host still running reads the table in a transaction that stays open.
                 try (Connection reader = dataSource.getConnection(); Statement read = reader.createStatement()) {
+                    read.execute(ENDED_AFTER_A_MINUTE);
                     reader.setAutoCommit(false);
                     read.execute("SELECT COUNT(*) FROM " + own + "." + table);
                     long started = System.nanoTime();
@@ -279,6 +323,7 @@ class AdoptedMessagingTablesTest {
                 }
                 // Every other table of the module is held so that no statement of any kind can use it.
                 try (Connection holder = dataSource.getConnection(); Statement hold = holder.createStatement()) {
+                    hold.execute(ENDED_AFTER_A_MINUTE);
                     holder.setAutoCommit(false);
                     hold.execute("LOCK TABLE " + String.join(", ", others(own, table)) + " IN ACCESS EXCLUSIVE MODE");
 
@@ -406,11 +451,11 @@ class AdoptedMessagingTablesTest {
     }
 
     /**
-     * A platform module whose own migrations created messaging tables.
+     * A platform module, and its migrations that change or drop a table it has.
      *
      * @param migrations its migration directory under {@code packages/@brix/platform-commons/packages/server}
      * @param storageId its {@code data.storageId}
-     * @param before the version before the migrations of point 45o-1
+     * @param before the version before the migrations of point 45o-1, or of point 45q-4
      * @param tables the table each of those migrations takes, in their order, the first at {@code before + 1}
      */
     private record Module(String migrations, String storageId, int before, List<String> tables) {
