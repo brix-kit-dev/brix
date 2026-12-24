@@ -2,26 +2,6 @@ schemaVersion: 1
 baseline:
   lockPath: ../brix-enterprise/docs/architecture-baselines.lock.yaml
 
-legacyTerms:
-  - term: v3.0.7
-    status: legacy/migration-only
-    evidence: phase0-clean-baseline-scan
-  - term: v3.0.8
-    status: legacy/migration-only
-    evidence: phase0-clean-baseline-scan
-  - term: v3.0.9
-    status: legacy/migration-only
-    evidence: phase0-clean-baseline-scan
-  - term: startup-order
-    status: legacy/migration-only
-    evidence: create-brix-template-freeze
-  - term: RuntimeContext-backend
-    status: legacy/migration-only
-    evidence: phase0-clean-baseline-scan
-  - term: AbstractModule
-    status: legacy/migration-only
-    evidence: phase0-clean-baseline-scan
-
 clauseGroups:
   - id: AUTH
     owner: architecture
@@ -969,7 +949,7 @@ ruleInventory:
     scope: frontend-source
     targetCount: consumer-dependent
     test: no-legacy-tenant-switch.test.js
-    status: legacy/migration-only
+    status: partial
     evidence: eslint-config-architecture
   - id: eslint-no-platform-admin-mode-flag
     kind: eslint

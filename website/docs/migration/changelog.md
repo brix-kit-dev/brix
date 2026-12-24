@@ -1273,6 +1273,9 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The records of the descriptor before the plugin manifest** (standard-link plan §11.1, point 45x-4). The governance
+  registry's `legacyTerms` and its status `legacy/migration-only`, which nothing read, are gone, and so is the module
+  `io.brix:clean-baseline-scan`, the source scan of the move to v3.0.10 that nothing ran.
 - **`create-brix`'s old templates and commands** (standard-link plan §11.1, point 45x-3). `create-brix` generates a
   governed plugin, operational or UI module (`create-brix phase7 <kind> <name>`) and nothing else.
   - The commands `app`, `add-module`, `plugin` and `service` are gone, with `generateApp`, `generatePlugin`,

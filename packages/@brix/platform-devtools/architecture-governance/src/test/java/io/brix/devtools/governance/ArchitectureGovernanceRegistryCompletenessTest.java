@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 class ArchitectureGovernanceRegistryCompletenessTest {
@@ -43,6 +44,8 @@ class ArchitectureGovernanceRegistryCompletenessTest {
         "id", "owner", "tool", "test", "status", "evidence");
     private static final List<String> REQUIRED_RULE_FIELDS = List.of(
         "id", "kind", "wired", "scope", "targetCount", "test", "status", "evidence");
+    /** The sections with entries, which this test reads. */
+    private static final List<String> SECTIONS = List.of("clauseGroups", "requirements", "ruleInventory");
     private static final Set<String> FORBIDDEN_PHASE0_STATUSES = Set.of(
         "pass", "passing", "enforced-passing", "accepted", "ga");
     private static final String LOCK_POINTER =
@@ -72,6 +75,24 @@ class ArchitectureGovernanceRegistryCompletenessTest {
         validateBaselineOnlyPointsAtTheLock(registry);
         assertNoForbiddenPhase0Status(entriesInSection(registry, "requirements"));
         assertNoForbiddenPhase0Status(entriesInSection(registry, "ruleInventory"));
+    }
+
+    @Test
+    void registryHoldsNoSectionNobodyReadsAndNoStatusTheSchemaDoesNotName() throws IOException {
+        String registry = Files.readString(REGISTRY);
+        String schema = Files.readString(SCHEMA);
+
+        List<String> sections = Pattern.compile("^([A-Za-z]+):", Pattern.MULTILINE).matcher(registry).results()
+            .map(match -> match.group(1)).filter(key -> !key.equals("schemaVersion")).toList();
+        assertEquals(Stream.concat(Stream.of("baseline"), SECTIONS.stream()).toList(), sections);
+        assertEquals(sections, valuesOf(schema, "requiredSections"));
+
+        List<String> allowed = valuesOf(schema, "allowedStatuses");
+        for (String section : SECTIONS) {
+            for (Map<String, String> entry : entriesInSection(registry, section)) {
+                assertTrue(allowed.contains(entry.get("status")), entry.get("id") + ": " + entry.get("status"));
+            }
+        }
     }
 
     @Test
@@ -235,6 +256,19 @@ class ArchitectureGovernanceRegistryCompletenessTest {
                 }
             }
         }
+    }
+
+    /** The plain values listed under a key. */
+    private static List<String> valuesOf(String yaml, String key) {
+        List<String> values = new ArrayList<>();
+        for (String line : yaml.substring(yaml.indexOf(key + ":")).split("\\R")) {
+            if (line.startsWith("  - ")) {
+                values.add(line.substring(4).trim());
+            } else if (!line.equals(key + ":")) {
+                break;
+            }
+        }
+        return values;
     }
 
     private static Set<String> idsInSection(String yaml, String section) {

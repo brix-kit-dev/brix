@@ -1,7 +1,6 @@
 schemaVersion: 1
 requiredSections:
   - baseline
-  - legacyTerms
   - clauseGroups
   - requirements
   - ruleInventory
@@ -26,7 +25,6 @@ allowedStatuses:
   - partial
   - unwired
   - missing-blocking
-  - legacy/migration-only
 forbiddenPhase0Statuses:
   - pass
   - passing

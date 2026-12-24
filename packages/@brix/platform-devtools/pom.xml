@@ -58,7 +58,6 @@
     <modules>
         <module>architecture-governance</module>
         <module>architecture-guard</module>
-        <module>clean-baseline-scan</module>
         <module>key-export-tool</module>
     </modules>
 </project>
