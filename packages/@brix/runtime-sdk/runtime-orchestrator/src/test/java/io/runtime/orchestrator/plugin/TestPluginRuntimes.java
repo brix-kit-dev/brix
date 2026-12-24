@@ -85,7 +85,15 @@ public final class TestPluginRuntimes {
             Collection<String> required, Supplier<List<InternalContractProvider>> providers,
             InternalContractBinder contracts, OwnerPersistenceProvider owners, QueryRuntime queries) {
         return new PluginRuntimeManager(discovery, descriptors, capabilities, required, providers, contracts, owners,
-            queries, new TaskProperties().limits(), noExternalServices());
+            queries, new TaskProperties().limits(), noExternalServices(), () -> true);
+    }
+
+    /** The plugin manager of a host with nothing for its plugins: no database, query or relay. */
+    public static PluginRuntimeManager managerWithoutRelay(Supplier<List<BrixPlugin>> discovery,
+            PluginRuntimeManager.PluginRuntimeDescriptorResolver descriptors, Collection<String> required) {
+        return new PluginRuntimeManager(discovery, descriptors, new DefaultCapabilityRegistry(), required, List::of,
+            null, OwnerPersistenceProvider.none(), QueryRuntime.unconfigured(), new TaskProperties().limits(),
+            noExternalServices(), () -> false);
     }
 
     /** The external calls of a host whose directory is empty. */

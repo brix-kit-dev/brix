@@ -10,7 +10,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 
-
+import io.runtime.orchestrator.event.conformance.TestStores;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxTransport;
 import io.runtime.orchestrator.outbox.OutboxTransportException;
@@ -32,7 +32,6 @@ import io.runtime.orchestrator.tracing.MessageTracing;
  */
 public final class InProcessEventTransport implements OutboxTransport {
 
-    static final String KIND_UNSUPPORTED = EventDelivery.KIND_UNSUPPORTED;
     static final String PUBLISHER_REJECTED = EventDelivery.PUBLISHER_REJECTED;
     static final String SCHEMA_UNSUPPORTED = EventDelivery.SCHEMA_UNSUPPORTED;
     static final String RELIABILITY_UNSUPPORTED = EventDelivery.RELIABILITY_UNSUPPORTED;
@@ -52,7 +51,7 @@ public final class InProcessEventTransport implements OutboxTransport {
     }
 
     /**
-     * Creates the transport.
+     * Creates the transport of a host whose plugins provide no command.
      *
      * @param subscribers who publishes and subscribes to each event type
      * @param owners each subscriber's owner persistence
@@ -70,7 +69,7 @@ public final class InProcessEventTransport implements OutboxTransport {
     }
 
     /**
-     * Creates the transport with the scopes of the registered cross-tenant policies.
+     * Creates such a transport with the scopes of the registered cross-tenant policies.
      *
      * @param subscribers who publishes and subscribes to each event type
      * @param owners each subscriber's owner persistence
@@ -86,7 +85,8 @@ public final class InProcessEventTransport implements OutboxTransport {
             Clock clock,
             Duration deadline,
             EventDeliveryScopes scopes) {
-        this(new EventDelivery(subscribers, owners, inbox, clock, deadline, scopes, MessageTracing.NOOP));
+        this(new EventDelivery(subscribers, owners, inbox, clock, deadline, scopes, MessageTracing.NOOP,
+            TestStores.noCommands()));
     }
 
     /** Ready once the plugins have started; before that no publisher or subscriber is known. */

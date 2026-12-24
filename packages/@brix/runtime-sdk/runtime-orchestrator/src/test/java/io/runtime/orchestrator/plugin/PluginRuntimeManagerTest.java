@@ -1387,7 +1387,8 @@ class PluginRuntimeManagerTest {
             io.runtime.orchestrator.persistence.OwnerPersistenceProvider.none(),
             io.runtime.orchestrator.query.QueryRuntime.unconfigured(),
             new io.runtime.orchestrator.task.TaskProperties().limits(),
-            external);
+            external,
+            () -> true);
     }
 
     private static String messages(Throwable failure) {

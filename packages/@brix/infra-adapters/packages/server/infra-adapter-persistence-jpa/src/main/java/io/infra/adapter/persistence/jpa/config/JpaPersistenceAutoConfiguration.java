@@ -109,8 +109,8 @@ public class JpaPersistenceAutoConfiguration {
             jpaTransactionManager,
             dataSource,
             properties.getTransactionTimeout(),
-            ClassUtils.getDefaultClassLoader())
-            .sendingBestEffortEventsWith(bestEffort::getIfAvailable);
+            ClassUtils.getDefaultClassLoader(),
+            bestEffort::getObject);
     }
 
     /**

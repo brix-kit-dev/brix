@@ -145,6 +145,11 @@ messages stay until an operator acts.
 
 Both pass the same conformance suite and give the same guarantees, so a plugin tested on the double behaves the same
 on Kafka. Run your host on Kafka locally too, as in production.
+
+A host moves messages only with its relay on: `brix.outbox.relay.enabled=true`. A plugin that publishes or subscribes to
+an event, or requires or provides a command, does not run without it. If the plugin is required the host does not start;
+if it is optional the host leaves it out with a warning. Either way the log names the messages and the setting.
+
 In production the Kafka adapter requires:
 - TLS with a client certificate;
 - at least three replicas;

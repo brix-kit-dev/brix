@@ -32,7 +32,8 @@ public final class EventDeliveryProvider implements Supplier<EventDelivery> {
     /**
      * Returns the core.
      *
-     * @return the core, or {@code null} while the host lacks the plugins, owner persistence or inboxes it needs
+     * @return the core, or {@code null} while the host lacks the plugins, owner persistence, inboxes or command
+     *     records it needs
      */
     @Override
     public synchronized EventDelivery get() {

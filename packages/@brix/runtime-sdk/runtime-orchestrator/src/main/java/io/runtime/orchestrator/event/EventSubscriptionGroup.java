@@ -100,7 +100,8 @@ public final class EventSubscriptionGroup implements SmartLifecycle {
         }
         delivery = deliveries.get();
         if (delivery == null) {
-            throw new IllegalStateException("Consuming events needs the plugin runtime, owner persistence and inboxes");
+            throw new IllegalStateException("Consuming events and commands needs the plugin runtime, owner persistence,"
+                + " inboxes and the providers' command records");
         }
         stopping = false;
         supervisor = new Thread(this::supervise, "brix-event-subscriptions");

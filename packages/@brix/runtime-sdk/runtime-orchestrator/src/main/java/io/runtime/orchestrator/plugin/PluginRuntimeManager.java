@@ -27,6 +27,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -101,6 +102,7 @@ public final class PluginRuntimeManager {
     private final QueryRuntime queries;
     private final TaskPolicies.Limits taskLimits;
     private final ExternalHttpRuntime external;
+    private final BooleanSupplier relay;
     private volatile CommandStatuses commandStatuses = CommandStatuses.NONE;
 
     private static final tools.jackson.databind.ObjectMapper SCHEMA_READER = new tools.jackson.databind.ObjectMapper();
@@ -122,6 +124,8 @@ public final class PluginRuntimeManager {
      * @param queries the typed queries of this host (root BRX-RS-MESSAGE-002 to MESSAGE-009)
      * @param taskLimits the host's limits on tasks, which a task's policies are checked against at startup
      * @param external the host's external calls, which a plugin's declared services are admitted to when it starts
+     * @param relay whether the host runs the relay, without which no message of a plugin moves; asked when the plugins
+     *     are resolved
      */
     public PluginRuntimeManager(
             Supplier<List<BrixPlugin>> discovery,
@@ -133,7 +137,8 @@ public final class PluginRuntimeManager {
             OwnerPersistenceProvider ownerPersistence,
             QueryRuntime queries,
             TaskPolicies.Limits taskLimits,
-            ExternalHttpRuntime external) {
+            ExternalHttpRuntime external,
+            BooleanSupplier relay) {
         this.discovery = Objects.requireNonNull(discovery, "discovery must not be null");
         this.descriptorResolver = Objects.requireNonNull(descriptorResolver, "descriptorResolver must not be null");
         this.capabilityRegistry = Objects.requireNonNull(capabilityRegistry, "capabilityRegistry must not be null");
@@ -146,6 +151,7 @@ public final class PluginRuntimeManager {
         this.queries = Objects.requireNonNull(queries, "queries must not be null");
         this.taskLimits = Objects.requireNonNull(taskLimits, "taskLimits must not be null");
         this.external = Objects.requireNonNull(external, "external must not be null");
+        this.relay = Objects.requireNonNull(relay, "relay must not be null");
     }
 
     /**
@@ -811,6 +817,7 @@ public final class PluginRuntimeManager {
         try {
             validateRuntimeRange(plugin, sdk);
             validateRequiredCapabilities(plugin);
+            requireRelayForMessages(plugin);
             validateReliableEventDeclarations(plugin);
             validateTasks(plugin);
             plugin.state = state(plugin, PluginLifecycleState.RESOLVED, false,
@@ -904,6 +911,26 @@ public final class PluginRuntimeManager {
         }
         return ExternalHttpCapability.class.getName().equals(capabilityId)
             || capabilityRegistry.getRegisteredTypes().stream().anyMatch(type -> type.getName().equals(capabilityId));
+    }
+
+    /**
+     * Without the relay what a plugin publishes or submits stays in its outbox, and nothing brings it what it
+     * subscribes to or provides (root BRX-RS-MESSAGE-010, MESSAGE-018). Such a plugin does not resolve on such a host
+     * (BOOT-004; standard-link plan D375). A command it can do without does not count: no plugin of such a host
+     * provides one, so each submission is refused at once.
+     */
+    private void requireRelayForMessages(ManagedPlugin plugin) {
+        Set<String> messages = new TreeSet<>(plugin.descriptor.eventPublications().keySet());
+        plugin.descriptor.eventSubscriptions().values()
+            .forEach(subscription -> messages.add(subscription.eventType()));
+        plugin.descriptor.consumedCommands().values().stream()
+            .filter(PluginRuntimeDescriptor.ConsumedCommand::required)
+            .forEach(command -> messages.add(command.commandType()));
+        messages.addAll(plugin.descriptor.providedCommands().keySet());
+        if (!messages.isEmpty() && !relay.getAsBoolean()) {
+            throw new PluginRuntimeException("Plugin '" + plugin.id() + "' declares the messages " + messages
+                + ", but this host runs no relay, so none of them would ever move: set brix.outbox.relay.enabled=true");
+        }
     }
 
     private void validateReliableEventDeclarations(ManagedPlugin plugin) {

@@ -336,7 +336,7 @@ class OutboxRelayAutoConfigurationTest {
         };
         return new EventDelivery(subscribers, owner -> Optional.empty(),
             (TestStores.Inbox) (owner, handlerId, message) -> true, Clock.systemUTC(), Duration.ofSeconds(15),
-            EventDeliveryScopes.ENVELOPE, MessageTracing.NOOP);
+            EventDeliveryScopes.ENVELOPE, MessageTracing.NOOP, TestStores.noCommands());
     }
 
     /** A broker that cannot be reached, so the subscription group keeps waiting. */

@@ -299,6 +299,18 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A plugin that declares events or commands does not run on a host without a relay** (root BRX-RS-MESSAGE-010,
+  BOOT-004; standard-link plan §11.1, point 45x-8). With `brix.outbox.relay.enabled` not set, its messages stayed in
+  its outbox and nothing reached its handlers, and no log said so; only a BEST_EFFORT event left a warning when it was
+  dropped. A host with such a required plugin now does not start, and one with such an optional plugin leaves it out
+  with `event=module.not_loaded`; both name the messages and the setting. A command declared with `required: false`
+  does not count: nobody provides it on such a host, so a submission fails at once as before.
+  - A relay on a host whose persistence adapter gives no `OwnerCommandIdempotency` delivered events and left out
+    commands without a word. Such a host does not start, as one without inboxes does not.
+  - `PluginRuntimeManager` takes whether the host has a relay, `EventDelivery` its `CommandDelivery` (instead of
+    `deliveringCommandsWith`) and `OwnerPersistenceUnits` the sender of BEST_EFFORT events (instead of
+    `sendingBestEffortEventsWith`). The codes `OUTBOX_KIND_UNSUPPORTED` and `COMMAND_KIND_UNSUPPORTED` are gone: a
+    message is an event or a command, and the delivery core takes both.
 - **A command is named by the plugin that provides it** (standard-link plan §11.1, point 45t-6): `<pluginId>.<name>` in
   lower case, as a query is and as the contract generator already asked. A manifest that provides a command of another
   name, or sends one whose name has no plugin id, is refused, and so is such a `CommandType`. Rename the command in its

@@ -406,7 +406,7 @@ class InProcessEventTransportTest {
     }
 
     @Test
-    void onlyEventsAreDeliveredInProcess() {
+    void aCommandNoPluginProvidesIsRefusedForGood() {
         CanonicalOutboxMessage command = new CanonicalOutboxMessage("command-1", "command-1", "COMMAND", "DoSomething",
             "1.0.0", "CRITICAL", PUBLISHER, "PLATFORM", null, "k", OffsetDateTime.now(), "correlation-1", null, null, null, "{}", 1);
 
@@ -464,7 +464,7 @@ class InProcessEventTransportTest {
             }
         };
         return new InProcessEventTransport(new EventDelivery(subscribers, owners, store, clock,
-            Duration.ofSeconds(15), EventDeliveryScopes.ENVELOPE, tracing));
+            Duration.ofSeconds(15), EventDeliveryScopes.ENVELOPE, tracing, TestStores.noCommands()));
     }
 
     private static CanonicalOutboxMessage traced(String eventId) {

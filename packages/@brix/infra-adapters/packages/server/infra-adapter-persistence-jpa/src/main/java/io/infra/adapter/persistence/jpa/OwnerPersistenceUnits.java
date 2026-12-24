@@ -91,7 +91,7 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
     private final ConcurrentMap<String, Optional<EventBusCapability>> eventBuses = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, Optional<CommandSender>> commandBuses = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, OwnerPersistenceValidator> validators = new ConcurrentHashMap<>();
-    private volatile Supplier<BestEffortEventSender> bestEffort = () -> null;
+    private final Supplier<BestEffortEventSender> bestEffort;
 
     /**
      * Creates the owner persistence registry.
@@ -101,14 +101,16 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
      * @param dataSource data source of {@code entityManagerFactory}
      * @param transactionTimeout deadline of every owner transaction
      * @param classLoader class loader that sees every plugin manifest
+     * @param bestEffort how the Owners' BEST_EFFORT events are sent (Kafka design §14 K21)
      */
     public OwnerPersistenceUnits(
             EntityManagerFactory entityManagerFactory,
             JpaTransactionManager transactionManager,
             DataSource dataSource,
             Duration transactionTimeout,
-            ClassLoader classLoader) {
-        this(entityManagerFactory, transactionManager, dataSource, transactionTimeout, classLoader,
+            ClassLoader classLoader,
+            Supplier<BestEffortEventSender> bestEffort) {
+        this(entityManagerFactory, transactionManager, dataSource, transactionTimeout, classLoader, bestEffort,
             TenantIsolationRegister.GLOBAL_TABLES);
     }
 
@@ -122,7 +124,9 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
             DataSource dataSource,
             Duration transactionTimeout,
             ClassLoader classLoader,
+            Supplier<BestEffortEventSender> bestEffort,
             Set<String> globalTables) {
+        this.bestEffort = Objects.requireNonNull(bestEffort, "bestEffort must not be null");
         this.globalTables = Set.copyOf(Objects.requireNonNull(globalTables, "globalTables must not be null"));
         this.entityManagerFactory = Objects.requireNonNull(entityManagerFactory, "entityManagerFactory must not be null");
         this.transactionManager = Objects.requireNonNull(transactionManager, "transactionManager must not be null");
@@ -139,18 +143,6 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
                 ? info.getJpaDialect()
                 : new HibernateJpaDialect());
         requireAnOwnerOfEveryEntity();
-    }
-
-    /**
-     * Sets how the Owners' BEST_EFFORT events are sent (Kafka design §14 K21).
-     *
-     * @param sender supplies the sender, or {@code null} when there is none and such events are dropped
-     * @return this registry
-     */
-    public OwnerPersistenceUnits sendingBestEffortEventsWith(Supplier<BestEffortEventSender> sender) {
-        Objects.requireNonNull(sender, "sender must not be null");
-        this.bestEffort = sender;
-        return this;
     }
 
     /**
@@ -248,7 +240,7 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
         return eventBuses.computeIfAbsent(ownerModuleId, ownerId -> owners.declaresEventBus(ownerId)
             ? Optional.of((EventBusCapability) new OwnerOutboxEventBus(ownerId, owners.outboxOf(ownerId).orElse(null),
                 owners.publicationsOf(ownerId), owners.classLoader(), dataSource, Clock.systemUTC(),
-                () -> bestEffort.get()))
+                bestEffort))
             : Optional.empty());
     }
 

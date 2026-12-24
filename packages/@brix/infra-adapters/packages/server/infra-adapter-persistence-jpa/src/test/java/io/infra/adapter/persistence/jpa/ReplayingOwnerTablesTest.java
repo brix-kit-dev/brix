@@ -91,7 +91,7 @@ class ReplayingOwnerTablesTest {
         when(factory.unwrap(SessionFactoryImplementor.class))
             .thenReturn(mock(SessionFactoryImplementor.class, RETURNS_DEEP_STUBS));
         return new OwnerPersistenceUnits(factory, new JpaTransactionManager(factory), h2, Duration.ofSeconds(5),
-            manifests);
+            manifests, () -> null);
     }
 
     private URL manifest(String idempotency) throws IOException {

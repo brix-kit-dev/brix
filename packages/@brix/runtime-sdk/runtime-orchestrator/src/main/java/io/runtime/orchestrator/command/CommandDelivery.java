@@ -80,8 +80,6 @@ import io.runtime.sdk.plugin.TraceContext;
  */
 public final class CommandDelivery {
 
-    /** The message is not a command. */
-    public static final String KIND_UNSUPPORTED = "COMMAND_KIND_UNSUPPORTED";
     /** No plugin on this host provides the command type. */
     public static final String PROVIDER_UNKNOWN = "COMMAND_PROVIDER_UNKNOWN";
     /** The submitter does not declare the command type under commands.consumes. */
@@ -191,9 +189,6 @@ public final class CommandDelivery {
     }
 
     private PluginRuntimeManager.CommandProvider admit(CanonicalOutboxMessage message) {
-        if (!"COMMAND".equals(message.messageKind())) {
-            throw permanent(KIND_UNSUPPORTED, "only commands are delivered here, not " + message.messageKind(), null);
-        }
         if (!providers.ready()) {
             throw new EventDeliveryException(PROVIDER_NOT_READY, "the plugins have not started", null, false);
         }

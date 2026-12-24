@@ -59,8 +59,6 @@ import io.runtime.sdk.plugin.TraceContext;
  */
 public final class EventDelivery {
 
-    /** A command reached a host that delivers no commands. */
-    public static final String KIND_UNSUPPORTED = "OUTBOX_KIND_UNSUPPORTED";
     public static final String PUBLISHER_REJECTED = "EVENT_PUBLISHER_REJECTED";
     public static final String SCHEMA_UNSUPPORTED = "EVENT_SCHEMA_UNSUPPORTED";
     /** A CRITICAL or STANDARD event reached a subscription that keeps no inbox. */
@@ -80,11 +78,12 @@ public final class EventDelivery {
     private final Duration deadline;
     private final EventDeliveryScopes scopes;
     private final MessageTracing tracing;
-    private volatile CommandDelivery commands;
+    private final CommandDelivery commands;
     private volatile boolean stopped;
 
     /**
-     * Creates the delivery core, which handles each delivery in its CONSUMER span (root BRX-RS-OTEL-002).
+     * Creates the delivery core, which handles each delivery in its CONSUMER span (root BRX-RS-OTEL-002). The
+     * transports, consumers and replays hand it commands as they hand it events (Kafka design §14 K22).
      *
      * @param subscribers who publishes and subscribes to each event type
      * @param owners each subscriber's owner persistence
@@ -93,6 +92,7 @@ public final class EventDelivery {
      * @param deadline how long a handler may take; shorter than the relay's lease
      * @param scopes the scope of each delivery
      * @param tracing the spans of the deliveries
+     * @param commands delivers the commands to their providers
      */
     public EventDelivery(
             EventSubscribers subscribers,
@@ -101,7 +101,8 @@ public final class EventDelivery {
             Clock clock,
             Duration deadline,
             EventDeliveryScopes scopes,
-            MessageTracing tracing) {
+            MessageTracing tracing,
+            CommandDelivery commands) {
         this.subscribers = Objects.requireNonNull(subscribers, "subscribers must not be null");
         this.owners = Objects.requireNonNull(owners, "owners must not be null");
         this.inbox = Objects.requireNonNull(inbox, "inbox must not be null");
@@ -109,6 +110,7 @@ public final class EventDelivery {
         this.deadline = Objects.requireNonNull(deadline, "deadline must not be null");
         this.scopes = Objects.requireNonNull(scopes, "scopes must not be null");
         this.tracing = Objects.requireNonNull(tracing, "tracing must not be null");
+        this.commands = Objects.requireNonNull(commands, "commands must not be null");
     }
 
     /**
@@ -123,22 +125,7 @@ public final class EventDelivery {
     /** Tells handlers still running, through their cancellation signal, that the runtime no longer waits for them. */
     public void stop() {
         stopped = true;
-        CommandDelivery commandDelivery = commands;
-        if (commandDelivery != null) {
-            commandDelivery.stop();
-        }
-    }
-
-    /**
-     * Delivers commands too, through the given core (Kafka design §14 K22): the transports, consumers and replays
-     * that hand messages here then serve commands as they serve events.
-     *
-     * @param commandDelivery the command delivery core
-     * @return this delivery core
-     */
-    public EventDelivery deliveringCommandsWith(CommandDelivery commandDelivery) {
-        this.commands = Objects.requireNonNull(commandDelivery, "commandDelivery must not be null");
-        return this;
+        commands.stop();
     }
 
     /**
@@ -157,7 +144,7 @@ public final class EventDelivery {
         String pluginId = subscription.pluginId();
         String handlerId = subscription.handlerId();
         if (subscription.command()) {
-            commandsFor(message).discarded(pluginId, handlerId, message, errorCode);
+            commands.discarded(pluginId, handlerId, message, errorCode);
             return;
         }
         boolean keepsInbox = subscribers.subscriptions().stream()
@@ -169,13 +156,12 @@ public final class EventDelivery {
     }
 
     /**
-     * Returns one consumed subscription per provided command, empty when this core serves no commands.
+     * Returns one consumed subscription per provided command.
      *
      * @return the command subscriptions
      */
     public List<ConsumedSubscription> commandProvisions() {
-        CommandDelivery commandDelivery = commands;
-        return commandDelivery == null ? List.of() : commandDelivery.provisions();
+        return commands.provisions();
     }
 
     /**
@@ -205,8 +191,8 @@ public final class EventDelivery {
      * @throws EventDeliveryException when the subscriber did not commit the event
      */
     public void deliverTo(String pluginId, String handlerId, CanonicalOutboxMessage message) {
-        if (isCommand(message)) {
-            commandsFor(message).deliverTo(pluginId, handlerId, message);
+        if ("COMMAND".equals(message.messageKind())) {
+            commands.deliverTo(pluginId, handlerId, message);
             return;
         }
         String eventType = admit(message);
@@ -223,23 +209,8 @@ public final class EventDelivery {
         return declared.pluginId().equals(pluginId) && declared.subscription().handlerId().equals(handlerId);
     }
 
-    private static boolean isCommand(CanonicalOutboxMessage message) {
-        return "COMMAND".equals(message.messageKind());
-    }
-
-    private CommandDelivery commandsFor(CanonicalOutboxMessage message) {
-        CommandDelivery commandDelivery = commands;
-        if (commandDelivery == null) {
-            throw permanent(KIND_UNSUPPORTED, "this host delivers no commands, so not " + message.messageType(), null);
-        }
-        return commandDelivery;
-    }
-
     /** Admits an event its declared publisher sent, once the plugins have started; returns its type. */
     private String admit(CanonicalOutboxMessage message) {
-        if (!"EVENT".equals(message.messageKind())) {
-            throw permanent(KIND_UNSUPPORTED, "only events are delivered, not " + message.messageKind(), null);
-        }
         if (!subscribers.ready()) {
             // Judging the publisher now would park every event that was pending when the host started.
             throw new EventDeliveryException(SUBSCRIBER_NOT_READY, "the plugins have not started", null, false);

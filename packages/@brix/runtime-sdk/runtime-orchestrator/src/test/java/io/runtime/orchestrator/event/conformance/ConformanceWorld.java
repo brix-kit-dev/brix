@@ -345,8 +345,8 @@ public final class ConformanceWorld {
             owner -> Set.of(SUBSCRIBER, SETUP_SUBSCRIBER).contains(owner) && subscription.persistentInbox()
                 ? Optional.of(persistence) : Optional.empty(),
             inboxStore, Clock.systemUTC(), deadline,
-            new PolicyEventDeliveryScopes(() -> identities, () -> policyAudit), tracing)
-            .deliveringCommandsWith(new CommandDelivery(commandProviders(),
+            new PolicyEventDeliveryScopes(() -> identities, () -> policyAudit), tracing,
+            new CommandDelivery(commandProviders(),
                 owner -> SUBSCRIBER.equals(owner) ? Optional.of(persistence) : Optional.empty(), inboxStore,
                 commandRecords, Clock.systemUTC(), deadline, tracing, CommandMetrics.NOOP));
     }

@@ -94,7 +94,7 @@ final class OwnerOutboxEventBus implements EventBusCapability {
      * @param outbox the Owner's {@code data.outbox}, or {@code null} when it publishes BEST_EFFORT events only
      * @param publications the events the Owner's manifest declares under {@code events.publishes}
      * @param schemaClasses the class path that holds the schema each publication's {@code schemaRef} names
-     * @param bestEffort sends the Owner's BEST_EFFORT events; it may supply {@code null}, and they are dropped
+     * @param bestEffort sends the Owner's BEST_EFFORT events
      * @throws IllegalArgumentException when a publication declares no schema, or its schema is missing or does not
      *     compile
      */
@@ -217,24 +217,15 @@ final class OwnerOutboxEventBus implements EventBusCapability {
             trace.tracestate(),
             payload,
             0);
-        Runnable send = () -> {
-            BestEffortEventSender sender = bestEffort.get();
-            if (sender == null) {
-                log.warn("event=event.best_effort_dropped type={} event_id={} reason=no_sender", eventType,
-                    event.getEventId());
-                return;
-            }
-            sender.send(message);
-        };
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    send.run();
+                    bestEffort.get().send(message);
                 }
             });
         } else {
-            send.run();
+            bestEffort.get().send(message);
         }
     }
 

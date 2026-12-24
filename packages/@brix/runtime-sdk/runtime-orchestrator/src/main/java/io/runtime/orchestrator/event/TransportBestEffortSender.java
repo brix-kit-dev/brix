@@ -29,7 +29,7 @@ public final class TransportBestEffortSender implements BestEffortEventSender {
     /**
      * Creates the sender.
      *
-     * @param transport the relay's transport, when there is one
+     * @param transport the relay's transport, without which the relay does not start
      */
     public TransportBestEffortSender(Supplier<OutboxTransport> transport) {
         this.transport = Objects.requireNonNull(transport, "transport must not be null");
@@ -37,14 +37,8 @@ public final class TransportBestEffortSender implements BestEffortEventSender {
 
     @Override
     public void send(CanonicalOutboxMessage message) {
-        OutboxTransport current = transport.get();
-        if (current == null) {
-            log.warn("event=event.best_effort_dropped type={} event_id={} reason=no_transport", message.messageType(),
-                message.eventId());
-            return;
-        }
         try {
-            current.publish(message);
+            transport.get().publish(message);
         } catch (RuntimeException dropped) {
             log.warn("event=event.best_effort_dropped type={} event_id={}", message.messageType(), message.eventId(),
                 dropped);

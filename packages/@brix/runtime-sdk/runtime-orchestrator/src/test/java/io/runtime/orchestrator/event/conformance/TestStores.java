@@ -15,12 +15,15 @@
  */
 package io.runtime.orchestrator.event.conformance;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
+import io.runtime.orchestrator.command.CommandDelivery;
+import io.runtime.orchestrator.command.CommandMetrics;
 import io.runtime.orchestrator.command.CommandProviders;
 import io.runtime.orchestrator.command.CommandRecord;
 import io.runtime.orchestrator.command.CommandStatuses;
@@ -31,7 +34,10 @@ import io.runtime.orchestrator.outbox.OutboxBacklogSnapshot;
 import io.runtime.orchestrator.outbox.OutboxMessageState;
 import io.runtime.orchestrator.outbox.OutboxMessageStore;
 import io.runtime.orchestrator.outbox.ParkedOutboxMessage;
+import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
+import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
+import io.runtime.orchestrator.tracing.MessageTracing;
 
 /**
  * The runtime's stores as a test writes them: it overrides what it uses, and every other call fails it, so that nothing
@@ -167,6 +173,35 @@ public final class TestStores {
         default int purge(String table, OffsetDateTime createdBefore, int limit) {
             throw unused();
         }
+    }
+
+    /** The command side of a delivery core on a host whose plugins provide no command. */
+    public static CommandDelivery noCommands() {
+        Providers none = new Providers() {
+            @Override
+            public boolean ready() {
+                return true;
+            }
+
+            @Override
+            public Optional<PluginRuntimeManager.CommandProvider> providerOf(String commandType) {
+                return Optional.empty();
+            }
+
+            @Override
+            public List<PluginRuntimeManager.CommandProvider> providers() {
+                return List.of();
+            }
+
+            @Override
+            public Optional<PluginRuntimeDescriptor.ConsumedCommand> consumed(String pluginId, String commandType) {
+                return Optional.empty();
+            }
+        };
+        return new CommandDelivery(none, OwnerPersistenceProvider.none(), (Inbox) (owner, handlerId, message) -> {
+            throw unused();
+        }, new Commands() {
+        }, Clock.systemUTC(), Duration.ofSeconds(15), MessageTracing.NOOP, CommandMetrics.NOOP);
     }
 
     /** The command providers of a host that left no plugin out, so a command's provider also has its records. */

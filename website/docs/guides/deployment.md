@@ -603,9 +603,10 @@ scrape_configs:
 ### A Plugin the Host Leaves Out
 
 A host that names a plugin under `brix.runtime-shell.required-plugins` does not start without it. Any other plugin that
-cannot start is left out: it does not support the host's runtime, a command it requires has no provider, or its own
-start fails. (A [migration](./backend-development.md#migrations) that fails stops the host, whichever plugin it belongs
-to.) The host then runs as if the plugin were not installed:
+cannot start is left out: it does not support the host's runtime, it declares
+[events or commands](../concepts/event-model.md#transports) on a host without a relay, a command it requires has no
+provider, or its own start fails. (A [migration](./backend-development.md#migrations) that fails stops the host,
+whichever plugin it belongs to.) The host then runs as if the plugin were not installed:
 
 - It serves none of the plugin's endpoints, queries, commands and tasks. A plugin that requires one of its queries or
   commands is left out too, or stops the host when the host requires it.
@@ -614,8 +615,9 @@ to.) The host then runs as if the plugin were not installed:
   publisher's outbox for 14 days, except a BEST_EFFORT event, which no outbox holds. A subscription that has run on no
   host yet is a new one: it starts with what is published from its first start on.
 - Other plugins on this host cannot send it a command: they get `command.provider_missing`.
-- What the plugin published before is still sent and delivered, and senders still read what became of the commands it
-  took. If a plugin that runs declares the same event or command type, that one counts as its publisher or owner.
+- What the plugin published before is still sent and delivered, unless the host has no relay, and senders still read
+  what became of the commands it took. If a plugin that runs declares the same event or command type, that one counts
+  as its publisher or owner.
 - What is parked for the plugin is not listed on this host: a parked command reads as `QUEUED` here. Look, replay and
   discard on a host that runs the plugin, or once this one does.
 

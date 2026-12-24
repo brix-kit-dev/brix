@@ -95,16 +95,21 @@ public class OutboxRelayAutoConfiguration {
             ObjectProvider<OwnerCommandIdempotency> commandIdempotency,
             ObjectProvider<CommandMetrics> commandMetrics) {
         return new EventDeliveryProvider(() -> {
-            EventDelivery delivery = delivery(properties, plugins, owners, inbox, scopes, tracing);
+            PluginRuntimeManager runtime = plugins.getIfAvailable();
+            OwnerPersistenceProvider persistence = owners.getIfAvailable();
+            EventInboxStore inboxes = inbox.getIfAvailable();
             OwnerCommandIdempotency idempotency = commandIdempotency.getIfAvailable();
-            if (delivery != null && idempotency != null) {
-                // Kafka design §14 K22: the same core delivers commands to their providers.
-                delivery.deliveringCommandsWith(new CommandDelivery(CommandProviders.of(plugins.getObject()),
-                    owners.getObject(), inbox.getObject(), idempotency, Clock.systemUTC(),
-                    properties.getLeaseDuration().dividedBy(2), tracing.getIfAvailable(() -> MessageTracing.NOOP),
-                    commandMetrics.getIfAvailable(() -> CommandMetrics.NOOP)));
+            if (runtime == null || persistence == null || inboxes == null || idempotency == null) {
+                return null;
             }
-            return delivery;
+            Clock clock = Clock.systemUTC();
+            Duration deadline = properties.getLeaseDuration().dividedBy(2);
+            MessageTracing spans = tracing.getIfAvailable(() -> MessageTracing.NOOP);
+            // Kafka design §14 K22: the same core delivers commands to their providers.
+            CommandDelivery commands = new CommandDelivery(CommandProviders.of(runtime), persistence, inboxes,
+                idempotency, clock, deadline, spans, commandMetrics.getIfAvailable(() -> CommandMetrics.NOOP));
+            return new EventDelivery(new PluginEventSubscribers(runtime), persistence, inboxes, clock, deadline,
+                scopes.getIfAvailable(() -> EventDeliveryScopes.ENVELOPE), spans, commands);
         });
     }
 
@@ -133,7 +138,7 @@ public class OutboxRelayAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public BestEffortEventSender bestEffortEventSender(ObjectProvider<OutboxTransport> transport) {
-        return new TransportBestEffortSender(transport::getIfAvailable);
+        return new TransportBestEffortSender(transport::getObject);
     }
 
     /**
@@ -150,24 +155,6 @@ public class OutboxRelayAutoConfiguration {
             ObjectProvider<EventSubscriptionMetricsFactory> metrics) {
         return new EventSubscriptionGroup(properties, policy, deliveries, broker::getIfAvailable,
             subscription -> metrics.getIfAvailable(() -> EventSubscriptionMetricsFactory.NOOP).forSubscription(subscription));
-    }
-
-    private static EventDelivery delivery(
-            OutboxRelayProperties properties,
-            ObjectProvider<PluginRuntimeManager> plugins,
-            ObjectProvider<OwnerPersistenceProvider> owners,
-            ObjectProvider<EventInboxStore> inbox,
-            ObjectProvider<EventDeliveryScopes> scopes,
-            ObjectProvider<MessageTracing> tracing) {
-        PluginRuntimeManager runtime = plugins.getIfAvailable();
-        OwnerPersistenceProvider persistence = owners.getIfAvailable();
-        EventInboxStore inboxes = inbox.getIfAvailable();
-        if (runtime == null || persistence == null || inboxes == null) {
-            return null;
-        }
-        return new EventDelivery(new PluginEventSubscribers(runtime), persistence, inboxes,
-            Clock.systemUTC(), properties.getLeaseDuration().dividedBy(2),
-            scopes.getIfAvailable(() -> EventDeliveryScopes.ENVELOPE), tracing.getIfAvailable(() -> MessageTracing.NOOP));
     }
 
     /** The subscriptions' consumers in the host's health, when the host has the health API (Kafka design §14 K10). */

@@ -67,6 +67,7 @@ import io.runtime.orchestrator.query.QuerySettings;
 import io.runtime.orchestrator.query.QueryTracing;
 import io.runtime.orchestrator.operational.OperationalModuleRuntimeManager;
 import io.runtime.orchestrator.operational.ServiceLoaderOperationalModuleDiscovery;
+import io.runtime.orchestrator.outbox.OutboxRelayGroup;
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
 import io.runtime.orchestrator.internalcontract.ServiceLoaderInternalContractProviderDiscovery;
 import io.runtime.sdk.capability.AuthCapability;
@@ -154,6 +155,7 @@ public class RuntimeShellBootstrapAutoConfiguration {
      * @param externalHttp the host's external calls
      * @param commandIdempotency the providers' command records, which command statuses are read from
      * @param subscriptions the broker transport, whose parked commands command statuses count
+     * @param relay the relay, without which no plugin that declares messages runs on this host
      * @return plugin runtime manager
      */
     @Bean
@@ -169,7 +171,8 @@ public class RuntimeShellBootstrapAutoConfiguration {
             ObjectProvider<TaskProperties> tasks,
             ExternalHttpRuntime externalHttp,
             ObjectProvider<OwnerCommandIdempotency> commandIdempotency,
-            ObjectProvider<EventSubscriptionTransport> subscriptions) {
+            ObjectProvider<EventSubscriptionTransport> subscriptions,
+            ObjectProvider<OutboxRelayGroup> relay) {
         CapabilityRegistry registry = capabilityRegistry.getIfAvailable(DefaultCapabilityRegistry::new);
         PluginRuntimeManager manager = new PluginRuntimeManager(
             discovery::discover,
@@ -185,7 +188,8 @@ public class RuntimeShellBootstrapAutoConfiguration {
             ownerPersistence.getIfAvailable(OwnerPersistenceProvider::none),
             queryRuntime,
             tasks.getIfAvailable(TaskProperties::new).limits(),
-            externalHttp);
+            externalHttp,
+            () -> relay.getIfAvailable() != null);
         // Standard-link plan point 7: a sender reads its commands' statuses from the providers' records, the parked
         // commands of the broker and its own outbox; the adapters are looked up when a status is read.
         manager.readCommandStatusesWith(new CommandStatusReader(CommandProviders.of(manager),
