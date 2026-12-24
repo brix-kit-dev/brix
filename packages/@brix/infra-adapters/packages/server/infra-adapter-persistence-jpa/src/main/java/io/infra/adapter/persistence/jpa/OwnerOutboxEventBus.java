@@ -88,16 +88,6 @@ final class OwnerOutboxEventBus implements EventBusCapability {
     private final Clock clock;
     private volatile String payloadPlaceholder;
 
-    OwnerOutboxEventBus(
-            String ownerId,
-            String outbox,
-            List<PluginManifest.EventPublish> publications,
-            ClassLoader schemaClasses,
-            DataSource dataSource,
-            Clock clock) {
-        this(ownerId, outbox, publications, schemaClasses, dataSource, clock, () -> null);
-    }
-
     /**
      * Creates the Owner's event bus.
      *

@@ -112,7 +112,8 @@ class KafkaEventBrokerTest {
         when(admin.createTopics(anyCollection(), any(CreateTopicsOptions.class))).thenReturn(created);
 
         broker.ensureParkingTopics(List.of(
-            new ConsumedSubscription("platform-audit", "identity-audit-fact-record.v1", "IdentityAuditFactRecorded")));
+            new ConsumedSubscription("platform-audit", "identity-audit-fact-record.v1", "IdentityAuditFactRecorded",
+                ConsumedSubscription.EVENT)));
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Collection<NewTopic>> requested = ArgumentCaptor.forClass(Collection.class);
@@ -177,7 +178,8 @@ class KafkaEventBrokerTest {
         assertThatThrownBy(() -> production.ensureCommandTopics(Set.of("orders.cancel-order")))
             .isInstanceOf(KafkaTopicPartitionsException.class);
         production.ensureParkingTopics(List.of(
-            new ConsumedSubscription("platform-audit", "identity-audit-fact-record.v1", "IdentityAuditFactRecorded")));
+            new ConsumedSubscription("platform-audit", "identity-audit-fact-record.v1", "IdentityAuditFactRecorded",
+                ConsumedSubscription.EVENT)));
     }
 
     @Test

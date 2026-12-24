@@ -49,7 +49,7 @@ class OutboxRelayPolicyTest {
 
     @Test
     void aWaitHasALimitByDefaultAndCannotGoWithoutOne() {
-        assertEquals(Duration.ofHours(24), OutboxRelayPolicy.defaults().maxWait());
+        assertEquals(Duration.ofHours(24), new OutboxRelayProperties().getMaxWait());
         for (Duration none : new Duration[] { null, Duration.ZERO, Duration.ofSeconds(-1) }) {
             assertThrows(IllegalArgumentException.class, () -> new OutboxRelayPolicy(25, 6, Duration.ofSeconds(30),
                 Duration.ofSeconds(5), Duration.ofSeconds(5), Duration.ofMinutes(5), none));
@@ -57,6 +57,7 @@ class OutboxRelayPolicyTest {
     }
 
     private static OutboxRelayPolicy policy(Duration base, Duration max) {
-        return new OutboxRelayPolicy(25, 6, Duration.ofSeconds(30), base, Duration.ZERO, max);
+        return new OutboxRelayPolicy(25, 6, Duration.ofSeconds(30), base, Duration.ZERO, max,
+            OutboxRelayPolicy.DEFAULT_MAX_WAIT);
     }
 }

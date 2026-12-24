@@ -367,7 +367,7 @@ class KafkaTransportConformanceTest extends EventTransportConformance {
         /** Makes the broker forget the position of the world's subscription, as when nobody consumed it for long. */
         void losePosition() throws Exception {
             String group = topics.consumerGroup(new ConsumedSubscription(ConformanceWorld.SUBSCRIBER,
-                ConformanceWorld.HANDLER, ConformanceWorld.EVENT));
+                ConformanceWorld.HANDLER, ConformanceWorld.EVENT, ConsumedSubscription.EVENT));
             try (Admin admin = Admin.create(client)) {
                 admin.deleteConsumerGroups(List.of(group)).all().get(30, TimeUnit.SECONDS);
             }

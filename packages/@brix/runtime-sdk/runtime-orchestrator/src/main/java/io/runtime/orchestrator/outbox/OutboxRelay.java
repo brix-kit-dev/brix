@@ -73,32 +73,7 @@ public final class OutboxRelay implements AutoCloseable {
     private OffsetDateTime waitingSince;
 
     /**
-     * Creates a relay with default jitter and no-op metrics.
-     */
-    public OutboxRelay(
-            String relayOwner,
-            OutboxMessageStore store,
-            OutboxTransport transport,
-            OutboxRelayPolicy policy,
-            Clock clock) {
-        this(relayOwner, store, transport, policy, clock, OutboxRelayMetrics.NOOP);
-    }
-
-    /**
-     * Creates a relay with default jitter.
-     */
-    public OutboxRelay(
-            String relayOwner,
-            OutboxMessageStore store,
-            OutboxTransport transport,
-            OutboxRelayPolicy policy,
-            Clock clock,
-            OutboxRelayMetrics metrics) {
-        this(relayOwner, store, transport, policy, clock, metrics, MessageTracing.NOOP);
-    }
-
-    /**
-     * Creates a relay with default jitter that sends each message in its PRODUCER span.
+     * Creates a relay with the policy's jitter that sends each message in its PRODUCER span (root BRX-RS-OTEL-002).
      */
     public OutboxRelay(
             String relayOwner,
@@ -114,21 +89,7 @@ public final class OutboxRelay implements AutoCloseable {
     }
 
     /**
-     * Creates a relay.
-     */
-    public OutboxRelay(
-            String relayOwner,
-            OutboxMessageStore store,
-            OutboxTransport transport,
-            OutboxRelayPolicy policy,
-            Clock clock,
-            IntFunction<Duration> jitter,
-            OutboxRelayMetrics metrics) {
-        this(relayOwner, store, transport, policy, clock, jitter, metrics, MessageTracing.NOOP);
-    }
-
-    /**
-     * Creates a relay that sends each message in its PRODUCER span (root BRX-RS-OTEL-002).
+     * Creates a relay with a jitter of the caller's own.
      */
     public OutboxRelay(
             String relayOwner,

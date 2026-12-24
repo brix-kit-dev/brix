@@ -76,7 +76,7 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 class KafkaSubscriptionConsumerTest {
 
     private static final ConsumedSubscription SUBSCRIPTION =
-        new ConsumedSubscription("billing", "invoice-on-order.v1", "OrderPlaced");
+        new ConsumedSubscription("billing", "invoice-on-order.v1", "OrderPlaced", ConsumedSubscription.EVENT);
     private static final String TOPIC = "brix.event.OrderPlaced";
     private static final String PARKING_TOPIC = "brix.parked.billing.invoice-on-order.v1";
     private static final Duration POLL = Duration.ofMillis(10);

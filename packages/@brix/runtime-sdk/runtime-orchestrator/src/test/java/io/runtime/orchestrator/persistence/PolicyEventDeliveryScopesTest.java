@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Test;
 
 import io.runtime.orchestrator.event.EventSubscribers;
 import io.runtime.orchestrator.event.InProcessEventTransport;
+import io.runtime.orchestrator.event.conformance.TestStores;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxTransportException;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
@@ -166,7 +167,7 @@ class PolicyEventDeliveryScopesTest {
         subscribe("first-owner-invitee-setup-fanout");
 
         OutboxTransportException retry = assertThrows(OutboxTransportException.class,
-            () -> new InProcessEventTransport(subscribers(), owner -> Optional.of(persistence), this::receipt,
+            () -> new InProcessEventTransport(subscribers(), owner -> Optional.of(persistence), inbox,
                 Clock.systemUTC(), Duration.ofSeconds(30),
                 new PolicyEventDeliveryScopes(() -> null, () -> writer)).publish(setupCompleted("event-1")));
 
@@ -196,10 +197,13 @@ class PolicyEventDeliveryScopesTest {
     }
 
     private InProcessEventTransport transport() {
-        return new InProcessEventTransport(subscribers(), owner -> OWNER.equals(owner) ? Optional.of(persistence) : Optional.empty(),
-            this::receipt, Clock.systemUTC(), Duration.ofSeconds(30),
+        return new InProcessEventTransport(subscribers(),
+            owner -> OWNER.equals(owner) ? Optional.of(persistence) : Optional.empty(), inbox, Clock.systemUTC(),
+                Duration.ofSeconds(30),
             new PolicyEventDeliveryScopes(() -> identities, () -> writer));
     }
+
+    private final TestStores.Inbox inbox = this::receipt;
 
     /** The persistent inbox: one receipt per handler and event. */
     private boolean receipt(String owner, String handlerId, CanonicalOutboxMessage message) {

@@ -184,7 +184,7 @@ public final class EventSubscriptionGroup implements SmartLifecycle {
             }
             List<ConsumedSubscription> subscriptions = new java.util.ArrayList<>(delivery.subscriptions().stream()
                 .map(declared -> new ConsumedSubscription(declared.pluginId(), declared.subscription().handlerId(),
-                    declared.subscription().eventType()))
+                    declared.subscription().eventType(), ConsumedSubscription.EVENT))
                 .toList());
             Set<String> eventTypes = new TreeSet<>(delivery.publishedEventTypes());
             subscriptions.forEach(subscription -> eventTypes.add(subscription.eventType()));

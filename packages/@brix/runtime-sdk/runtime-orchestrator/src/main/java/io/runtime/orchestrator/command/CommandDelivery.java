@@ -126,28 +126,6 @@ public final class CommandDelivery {
     private volatile boolean stopped;
 
     /**
-     * Creates the command delivery core.
-     *
-     * @param providers who provides and who submits each command type
-     * @param owners each provider's owner persistence
-     * @param inbox the owners' persistent inboxes
-     * @param idempotency the owners' business idempotency records
-     * @param clock delivery clock
-     * @param deadline how long a handler may take
-     * @param tracing the spans of the deliveries
-     */
-    public CommandDelivery(
-            CommandProviders providers,
-            OwnerPersistenceProvider owners,
-            EventInboxStore inbox,
-            OwnerCommandIdempotency idempotency,
-            Clock clock,
-            Duration deadline,
-            MessageTracing tracing) {
-        this(providers, owners, inbox, idempotency, clock, deadline, tracing, CommandMetrics.NOOP);
-    }
-
-    /**
      * Creates the command delivery core with its meters (standard-link plan point 8).
      *
      * @param providers who provides and who submits each command type
@@ -193,26 +171,6 @@ public final class CommandDelivery {
             .map(provider -> new ConsumedSubscription(provider.pluginId(), provider.command().handlerId(),
                 provider.command().commandType(), ConsumedSubscription.COMMAND))
             .toList();
-    }
-
-    /**
-     * Returns the command types the plugins provide.
-     *
-     * @return the provided command types
-     */
-    public List<String> providedCommandTypes() {
-        return providers.providers().stream().map(provider -> provider.command().commandType()).toList();
-    }
-
-    /**
-     * Delivers a command to its provider, as the in-process transport does.
-     *
-     * @param message the command
-     * @throws EventDeliveryException when the provider did not commit it
-     */
-    public void deliver(CanonicalOutboxMessage message) {
-        PluginRuntimeManager.CommandProvider provider = admit(message);
-        handle(message, provider);
     }
 
     /**

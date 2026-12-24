@@ -23,7 +23,6 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
  * @author Runtime SDK Team
  * @since 3.3.0
  */
-@FunctionalInterface
 public interface OwnerCommandIdempotency {
 
     /**
@@ -54,25 +53,19 @@ public interface OwnerCommandIdempotency {
      * @param idempotencyScope what the key is unique within
      * @param idempotencyKey the business key
      * @return the holder; empty when no command holds the key
-     * @throws UnsupportedOperationException by default: a store whose {@link #reserve} finds keys taken tells which
-     *     commands hold them
      */
-    default Optional<Holder> holder(String ownerId, String handlerId, String idempotencyScope,
-            String idempotencyKey) {
-        throw new UnsupportedOperationException("This store does not tell which command holds a key");
-    }
+    Optional<Holder> holder(String ownerId, String handlerId, String idempotencyScope,
+            String idempotencyKey);
 
     /**
      * Records, in the provider's current transaction, what became of a command that took no key: a duplicate, a
-     * conflict, a rejection or a discard (standard-link plan point 7). A store that keeps no outcomes records
-     * nothing.
+     * conflict, a rejection or a discard (standard-link plan point 7).
      *
      * @param ownerId the providing plugin
      * @param handlerId the handler
      * @param outcome the outcome; its state is not {@code SUCCEEDED}, which the key record tells
      */
-    default void recordOutcome(String ownerId, String handlerId, CommandRecord outcome) {
-    }
+    void recordOutcome(String ownerId, String handlerId, CommandRecord outcome);
 
     /**
      * Finds what a provider recorded about a command: the key it holds, read as {@code SUCCEEDED}, or its outcome
@@ -81,11 +74,9 @@ public interface OwnerCommandIdempotency {
      * @param ownerId the providing plugin
      * @param handlerId the handler
      * @param commandId the command
-     * @return the record; empty when there is none, or the store does not tell
+     * @return the record; empty when there is none
      */
-    default Optional<CommandRecord> find(String ownerId, String handlerId, String commandId) {
-        return Optional.empty();
-    }
+    Optional<CommandRecord> find(String ownerId, String handlerId, String commandId);
 
     /**
      * Returns the tables the retention cleans (Kafka design D34, §14 K16): the providers' command idempotency and
@@ -93,9 +84,7 @@ public interface OwnerCommandIdempotency {
      *
      * @return the tables
      */
-    default List<String> tables() {
-        return List.of();
-    }
+    List<String> tables();
 
     /**
      * Deletes up to {@code limit} records created before the cutoff from one table, in a transaction of its own;
@@ -106,9 +95,7 @@ public interface OwnerCommandIdempotency {
      * @param limit at most this many
      * @return how many were deleted
      */
-    default int purge(String table, OffsetDateTime createdBefore, int limit) {
-        return 0;
-    }
+    int purge(String table, OffsetDateTime createdBefore, int limit);
 
     /**
      * The command that holds a key. Every key keeps the fingerprint of the command that took it (root

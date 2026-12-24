@@ -21,7 +21,6 @@ import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -90,51 +89,6 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate must not be null");
         this.transactionTemplate = Objects.requireNonNull(transactionTemplate, "transactionTemplate must not be null");
         this.tableName = validateTableName(tableName);
-    }
-
-    @Override
-    public void append(CanonicalOutboxMessage message) {
-        Objects.requireNonNull(message, "message must not be null");
-        // event_type is the canonical outbox's name of the message type (root MESSAGE-026); the payload
-        // column is JSON, so PostgreSQL needs an explicit cast from the bound text.
-        jdbcTemplate.update("""
-            INSERT INTO %s (
-                message_id, event_id, message_kind, message_type, event_type, schema_version,
-                reliability, producer_plugin_id, scope, tenant_id, partition_key,
-                occurred_at, correlation_id, causation_id, traceparent, tracestate,
-                payload, status, available_at, attempt_count, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, %s, ?, ?, ?, ?)
-            """.formatted(tableName, jsonPlaceholder()),
-            message.messageId(),
-            message.eventId(),
-            message.messageKind(),
-            message.messageType(),
-            message.messageType(),
-            message.schemaVersion(),
-            message.reliability(),
-            message.producerPluginId(),
-            message.scope(),
-            message.tenantId(),
-            message.partitionKey(),
-            timestamp(message.occurredAt()),
-            message.correlationId(),
-            message.causationId(),
-            message.traceparent(),
-            message.tracestate(),
-            message.payload(),
-            STATUS_PENDING,
-            timestamp(message.occurredAt()),
-            0,
-            timestamp(message.occurredAt()));
-    }
-
-    @Override
-    public List<CanonicalOutboxMessage> claimDue(
-            String relayOwner,
-            OffsetDateTime now,
-            Duration leaseDuration,
-            int batchSize) {
-        return claimDue(relayOwner, now, leaseDuration, batchSize, Set.of());
     }
 
     @Override
@@ -632,20 +586,6 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
     }
 
     private record Candidate(String messageId, String partitionKey, long seq) {
-    }
-
-    private volatile String jsonPlaceholder;
-
-    private String jsonPlaceholder() {
-        String placeholder = jsonPlaceholder;
-        if (placeholder == null) {
-            String product = jdbcTemplate.execute(
-                (ConnectionCallback<String>) connection ->
-                    connection.getMetaData().getDatabaseProductName());
-            placeholder = "PostgreSQL".equals(product) ? "CAST(? AS JSONB)" : "?";
-            jsonPlaceholder = placeholder;
-        }
-        return placeholder;
     }
 
 }

@@ -24,6 +24,7 @@ import io.runtime.orchestrator.event.ConsumedSubscription;
 import io.runtime.orchestrator.event.EventSubscriptionTransport;
 import io.runtime.orchestrator.event.ParkedEvent;
 import io.runtime.orchestrator.event.SubscriptionDelivery;
+import io.runtime.orchestrator.event.conformance.TestStores;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
@@ -46,7 +47,7 @@ class CommandStatusReaderTest {
     private final ParkingBroker broker = new ParkingBroker();
     private boolean providerPresent = true;
 
-    private final CommandProviders providers = new CommandProviders() {
+    private final CommandProviders providers = new TestStores.Providers() {
         @Override
         public boolean ready() {
             return true;
@@ -73,13 +74,7 @@ class CommandStatusReaderTest {
         }
     };
 
-    private final OwnerCommandIdempotency store = new OwnerCommandIdempotency() {
-        @Override
-        public boolean reserve(String ownerId, String handlerId, CanonicalOutboxMessage message, String scope,
-                String key, String fingerprint) {
-            throw new UnsupportedOperationException("statuses only read");
-        }
-
+    private final OwnerCommandIdempotency store = new TestStores.Commands() {
         @Override
         public Optional<CommandRecord> find(String ownerId, String handlerId, String commandId) {
             assertEquals("sample-orders", ownerId);

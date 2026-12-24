@@ -42,9 +42,7 @@ public interface CommandProviders {
      * @param commandType the command type
      * @return its declaration, or empty when none or several plugins declare it
      */
-    default Optional<PluginRuntimeManager.CommandProvider> ownerOf(String commandType) {
-        return providerOf(commandType);
-    }
+    Optional<PluginRuntimeManager.CommandProvider> ownerOf(String commandType);
 
     /**
      * Returns every provided command.
@@ -67,9 +65,7 @@ public interface CommandProviders {
      *
      * @return the statuses; {@link CommandStatuses#NONE} when the host cannot tell
      */
-    default CommandStatuses statuses() {
-        return CommandStatuses.NONE;
-    }
+    CommandStatuses statuses();
 
     /**
      * Reads the providers from the plugin runtime.

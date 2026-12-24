@@ -65,25 +65,6 @@ public record OutboxRelayPolicy(int batchSize, int maxAttempts, Duration leaseDu
     }
 
     /**
-     * Creates a policy with the {@linkplain #DEFAULT_MAX_WAIT default limit} on a wait.
-     */
-    public OutboxRelayPolicy(int batchSize, int maxAttempts, Duration leaseDuration,
-            Duration retryBackoffBase, Duration retryJitterMax, Duration retryBackoffMax) {
-        this(batchSize, maxAttempts, leaseDuration, retryBackoffBase, retryJitterMax, retryBackoffMax, DEFAULT_MAX_WAIT);
-    }
-
-    /**
-     * Creates a policy whose retry wait is bounded by {@link #DEFAULT_RETRY_BACKOFF_MAX}.
-     */
-    public OutboxRelayPolicy(int batchSize, int maxAttempts, Duration leaseDuration,
-            Duration retryBackoffBase, Duration retryJitterMax) {
-        this(batchSize, maxAttempts, leaseDuration, retryBackoffBase, retryJitterMax,
-            retryBackoffBase == null || retryBackoffBase.compareTo(DEFAULT_RETRY_BACKOFF_MAX) <= 0
-                ? DEFAULT_RETRY_BACKOFF_MAX
-                : retryBackoffBase);
-    }
-
-    /**
      * Returns the wait before the next attempt after {@code attempt} failed, without jitter.
      *
      * @param attempt the attempt that failed, counted from 1
@@ -105,12 +86,5 @@ public record OutboxRelayPolicy(int batchSize, int maxAttempts, Duration leaseDu
         Duration base = retryBackoffBase.compareTo(SHORTEST_WAIT) < 0 ? SHORTEST_WAIT : retryBackoffBase;
         Duration longest = retryBackoffMax.compareTo(LONGEST_WAIT) < 0 ? retryBackoffMax : LONGEST_WAIT;
         return RetryBackoff.delay(base, longest.compareTo(base) < 0 ? base : longest, times);
-    }
-
-    /**
-     * Returns conservative defaults for small hosts.
-     */
-    public static OutboxRelayPolicy defaults() {
-        return new OutboxRelayPolicy(25, 6, Duration.ofSeconds(30), Duration.ofSeconds(5), Duration.ofSeconds(5));
     }
 }

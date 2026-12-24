@@ -1273,6 +1273,20 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The empty defaults of the message stores, and the messaging parts' forms only tests used** (standard-link plan
+  §11.1, point 45x-7).
+  - `OutboxMessageStore`, `EventInboxStore`, `OwnerCommandIdempotency` and `CommandProviders` have no default methods. A
+    store that did not write one lost a wait, an outcome or a cleaning without a word. An adapter of your own says what
+    each does; `MessagingPortsTest` keeps it so.
+  - `OutboxMessageStore.append`, which no owner's bus called, and `claimDue` without the types to leave out are gone.
+  - `OutboxRelay`, `OutboxRelayGroup`, `OutboxRelayManagedResource`, `OutboxRelayPolicy`, `MessageRetention`,
+    `EventDelivery` and `CommandDelivery` have the constructors the host calls. The shorter ones left out the tracing,
+    the meters or the answers kept for endpoints.
+  - `EventDelivery.deliverToAll`, `CommandDelivery.deliver`, which only the in-process test double called,
+    `CommandDelivery.providedCommandTypes`, `OutboxRelayPolicy.defaults` and `CommandMessages.encode` without a user
+    are gone. A `ConsumedSubscription` names its kind.
+  - `KafkaHealthIndicator` takes its timeout from the settings. infra-adapter-kafka-core no longer names Micrometer,
+    which it does not use.
 - **The runtime's ways to build and start a host that only tests used** (standard-link plan §11.1, point 45x-6). Each
   left out something a host has, so a test could pass on a host nobody runs. A test builds the parts as the
   auto-configuration does and starts them with `HostBootstrapCoordinator`.

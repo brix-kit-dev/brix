@@ -62,29 +62,6 @@ public final class MessageRetention implements SmartLifecycle {
     private volatile boolean running;
 
     /**
-     * Creates the cleaning and checks the retentions.
-     *
-     * @param outboxes supplies the owner outboxes; may supply {@code null}
-     * @param inboxes supplies the owner inboxes; may supply {@code null}
-     * @param idempotency supplies the providers' idempotency records; may supply {@code null}
-     * @param settings the retentions and the pace
-     * @param brokerRetention how long the broker keeps a published message
-     * @param metrics where passes are reported
-     * @param clock cleaning clock
-     * @throws IllegalStateException when the inbox retention is shorter than the outbox's plus the broker's
-     */
-    public MessageRetention(
-            Supplier<OutboxStoreRegistry> outboxes,
-            Supplier<EventInboxStore> inboxes,
-            Supplier<OwnerCommandIdempotency> idempotency,
-            OutboxRelayProperties.Retention settings,
-            Duration brokerRetention,
-            MessageRetentionMetrics metrics,
-            Clock clock) {
-        this(outboxes, inboxes, idempotency, () -> null, settings, brokerRetention, metrics, clock);
-    }
-
-    /**
      * Creates the cleaning, with the answers kept for endpoints (standard-link plan point 10a), and checks the
      * retentions.
      *

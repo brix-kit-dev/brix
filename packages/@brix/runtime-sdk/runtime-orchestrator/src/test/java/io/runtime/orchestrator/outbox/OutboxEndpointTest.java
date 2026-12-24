@@ -27,6 +27,7 @@ import org.springframework.boot.actuate.endpoint.SecurityContext;
 import org.springframework.boot.actuate.endpoint.web.WebEndpointResponse;
 
 import io.runtime.orchestrator.event.conformance.RecordingMessageAudit;
+import io.runtime.orchestrator.event.conformance.TestStores;
 import io.runtime.orchestrator.outbox.MessageOperationAudit.MessageOperation;
 
 class OutboxEndpointTest {
@@ -232,7 +233,7 @@ class OutboxEndpointTest {
     }
 
     /** An outbox that keeps each message's status, and tells the test what it did. */
-    private final class Store implements OutboxMessageStore {
+    private final class Store implements TestStores.Outbox {
 
         private final Map<String, OutboxMessageState> messages = new LinkedHashMap<>();
         private int limit;
@@ -295,41 +296,6 @@ class OutboxEndpointTest {
             messages.put(eventId, new OutboxMessageState(to, null));
             happened.add(what);
             return true;
-        }
-
-        @Override
-        public void append(CanonicalOutboxMessage message) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public List<CanonicalOutboxMessage> claimDue(String relayOwner, OffsetDateTime now, Duration lease, int batchSize) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void markPublished(String relayOwner, String messageId, OffsetDateTime publishedAt) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void releaseForRetry(String relayOwner, String messageId, OffsetDateTime availableAt, String errorCode) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void releaseUntried(String relayOwner, String messageId) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void park(String relayOwner, String messageId, String errorCode, OffsetDateTime parkedAt) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public OutboxBacklogSnapshot readBacklog(OffsetDateTime now) {
-            throw new UnsupportedOperationException();
         }
     }
 }

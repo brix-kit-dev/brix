@@ -39,8 +39,7 @@ import io.runtime.orchestrator.command.CommandPolicies;
 import io.runtime.orchestrator.command.CommandProviders;
 import io.runtime.orchestrator.command.CommandRecord;
 import io.runtime.orchestrator.command.CommandStatusReader;
-import io.runtime.orchestrator.command.OwnerCommandIdempotency;
-import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
+import io.runtime.orchestrator.event.conformance.TestStores;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.query.QueryPolicies;
 import io.runtime.sdk.capability.EventBusCapability;
@@ -293,13 +292,7 @@ class LeftOutPluginTest {
     }
 
     /** Another host ran plugin-a, which carried out the command. */
-    private static final class RecordsOfPluginA implements OwnerCommandIdempotency {
-
-        @Override
-        public boolean reserve(String ownerId, String handlerId, CanonicalOutboxMessage message, String scope,
-                String key, String fingerprint) {
-            throw new UnsupportedOperationException("a status only reads");
-        }
+    private static final class RecordsOfPluginA implements TestStores.Commands {
 
         @Override
         public Optional<CommandRecord> find(String ownerId, String handlerId, String commandId) {

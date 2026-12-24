@@ -37,6 +37,7 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 
 import io.runtime.orchestrator.event.conformance.RecordingMessageTracing;
+import io.runtime.orchestrator.event.conformance.TestStores;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxTransportException;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
@@ -443,7 +444,8 @@ class InProcessEventTransportTest {
                 return Set.of(EVENT);
             }
         };
-        EventInboxStore store = (owner, handlerId, message) -> inbox.add(owner + "|" + handlerId + "|" + message.eventId());
+        TestStores.Inbox store =
+            (owner, handlerId, message) -> inbox.add(owner + "|" + handlerId + "|" + message.eventId());
         OwnerPersistenceProvider owners = new OwnerPersistenceProvider() {
             @Override
             public Optional<PersistenceCapability> forOwner(String ownerModuleId) {

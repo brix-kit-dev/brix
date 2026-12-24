@@ -29,6 +29,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 import io.runtime.orchestrator.event.conformance.RecordingMessageTracing;
+import io.runtime.orchestrator.event.conformance.TestStores;
+import io.runtime.orchestrator.tracing.MessageTracing;
 
 class OutboxRelayTest {
 
@@ -38,7 +40,7 @@ class OutboxRelayTest {
         3,
         Duration.ofSeconds(30),
         Duration.ofSeconds(5),
-        Duration.ZERO);
+        Duration.ZERO, OutboxRelayPolicy.DEFAULT_RETRY_BACKOFF_MAX, OutboxRelayPolicy.DEFAULT_MAX_WAIT);
 
     @Test
     void publishesClaimedMessageAndFinalizesPublishedStatus() {
@@ -211,7 +213,7 @@ class OutboxRelayTest {
     void theRetryWaitDoublesUpToItsBound() {
         // Root BRX-RS-RESILIENCE-002: exponential backoff with a bound.
         OutboxRelayPolicy policy = new OutboxRelayPolicy(10, 9, Duration.ofSeconds(30), Duration.ofSeconds(5),
-            Duration.ZERO, Duration.ofSeconds(12));
+            Duration.ZERO, Duration.ofSeconds(12), OutboxRelayPolicy.DEFAULT_MAX_WAIT);
         InMemoryStore store = new InMemoryStore();
         OffsetDateTime occurred = OffsetDateTime.now(CLOCK).minusSeconds(1);
         store.append(message("m-1", 0, "key-1", occurred));
@@ -219,7 +221,7 @@ class OutboxRelayTest {
         store.append(message("m-3", 2, "key-3", occurred));
         OutboxRelay relay = new OutboxRelay("relay-a", store, ignored -> {
             throw new OutboxTransportException("KAFKA_TIMEOUT", "timeout", null);
-        }, policy, CLOCK, ignored -> Duration.ZERO, OutboxRelayMetrics.NOOP);
+        }, policy, CLOCK, ignored -> Duration.ZERO, OutboxRelayMetrics.NOOP, MessageTracing.NOOP);
 
         relay.processDueBatch();
 
@@ -278,7 +280,7 @@ class OutboxRelayTest {
                 public void recordWait(String messageType, String errorCode) {
                     waits.add(messageType + " " + errorCode);
                 }
-            });
+            }, MessageTracing.NOOP);
 
         OutboxRelayRunResult result = relay.processDueBatch();
 
@@ -325,7 +327,8 @@ class OutboxRelayTest {
         MovingClock clock = new MovingClock();
         List<String> tried = new ArrayList<>();
         OutboxRelay relay = relay(store, refusing("Refused", tried), new OutboxRelayPolicy(2, 3, Duration.ofSeconds(30),
-            Duration.ofSeconds(5), Duration.ZERO), clock);
+            Duration.ofSeconds(5), Duration.ZERO, OutboxRelayPolicy.DEFAULT_RETRY_BACKOFF_MAX,
+                OutboxRelayPolicy.DEFAULT_MAX_WAIT), clock);
 
         relay.processDueBatch();
         clock.forward(Duration.ofSeconds(1));
@@ -428,7 +431,7 @@ class OutboxRelayTest {
         store.append(typed("m-a", "Refused", "key-1", OffsetDateTime.now(CLOCK).minusSeconds(1)));
         MovingClock clock = new MovingClock();
         OutboxRelay relay = new OutboxRelay("relay-a", store, refusing("Refused", new ArrayList<>()), POLICY, clock,
-            times -> Duration.ofMillis(times), OutboxRelayMetrics.NOOP);
+            times -> Duration.ofMillis(times), OutboxRelayMetrics.NOOP, MessageTracing.NOOP);
 
         for (int times = 1; times <= 7; times++) {
             relay.processDueBatch();
@@ -740,9 +743,9 @@ class OutboxRelayTest {
         store.add("m-6", 0);
 
         List<CanonicalOutboxMessage> firstClaim =
-            store.claimDue("relay-a", OffsetDateTime.now(CLOCK), Duration.ofSeconds(30), 1);
+            store.claimDue("relay-a", OffsetDateTime.now(CLOCK), Duration.ofSeconds(30), 1, Set.of());
         List<CanonicalOutboxMessage> secondClaim =
-            store.claimDue("relay-b", OffsetDateTime.now(CLOCK).plusSeconds(1), Duration.ofSeconds(30), 1);
+            store.claimDue("relay-b", OffsetDateTime.now(CLOCK).plusSeconds(1), Duration.ofSeconds(30), 1, Set.of());
 
         assertEquals(1, firstClaim.size());
         assertTrue(secondClaim.isEmpty());
@@ -759,7 +762,8 @@ class OutboxRelayTest {
     }
 
     private static OutboxRelay relay(InMemoryStore store, OutboxTransport transport, OutboxRelayPolicy policy, Clock clock) {
-        return new OutboxRelay("relay-a", store, transport, policy, clock, ignored -> Duration.ZERO, OutboxRelayMetrics.NOOP);
+        return new OutboxRelay("relay-a", store, transport, policy, clock, ignored -> Duration.ZERO,
+            OutboxRelayMetrics.NOOP, MessageTracing.NOOP);
     }
 
     /** A transport that takes every type but one, and records what it was asked to send. */
@@ -817,7 +821,7 @@ class OutboxRelayTest {
             attemptCount);
     }
 
-    private static final class InMemoryStore implements OutboxMessageStore {
+    private static final class InMemoryStore implements TestStores.Outbox {
 
         private final Map<String, StoredMessage> records = new HashMap<>();
 
@@ -860,18 +864,8 @@ class OutboxRelayTest {
             return records.get(id).claimedMessage;
         }
 
-        @Override
-        public void append(CanonicalOutboxMessage message) {
+        void append(CanonicalOutboxMessage message) {
             records.put(message.messageId(), new StoredMessage(message));
-        }
-
-        @Override
-        public List<CanonicalOutboxMessage> claimDue(
-                String relayOwner,
-                OffsetDateTime now,
-                Duration leaseDuration,
-                int batchSize) {
-            return claimDue(relayOwner, now, leaseDuration, batchSize, Set.of());
         }
 
         @Override

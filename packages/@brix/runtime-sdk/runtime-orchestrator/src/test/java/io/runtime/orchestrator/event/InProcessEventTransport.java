@@ -7,6 +7,7 @@ package io.runtime.orchestrator.event;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 
 
@@ -14,6 +15,7 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxTransport;
 import io.runtime.orchestrator.outbox.OutboxTransportException;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
+import io.runtime.orchestrator.tracing.MessageTracing;
 
 /**
  * Delivers a claimed outbox event to its subscribers in this process (P4 design D11, §7.3), through the
@@ -84,7 +86,7 @@ public final class InProcessEventTransport implements OutboxTransport {
             Clock clock,
             Duration deadline,
             EventDeliveryScopes scopes) {
-        this(new EventDelivery(subscribers, owners, inbox, clock, deadline, scopes));
+        this(new EventDelivery(subscribers, owners, inbox, clock, deadline, scopes, MessageTracing.NOOP));
     }
 
     /** Ready once the plugins have started; before that no publisher or subscriber is known. */
@@ -102,7 +104,8 @@ public final class InProcessEventTransport implements OutboxTransport {
     @Override
     public void publish(CanonicalOutboxMessage message) {
         try {
-            delivery.deliverToAll(message);
+            consumers(message).forEach(consumer ->
+                delivery.deliverTo(consumer.pluginId(), consumer.handlerId(), message));
         } catch (EventDeliveryException failure) {
             if (SubscriptionDelivery.unavailable(failure)) {
                 // Not the event's fault: the relay waits for the subscriber without spending an attempt (§14 K11).
@@ -111,5 +114,21 @@ public final class InProcessEventTransport implements OutboxTransport {
             throw new OutboxTransportException(failure.errorCode(), failure.getMessage(), failure.getCause(),
                 failure.permanent());
         }
+    }
+
+    /** The subscriptions to an event's type, or the consumer of a command. */
+    private List<ConsumedSubscription> consumers(CanonicalOutboxMessage message) {
+        if ("EVENT".equals(message.messageKind())) {
+            return delivery.subscriptions().stream()
+                .filter(declared -> declared.subscription().eventType().equals(message.messageType()))
+                .map(declared -> new ConsumedSubscription(declared.pluginId(), declared.subscription().handlerId(),
+                    message.messageType(), ConsumedSubscription.EVENT))
+                .toList();
+        }
+        List<ConsumedSubscription> provided = delivery.commandProvisions().stream()
+            .filter(provision -> provision.eventType().equals(message.messageType())).toList();
+        // Without a consumer the core says why it takes no such command.
+        return provided.isEmpty() ? List.of(new ConsumedSubscription("none", "none", message.messageType(),
+            ConsumedSubscription.COMMAND)) : provided;
     }
 }

@@ -82,7 +82,7 @@ class SampleDiscardedMessageEndToEndTest {
     private static final String CANCEL_ORDER = "sample-orders.cancel-order";
     private static final String PREPARE_SHIPMENT = "sample-shipping.prepare-shipment.v1";
     private static final String SHIPMENTS =
-        new ConsumedSubscription("sample-shipping", PREPARE_SHIPMENT, ORDER_PLACED).name();
+        new ConsumedSubscription("sample-shipping", PREPARE_SHIPMENT, ORDER_PLACED, ConsumedSubscription.EVENT).name();
     private static final String CANCELLATIONS = new ConsumedSubscription("sample-orders",
         "sample-orders.cancel-order.v1", CANCEL_ORDER, ConsumedSubscription.COMMAND).name();
 

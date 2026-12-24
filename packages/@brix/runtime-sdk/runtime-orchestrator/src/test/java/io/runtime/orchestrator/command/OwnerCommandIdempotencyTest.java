@@ -26,13 +26,4 @@ class OwnerCommandIdempotencyTest {
         assertThrows(NullPointerException.class, () -> new OwnerCommandIdempotency.Holder("c-1", null));
         assertThrows(NullPointerException.class, () -> new OwnerCommandIdempotency.Holder(null, FINGERPRINT));
     }
-
-    @Test
-    void aStoreThatDoesNotTellWhoHoldsAKeySaysSo() {
-        // An empty answer means that no command holds the key, so a store that cannot tell does not answer empty.
-        OwnerCommandIdempotency store = (ownerId, handlerId, message, scope, key, fingerprint) -> false;
-
-        assertThrows(UnsupportedOperationException.class, () -> store.holder("app-stock", "reserve-stock.v1",
-            "app-orders|platform|ReserveStock", "order-7"));
-    }
 }

@@ -30,15 +30,10 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import org.junit.jupiter.api.Test;
 
 /**
- * The runtime itself uses every constructor of its classes (convergence list 45x-6). One that only tests call builds a
- * host nobody runs: without the owners' units of work, the grants or the providers' access policies.
+ * The runtime itself uses every constructor of its classes (convergence list 45x-6 and 45x-7). One that only tests call
+ * builds a host nobody runs: without the owners' units of work, the grants or the providers' access policies.
  */
 class RuntimeConstructorsTest {
-
-    /** The parts of the runtime a host is built from and started with. */
-    private static final List<String> PACKAGES = List.of("io.runtime.orchestrator.bootstrap",
-        "io.runtime.orchestrator.endpoint", "io.runtime.orchestrator.internalcontract",
-        "io.runtime.orchestrator.operational", "io.runtime.orchestrator.plugin");
 
     @Test
     void theRuntimeUsesEachConstructorOfAClassWithSeveral() {
@@ -46,7 +41,7 @@ class RuntimeConstructorsTest {
             .importPackages("io.runtime.orchestrator");
 
         List<String> onlyTests = runtime.stream()
-            .filter(type -> PACKAGES.contains(type.getPackageName()) && !type.isRecord())
+            .filter(type -> !type.isRecord())
             .flatMap(type -> unused(type).stream()).map(JavaConstructor::getFullName).sorted().toList();
 
         assertEquals(List.of(), onlyTests);

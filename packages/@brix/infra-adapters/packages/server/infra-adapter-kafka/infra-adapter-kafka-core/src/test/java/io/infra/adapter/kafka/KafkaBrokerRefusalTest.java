@@ -41,8 +41,10 @@ import io.infra.adapter.kafka.config.KafkaEventBusProperties;
 import io.runtime.orchestrator.event.conformance.InMemoryOutboxStore;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxRelay;
+import io.runtime.orchestrator.outbox.OutboxRelayMetrics;
 import io.runtime.orchestrator.outbox.OutboxRelayPolicy;
 import io.runtime.orchestrator.outbox.OutboxTransportException;
+import io.runtime.orchestrator.tracing.MessageTracing;
 
 /**
  * Standard-link plan §10.28, on a broker with the adapter's own producer: what Kafka refuses reaches the relay as what
@@ -132,8 +134,9 @@ class KafkaBrokerRefusalTest {
             sender.acceptedAfterAWhile("Taken");
             InMemoryOutboxStore outbox = new InMemoryOutboxStore();
             OutboxRelayPolicy twoAttempts = new OutboxRelayPolicy(25, 2, Duration.ofSeconds(30), Duration.ofMillis(100),
-                Duration.ZERO);
-            OutboxRelay relay = new OutboxRelay("relay", outbox, sender.transport, twoAttempts, Clock.systemUTC());
+                Duration.ZERO, OutboxRelayPolicy.DEFAULT_RETRY_BACKOFF_MAX, OutboxRelayPolicy.DEFAULT_MAX_WAIT);
+            OutboxRelay relay = new OutboxRelay("relay", outbox, sender.transport, twoAttempts, Clock.systemUTC(),
+                OutboxRelayMetrics.NOOP, MessageTracing.NOOP);
             CanonicalOutboxMessage first = message("Refused", "key-1");
             CanonicalOutboxMessage second = message("Refused", "key-2");
             CanonicalOutboxMessage other = message("Taken", "key-3");

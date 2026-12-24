@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 
+import io.runtime.orchestrator.command.CommandMetrics;
 import io.runtime.sdk.plugin.CommandInvocation;
 import io.runtime.sdk.plugin.CommandHandler;
 import io.runtime.manifest.version.BrixRange;
@@ -40,7 +41,6 @@ import io.runtime.orchestrator.command.OwnerCommandIdempotency;
 import io.runtime.orchestrator.event.EventSubscriptionTransport;
 import io.runtime.sdk.command.CommandStatus;
 import io.runtime.orchestrator.event.EventDelivery;
-import io.runtime.orchestrator.event.EventInboxStore;
 import io.runtime.orchestrator.event.EventSubscribers;
 import io.runtime.orchestrator.event.MessagePayloads;
 import io.runtime.orchestrator.event.PayloadLimit;
@@ -180,7 +180,8 @@ public final class ConformanceWorld {
     };
     private final RecordingMessageTracing tracing = new RecordingMessageTracing();
     private volatile OutboxRelayPolicy policy =
-        new OutboxRelayPolicy(10, 3, Duration.ofSeconds(10), Duration.ofMillis(100), Duration.ZERO);
+        new OutboxRelayPolicy(10, 3, Duration.ofSeconds(10), Duration.ofMillis(100), Duration.ZERO,
+            OutboxRelayPolicy.DEFAULT_RETRY_BACKOFF_MAX, OutboxRelayPolicy.DEFAULT_MAX_WAIT);
     private final Set<String> inbox = ConcurrentHashMap.newKeySet();
     private final List<Handled> handled = new CopyOnWriteArrayList<>();
     private final List<String> handledCommands = new CopyOnWriteArrayList<>();
@@ -240,7 +241,7 @@ public final class ConformanceWorld {
         }
     };
 
-    private final EventInboxStore inboxStore = (owner, handlerId, message) -> {
+    private final TestStores.Inbox inboxStore = (owner, handlerId, message) -> {
         Transaction current = transaction.get();
         if (current == null) {
             throw new IllegalStateException("the inbox is written in the subscriber's unit of work");
@@ -347,7 +348,7 @@ public final class ConformanceWorld {
             new PolicyEventDeliveryScopes(() -> identities, () -> policyAudit), tracing)
             .deliveringCommandsWith(new CommandDelivery(commandProviders(),
                 owner -> SUBSCRIBER.equals(owner) ? Optional.of(persistence) : Optional.empty(), inboxStore,
-                commandRecords, Clock.systemUTC(), deadline, tracing));
+                commandRecords, Clock.systemUTC(), deadline, tracing, CommandMetrics.NOOP));
     }
 
     /**
@@ -776,7 +777,7 @@ public final class ConformanceWorld {
     }
 
     private CommandProviders commandProviders() {
-        return new CommandProviders() {
+        return new TestStores.Providers() {
             @Override
             public boolean ready() {
                 return pluginsStarted;
@@ -898,7 +899,7 @@ public final class ConformanceWorld {
      * handled command holds, and the outcome of each command that took none (root BRX-RS-MESSAGE-014; standard-link
      * plan point 7).
      */
-    private final class CommandRecords implements OwnerCommandIdempotency {
+    private final class CommandRecords implements TestStores.Commands {
 
         @Override
         public boolean reserve(String owner, String handlerId, CanonicalOutboxMessage message, String scope,

@@ -78,9 +78,9 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 class KafkaParkingLotTest {
 
     private static final ConsumedSubscription INVOICES =
-        new ConsumedSubscription("billing", "invoice-on-order.v1", "OrderPlaced");
+        new ConsumedSubscription("billing", "invoice-on-order.v1", "OrderPlaced", ConsumedSubscription.EVENT);
     private static final ConsumedSubscription RECEIPTS =
-        new ConsumedSubscription("mailing", "receipt-on-order.v1", "OrderPlaced");
+        new ConsumedSubscription("mailing", "receipt-on-order.v1", "OrderPlaced", ConsumedSubscription.EVENT);
     private static final String INVOICES_PARKED = "brix.parked.billing.invoice-on-order.v1";
     private static final String RECEIPTS_PARKED = "brix.parked.mailing.receipt-on-order.v1";
     private static final String EVENTS = "brix.event.OrderPlaced";

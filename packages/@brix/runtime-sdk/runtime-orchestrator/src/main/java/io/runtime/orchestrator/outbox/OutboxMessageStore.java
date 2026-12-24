@@ -29,13 +29,6 @@ import java.util.Set;
 public interface OutboxMessageStore {
 
     /**
-     * Appends a canonical message in the caller's active Owner transaction.
-     *
-     * @param message canonical message to append
-     */
-    void append(CanonicalOutboxMessage message);
-
-    /**
      * Atomically claims due messages: what has been due longest first, and what came due together in the order the
      * outbox recorded it. A message that waited or is retried goes behind the messages already due, so it does not keep
      * them from their turn (standard-link plan §10.28, D87).
@@ -45,23 +38,9 @@ public interface OutboxMessageStore {
      * has left. Other due messages of one key are claimed together, in order. This holds when several relays claim from
      * the same outbox at once.</p>
      *
-     * @param relayOwner the claim token of this pass
-     * @param now claim timestamp
-     * @param leaseDuration lease duration
-     * @param batchSize maximum number of messages
-     * @return claimed messages
-     */
-    List<CanonicalOutboxMessage> claimDue(
-            String relayOwner,
-            OffsetDateTime now,
-            Duration leaseDuration,
-            int batchSize);
-
-    /**
-     * Claims due messages as {@link #claimDue(String, OffsetDateTime, Duration, int)} does, leaving out some message
-     * types: their messages stay pending and take no place in the batch, so a type the transport cannot take now does
-     * not hold back the others (standard-link plan §10.28). A later message of a left-out message's partition key stays
-     * behind it, whatever its type. A store that cannot leave types out may claim them: the relay hands them back.
+     * <p>Messages of a left-out type stay pending and take no place in the batch, so a type the transport cannot take
+     * now does not hold back the others (standard-link plan §10.28). A later message of a left-out message's partition
+     * key stays behind it, whatever its type.</p>
      *
      * @param relayOwner the claim token of this pass
      * @param now claim timestamp
@@ -70,14 +49,12 @@ public interface OutboxMessageStore {
      * @param leftOutTypes message types not to claim
      * @return claimed messages
      */
-    default List<CanonicalOutboxMessage> claimDue(
+    List<CanonicalOutboxMessage> claimDue(
             String relayOwner,
             OffsetDateTime now,
             Duration leaseDuration,
             int batchSize,
-            Set<String> leftOutTypes) {
-        return claimDue(relayOwner, now, leaseDuration, batchSize);
-    }
+            Set<String> leftOutTypes);
 
     /**
      * Marks a claimed message as published.
@@ -117,9 +94,7 @@ public interface OutboxMessageStore {
      * @param availableAt when to try again
      * @param errorCode why it waits
      */
-    default void releaseWaiting(String relayOwner, String messageId, OffsetDateTime availableAt, String errorCode) {
-        releaseUntried(relayOwner, messageId);
-    }
+    void releaseWaiting(String relayOwner, String messageId, OffsetDateTime availableAt, String errorCode);
 
     /**
      * Parks a claimed message after retry exhaustion or permanent failure.
@@ -163,9 +138,7 @@ public interface OutboxMessageStore {
      * @param eventId the event or command id
      * @return its status and publication time, or empty when the outbox does not hold it
      */
-    default Optional<OutboxMessageState> find(String eventId) {
-        return Optional.empty();
-    }
+    Optional<OutboxMessageState> find(String eventId);
 
     /**
      * Discards a parked message: it stays as DISCARDED until the retention removes it, and is never sent (D33).
@@ -174,9 +147,7 @@ public interface OutboxMessageStore {
      * @param now discard time
      * @return whether a parked message was discarded
      */
-    default boolean discardParked(String eventId, OffsetDateTime now) {
-        throw new UnsupportedOperationException("This outbox store cannot discard messages");
-    }
+    boolean discardParked(String eventId, OffsetDateTime now);
 
     /**
      * Makes a published message due again, with its event id and a fresh attempt budget, for example after the broker
@@ -188,9 +159,7 @@ public interface OutboxMessageStore {
      * @param publishedSince the message must have been published at or after this
      * @return whether a published message was made due again
      */
-    default boolean republish(String eventId, OffsetDateTime now, OffsetDateTime publishedSince) {
-        throw new UnsupportedOperationException("This outbox store cannot republish messages");
-    }
+    boolean republish(String eventId, OffsetDateTime now, OffsetDateTime publishedSince);
 
     /**
      * Deletes published and discarded messages older than the cutoff (root BRX-RS-MESSAGE-026; Kafka design D34).
@@ -199,7 +168,5 @@ public interface OutboxMessageStore {
      * @param limit at most this many
      * @return how many were deleted
      */
-    default int purge(OffsetDateTime before, int limit) {
-        return 0;
-    }
+    int purge(OffsetDateTime before, int limit);
 }

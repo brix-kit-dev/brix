@@ -21,6 +21,7 @@ import java.util.concurrent.CompletableFuture;
 
 import org.junit.jupiter.api.Test;
 
+import io.runtime.orchestrator.event.conformance.TestStores;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
@@ -64,7 +65,7 @@ class PluginCommandCapabilityTest {
         return new CommandStatus(commandId, CommandStatus.State.SUCCEEDED, null, null, Instant.EPOCH);
     };
 
-    private final CommandProviders providers = new CommandProviders() {
+    private final CommandProviders providers = new TestStores.Providers() {
         @Override
         public boolean ready() {
             return true;

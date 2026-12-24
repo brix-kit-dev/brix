@@ -56,7 +56,7 @@ class KafkaNewSubscriptionStartTest {
         Duration.ofSeconds(10));
 
     private static final ConsumedSubscription ORDERS =
-        new ConsumedSubscription("billing", "order-placed.v1", "OrderPlaced");
+        new ConsumedSubscription("billing", "order-placed.v1", "OrderPlaced", ConsumedSubscription.EVENT);
 
     private static EmbeddedKafkaBroker kafka;
 
@@ -75,7 +75,8 @@ class KafkaNewSubscriptionStartTest {
     void aNewGroupStartsAtItsRegistrationAndAnExistingOneKeepsItsPosition() throws Exception {
         Map<String, Object> client = Map.of(CommonClientConfigs.BOOTSTRAP_SERVERS_CONFIG, kafka.getBrokersAsString());
         KafkaEventTopics topics = new KafkaEventTopics("start-");
-        ConsumedSubscription existing = new ConsumedSubscription("shipping", "order-placed.v1", "OrderPlaced");
+        ConsumedSubscription existing =
+            new ConsumedSubscription("shipping", "order-placed.v1", "OrderPlaced", ConsumedSubscription.EVENT);
         String topic = topics.eventTopic("OrderPlaced");
         try (KafkaEventBroker broker = new KafkaEventBroker(Admin.create(client), topics, SETTINGS, Clock.systemUTC());
                 KafkaProducer<String, String> producer = producer(client)) {
@@ -109,8 +110,10 @@ class KafkaNewSubscriptionStartTest {
         KafkaEventTopics topics = new KafkaEventTopics("forgotten-");
         ConsumedSubscription cancellations =
             new ConsumedSubscription("orders", "cancel-order.v1", "orders.cancel", ConsumedSubscription.COMMAND);
-        ConsumedSubscription staying = new ConsumedSubscription("shipping", "order-placed.v1", "OrderPlaced");
-        ConsumedSubscription newcomer = new ConsumedSubscription("auditing", "order-placed.v1", "OrderPlaced");
+        ConsumedSubscription staying =
+            new ConsumedSubscription("shipping", "order-placed.v1", "OrderPlaced", ConsumedSubscription.EVENT);
+        ConsumedSubscription newcomer =
+            new ConsumedSubscription("auditing", "order-placed.v1", "OrderPlaced", ConsumedSubscription.EVENT);
         String placed = topics.topicOf(ORDERS);
         String cancelled = topics.topicOf(cancellations);
         long longAgo = Instant.now().minus(Duration.ofHours(2)).toEpochMilli();

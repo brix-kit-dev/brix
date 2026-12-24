@@ -33,15 +33,13 @@ public final class InMemoryOutboxStore implements OutboxMessageStore {
 
     private final List<Row> rows = new ArrayList<>();
 
-    @Override
+    /**
+     * Holds a message, as the owner's bus writes it in the owner's unit of work.
+     *
+     * @param message the message
+     */
     public synchronized void append(CanonicalOutboxMessage message) {
         rows.add(new Row(message));
-    }
-
-    @Override
-    public synchronized List<CanonicalOutboxMessage> claimDue(
-            String relayOwner, OffsetDateTime now, Duration leaseDuration, int batchSize) {
-        return claimDue(relayOwner, now, leaseDuration, batchSize, Set.of());
     }
 
     @Override

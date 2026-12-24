@@ -40,16 +40,6 @@ public final class OutboxRelayManagedResource implements SmartLifecycle {
     private volatile RuntimeException lastFailure;
 
     /**
-     * Creates a managed relay resource.
-     *
-     * @param relay relay instance
-     * @param pollDelay fixed delay between polling passes
-     */
-    public OutboxRelayManagedResource(OutboxRelay relay, Duration pollDelay) {
-        this(relay, pollDelay, "brix-outbox-relay");
-    }
-
-    /**
      * Creates the polling loop of one relay.
      *
      * @param relay the relay

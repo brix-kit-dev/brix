@@ -59,7 +59,7 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 class KafkaParkingCompactionTest {
 
     private static final ConsumedSubscription INVOICES =
-        new ConsumedSubscription("billing", "invoice-on-order.v1", "OrderPlaced");
+        new ConsumedSubscription("billing", "invoice-on-order.v1", "OrderPlaced", ConsumedSubscription.EVENT);
 
     private static EmbeddedKafkaBroker kafka;
 

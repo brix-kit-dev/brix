@@ -84,26 +84,6 @@ public final class EventDelivery {
     private volatile boolean stopped;
 
     /**
-     * Creates the delivery core.
-     *
-     * @param subscribers who publishes and subscribes to each event type
-     * @param owners each subscriber's owner persistence
-     * @param inbox the owners' persistent inboxes
-     * @param clock delivery clock
-     * @param deadline how long a handler may take; shorter than the relay's lease
-     * @param scopes the scope of each delivery
-     */
-    public EventDelivery(
-            EventSubscribers subscribers,
-            OwnerPersistenceProvider owners,
-            EventInboxStore inbox,
-            Clock clock,
-            Duration deadline,
-            EventDeliveryScopes scopes) {
-        this(subscribers, owners, inbox, clock, deadline, scopes, MessageTracing.NOOP);
-    }
-
-    /**
      * Creates the delivery core, which handles each delivery in its CONSUMER span (root BRX-RS-OTEL-002).
      *
      * @param subscribers who publishes and subscribes to each event type
@@ -214,27 +194,6 @@ public final class EventDelivery {
      */
     public Set<String> publishedEventTypes() {
         return subscribers.publishedEventTypes();
-    }
-
-    /**
-     * Delivers an event to every subscriber of its type, as the in-process transport does. Every subscriber
-     * is judged before any handles the event, so an event one of them cannot accept reaches none.
-     *
-     * @param message the event
-     * @throws EventDeliveryException when a subscriber did not commit the event
-     */
-    public void deliverToAll(CanonicalOutboxMessage message) {
-        if (isCommand(message)) {
-            commandsFor(message).deliver(message);
-            return;
-        }
-        List<EventSubscribers.DeclaredSubscriber> declared = subscribers.subscribersOf(admit(message));
-        for (EventSubscribers.DeclaredSubscriber subscriber : declared) {
-            accept(message, subscriber);
-        }
-        for (EventSubscribers.DeclaredSubscriber subscriber : declared) {
-            deliver(message, subscriber.handler());
-        }
     }
 
     /**

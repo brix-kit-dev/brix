@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 
 import io.runtime.orchestrator.command.OwnerCommandIdempotency;
 import io.runtime.orchestrator.event.EventInboxStore;
+import io.runtime.orchestrator.event.conformance.TestStores;
 
 class MessageRetentionTest {
 
@@ -141,7 +142,7 @@ class MessageRetentionTest {
     void aPassThatFailsAsAWholeIsReportedForAllTables() {
         MessageRetention retention = new MessageRetention(() -> {
             throw new IllegalStateException("the outbox stores are not available");
-        }, () -> null, () -> null, settings, Duration.ZERO, metrics, Clock.fixed(NOW, ZoneOffset.UTC));
+        }, () -> null, () -> null, () -> null, settings, Duration.ZERO, metrics, Clock.fixed(NOW, ZoneOffset.UTC));
 
         retention.pass();
 
@@ -161,7 +162,8 @@ class MessageRetentionTest {
 
     @Test
     void withoutStoresThereIsNothingToClean() {
-        MessageRetention retention = new MessageRetention(() -> null, () -> null, () -> null, settings, Duration.ZERO,
+        MessageRetention retention =
+            new MessageRetention(() -> null, () -> null, () -> null, () -> null, settings, Duration.ZERO,
             metrics, Clock.fixed(NOW, ZoneOffset.UTC));
 
         assertEquals(Map.of(), retention.purgeOnce());
@@ -182,7 +184,7 @@ class MessageRetentionTest {
         EventInboxStore inboxes = new EventInboxStore() {
             @Override
             public boolean insertProcessed(String ownerId, String handlerId, CanonicalOutboxMessage message) {
-                throw new UnsupportedOperationException();
+                throw new UnsupportedOperationException("the retention only cleans");
             }
 
             @Override
@@ -195,13 +197,7 @@ class MessageRetentionTest {
                 return inbox.delete(processedBefore, limit);
             }
         };
-        OwnerCommandIdempotency commands = new OwnerCommandIdempotency() {
-            @Override
-            public boolean reserve(String ownerId, String handlerId, CanonicalOutboxMessage message, String scope,
-                    String key, String fingerprint) {
-                throw new UnsupportedOperationException();
-            }
-
+        OwnerCommandIdempotency commands = new TestStores.Commands() {
             @Override
             public List<String> tables() {
                 return List.of("shop_command_idempotency");
@@ -212,7 +208,8 @@ class MessageRetentionTest {
                 return idempotency.delete(createdBefore, limit);
             }
         };
-        return new MessageRetention(() -> outboxes, () -> inboxes, () -> commands, settings, Duration.ofDays(7),
+        return new MessageRetention(() -> outboxes, () -> inboxes, () -> commands, () -> null, settings,
+            Duration.ofDays(7),
             metrics, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -240,57 +237,10 @@ class MessageRetentionTest {
         }
 
         OutboxMessageStore asOutbox() {
-            return new OutboxMessageStore() {
+            return new TestStores.Outbox() {
                 @Override
                 public int purge(OffsetDateTime before, int limit) {
                     return delete(before, limit);
-                }
-
-                @Override
-                public void append(CanonicalOutboxMessage message) {
-                    throw new UnsupportedOperationException();
-                }
-
-                @Override
-                public List<CanonicalOutboxMessage> claimDue(String relayOwner, OffsetDateTime now, Duration lease,
-                        int batchSize) {
-                    throw new UnsupportedOperationException();
-                }
-
-                @Override
-                public void markPublished(String relayOwner, String messageId, OffsetDateTime publishedAt) {
-                    throw new UnsupportedOperationException();
-                }
-
-                @Override
-                public void releaseForRetry(String relayOwner, String messageId, OffsetDateTime availableAt,
-                        String errorCode) {
-                    throw new UnsupportedOperationException();
-                }
-
-                @Override
-                public void releaseUntried(String relayOwner, String messageId) {
-                    throw new UnsupportedOperationException();
-                }
-
-                @Override
-                public void park(String relayOwner, String messageId, String errorCode, OffsetDateTime parkedAt) {
-                    throw new UnsupportedOperationException();
-                }
-
-                @Override
-                public OutboxBacklogSnapshot readBacklog(OffsetDateTime now) {
-                    throw new UnsupportedOperationException();
-                }
-
-                @Override
-                public List<ParkedOutboxMessage> listParked(int limit) {
-                    throw new UnsupportedOperationException();
-                }
-
-                @Override
-                public boolean replayParked(String eventId, OffsetDateTime now) {
-                    throw new UnsupportedOperationException();
                 }
             };
         }

@@ -33,7 +33,7 @@ class CommandMessagesTest {
     @Test
     void theProviderReadsThePayloadWithEveryDigitAndScale() {
         CommandMessages.Decoded decoded = CommandMessages.decode(
-            CommandMessages.encode(PayloadVectors.CHARGE, "ChargeCard", "o-7"), Charge.class);
+            CommandMessages.encode(PayloadVectors.CHARGE, "ChargeCard", "o-7", null), Charge.class);
 
         assertEquals(PayloadVectors.CHARGE, decoded.payload(), "every member as sent: amount 10.50, not 10.5");
         assertEquals("o-7", decoded.idempotencyKey());
@@ -45,7 +45,7 @@ class CommandMessagesTest {
         // As the host's mapper wrote it: a null member, and the members in another order.
         String before = "{\"payload\":" + PayloadVectors.CHARGE_REWRITTEN.replace("{\"line\"", "{\"note\": null, \"line\"")
             + ",\"idempotencyScope\":\"order\",\"idempotencyKey\":\"o-7\"}";
-        String now = CommandMessages.encode(PayloadVectors.CHARGE, "ChargeCard", "o-7");
+        String now = CommandMessages.encode(PayloadVectors.CHARGE, "ChargeCard", "o-7", null);
 
         assertEquals(PayloadVectors.CHARGE, CommandMessages.decode(before, Charge.class).payload());
         assertEquals(CommandMessages.decode(now, Charge.class).fingerprint(),

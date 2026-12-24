@@ -43,6 +43,8 @@ import io.runtime.orchestrator.event.InProcessEventTransport;
 import io.runtime.orchestrator.event.ParkedEvent;
 import io.runtime.orchestrator.event.SubscriptionDelivery;
 import io.runtime.orchestrator.event.TransportBestEffortSender;
+import io.runtime.orchestrator.event.conformance.TestStores;
+import io.runtime.orchestrator.tracing.MessageTracing;
 
 /**
  * Contract tests for the Spring Host path that assembles the L2B relay.
@@ -51,6 +53,10 @@ import io.runtime.orchestrator.event.TransportBestEffortSender;
  * @since 3.0.10
  */
 class OutboxRelayAutoConfigurationTest {
+
+    /** The policy of a host that sets nothing. */
+    private static final OutboxRelayPolicy POLICY =
+        new OutboxRelayAutoConfiguration().outboxRelayPolicy(new OutboxRelayProperties());
 
     @Test
     void theLimitOfAWaitComesFromThePropertiesAndHasADefault() {
@@ -75,7 +81,7 @@ class OutboxRelayAutoConfigurationTest {
             outbox -> {
                 metered.add(outbox);
                 return OutboxRelayMetrics.NOOP;
-            });
+            }, MessageTracing.NOOP);
 
         assertEquals(25, policy.batchSize());
         assertDoesNotThrow(group::start);
@@ -98,9 +104,9 @@ class OutboxRelayAutoConfigurationTest {
                 stopped.set(true);
             }
         };
-        OutboxRelayGroup group = new OutboxRelayGroup(properties(), OutboxRelayPolicy.defaults(),
+        OutboxRelayGroup group = new OutboxRelayGroup(properties(), POLICY,
             () -> () -> java.util.Map.of("platform_tenant_outbox", new EmptyOutboxMessageStore()), () -> transport,
-            OutboxRelayMetricsFactory.NOOP);
+            OutboxRelayMetricsFactory.NOOP, MessageTracing.NOOP);
         group.start();
 
         group.stop();
@@ -176,7 +182,7 @@ class OutboxRelayAutoConfigurationTest {
         // Kafka design §4.3: events sent to a broker nobody reads from would wait there unseen.
         OutboxRelayProperties properties = properties();
         properties.setTransport("kafka");
-        EventSubscriptionGroup group = new EventSubscriptionGroup(properties, OutboxRelayPolicy.defaults(),
+        EventSubscriptionGroup group = new EventSubscriptionGroup(properties, POLICY,
             OutboxRelayAutoConfigurationTest::pluginsNotStarted, () -> null, EventSubscriptionMetricsFactory.NOOP);
 
         assertTrue(assertThrows(IllegalStateException.class, group::start).getMessage()
@@ -187,7 +193,7 @@ class OutboxRelayAutoConfigurationTest {
     void withTheInProcessTransportTheRelayDeliversAndNoSubscriptionIsConsumed() {
         OutboxRelayProperties properties = properties();
         properties.setTransport(OutboxRelayAutoConfiguration.IN_PROCESS);
-        EventSubscriptionGroup group = new EventSubscriptionGroup(properties, OutboxRelayPolicy.defaults(),
+        EventSubscriptionGroup group = new EventSubscriptionGroup(properties, POLICY,
             () -> null, () -> null, EventSubscriptionMetricsFactory.NOOP);
 
         assertDoesNotThrow(group::start);
@@ -196,9 +202,9 @@ class OutboxRelayAutoConfigurationTest {
 
     @Test
     void enabledRelayRequiresStableOwnerIdentity() {
-        OutboxRelayGroup group = new OutboxRelayGroup(new OutboxRelayProperties(), OutboxRelayPolicy.defaults(),
+        OutboxRelayGroup group = new OutboxRelayGroup(new OutboxRelayProperties(), POLICY,
             () -> java.util.Map::of, () -> ignored -> {
-            }, OutboxRelayMetricsFactory.NOOP);
+            }, OutboxRelayMetricsFactory.NOOP, MessageTracing.NOOP);
 
         IllegalStateException failure = assertThrows(IllegalStateException.class, group::start);
 
@@ -207,11 +213,11 @@ class OutboxRelayAutoConfigurationTest {
 
     @Test
     void anEnabledRelayWithoutOutboxesOrTransportStopsTheHost() {
-        OutboxRelayGroup withoutStores = new OutboxRelayGroup(properties(), OutboxRelayPolicy.defaults(), () -> null,
+        OutboxRelayGroup withoutStores = new OutboxRelayGroup(properties(), POLICY, () -> null,
             () -> ignored -> {
-            }, OutboxRelayMetricsFactory.NOOP);
-        OutboxRelayGroup withoutTransport = new OutboxRelayGroup(properties(), OutboxRelayPolicy.defaults(),
-            () -> java.util.Map::of, () -> null, OutboxRelayMetricsFactory.NOOP);
+            }, OutboxRelayMetricsFactory.NOOP, MessageTracing.NOOP);
+        OutboxRelayGroup withoutTransport = new OutboxRelayGroup(properties(), POLICY,
+            () -> java.util.Map::of, () -> null, OutboxRelayMetricsFactory.NOOP, MessageTracing.NOOP);
 
         assertTrue(assertThrows(IllegalStateException.class, withoutStores::start).getMessage()
             .contains("brix.outbox.relay.persistence"));
@@ -328,8 +334,9 @@ class OutboxRelayAutoConfigurationTest {
                 return Set.of();
             }
         };
-        return new EventDelivery(subscribers, owner -> Optional.empty(), (owner, handlerId, message) -> true,
-            Clock.systemUTC(), Duration.ofSeconds(15), EventDeliveryScopes.ENVELOPE);
+        return new EventDelivery(subscribers, owner -> Optional.empty(),
+            (TestStores.Inbox) (owner, handlerId, message) -> true, Clock.systemUTC(), Duration.ofSeconds(15),
+            EventDeliveryScopes.ENVELOPE, MessageTracing.NOOP);
     }
 
     /** A broker that cannot be reached, so the subscription group keeps waiting. */
@@ -370,12 +377,11 @@ class OutboxRelayAutoConfigurationTest {
         }
     }
 
-    private static final class EmptyOutboxMessageStore implements OutboxMessageStore {
+    private static final class EmptyOutboxMessageStore implements TestStores.Outbox {
 
         private final List<CanonicalOutboxMessage> appended = new ArrayList<>();
 
-        @Override
-        public void append(CanonicalOutboxMessage message) {
+        void append(CanonicalOutboxMessage message) {
             appended.add(message);
         }
 
@@ -384,7 +390,8 @@ class OutboxRelayAutoConfigurationTest {
                 String relayOwner,
                 OffsetDateTime now,
                 Duration leaseDuration,
-                int batchSize) {
+                int batchSize,
+                Set<String> leftOutTypes) {
             return List.of();
         }
 

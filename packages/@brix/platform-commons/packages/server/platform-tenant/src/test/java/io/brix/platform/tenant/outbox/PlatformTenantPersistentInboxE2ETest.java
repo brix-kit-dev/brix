@@ -76,6 +76,7 @@ import io.brix.platform.tenant.support.TransactionTemplateUnitOfWork;
 import io.runtime.orchestrator.event.EventSubscribers;
 import io.runtime.orchestrator.event.InProcessEventTransport;
 import io.runtime.orchestrator.event.MessagePayloads;
+import io.runtime.orchestrator.event.conformance.TestStores;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxTransportException;
 import io.runtime.orchestrator.plugin.ClasspathPluginRuntimeDescriptorResolver;
@@ -346,7 +347,7 @@ class PlatformTenantPersistentInboxE2ETest {
         };
         return new InProcessEventTransport(subscribers,
             owner -> OWNER.equals(owner) ? Optional.of(persistence) : Optional.empty(),
-            this::insertProcessed, Clock.systemUTC(), Duration.ofSeconds(30));
+            (TestStores.Inbox) this::insertProcessed, Clock.systemUTC(), Duration.ofSeconds(30));
     }
 
     /** The inbox receipt as the persistence adapter writes {@code data.inbox}, inside the delivery's transaction. */

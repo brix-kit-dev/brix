@@ -56,25 +56,11 @@ public class KafkaHealthIndicator implements HealthIndicator {
 
     private static final Logger log = LoggerFactory.getLogger(KafkaHealthIndicator.class);
 
-    /**
-     * Default timeout for health check operations in seconds.
-     */
-    private static final int DEFAULT_TIMEOUT_SECONDS = 5;
-
     private final KafkaAdmin kafkaAdmin;
     private final int timeoutSeconds;
 
     /**
-     * Creates a new Kafka health indicator with default timeout.
-     *
-     * @param kafkaAdmin the Kafka admin client for cluster metadata operations
-     */
-    public KafkaHealthIndicator(KafkaAdmin kafkaAdmin) {
-        this(kafkaAdmin, DEFAULT_TIMEOUT_SECONDS);
-    }
-
-    /**
-     * Creates a new Kafka health indicator with custom timeout.
+     * Creates a Kafka health indicator.
      *
      * @param kafkaAdmin     the Kafka admin client for cluster metadata operations
      * @param timeoutSeconds timeout for health check operations in seconds

@@ -31,21 +31,9 @@ public record ConsumedSubscription(String pluginId, String handlerId, String eve
         requireText(pluginId, "pluginId");
         requireText(handlerId, "handlerId");
         requireText(eventType, "eventType");
-        kind = kind == null ? EVENT : kind;
         if (!EVENT.equals(kind) && !COMMAND.equals(kind)) {
             throw new IllegalArgumentException("kind must be EVENT or COMMAND");
         }
-    }
-
-    /**
-     * Creates an event subscription.
-     *
-     * @param pluginId subscriber plugin
-     * @param handlerId the subscription's handler id
-     * @param eventType the event type it receives
-     */
-    public ConsumedSubscription(String pluginId, String handlerId, String eventType) {
-        this(pluginId, handlerId, eventType, EVENT);
     }
 
     /**

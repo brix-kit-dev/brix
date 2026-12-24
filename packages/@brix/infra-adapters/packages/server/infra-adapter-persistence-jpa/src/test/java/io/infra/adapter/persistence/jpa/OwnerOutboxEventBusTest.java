@@ -266,7 +266,7 @@ class OwnerOutboxEventBusTest {
         List<PluginManifest.EventPublish> publications = new PluginManifestLoader()
             .loadActiveFromClasspath(OwnerOutboxEventBusTest.class).getEvents().getPublishes();
         bus = new OwnerOutboxEventBus(OWNER, outbox, publications, SCHEMAS, dataSource,
-            Clock.fixed(NOW, ZoneOffset.UTC));
+            Clock.fixed(NOW, ZoneOffset.UTC), () -> null);
     }
 
     @AfterEach
@@ -355,7 +355,7 @@ class OwnerOutboxEventBusTest {
             declared.setReliability(reliability);
             declared.setSchemaRef("brix://schemas/test-owner/member-accepted/1.2.0");
             OwnerOutboxEventBus unknown = new OwnerOutboxEventBus(OWNER, outbox, List.of(declared), SCHEMAS,
-                dataSource, Clock.fixed(NOW, ZoneOffset.UTC));
+                dataSource, Clock.fixed(NOW, ZoneOffset.UTC), () -> null);
             MemberAcceptedEvent event = new MemberAcceptedEvent(910001L);
 
             assertRefused(Code.UNDECLARED_EVENT, event, "reliability_invalid", () -> inUnitOfWork(OWNER, false,
@@ -737,12 +737,12 @@ class OwnerOutboxEventBusTest {
         unchecked.setVersion("1.2.0");
         unchecked.setReliability("CRITICAL");
         IllegalArgumentException noSchema = assertThrows(IllegalArgumentException.class, () -> new OwnerOutboxEventBus(
-            OWNER, outbox, List.of(unchecked), SCHEMAS, dataSource, Clock.fixed(NOW, ZoneOffset.UTC)));
+            OWNER, outbox, List.of(unchecked), SCHEMAS, dataSource, Clock.fixed(NOW, ZoneOffset.UTC), () -> null));
         assertEquals(OWNER + " publishes MemberAccepted without a schemaRef", noSchema.getMessage());
 
         unchecked.setSchemaRef("brix://schemas/test-owner/absent/1.0.0");
         IllegalArgumentException missing = assertThrows(IllegalArgumentException.class, () -> new OwnerOutboxEventBus(
-            OWNER, outbox, List.of(unchecked), SCHEMAS, dataSource, Clock.fixed(NOW, ZoneOffset.UTC)));
+            OWNER, outbox, List.of(unchecked), SCHEMAS, dataSource, Clock.fixed(NOW, ZoneOffset.UTC), () -> null));
         assertTrue(missing.getMessage().contains("META-INF/brix/schemas/test-owner/absent/1.0.0.json"),
             missing.getMessage());
     }

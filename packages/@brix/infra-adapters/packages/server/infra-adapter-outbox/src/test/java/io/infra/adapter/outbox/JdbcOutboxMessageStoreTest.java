@@ -123,7 +123,7 @@ class JdbcOutboxMessageStoreTest {
         insert("b", "PENDING", 0, NOW.minusSeconds(1), null, "key-1", NOW.minusSeconds(20));
         insert("c", "PENDING", 0, NOW.minusSeconds(1), null, "key-2", NOW.minusSeconds(10));
 
-        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10);
+        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10, Set.of());
 
         assertEquals(List.of("c"), claimed.stream().map(CanonicalOutboxMessage::messageId).toList());
     }
@@ -135,7 +135,7 @@ class JdbcOutboxMessageStoreTest {
         insert("a", "PENDING", 0, NOW.minusSeconds(1), null, "key-1", NOW.minusSeconds(30));
         insert("b", "PENDING", 0, NOW.minusSeconds(20), null, "key-2", NOW.minusSeconds(20));
 
-        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 1);
+        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 1, Set.of());
 
         assertEquals(List.of("b"), claimed.stream().map(CanonicalOutboxMessage::messageId).toList());
     }
@@ -149,11 +149,12 @@ class JdbcOutboxMessageStoreTest {
         }
         insert("e", "PENDING", 0, NOW.minusSeconds(20), null, "key-2", NOW.minusSeconds(26));
 
-        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 2);
+        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 2, Set.of());
 
         assertEquals(List.of("e", "a"), claimed.stream().map(CanonicalOutboxMessage::messageId).toList());
         store.markPublished("relay-a", "a", NOW.plusSeconds(1));
-        assertEquals(List.of("b-1", "b-2"), store.claimDue("relay-b", NOW.plusSeconds(2), Duration.ofSeconds(30), 2).stream()
+        assertEquals(List.of("b-1", "b-2"), store.claimDue("relay-b", NOW.plusSeconds(2), Duration.ofSeconds(30), 2,
+            Set.of()).stream()
             .map(CanonicalOutboxMessage::messageId).toList());
     }
 
@@ -201,7 +202,7 @@ class JdbcOutboxMessageStoreTest {
         insert("a", "IN_FLIGHT", 1, NOW.minusSeconds(5), NOW.plusSeconds(20), "key-1", NOW.minusSeconds(30));
         insert("b", "PENDING", 0, NOW.minusSeconds(1), null, "key-1", NOW.minusSeconds(20));
 
-        assertEquals(List.of(), store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10));
+        assertEquals(List.of(), store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10, Set.of()));
     }
 
     @Test
@@ -211,10 +212,11 @@ class JdbcOutboxMessageStoreTest {
         insert("a", "PARKED", 6, NOW.minusSeconds(10), null, "key-1", NOW.minusSeconds(30));
         insert("b", "PENDING", 0, NOW.minusSeconds(1), null, "key-1", NOW.minusSeconds(20));
 
-        List<CanonicalOutboxMessage> first = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10);
+        List<CanonicalOutboxMessage> first = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10, Set.of());
         store.markPublished("relay-a", "b", NOW.plusSeconds(1));
         assertTrue(store.replayParked("event-a", NOW.plusSeconds(2)));
-        List<CanonicalOutboxMessage> second = store.claimDue("relay-a", NOW.plusSeconds(3), Duration.ofSeconds(30), 10);
+        List<CanonicalOutboxMessage> second =
+            store.claimDue("relay-a", NOW.plusSeconds(3), Duration.ofSeconds(30), 10, Set.of());
 
         assertEquals(List.of("b"), first.stream().map(CanonicalOutboxMessage::messageId).toList());
         assertEquals(List.of("a"), second.stream().map(CanonicalOutboxMessage::messageId).toList());
@@ -226,7 +228,7 @@ class JdbcOutboxMessageStoreTest {
         insert("a", "PENDING", 0, NOW.minusSeconds(1), null, "key-1", NOW.minusSeconds(20));
         insert("b", "PENDING", 0, NOW.minusSeconds(1), null, "key-1", NOW.minusSeconds(30));
 
-        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10);
+        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10, Set.of());
 
         assertEquals(List.of("a", "b"), claimed.stream().map(CanonicalOutboxMessage::messageId).toList());
     }
@@ -257,7 +259,7 @@ class JdbcOutboxMessageStoreTest {
             });
             committer.start();
 
-            List<CanonicalOutboxMessage> claimed = store.claimDue("relay-b", NOW, Duration.ofSeconds(30), 10);
+            List<CanonicalOutboxMessage> claimed = store.claimDue("relay-b", NOW, Duration.ofSeconds(30), 10, Set.of());
 
             committer.join();
             assertEquals(List.of(), claimed);
@@ -273,7 +275,7 @@ class JdbcOutboxMessageStoreTest {
         jdbcTemplate.update("UPDATE " + table + " SET correlation_id = '' WHERE message_id = 'bad'");
         insert("good", "PENDING", 0, NOW.minusSeconds(1), null, "key-2", NOW.minusSeconds(10));
 
-        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10);
+        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10, Set.of());
 
         assertEquals(List.of("good"), claimed.stream().map(CanonicalOutboxMessage::messageId).toList());
         assertEquals("PARKED", queryString("status", "bad"));
@@ -294,7 +296,7 @@ class JdbcOutboxMessageStoreTest {
         jdbcTemplate.update("UPDATE " + table + " SET message_kind = 'event' WHERE message_id = 'lower-kind'");
         insert("good", "PENDING", 0, NOW.minusSeconds(1), null, "key-4", NOW.minusSeconds(10));
 
-        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10);
+        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10, Set.of());
 
         assertEquals(List.of("good"), claimed.stream().map(CanonicalOutboxMessage::messageId).toList());
         for (String parked : List.of("no-event-id", "global", "lower-kind")) {
@@ -343,14 +345,14 @@ class JdbcOutboxMessageStoreTest {
         }
         insert("other", "PENDING", 0, NOW.minusSeconds(20), null, "key-3", NOW.minusSeconds(30));
 
-        assertEquals(List.of("other"), store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 1).stream()
+        assertEquals(List.of("other"), store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 1, Set.of()).stream()
             .map(CanonicalOutboxMessage::messageId).toList());
     }
 
     @Test
     void aMessageHandedBackUntriedKeepsItsAttemptBudget() {
         insert("a", "PENDING", 2, NOW.minusSeconds(1), null, "key-1", NOW.minusSeconds(30));
-        store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10);
+        store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10, Set.of());
         assertEquals("3", queryString("attempt_count", "a"));
 
         store.releaseUntried("relay-a", "a");
@@ -368,7 +370,7 @@ class JdbcOutboxMessageStoreTest {
         // hands the message back to wait, and the later message of its key back untried.
         insert("a", "PENDING", 2, NOW.minusSeconds(1), null, "key-1", NOW.minusSeconds(30));
         insert("b", "PENDING", 0, NOW.minusSeconds(1), null, "key-1", NOW.minusSeconds(20));
-        store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10);
+        store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10, Set.of());
 
         store.releaseWaiting("relay-a", "a", NOW.plusSeconds(5), "OWNER_UNAVAILABLE");
         store.releaseUntried("relay-a", "b");
@@ -377,16 +379,16 @@ class JdbcOutboxMessageStoreTest {
         assertEquals("2", queryString("attempt_count", "a"));
         assertEquals("OWNER_UNAVAILABLE", queryString("last_error_code", "a"));
         assertEquals(null, queryString("claim_owner", "a"));
-        assertEquals(List.of(), store.claimDue("relay-a", NOW.plusSeconds(1), Duration.ofSeconds(30), 10),
+        assertEquals(List.of(), store.claimDue("relay-a", NOW.plusSeconds(1), Duration.ofSeconds(30), 10, Set.of()),
             "neither is due before the wait is over: b stays behind a");
-        assertEquals(List.of("a"), store.claimDue("relay-b", NOW.plusSeconds(6), Duration.ofSeconds(30), 10)
+        assertEquals(List.of("a"), store.claimDue("relay-b", NOW.plusSeconds(6), Duration.ofSeconds(30), 10, Set.of())
             .stream().map(CanonicalOutboxMessage::messageId).toList(),
             "b has been due longer than a, so it goes once a has left and not with it");
         assertThrows(IllegalStateException.class,
             () -> store.releaseWaiting("relay-a", "a", NOW.plusSeconds(10), "OWNER_UNAVAILABLE"),
             "only the relay that holds the claim hands it back");
         store.markPublished("relay-b", "a", NOW.plusSeconds(6));
-        assertEquals(List.of("b"), store.claimDue("relay-b", NOW.plusSeconds(7), Duration.ofSeconds(30), 10)
+        assertEquals(List.of("b"), store.claimDue("relay-b", NOW.plusSeconds(7), Duration.ofSeconds(30), 10, Set.of())
             .stream().map(CanonicalOutboxMessage::messageId).toList());
     }
 
@@ -394,8 +396,9 @@ class JdbcOutboxMessageStoreTest {
     void twoRelayOwnersCannotClaimSameActiveLease() {
         insert("m-1", "PENDING", 0, NOW.minusSeconds(10), null);
 
-        List<CanonicalOutboxMessage> first = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10);
-        List<CanonicalOutboxMessage> second = store.claimDue("relay-b", NOW.plusSeconds(1), Duration.ofSeconds(30), 10);
+        List<CanonicalOutboxMessage> first = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10, Set.of());
+        List<CanonicalOutboxMessage> second =
+            store.claimDue("relay-b", NOW.plusSeconds(1), Duration.ofSeconds(30), 10, Set.of());
 
         assertEquals(1, first.size());
         assertTrue(second.isEmpty());
@@ -409,7 +412,7 @@ class JdbcOutboxMessageStoreTest {
         insert("m-2", "IN_FLIGHT", 1, NOW.minusSeconds(10), NOW.minusSeconds(1));
         jdbcTemplate.update("UPDATE " + table + " SET claim_owner = ? WHERE message_id = ?", "relay-a", "m-2");
 
-        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-b", NOW, Duration.ofSeconds(30), 10);
+        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-b", NOW, Duration.ofSeconds(30), 10, Set.of());
 
         assertEquals(1, claimed.size());
         assertEquals("relay-b", queryString("claim_owner", "m-2"));
@@ -422,7 +425,7 @@ class JdbcOutboxMessageStoreTest {
 
         assertThrows(IllegalStateException.class, () -> store.markPublished("relay-a", "m-3", NOW));
 
-        store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10);
+        store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10, Set.of());
         store.markPublished("relay-a", "m-3", NOW.plusSeconds(1));
 
         assertEquals("PUBLISHED", queryString("status", "m-3"));
@@ -434,7 +437,7 @@ class JdbcOutboxMessageStoreTest {
         insert("m-4", "PENDING", 0, NOW.minusSeconds(10), null);
         insert("m-5", "PENDING", 0, NOW.minusSeconds(10), null);
 
-        store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10);
+        store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10, Set.of());
         store.releaseForRetry("relay-a", "m-4", NOW.plusSeconds(5), "KAFKA_TIMEOUT");
         store.park("relay-a", "m-5", "SCHEMA_INCOMPATIBLE", NOW.plusSeconds(1));
 
@@ -450,7 +453,7 @@ class JdbcOutboxMessageStoreTest {
     void aParkedMessageIsListedWithItsLastErrorAndTheTimeItWasParked() {
         insert("m-9", "PENDING", 0, NOW.minusSeconds(10), null);
         insert("m-10", "PUBLISHED", 1, NOW.minusSeconds(10), null);
-        store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10);
+        store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10, Set.of());
         store.park("relay-a", "m-9", "EVENT_PAYLOAD_INVALID", NOW.plusSeconds(1));
 
         List<ParkedOutboxMessage> parked = store.listParked(10);
@@ -468,7 +471,7 @@ class JdbcOutboxMessageStoreTest {
         assertEquals("PENDING", queryString("status", "m-11"));
         assertEquals("0", queryString("attempt_count", "m-11"));
         assertEquals(null, queryString("last_error_code", "m-11"));
-        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10);
+        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10, Set.of());
         assertEquals(List.of("event-m-11"), claimed.stream().map(CanonicalOutboxMessage::eventId).toList());
         assertEquals(1, claimed.get(0).attemptCount());
     }
@@ -492,7 +495,8 @@ class JdbcOutboxMessageStoreTest {
         assertFalse(store.discardParked("event-unknown", NOW));
 
         assertEquals("DISCARDED", queryString("status", "m-13"));
-        assertEquals(List.of("event-m-14"), store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10).stream()
+        assertEquals(List.of("event-m-14"), store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10,
+            Set.of()).stream()
             .map(CanonicalOutboxMessage::eventId).toList());
         assertEquals(List.of(), store.listParked(10));
     }
@@ -513,7 +517,7 @@ class JdbcOutboxMessageStoreTest {
         assertEquals("PENDING", queryString("status", "m-15"));
         assertEquals("0", queryString("attempt_count", "m-15"));
         assertEquals(null, queryString("published_at", "m-15"));
-        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10);
+        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10, Set.of());
         assertEquals(List.of("event-m-15"), claimed.stream().map(CanonicalOutboxMessage::eventId).toList());
         assertEquals(Optional.empty(), store.find("event-unknown"));
     }
@@ -637,13 +641,13 @@ class JdbcOutboxMessageStoreTest {
     }
 
     private List<String> claimedAt(OffsetDateTime now) {
-        return store.claimDue("relay-a", now, Duration.ofSeconds(30), 10).stream()
+        return store.claimDue("relay-a", now, Duration.ofSeconds(30), 10, Set.of()).stream()
             .map(CanonicalOutboxMessage::messageId)
             .toList();
     }
 
     private static List<String> claim(JdbcOutboxMessageStore outbox, String relay, int batch) {
-        return outbox.claimDue(relay, NOW, Duration.ofSeconds(30), batch).stream()
+        return outbox.claimDue(relay, NOW, Duration.ofSeconds(30), batch, Set.of()).stream()
             .map(CanonicalOutboxMessage::messageId)
             .toList();
     }

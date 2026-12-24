@@ -264,7 +264,7 @@ public final class EventsEndpoint {
         List<ConsumedSubscription> consumed = new ArrayList<>();
         for (EventSubscribers.DeclaredSubscriber declared : delivery.subscriptions()) {
             consumed.add(new ConsumedSubscription(declared.pluginId(), declared.subscription().handlerId(),
-                declared.subscription().eventType()));
+                declared.subscription().eventType(), ConsumedSubscription.EVENT));
         }
         consumed.addAll(delivery.commandProvisions());
         return consumed;

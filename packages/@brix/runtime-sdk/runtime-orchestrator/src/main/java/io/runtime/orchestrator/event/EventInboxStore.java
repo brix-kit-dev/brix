@@ -34,9 +34,7 @@ public interface EventInboxStore {
      *
      * @return the owners' inbox tables
      */
-    default List<String> tables() {
-        return List.of();
-    }
+    List<String> tables();
 
     /**
      * Deletes up to {@code limit} delivery records processed before the cutoff from one inbox, in a transaction of
@@ -47,7 +45,5 @@ public interface EventInboxStore {
      * @param limit at most this many
      * @return how many were deleted
      */
-    default int purge(String table, OffsetDateTime processedBefore, int limit) {
-        return 0;
-    }
+    int purge(String table, OffsetDateTime processedBefore, int limit);
 }

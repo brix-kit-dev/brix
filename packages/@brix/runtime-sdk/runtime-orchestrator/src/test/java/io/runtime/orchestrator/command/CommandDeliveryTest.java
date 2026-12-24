@@ -49,6 +49,7 @@ import org.slf4j.MDC;
 import io.runtime.orchestrator.event.ConsumedSubscription;
 import io.runtime.orchestrator.event.EventDeliveryException;
 import io.runtime.orchestrator.event.SubscriptionDelivery;
+import io.runtime.orchestrator.event.conformance.TestStores;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
@@ -191,7 +192,7 @@ class CommandDeliveryTest {
         });
         PersistenceCapability persistence = mock(PersistenceCapability.class);
         when(persistence.unitOfWork()).thenReturn(unitOfWork);
-        CommandProviders providers = new CommandProviders() {
+        CommandProviders providers = new TestStores.Providers() {
             @Override
             public boolean ready() {
                 return true;
@@ -231,8 +232,9 @@ class CommandDeliveryTest {
             }
         };
         delivery = new CommandDelivery(providers, owners,
-            (owner, handlerId, message) -> inbox.add(owner + "/" + handlerId + "/" + message.messageId()),
-            new OwnerCommandIdempotency() {
+            (TestStores.Inbox) (owner, handlerId,
+                message) -> inbox.add(owner + "/" + handlerId + "/" + message.messageId()),
+            new TestStores.Commands() {
                 @Override
                 public boolean reserve(String owner, String handlerId, CanonicalOutboxMessage message, String scope,
                         String key, String fingerprint) {
@@ -265,6 +267,11 @@ class CommandDeliveryTest {
             (owner, handlerId) -> conflicts.add(owner + "/" + handlerId));
     }
 
+    /** Delivers as the consumer of the provided command does. */
+    private void deliver(CanonicalOutboxMessage message) {
+        delivery.deliverTo("app-stock", "reserve-stock.v1", message);
+    }
+
     private PluginRuntimeManager.CommandProvider provider() {
         return new PluginRuntimeManager.CommandProvider("app-stock",
             new PluginRuntimeDescriptor.ProvidedCommand("ReserveStock", "reserve-stock.v1", "command-transient-retry",
@@ -275,8 +282,8 @@ class CommandDeliveryTest {
 
     @Test
     void aCommandRunsItsProvidersHandlerOnce() {
-        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
-        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
 
         assertEquals(1, handler.handled.size(), "the redelivered command id is recorded in the inbox");
         CommandInvocation<Reserve> invocation = handler.handled.get(0);
@@ -290,7 +297,7 @@ class CommandDeliveryTest {
     void theProvidersUnitOfWorkCommitsInsideTheCommandsCall() {
         // Root BRX-RS-ERROR-017 items 1 and 2 (standard-link plan queue item 11): a notification the handler sends
         // goes out at the commit, and still within the delivery's deadline.
-        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
 
         assertEquals(List.of(Optional.of(NOW.plusSeconds(15))), deadlinesAtCommit);
         assertEquals(Optional.empty(), RuntimeInvocations.current());
@@ -306,7 +313,7 @@ class CommandDeliveryTest {
                 .orElse(null)));
         MDC.put("traceId", "the-consumer-thread");
 
-        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0").withTraceContext(TRACEPARENT, "vendor=1"));
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0").withTraceContext(TRACEPARENT, "vendor=1"));
 
         assertEquals(List.of(TRACEPARENT, "4bf92f3577b34da6a3ce929d0e0e4736", "vendor=1"), whileHandled,
             "in the logging context, and in the call the handler's own messages take it from");
@@ -320,7 +327,7 @@ class CommandDeliveryTest {
         handler.failure = new IllegalStateException("stock service down");
         MDC.put("traceparent", OUTER_TRACEPARENT);
 
-        assertThrows(EventDeliveryException.class, () -> delivery.deliver(
+        assertThrows(EventDeliveryException.class, () -> deliver(
             command("c-1", "order-7", "app-orders", "1.0.0").withTraceContext(TRACEPARENT, null)));
 
         assertEquals(OUTER_TRACEPARENT, MDC.get("traceparent"));
@@ -334,8 +341,8 @@ class CommandDeliveryTest {
         List<String> whileHandled = new ArrayList<>();
         handler.whileHandling = () -> whileHandled.add(MDC.get("traceparent"));
 
-        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
-        delivery.deliver(command("c-2", "order-8", "app-orders", "1.0.0").withTraceContext("not-a-traceparent", null));
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
+        deliver(command("c-2", "order-8", "app-orders", "1.0.0").withTraceContext("not-a-traceparent", null));
 
         assertEquals(2, handler.handled.size());
         for (int i = 0; i < handler.handled.size(); i++) {
@@ -349,8 +356,8 @@ class CommandDeliveryTest {
     @Test
     void aSecondCommandWithAKeyAlreadyTakenDoesNotRunAgain() {
         // Root BRX-RS-MESSAGE-014: a repeated submission produces no second side effect.
-        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
-        delivery.deliver(command("c-2", "order-7", "app-orders", "1.0.0"));
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
+        deliver(command("c-2", "order-7", "app-orders", "1.0.0"));
 
         assertEquals(1, handler.handled.size());
         assertTrue(inbox.contains("app-stock/reserve-stock.v1/c-2"), "the second command is still acknowledged");
@@ -363,8 +370,8 @@ class CommandDeliveryTest {
     void aSecondCommandWithTheKeyAndOtherContentIsAConflictItsHandlerNeverSees() {
         // Standard-link plan point 8: the same key with another payload is not a duplicate. It is recorded for its
         // sender, counted, and acknowledged, so it is neither retried nor parked.
-        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
-        delivery.deliver(command("c-2", "order-7", "app-orders", "1.0.0", null, null, new Reserve("sku-1", 3)));
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
+        deliver(command("c-2", "order-7", "app-orders", "1.0.0", null, null, new Reserve("sku-1", 3)));
 
         assertEquals(1, handler.handled.size());
         assertEquals(List.of(new CommandRecord("c-2", CommandStatus.State.CONFLICT, "app-orders|platform|ReserveStock",
@@ -376,11 +383,11 @@ class CommandDeliveryTest {
 
     @Test
     void theSameContentWrittenAnotherWayIsADuplicate() {
-        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
         String reordered = "{\"idempotencyKey\": \"order-7\", \"payload\": {\"quantity\": 2, \"sku\": \"sku-1\"},"
             + " \"idempotencyScope\": \"ReserveStock\"}";
         CanonicalOutboxMessage first = command("c-2", "order-7", "app-orders", "1.0.0");
-        delivery.deliver(new CanonicalOutboxMessage(first.messageId(), first.eventId(), first.messageKind(),
+        deliver(new CanonicalOutboxMessage(first.messageId(), first.eventId(), first.messageKind(),
             first.messageType(), first.schemaVersion(), first.reliability(), first.producerPluginId(), first.scope(),
             first.tenantId(), first.partitionKey(), first.occurredAt(), first.correlationId(), first.causationId(),
             first.traceparent(), first.tracestate(), reordered, first.attemptCount()));
@@ -394,13 +401,13 @@ class CommandDeliveryTest {
         // Root BRX-RS-MESSAGE-014 items 2 and 3, convergence list point 45n-3: a duplicate names the command that holds
         // the key, and the holder's fingerprint tells it from a conflict. A key whose holder the store cannot find is
         // recorded as neither: the delivery rolls back and is tried again.
-        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
         String key = "app-stock/reserve-stock.v1/app-orders|platform|ReserveStock/order-7";
         OwnerCommandIdempotency.Holder holder = holders.remove(key);
         unitsOfWork.clear();
 
         EventDeliveryException failed = assertThrows(EventDeliveryException.class,
-            () -> delivery.deliver(command("c-2", "order-7", "app-orders", "1.0.0")));
+            () -> deliver(command("c-2", "order-7", "app-orders", "1.0.0")));
 
         assertEquals(CommandDelivery.HANDLER_FAILED, failed.errorCode());
         assertFalse(failed.permanent());
@@ -410,7 +417,7 @@ class CommandDeliveryTest {
 
         // Delivered again once the store finds the holder: a duplicate of it.
         holders.put(key, holder);
-        delivery.deliver(command("c-2", "order-7", "app-orders", "1.0.0"));
+        deliver(command("c-2", "order-7", "app-orders", "1.0.0"));
 
         assertEquals(1, handler.handled.size(), "only the command that took the key ran");
         assertEquals(List.of(new CommandRecord("c-2", CommandStatus.State.DUPLICATE, "app-orders|platform|ReserveStock",
@@ -437,8 +444,8 @@ class CommandDeliveryTest {
         delivery.discarded("app-stock", "reserve-stock.v1", command("c-1", "order-7", "app-orders", "1.0.0"),
             "COMMAND_HANDLER_FAILED");
 
-        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
-        delivery.deliver(command("c-2", "order-7", "app-orders", "1.0.0"));
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
+        deliver(command("c-2", "order-7", "app-orders", "1.0.0"));
 
         assertEquals(List.of("c-2"), handler.handled.stream().map(invocation -> invocation.command().commandId())
             .toList());
@@ -448,7 +455,7 @@ class CommandDeliveryTest {
     @Test
     void aDiscardedCommandThatHadRunAfterAllKeepsItsOutcome() {
         // A subscription that lost its position reads its topic again, so a command can run while it is still parked.
-        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
 
         delivery.discarded("app-stock", "reserve-stock.v1", command("c-1", "order-7", "app-orders", "1.0.0"),
             "COMMAND_HANDLER_FAILED");
@@ -471,7 +478,7 @@ class CommandDeliveryTest {
     @Test
     void aCommandFromAPluginThatDoesNotDeclareItIsParked() {
         EventDeliveryException refused = assertThrows(EventDeliveryException.class,
-            () -> delivery.deliver(command("c-1", "order-7", "app-intruder", "1.0.0")));
+            () -> deliver(command("c-1", "order-7", "app-intruder", "1.0.0")));
 
         assertEquals(CommandDelivery.CONSUMER_UNDECLARED, refused.errorCode());
         assertTrue(refused.permanent());
@@ -483,7 +490,7 @@ class CommandDeliveryTest {
     @ValueSource(strings = {"2.0.0", "1.1.0-rc.1", "1.0", "latest"})
     void aCommandOfAVersionItsProviderDoesNotTakeIsParked(String version) {
         EventDeliveryException refused = assertThrows(EventDeliveryException.class,
-            () -> delivery.deliver(command("c-1", "order-7", "app-orders", version)));
+            () -> deliver(command("c-1", "order-7", "app-orders", version)));
 
         assertEquals(CommandDelivery.SCHEMA_UNSUPPORTED, refused.errorCode());
         assertTrue(refused.permanent());
@@ -494,7 +501,7 @@ class CommandDeliveryTest {
         started = false;
 
         EventDeliveryException waiting = assertThrows(EventDeliveryException.class,
-            () -> delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
+            () -> deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
 
         assertEquals(CommandDelivery.PROVIDER_NOT_READY, waiting.errorCode());
         assertFalse(waiting.permanent());
@@ -506,7 +513,7 @@ class CommandDeliveryTest {
             Map.of("owner", "app-stock"));
 
         EventDeliveryException waiting = assertThrows(EventDeliveryException.class,
-            () -> delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
+            () -> deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
 
         assertEquals(SubscriptionDelivery.OWNER_UNAVAILABLE, waiting.errorCode());
         assertFalse(waiting.permanent());
@@ -518,7 +525,7 @@ class CommandDeliveryTest {
         handler.failure = new IllegalStateException("the warehouse", new ConnectException("Connection refused"));
 
         EventDeliveryException failed = assertThrows(EventDeliveryException.class,
-            () -> delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
+            () -> deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
 
         assertEquals(CommandDelivery.HANDLER_FAILED, failed.errorCode());
     }
@@ -528,7 +535,7 @@ class CommandDeliveryTest {
         handler.failure = new IllegalStateException("stock service down");
 
         EventDeliveryException failed = assertThrows(EventDeliveryException.class,
-            () -> delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
+            () -> deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
 
         assertEquals(CommandDelivery.HANDLER_FAILED, failed.errorCode());
         assertFalse(failed.permanent());
@@ -541,7 +548,7 @@ class CommandDeliveryTest {
         // neither retried nor parked; the key the first unit of work took rolled back with it.
         handler.failure = new StockException(category);
 
-        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0", 42L, null));
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0", 42L, null));
 
         assertEquals(List.of("began", "rolled back", "began", "committed"), unitsOfWork);
         assertEquals(List.of(Duration.ofSeconds(15), Duration.ofSeconds(15)), timeouts,
@@ -555,15 +562,15 @@ class CommandDeliveryTest {
     @Test
     void aRejectedCommandDeliveredAgainDoesNotRunAndTheNextCommandWithItsKeyDoes() {
         handler.failure = new StockException(ErrorCategory.NOT_FOUND);
-        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
 
-        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
 
         assertEquals(1, handler.calls, "the inbox recorded the rejected command");
         assertEquals(1, outcomes.size());
 
         handler.failure = null;
-        delivery.deliver(command("c-2", "order-7", "app-orders", "1.0.0"));
+        deliver(command("c-2", "order-7", "app-orders", "1.0.0"));
 
         assertEquals(List.of("c-2"), handler.handled.stream().map(invocation -> invocation.command().commandId())
             .toList(), "the key was free");
@@ -575,7 +582,7 @@ class CommandDeliveryTest {
         handler.failure = new StockException(ErrorCategory.INVALID);
         handler.failsItsStage = true;
 
-        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
 
         assertEquals(CommandStatus.State.REJECTED, outcomes.get(0).state());
         assertEquals("stock.out_of_stock", outcomes.get(0).errorCode());
@@ -590,7 +597,7 @@ class CommandDeliveryTest {
         handler.failure = new StockException(category);
 
         EventDeliveryException failed = assertThrows(EventDeliveryException.class,
-            () -> delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
+            () -> deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
 
         assertEquals(CommandDelivery.HANDLER_FAILED, failed.errorCode());
         assertFalse(failed.permanent());
@@ -607,7 +614,7 @@ class CommandDeliveryTest {
         // NOT_FOUND), raised while the handler runs, for instance by saveAndFlush, reject the command with their code.
         handler.failure = new PersistenceCapabilityException(code, Map.of("owner", "app-stock"));
 
-        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0", 42L, null));
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0", 42L, null));
 
         assertEquals(List.of("began", "rolled back", "began", "committed"), unitsOfWork);
         assertEquals(List.of(new CommandRecord("c-1", CommandStatus.State.REJECTED, "app-orders|42|ReserveStock",
@@ -624,7 +631,7 @@ class CommandDeliveryTest {
         handler.failure = new PersistenceCapabilityException(code, Map.of("owner", "app-stock"));
 
         EventDeliveryException failed = assertThrows(EventDeliveryException.class,
-            () -> delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
+            () -> deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
 
         assertEquals(CommandDelivery.HANDLER_FAILED, failed.errorCode());
         assertFalse(failed.permanent());
@@ -649,7 +656,7 @@ class CommandDeliveryTest {
         // duplicate does (D223); before, it was tried again and parked in the end.
         handler.failure = denial;
 
-        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0", 42L, null));
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0", 42L, null));
 
         assertEquals(List.of("began", "rolled back", "began", "committed"), unitsOfWork);
         assertEquals(List.of(new CommandRecord("c-1", CommandStatus.State.REJECTED, "app-orders|42|ReserveStock",
@@ -683,7 +690,7 @@ class CommandDeliveryTest {
         handler.failure = failure;
 
         EventDeliveryException failed = assertThrows(EventDeliveryException.class,
-            () -> delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
+            () -> deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
 
         assertEquals(CommandDelivery.HANDLER_FAILED, failed.errorCode(), failure.errorCode().wireCode());
         assertFalse(failed.permanent());
@@ -701,7 +708,7 @@ class CommandDeliveryTest {
             Map.of("owner", "app-stock"));
 
         EventDeliveryException failed = assertThrows(EventDeliveryException.class,
-            () -> delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
+            () -> deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
 
         assertEquals(CommandDelivery.HANDLER_FAILED, failed.errorCode());
         assertFalse(failed.permanent());
@@ -718,7 +725,7 @@ class CommandDeliveryTest {
         handler.failure = new StockException(" ", ErrorCategory.NOT_FOUND);
 
         EventDeliveryException failed = assertThrows(EventDeliveryException.class,
-            () -> delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
+            () -> deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
 
         assertFalse(failed.permanent());
         assertTrue(outcomes.isEmpty());
@@ -730,7 +737,7 @@ class CommandDeliveryTest {
         reserveFailure = new StockException(ErrorCategory.CONFLICT);
 
         EventDeliveryException failed = assertThrows(EventDeliveryException.class,
-            () -> delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
+            () -> deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
 
         assertEquals(CommandDelivery.HANDLER_FAILED, failed.errorCode());
         assertFalse(failed.permanent());
@@ -746,7 +753,7 @@ class CommandDeliveryTest {
         handler.failure = new StockException(ErrorCategory.NOT_FOUND);
 
         EventDeliveryException failed = assertThrows(EventDeliveryException.class,
-            () -> delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
+            () -> deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
 
         assertEquals(CommandDelivery.HANDLER_FAILED, failed.errorCode());
         assertFalse(failed.permanent());
@@ -759,7 +766,7 @@ class CommandDeliveryTest {
     void theProvidersUnitOfWorkLastsNoLongerThanTheTimeLeftBeforeItsDeadline() {
         // Standard-link plan point 3 (root BRX-RS-DATA-011): its statements stop, and its waits for a connection end,
         // at the delivery's deadline.
-        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
 
         assertEquals(List.of(Duration.ofSeconds(15)), timeouts);
         assertEquals(List.of("began", "committed"), unitsOfWork);
@@ -772,7 +779,7 @@ class CommandDeliveryTest {
         handler.whileHandling = () -> clock.advance(Duration.ofSeconds(16));
 
         EventDeliveryException failed = assertThrows(EventDeliveryException.class,
-            () -> delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
+            () -> deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
 
         assertEquals(CommandDelivery.HANDLER_FAILED, failed.errorCode());
         assertFalse(failed.permanent());
@@ -801,10 +808,10 @@ class CommandDeliveryTest {
     @Test
     void aKeyIsUniqueForItsSenderAndTenantOnly() {
         // Standard-link plan D54: another sender or tenant using the same business key is another command.
-        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
-        delivery.deliver(command("c-2", "order-7", "app-billing", "1.0.0"));
-        delivery.deliver(command("c-3", "order-7", "app-orders", "1.0.0", 42L, null));
-        delivery.deliver(command("c-4", "order-7", "app-orders", "1.0.0", 42L, null));
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
+        deliver(command("c-2", "order-7", "app-billing", "1.0.0"));
+        deliver(command("c-3", "order-7", "app-orders", "1.0.0", 42L, null));
+        deliver(command("c-4", "order-7", "app-orders", "1.0.0", 42L, null));
 
         assertEquals(List.of("c-1", "c-2", "c-3"), handler.handled.stream()
             .map(invocation -> invocation.command().commandId()).toList());
@@ -817,9 +824,9 @@ class CommandDeliveryTest {
         // the tenant and the command type. A column that names another scope, as a sender could write one before,
         // takes no key of its own: the second command is a duplicate of the first, the third, with other content, a
         // conflict.
-        delivery.deliver(withScope(command("c-1", "order-7", "app-orders", "1.0.0"), "order"));
-        delivery.deliver(withScope(command("c-2", "order-7", "app-orders", "1.0.0"), "another-order"));
-        delivery.deliver(withScope(
+        deliver(withScope(command("c-1", "order-7", "app-orders", "1.0.0"), "order"));
+        deliver(withScope(command("c-2", "order-7", "app-orders", "1.0.0"), "another-order"));
+        deliver(withScope(
             command("c-3", "order-7", "app-orders", "1.0.0", null, null, new Reserve("sku-1", 3)), "a-third-order"));
 
         assertEquals(List.of("c-1"), handler.handled.stream().map(invocation -> invocation.command().commandId())
@@ -834,7 +841,7 @@ class CommandDeliveryTest {
 
     @Test
     void theHandlerSeesTheCommandTypeAsTheScopeOfItsKey() {
-        delivery.deliver(withScope(command("c-1", "order-7", "app-orders", "1.0.0"), "order"));
+        deliver(withScope(command("c-1", "order-7", "app-orders", "1.0.0"), "order"));
 
         CommandInvocation<Reserve> invocation = handler.handled.get(0);
         assertEquals("ReserveStock", invocation.command().idempotencyScope());
@@ -845,7 +852,7 @@ class CommandDeliveryTest {
     @Test
     void aCommandWhoseColumnNamesNoScopeRuns() {
         // The runtime reads no scope from the column (convergence list point 45n-2).
-        delivery.deliver(withScope(command("c-1", "order-7", "app-orders", "1.0.0"), null));
+        deliver(withScope(command("c-1", "order-7", "app-orders", "1.0.0"), null));
 
         assertEquals(List.of("c-1"), handler.handled.stream().map(invocation -> invocation.command().commandId())
             .toList());
@@ -870,7 +877,7 @@ class CommandDeliveryTest {
         accessPolicy = "on-behalf-of:stock:reserve";
 
         EventDeliveryException refused = assertThrows(EventDeliveryException.class,
-            () -> delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
+            () -> deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
 
         assertEquals(CommandDelivery.ACCESS_DENIED, refused.errorCode());
         assertTrue(refused.permanent());
@@ -881,7 +888,7 @@ class CommandDeliveryTest {
     void theHandlerSeesTheUserAndThePermissionTheCommandWasAdmittedFor() {
         accessPolicy = "on-behalf-of:stock:reserve";
 
-        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0", null, "u-1"));
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0", null, "u-1"));
 
         CommandInvocation<Reserve> invocation = handler.handled.get(0);
         assertEquals("u-1", invocation.command().actorId());
@@ -891,7 +898,7 @@ class CommandDeliveryTest {
 
     @Test
     void withoutAnOnBehalfPolicyTheHandlerSeesNoPermission() {
-        delivery.deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
 
         CommandInvocation<Reserve> invocation = handler.handled.get(0);
         assertEquals(Set.of(), invocation.access().permissions());

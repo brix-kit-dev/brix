@@ -41,19 +41,6 @@ public final class CommandMessages {
     }
 
     /**
-     * Writes a command's payload column.
-     *
-     * @param payload the typed payload
-     * @param commandType the command type, written as the scope for a host of the version before
-     * @param idempotencyKey the business key
-     * @return the JSON
-     * @throws JacksonException when the payload cannot be written as JSON
-     */
-    public static String encode(Object payload, String commandType, String idempotencyKey) {
-        return encode(payload, commandType, idempotencyKey, null);
-    }
-
-    /**
      * Writes a command's payload column, with the user the sender acted for.
      *
      * @param payload the typed payload

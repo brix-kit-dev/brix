@@ -96,7 +96,7 @@ class InternalContractEventTest {
         List<PluginManifest.EventPublish> publications = new PluginManifestLoader()
             .loadActiveFromClasspath(InternalContractEventTest.class).getEvents().getPublishes();
         EventBusCapability ownerBus = new OwnerOutboxEventBus(OWNER, outbox, publications,
-            InternalContractEventTest.class.getClassLoader(), environment.dataSource, Clock.systemUTC());
+            InternalContractEventTest.class.getClassLoader(), environment.dataSource, Clock.systemUTC(), () -> null);
         OwnerPersistenceProvider host = new OwnerPersistenceProvider() {
             @Override
             public Optional<PersistenceCapability> forOwner(String ownerModuleId) {

@@ -31,14 +31,14 @@
 
     <name>Brix Infra Adapter - Kafka Core</name>
     <description>
-        Kafka EventBus Core Adapter (Open Source)
-        
-        Provides the core EventBusCapability implementation based on Apache Kafka, including:
-        - Event publishing (integration events)
-        - Automatic topic resolution and routing
-        - Consumer auto-registration (based on Manifest declarations)
-        - Externalized configuration properties
-        
+        Kafka transport of the runtime's messages (Open Source)
+
+        The runtime's relay sends each owner's outbox through it, and the runtime's subscription group receives every
+        declared subscription and provided command from it:
+        - Topics per event and command type, created or checked when the host starts
+        - One consumer group per subscription, with its parking topic
+        - Broker health and externalized settings
+
         Naming Convention:
         - Maven GroupId: io.brix (brand)
         - Java Package: io.infra.adapter.kafka (neutral)
@@ -81,12 +81,6 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
-            <optional>true</optional>
-        </dependency>
-        <!-- Micrometer core for consumer-side event metrics (R3.7) -->
-        <dependency>
-            <groupId>io.micrometer</groupId>
-            <artifactId>micrometer-core</artifactId>
             <optional>true</optional>
         </dependency>
         <dependency>

@@ -34,7 +34,8 @@ import io.runtime.sdk.command.CommandStatus;
 class EventsEndpointTest {
 
     private static final ConsumedSubscription SUBSCRIPTION =
-        new ConsumedSubscription(ConformanceWorld.SUBSCRIBER, ConformanceWorld.HANDLER, ConformanceWorld.EVENT);
+        new ConsumedSubscription(ConformanceWorld.SUBSCRIBER, ConformanceWorld.HANDLER, ConformanceWorld.EVENT,
+            ConsumedSubscription.EVENT);
     private static final String NAME = SUBSCRIPTION.name();
     private static final ConsumedSubscription COMMANDS = new ConsumedSubscription(ConformanceWorld.SUBSCRIBER,
         ConformanceWorld.COMMAND_HANDLER, ConformanceWorld.COMMAND, ConsumedSubscription.COMMAND);

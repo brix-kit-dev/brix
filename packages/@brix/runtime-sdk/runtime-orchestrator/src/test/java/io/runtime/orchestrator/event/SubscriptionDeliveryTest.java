@@ -43,7 +43,8 @@ class SubscriptionDeliveryTest {
     private final ConformanceWorld world = new ConformanceWorld();
     private final List<String> recorded = new ArrayList<>();
     private final ConsumedSubscription subscription =
-        new ConsumedSubscription(ConformanceWorld.SUBSCRIBER, ConformanceWorld.HANDLER, ConformanceWorld.EVENT);
+        new ConsumedSubscription(ConformanceWorld.SUBSCRIBER, ConformanceWorld.HANDLER, ConformanceWorld.EVENT,
+            ConsumedSubscription.EVENT);
     private final SubscriptionDelivery delivery = new SubscriptionDelivery(subscription, world.newDelivery(),
         world.policy(), new EventSubscriptionMetrics() {
             @Override

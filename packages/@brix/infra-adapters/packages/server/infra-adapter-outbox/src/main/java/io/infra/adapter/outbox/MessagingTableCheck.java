@@ -36,23 +36,6 @@ final class MessagingTableCheck {
     private MessagingTableCheck() {
     }
 
-    /**
-     * Throws when the table does not conform.
-     *
-     * @param dataSource the Owner's data source
-     * @param ownerId the Owner, for the message
-     * @param kind which canonical table it is
-     * @param table its name
-     */
-    static void require(DataSource dataSource, String ownerId, CanonicalMessagingTables.Kind kind, String table) {
-        List<String> problems = CanonicalMessagingTables.problems(kind, read(dataSource, table));
-        if (!problems.isEmpty()) {
-            throw new IllegalStateException("The " + kind.name().toLowerCase(Locale.ROOT) + " of '" + ownerId
-                + "' does not match the platform messaging schema v" + CanonicalMessagingTables.VERSION + ": "
-                + String.join("; ", problems));
-        }
-    }
-
     static CanonicalMessagingTables.TableShape read(DataSource dataSource, String table) {
         try (Connection connection = dataSource.getConnection()) {
             DatabaseMetaData metadata = connection.getMetaData();

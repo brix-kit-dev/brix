@@ -20,7 +20,8 @@ import io.runtime.orchestrator.event.ConsumedSubscription;
 class KafkaEventTopicsTest {
 
     private final ConsumedSubscription subscription =
-        new ConsumedSubscription("platform-audit", "identity-audit-fact-record.v1", "IdentityAuditFactRecorded");
+        new ConsumedSubscription("platform-audit", "identity-audit-fact-record.v1", "IdentityAuditFactRecorded",
+            ConsumedSubscription.EVENT);
 
     @Test
     void eachEventTypeHasItsOwnTopicUnderTheCanonicalNamespace() {

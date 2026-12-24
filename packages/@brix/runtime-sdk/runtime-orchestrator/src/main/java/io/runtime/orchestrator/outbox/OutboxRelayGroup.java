@@ -41,24 +41,6 @@ public final class OutboxRelayGroup implements SmartLifecycle {
     private volatile boolean running;
 
     /**
-     * Creates the group.
-     *
-     * @param properties relay settings
-     * @param policy batch, attempt and lease policy shared by every relay
-     * @param registry supplies the owner outboxes; may supply {@code null}
-     * @param transport supplies the transport; may supply {@code null}
-     * @param metrics creates the metrics of each outbox's relay
-     */
-    public OutboxRelayGroup(
-            OutboxRelayProperties properties,
-            OutboxRelayPolicy policy,
-            Supplier<OutboxStoreRegistry> registry,
-            Supplier<OutboxTransport> transport,
-            OutboxRelayMetricsFactory metrics) {
-        this(properties, policy, registry, transport, metrics, MessageTracing.NOOP);
-    }
-
-    /**
      * Creates the group, whose relays send each message in its PRODUCER span.
      *
      * @param properties relay settings
