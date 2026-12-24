@@ -12,7 +12,7 @@ internalContracts:
   requires:
     - contractId: brix.internal.tenant.administration
       contractType: io.brix.platform.tenant.internal.TenantAdministration
-      versionRange: ">=2.0.0 <3.0.0"
+      versionRange: ">=3.0.0 <4.0.0"
       required: true
       privilegeAllowlistRef: platform-admin.tenant-administration
     - contractId: brix.internal.platform.bootstrap-administration

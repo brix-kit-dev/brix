@@ -31,9 +31,11 @@ public interface TenantAdministration {
      * D269): {@link #createPendingTenant} refuses a code another tenant has with
      * {@code platform-tenant.tenant_code_exists}, and {@link #acceptFirstOwnerInvitation} an installation with no
      * tenant slot left with {@code platform-tenant.installation_quota_exceeded}, as 2.0.0 promised; they were an
-     * {@code IllegalStateException} and a {@code QuotaExceededException} (root BRX-RS-CAP-019).
+     * {@code IllegalStateException} and a {@code QuotaExceededException} (root BRX-RS-CAP-019). 3.0.0 (Major,
+     * convergence list point 45x-14, D384): an invitation is looked up in its tenant only; the lookup by a bare id,
+     * for which the runtime bound no tenant and which it so refused, is gone. No method has a default any more.
      */
-    String CONTRACT_VERSION = "2.1.0";
+    String CONTRACT_VERSION = "3.0.0";
 
     /**
      * Creates a pending tenant without creating a member, profile, or quota usage.
@@ -59,19 +61,6 @@ public interface TenantAdministration {
     InstallationQuotaView installationQuota();
 
     /**
-     * Returns the latest FIRST_OWNER invitation status for a tenant.
-     *
-     * @param tenantId tenant identifier
-     * @return latest invitation view when one exists
-     * @deprecated introduced in contract 1.0.0, deprecated in 1.1.0, removed in 3.0.0 (root
-     *     BRX-RS-CAP-022; 2.0.0 keeps it, as root CAP-023 asks six months of deprecation, D267).
-     *     A bare id names no target tenant, so the runtime binds no tenant scope and
-     *     the invitation table is refused; use {@link #latestFirstOwnerInvitation(FirstOwnerInvitationLookup)}
-     */
-    @Deprecated(since = "1.1.0")
-    Optional<FirstOwnerInvitationView> latestFirstOwnerInvitation(Long tenantId);
-
-    /**
      * Returns the latest FIRST_OWNER invitation status for a tenant. The runtime binds the Data
      * Owner's unit of work to the lookup's tenant (multi-tenant §6.4, platform targeted operations).
      *
@@ -79,10 +68,7 @@ public interface TenantAdministration {
      * @return latest invitation view when one exists
      * @since contract 1.1.0
      */
-    @SuppressWarnings("deprecation")
-    default Optional<FirstOwnerInvitationView> latestFirstOwnerInvitation(FirstOwnerInvitationLookup lookup) {
-        return latestFirstOwnerInvitation(lookup.tenantId());
-    }
+    Optional<FirstOwnerInvitationView> latestFirstOwnerInvitation(FirstOwnerInvitationLookup lookup);
 
     /**
      * Creates a FIRST_OWNER invitation and sends the managed notification.
@@ -123,7 +109,5 @@ public interface TenantAdministration {
      * @param identityId identity that completed setup
      * @since contract 1.1.0
      */
-    default void sendPendingFirstOwnerInvitationsAfterSetup(Long identityId) {
-        throw new UnsupportedOperationException("This provider does not send FIRST_OWNER invitations");
-    }
+    void sendPendingFirstOwnerInvitationsAfterSetup(Long identityId);
 }

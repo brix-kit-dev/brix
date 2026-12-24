@@ -19,6 +19,7 @@ import io.brix.platform.tenant.internal.AcceptFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.CreateFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.CreatePendingTenantCommand;
 import io.brix.platform.tenant.internal.FirstOwnerAcceptanceResult;
+import io.brix.platform.tenant.internal.FirstOwnerInvitationLookup;
 import io.brix.platform.tenant.internal.FirstOwnerInvitationView;
 import io.brix.platform.tenant.internal.InstallationQuotaView;
 import io.brix.platform.tenant.internal.PlatformPageRequest;
@@ -124,9 +125,8 @@ public class TenantAdministrationService implements TenantAdministration {
     }
 
     @Override
-    @Deprecated
-    public Optional<FirstOwnerInvitationView> latestFirstOwnerInvitation(Long tenantId) {
-        return firstOwnerInvitationService.latest(tenantId);
+    public Optional<FirstOwnerInvitationView> latestFirstOwnerInvitation(FirstOwnerInvitationLookup lookup) {
+        return firstOwnerInvitationService.latest(lookup.tenantId());
     }
 
     @Override

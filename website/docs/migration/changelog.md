@@ -1051,10 +1051,8 @@ All notable changes to Brix Framework are documented here.
   `TENANT_ACTOR_REQUIRED`, which no call reached, are gone. A fan-out of pending invitations after an invitee's setup
   that the tenant owner refuses is recorded with the tenant's code, where it said `policy.handler_failed`, and the
   platform audit records a refused platform operation under the new code: `platform-tenant.tenant_not_found` where it
-  wrote `tenant_not_found`. The internal contract `TenantAdministration` is 2.1.0 (2.0.0 renamed the codes, 2.1.0
-  added the last two) and platform-admin requires `>=2.0.0 <3.0.0`; its `latestFirstOwnerInvitation(Long)`,
-  deprecated since 1.1.0, is now removed in 3.0.0 instead of 2.0.0, as a deprecation lasts at least six months (root
-  BRX-RS-CAP-023).
+  wrote `tenant_not_found`. The internal contract `TenantAdministration` names the codes since 2.0.0, the last two
+  since 2.1.0; it is 3.0.0 now (point 45x-14, in the Removed section).
 - **platform-admin's own failures name their module and declare a category** (root BRX-RS-MANIFEST-021, ERROR-012,
   ERROR-018, ERROR-019; standard-link plan queue item 39, D263). The console's audit query and the audit of
   platform-admin's own writes no longer choose the status: the runtime answers with the code's category, which gives
@@ -1305,6 +1303,13 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The lookup of a first owner's invitation without its tenant** (standard-link plan §11.1, point 45x-14). The internal
+  contract `TenantAdministration` is 3.0.0, and platform-admin requires `>=3.0.0 <4.0.0`.
+  `latestFirstOwnerInvitation(Long)`, deprecated since 1.1.0, is gone: a bare id names no target tenant, so the runtime
+  bound none and refused the call. Use `latestFirstOwnerInvitation(FirstOwnerInvitationLookup)`, as platform-admin does.
+  A provider writes every method itself: the two that 1.1.0 had added with a default have none any more. The member is
+  removed before the end of its deprecation, under exemption EX-2026-022, which ends with it: this SDK has never been
+  released.
 - **The second copies in a message on its way** (standard-link plan §11.1, point 45z).
   - A command's payload column, and with it the `payload` of its Kafka record, no longer names the command type as
     `idempotencyScope`. Only a host from before point 45n-2 read it: it parks a command of this version, so none may run

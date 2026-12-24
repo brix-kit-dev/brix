@@ -143,8 +143,9 @@ internalContracts:
     - contractId: brix.internal.tenant.administration
       contractType: io.brix.platform.tenant.internal.TenantAdministration
       # 2.0.0 (standard-link queue item 39, 39c, D267): the stable errors name their module. 2.1.0 (39g, D269): a
-      # duplicate tenant code and an exhausted installation quota have codes of their own.
-      contractVersion: 2.1.0
+      # duplicate tenant code and an exhausted installation quota have codes of their own. 3.0.0 (convergence list point
+      # 45x-14, D384): an invitation is looked up in its tenant only.
+      contractVersion: 3.0.0
       providerId: platform-tenant.internal.tenant-administration
       owner: platform-tenant
       # The operational endpoints that write through these methods have their results replayed: the runtime keeps each

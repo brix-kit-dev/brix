@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
@@ -22,6 +23,8 @@ import org.springframework.data.domain.PageImpl;
 import io.brix.platform.tenant.entity.Tenant;
 import io.brix.platform.tenant.enums.TenantStatus;
 import io.brix.platform.tenant.enums.ThemeMode;
+import io.brix.platform.tenant.internal.FirstOwnerInvitationLookup;
+import io.brix.platform.tenant.internal.FirstOwnerInvitationView;
 import io.brix.platform.tenant.internal.PlatformPageRequest;
 import io.brix.platform.tenant.repository.TenantRepository;
 
@@ -31,6 +34,16 @@ class TenantAdministrationReadServiceTest {
     private final FirstOwnerInvitationService firstOwnerInvitationService = mock(FirstOwnerInvitationService.class);
     private final TenantRepository tenantRepository = mock(TenantRepository.class);
     private final TenantQuotaService tenantQuotaService = mock(TenantQuotaService.class);
+
+    @Test
+    void theLatestInvitationIsTheOneOfTheTenantTheLookupNames() {
+        // Convergence list point 45x-14, D384: the contract has no other lookup any more.
+        var invitation = Optional.of(new FirstOwnerInvitationView(
+            7L, 42L, "owner@example.invalid", "PENDING", OffsetDateTime.parse("2026-07-28T12:00:00Z")));
+        when(firstOwnerInvitationService.latest(42L)).thenReturn(invitation);
+
+        assertEquals(invitation, service().latestFirstOwnerInvitation(new FirstOwnerInvitationLookup(42L)));
+    }
 
     @Test
     void listTenantsReturnsOwnerWhitelistViewWithInstallationQuota() {
