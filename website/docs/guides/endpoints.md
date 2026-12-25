@@ -20,7 +20,7 @@ For each request, in this order (root BRX-RS-MANIFEST-022):
 2. Starts the call's server span, in a new trace ([Traces](#traces)).
 3. Checks the caller, the tenant context and the permissions the manifest names. It looks only at what the host
    verified about the caller, never at the request. A call it refuses gets 401 or 403, whatever its request
-   ([Failures](#failures)).
+   ([Failures](#failures)). A call whose token the host cannot check now never gets this far: it is answered 503.
 4. Builds the request. Only now does it read the body, once, with every decimal digit; the body has to be JSON:
    `application/json` or `application/*+json`. The request is the body of a `POST`, `PUT` or `PATCH`, which has to be
    a JSON object (`null`, a list or a number is not one), or the query parameters of any other method, together with
@@ -437,6 +437,7 @@ A call first has to pass the access checks, then its request is checked (root BR
 | Code | Status | When |
 |---|---|---|
 | `endpoint.authentication_required` | 401 | The entry requires a verified caller and the call has none: no token, or one the host could not verify |
+| `endpoint.authentication_unavailable` | 503 | The call has a token that the host cannot check now, as its database is out of reach or too slow. The caller may well be signed in: try again, and do not ask them to sign in. The host answers it before it looks up the entry, also one that needs no caller, and `brix.endpoint.calls` does not count it |
 | `endpoint.token_not_accepted`, `endpoint.tenant_context_forbidden`, `endpoint.tenant_context_required`, `endpoint.permission_denied` | 403 | The entry does not take the caller's token, its tenant context does not fit the entry, or it lacks a permission the manifest names |
 
 Before 3.3.0 these codes were written in capitals, such as `ENDPOINT_AUTHENTICATION_REQUIRED`; the

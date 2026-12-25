@@ -16,9 +16,12 @@
 package io.brix.platform.auth.servlet;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.core.annotation.Order;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -27,6 +30,7 @@ import io.brix.platform.auth.context.SecurityContextHolder;
 import io.brix.platform.auth.jwt.JwtProperties;
 import io.brix.platform.auth.jwt.JwtValidator;
 import io.brix.platform.auth.jwt.JwtValidator.JwtValidationException;
+import io.runtime.sdk.capability.PersistenceCapabilityException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -35,8 +39,8 @@ import jakarta.servlet.http.HttpServletResponse;
 /**
  * Servlet-based Security Context Filter.
  *
- * <p>Intercepts every HTTP request in a Servlet (Spring MVC) environment,
- * extracts the JWT Bearer token from the {@code Authorization} header,
+ * <p>Intercepts the calls to {@code /api/*}, where {@link SecurityServletAutoConfiguration}
+ * registers it, extracts the JWT Bearer token from the {@code Authorization} header,
  * validates it via {@link JwtValidator}, and stores the resulting
  * {@link AuthenticatedUser} in a thread-local {@link SecurityContextHolder}.
  *
@@ -52,6 +56,9 @@ import jakarta.servlet.http.HttpServletResponse;
  *   <li>On failure, log and continue: this filter authorizes nothing. The
  *       Runtime Dispatcher authorizes each entry by what it declares
  *       (super-admin §4.1).</li>
+ *   <li>When the token could not be checked, since the database was out of reach
+ *       or too slow, answer 503 {@value #NOT_CHECKED}: the caller may well be signed
+ *       in, and going on without a user would tell them that they are not.</li>
  *   <li>Clear context in {@code finally} to prevent memory leaks.</li>
  * </ol>
  *
@@ -72,6 +79,8 @@ public class SecurityContextFilter extends OncePerRequestFilter {
 
     private static final String AUTHORIZATION_HEADER = "Authorization";
     private static final String BEARER_PREFIX = "Bearer ";
+    /** The code of the answer to a call whose token the host could not check now. */
+    static final String NOT_CHECKED = "endpoint.authentication_unavailable";
 
     private final JwtValidator jwtValidator;
     private final SecurityContextHolder securityContextHolder;
@@ -114,6 +123,12 @@ public class SecurityContextFilter extends OncePerRequestFilter {
                     logger.debug("Token validation failed: {} - {}",
                             e.getReason(), e.getMessage());
                     // Do not throw: the Runtime Dispatcher decides by what each entry declares
+                } catch (PersistenceCapabilityException e) {
+                    if (!passes(e)) {
+                        throw e;
+                    }
+                    refuseUnchecked(response, e);
+                    return;
                 }
             }
 
@@ -123,6 +138,27 @@ public class SecurityContextFilter extends OncePerRequestFilter {
             // Always clear context to prevent thread-local memory leak
             securityContextHolder.clear();
         }
+    }
+
+    /** Whether the check may well succeed when the call is sent again. */
+    private static boolean passes(PersistenceCapabilityException failure) {
+        return switch (failure.errorCode().category()) {
+            case UNAVAILABLE, DEADLINE_EXCEEDED, ABORTED -> true;
+            default -> false;
+        };
+    }
+
+    /** Answers like the Runtime Dispatcher's own refusals, with a trace id that is in the log too (BRX-RS-ERROR-013). */
+    private static void refuseUnchecked(HttpServletResponse response, PersistenceCapabilityException failure)
+            throws IOException {
+        String current = MDC.get("traceId");
+        String traceId = current == null || current.isBlank()
+                ? UUID.randomUUID().toString().replace("-", "") : current;
+        logger.warn("event=auth.token_not_checked code={} traceId={}", failure.errorCode().wireCode(), traceId);
+        response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+        response.setContentType("application/json");
+        response.getOutputStream().write(("{\"errorCode\":\"" + NOT_CHECKED + "\",\"message\":\"" + NOT_CHECKED
+                + "\",\"traceId\":\"" + traceId + "\"}").getBytes(StandardCharsets.UTF_8));
     }
 
     /**

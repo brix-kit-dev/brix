@@ -166,6 +166,14 @@ class PersistenceFailureTranslatorTest {
     }
 
     @Test
+    void aLookupInABrokenTransactionFailsAsUnreachableAsLateOrAsAFailure() {
+        assertEquals(Code.UNAVAILABLE, translator.unanswered("owner-a", true, notYet()).code());
+        assertEquals(Code.UNAVAILABLE, translator.unanswered("owner-a", true, passed()).code());
+        assertEquals(Code.FAILURE, translator.unanswered("owner-a", false, notYet()).code());
+        assertEquals(Code.TIMEOUT, translator.unanswered("owner-a", false, passed()).code());
+    }
+
+    @Test
     void aMoreSpecificCodeStaysPastTheDeadline() {
         Map<RuntimeException, Code> specific = new LinkedHashMap<>();
         specific.put(new CannotCreateTransactionException("no connection"), Code.UNAVAILABLE);

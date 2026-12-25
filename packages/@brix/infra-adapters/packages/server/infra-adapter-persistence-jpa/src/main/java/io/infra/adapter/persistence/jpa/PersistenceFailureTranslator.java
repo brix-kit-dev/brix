@@ -99,6 +99,21 @@ final class PersistenceFailureTranslator {
     }
 
     /**
+     * The failure of a repository call that found nothing because its transaction had broken, so that nobody looked.
+     * Hibernate keeps nothing of what broke it but the mark that it can only roll back, and logs the statement's error.
+     *
+     * @param connectionLost whether the transaction's connection is gone: the database is out of reach then, and a
+     *     delivery waits for it without spending an attempt; otherwise it is the failure of whatever broke the
+     *     transaction, such as a duplicate key the handler caught
+     * @param deadline when the unit of work's time is up, as a {@link System#nanoTime()} value
+     */
+    PersistenceCapabilityException unanswered(String ownerId, boolean connectionLost, long deadline) {
+        Code code = connectionLost ? Code.UNAVAILABLE : unspecific(deadline);
+        return new PersistenceCapabilityException(code, Map.of("owner", ownerId),
+            new IllegalStateException("the transaction can only roll back, so finding nothing in it says nothing"));
+    }
+
+    /**
      * Translates a failure raised while beginning or completing a unit of work.
      *
      * <p>Failures of the work itself, such as business exceptions, are returned unchanged.</p>
@@ -195,13 +210,18 @@ final class PersistenceFailureTranslator {
         Map<String, String> safeParameters = new LinkedHashMap<>();
         safeParameters.put("owner", ownerId);
         Code code = classify(failure, dataAccess, sqlState);
-        if (code == Code.FAILURE && System.nanoTime() - deadline >= 0) {
-            code = Code.TIMEOUT;
+        if (code == Code.FAILURE) {
+            code = unspecific(deadline);
         }
         if (code == Code.UNIQUE_CONSTRAINT_VIOLATION || code == Code.DATA_INTEGRITY_VIOLATION) {
             constraintName(failure).ifPresent(name -> safeParameters.put("constraint", name));
         }
         return new PersistenceCapabilityException(code, safeParameters, failure);
+    }
+
+    /** The code of a failure that no more specific one describes. */
+    private static Code unspecific(long deadline) {
+        return System.nanoTime() - deadline >= 0 ? Code.TIMEOUT : Code.FAILURE;
     }
 
     private static Code classify(RuntimeException failure, DataAccessException dataAccess, String sqlState) {

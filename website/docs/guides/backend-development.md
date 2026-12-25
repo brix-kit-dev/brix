@@ -599,6 +599,12 @@ Persistence failures reach your code as `PersistenceCapabilityException`, never 
 - `persistence.data_integrity_violation` and the codes of a defect, such as `persistence.read_only_violation`
   (`INTERNAL`, 500).
 
+An empty answer means that the database was asked and has no such row. When the connection broke, or an earlier
+failure that your code caught already doomed the unit of work, finding nothing says nothing: the call fails then, with
+`persistence.unavailable`, `persistence.timeout` or `persistence.failure`, and so does one that answers with a list or
+not at all, such as `deleteById`. So reject a request for a missing row as usual, and let a persistence failure out:
+nothing done after it can commit, and a delivery waits for a database that is gone only if it gets to see the failure.
+
 A write reaches the database when the unit of work flushes, at its commit unless you flush first. To answer a caller
 with a code of your own, check first, for instance that a referenced entity exists, rather than wait for a constraint.
 

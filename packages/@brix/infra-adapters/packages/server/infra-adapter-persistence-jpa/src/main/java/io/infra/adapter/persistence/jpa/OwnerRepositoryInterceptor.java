@@ -15,14 +15,16 @@
  */
 package io.infra.adapter.persistence.jpa;
 
+import java.sql.Connection;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 import jakarta.persistence.EntityManager;
 
 import org.aopalliance.intercept.MethodInterceptor;
 import org.aopalliance.intercept.MethodInvocation;
-import org.hibernate.Session;
+import org.hibernate.engine.spi.SessionImplementor;
 
 import io.runtime.sdk.capability.PersistenceCapabilityException;
 
@@ -35,6 +37,12 @@ import io.runtime.sdk.capability.PersistenceCapabilityException;
  * transaction's tenant scope, including tenants a policy has just bound (BRX-RS-DATA-040).
  * Failures are translated into stable error codes (BRX-RS-DATA-042), against the deadline of the transaction the call
  * runs in (standard-link plan queue item 41, D272).</p>
+ *
+ * <p>"There is no such row" is the answer only of a database that was asked (root BRX-RS-RESILIENCE-005). Hibernate
+ * gives it too when a lookup by id fails in a transaction that can only roll back, which on PostgreSQL every failing
+ * statement makes of it: a connection that broke read as a missing row, for which commands were rejected for good. In
+ * such a transaction a call that answers that something is missing fails instead (waits and connections design §3.6,
+ * D393).</p>
  */
 final class OwnerRepositoryInterceptor implements MethodInterceptor {
 
@@ -60,10 +68,22 @@ final class OwnerRepositoryInterceptor implements MethodInterceptor {
                 Map.of("owner", ownerId));
         }
         try {
-            scope.tenancy().syncFilters(sharedEntityManager.unwrap(Session.class));
-            return invocation.proceed();
+            SessionImplementor session = sharedEntityManager.unwrap(SessionImplementor.class);
+            scope.tenancy().syncFilters(session);
+            Object answer = invocation.proceed();
+            if (mayMissRows(answer) && session.accessTransaction().getRollbackOnly()) {
+                throw failureTranslator.unanswered(ownerId, session.doReturningWork(Connection::isClosed),
+                    scope.deadline());
+            }
+            return answer;
         } catch (RuntimeException failure) {
             throw failureTranslator.translateRepositoryFailure(ownerId, failure, scope.deadline());
         }
+    }
+
+    /** Whether {@code answer} says that a row is not there, or is a list, which says so of the rows it does not hold. */
+    private static boolean mayMissRows(Object answer) {
+        return answer == null || Boolean.FALSE.equals(answer) || answer instanceof Iterable<?>
+            || answer instanceof Optional<?> row && row.isEmpty();
     }
 }

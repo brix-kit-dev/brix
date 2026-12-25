@@ -2344,6 +2344,17 @@ All notable changes to Brix Framework are documented here.
   - A command written outside any unit of work, and a command's status read there, run in a short transaction instead of
     going straight to the pool. A status that cannot be read there fails with the persistence code that says why, such
     as `persistence.unavailable` (503), where it was a Spring exception (500).
+- **"Could not look" is no longer "there is no such row"** (root BRX-RS-RESILIENCE-005, DATA-042; review of 2026-12-25,
+  finding 10; standard-link plan queue item 52, point 52c, D393). When a connection broke under a lookup by id, such as
+  `findById`, the repository answered that the row does not exist: Hibernate swallows the failure when the transaction can
+  only roll back, which PostgreSQL makes of it with any failing statement. Handlers believed it. Commands were rejected for
+  good, and callers who had signed in were answered 401.
+  - In a unit of work that can only roll back, a repository call that finds nothing, or answers with a list or not at all,
+    fails: with `persistence.unavailable` when the connection is gone, so a delivery waits and spends no attempt, and
+    otherwise with `persistence.failure`, such as after a duplicate key that the handler caught, or
+    `persistence.timeout` once its time is up. A row that was found is still answered.
+  - A call to `/api/*` whose token the host cannot check, since its database is out of reach or too slow, is answered 503
+    `endpoint.authentication_unavailable` before any entry sees it, instead of 401 or 500.
 
 ---
 

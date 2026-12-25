@@ -39,7 +39,9 @@ import io.runtime.sdk.annotation.Since;
  *
  * <h3>Failures</h3>
  * <p>Persistence failures surface as {@link PersistenceCapabilityException} with a stable error
- * code. ORM, JDBC and driver exception types never reach plugin code.</p>
+ * code. ORM, JDBC and driver exception types never reach plugin code. A repository says that a row is
+ * not there only when the database was asked: when the connection broke, or a failure before made the
+ * unit of work one that can only roll back, a lookup that finds nothing fails (root BRX-RS-RESILIENCE-005).</p>
  *
  * <h3>Usage Example</h3>
  * <pre>{@code
