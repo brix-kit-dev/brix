@@ -49,6 +49,7 @@ import io.brix.samples.fixturepersistence.core.OutsideWhitelist;
 import io.brix.samples.fixturepersistence.server.ReachesDataItself;
 import io.brix.samples.fixturereflection.server.LoadsDriverByName;
 import io.brix.samples.fixturethreads.server.StartsItsOwnPool;
+import io.brix.samples.fixturethreads.server.WaitsForTheAnswer;
 import io.jsonwebtoken.Jwts;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -216,6 +217,20 @@ class PluginProfileTest {
     }
 
     @Test
+    @DisplayName("The profile refuses a wait without a time limit in every class, whatever its package, and lets one "
+        + "with a limit through (root BRX-RS-RESILIENCE-001)")
+    void refusesUnboundedWaits() {
+        JavaClasses waiting = new ClassFileImporter().importClasses(WaitsForTheAnswer.class);
+
+        AssertionError error = assertThrows(AssertionError.class, () -> PluginProfile.noUnboundedWaits.check(waiting));
+        assertTrue(error.getMessage().contains(WaitsForTheAnswer.class.getName()), error.getMessage());
+        assertTrue(error.getMessage().contains("calls method <java.util.concurrent.CompletableFuture.join()>"),
+            error.getMessage());
+        assertDoesNotThrow(() -> PluginProfile.noUnboundedWaits.check(
+            new ClassFileImporter().importPackages("io.brix.samples.fixturethreads.core")));
+    }
+
+    @Test
     @DisplayName("The profile refuses an artifact with a plugin manifest at another place, by the one rule that looks at "
         + "a module's files (root BRX-RS-MANIFEST-001)")
     void refusesAPluginManifestAtAnotherPlace(@TempDir Path artifact) throws IOException {
@@ -241,7 +256,7 @@ class PluginProfileTest {
 
         assertFalse(rules.isEmpty());
         for (String name : List.of("noContainerAssembly", "noHandMadeQueryOrCommandTypes", "noReflection",
-                "noUnmanagedThreads")) {
+                "noUnboundedWaits", "noUnmanagedThreads")) {
             assertTrue(rules.stream().anyMatch(field -> field.getName().equals(name)), name + " in " + rules);
         }
         for (Field field : rules) {

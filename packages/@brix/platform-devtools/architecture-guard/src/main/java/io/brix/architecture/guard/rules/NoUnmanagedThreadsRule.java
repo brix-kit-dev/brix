@@ -69,9 +69,10 @@ import java.util.Set;
  *   name passes, unless a type of it is assignable to one of the JDK's types above.</li>
  * </ul>
  *
- * <p>Waiting passes ({@code Thread.sleep}, {@code TimeUnit}, {@code CountDownLatch}, {@code get} and {@code join} of a
- * future): it makes no resource. So do locks, atomics, the sequential operations of concurrent collections,
- * {@code ThreadLocal} and composing a {@code CompletionStage} without {@code Async}.</p>
+ * <p>Waiting passes ({@code Thread.sleep}, {@code TimeUnit}, {@code CountDownLatch}, a future's {@code get}): it makes no
+ * resource. {@link NoUnboundedWaitRule} refuses the waits without a time limit. Locks, atomics, the sequential operations
+ * of concurrent collections, {@code ThreadLocal} and composing a {@code CompletionStage} without {@code Async} pass
+ * too.</p>
  *
  * <p>The rule is a static gate (D219): it sees what the bytecode names. A stream made parallel by an argument, as in
  * {@code StreamSupport.stream(spliterator, true)}, passes it, and so does a JDK class that starts a thread inside

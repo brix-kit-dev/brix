@@ -34,10 +34,13 @@ public final class SharesStateSafely {
         return counter.addAndGet(totals.mappingCount());
     }
 
-    public void locked() {
-        lock.lock();
+    public boolean locked() throws InterruptedException {
+        if (!lock.tryLock(1, TimeUnit.SECONDS)) {
+            return false;
+        }
         try {
             counter.incrementAndGet();
+            return true;
         } finally {
             lock.unlock();
         }

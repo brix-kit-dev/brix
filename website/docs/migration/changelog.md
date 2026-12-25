@@ -2469,6 +2469,11 @@ All notable changes to Brix Framework are documented here.
   - New meter `brix.persistence.connections.refused`, by `module`, `kind` and `entry`. A connection refused for this reason
     no longer counts in `brix.persistence.owner.failures`, and `brix.persistence.connections.waiting` counts who waits for
     it.
+- **A plugin that waits without a time limit fails its architecture test** (root BRX-RS-RESILIENCE-001; standard-link plan
+  queue item 52, point 52j, D392). The plugin profile's new rule `noUnboundedWaits` (`NoUnboundedWaitRule`) refuses
+  `join()`, and `get()`, `await()`, `acquire()`, `take()`, `put(element)`, `lock()` and `wait()` without a limit. Return
+  the `CompletionStage`, or wait with a limit, as in `get(timeout, unit)`. No plugin of brix had such a wait. See
+  [Standard Architecture Rules](../guides/testing.md#standard-architecture-rules).
 
 ---
 

@@ -33,6 +33,7 @@ import io.brix.architecture.guard.rules.NoPlatformInternalsRule;
 import io.brix.architecture.guard.rules.NoReflectionRule;
 import io.brix.architecture.guard.rules.NoRoleNameAuthorizationRule;
 import io.brix.architecture.guard.rules.NoSpringContainerApiRule;
+import io.brix.architecture.guard.rules.NoUnboundedWaitRule;
 import io.brix.architecture.guard.rules.NoUnmanagedThreadsRule;
 import io.brix.architecture.guard.rules.OnlyRuntimeSdkApiRule;
 import io.brix.architecture.guard.rules.PluginManifestResourceRule;
@@ -67,6 +68,7 @@ import io.brix.architecture.guard.rules.SecurityBoundaryRule;
  *   <li>Root A-13: Data access only through PersistenceCapability</li>
  *   <li>Root A-2: Capabilities only through PluginContext, no reflection</li>
  *   <li>Root A-24: Only the runtime's threads; tasks only from the manifest</li>
+ *   <li>Root RESILIENCE-001: No wait without a time limit</li>
  * </ul>
  *
  * <h2>Usage</h2>
@@ -363,7 +365,7 @@ public class PluginProfile {
     @ArchTest
     static final ArchRule noReflection = NoReflectionRule.rule();
 
-    // ==================== Rule 16: No unmanaged threads (root A-24) ====================
+    // ==================== Rule 16: No unmanaged threads, no wait without an end (root A-24) ====================
 
     /**
      * No thread, pool, timer, scheduler, process or shutdown hook of the plugin's own: no {@code Thread} it creates or
@@ -374,6 +376,14 @@ public class PluginProfile {
      */
     @ArchTest
     static final ArchRule noUnmanagedThreads = NoUnmanagedThreadsRule.rule();
+
+    /**
+     * No wait without a time limit: no {@code join()}, no {@code get()}, {@code await()}, {@code acquire()},
+     * {@code take()}, {@code put(element)}, {@code lock()} or {@code wait()} where the same type takes a limit. The
+     * runtime cannot take back a thread that waits for ever (root BRX-RS-RESILIENCE-001)
+     */
+    @ArchTest
+    static final ArchRule noUnboundedWaits = NoUnboundedWaitRule.rule();
 
     // ==================== Rule 17: One plugin manifest (root MANIFEST-001) ====================
 

@@ -289,7 +289,7 @@ deadline gets the same: the runtime checks the deadline once more just before th
   the rows the call has locked are free again, and nothing that it still does with the database succeeds. Its thread is
   not free: the caller waits, and one of the endpoint's permits stays taken, until your handler returns. The host logs
   `event=call.thread_stuck` with the thread's stack, and only a repair of the plugin and a restart of the host end it. So
-  never wait without a time limit.
+  never wait without a time limit: the plugin's [architecture test](testing.md#standard-architecture-rules) refuses it.
 - **When it was the database's doing, the answer is 503** `persistence.unavailable`: your handler had not begun, its last
   wait for a connection got none, or the database did not even react when the statement was cancelled. Nothing of the
   call's own unit of work is kept, so the call may be sent again. What your handler had another module write before may be

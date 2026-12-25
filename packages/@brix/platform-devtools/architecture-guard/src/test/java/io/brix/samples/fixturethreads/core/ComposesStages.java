@@ -11,8 +11,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /**
- * A plugin class that composes completion stages without {@code Async} and waits for them: allowed. The runtime
- * carries on with what a handler returns.
+ * A plugin class that composes completion stages without {@code Async} and waits for them with a time limit: allowed. The
+ * runtime carries on with what a handler returns.
  */
 public final class ComposesStages {
 
@@ -27,7 +27,7 @@ public final class ComposesStages {
 
     public String await(CompletionStage<String> stage)
             throws InterruptedException, ExecutionException, TimeoutException {
-        return stage.toCompletableFuture().get(1, TimeUnit.SECONDS) + stage.toCompletableFuture().join();
+        return stage.toCompletableFuture().get(1, TimeUnit.SECONDS);
     }
 
     public CompletableFuture<Void> all(List<CompletableFuture<String>> futures) {
