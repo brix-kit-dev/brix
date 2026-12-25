@@ -166,4 +166,30 @@
         </dependency>
     </dependencies>
 
+    <build>
+        <plugins>
+            <!-- A PostgreSQL that can stop answering, for the tests of the adapters that hold its connections (waits and
+                 connections design §2 and §3.6). Only that goes in the test jar. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.3.0</version>
+                <executions>
+                    <execution>
+                        <id>silent-database</id>
+                        <goals>
+                            <goal>test-jar</goal>
+                        </goals>
+                        <configuration>
+                            <includes>
+                                <include>io/infra/adapter/database/config/SilentDatabase.class</include>
+                                <include>io/infra/adapter/database/config/SilentDatabase$*.class</include>
+                            </includes>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
 </project>

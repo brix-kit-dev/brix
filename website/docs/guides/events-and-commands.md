@@ -383,7 +383,7 @@ event handler that runs into one is retried and then parked. The last says that 
 | `event.invalid` | An event whose `getRoutingKey()` is null or blank (`partition_key_missing`) | 500 |
 | `event.payload_invalid` | The event's `payload()` is null (`payload_missing`), it does not write, such as a getter that throws (`payload_unwritable`), it does not read back, such as a number of more than 1,000 digits (`payload_unreadable`), or it breaks its schema (`schema_violation`, see [How the runtime checks a payload](#how-the-runtime-checks-a-payload)) | 500 |
 | `event.payload_too_large` | The payload takes more than 262,144 UTF-8 bytes, as written or as carried (`payload_too_large`, see [How large a payload may be](#how-large-a-payload-may-be)) | 500 |
-| `event.deadline_exceeded` | A BEST_EFFORT event outside a unit of work after the deadline of the call that publishes it (`deadline_passed`) | 504 |
+| `event.deadline_exceeded` | A BEST_EFFORT event outside a unit of work after the deadline of the call that publishes it (`deadline_passed`) | 504, as `endpoint.deadline_exceeded` |
 
 The exception carries the code, the event type as `eventType` and the cause, and for `event.payload_too_large` the
 payload's `size` and the `limit`, nothing else. The endpoint does not log a failure with a known code, so the runtime

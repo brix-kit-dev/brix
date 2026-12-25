@@ -284,7 +284,8 @@ public class JpaPersistenceAutoConfiguration {
      *
      * <p>Hibernate gets the lazy data source; the transaction manager and the adapter's JDBC access keep the pool,
      * and in a transaction both use the session's one connection. {@code brix.persistence.lazy-connections=false}
-     * gives Hibernate the pool itself again, with none of this.</p>
+     * gives Hibernate the pool itself again, with none of this; the runtime can then not take back the connections of a
+     * call that does not end in its time either (waits and connections design §2).</p>
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(HibernatePropertiesCustomizer.class)

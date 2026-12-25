@@ -33,19 +33,32 @@ import java.sql.SQLTimeoutException;
 import java.sql.SQLTransientConnectionException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 
 import javax.sql.DataSource;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+
+import io.runtime.orchestrator.invocation.RunningCall;
+import io.runtime.orchestrator.invocation.RuntimeInvocation;
+import io.runtime.orchestrator.invocation.RuntimeInvocations;
+import io.runtime.sdk.plugin.AccessDecision;
+import io.runtime.sdk.plugin.CallerIdentity;
+import io.runtime.sdk.plugin.CancellationSignal;
+import io.runtime.sdk.plugin.InvocationScope;
 
 /**
  * Connection waits bounded by the current deadline, and connections taken only for the first statement (query design
@@ -69,18 +82,20 @@ class ConnectionAcquisitionTest {
     void withoutADeadlineTheWaitIsThePoolsOwn() throws SQLException {
         FakePool pool = new FakePool();
 
-        Connection connection = acquisition.bounded(pool).getConnection();
+        acquisition.bounded(pool).getConnection().close();
 
-        assertSame(pool.connection, connection);
+        assertEquals(1, pool.requests.get());
+        assertEquals(1, pool.closed.get());
     }
 
     @Test
     void aFreeConnectionIsTakenWithinTheDeadline() throws Exception {
         FakePool pool = new FakePool();
 
-        Connection connection = ConnectionAcquisition.within(Duration.ofSeconds(5), () -> take(pool));
+        ConnectionAcquisition.within(Duration.ofSeconds(5), () -> take(pool)).close();
 
-        assertSame(pool.connection, connection);
+        assertEquals(1, pool.requests.get());
+        assertEquals(1, pool.closed.get());
         assertFalse(Thread.currentThread().isInterrupted());
     }
 
@@ -241,6 +256,43 @@ class ConnectionAcquisitionTest {
     }
 
     @Test
+    void aWaitThatTheRuntimeInterruptsFirstEndsLikeOneThatEndsByItself() throws Exception {
+        // A call's time is up, and that of its wait for a connection as well. Whichever is noticed first, there was none to
+        // be had. Here the wait has a while longer.
+        for (boolean reserved : new boolean[] {false, true}) {
+            FakePool pool = new FakePool();
+            pool.exhausted = !reserved;
+            if (reserved) {
+                acquisition.keep(new ConnectionReserve(4, Duration.ofSeconds(30), 0));
+                onAnotherThread(() -> take(pool));
+            }
+            AtomicReference<SQLException> failure = new AtomicReference<>();
+
+            inACall(() -> failure.set(failureWithin(Duration.ofSeconds(5), pool)));
+
+            assertInstanceOf(SQLTransientConnectionException.class, failure.get());
+            assertEquals("08001", failure.get().getSQLState());
+            assertFalse(Thread.currentThread().isInterrupted());
+        }
+    }
+
+    @Test
+    void aLateCallsConnectionThatCannotBeEndedGivesItsPlaceBackAllTheSame() throws Exception {
+        FakePool pool = new FakePool();
+        acquisition.keep(new ConnectionReserve(4, Duration.ofSeconds(30), 0));
+        pool.refusesClose = true;
+
+        inACall(() -> {
+            take(pool);
+            // The interrupt at the deadline does not end this wait: only the connection does, when it is taken back.
+            CompletableFuture.supplyAsync(() -> take(pool), threads).orTimeout(10, TimeUnit.SECONDS).join();
+        });
+
+        assertEquals(1, pool.brokenOff.get());
+        assertEquals(0, acquisition.waiting());
+    }
+
+    @Test
     void aConnectionGivesItsPlaceBackOnceThePoolHasItAgain() throws Exception {
         FakePool pool = new FakePool();
         acquisition.keep(new ConnectionReserve(4, Duration.ofSeconds(30), 0));
@@ -292,6 +344,18 @@ class ConnectionAcquisitionTest {
         return threads.submit(work).get(10, TimeUnit.SECONDS);
     }
 
+    /** Runs {@code handler} in a call that has 300 ms. */
+    private static void inACall(Runnable handler) {
+        Duration time = Duration.ofMillis(300);
+        RuntimeInvocation call = new RuntimeInvocation(CallerIdentity.service("owner-a"), RuntimeInvocation.Kind.HTTP,
+            Set.of(), InvocationScope.platform(), AccessDecision.none(), Optional.empty(), Instant.now().plus(time),
+            CancellationSignal.none(), 1);
+        RuntimeInvocations.watched(call, "test.late.v1", time, IllegalStateException::new, () -> RunningCall.handle(() -> {
+            handler.run();
+            return null;
+        }));
+    }
+
     private SQLException failureWithin(Duration timeout, FakePool pool) {
         WrappedSqlException thrown = assertThrows(WrappedSqlException.class,
             () -> ConnectionAcquisition.within(timeout, () -> take(pool)));
@@ -322,6 +386,7 @@ class ConnectionAcquisitionTest {
 
         final AtomicInteger requests = new AtomicInteger();
         final AtomicInteger closed = new AtomicInteger();
+        final AtomicInteger brokenOff = new AtomicInteger();
         final SQLException refusal = new SQLException("the connection is broken");
         final Connection connection = connection();
         volatile boolean exhausted;
@@ -392,6 +457,10 @@ class ConnectionAcquisitionTest {
                     case "getAutoCommit" -> true;
                     case "getTransactionIsolation" -> Connection.TRANSACTION_READ_COMMITTED;
                     case "createStatement" -> statement;
+                    case "abort" -> {
+                        brokenOff.incrementAndGet();
+                        throw refusal;
+                    }
                     case "close" -> {
                         if (refusesClose) {
                             throw refusal;

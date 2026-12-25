@@ -24,8 +24,12 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import org.apache.catalina.connector.Connector;
@@ -51,8 +55,11 @@ import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.PluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
+import io.runtime.orchestrator.endpoint.RequestAdmissionFilter;
 import io.runtime.orchestrator.endpoint.RequestBodyLimitFilter;
 import io.runtime.orchestrator.endpoint.RuntimeShellEndpointController;
+import io.runtime.orchestrator.invocation.MicrometerCallMetrics;
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
 import io.runtime.orchestrator.plugin.ServiceLoadedTestPlugin;
 import io.runtime.sdk.capability.AuthCapability;
@@ -184,6 +191,48 @@ class RuntimeShellBootstrapAutoConfigurationTest {
         assertEquals(1, factory.getEngineValves().size());
         assertTrue(factory.getEngineValves().iterator().next() instanceof TomcatBodyWaitValve);
         assertEquals(Ordered.LOWEST_PRECEDENCE, waits.getOrder());
+    }
+
+    @Test
+    void whatARequestToAnEndpointReadsBeforeItIsBoundedFromTheTokensCheckOn() throws Exception {
+        // Waits and connections design §3.1, D387: the filter that checks the token has the order -100, and what is
+        // below /api alone is an endpoint.
+        FilterRegistrationBean<RequestAdmissionFilter> registration =
+            new RuntimeShellBootstrapAutoConfiguration.RuntimeShellWebConfiguration().runtimeShellRequestAdmission();
+        assertEquals(List.of("/api/*"), List.copyOf(registration.getUrlPatterns()));
+        assertEquals(-101, registration.getOrder());
+
+        AtomicReference<Duration> left = new AtomicReference<>();
+        registration.getFilter().doFilter(new MockHttpServletRequest("GET", "/api/orders"), new MockHttpServletResponse(),
+            (request, response) -> left.set(RunningCall.admitted(() -> RunningCall.timeFor(Duration.ofHours(1)))));
+
+        assertTrue(left.get().compareTo(RunningCall.ADMISSION) <= 0, "the check had " + left.get());
+        assertEquals(Duration.ofHours(1), RunningCall.admitted(() -> RunningCall.timeFor(Duration.ofHours(1))),
+            "what the thread does after the request has no such bound");
+    }
+
+    @Test
+    void theHostCountsTheThreadsThatDoNotComeBack() {
+        // Waits and connections design §3.8.
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        ObjectProvider<MeterRegistry> provider = new ObjectProvider<>() {
+            @Override
+            public Stream<MeterRegistry> stream() {
+                return Stream.of(registry);
+            }
+        };
+        try (MicrometerCallMetrics metrics =
+                new RuntimeShellBootstrapAutoConfiguration.CallMeters().callMetrics(provider)) {
+            metrics.takenBack("sample-orders", "http", "sample-orders.place.v1");
+            metrics.stuck("sample-orders", "http", "sample-orders.place.v1", 1);
+            System.gc();
+
+            assertEquals(1.0, registry.get(MicrometerCallMetrics.TAKEN_BACK).tag("module", "sample-orders")
+                .tag("kind", "http").tag("entry", "sample-orders.place.v1").counter().count());
+            assertEquals(1.0, registry.get(MicrometerCallMetrics.STUCK).gauge().value());
+            metrics.stuck("sample-orders", "http", "sample-orders.place.v1", -1);
+            assertEquals(0.0, registry.get(MicrometerCallMetrics.STUCK).gauge().value());
+        }
     }
 
     private static FilterRegistrationBean<RequestBodyLimitFilter> limit(RuntimeShellBootstrapProperties properties) {

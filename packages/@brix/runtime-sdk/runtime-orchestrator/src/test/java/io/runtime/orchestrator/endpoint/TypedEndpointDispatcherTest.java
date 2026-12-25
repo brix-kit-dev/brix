@@ -23,6 +23,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.Test;
 
 import tools.jackson.databind.JsonNode;
 
+import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.sdk.page.PageRequest;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
@@ -399,6 +401,34 @@ class TypedEndpointDispatcherTest {
     }
 
     @Test
+    void aHandlerIsToldAtTheDeadlineItselfAndSoAreTheQueriesItMakes() {
+        // Waits and connections design §3.1: the signal came once the handler had returned, and never to its queries,
+        // which take theirs from the call the handler runs in.
+        AtomicReference<Boolean> queriesAreTold = new AtomicReference<>();
+        EndpointHandler<JsonNode, Thing> looksNow = new Handling<>(invocation -> {
+            received.set(invocation);
+            long end = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+            while (!invocation.cancellation().isCancelled() && System.nanoTime() - end < 0) {
+                LockSupport.parkNanos(1_000_000);
+            }
+            queriesAreTold.set(RuntimeInvocations.current().orElseThrow().cancellation().isCancelled());
+            return CompletableFuture.completedFuture(new Thing("t-1", "lamp"));
+        });
+        DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher(Duration.ofMillis(200), boundary);
+        dispatcher.replaceSnapshot(List.of(route("POST", "/api/test/looks", looksNow,
+            new EndpointContract(NO_REQUEST, THING, 200))), TenantGrantTable.empty());
+        long started = System.nanoTime();
+
+        assertThrows(EndpointDeadlineExceededException.class,
+            () -> dispatcher.invoke("POST", "/api/test/looks", bodyOf(Map.of()), Map.of(), Map.of(), NO_TRACE));
+
+        assertTrue(System.nanoTime() - started < Duration.ofSeconds(10).toNanos(), "it looked until it gave up");
+        assertTrue(queriesAreTold.get());
+        assertFalse(boundary.committed);
+        assertFalse(Thread.currentThread().isInterrupted(), "the interrupt ended with the call");
+    }
+
+    @Test
     void aHandlerThatAnswersInTimeCommits() {
         EndpointHandler<JsonNode, Thing> prompt = new Handling<>(invocation -> {
             received.set(invocation);
@@ -414,12 +444,11 @@ class TypedEndpointDispatcherTest {
         assertTrue(boundary.committed);
     }
 
+    /** Works on for so long, as a handler does that does not look at the interrupt it gets at its deadline. */
     private static void pause(Duration duration) {
-        try {
-            Thread.sleep(duration.toMillis());
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(interrupted);
+        long end = System.nanoTime() + duration.toNanos();
+        while (System.nanoTime() - end < 0) {
+            LockSupport.parkNanos(end - System.nanoTime());
         }
     }
 

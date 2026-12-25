@@ -32,6 +32,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.sdk.capability.BrixExternalHttpException;
@@ -150,6 +151,28 @@ class ExternalHttpGatewayTest {
             Optional.empty(), Instant.now().minusMillis(1), CancellationSignal.none(), 0);
         assertCode(BrixExternalHttpException.Code.DEADLINE_EXCEEDED, () -> RuntimeInvocations.within(late,
             () -> calls.service("keys").send(ExternalHttpRequest.get("/x"))));
+    }
+
+    @Test
+    void aCallThatTheRuntimeInterruptsAtItsDeadlineRanOutOfTimeAndAnyOtherInterruptIsAFailure() {
+        // The service does not answer for five seconds, and both the runtime and the transport end the call at its deadline.
+        ExternalHttpCapability calls = runtime(limits(), Set.of(), "keys.example.test", PUBLIC).forModule("plugin-a");
+        RuntimeInvocation handling = new RuntimeInvocation(CallerIdentity.service("plugin-a"),
+            RuntimeInvocation.Kind.HTTP, Set.of(), InvocationScope.platform(), AccessDecision.none(), Optional.empty(),
+            Instant.now().plusMillis(300), CancellationSignal.none(), 0);
+        transport.block(new CountDownLatch(1), new CountDownLatch(1));
+
+        IllegalStateException late = assertThrows(IllegalStateException.class, () -> RuntimeInvocations.watched(handling,
+            "test.late.v1", Duration.ofMillis(300), IllegalStateException::new,
+            () -> RunningCall.handle(() -> calls.service("keys").send(ExternalHttpRequest.get("/x")))));
+
+        assertEquals(BrixExternalHttpException.Code.DEADLINE_EXCEEDED,
+            ((BrixExternalHttpException) late.getCause()).code());
+        transport.block(new CountDownLatch(1), new CountDownLatch(1));
+        Thread.currentThread().interrupt();
+        assertCode(BrixExternalHttpException.Code.FAILED, () -> calls.service("keys").send(ExternalHttpRequest.get("/x")));
+        assertTrue(Thread.interrupted());
+        assertEquals(List.of("plugin-a|keys|deadline_exceeded", "plugin-a|keys|failed"), metrics.outcomes);
     }
 
     @Test

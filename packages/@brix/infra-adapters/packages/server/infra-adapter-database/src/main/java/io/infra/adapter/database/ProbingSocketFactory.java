@@ -34,6 +34,10 @@ import jdk.net.ExtendedSocketOptions;
  * settings the first is sent after two hours. Here a connection that has been quiet for 10 seconds is probed, and given up
  * when three probes, 5 seconds apart, stay unanswered. The kernel of the database's machine answers them however long a
  * statement takes, so they end no migration that is still at work.</p>
+ *
+ * <p>Closing one of them takes a second at most. Java closes a TLS connection only after what a thread is sending on it, and
+ * waits for ever when the database reads nothing any more, unless the socket says how long. The host ends what a call past
+ * its deadline is at by closing its connection (D386).</p>
  */
 public final class ProbingSocketFactory extends SocketFactory {
 
@@ -42,35 +46,38 @@ public final class ProbingSocketFactory extends SocketFactory {
         ExtendedSocketOptions.TCP_KEEPINTERVAL, 5,
         ExtendedSocketOptions.TCP_KEEPCOUNT, 3);
 
+    private static final int CLOSES_WITHIN_SECONDS = 1;
+
     private final SocketFactory sockets = SocketFactory.getDefault();
 
     @Override
     public Socket createSocket() throws IOException {
-        return probing(sockets.createSocket());
+        return prepared(sockets.createSocket());
     }
 
     @Override
     public Socket createSocket(String host, int port) throws IOException {
-        return probing(sockets.createSocket(host, port));
+        return prepared(sockets.createSocket(host, port));
     }
 
     @Override
     public Socket createSocket(String host, int port, InetAddress localHost, int localPort) throws IOException {
-        return probing(sockets.createSocket(host, port, localHost, localPort));
+        return prepared(sockets.createSocket(host, port, localHost, localPort));
     }
 
     @Override
     public Socket createSocket(InetAddress host, int port) throws IOException {
-        return probing(sockets.createSocket(host, port));
+        return prepared(sockets.createSocket(host, port));
     }
 
     @Override
     public Socket createSocket(InetAddress host, int port, InetAddress localHost, int localPort) throws IOException {
-        return probing(sockets.createSocket(host, port, localHost, localPort));
+        return prepared(sockets.createSocket(host, port, localHost, localPort));
     }
 
-    /** Leaves the times as they are where the system cannot set them for one socket. */
-    private static Socket probing(Socket socket) throws IOException {
+    /** Leaves the times of the probes as they are where the system cannot set them for one socket. */
+    private static Socket prepared(Socket socket) throws IOException {
+        socket.setSoLinger(true, CLOSES_WITHIN_SECONDS);
         for (Map.Entry<SocketOption<Integer>, Integer> probe : PROBES.entrySet()) {
             if (socket.supportedOptions().contains(probe.getKey())) {
                 socket.setOption(probe.getKey(), probe.getValue());

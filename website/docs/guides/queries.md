@@ -74,7 +74,7 @@ flowchart LR
 | Identity | The caller plugin, the user, the tenant, the access decision, the trace and the deadline come from the call being handled. A request cannot carry or replace them. |
 | Tenancy | With `query-caller-tenant` the provider runs in the caller's tenant. Data of another tenant is not found, just like data that does not exist. |
 | Read only | The provider runs in its own read-only unit of work, and the caller's transaction is suspended meanwhile. Writes, events, commands and notifications from a query handler are refused. |
-| Deadline | A query gets the earliest of four limits: the time left in the caller's call, the caller's timeout policy, the provider's timeout policy and the host's hard cap. A query that runs out of time fails with `query.deadline_exceeded`; it never returns a partial or empty result. |
+| Deadline | A query gets the earliest of four limits: the time left in the caller's call, the caller's timeout policy, the provider's timeout policy and the host's hard cap. A query that runs out of time fails with `query.deadline_exceeded`; it never returns a partial or empty result. A provider that goes on past the deadline is interrupted, and two seconds later its connections are taken back, not the caller's; the caller goes on when the provider returns. |
 | Protection | Each caller and query pair has its own circuit breaker, so a caller sending bad requests does not cut off the others. Each query has a concurrency limit. |
 | Readiness | A plugin that requires a query is ready only once a ready provider publishes it. An optional query never holds a plugin back, and an open breaker does not make a plugin unready. |
 | Failures | Every failure is a `BrixQueryException` with a stable code (see [Errors](#errors)). The cause stays in the logs. |
@@ -372,7 +372,7 @@ starting.
 | `query.provider_missing` | No provider is published, or it failed or stopped | 503 |
 | `query.access_denied` | The access policy refused the call | 403 |
 | `query.invalid_request` | The request is missing or not the contract type, or the provider refused it | 500: a defect of the caller |
-| `query.deadline_exceeded` | The deadline passed before or during the call | 504 |
+| `query.deadline_exceeded` | The deadline passed before or during the call, whatever held the provider up. `event=call.late` in the log says whether that was the provider or the database | 504 |
 | `query.rejected` | Not admitted: outside a handled call, too deeply nested, over the concurrency limit, or the host is shutting down | 503 |
 | `query.circuit_open` | The caller's breaker for this query is open | 503 |
 | `query.serialization_failed` | The provider returned something other than the contract type, or the caller's and the provider's types differ | 500 |
@@ -432,9 +432,12 @@ one keeps it while it calls another plugin, whose own unit of work needs a secon
   or `event=connection_pool.too_small` at WARN when it has less: one connection per relay and per consumer, one for a
   request, and those kept for what starts inside it. New work never uses the kept ones, three where no plugin sends a
   query, so add them when you size the pool for a number of requests at once. The database has to let every host open its
-  whole pool, so PostgreSQL's `max_connections` covers all of them.
+  whole pool, so PostgreSQL's `max_connections` covers all of them. With a synchronous standby it needs room to spare: a
+  session whose commit waits for a standby that is away stays at the server, also when the host has given the commit up,
+  closed the connection and opened another one.
 
-`brix.persistence.lazy-connections: false` turns all of this off, except the checks at startup.
+`brix.persistence.lazy-connections: false` turns all of this off, except the checks at startup. The host then also takes
+no connection back from [a handler that does not return](deployment.md#a-handler-that-does-not-return).
 
 ## Testing
 

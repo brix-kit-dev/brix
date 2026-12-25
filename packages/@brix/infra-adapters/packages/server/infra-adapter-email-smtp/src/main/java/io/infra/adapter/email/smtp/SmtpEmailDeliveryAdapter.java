@@ -47,7 +47,8 @@ import io.runtime.sdk.capability.NotificationException;
  * </ul>
  * <p>The server accepts a message when it acknowledges the message's end. Saying goodbye can fail after that,
  * and the delivery still counts as accepted: failing it then would roll back the caller's write while the
- * message is on its way.</p>
+ * message is on its way. Nor does the adapter wait for the answer to its goodbye, unless the host sets JavaMail's
+ * {@code quitwait}: the call's time could run out meanwhile, and what is not committed by then never is.</p>
  *
  * <p>The adapter sets the timeouts and the socket factory of the sender's JavaMail session, and turns off JavaMail's
  * fallback from that factory: when a connect through it fails, JavaMail would otherwise connect again on a socket of
@@ -189,7 +190,7 @@ public class SmtpEmailDeliveryAdapter implements EmailDeliveryAdapter, AutoClose
         return new EmailDeliveryException(Reason.FAILED, ex.getClass().getSimpleName(), ex);
     }
 
-    /** Says goodbye. The deadline still bounds it; a failure here does not undo an accepted message. */
+    /** Says goodbye. The deadline bounds that too; a failure here does not undo an accepted message. */
     private static void quit(Transport transport) {
         if (transport == null) {
             return;
@@ -241,6 +242,7 @@ public class SmtpEmailDeliveryAdapter implements EmailDeliveryAdapter, AutoClose
         mail.put(prefix + ".socketFactory", new ExchangeSocketFactory());
         // A connect through the factory that the deadline ended must not be tried again on a socket it cannot close.
         mail.setProperty(prefix + ".socketFactory.fallback", "false");
+        mail.putIfAbsent(prefix + ".quitwait", "false");
         sender.setJavaMailProperties(mail);
     }
 

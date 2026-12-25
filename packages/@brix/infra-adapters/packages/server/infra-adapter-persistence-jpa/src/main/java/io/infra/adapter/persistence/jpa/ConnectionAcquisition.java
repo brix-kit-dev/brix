@@ -45,6 +45,8 @@ import io.runtime.orchestrator.invocation.RunningCall;
  *   pool's own timeout.</li>
  *   <li>New work waits while the connections left are needed by work that has already begun, so that callers which
  *   need more than one at once never wait for each other's for ever ({@link ConnectionReserve}).</li>
+ *   <li>A connection is lent to the call that needs it, and taken back when the call does not end in its time
+ *   ({@link CallConnection}).</li>
  * </ul>
  *
  * <p>The unit of work sets the deadline ({@link #within}); Hibernate and the transaction manager do not see it. A
@@ -156,20 +158,45 @@ public final class ConnectionAcquisition implements AutoCloseable {
         if (deadline != null && deadline - asked <= 0) {
             throw new SQLTimeoutException("the deadline passed before a connection was asked for");
         }
-        ConnectionReserve connections = reserve;
-        if (connections == null) {
-            return pooled(source, deadline);
-        }
-        long end = deadline != null ? deadline : asked + connections.poolTimeout().toNanos();
-        ConnectionReserve.Place place = enter(connections, end - asked);
-        Connection pooled = null;
+        boolean given = false;
+        RunningCall.waits();
         try {
-            // Without a deadline the pool ends the wait itself, unless part of its time went to waiting for the place.
-            pooled = pooled(source, deadline != null || place.waited() ? Long.valueOf(end) : null);
-            return place.keptUntilClosed(pooled);
+            Connection connection = lent(source, deadline, asked);
+            given = true;
+            return connection;
         } finally {
-            if (pooled == null) {
-                place.leave();
+            RunningCall.waited(given);
+        }
+    }
+
+    /** Waits for a connection and lends it to the call that needs it, with its place in the reserve when there is one. */
+    private Connection lent(ConnectionSource source, Long deadline, long asked) throws SQLException {
+        ConnectionReserve connections = reserve;
+        ConnectionReserve.Place place = null;
+        Long end = deadline;
+        if (connections != null) {
+            long last = deadline != null ? deadline : asked + connections.poolTimeout().toNanos();
+            place = enter(connections, last - asked);
+            // Without a deadline the pool ends the wait itself, unless part of its time went to waiting for the place.
+            end = deadline != null || place.waited() ? Long.valueOf(last) : null;
+        }
+        Connection pooled = null;
+        Connection lent = null;
+        try {
+            pooled = pooled(source, end);
+            lent = CallConnection.lend(source.pool(), pooled, place);
+            if (lent == null) {
+                throw new SQLTimeoutException("a pooled connection became free only after the deadline of the call");
+            }
+            return lent;
+        } finally {
+            if (lent == null) {
+                if (pooled != null) {
+                    pooled.close();
+                }
+                if (place != null) {
+                    place.leave();
+                }
             }
         }
     }
@@ -183,7 +210,9 @@ public final class ConnectionAcquisition implements AutoCloseable {
             return place;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            throw new SQLException("interrupted while waiting for a pooled connection", interrupted);
+            // The runtime interrupts a call whose time is up, which may come before this wait ends by itself.
+            throw RunningCall.over() ? unavailable(interrupted)
+                : new SQLException("interrupted while waiting for a pooled connection", interrupted);
         }
     }
 
@@ -197,7 +226,7 @@ public final class ConnectionAcquisition implements AutoCloseable {
         try {
             return source.connection();
         } catch (SQLException failure) {
-            if (wait.ended()) {
+            if (wait.ended() || RunningCall.over()) {
                 throw unavailable(failure);
             }
             throw failure;
@@ -207,15 +236,23 @@ public final class ConnectionAcquisition implements AutoCloseable {
         }
     }
 
-    private static SQLTransientConnectionException unavailable(SQLException cause) {
+    private static SQLTransientConnectionException unavailable(Exception cause) {
         return new SQLTransientConnectionException(
             "no pooled connection became free before the deadline", CONNECTION_FAILURE, cause);
     }
 
-    @FunctionalInterface
-    private interface ConnectionSource {
+    /** Where a connection comes from: a pool, and how it is asked. */
+    private record ConnectionSource(DataSource pool, SqlSupplier asked) {
 
-        Connection connection() throws SQLException;
+        Connection connection() throws SQLException {
+            return asked.get();
+        }
+    }
+
+    @FunctionalInterface
+    private interface SqlSupplier {
+
+        Connection get() throws SQLException;
     }
 
     /** The pool, with each wait bounded by the current thread's deadline. */
@@ -227,18 +264,21 @@ public final class ConnectionAcquisition implements AutoCloseable {
 
         @Override
         public Connection getConnection() throws SQLException {
-            return acquire(() -> obtainTargetDataSource().getConnection());
+            DataSource pool = obtainTargetDataSource();
+            return acquire(new ConnectionSource(pool, pool::getConnection));
         }
 
         @Override
         public Connection getConnection(String username, String password) throws SQLException {
-            return acquire(() -> obtainTargetDataSource().getConnection(username, password));
+            DataSource pool = obtainTargetDataSource();
+            return acquire(new ConnectionSource(pool, () -> pool.getConnection(username, password)));
         }
     }
 
     /**
      * One wait for a connection. The alarm interrupts the waiting thread only while it still waits, and the thread
-     * clears an interrupt the alarm caused once it stops waiting, so the interrupt never outlives the wait.
+     * clears an interrupt the alarm caused once it stops waiting, so the interrupt never outlives the wait. The runtime
+     * may have interrupted the thread too, because its call's time is up: that interrupt stays.
      */
     private static final class Wait {
 
@@ -265,6 +305,7 @@ public final class ConnectionAcquisition implements AutoCloseable {
             waiting = false;
             if (ended) {
                 Thread.interrupted();
+                RunningCall.interruptAgain();
             }
         }
     }

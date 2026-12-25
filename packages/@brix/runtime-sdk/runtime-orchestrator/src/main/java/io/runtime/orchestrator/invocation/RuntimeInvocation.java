@@ -124,7 +124,7 @@ public record RuntimeInvocation(
             invocation.access(),
             trace,
             invocation.deadline(),
-            CancellationSignal.none(),
+            invocation.cancellation(),
             0);
     }
 

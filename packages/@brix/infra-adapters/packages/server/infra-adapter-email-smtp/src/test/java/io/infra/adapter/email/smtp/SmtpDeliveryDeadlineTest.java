@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.springframework.mail.javamail.JavaMailSenderImpl;
 
 import io.brix.platform.notification.delivery.EmailDeliveryException;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
@@ -117,19 +118,37 @@ class SmtpDeliveryDeadlineTest {
     }
 
     @Test
-    void aGoodbyeThatHangsAfterTheServerAcceptedStillCountsAsSent() throws IOException {
-        // The server accepts the message at once and answers QUIT only after five seconds; the delivery has one.
-        SmtpEmailAdapterProperties properties = properties();
-        properties.setSendTimeout(Duration.ofSeconds(1));
+    void aServerThatDoesNotAnswerTheGoodbyeKeepsNobodyWaitingOnceItHasTheMessage() throws IOException {
+        // The server accepts the message at once and answers QUIT only after five seconds. A call that waited for it could
+        // run out of time then, and what it wrote would not be committed with the message on its way.
         try (FakeSmtpServer server = FakeSmtpServer.start(FakeSmtpServer.Behaviour.SLOW_QUIT, Duration.ofSeconds(5));
-             SmtpEmailDeliveryAdapter adapter = new SmtpEmailDeliveryAdapter(sender(server.port()), properties)) {
+             SmtpEmailDeliveryAdapter adapter = new SmtpEmailDeliveryAdapter(sender(server.port()), properties())) {
             long started = System.nanoTime();
-            adapter.deliver(message());
+            within(Instant.now().plusSeconds(20), () -> adapter.deliver(message()));
             Duration took = Duration.ofNanos(System.nanoTime() - started);
 
             assertEquals(1, server.accepted().size());
-            assertTrue(took.compareTo(Duration.ofMillis(900)) >= 0, took.toString());
             assertTrue(took.compareTo(Duration.ofMillis(3000)) < 0, took.toString());
+        }
+    }
+
+    @Test
+    void aGoodbyeThatHangsAfterTheServerAcceptedStillCountsAsSent() throws IOException {
+        // A host that waits for the answer: the delivery has one second.
+        SmtpEmailAdapterProperties properties = properties();
+        properties.setSendTimeout(Duration.ofSeconds(1));
+        try (FakeSmtpServer server = FakeSmtpServer.start(FakeSmtpServer.Behaviour.SLOW_QUIT, Duration.ofSeconds(5))) {
+            JavaMailSenderImpl sender = sender(server.port());
+            sender.getJavaMailProperties().setProperty("mail.smtp.quitwait", "true");
+            try (SmtpEmailDeliveryAdapter adapter = new SmtpEmailDeliveryAdapter(sender, properties)) {
+                long started = System.nanoTime();
+                adapter.deliver(message());
+                Duration took = Duration.ofNanos(System.nanoTime() - started);
+
+                assertEquals(1, server.accepted().size());
+                assertTrue(took.compareTo(Duration.ofMillis(900)) >= 0, took.toString());
+                assertTrue(took.compareTo(Duration.ofMillis(3000)) < 0, took.toString());
+            }
         }
     }
 

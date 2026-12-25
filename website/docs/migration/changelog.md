@@ -2370,6 +2370,28 @@ All notable changes to Brix Framework are documented here.
   - The driver waits 2 seconds instead of 10 for the answer to a request to cancel a statement.
   - The database cancels a statement of the relay, of a clean-up or of a task's claim after 30 seconds, for example one
     that waits for a locked table. A relay whose queue is too long to be counted in that time goes on sending.
+- **A call that does not end in its time gives back what it holds** (root BRX-RS-RESILIENCE-001, LIFE-006; review of
+  2026-12-25, finding 5; standard-link plan queue item 52, point 52e, D386 and D387). The deadline of an endpoint or a
+  query ended only what looked at it. A handler that sat in a `join()`, behind a lock, in a long statement or before a
+  database that had fallen silent kept its connection and the rows it had locked, and 17 of them held every connection the
+  host has for new work. See [Deadlines and limits](../guides/endpoints.md#deadlines-and-limits).
+  - At the deadline the call's cancellation signal is set, for the queries it makes too (it was set only once the handler
+    had returned), and its thread is interrupted. Two seconds later its running statement is cancelled, for which the
+    database has two seconds, and its connections are taken back: the rows are free, the pool opens new connections, and a
+    handler that wakes later commits nothing.
+  - From the deadline on the runtime says what the caller gets: 504 `endpoint.deadline_exceeded` when the handler took too
+    long, and 503 `persistence.unavailable` when the database gave no connection or did not answer. It was also 504
+    `persistence.timeout` when a statement was the first to notice the deadline.
+  - A commit under way is not disturbed, and its answer counts after the deadline too. When none has come five seconds
+    after the deadline the caller gets 503, and whether the call's writes were kept is not known.
+  - What a request reads to check its token, before its endpoint runs, has five seconds in all; it waited for a connection
+    for up to 30 seconds. When the database has just stopped answering, the pool tries its idle connections first, which
+    takes a second more for each.
+  - A mail server that does not answer the goodbye no longer keeps the call that sent the email waiting. The SMTP adapter
+    says goodbye and closes the connection; set JavaMail's `quitwait` in `spring.mail.properties` to have it wait.
+  - A thread that does not come back is logged with its stack (`event=call.thread_stuck`) and counted until it does. New
+    meters `brix.call.taken_back` and `brix.call.threads.stuck`, both by `module`, `kind` and `entry`
+    ([A Handler That Does Not Return](../guides/deployment.md#a-handler-that-does-not-return)).
 
 ---
 

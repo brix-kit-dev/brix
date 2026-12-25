@@ -8,22 +8,44 @@ package io.runtime.orchestrator.invocation;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import io.runtime.sdk.capability.PersistenceCapabilityException;
+
 /**
- * How long the work on the current thread may still take: the deadline of the call it runs in, which every write inside
- * the call keeps to, whichever module makes it (waits and connections design §3.5, D390).
+ * The call the current thread works for: how long it may still take, what it holds of the database, and whose doing it
+ * is when it does not end in its time (waits and connections design §2, §3.1 and §3.5, D386, D387 and D390).
  *
- * <p>{@link RuntimeInvocations#within} binds it for each call the runtime admits. A call inside another one, such as a
- * query's provider, ends no later than the outer one. Work outside any call, such as the relay's or a cleanup's, has no
- * deadline here.</p>
+ * <p>{@link RuntimeInvocations} binds one for each call the runtime admits. Every write inside the call keeps to its
+ * deadline, whichever module makes it. A call inside another one, such as a query's provider, ends no later than the
+ * outer one. Work outside any call, such as the relay's or a cleanup's, has no deadline here.</p>
+ *
+ * <p>An endpoint's and a query's call is also watched ({@link CallWatch}): from its deadline on its thread is told to
+ * stop, then its database connections are taken back, and what its handler returns or throws counts no more. The runtime
+ * says why the time ran out, by the first of these that holds:</p>
+ * <ol>
+ *   <li>the call's own commit was answered: the commit counts, and a commit that got no answer at all has an unknown
+ *   outcome, for which the database answers;</li>
+ *   <li>the handler had not begun, its last wait for a connection got none, or its thread was still in the database's
+ *   driver when the statement had been cancelled for two seconds: the database did not answer;</li>
+ *   <li>anything else: the handler took too long.</li>
+ * </ol>
+ * <p>What a handler threw before the deadline is what the call ends with, however long the rollback takes.</p>
  *
  * <p>An audit record is a call of its own. It has {@link #AUDIT} from when its writing begins, whatever is left of the
- * call it tells about: a call that ran out of time, or found no free connection, is just the one to write down. Only the
- * runtime begins one, for its own audit writers and for the platform audit's write contract; a plugin has no way to ask
- * for it.</p>
+ * call it tells about: a call that ran out of time, or found no free connection, is just the one to write down. While it
+ * is being written the call it tells about is left alone. Only the runtime begins one, for its own audit writers and for
+ * the platform audit's write contract; a plugin has no way to ask for it.</p>
+ *
+ * <p>What a request reads before its endpoint is called, such as to check its token, is watched too ({@link #admission}).
+ * It has {@link #ADMISSION} in all.</p>
  *
  * @author Runtime SDK Team
  * @since 3.3.0
@@ -33,26 +55,82 @@ public final class RunningCall {
     /** How long an audit record may take. */
     public static final Duration AUDIT = Duration.ofSeconds(2);
 
+    /** How long the database work of a request may take in all before its endpoint is called. */
+    public static final Duration ADMISSION = Duration.ofSeconds(5);
+
     /** Farther than any call's deadline: {@link System#nanoTime()} values compare only while they are close enough. */
     private static final long FAR = Duration.ofDays(365).toNanos();
 
-    private static final ThreadLocal<RunningCall> CURRENT = new ThreadLocal<>();
+    private static final Logger log = LoggerFactory.getLogger(RunningCall.class);
 
+    private static final ThreadLocal<RunningCall> CURRENT = new ThreadLocal<>();
+    private static final ThreadLocal<Admission> ADMITTING = new ThreadLocal<>();
+
+    /** What became of the commit of the call's own unit of work. */
+    private enum Commit { NONE, UNDER_WAY, ANSWERED, CUT_OFF }
+
+    /** What a watched call is named in logs and meters. */
+    record Name(String module, String kind, String entry, String traceId) {
+
+        @Override
+        public String toString() {
+            return "module=" + module + " kind=" + kind + " entry=" + entry + " traceId=" + traceId;
+        }
+    }
+
+    private final Name name;
+    /** The call around this one, which ends no earlier; {@code null} for the outermost one and for an audit record. */
+    private final RunningCall outer;
+    /** What this call shares with those around it and inside it. Its monitor guards what is said to be. */
+    private final CallThread thread;
     /** When the call's time is up, as a {@link System#nanoTime()} value. */
     private final long deadline;
     private final boolean audit;
+    /** What the caller gets when the handler took too long; {@code null} when the runtime does not judge the call. */
+    private final Function<Throwable, RuntimeException> late;
+    /** Follows the call past its deadline; {@code null} when it is not watched. */
+    private final CallWatch watch;
 
-    private RunningCall(long deadline, boolean audit) {
+    /** Whether the handler has begun; only the call's own thread uses it, as the next one. */
+    private boolean handling;
+    private boolean failedInTime;
+    /** Whether the thread waits for a connection now, and whether its last wait got none. */
+    private volatile boolean waiting;
+    private volatile boolean gotNone;
+    /** Guarded by {@link #thread}, as is the next one. */
+    private Commit commit = Commit.NONE;
+    private boolean databaseSilent;
+
+    private RunningCall(Name name, RunningCall outer, long deadline, boolean audit, boolean watched,
+            Function<Throwable, RuntimeException> late) {
+        this.name = name;
+        this.outer = outer;
+        this.thread = outer == null ? new CallThread() : outer.thread;
         this.deadline = deadline;
         this.audit = audit;
+        this.late = late;
+        this.watch = watched ? new CallWatch(this) : null;
     }
 
     /** Runs {@code work} as a call that ends at {@code deadline}, or with the call around it when that ends earlier. */
     static <T> T until(Instant deadline, Supplier<T> work) {
-        long left = TimeUnit.NANOSECONDS.convert(Duration.between(Instant.now(), deadline));
-        long end = System.nanoTime() + Math.max(-FAR, Math.min(FAR, left));
         RunningCall outer = CURRENT.get();
-        return run(new RunningCall(outer != null && outer.deadline - end < 0 ? outer.deadline : end, false), work);
+        return run(new RunningCall(null, outer, end(outer, Duration.between(Instant.now(), deadline)), false, false, null),
+            work);
+    }
+
+    /**
+     * Runs {@code work} as a call that the runtime watches past its deadline.
+     *
+     * @param name what the call is named in logs and meters
+     * @param timeout how long it may take, or as long as the call around it when that has less left
+     * @param late what the caller gets when the handler took too long, given what the work threw
+     * @param work the work, which runs the handler through {@link #handle}
+     */
+    static <T> T watched(Name name, Duration timeout, Function<Throwable, RuntimeException> late, Supplier<T> work) {
+        RunningCall outer = CURRENT.get();
+        ADMITTING.remove();
+        return run(new RunningCall(name, outer, end(outer, timeout), false, true, late), work);
     }
 
     /**
@@ -65,14 +143,84 @@ public final class RunningCall {
      */
     public static <T> T audit(Supplier<T> record) {
         Objects.requireNonNull(record, "record must not be null");
+        RunningCall told = CURRENT.get();
+        if (told != null) {
+            told.thread.auditBegins();
+        }
         boolean interrupted = Thread.interrupted();
+        Name name = new Name(told == null || told.name == null ? "host" : told.name.module(), "audit", "audit", null);
+        RunningCall written = new RunningCall(name, null, end(null, AUDIT), true, true, null);
         try {
-            return run(new RunningCall(System.nanoTime() + AUDIT.toNanos(), true), record);
+            return run(written, record);
         } finally {
             if (interrupted) {
                 Thread.currentThread().interrupt();
             }
+            if (told != null) {
+                told.thread.auditEnds(told, written.isKeptByDatabase());
+            }
         }
+    }
+
+    /**
+     * Gives the database work of the current thread {@link #ADMISSION} in all, from when it first begins until an
+     * endpoint is called or the returned handle is closed.
+     *
+     * @return ends it
+     */
+    public static Admission admission() {
+        Admission admission = new Admission();
+        ADMITTING.set(admission);
+        return admission;
+    }
+
+    /**
+     * Runs a unit of work: as part of the current call, or, outside any call, as the request's admission when the
+     * thread is at that. Then the runtime watches it, and what does not end in time was the database's doing.
+     *
+     * @param work the unit of work
+     * @param <T> result type
+     * @return what {@code work} returns
+     */
+    public static <T> T admitted(Supplier<T> work) {
+        Admission admission = ADMITTING.get();
+        if (admission == null || CURRENT.get() != null) {
+            return work.get();
+        }
+        Name name = new Name("host", "admission", "admission", null);
+        return run(new RunningCall(name, null, admission.end(), false, true, failure -> unavailable(name, failure)), work);
+    }
+
+    /**
+     * Runs the handler of the current call. What it throws before the deadline is what the call ends with.
+     *
+     * @param handler runs the handler and waits for its answer
+     * @param <T> result type
+     * @return what {@code handler} returns
+     */
+    public static <T> T handle(Supplier<T> handler) {
+        RunningCall call = CURRENT.get();
+        if (call == null) {
+            return handler.get();
+        }
+        call.handling = true;
+        try {
+            return handler.get();
+        } catch (RuntimeException | Error failure) {
+            call.failedInTime = !call.isOver();
+            throw failure;
+        }
+    }
+
+    /**
+     * Says for whom a transaction that begins now runs. Its connection may be needed only later, when the thread is in
+     * another call that has joined the transaction, or when the handler has begun.
+     *
+     * @return the borrower of the transaction's connection
+     */
+    public static Borrower borrower() {
+        RunningCall current = CURRENT.get();
+        return new Borrower(current, current != null && !current.handling);
     }
 
     /**
@@ -92,7 +240,7 @@ public final class RunningCall {
      */
     public static boolean over() {
         RunningCall current = CURRENT.get();
-        return current != null && current.deadline - System.nanoTime() <= 0;
+        return current != null && current.isOver();
     }
 
     /**
@@ -110,17 +258,248 @@ public final class RunningCall {
         return left.compareTo(most) < 0 ? left : most;
     }
 
+    /** Says that the current thread begins to wait for a database connection. */
+    public static void waits() {
+        for (RunningCall call = CURRENT.get(); call != null; call = call.outer) {
+            call.waiting = true;
+        }
+    }
+
+    /**
+     * Says that the current thread waits for a database connection no more.
+     *
+     * @param given whether it got one
+     */
+    public static void waited(boolean given) {
+        for (RunningCall call = CURRENT.get(); call != null; call = call.outer) {
+            call.gotNone = !given;
+            call.waiting = false;
+        }
+    }
+
+    /**
+     * Interrupts the current thread once more when a call it works for has been told to stop: for whoever clears an
+     * interrupt of its own and cannot tell the two apart.
+     */
+    public static void interruptAgain() {
+        RunningCall current = CURRENT.get();
+        if (current != null) {
+            synchronized (current.thread) {
+                current.interruptAgainIfStopped();
+            }
+        }
+    }
+
+    /**
+     * Lends a database connection to a call, which is taken back when the call does not end in time.
+     *
+     * @param borrower for whom the transaction runs that needs the connection
+     * @param connection the connection
+     * @return what the connection says of itself from now on, or {@code null} when the call's time is up: it is not lent
+     *     then and goes back at once
+     */
+    public static Loan lend(Borrower borrower, LentConnection connection) {
+        Objects.requireNonNull(connection, "connection must not be null");
+        RunningCall call = borrower.call();
+        if (call == null) {
+            return Loan.OUTSIDE_ANY_CALL;
+        }
+        return over() ? null : call.thread.lend(call, borrower.beforeHandler(), connection);
+    }
+
+    /**
+     * Sends the counts of calls that ran past their deadline to {@code metrics} until the returned handle is closed or
+     * another host of this process sends them elsewhere.
+     *
+     * @param metrics counts them
+     * @return ends it
+     */
+    public static CallMetrics.Installation measuredBy(CallMetrics metrics) {
+        return CallWatch.measuredBy(metrics);
+    }
+
+    Name name() {
+        return name;
+    }
+
+    CallThread thread() {
+        return thread;
+    }
+
+    RunningCall outer() {
+        return outer;
+    }
+
+    CallWatch watch() {
+        return watch;
+    }
+
+    long deadline() {
+        return deadline;
+    }
+
+    boolean isOver() {
+        return deadline - System.nanoTime() <= 0;
+    }
+
+    boolean isWaiting() {
+        return waiting;
+    }
+
+    /** Whether this call is {@code other} or one that runs inside it. */
+    boolean isIn(RunningCall other) {
+        for (RunningCall call = this; call != null; call = call.outer) {
+            if (call == other) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Begins a commit in this call, unless its time is up: then nothing of it is committed any more. The caller holds
+     * the monitor of {@link #thread}, as for the other methods about commits.
+     *
+     * @param own whether the call's own unit of work commits, and not that of a module its handler called
+     */
+    boolean commits(boolean own) {
+        for (RunningCall call = this; call != null; call = call.outer) {
+            if (call.watch != null && call.isOver()) {
+                return false;
+            }
+        }
+        if (own && handling) {
+            commit = Commit.UNDER_WAY;
+        }
+        return true;
+    }
+
+    /** The commit under way was answered, or failed. One that was cut off is known only when it did succeed. */
+    void committed(boolean succeeded) {
+        if (commit == Commit.UNDER_WAY || commit == Commit.CUT_OFF && succeeded) {
+            commit = Commit.ANSWERED;
+        }
+        for (RunningCall call = this; call != null; call = call.outer) {
+            if (call.watch != null) {
+                call.watch.goOn(call.commit == Commit.ANSWERED);
+            }
+        }
+    }
+
+    /** The commit under way was cut off: the connection it runs on is gone, and nobody knows what became of it. */
+    void commitCutOff() {
+        if (commit == Commit.UNDER_WAY) {
+            commit = Commit.CUT_OFF;
+        }
+    }
+
+    /** The database did not answer, so this call's time ran out. */
+    void databaseSilent() {
+        databaseSilent = true;
+    }
+
+    /** Whether the database did not answer this call, or had no connection for it. */
+    private boolean isKeptByDatabase() {
+        synchronized (thread) {
+            return databaseSilent || gotNone;
+        }
+    }
+
+    /** Sends the interrupt of a call that has been told to stop once more. */
+    void interruptAgainIfStopped() {
+        for (RunningCall call = this; call != null; call = call.outer) {
+            if (call.watch != null && call.watch.hasInterrupted()) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    /**
+     * What the caller gets for a call that failed: the failure itself, unless the call's time was up. Running out of
+     * memory is the host's failure and never the call's.
+     */
+    private RuntimeException judged(Throwable failure) {
+        boolean database;
+        synchronized (thread) {
+            if (late == null || !isOver() || commit == Commit.ANSWERED || failedInTime
+                    || failure instanceof VirtualMachineError && !(failure instanceof StackOverflowError)) {
+                if (failure instanceof Error error) {
+                    throw error;
+                }
+                return (RuntimeException) failure;
+            }
+            database = !handling || commit == Commit.CUT_OFF || isKeptByDatabase();
+        }
+        RuntimeException answer = database ? unavailable(name, failure) : late.apply(failure);
+        log.warn("event=call.late {} reason={} ended_with={}", name, database ? "database" : "handler",
+            failure.getClass().getName());
+        return answer;
+    }
+
+    private static RuntimeException unavailable(Name name, Throwable failure) {
+        return new PersistenceCapabilityException(PersistenceCapabilityException.Code.UNAVAILABLE,
+            Map.of("owner", name.module()), failure);
+    }
+
+    private static long end(RunningCall outer, Duration timeout) {
+        long left = TimeUnit.NANOSECONDS.convert(timeout);
+        long end = System.nanoTime() + Math.max(-FAR, Math.min(FAR, left));
+        return outer != null && outer.deadline - end < 0 ? outer.deadline : end;
+    }
+
     private static <T> T run(RunningCall call, Supplier<T> work) {
-        RunningCall outer = CURRENT.get();
+        RunningCall before = CURRENT.get();
         CURRENT.set(call);
+        call.thread.isIn(call);
         try {
+            if (call.watch != null) {
+                call.watch.begin();
+            }
             return work.get();
+        } catch (RuntimeException | Error failure) {
+            throw call.judged(failure);
         } finally {
-            if (outer == null) {
+            if (call.watch != null) {
+                call.watch.end();
+            }
+            call.thread.isIn(call.outer);
+            if (before == null) {
                 CURRENT.remove();
             } else {
-                CURRENT.set(outer);
+                CURRENT.set(before);
             }
+        }
+    }
+
+    /**
+     * For whom a transaction runs, and with it the connection it needs.
+     *
+     * @param call the call the transaction began in, or {@code null} outside any call
+     * @param beforeHandler whether it began before the call's handler did, so that it is the call's own and not that of a
+     *     module the handler calls
+     */
+    public record Borrower(RunningCall call, boolean beforeHandler) {
+    }
+
+    /** The time a request has for the database before its endpoint is called. */
+    public static final class Admission implements AutoCloseable {
+
+        private Long end;
+
+        private Admission() {
+        }
+
+        private long end() {
+            if (end == null) {
+                end = RunningCall.end(null, ADMISSION);
+            }
+            return end;
+        }
+
+        @Override
+        public void close() {
+            ADMITTING.remove();
         }
     }
 }

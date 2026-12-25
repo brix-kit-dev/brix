@@ -19,7 +19,10 @@ import static io.infra.adapter.persistence.jpa.TestEndpointCalls.EMPTY_OBJECT;
 import static io.infra.adapter.persistence.jpa.TestEndpointCalls.NO_TRACE;
 import static io.infra.adapter.persistence.jpa.TestEndpointCalls.typed;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.sql.Connection;
@@ -34,7 +37,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -65,6 +68,7 @@ import io.infra.adapter.persistence.jpa.fixture.OwnedNote;
 import io.infra.adapter.persistence.jpa.fixture.OwnedNoteRepository;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
+import io.runtime.orchestrator.endpoint.EndpointDeadlineExceededException;
 import io.runtime.orchestrator.endpoint.EndpointMetrics;
 import io.runtime.orchestrator.endpoint.EndpointPolicies;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
@@ -74,6 +78,7 @@ import io.runtime.orchestrator.event.DeliveryDeadline;
 import io.runtime.orchestrator.event.EventDelivery;
 import io.runtime.orchestrator.event.EventDeliveryException;
 import io.runtime.orchestrator.event.SubscriptionDelivery;
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.OwnerUnitOfWorkEndpointBoundary;
 import io.runtime.sdk.capability.PersistenceCapability;
@@ -357,8 +362,9 @@ class UnitOfWorkPastDeadlineTest {
     }
 
     @Test
-    void anEndpointWhoseHandlerWritesPastItsDeadlineFailsWithATimeout() {
-        // The runtime answers a DEADLINE_EXCEEDED failure 504 (EndpointFailures); it answered this one 500 before.
+    void anEndpointWhoseHandlerWritesPastItsDeadlineIsAnswered504() {
+        // It was answered 500 before item 41. From the deadline on the runtime says what the call ends with, and the
+        // write's own failure is the cause (waits and connections design §2, D386).
         DefaultPluginEndpointDispatcher dispatcher = dispatcher(invocation -> {
             long started = System.nanoTime();
             notes.findByCode("n-1");
@@ -367,15 +373,12 @@ class UnitOfWorkPastDeadlineTest {
             return CompletableFuture.completedFuture(Map.of("id", 4));
         });
 
-        PersistenceCapabilityException late = assertThrows(PersistenceCapabilityException.class,
-            () -> dispatcher.invoke("POST", PATH, EMPTY_OBJECT, Map.of(), Map.of(), NO_TRACE));
-
-        assertTimeout(late);
+        assertTimeout(causeOf504(dispatcher));
         assertEquals(Optional.empty(), unitOfWork.readOnly(() -> notes.findById(4L)));
     }
 
     @Test
-    void anEndpointWhoseHandlerFirstReachesTheDatabasePastItsDeadlineFailsWithATimeout() {
+    void anEndpointWhoseHandlerFirstReachesTheDatabasePastItsDeadlineIsAnswered504() {
         // Answered 504 like any late handler; before, 503, as if the database could not be reached.
         DefaultPluginEndpointDispatcher dispatcher = dispatcher(invocation -> {
             pauseUntil(System.nanoTime());
@@ -383,8 +386,32 @@ class UnitOfWorkPastDeadlineTest {
             return CompletableFuture.completedFuture(Map.of("id", 2));
         });
 
-        assertTimeout(assertThrows(PersistenceCapabilityException.class,
-            () -> dispatcher.invoke("POST", PATH, EMPTY_OBJECT, Map.of(), Map.of(), NO_TRACE)));
+        assertTimeout(causeOf504(dispatcher));
+    }
+
+    @Test
+    void whatARequestReadsBeforeItsEndpointWaitsFiveSecondsForAConnectionAtMost() throws Exception {
+        // Waits and connections design §3.1 (D387): to check its token a request waited as long as the pool lets it, half
+        // a minute, and was answered 500 then.
+        List<Connection> taken = new ArrayList<>();
+        try (RunningCall.Admission admission = RunningCall.admission()) {
+            for (int connection = 0; connection < pool.getMaximumPoolSize(); connection++) {
+                taken.add(pool.getConnection());
+            }
+            long started = System.nanoTime();
+
+            PersistenceCapabilityException waited = failure(() -> unitOfWork.readOnly(() -> notes.findById(2L)));
+
+            double seconds = (System.nanoTime() - started) / 1e9;
+            assertEquals(Code.UNAVAILABLE, waited.code(), () -> "failed with " + waited.code() + ": " + chain(waited));
+            assertTrue(seconds > 4.9 && seconds < 8, () -> "after " + seconds + " s");
+            assertFalse(Thread.currentThread().isInterrupted(), "the thread goes on to answer the request");
+        } finally {
+            for (Connection connection : taken) {
+                connection.close();
+            }
+        }
+        assertEquals("committed", textOf("n-2"));
     }
 
     /** Runs {@code late} as the first statement of a unit of work past its deadline, which holds no connection yet. */
@@ -403,6 +430,13 @@ class UnitOfWorkPastDeadlineTest {
             pauseUntil(started);
             return late.get();
         }));
+    }
+
+    /** What the call ended with that {@code dispatcher} answers 504. */
+    private static PersistenceCapabilityException causeOf504(DefaultPluginEndpointDispatcher dispatcher) {
+        EndpointDeadlineExceededException late = assertThrows(EndpointDeadlineExceededException.class,
+            () -> dispatcher.invoke("POST", PATH, EMPTY_OBJECT, Map.of(), Map.of(), NO_TRACE));
+        return assertInstanceOf(PersistenceCapabilityException.class, late.getCause(), () -> chain(late));
     }
 
     private static PersistenceCapabilityException failure(Supplier<Object> work) {
@@ -461,15 +495,10 @@ class UnitOfWorkPastDeadlineTest {
 
     /** Waits until {@link #PAST_IT} after {@code started}, a {@link System#nanoTime()} value taken in the work. */
     private static void pauseUntil(long started) {
-        long left = PAST_IT.toNanos() - (System.nanoTime() - started);
-        if (left <= 0) {
-            return;
-        }
-        try {
-            TimeUnit.NANOSECONDS.sleep(left);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(interrupted);
+        long left;
+        while ((left = PAST_IT.toNanos() - (System.nanoTime() - started)) > 0) {
+            // An endpoint's thread is interrupted at its deadline; this work takes no notice.
+            LockSupport.parkNanos(left);
         }
     }
 

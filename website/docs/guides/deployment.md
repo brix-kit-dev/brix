@@ -372,6 +372,23 @@ starts meanwhile waits about 50 seconds for its turn, and then fails. And a star
 [above](#kubernetes-deployment) ends a host that is not up within five minutes, and its migration with it; the next start
 begins that again. So start one host first, with a probe that leaves it the time.
 
+### A Handler That Does Not Return
+
+At a call's deadline the host interrupts its thread, and two seconds later it takes the call's database connections back,
+so a handler that hangs keeps no row locked and no connection for long
+([Deadlines and limits](endpoints.md#deadlines-and-limits)). Its thread comes back only when what it runs returns: Java
+has no way to end a thread. While it has not, the host counts it in `brix.call.threads.stuck`, and logs
+`event=call.thread_stuck` at ERROR once, with the module, the entry and where the thread is. Alert when the meter has been
+above 0 for a minute. Each such thread is one fewer for requests. The way out is to repair the plugin and restart the
+host; a restart alone helps until it happens again.
+
+`brix.call.taken_back` counts every call whose connections were taken back. When it grows and no thread is stuck,
+statements run longer than their calls may: look at the database first. `event=call.taken_back` names the calls, and says
+with `database_silent=true` that the database did not react any more. The host breaks such a connection off without a
+goodbye, so PostgreSQL logs `unexpected EOF on client connection with an open transaction`. The pool may warn once for it,
+`Attempt to remove an object from the bag that was not borrowed or reserved`. That is harmless: the connection had left
+the pool already.
+
 ### A Slow Caller
 
 Every request keeps one of the host's request threads, 200 by default, while the host reads its body. The host waits for

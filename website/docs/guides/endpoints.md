@@ -171,7 +171,8 @@ Idempotency-Key: 6f1c2a3e-order-1
   counts by its value, to the last digit: `19.9` and `19.90` are the same, `12345678901234567.89` and
   `12345678901234567.88` are not.
 - A call that fails keeps nothing, because everything rolls back. It can be tried again with the same key, and your
-  handler runs again.
+  handler runs again. The one exception is a commit to which the database gave no answer. The caller gets 503
+  `persistence.unavailable`, but the writes may be there. If they are, the repeat gets the kept answer.
 - A key belongs to the endpoint, the tenant and the caller. Other callers can use the same key and never meet.
 - The runtime keeps a key for at least 24 hours, and until the cleaning has removed it a later call still finds it.
   `retentionPolicyRef` names how long: `idempotency-24h` is the only name for now. The endpoint always names it, and one
@@ -278,9 +279,24 @@ tenantContext:
 | `interactive-write` | 15 seconds, for a write a person waits for |
 
 The host's endpoint deadline also caps the other two. At the deadline the runtime sets the call's cancellation signal,
-rolls the unit of work back and answers 504; your plugin's transaction ends then too, and so do its waits for a database
-connection. A handler that does its work synchronously and returns after the deadline gets the same: the runtime checks
-the deadline once more just before the commit.
+which the queries it makes see too, and interrupts its thread, which ends what sleeps, waits for a result or waits for a
+database connection. The unit of work rolls back, and the caller gets 504 `endpoint.deadline_exceeded`: from the deadline
+on, what your handler returns or throws counts no more. A handler that does its work synchronously and returns after the
+deadline gets the same: the runtime checks the deadline once more just before the commit.
+
+- **A handler that goes on nevertheless loses its database connections** two seconds after the deadline, as one does that
+  is in a long statement, or that waits in a `join()` or for a lock, which no interrupt ends. The statement is cancelled,
+  the rows the call has locked are free again, and nothing that it still does with the database succeeds. Its thread is
+  not free: the caller waits, and one of the endpoint's permits stays taken, until your handler returns. The host logs
+  `event=call.thread_stuck` with the thread's stack, and only a repair of the plugin and a restart of the host end it. So
+  never wait without a time limit.
+- **When it was the database's doing, the answer is 503** `persistence.unavailable`: your handler had not begun, its last
+  wait for a connection got none, or the database did not even react when the statement was cancelled. Nothing of the
+  call's own unit of work is kept, so the call may be sent again. What your handler had another module write before may be
+  there, so send it with the same [`Idempotency-Key`](#repeating-a-call) then.
+- **A commit under way is not disturbed.** When the database answers it, that counts, after the deadline too. When it has
+  not five seconds after the deadline, the caller gets 503 `persistence.unavailable`, and nobody knows whether the call's
+  writes were kept: a repeat with the same [`Idempotency-Key`](#repeating-a-call) finds out.
 
 The deadline covers everything the call does, through whichever module. A query, or another module's internal contract,
 works in a transaction of its own, which gets no more time than the call has left. (The database counts whole seconds,
@@ -347,7 +363,8 @@ final class PlaceOrder implements EndpointHandler<PlaceOrderRequest, PlacedOrder
   from the request.
 - Do the work synchronously and return a completed stage, or return a stage that completes later. The runtime commits
   your unit of work when it completes in time, and rolls back when it completes exceptionally or after the deadline.
-- Long work checks `request.cancellation().isCancelled()`: the runtime sets it at the deadline.
+- Long work checks `request.cancellation().isCancelled()`: the runtime sets it at the deadline, and interrupts the
+  thread. When you catch an `InterruptedException`, end the work.
 - You read the request through `body()` alone. The path, the query and the headers as they were sent are not there: the
   runtime hands you what it checked and verified instead, typed. The caller is in `actorId()`, the tenant in
   `tenantId()`, what the token allows in `allowedActions()`, the caller's address in `callerAddress()` and the trace id
@@ -395,8 +412,8 @@ A persistence failure answers at the status of its code's category:
 | `persistence.unique_constraint_violation` | 409 | A unique constraint refused the write: a duplicate |
 | `persistence.optimistic_lock_conflict`, `persistence.lock_timeout` | 409 | Another write to the same row came first, or held its lock too long: try again |
 | `persistence.entity_not_found` | 404 | An entity the call names does not exist |
-| `persistence.unavailable` | 503 | The database cannot be reached |
-| `persistence.timeout` | 504 | A statement or the unit of work ran past its deadline, or a unit of work was to begin or to commit after the call's |
+| `persistence.unavailable` | 503 | The database cannot be reached, gave no connection or did not answer in time. If it was the commit that got no answer, the writes may be there |
+| `persistence.timeout` | 504 | A statement or a unit of work ran past a limit of its own before the call's deadline. From that on the answer is `endpoint.deadline_exceeded` |
 | `persistence.data_integrity_violation` | 500 | Another constraint refused the write: a foreign key, a not-null or a check. The platform cannot tell a caller's mistake from a handler that did not check its input: check first and throw a code of your own |
 | `persistence.unit_of_work_missing`, `persistence.read_only_violation`, `persistence.tenant_scope_required`, `persistence.tenant_scope_violation`, `persistence.repository_rejected`, `persistence.failure` | 500 | A defect of the plugin or the platform |
 
@@ -405,7 +422,9 @@ refuses one answers then.
 
 A failure of a command, a query, an event publish, a notification or the policy audit that the handler lets out answers
 at the status of its code's category too. Three codes that mix causes answer by the cause the runtime recorded, while
-the code stays the same:
+the code stays the same. All of this holds until the call's deadline: from that on the caller gets
+`endpoint.deadline_exceeded` or `persistence.unavailable`, whatever the handler lets out
+([Deadlines and limits](#deadlines-and-limits)).
 
 | Code | Status | When |
 |---|---|---|
@@ -414,7 +433,6 @@ the code stays the same:
 | `query.rejected`, `query.circuit_open` | 503 | The query was not admitted, or its breaker is open |
 | `notification.delivery.failed` | 503 | The mail server refused the message, failed or did not answer in time; nothing of the call is kept |
 | `query.deadline_exceeded` | 504 | The query did not answer before the deadline |
-| `event.deadline_exceeded` | 504 | A BEST_EFFORT event was published outside a unit of work after the deadline; it is not sent |
 | `query.provider_failed` | 503 | The provider's database was out of reach, or a lock it needed was not free in time; the call may be tried again |
 | `query.provider_failed` | 500, as `platform.unknown` | The provider failed otherwise; the cause is only in the log |
 | `command.outbox_append_failed`, `audit.policy_use_write_failed` | 503 or 504 | The database was out of reach for the command's outbox row or the policy audit record (503), or the write ran out of time (504); any other cause answers 500 |
@@ -539,6 +557,8 @@ together, and have it receive the whole body before it passes a request on, as
 |---|---|
 | `brix.endpoint.calls` | Calls and how long the runtime took to answer, by `module`, `endpoint` and `outcome`: `ok`, `replayed`, `invalid`, `denied`, `not_found`, `conflict`, `rejected`, `unavailable`, `deadline_exceeded` or `failed` |
 | `brix.endpoint.in_flight` | Calls whose handler is running, by `module` and `endpoint` |
+| `brix.call.taken_back` | Calls of endpoints and queries whose database connections were taken back after their deadline, by `module`, `kind` (`http`, `query`; `audit` for an audit record, `admission` for the check of a token) and `entry` |
+| `brix.call.threads.stuck` | Threads that have not come back from such a call, by the same labels: see [A Handler That Does Not Return](deployment.md#a-handler-that-does-not-return) |
 
 ## Lists
 

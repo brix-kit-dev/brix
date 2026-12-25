@@ -638,8 +638,9 @@ call fails with `persistence.lock_timeout`, which may be tried again. These habi
   Hibernate inserts in the order of your `save` calls, before it writes any change.
 - **Do not wait for what comes after you.** PostgreSQL cannot see such a wait, so it does not end it. When the runtime
   waits for the result that you returned, it gives up at the deadline. A wait of your own may never end, `join()` above
-  all, and it keeps your connection and every row you have locked. In the handler that sent a command, the command's
-  [receipt and every change of its status](./events-and-commands.md#commands) come after your commit.
+  all, which no interrupt ends: until [two seconds after the deadline](./endpoints.md#deadlines-and-limits) it keeps your
+  connection and every row you have locked, and it keeps the thread for good. In the handler that sent a command, the
+  command's [receipt and every change of its status](./events-and-commands.md#commands) come after your commit.
 
 ### Notifications
 
@@ -654,7 +655,8 @@ call fails with `persistence.lock_timeout`, which may be tried again. These habi
   rest are not sent and the unit of work rolls back with `notification.delivery.failed` (`UNAVAILABLE`: an endpoint
   answers 503, as for a failed external call). If the unit of work rolls back for any other reason, none goes out.
 - Outside a unit of work, the email goes out at once, and `send` throws the same error.
-- Sending ends at the deadline of the call you are handling, an event's or a command's as well as an endpoint's.
+- Sending ends at the deadline of the call you are handling, an event's or a command's as well as an endpoint's. An
+  endpoint answers 504 `endpoint.deadline_exceeded` then.
 - A failure is logged with the trace ID of that call, the masked recipient, the template and the outcome.
 - Nothing is retried for you. A retry comes from your caller: an endpoint called again with the same idempotency key
   gets its first answer back and sends nothing; an event or a command is delivered again under its retry policy. When

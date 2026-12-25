@@ -65,10 +65,18 @@
             <artifactId>spring-boot-hibernate</artifactId>
             <optional>true</optional>
         </dependency>
-        <!-- Reads the pool's maximum size for the startup check, when the Host's pool is HikariCP -->
+        <!-- Reads the pool's maximum size for the startup check, and has the pool close the connections of a call that
+             did not end in its time, when the Host's pool is HikariCP -->
         <dependency>
             <groupId>com.zaxxer</groupId>
             <artifactId>HikariCP</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <!-- Cancels the statement of a call that did not end in its time, when the Host's database is PostgreSQL. The
+             tests on PostgreSQL run when BRIX_P0_POSTGRES_URL is set. -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
             <optional>true</optional>
         </dependency>
         <dependency>
@@ -118,6 +126,14 @@
             <type>test-jar</type>
             <scope>test</scope>
         </dependency>
+        <!-- A PostgreSQL that can stop answering (waits and connections design §2) -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>infra-adapter-database</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-jackson</artifactId>
@@ -134,12 +150,6 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-micrometer-metrics</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <!-- Runs the tenant isolation conformance suite on the reference DCP when BRIX_P0_POSTGRES_URL is set. -->
-        <dependency>
-            <groupId>org.postgresql</groupId>
-            <artifactId>postgresql</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

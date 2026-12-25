@@ -6,9 +6,14 @@
  */
 package io.runtime.orchestrator.invocation;
 
+import java.time.Duration;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Supplier;
+
+import io.runtime.sdk.plugin.TraceContext;
 
 /**
  * The call the current thread's handler is running in.
@@ -39,10 +44,46 @@ public final class RuntimeInvocations {
     public static <T> T within(RuntimeInvocation invocation, Supplier<T> work) {
         Objects.requireNonNull(invocation, "invocation must not be null");
         Objects.requireNonNull(work, "work must not be null");
+        return bound(invocation, () -> RunningCall.until(invocation.deadline(), work));
+    }
+
+    /**
+     * Runs work in a call as {@link #within} does, and gets its thread and its database connections back when it does not
+     * end in its time ({@link RunningCall}). From the deadline on the caller gets, instead of what the work returns or
+     * throws, {@code late} when the handler took too long and {@code persistence.unavailable} when the database did not
+     * answer. For a query the gateway makes {@code query.deadline_exceeded} of either, and keeps it as the cause.
+     *
+     * @param invocation the call
+     * @param entry the endpoint's id or the query's type, which logs and meters name
+     * @param timeout how long the call may take
+     * @param late what the caller gets when the handler took too long, given what the work threw
+     * @param work the handler work, with the handler itself run by {@link RunningCall#handle}
+     * @param <T> result type
+     * @return the work's result
+     */
+    public static <T> T watched(RuntimeInvocation invocation, String entry, Duration timeout,
+            Function<Throwable, RuntimeException> late, Supplier<T> work) {
+        Objects.requireNonNull(invocation, "invocation must not be null");
+        Objects.requireNonNull(entry, "entry must not be null");
+        Objects.requireNonNull(timeout, "timeout must not be null");
+        Objects.requireNonNull(late, "late must not be null");
+        Objects.requireNonNull(work, "work must not be null");
+        RunningCall.Name name = new RunningCall.Name(invocation.caller().pluginId(),
+            invocation.kind().name().toLowerCase(Locale.ROOT), entry, traceId(invocation));
+        return bound(invocation, () -> RunningCall.watched(name, timeout, late, work));
+    }
+
+    /** The trace id of a call for the log, or {@code null}: the second field of its {@code traceparent}. */
+    private static String traceId(RuntimeInvocation invocation) {
+        String[] fields = invocation.trace().map(TraceContext::traceparent).orElse("").split("-");
+        return fields.length > 1 ? fields[1] : null;
+    }
+
+    private static <T> T bound(RuntimeInvocation invocation, Supplier<T> work) {
         RuntimeInvocation previous = CURRENT.get();
         CURRENT.set(invocation);
         try {
-            return RunningCall.until(invocation.deadline(), work);
+            return work.get();
         } finally {
             if (previous == null) {
                 CURRENT.remove();

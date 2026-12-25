@@ -24,6 +24,16 @@ public final class EndpointDeadlineExceededException extends RuntimeException {
      * @param endpointId the endpoint
      */
     public EndpointDeadlineExceededException(String endpointId) {
-        super(CODE + ": " + endpointId, null, false, false);
+        this(endpointId, null);
+    }
+
+    /**
+     * Creates the exception for a call that failed after its deadline.
+     *
+     * @param endpointId the endpoint
+     * @param failure what the call ended with, which is the handler's no more but says where it was; may be {@code null}
+     */
+    public EndpointDeadlineExceededException(String endpointId, Throwable failure) {
+        super(CODE + ": " + endpointId, failure, false, false);
     }
 }

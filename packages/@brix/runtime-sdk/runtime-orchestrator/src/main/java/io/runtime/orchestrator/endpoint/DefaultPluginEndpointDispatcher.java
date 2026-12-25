@@ -35,6 +35,7 @@ import org.slf4j.MDC;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.sdk.plugin.AccessDecision;
@@ -59,6 +60,10 @@ import io.runtime.sdk.plugin.TraceContext;
  * ({@link EndpointPolicies}). A handler gets no request header: what it may know of the call comes typed, as the
  * runtime verified it, and a {@code setup-token} entry takes its one-time token as a field of its request
  * (convergence list point 45l). A bootstrap entry gets the verified session as its caller (point 10b-7a).</p>
+ *
+ * <p>A call that does not end by its deadline has its thread interrupted and, two seconds later, its database connections
+ * taken back ({@link RunningCall}). It answers 504 when its handler took too long, and 503 {@code persistence.unavailable}
+ * when the database did not answer.</p>
  *
  * <p>Standard-link plan point 10a: an endpoint that declares {@code idempotency.mode: required} keeps its answer with
  * its business write, and a repeated call gets it again without running the handler ({@link EndpointReplay}).</p>
@@ -256,6 +261,8 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
             EndpointReplay.Call replay = route.contract().replay() == null ? null : replays.admit(route,
                 firstHeader(headers, EndpointReplay.KEY_HEADER), requestTree, firstHeader(headers, TENANT_HEADER),
                 firstHeader(headers, ACTOR_HEADER), traceId);
+            // Root BRX-RS-RESILIENCE-001; waits and connections design §3.1: the handler, and the queries it makes, are
+            // told at the deadline itself, not once the handler has returned.
             AtomicBoolean cancelled = new AtomicBoolean();
             EndpointInvocation<Object> invocation = new EndpointInvocation<>(
                 // The request alone, and nothing of the call as it was sent: what the handler may know of it comes
@@ -270,7 +277,7 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
                 Optional.of(traceId),
                 deadline,
                 access,
-                cancelled::get,
+                () -> cancelled.get() || !Instant.now().isBefore(deadline),
                 replay == null ? Optional.empty()
                     : Optional.of(new IdempotencyContext(replay.key().scope(), replay.key().key())),
                 firstHeader(headers, CALLER_ADDRESS_HEADER));
@@ -280,7 +287,12 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
                 .filter(role -> "actor".equals(role) || "subject".equals(role)).isPresent();
             RuntimeInvocation call = RuntimeInvocation.forEndpoint(route.pluginId(), invocation,
                 tenantUser ? Set.of() : headerValues(headers, PERMISSION_HEADER), Optional.of(trace));
-            return RuntimeInvocations.within(call, () -> invokeHandler(route, invocation, cancelled, replay));
+            // From the deadline on the runtime gets the thread and its connections back, and says whose doing it was that
+            // the call did not end in time (waits and connections design §2, D386).
+            return RuntimeInvocations.watched(call, route.endpointId(), Duration.between(Instant.now(), deadline),
+                failure -> failure instanceof EndpointDeadlineExceededException late ? late
+                    : new EndpointDeadlineExceededException(route.endpointId(), failure),
+                () -> invokeHandler(route, invocation, cancelled, replay));
         } finally {
             permits.release();
             metrics.inFlight(route.pluginId(), route.endpointId(), -1);
@@ -292,8 +304,8 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
             AtomicBoolean cancelled, EndpointReplay.Call replay) {
         // Root BRX-RS-DATA-028: the unit of work commits once the stage has completed and the response checks.
         EndpointHandler<Object, Object> handler = (EndpointHandler<Object, Object>) route.handler();
-        Supplier<EndpointResponse> call = () -> typed.output(route, TypedEndpoints.await(route,
-            handler.handle(invocation), invocation.deadline(), () -> cancelled.set(true)));
+        Supplier<EndpointResponse> call = () -> RunningCall.handle(() -> typed.output(route, TypedEndpoints.await(route,
+            handler.handle(invocation), invocation.deadline(), () -> cancelled.set(true))));
         if (replay != null && route.contract().replay().throughContract()) {
             // Idempotency design §5.6: the handler runs in no unit of work, and its one write takes the key.
             return replays.throughContract(replay, invocationBoundary, invocation.deadline(),
@@ -306,12 +318,11 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
 
     /**
      * The last step of a call's work before its unit of work commits (root BRX-RS-DATA-011, DATA-028, RESILIENCE-001;
-     * standard-link plan queue item 6, D122). A handler that answered after the deadline, as a synchronous one that ran
-     * past it does, is told through its cancellation signal, and the call fails with 504
-     * {@value EndpointDeadlineExceededException#CODE}: the handler's writes, and the key and answer kept with them, roll
-     * back. A route whose writes the owner commits through its internal contracts, as an operational module's do, has
-     * no unit of work here, and its 504 leaves the outcome unknown: a repeat with the same idempotency key gets the
-     * kept result.
+     * standard-link plan queue item 6, D122). A call whose handler answered after the deadline, as a synchronous one that
+     * ran past it does, fails with 504 {@value EndpointDeadlineExceededException#CODE}: the handler's writes, and the key
+     * and answer kept with them, roll back. A route whose writes the owner commits through its internal contracts, as an
+     * operational module's do, has no unit of work here, and its 504 leaves the outcome unknown: a repeat with the same
+     * idempotency key gets the kept result.
      */
     private static Supplier<EndpointResponse> beforeCommit(EndpointRoute route, EndpointInvocation<?> invocation,
             AtomicBoolean cancelled, Supplier<EndpointResponse> work) {

@@ -15,11 +15,6 @@
  */
 package io.infra.adapter.persistence.jpa;
 
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
-import java.sql.Connection;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -235,7 +230,7 @@ final class ConnectionReserve {
         return changed;
     }
 
-    /** What one connection holds of the reserve, from before the pool is asked for it until it is closed. */
+    /** What one connection holds of the reserve, from before the pool is asked for it until the pool has it again. */
     final class Place {
 
         private final Held holder;
@@ -254,12 +249,6 @@ final class ConnectionReserve {
             return waited;
         }
 
-        /** Returns {@code pooled} as a connection that gives this place back once the pool has it again. */
-        Connection keptUntilClosed(Connection pooled) {
-            return (Connection) Proxy.newProxyInstance(ConnectionReserve.class.getClassLoader(),
-                new Class<?>[] {Connection.class}, new Kept(pooled, this));
-        }
-
         /** Gives the place back, once. */
         void leave() {
             if (given.compareAndSet(true, false)) {
@@ -270,7 +259,7 @@ final class ConnectionReserve {
         }
     }
 
-    /** The numbers of the connections one thread holds. Another thread may close a connection. */
+    /** The numbers of the connections one thread holds. Another thread may take a connection back. */
     private static final class Held {
 
         private final List<Integer> numbers = new ArrayList<>();
@@ -285,26 +274,6 @@ final class ConnectionReserve {
 
         synchronized void remove(int left) {
             numbers.remove(Integer.valueOf(left));
-        }
-    }
-
-    /** A pooled connection that gives its place back when it is closed. */
-    private record Kept(Connection pooled, Place place) implements InvocationHandler {
-
-        @Override
-        public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
-            if ("equals".equals(method.getName())) {
-                return proxy == args[0];
-            }
-            try {
-                return method.invoke(pooled, args);
-            } catch (InvocationTargetException failure) {
-                throw failure.getTargetException();
-            } finally {
-                if ("close".equals(method.getName())) {
-                    place.leave();
-                }
-            }
         }
     }
 }

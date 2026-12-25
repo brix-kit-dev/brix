@@ -32,6 +32,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.sdk.capability.BrixExternalHttpException;
@@ -222,8 +223,11 @@ public final class ExternalHttpGateway {
                 throw failure(BrixExternalHttpException.Code.FAILED, service, e);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                span.failed(BrixExternalHttpException.Code.FAILED.wireCode(), e);
-                throw failure(BrixExternalHttpException.Code.FAILED, service, e);
+                // The runtime interrupts a call whose time is up, which may come before the transport's own timeout.
+                BrixExternalHttpException.Code code = RunningCall.over() ? BrixExternalHttpException.Code.DEADLINE_EXCEEDED
+                    : BrixExternalHttpException.Code.FAILED;
+                span.failed(code.wireCode(), e);
+                throw failure(code, service, e);
             }
         }
     }

@@ -40,6 +40,7 @@ import io.runtime.orchestrator.endpoint.EndpointMetrics;
 import io.runtime.orchestrator.endpoint.EndpointTracing;
 import io.runtime.orchestrator.endpoint.OwnerEndpointIdempotency;
 import io.runtime.orchestrator.endpoint.PluginEndpointDispatcher;
+import io.runtime.orchestrator.endpoint.RequestAdmissionFilter;
 import io.runtime.orchestrator.endpoint.RequestBodyLimitFilter;
 import io.runtime.orchestrator.endpoint.RuntimeShellEndpointController;
 import io.runtime.orchestrator.event.EventSubscriptionTransport;
@@ -497,6 +498,24 @@ public class RuntimeShellBootstrapAutoConfiguration {
             registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 20);
             return registration;
         }
+
+        /**
+         * Bounds what a request to an endpoint reads from the database before the endpoint is called (waits and
+         * connections design §3.1, D387). It comes right before the filter that checks the caller's token, whose order
+         * is -100.
+         *
+         * @return the filter, for the endpoints' paths
+         */
+        @Bean
+        @ConditionalOnMissingBean(name = "runtimeShellRequestAdmission")
+        FilterRegistrationBean<RequestAdmissionFilter> runtimeShellRequestAdmission() {
+            FilterRegistrationBean<RequestAdmissionFilter> registration =
+                new FilterRegistrationBean<>(new RequestAdmissionFilter());
+            registration.setName("runtimeShellRequestAdmission");
+            registration.addUrlPatterns("/api/*");
+            registration.setOrder(-101);
+            return registration;
+        }
     }
 
     /**
@@ -569,6 +588,19 @@ public class RuntimeShellBootstrapAutoConfiguration {
         @ConditionalOnMissingBean
         EndpointMetrics endpointMetrics(ObjectProvider<io.micrometer.core.instrument.MeterRegistry> registry) {
             return new io.runtime.orchestrator.endpoint.MicrometerEndpointMetrics(registry::getIfAvailable);
+        }
+    }
+
+    /** The meters of calls past their deadline, when the host has Micrometer (waits and connections design §3.8). */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "io.micrometer.core.instrument.MeterRegistry")
+    static class CallMeters {
+
+        @Bean(destroyMethod = "close")
+        @ConditionalOnMissingBean
+        io.runtime.orchestrator.invocation.MicrometerCallMetrics callMetrics(
+                ObjectProvider<io.micrometer.core.instrument.MeterRegistry> registry) {
+            return new io.runtime.orchestrator.invocation.MicrometerCallMetrics(registry::getIfAvailable);
         }
     }
 

@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
@@ -32,7 +33,9 @@ import io.runtime.sdk.plugin.QueryInvocation;
  * <p>The caller's unit of work, with its connection and persistence context, is suspended while the provider runs
  * in a read-only unit of work of its own that lasts no longer than the query may (root BRX-RS-MESSAGE-008,
  * DATA-010, DATA-029, GOVERNANCE-021). The provider reaches the caller's tenant only, or no tenant for a
- * platform-scoped query, and runs in the call one level below its caller's, inside its SERVER span.</p>
+ * platform-scoped query, and runs in the call one level below its caller's, inside its SERVER span. When it does not
+ * end by the query's deadline its thread, which is the caller's, is interrupted and its connections are taken back, the
+ * caller's own not ({@link RunningCall}).</p>
  *
  * @author Runtime SDK Team
  * @since 3.3.0
@@ -64,15 +67,17 @@ public final class InProcessQueryTransport implements QueryTransport {
         Supplier<Object> work = () -> {
             try (QueryTracing.QuerySpan server = tracing.server(invocation.trace(), query.pluginId(), query.queryType())) {
                 try {
-                    return RuntimeInvocations.within(providerCall, () -> await(handler.handle(invocation),
-                        invocation.deadline()));
+                    return RunningCall.handle(() -> await(handler.handle(invocation), invocation.deadline()));
                 } catch (RuntimeException failure) {
                     server.failed("query.provider_failed", failure);
                     throw failure;
                 }
             }
         };
-        return TenantScopes.within(scopeOf(query, invocation), () -> owners.readOnly(query.pluginId(), timeout, work));
+        return RuntimeInvocations.watched(providerCall, query.queryType(), timeout,
+            failure -> failure instanceof QueryDeadlineException late ? late
+                : new QueryDeadlineException("the provider did not answer by the deadline " + invocation.deadline(), failure),
+            () -> TenantScopes.within(scopeOf(query, invocation), () -> owners.readOnly(query.pluginId(), timeout, work)));
     }
 
     /**

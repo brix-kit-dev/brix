@@ -12,6 +12,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 
 import io.brix.samples.e2e.SampleOperationsEndpointException.Code;
 import io.brix.samples.orders.internal.AdjustOrderQuantity;
@@ -109,13 +110,13 @@ public final class SampleOperationsModule implements PlatformOperationalModule {
             };
         }
 
-        private static void pause(Duration duration) {
-            try {
-                Thread.sleep(duration.toMillis());
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException(interrupted);
-            }
+    }
+
+    /** Works on for so long, as a handler does that does not look at the interrupt it gets at its deadline. */
+    static void pause(Duration duration) {
+        long end = System.nanoTime() + duration.toNanos();
+        while (System.nanoTime() - end < 0) {
+            LockSupport.parkNanos(end - System.nanoTime());
         }
     }
 }

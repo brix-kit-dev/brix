@@ -41,8 +41,8 @@ import java.util.Set;
  * @param access authorization result of the Dispatcher; {@link AccessDecision#none()}
  *        when the endpoint declares no permission and has no verified tenant caller
  *        (since 3.2.0)
- * @param cancellation set when the deadline passes or the caller goes away; long work checks it (root
- *        BRX-RS-MANIFEST-022; since 3.3.0)
+ * @param cancellation set when the deadline passes; long work checks it (root BRX-RS-MANIFEST-022; since 3.3.0). A caller
+ *        that goes away before does not set it: the host does not learn of that while the handler runs
  * @param idempotency the key of this call, on an endpoint whose results the runtime replays (root BRX-RS-MANIFEST-022;
  *        standard-link plan point 10a; since 3.3.0)
  * @param callerAddress the IP address the call came from, as the host judged it: the one that a proxy the host trusts

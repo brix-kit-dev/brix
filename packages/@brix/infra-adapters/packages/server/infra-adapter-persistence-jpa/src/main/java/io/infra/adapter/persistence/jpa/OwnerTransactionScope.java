@@ -19,6 +19,8 @@ import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import io.runtime.orchestrator.invocation.RunningCall;
+
 /**
  * Records which data owner the current physical transaction belongs to.
  *
@@ -32,7 +34,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * write of the unit of work (root BRX-RS-ERROR-017 item 1, RFC-012).</p>
  *
  * <p>The scope keeps the transaction's deadline, so a failure of work that joined the transaction is judged against
- * the time the transaction has (standard-link plan queue item 41, D272).</p>
+ * the time the transaction has (standard-link plan queue item 41, D272), and for which call it runs, which its connection
+ * is lent to (waits and connections design §2).</p>
  */
 final class OwnerTransactionScope implements TransactionSynchronization {
 
@@ -44,6 +47,7 @@ final class OwnerTransactionScope implements TransactionSynchronization {
     private final TenantScopeState tenancy;
     private final long deadline;
     private final Runnable flush;
+    private final RunningCall.Borrower borrower = RunningCall.borrower();
     private int readOnlySections;
     private boolean completing;
 
@@ -110,6 +114,11 @@ final class OwnerTransactionScope implements TransactionSynchronization {
     /** When this transaction's time is up, as a {@link System#nanoTime()} value. */
     long deadline() {
         return deadline;
+    }
+
+    /** For whom this transaction runs, whose connection may be needed only later. */
+    RunningCall.Borrower borrower() {
+        return borrower;
     }
 
     boolean readOnly() {

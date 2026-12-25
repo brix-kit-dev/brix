@@ -161,12 +161,14 @@ final class OwnerUnitOfWork implements UnitOfWork {
      * transaction timeout and what the running call has left.
      */
     private <T> T inNewTransaction(boolean readOnly, Duration most, Supplier<T> work) {
-        Duration timeout = RunningCall.timeFor(most.compareTo(transactionTimeout) < 0 ? most : transactionTimeout);
-        if (timeout.isZero()) {
-            TenantIsolationMetrics.ownerFailure(ownerId, PersistenceCapabilityException.Code.TIMEOUT.wireCode());
-            throw timeIsUp();
-        }
-        return ConnectionAcquisition.within(timeout, () -> inTransactionOf(timeout, readOnly, work));
+        return RunningCall.admitted(() -> {
+            Duration timeout = RunningCall.timeFor(most.compareTo(transactionTimeout) < 0 ? most : transactionTimeout);
+            if (timeout.isZero()) {
+                TenantIsolationMetrics.ownerFailure(ownerId, PersistenceCapabilityException.Code.TIMEOUT.wireCode());
+                throw timeIsUp();
+            }
+            return ConnectionAcquisition.within(timeout, () -> inTransactionOf(timeout, readOnly, work));
+        });
     }
 
     /**
