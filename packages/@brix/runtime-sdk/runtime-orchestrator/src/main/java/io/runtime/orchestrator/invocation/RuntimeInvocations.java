@@ -28,7 +28,8 @@ public final class RuntimeInvocations {
     }
 
     /**
-     * Runs work in a call, restoring the previous call afterwards.
+     * Runs work in a call, restoring the previous call afterwards. What the work writes, itself or through another
+     * module, keeps to the call's deadline ({@link RunningCall}).
      *
      * @param invocation the call
      * @param work the handler work
@@ -41,7 +42,7 @@ public final class RuntimeInvocations {
         RuntimeInvocation previous = CURRENT.get();
         CURRENT.set(invocation);
         try {
-            return work.get();
+            return RunningCall.until(invocation.deadline(), work);
         } finally {
             if (previous == null) {
                 CURRENT.remove();

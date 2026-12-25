@@ -21,17 +21,22 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+
+import javax.sql.DataSource;
 
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -47,8 +52,15 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.runtime.manifest.loader.PluginManifestLoader;
 import io.runtime.orchestrator.command.CommandRecord;
 import io.runtime.orchestrator.command.OwnerCommandIdempotency;
+import io.runtime.orchestrator.invocation.RuntimeInvocation;
+import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
+import io.runtime.sdk.capability.PersistenceCapabilityException;
 import io.runtime.sdk.command.CommandStatus;
+import io.runtime.sdk.plugin.AccessDecision;
+import io.runtime.sdk.plugin.CallerIdentity;
+import io.runtime.sdk.plugin.CancellationSignal;
+import io.runtime.sdk.plugin.InvocationScope;
 
 /**
  * A provider's command records (root BRX-RS-MESSAGE-014; standard-link plan points 7, 8): the key a command holds, the
@@ -92,8 +104,7 @@ class JdbcOwnerCommandIdempotencyTest {
             """);
         transactions = new TransactionTemplate(new DataSourceTransactionManager(h2));
         manifests = new URLClassLoader(new URL[] {providerManifest("stock")}, null);
-        records = new JdbcOwnerCommandIdempotency(new OwnerDirectory(manifests, new PluginManifestLoader()), h2,
-            Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
+        records = records(manifests, h2);
     }
 
     @AfterEach
@@ -145,6 +156,19 @@ class JdbcOwnerCommandIdempotencyTest {
         assertEquals(Optional.of(duplicate), records.find(OWNER, HANDLER, "command-2"), "one outcome per command");
         assertEquals(Optional.empty(), records.find(OWNER, "other-handler.v1", "command-2"));
         assertEquals(Optional.empty(), records.find(OWNER, HANDLER, "command-3"));
+    }
+
+    @Test
+    void aStatusThatCannotBeReadFailsAsARepositoryDoes() {
+        RuntimeInvocation over = new RuntimeInvocation(CallerIdentity.service("shipping"), RuntimeInvocation.Kind.HTTP,
+            Set.of(), InvocationScope.platform(), AccessDecision.none(), Optional.empty(), Instant.now(),
+            CancellationSignal.none(), 0);
+
+        PersistenceCapabilityException failure = assertThrows(PersistenceCapabilityException.class,
+            () -> RuntimeInvocations.within(over, () -> records.find(OWNER, HANDLER, "command-1")));
+
+        assertEquals(PersistenceCapabilityException.Code.TIMEOUT, failure.code());
+        assertEquals(Map.of("owner", OWNER), failure.safeParameters());
     }
 
     @Test
@@ -262,13 +286,18 @@ class JdbcOwnerCommandIdempotencyTest {
         }
         ExecutorService hosts = Executors.newFixedThreadPool(2);
         try (URLClassLoader loader = new URLClassLoader(new URL[] {providerManifest(storage)}, null)) {
-            scenario.run(postgres, new JdbcOwnerCommandIdempotency(new OwnerDirectory(loader,
-                new PluginManifestLoader()), postgres, Clock.fixed(NOW.toInstant(), ZoneOffset.UTC)), hosts);
+            scenario.run(postgres, records(loader, postgres), hosts);
         } finally {
             hosts.shutdownNow();
             pg.execute("DROP TABLE IF EXISTS " + storage + "_command_idempotency");
             pg.execute("DROP TABLE IF EXISTS " + storage + "_command_outcome");
         }
+    }
+
+    private static JdbcOwnerCommandIdempotency records(ClassLoader manifests, DataSource database) {
+        return new JdbcOwnerCommandIdempotency(new OwnerDirectory(manifests, new PluginManifestLoader()), database,
+            new DataSourceTransactionManager(database), Duration.ofSeconds(5),
+            Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
     }
 
     private static String sqlState(Throwable failure) {

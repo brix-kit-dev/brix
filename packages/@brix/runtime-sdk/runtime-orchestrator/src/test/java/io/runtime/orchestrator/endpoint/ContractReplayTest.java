@@ -73,7 +73,7 @@ class ContractReplayTest {
     private final OwnerWork ownerWork = new OwnerWork();
     private final Owner owner = new Owner();
     private final Things things = OwnerBoundaryProxies.wrap(Things.class, owner, ownerWork, OWNER,
-        Set.of("create", "remove", "split"), new ContractWrites(() -> records, JsonMapper.builder().build()));
+        Set.of("create", "remove", "split"), new ContractWrites(() -> records, JsonMapper.builder().build()), Set.of());
     private final List<String> outcomes = new ArrayList<>();
     private final EndpointMetrics metrics = new EndpointMetrics() {
         @Override
@@ -366,7 +366,7 @@ class ContractReplayTest {
     void aWriteOfAnotherOwnerTakesNoKey() {
         Owner other = new Owner();
         Things elsewhere = OwnerBoundaryProxies.wrap(Things.class, other, ownerWork, "other-owner", Set.of("create"),
-            new ContractWrites(() -> records, JsonMapper.builder().build()));
+            new ContractWrites(() -> records, JsonMapper.builder().build()), Set.of());
         work = request -> {
             elsewhere.create(request);
             return things.create(request);

@@ -31,6 +31,8 @@ import javax.sql.DataSource;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
 
+import io.runtime.orchestrator.invocation.RunningCall;
+
 /**
  * How the owner persistence units' Hibernate takes connections from the Host's pool (query design §5.8).
  *
@@ -38,8 +40,9 @@ import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
  *   <li>A connection is taken only when a statement first needs one, so a unit of work that has not touched the
  *   database yet holds none. A handler that calls a query before it writes does not keep a connection idle while the
  *   query's provider takes its own.</li>
- *   <li>While a query's provider reads, a connection is waited for only until the query's deadline. A pool that stays
- *   exhausted fails the query within its deadline, not after the pool's own timeout.</li>
+ *   <li>A connection is waited for only until the deadline of the unit of work, which is no later than that of the
+ *   call it runs in, such as a query's. A pool that stays exhausted fails the call within its deadline, not after the
+ *   pool's own timeout.</li>
  *   <li>New work waits while the connections left are needed by work that has already begun, so that callers which
  *   need more than one at once never wait for each other's for ever ({@link ConnectionReserve}).</li>
  * </ul>
@@ -117,7 +120,8 @@ public final class ConnectionAcquisition implements AutoCloseable {
 
     /**
      * Runs {@code work} with connection waits that end {@code timeout} from now, or at an earlier deadline already
-     * in force on this thread.
+     * in force on this thread. What an audit record waits for is bounded by its own time only, not by what is left of
+     * the work it tells about.
      *
      * @param timeout how long connections may be waited for
      * @param work the work
@@ -129,7 +133,7 @@ public final class ConnectionAcquisition implements AutoCloseable {
         Objects.requireNonNull(work, "work must not be null");
         Long outer = DEADLINE.get();
         long deadline = System.nanoTime() + timeout.toNanos();
-        DEADLINE.set(outer != null && outer - deadline < 0 ? outer : deadline);
+        DEADLINE.set(outer != null && outer - deadline < 0 && !RunningCall.inAudit() ? outer : deadline);
         try {
             return work.get();
         } finally {

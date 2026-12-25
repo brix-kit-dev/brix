@@ -10,6 +10,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -20,6 +21,7 @@ import java.util.stream.Stream;
 import javax.sql.DataSource;
 
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import io.runtime.orchestrator.command.CommandRecord;
@@ -45,11 +47,14 @@ final class JdbcOwnerCommandIdempotency implements OwnerCommandIdempotency {
 
     private final OwnerDirectory owners;
     private final JdbcTemplate jdbc;
+    private final PlatformStatements statements;
     private final Clock clock;
 
-    JdbcOwnerCommandIdempotency(OwnerDirectory owners, DataSource dataSource, Clock clock) {
+    JdbcOwnerCommandIdempotency(OwnerDirectory owners, DataSource dataSource,
+            PlatformTransactionManager transactionManager, Duration transactionTimeout, Clock clock) {
         this.owners = Objects.requireNonNull(owners, "owners must not be null");
         this.jdbc = new JdbcTemplate(Objects.requireNonNull(dataSource, "dataSource must not be null"));
+        this.statements = new PlatformStatements(transactionManager, transactionTimeout, "brix-command-status");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -123,8 +128,13 @@ final class JdbcOwnerCommandIdempotency implements OwnerCommandIdempotency {
             Timestamp.from(outcome.at().toInstant()));
     }
 
+    /** Reads the record for a sender's status, which a plugin may ask for outside any unit of work. */
     @Override
     public Optional<CommandRecord> find(String ownerId, String handlerId, String commandId) {
+        return statements.read(ownerId, () -> record(ownerId, handlerId, commandId));
+    }
+
+    private Optional<CommandRecord> record(String ownerId, String handlerId, String commandId) {
         List<CommandRecord> held = jdbc.query("SELECT command_id, idempotency_scope, idempotency_key, tenant_id,"
                 + " created_at FROM " + keysOf(ownerId) + " WHERE handler_id = ? AND command_id = ?",
             (row, number) -> new CommandRecord(row.getString(1), CommandStatus.State.SUCCEEDED, row.getString(2),

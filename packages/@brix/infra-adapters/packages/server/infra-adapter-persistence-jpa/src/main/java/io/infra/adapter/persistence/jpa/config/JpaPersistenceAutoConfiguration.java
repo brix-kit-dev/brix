@@ -272,9 +272,9 @@ public class JpaPersistenceAutoConfiguration {
     }
 
     /**
-     * Owner units of work take a pooled connection only for their first statement, a query's provider waits for one no
-     * longer than the query's deadline, and new work leaves connections for work already begun (query design §5.8
-     * items 2, 3 and 6).
+     * Owner units of work take a pooled connection only for their first statement and wait for one no longer than the
+     * call they run in has left, and new work leaves connections for work already begun (query design §5.8 items 2, 3
+     * and 6).
      *
      * <p>Hibernate gets the lazy data source; the transaction manager and the adapter's JDBC access keep the pool,
      * and in a transaction both use the session's one connection. {@code brix.persistence.lazy-connections=false}

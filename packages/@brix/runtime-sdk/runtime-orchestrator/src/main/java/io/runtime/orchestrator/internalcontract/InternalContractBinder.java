@@ -15,6 +15,7 @@ import java.util.Set;
 
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
 import io.runtime.orchestrator.endpoint.ContractWrites;
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
 import io.runtime.orchestrator.operational.OperationalRuntimeException;
 import io.runtime.orchestrator.persistence.OwnerBoundaryProxies;
@@ -37,6 +38,11 @@ import io.runtime.sdk.internalcontract.RuntimeModuleIdentity;
  * @since 3.0.10
  */
 public final class InternalContractBinder {
+
+    /** The platform audit's contract, its owner and the method that writes a record. */
+    private static final String AUDIT_CONTRACT = "brix.internal.platform.audit";
+    private static final String AUDIT_OWNER = "platform-audit";
+    private static final String AUDIT_WRITE = "record";
 
     private final DefaultCapabilityRegistry registry;
     private final CapabilityRegistry ownerCapabilities;
@@ -260,11 +266,21 @@ public final class InternalContractBinder {
     private <C> C wrap(Binding<?> binding, Object instance, PersistenceCapability persistence,
             RuntimeModuleIdentity ownerIdentity, InternalContractDeclaration declaration) {
         Class<C> type = (Class<C>) binding.contractType;
-        if (declaration.replayableWrites().isEmpty()) {
+        Set<String> auditWrites = auditWrites(declaration.contractId(), ownerIdentity.moduleId());
+        if (declaration.replayableWrites().isEmpty() && auditWrites.isEmpty()) {
             return OwnerBoundaryProxies.wrap(type, (C) instance, persistence.unitOfWork());
         }
         return OwnerBoundaryProxies.wrap(type, (C) instance, persistence.unitOfWork(), ownerIdentity.moduleId(),
-            declaration.replayableWrites(), writes);
+            declaration.replayableWrites(), writes, auditWrites);
+    }
+
+    /**
+     * The methods of a contract that write audit records, each a call of its own ({@link RunningCall#audit}; waits and
+     * connections design §3.5). The runtime knows the one contract that has any by its id and its owner, and no manifest
+     * declares it: a plugin that could would escape its deadline and take the connections kept for work that has begun.
+     */
+    private static Set<String> auditWrites(String contractId, String ownerId) {
+        return AUDIT_CONTRACT.equals(contractId) && AUDIT_OWNER.equals(ownerId) ? Set.of(AUDIT_WRITE) : Set.of();
     }
 
     /** Idempotency design D79: a replayable write names one method of the contract, so its result has one type. */

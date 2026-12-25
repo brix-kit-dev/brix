@@ -372,8 +372,8 @@ call does not wait until it is sent.
 
 The runtime refuses a publish in the call, before it writes or sends anything, with an `EventPublishException` and a
 stable code. Each code declares its category, which gives the status an endpoint answers when you let the failure out.
-All six are your plugin's defect, which the caller cannot fix: they answer 500 with the code, and a command or event
-handler that runs into one is retried and then parked:
+The first six are your plugin's defect, which the caller cannot fix: they answer 500 with the code, and a command or
+event handler that runs into one is retried and then parked. The last says that the call ran out of time:
 
 | Code | When (the `reason` the runtime logs) | Status |
 |---|---|---|
@@ -383,6 +383,7 @@ handler that runs into one is retried and then parked:
 | `event.invalid` | An event whose `getRoutingKey()` is null or blank (`partition_key_missing`) | 500 |
 | `event.payload_invalid` | The event's `payload()` is null (`payload_missing`), it does not write, such as a getter that throws (`payload_unwritable`), it does not read back, such as a number of more than 1,000 digits (`payload_unreadable`), or it breaks its schema (`schema_violation`, see [How the runtime checks a payload](#how-the-runtime-checks-a-payload)) | 500 |
 | `event.payload_too_large` | The payload takes more than 262,144 UTF-8 bytes, as written or as carried (`payload_too_large`, see [How large a payload may be](#how-large-a-payload-may-be)) | 500 |
+| `event.deadline_exceeded` | A BEST_EFFORT event outside a unit of work after the deadline of the call that publishes it (`deadline_passed`) | 504 |
 
 The exception carries the code, the event type as `eventType` and the cause, and for `event.payload_too_large` the
 payload's `size` and the `limit`, nothing else. The endpoint does not log a failure with a known code, so the runtime
@@ -839,7 +840,7 @@ declares its category, which gives the status an endpoint answers when you let t
 | `command.access_denied` | The owner takes the command only on behalf of a user with a permission, and the current caller is not one | 403 |
 | `command.tenant_unreached` | You sent a tenant's command outside a unit of work of your plugin that reaches that tenant | 500 |
 | `command.no_active_transaction` | The current transaction is another plugin's, or read-only | 500 |
-| `command.outbox_append_failed` | Your manifest declares no `data.outbox`, or the insert failed; the error's `reason` says why the insert failed: `unavailable`, `timeout`, `integrity` or `failure` | 503 when the database was out of reach, 504 when the insert ran out of time, 500 otherwise. A command handler that runs into it is retried either way |
+| `command.outbox_append_failed` | Your manifest declares no `data.outbox`, or the insert failed; the error's `reason` says why the insert failed: `unavailable`, `timeout` (also when the call's deadline had passed before the insert), `integrity` or `failure` | 503 when the database was out of reach, 504 when the insert ran out of time, 500 otherwise. A command handler that runs into it is retried either way |
 
 The owner parks a command it can never take, with a code operators see: `COMMAND_CONSUMER_UNDECLARED` (the sender
 does not declare it), `COMMAND_SCHEMA_UNSUPPORTED` (another major version, a prerelease or a text that is no version),

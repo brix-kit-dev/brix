@@ -49,6 +49,7 @@ import org.junit.jupiter.api.function.Executable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.AbstractDataSource;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
+import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -440,7 +441,9 @@ class OwnerCommandBusTest {
         assertEquals("failure", refusedReason(busOn(h2, "missing_outbox")));
         try (ConnectionAcquisition acquisition = new ConnectionAcquisition()) {
             // The row is the first statement, and the time is up before it asks for a connection (queue item 41, D272).
-            OwnerCommandBus late = busOn(acquisition.lazy(h2), outbox);
+            LazyConnectionDataSourceProxy lazy = (LazyConnectionDataSourceProxy) acquisition.lazy(h2);
+            lazy.setDefaultAutoCommit(true); // So the transaction begins without a connection, as it does on the host.
+            OwnerCommandBus late = busOn(lazy, outbox);
             assertEquals("timeout", ConnectionAcquisition.within(Duration.ZERO, () -> refusedReason(late)));
         }
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM " + outbox, Integer.class));
@@ -500,7 +503,8 @@ class OwnerCommandBusTest {
     }
 
     private OwnerCommandBus busOn(DataSource dataSource, String table) {
-        return new OwnerCommandBus(OWNER, table, dataSource, Clock.fixed(NOW, ZoneOffset.UTC));
+        return new OwnerCommandBus(OWNER, table, dataSource, new DataSourceTransactionManager(dataSource),
+            Duration.ofSeconds(5), Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     /** What a client of the generated type hands over, whatever the payload. */

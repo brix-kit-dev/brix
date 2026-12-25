@@ -27,7 +27,7 @@ class EventPublishExceptionTest {
 
     @Test
     void everyCodeHasItsWireCodeAndDeclaresItsCategory() throws NoSuchMethodException {
-        // Every refusal is a defect of the publishing plugin, which the end caller cannot fix.
+        // A refusal is a defect of the publishing plugin, which the end caller cannot fix, unless the time was up.
         assertEquals(EventPublishException.Code.class,
             EventPublishException.Code.class.getMethod("category").getDeclaringClass(), "Code declares category()");
         Map<EventPublishException.Code, String> wireCodes = new EnumMap<>(EventPublishException.Code.class);
@@ -37,11 +37,13 @@ class EventPublishExceptionTest {
         wireCodes.put(EventPublishException.Code.TENANT_UNREACHED, "event.tenant_unreached");
         wireCodes.put(EventPublishException.Code.PAYLOAD_INVALID, "event.payload_invalid");
         wireCodes.put(EventPublishException.Code.PAYLOAD_TOO_LARGE, "event.payload_too_large");
+        wireCodes.put(EventPublishException.Code.DEADLINE_EXCEEDED, "event.deadline_exceeded");
         assertEquals(EnumSet.allOf(EventPublishException.Code.class), EnumSet.copyOf(wireCodes.keySet()),
             "every code is in the table");
         for (EventPublishException.Code code : EventPublishException.Code.values()) {
             assertEquals(wireCodes.get(code), code.wireCode(), code.name());
-            assertEquals(ErrorCategory.INTERNAL, code.category(), code.name());
+            assertEquals(code == EventPublishException.Code.DEADLINE_EXCEEDED ? ErrorCategory.DEADLINE_EXCEEDED
+                : ErrorCategory.INTERNAL, code.category(), code.name());
         }
     }
 

@@ -63,7 +63,8 @@ public class CommandSubmitException extends BrixException {
 
         /**
          * The canonical outbox append failed ({@link ErrorCategory#INTERNAL}). When the insert failed, the reason is
-         * {@code unavailable} (an endpoint answers 503), {@code timeout} (504), {@code integrity} or {@code failure}.
+         * {@code unavailable} (an endpoint answers 503), {@code timeout} (504; also when the time of the call was up
+         * before the insert), {@code integrity} or {@code failure}.
          */
         OUTBOX_APPEND_FAILED("command.outbox_append_failed", ErrorCategory.INTERNAL),
 

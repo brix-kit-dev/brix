@@ -28,8 +28,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class PersistenceProperties {
 
     /**
-     * Deadline of every owner transaction (root blueprint BRX-RS-DATA-011). Statements, including
-     * pessimistic lock waits, are cancelled when it expires.
+     * The longest an owner transaction may last (root blueprint BRX-RS-DATA-011). Statements, including
+     * pessimistic lock waits, are cancelled when it expires, or earlier, when the time of the call is up.
      */
     private Duration transactionTimeout = Duration.ofSeconds(30);
 

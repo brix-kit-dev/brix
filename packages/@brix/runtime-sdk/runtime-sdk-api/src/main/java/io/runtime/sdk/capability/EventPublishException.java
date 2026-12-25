@@ -28,8 +28,9 @@ import io.runtime.sdk.error.ErrorCode;
  * item 37, D241): a plugin's bus refuses it before it writes or sends anything. Each code declares its category,
  * which sets the status an endpoint answers when the handler lets
  * the failure out and what a command or event handler that runs into it does (root BRX-RS-MANIFEST-022, MESSAGE-030).
- * Every code is a defect of the publishing plugin, which the end caller cannot fix: {@link ErrorCategory#INTERNAL},
- * answered 500, and a handler that runs into it is retried and then parked.</p>
+ * Every code but one is a defect of the publishing plugin, which the end caller cannot fix:
+ * {@link ErrorCategory#INTERNAL}, answered 500, and a handler that runs into it is retried and then parked. The other,
+ * {@code event.deadline_exceeded}, says that the call ran out of time.</p>
  *
  * <p>The exception carries its code, the event type as a safe parameter ({@code eventType}) and the cause (root
  * BRX-RS-ERROR-013); {@code event.payload_too_large} also carries the payload's size and the limit, in bytes
@@ -83,7 +84,13 @@ public class EventPublishException extends BrixException {
          * the same on every host and transport and cannot be configured (standard-link plan D242): a large content,
          * such as a file, goes to {@link FileStorageCapability}, and the payload carries its reference.
          */
-        PAYLOAD_TOO_LARGE("event.payload_too_large", ErrorCategory.INTERNAL);
+        PAYLOAD_TOO_LARGE("event.payload_too_large", ErrorCategory.INTERNAL),
+
+        /**
+         * A BEST_EFFORT event published outside a unit of work after the deadline of the call that publishes it: its
+         * caller has given up, so the event is not sent ({@link ErrorCategory#DEADLINE_EXCEEDED}, answered 504).
+         */
+        DEADLINE_EXCEEDED("event.deadline_exceeded", ErrorCategory.DEADLINE_EXCEEDED);
 
         private final String wireCode;
         private final ErrorCategory category;

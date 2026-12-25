@@ -11,7 +11,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URL;
 import java.net.URLClassLoader;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +35,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import io.infra.adapter.persistence.jpa.custodial.PolicyAuditRow;
 import io.runtime.manifest.loader.PluginManifestLoader;
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.outbox.MessageOperationAudit;
 import io.runtime.orchestrator.outbox.MessageOperationAudit.MessageOperation;
 import io.runtime.sdk.capability.IdGeneratorCapability;
@@ -117,20 +117,21 @@ class JdbcMessageOperationAuditTest {
     }
 
     @Test
-    void theRecordsTransactionIsACustodians() {
-        // By its name the pool knows that nothing starts inside it (query design §5.8 item 6).
+    void theRecordIsWrittenInOneTransactionAsACallOfItsOwn() {
+        // By the call the pool knows that nothing starts inside it (query design §5.8 item 6; waits and connections
+        // design §3.5).
         List<String> begun = new ArrayList<>();
         transactionManager.addListener(new TransactionExecutionListener() {
             @Override
             public void beforeBegin(TransactionExecution transaction) {
-                begun.add(transaction.getTransactionName());
+                begun.add(transaction.getTransactionName() + " audit=" + RunningCall.inAudit());
             }
         });
 
         audit().record(MessageOperation.of(MessageOperationAudit.REPLAYED, "event-1", "platform-audit.identity-locked",
             "ops-alice", "svc-operator", "projection fixed"));
 
-        assertThat(begun).containsExactly(ConnectionReserve.CUSTODIAN + MessageOperationAudit.CUSTODIAN);
+        assertThat(begun).containsExactly("brix-custodian:runtime.message-operations audit=true");
     }
 
     @Test
@@ -164,8 +165,7 @@ class JdbcMessageOperationAuditTest {
     void withoutARegistrationNothingIsRecorded() throws Exception {
         try (URLClassLoader empty = new URLClassLoader(new URL[0], null)) {
             JdbcMessageOperationAudit audit = new JdbcMessageOperationAudit(new OwnerDirectory(empty,
-                new PluginManifestLoader()), entityManagerFactory, transactionManager, dataSource, Duration.ofSeconds(5),
-                () -> numericIds());
+                new PluginManifestLoader()), entityManagerFactory, transactionManager, dataSource, () -> numericIds());
 
             assertThatThrownBy(() -> audit.record(MessageOperation.of(MessageOperationAudit.REPLAYED, "event-4", "outbox",
                 "ops-alice", null, "why")))
@@ -192,7 +192,7 @@ class JdbcMessageOperationAuditTest {
 
     private JdbcMessageOperationAudit audit() {
         return new JdbcMessageOperationAudit(new OwnerDirectory(getClass().getClassLoader(), new PluginManifestLoader()),
-            entityManagerFactory, transactionManager, dataSource, Duration.ofSeconds(5), this::numericIds);
+            entityManagerFactory, transactionManager, dataSource, this::numericIds);
     }
 
     private IdGeneratorCapability numericIds() {

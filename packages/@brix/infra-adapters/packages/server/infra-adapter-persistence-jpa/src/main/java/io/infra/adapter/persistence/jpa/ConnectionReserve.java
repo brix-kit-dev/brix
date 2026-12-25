@@ -35,6 +35,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import io.runtime.orchestrator.invocation.RunningCall;
+
 /**
  * Keeps connections of the pool for work that starts inside other work, so that callers never wait for each other's
  * connections for ever (query design §5.8 item 6; standard-link plan queue item 43, D275).
@@ -50,7 +52,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  *   reads through internal contracts, which no manifest counts.</li>
  *   <li>Another owner's write inside it leaves one fewer, and another owner's read only what the reads inside it and
  *   an audit record need, always fewer than a write.</li>
- *   <li>An audit record that a custodian of the runtime inserts leaves none: nothing starts inside it.</li>
+ *   <li>An audit record leaves none: nothing starts inside it, and it takes what is kept for work that has begun, for
+ *   it has to be written just when the pool is exhausted and calls fail ({@link RunningCall#audit}; waits and connections
+ *   design §3.5).</li>
  * </ul>
  * <p>Who leaves fewer goes first: what has begun ends before more begins. Of two that leave as many, a thread that runs
  * may go before one that waits and has to wake first, as in the pool itself. A connection handed to a thread that sleeps
@@ -68,12 +72,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * answers.</p>
  */
 final class ConnectionReserve {
-
-    /**
-     * How the names of the transactions start in which a custodian of the runtime inserts an audit record (root
-     * BRX-RS-DATA-045).
-     */
-    static final String CUSTODIAN = "brix-custodian:";
 
     private static final Logger log = LoggerFactory.getLogger(ConnectionReserve.class);
     private static final int NONE_HELD = Integer.MAX_VALUE;
@@ -152,13 +150,13 @@ final class ConnectionReserve {
 
     /** How many connections the one the current transaction asks for leaves to others. */
     private int left(int leftByTheLast) {
-        String transaction = TransactionSynchronizationManager.getCurrentTransactionName();
-        if (transaction != null && transaction.startsWith(CUSTODIAN)) {
+        if (RunningCall.inAudit()) {
             return 0;
         }
         if (leftByTheLast == NONE_HELD) {
             return leftByNewWork;
         }
+        String transaction = TransactionSynchronizationManager.getCurrentTransactionName();
         boolean read = TransactionSynchronizationManager.isCurrentTransactionReadOnly();
         boolean covered = read ? leftByTheLast > 1 : leftByTheLast == leftByNewWork;
         if (!covered && notCovered.add(String.valueOf(transaction))) {

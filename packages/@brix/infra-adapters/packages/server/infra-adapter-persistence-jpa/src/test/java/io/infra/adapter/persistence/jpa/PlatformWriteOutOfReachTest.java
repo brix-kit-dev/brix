@@ -156,9 +156,9 @@ class PlatformWriteOutOfReachTest {
             SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory), transactions,
             JpaTestEnvironment.TRANSACTION_TIMEOUT, new PersistenceFailureTranslator(new HibernateJpaDialect()),
             OwnerTenantTables.none(OWNER));
-        commands = new OwnerCommandBus(OWNER, OUTBOX, pool, Clock.systemUTC());
+        commands = new OwnerCommandBus(OWNER, OUTBOX, pool, transactions, AMPLE, Clock.systemUTC());
         audit = new JdbcPolicyAuditWriter(new OwnerDirectory(getClass().getClassLoader(), new PluginManifestLoader()),
-            entityManagerFactory, transactions, pool, AMPLE, this::numericIds);
+            entityManagerFactory, transactions, pool, this::numericIds);
         // Both writers read the database's product once, on their first write.
         unitOfWork.required(this::sendACommand);
         recordAPolicyUse();

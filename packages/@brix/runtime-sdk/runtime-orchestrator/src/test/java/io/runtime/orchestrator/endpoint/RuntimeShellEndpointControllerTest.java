@@ -395,12 +395,14 @@ class RuntimeShellEndpointControllerTest {
     @Test
     void aRefusedEventAnswersWithItsCodeAtTheStatusOfItsCategory() throws Exception {
         // Standard-link plan queue item 37, D241: a refused publish is the plugin's own defect and answers 500 with the
-        // event's code, where it answered 500 platform.unknown before, a payload over the limit too (D242).
+        // event's code, where it answered 500 platform.unknown before, a payload over the limit too (D242). One the call
+        // publishes when its time is up is not (waits and connections design D390).
         for (EventPublishException.Code code : EventPublishException.Code.values()) {
             ResponseEntity<Object> failed = dispatchThrowing(new EventPublishException(code,
                 Map.of("eventType", "SampleOrderPlaced"), new IllegalStateException("internal detail")));
 
-            assertEquals(500, failed.getStatusCode().value(), code.name());
+            assertEquals(code == EventPublishException.Code.DEADLINE_EXCEEDED ? 504 : 500,
+                failed.getStatusCode().value(), code.name());
             assertEquals(Map.of("errorCode", code.wireCode(), "message", code.wireCode()), failed.getBody(),
                 "the code, never the safe parameters or the cause");
         }

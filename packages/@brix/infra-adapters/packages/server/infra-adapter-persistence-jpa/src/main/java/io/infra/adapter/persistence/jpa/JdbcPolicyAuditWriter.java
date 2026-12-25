@@ -16,7 +16,6 @@
 package io.infra.adapter.persistence.jpa;
 
 import java.sql.Types;
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -36,10 +35,9 @@ import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.orm.jpa.JpaTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import io.runtime.manifest.model.PluginManifest;
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.persistence.PolicyAuditWriter;
 import io.runtime.orchestrator.persistence.PolicyUseRecord;
 import io.runtime.sdk.capability.IdGeneratorCapability;
@@ -57,7 +55,8 @@ import io.runtime.sdk.error.PolicyAuditException;
  * source the owner uses for its own rows (root BRX-RS-DATA-024, platform-audit design §5.2); the
  * creation time comes from the table's default. Each record commits in a local transaction of its
  * own on the shared transaction manager, so the caller's transaction is suspended (DATA-029,
- * HOST-020). The writer never reads the table.</p>
+ * HOST-020), and is a call of its own, so it has its two seconds whatever is left of the caller's
+ * ({@link RunningCall#audit}). The writer never reads the table.</p>
  */
 final class JdbcPolicyAuditWriter implements PolicyAuditWriter {
 
@@ -76,7 +75,7 @@ final class JdbcPolicyAuditWriter implements PolicyAuditWriter {
     private final EntityManagerFactory entityManagerFactory;
     private final Supplier<IdGeneratorCapability> ids;
     private final JdbcTemplate jdbc;
-    private final TransactionTemplate transactions;
+    private final PlatformStatements statements;
     private volatile Registration registration;
     private volatile String insert;
 
@@ -85,16 +84,12 @@ final class JdbcPolicyAuditWriter implements PolicyAuditWriter {
             EntityManagerFactory entityManagerFactory,
             JpaTransactionManager transactionManager,
             DataSource dataSource,
-            Duration timeout,
             Supplier<IdGeneratorCapability> ids) {
         this.owners = Objects.requireNonNull(owners, "owners must not be null");
         this.entityManagerFactory = Objects.requireNonNull(entityManagerFactory, "entityManagerFactory must not be null");
         this.ids = Objects.requireNonNull(ids, "ids must not be null");
         this.jdbc = new JdbcTemplate(Objects.requireNonNull(dataSource, "dataSource must not be null"));
-        this.transactions = new TransactionTemplate(Objects.requireNonNull(transactionManager, "transactionManager must not be null"));
-        transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        transactions.setTimeout(Math.toIntExact(Math.max(1, Objects.requireNonNull(timeout, "timeout must not be null").toSeconds())));
-        transactions.setName(ConnectionReserve.CUSTODIAN + CUSTODIAN);
+        this.statements = new PlatformStatements(transactionManager, RunningCall.AUDIT, "brix-custodian:" + CUSTODIAN);
     }
 
     @Override
@@ -110,7 +105,7 @@ final class JdbcPolicyAuditWriter implements PolicyAuditWriter {
         }
         try {
             long id = numericId(registration().ids());
-            transactions.executeWithoutResult(status -> jdbc.update(insert(), parameters(id, record)));
+            RunningCall.audit(() -> statements.alone(() -> jdbc.update(insert(), parameters(id, record))));
         } catch (RuntimeException failure) {
             throw failed(record, WriteFailureReasons.of(failure), failure);
         }

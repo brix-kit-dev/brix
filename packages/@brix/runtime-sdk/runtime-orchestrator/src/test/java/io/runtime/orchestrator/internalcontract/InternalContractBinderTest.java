@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 
 import io.runtime.manifest.version.BrixRange;
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
@@ -359,6 +360,51 @@ class InternalContractBinderTest {
         OperationalRuntimeException failure = assertThrows(OperationalRuntimeException.class, binder::activateAndFreeze);
 
         assertEquals("internal_contract.owner_persistence_missing", failure.diagnosticCode());
+    }
+
+    @Test
+    void onlyTheRecordOfThePlatformAuditIsACallOfItsOwn() {
+        // Waits and connections design §3.5: it is written after the deadline of the call it tells about. The runtime
+        // knows the contract by its id and its owner; no other module can have what it has.
+        assertEquals(List.of(true, false), auditCalls("brix.internal.platform.audit", "platform-audit"));
+        assertEquals(List.of(false, false), auditCalls("brix.internal.platform.audit", "owner-plugin"));
+        assertEquals(List.of(false, false), auditCalls("test.contract", "platform-audit"));
+    }
+
+    /** Whether {@code record} and then {@code query} run as audit records in a contract of this id and owner. */
+    private static List<Boolean> auditCalls(String contractId, String ownerId) {
+        List<Boolean> audits = new ArrayList<>();
+        DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
+        InternalContractBinder binder =
+            TestInternalContracts.binder(registry, owner -> Optional.of(new RecordingPersistence()));
+        binder.bindPlugin(PluginRuntimeDescriptor.builder(ownerId, "3.2.0", TestRanges.RUNTIME)
+                .providedInternalContract(new PluginRuntimeDescriptor.ProvidedInternalContract(contractId,
+                    Records.class.getName(), "1.1.0", "test.provider", ownerId, Set.of()))
+                .build(),
+            bootstrap -> bootstrap.bind(contractId, Records.class, context -> new Records() {
+                @Override
+                public void record() {
+                    audits.add(RunningCall.inAudit());
+                }
+
+                @Override
+                public void query() {
+                    audits.add(RunningCall.inAudit());
+                }
+            }), Set.of());
+        binder.activateAndFreeze();
+        Records records = binder.require(new OperationalModuleDescriptor.RequiredInternalContract(contractId,
+            Records.class.getName(), BrixRange.parse(">=1.0.0 <2.0.0"), true, "contract.test"), Records.class);
+        records.record();
+        records.query();
+        return audits;
+    }
+
+    /** A contract with the methods of the platform audit's. */
+    public interface Records {
+        void record();
+
+        void query();
     }
 
     /** A contract whose method has two shapes. */

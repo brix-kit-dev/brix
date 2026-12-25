@@ -65,7 +65,10 @@ public class PersistenceCapabilityException extends BrixException {
          * another write held the row ({@link ErrorCategory#ABORTED}, D221).
          */
         LOCK_TIMEOUT("persistence.lock_timeout", ErrorCategory.ABORTED),
-        /** A statement or the unit of work exceeded its deadline. */
+        /**
+         * A statement or the unit of work exceeded its deadline, or the time of the call was up when the unit of work
+         * was to begin or to commit.
+         */
         TIMEOUT("persistence.timeout", ErrorCategory.DEADLINE_EXCEEDED),
         /** A referenced entity does not exist. */
         ENTITY_NOT_FOUND("persistence.entity_not_found", ErrorCategory.NOT_FOUND),

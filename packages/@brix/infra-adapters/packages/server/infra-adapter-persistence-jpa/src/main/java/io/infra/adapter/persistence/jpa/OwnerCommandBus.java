@@ -8,6 +8,7 @@ package io.infra.adapter.persistence.jpa;
 
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -23,6 +24,7 @@ import javax.sql.DataSource;
 
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.core.JacksonException;
@@ -45,8 +47,9 @@ import io.runtime.sdk.plugin.TraceContext;
  *
  * <p>Inside the Owner's unit of work the command commits or rolls back with it, and the durable receipt completes
  * after the commit, or exceptionally after a rollback (MESSAGE-012); the unit of work that sent the command cannot
- * wait for it ({@link PendingReceipt}). With no transaction at all the command is written on its own, and the receipt is
- * complete when {@code send} returns. Inside another Owner's transaction, or a read-only one, it is refused: one
+ * wait for it ({@link PendingReceipt}). With no transaction at all the command is written on its own, in a short
+ * transaction that ends with the running call and does not begin after it ({@link PlatformStatements}), and the receipt
+ * is complete when {@code send} returns. Inside another Owner's transaction, or a read-only one, it is refused: one
  * transaction writes one Owner's data (DATA-008). The runtime builds the
  * envelope: a new command id, this Owner as the producer, the tenant only when the unit of work reaches it, and the
  * contract version of the generated type the client was made for.</p>
@@ -65,13 +68,16 @@ final class OwnerCommandBus implements CommandSender {
     private final String ownerId;
     private final String outbox;
     private final JdbcTemplate jdbc;
+    private final PlatformStatements statements;
     private final Clock clock;
     private volatile String payloadPlaceholder;
 
-    OwnerCommandBus(String ownerId, String outbox, DataSource dataSource, Clock clock) {
+    OwnerCommandBus(String ownerId, String outbox, DataSource dataSource, PlatformTransactionManager transactionManager,
+            Duration transactionTimeout, Clock clock) {
         this.ownerId = Objects.requireNonNull(ownerId, "ownerId must not be null");
         this.outbox = outbox == null ? null : OwnerTenantTables.normalize(outbox);
         this.jdbc = new JdbcTemplate(Objects.requireNonNull(dataSource, "dataSource must not be null"));
+        this.statements = new PlatformStatements(transactionManager, transactionTimeout, "brix-commands:" + ownerId);
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -84,7 +90,8 @@ final class OwnerCommandBus implements CommandSender {
         if (outbox == null || commandId == null || commandId.isBlank()) {
             return Optional.empty();
         }
-        List<SentCommand> rows = jdbc.query("SELECT message_type, status, tenant_id, last_error_code, created_at,"
+        List<SentCommand> rows = statements.read(ownerId, () -> jdbc.query("SELECT message_type, status, tenant_id,"
+                + " last_error_code, created_at,"
                 + " available_at, published_at FROM " + outbox + " WHERE message_id = ? AND message_kind = 'COMMAND'",
             (row, number) -> {
                 String status = row.getString(2);
@@ -98,7 +105,7 @@ final class OwnerCommandBus implements CommandSender {
                 return new SentCommand(commandId, row.getString(1), status, tenant, row.getString(4),
                     at == null ? null : OffsetDateTime.ofInstant(at.toInstant(), ZoneOffset.UTC));
             },
-            commandId);
+            commandId));
         return rows.stream().findFirst();
     }
 
@@ -120,7 +127,8 @@ final class OwnerCommandBus implements CommandSender {
         TraceContext trace = MessageTrace.current();
         Instant now = clock.instant();
         try {
-            jdbc.update("INSERT INTO " + outbox + " (message_id, event_id, message_kind, message_type, event_type,"
+            statements.joined(() -> jdbc.update("INSERT INTO " + outbox + " (message_id, event_id,"
+                    + " message_kind, message_type, event_type,"
                     + " schema_version, reliability, producer_plugin_id, scope, tenant_id, partition_key, occurred_at,"
                     + " correlation_id, causation_id, traceparent, tracestate, payload, status, available_at,"
                     + " attempt_count, created_at)"
@@ -142,7 +150,7 @@ final class OwnerCommandBus implements CommandSender {
                 trace.tracestate(),
                 payload,
                 Timestamp.from(now),
-                Timestamp.from(now));
+                Timestamp.from(now)));
         } catch (RuntimeException failure) {
             // Why the row was not written, so an endpoint can tell a database out of reach (503) or out of time (504)
             // from a defect (500); a command's handler is retried either way (standard-link plan item 38, D229).

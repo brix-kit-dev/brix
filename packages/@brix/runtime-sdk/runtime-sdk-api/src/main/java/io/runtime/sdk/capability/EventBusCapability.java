@@ -75,6 +75,10 @@ import io.runtime.sdk.annotation.Since;
  * which gives a payload's size and the limit, and names a schema's violations by path and rule, never by value
  * (standard-link plan queue item 37, D241, D242).</p>
  *
+ * <p>One refusal is no defect: a call whose time is up publishes nothing any more. A unit of work ends with
+ * {@code persistence.timeout} by then, and a BEST_EFFORT event outside one is refused with
+ * {@code event.deadline_exceeded}, which an endpoint answers 504 (waits and connections design D390).</p>
+ *
  * <p>Subscriptions are not made through this interface: a subscriber declares them under
  * {@code events.subscribes} and binds a {@link io.runtime.sdk.plugin.EventHandler} factory.</p>
  *

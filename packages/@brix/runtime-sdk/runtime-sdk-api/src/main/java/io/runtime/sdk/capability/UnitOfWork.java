@@ -33,7 +33,9 @@ import io.runtime.sdk.annotation.Since;
  * goes through the outbox, an integration event or the contract of the data owner concerned.</p>
  *
  * <p>A transaction started by this unit of work is rolled back when the work throws, and committed
- * otherwise.</p>
+ * otherwise. It lasts no longer than the call it runs in has left: once the call's time is up, none
+ * begins and none that wrote commits, which fails with
+ * {@link PersistenceCapabilityException.Code#TIMEOUT}.</p>
  *
  * @author Runtime SDK Team
  * @since 3.3.0

@@ -21,8 +21,10 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import io.runtime.orchestrator.endpoint.ContractWrites;
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.sdk.capability.TenantTarget;
 import io.runtime.sdk.capability.UnitOfWork;
 
@@ -54,13 +56,14 @@ public final class OwnerBoundaryProxies {
      * @return a proxy implementing only {@code contractType}
      */
     public static <C> C wrap(Class<C> contractType, C target, UnitOfWork unitOfWork) {
-        return wrap(contractType, target, unitOfWork, null, Set.of(), null);
+        return wrap(contractType, target, unitOfWork, null, Set.of(), null, Set.of());
     }
 
     /**
      * Wraps {@code target} like {@link #wrap(Class, Object, UnitOfWork)}. A call of one of {@code replayableWrites}, in
      * an operational endpoint's call that replays its results, takes the key and keeps its result in that unit of work
-     * (idempotency design §5.6, D81).
+     * (idempotency design §5.6, D81). A call of one of {@code auditWrites} is an audit record, which has its own time
+     * ({@link RunningCall#audit}).
      *
      * @param contractType interface exposed to other modules
      * @param target owner-side implementation
@@ -68,11 +71,12 @@ public final class OwnerBoundaryProxies {
      * @param ownerId the owner
      * @param replayableWrites the methods whose results may be kept
      * @param writes keeps them
+     * @param auditWrites the methods that write an audit record
      * @param <C> contract type
      * @return a proxy implementing only {@code contractType}
      */
     public static <C> C wrap(Class<C> contractType, C target, UnitOfWork unitOfWork, String ownerId,
-            Set<String> replayableWrites, ContractWrites writes) {
+            Set<String> replayableWrites, ContractWrites writes, Set<String> auditWrites) {
         Objects.requireNonNull(contractType, "contractType must not be null");
         Objects.requireNonNull(target, "target must not be null");
         Objects.requireNonNull(unitOfWork, "unitOfWork must not be null");
@@ -86,7 +90,7 @@ public final class OwnerBoundaryProxies {
         Object proxy = Proxy.newProxyInstance(
             contractType.getClassLoader(),
             new Class<?>[] {contractType},
-            new OwnerBoundaryHandler(target, unitOfWork, ownerId, replayableWrites, writes));
+            new OwnerBoundaryHandler(target, unitOfWork, ownerId, replayableWrites, writes, auditWrites));
         return contractType.cast(proxy);
     }
 
@@ -97,14 +101,16 @@ public final class OwnerBoundaryProxies {
         private final String ownerId;
         private final Set<String> replayableWrites;
         private final ContractWrites writes;
+        private final Set<String> auditWrites;
 
         private OwnerBoundaryHandler(Object target, UnitOfWork unitOfWork, String ownerId, Set<String> replayableWrites,
-                ContractWrites writes) {
+                ContractWrites writes, Set<String> auditWrites) {
             this.target = target;
             this.unitOfWork = unitOfWork;
             this.ownerId = ownerId;
             this.replayableWrites = replayableWrites;
             this.writes = writes;
+            this.auditWrites = auditWrites;
         }
 
         @Override
@@ -112,10 +118,12 @@ public final class OwnerBoundaryProxies {
             if (method.getDeclaringClass() == Object.class) {
                 return invokeObjectMethod(proxy, method, args);
             }
-            try {
-                return TenantScopes.within(scopeOf(args), () -> unitOfWork.required(() -> replayableWrites.contains(method.getName())
+            Supplier<Object> call = () -> TenantScopes.within(scopeOf(args),
+                () -> unitOfWork.required(() -> replayableWrites.contains(method.getName())
                     ? writes.write(ownerId, method, () -> invokeTarget(method, args))
                     : invokeTarget(method, args)));
+            try {
+                return auditWrites.contains(method.getName()) ? RunningCall.audit(call) : call.get();
             } catch (CheckedTargetFailure failure) {
                 throw failure.getCause();
             }

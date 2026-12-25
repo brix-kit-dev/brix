@@ -59,6 +59,8 @@ public interface CommandClient<C> {
      *
      * @param commandId the id the submission returned
      * @return the status
+     * @throws io.runtime.sdk.capability.PersistenceCapabilityException when the records cannot be read, such as
+     *     {@code persistence.unavailable}, or {@code persistence.timeout} once the time of the call is up
      * @since 3.3.0
      */
     CommandStatus status(String commandId);

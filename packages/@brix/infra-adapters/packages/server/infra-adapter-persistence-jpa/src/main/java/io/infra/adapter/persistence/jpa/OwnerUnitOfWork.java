@@ -32,6 +32,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.persistence.TenantScopes;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
 import io.runtime.sdk.capability.UnitOfWork;
@@ -54,8 +55,12 @@ import io.runtime.sdk.capability.UnitOfWork;
  * <p>Each new transaction under a registered cross-tenant policy or a platform operation is counted
  * in {@value TenantIsolationMetrics#POLICY_USES}, with whether the work succeeded.</p>
  *
- * <p>Each new transaction has a deadline: the timeout it was started with, counted from just before it begins. A
- * persistence failure after the deadline that no more specific code describes is
+ * <p>Each new transaction has a deadline: the timeout it was started with, counted from just before it begins, and no
+ * later than the deadline of the call it runs in ({@link RunningCall}), also when that call is another module's. Its
+ * waits for a connection end then too, and once the call's time is up no transaction begins, and none that wrote
+ * commits: what a caller has given up on writes nothing more, through whichever module (waits and connections design
+ * §3.5, D390). Spring and Hibernate count whole seconds, so a statement may end up to two seconds late. A persistence
+ * failure after the deadline that no more specific code describes is
  * {@link PersistenceCapabilityException.Code#TIMEOUT}, whichever layer noticed that the time was up (standard-link plan
  * queue item 41, D272).</p>
  */
@@ -65,8 +70,6 @@ final class OwnerUnitOfWork implements UnitOfWork {
     private final EntityManagerFactory entityManagerFactory;
     private final EntityManager sharedEntityManager;
     private final PersistenceFailureTranslator failureTranslator;
-    private final TransactionTemplate readWriteTransactions;
-    private final TransactionTemplate readOnlyTransactions;
     private final OwnerTenantTables tenantTables;
     private final PlatformTransactionManager transactionManager;
     private final Duration transactionTimeout;
@@ -84,10 +87,8 @@ final class OwnerUnitOfWork implements UnitOfWork {
         this.entityManagerFactory = Objects.requireNonNull(entityManagerFactory, "entityManagerFactory must not be null");
         this.sharedEntityManager = Objects.requireNonNull(sharedEntityManager, "sharedEntityManager must not be null");
         this.failureTranslator = Objects.requireNonNull(failureTranslator, "failureTranslator must not be null");
-        this.transactionManager = transactionManager;
-        this.transactionTimeout = transactionTimeout;
-        this.readWriteTransactions = newTransactions(transactionManager, transactionTimeout, false);
-        this.readOnlyTransactions = newTransactions(transactionManager, transactionTimeout, true);
+        this.transactionManager = Objects.requireNonNull(transactionManager, "transactionManager must not be null");
+        this.transactionTimeout = Objects.requireNonNull(transactionTimeout, "transactionTimeout must not be null");
     }
 
     @Override
@@ -95,7 +96,7 @@ final class OwnerUnitOfWork implements UnitOfWork {
         Objects.requireNonNull(work, "work must not be null");
         OwnerTransactionScope current = OwnerTransactionScope.joinable(ownerId);
         if (current == null) {
-            return inNewTransaction(readWriteTransactions, false, transactionTimeout, work);
+            return inNewTransaction(false, transactionTimeout, work);
         }
         if (current.readOnly()) {
             throw readOnlyViolation();
@@ -108,7 +109,7 @@ final class OwnerUnitOfWork implements UnitOfWork {
         Objects.requireNonNull(work, "work must not be null");
         OwnerTransactionScope current = OwnerTransactionScope.joinable(ownerId);
         if (current == null) {
-            return inNewTransaction(readOnlyTransactions, true, transactionTimeout, work);
+            return inNewTransaction(true, transactionTimeout, work);
         }
         if (current.readOnly()) {
             return work.get();
@@ -133,9 +134,7 @@ final class OwnerUnitOfWork implements UnitOfWork {
         if (OwnerTransactionScope.joinable(ownerId) != null) {
             return readOnly(work);
         }
-        Duration bounded = timeout.compareTo(transactionTimeout) < 0 ? timeout : transactionTimeout;
-        return ConnectionAcquisition.within(bounded,
-            () -> inNewTransaction(newTransactions(transactionManager, bounded, true), true, bounded, work));
+        return inNewTransaction(true, timeout, work);
     }
 
     /**
@@ -154,18 +153,30 @@ final class OwnerUnitOfWork implements UnitOfWork {
         if (OwnerTransactionScope.joinable(ownerId) != null) {
             return required(work);
         }
-        Duration bounded = timeout.compareTo(transactionTimeout) < 0 ? timeout : transactionTimeout;
-        return ConnectionAcquisition.within(bounded,
-            () -> inNewTransaction(newTransactions(transactionManager, bounded, false), false, bounded, work));
+        return inNewTransaction(false, timeout, work);
     }
 
     /**
-     * Runs {@code work} in a new transaction of this owner.
-     *
-     * @param timeout the transaction's timeout, which {@code transactions} gives Spring and Hibernate in whole seconds
+     * Runs {@code work} in a new transaction of this owner, which lasts no longer than {@code most}, the owner's
+     * transaction timeout and what the running call has left.
      */
-    private <T> T inNewTransaction(TransactionTemplate transactions, boolean readOnly, Duration timeout,
-            Supplier<T> work) {
+    private <T> T inNewTransaction(boolean readOnly, Duration most, Supplier<T> work) {
+        Duration timeout = RunningCall.timeFor(most.compareTo(transactionTimeout) < 0 ? most : transactionTimeout);
+        if (timeout.isZero()) {
+            TenantIsolationMetrics.ownerFailure(ownerId, PersistenceCapabilityException.Code.TIMEOUT.wireCode());
+            throw timeIsUp();
+        }
+        return ConnectionAcquisition.within(timeout, () -> inTransactionOf(timeout, readOnly, work));
+    }
+
+    /**
+     * Runs {@code work} in a new transaction.
+     *
+     * @param timeout the transaction's timeout, which Spring and Hibernate count in whole seconds
+     */
+    private <T> T inTransactionOf(Duration timeout, boolean readOnly, Supplier<T> work) {
+        TransactionTemplate transactions = newTransactions(transactionManager, timeout, readOnly,
+            "brix-owner:" + ownerId + (readOnly ? ":read-only" : ""));
         // Taken before the transaction begins and not rounded up, so it is never later than the deadlines Spring and
         // Hibernate count from the begin: a failure because their time was up comes after it.
         long deadline = System.nanoTime() + timeout.toNanos();
@@ -179,7 +190,12 @@ final class OwnerUnitOfWork implements UnitOfWork {
                     () -> flushSession(deadline));
                 tenancy.syncFilters(session());
                 if (!readOnly) {
-                    return work.get();
+                    T written = work.get();
+                    if (RunningCall.over()) {
+                        // Neither Spring nor Hibernate looks at the time when it commits.
+                        throw timeIsUp();
+                    }
+                    return written;
                 }
                 SessionImplementor session = session();
                 session.setDefaultReadOnly(false);
@@ -264,27 +280,30 @@ final class OwnerUnitOfWork implements UnitOfWork {
         return sharedEntityManager.unwrap(SessionImplementor.class);
     }
 
+    private PersistenceCapabilityException timeIsUp() {
+        return new PersistenceCapabilityException(
+            PersistenceCapabilityException.Code.TIMEOUT,
+            Map.of("owner", ownerId));
+    }
+
     private PersistenceCapabilityException readOnlyViolation() {
         return new PersistenceCapabilityException(
             PersistenceCapabilityException.Code.READ_ONLY_VIOLATION,
             Map.of("owner", ownerId));
     }
 
-    private TransactionTemplate newTransactions(
-            PlatformTransactionManager transactionManager,
-            Duration transactionTimeout,
-            boolean readOnly) {
-        TransactionTemplate transactions = new TransactionTemplate(
-            Objects.requireNonNull(transactionManager, "transactionManager must not be null"));
+    /** Opens a new transaction each time, never joining one, that lasts {@code timeout}, rounded up to whole seconds. */
+    static TransactionTemplate newTransactions(PlatformTransactionManager transactionManager, Duration timeout,
+            boolean readOnly, String name) {
+        TransactionTemplate transactions = new TransactionTemplate(transactionManager);
         transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         transactions.setReadOnly(readOnly);
-        transactions.setTimeout(timeoutSeconds(transactionTimeout));
-        transactions.setName("brix-owner:" + ownerId + (readOnly ? ":read-only" : ""));
+        transactions.setTimeout(timeoutSeconds(timeout));
+        transactions.setName(name);
         return transactions;
     }
 
     private static int timeoutSeconds(Duration timeout) {
-        Objects.requireNonNull(timeout, "transactionTimeout must not be null");
         if (timeout.isZero() || timeout.isNegative()) {
             throw new IllegalArgumentException("transactionTimeout must be positive");
         }

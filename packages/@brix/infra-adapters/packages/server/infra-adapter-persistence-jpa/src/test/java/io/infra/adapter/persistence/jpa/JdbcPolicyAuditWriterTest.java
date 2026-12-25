@@ -14,7 +14,6 @@ import java.net.URLClassLoader;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +42,7 @@ import io.infra.adapter.persistence.jpa.config.TenantIsolationMeterBinder;
 import io.infra.adapter.persistence.jpa.custodial.PolicyAuditRow;
 import io.infra.adapter.persistence.jpa.tenancy.P0Global;
 import io.runtime.manifest.loader.PluginManifestLoader;
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.persistence.PolicyUseRecord;
 import io.runtime.orchestrator.persistence.TenantAccessPolicy;
 import io.runtime.sdk.capability.IdGeneratorCapability;
@@ -137,19 +137,20 @@ class JdbcPolicyAuditWriterTest {
     }
 
     @Test
-    void theRecordsTransactionIsACustodians() {
-        // By its name the pool knows that nothing starts inside it (query design §5.8 item 6).
+    void theRecordIsWrittenInOneTransactionAsACallOfItsOwn() {
+        // By the call the pool knows that nothing starts inside it (query design §5.8 item 6; waits and connections
+        // design §3.5).
         List<String> begun = new ArrayList<>();
         transactionManager.addListener(new TransactionExecutionListener() {
             @Override
             public void beforeBegin(TransactionExecution transaction) {
-                begun.add(transaction.getTransactionName());
+                begun.add(transaction.getTransactionName() + " audit=" + RunningCall.inAudit());
             }
         });
 
         writer().record(discovery("0af7651916cd43dd8448eb211c80319c"));
 
-        assertThat(begun).containsExactly(ConnectionReserve.CUSTODIAN + "runtime.tenant-policy-audit");
+        assertThat(begun).containsExactly("brix-custodian:runtime.tenant-policy-audit audit=true");
     }
 
     @Test
@@ -192,7 +193,7 @@ class JdbcPolicyAuditWriterTest {
     void withoutARegistrationTheWriterCoversNothing() throws Exception {
         try (URLClassLoader empty = new URLClassLoader(new URL[0], null)) {
             JdbcPolicyAuditWriter writer = new JdbcPolicyAuditWriter(new OwnerDirectory(empty, new PluginManifestLoader()),
-                entityManagerFactory, transactionManager, dataSource, Duration.ofSeconds(5), () -> null);
+                entityManagerFactory, transactionManager, dataSource, () -> null);
 
             assertThat(writer.covers("LOGIN_TENANT_DISCOVERY")).isFalse();
             assertThatThrownBy(() -> writer.record(discovery("0af7651916cd43dd8448eb211c80319c")))
@@ -205,7 +206,7 @@ class JdbcPolicyAuditWriterTest {
         EntityManagerFactory unrelated = entityManagerFactory(P0Global.class);
         try {
             JdbcPolicyAuditWriter writer = new JdbcPolicyAuditWriter(owners(), unrelated,
-                new JpaTransactionManager(unrelated), dataSource, Duration.ofSeconds(5), () -> ids);
+                new JpaTransactionManager(unrelated), dataSource, () -> ids);
 
             assertThatThrownBy(() -> writer.covers("LOGIN_TENANT_DISCOVERY"))
                 .isInstanceOf(IllegalStateException.class)
@@ -248,8 +249,7 @@ class JdbcPolicyAuditWriterTest {
     }
 
     private JdbcPolicyAuditWriter writer(Supplier<IdGeneratorCapability> generator) {
-        return new JdbcPolicyAuditWriter(owners(), entityManagerFactory, transactionManager, dataSource,
-            Duration.ofSeconds(5), generator);
+        return new JdbcPolicyAuditWriter(owners(), entityManagerFactory, transactionManager, dataSource, generator);
     }
 
     private OwnerDirectory owners() {

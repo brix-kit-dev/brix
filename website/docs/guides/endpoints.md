@@ -282,6 +282,13 @@ rolls the unit of work back and answers 504; your plugin's transaction ends then
 connection. A handler that does its work synchronously and returns after the deadline gets the same: the runtime checks
 the deadline once more just before the commit.
 
+The deadline covers everything the call does, through whichever module. A query, or another module's internal contract,
+works in a transaction of its own, which gets no more time than the call has left. (The database counts whole seconds,
+so a statement may end up to two seconds late.) Once the time is up, no unit of work begins in the call and none
+commits, no command is written and no event is sent, so a handler that goes on after its caller has given up changes
+nothing in the database any more. Only the platform's audit record of a call has time of its own, two seconds: a call
+that ran out of time is just the one to write down.
+
 An operational module's handler runs in no unit of work. Its writes go through owners' internal contracts, each in the
 owner's own transaction, which ends at the deadline too. Its 504 therefore leaves the outcome open: a repeat with the
 same `Idempotency-Key` gets the kept result.
@@ -389,7 +396,7 @@ A persistence failure answers at the status of its code's category:
 | `persistence.optimistic_lock_conflict`, `persistence.lock_timeout` | 409 | Another write to the same row came first, or held its lock too long: try again |
 | `persistence.entity_not_found` | 404 | An entity the call names does not exist |
 | `persistence.unavailable` | 503 | The database cannot be reached |
-| `persistence.timeout` | 504 | A statement or the unit of work ran past its deadline |
+| `persistence.timeout` | 504 | A statement or the unit of work ran past its deadline, or a unit of work was to begin or to commit after the call's |
 | `persistence.data_integrity_violation` | 500 | Another constraint refused the write: a foreign key, a not-null or a check. The platform cannot tell a caller's mistake from a handler that did not check its input: check first and throw a code of your own |
 | `persistence.unit_of_work_missing`, `persistence.read_only_violation`, `persistence.tenant_scope_required`, `persistence.tenant_scope_violation`, `persistence.repository_rejected`, `persistence.failure` | 500 | A defect of the plugin or the platform |
 
@@ -407,6 +414,7 @@ the code stays the same:
 | `query.rejected`, `query.circuit_open` | 503 | The query was not admitted, or its breaker is open |
 | `notification.delivery.failed` | 503 | The mail server refused the message, failed or did not answer in time; nothing of the call is kept |
 | `query.deadline_exceeded` | 504 | The query did not answer before the deadline |
+| `event.deadline_exceeded` | 504 | A BEST_EFFORT event was published outside a unit of work after the deadline; it is not sent |
 | `query.provider_failed` | 503 | The provider's database was out of reach, or a lock it needed was not free in time; the call may be tried again |
 | `query.provider_failed` | 500, as `platform.unknown` | The provider failed otherwise; the cause is only in the log |
 | `command.outbox_append_failed`, `audit.policy_use_write_failed` | 503 or 504 | The database was out of reach for the command's outbox row or the policy audit record (503), or the write ran out of time (504); any other cause answers 500 |

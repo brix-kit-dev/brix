@@ -35,6 +35,7 @@ import io.runtime.orchestrator.event.BestEffortEventSender;
 import io.runtime.orchestrator.event.MessagePayloads;
 import io.runtime.orchestrator.event.PayloadLimit;
 import io.runtime.orchestrator.event.PayloadSchemas;
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.EventPublishException;
@@ -183,9 +184,9 @@ final class OwnerOutboxEventBus implements EventBusCapability {
      * Hands a BEST_EFFORT event to its sender, without the outbox (root BRX-RS-MESSAGE-019; Kafka design §14 K21). The
      * runtime binds the producer, and the tenant of a TENANT event must be one the Owner's unit of work reaches, as for
      * the outbox's events: the envelope is the runtime's, not what the event says about itself (multi-tenant §10).
-     * Inside a transaction the event is handed over after it commits, and not at all when it rolls back. The sender
-     * returns at once: the call, which still holds its connection then, does not wait for the broker (waits and
-     * connections design §3.3).
+     * Inside a transaction the event is handed over after it commits, and not at all when it rolls back; outside one,
+     * not once the time of the running call is up, as its caller has given up on it (waits and connections design §3.5).
+     * The sender returns at once: the call, which still holds its connection then, does not wait for the broker (§3.3).
      */
     private void publishBestEffort(IntegrationEvent event, String eventType, PluginManifest.EventPublish publication,
             String partitionKey) {
@@ -226,6 +227,8 @@ final class OwnerOutboxEventBus implements EventBusCapability {
                     bestEffort.get().send(message);
                 }
             });
+        } else if (RunningCall.over()) {
+            throw refused(EventPublishException.Code.DEADLINE_EXCEEDED, event, "deadline_passed", null);
         } else {
             bestEffort.get().send(message);
         }

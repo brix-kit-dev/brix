@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -44,6 +45,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import io.infra.adapter.persistence.jpa.ConnectionReserve.Place;
+import io.runtime.orchestrator.invocation.RunningCall;
 
 /**
  * Who is let on to a pooled connection, and who waits (query design §5.8 item 6; standard-link plan queue item 43,
@@ -421,7 +423,7 @@ class ConnectionReserveTest {
 
         WRITE("brix-owner:any", false),
         READ("brix-owner:any:read-only", true),
-        AUDIT(ConnectionReserve.CUSTODIAN + "runtime.any", false);
+        AUDIT("brix-custodian:runtime.any", false);
 
         private final String transaction;
         private final boolean readOnly;
@@ -473,14 +475,25 @@ class ConnectionReserveTest {
             }).get(10, TimeUnit.SECONDS);
         }
 
-        private Place enter(Asks asks, Duration wait) throws InterruptedException {
+        private Place enter(Asks asks, Duration wait) throws Exception {
             TransactionSynchronizationManager.setCurrentTransactionName(asks.transaction);
             TransactionSynchronizationManager.setCurrentTransactionReadOnly(asks.readOnly);
+            Callable<Place> enters = () -> reserve.enter(wait.toNanos());
             try {
-                return reserve.enter(wait.toNanos());
+                return asks == Asks.AUDIT ? inAnAudit(enters) : enters.call();
             } finally {
                 TransactionSynchronizationManager.clear();
             }
+        }
+
+        private static Place inAnAudit(Callable<Place> enters) {
+            return RunningCall.audit(() -> {
+                try {
+                    return enters.call();
+                } catch (Exception failure) {
+                    throw new IllegalStateException(failure);
+                }
+            });
         }
     }
 }

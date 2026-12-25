@@ -2326,6 +2326,24 @@ All notable changes to Brix Framework are documented here.
     wait for it instead of expecting it when the call returns.
   - `QueuedBestEffortSender` takes the place of `TransportBestEffortSender`, and `OutboxTransport` has
     `publishAsync`, which publishes and waits unless the transport does better.
+- **A call's deadline covers everything it writes** (root BRX-RS-RESILIENCE-001, DATA-011; super-admin
+  BRX-SA-AUDIT-001; standard-link plan queue item 52, point 52b, D390). A unit of work that a call started in another
+  module, through its internal contract, counted 30 seconds of its own, also when the call had one second left. And a call
+  that had run out of time could still begin units of work, write commands and send BEST_EFFORT events: a task that was
+  given up on and went on sent its commands a second time, beside the next run's.
+  - A unit of work now gets no more time than the call it runs in has left, whichever module's it is. Once the time is
+    up none begins and none that wrote commits (`persistence.timeout`), a command sent outside a unit of work is not
+    written (`command.outbox_append_failed` with the reason `timeout`), and a BEST_EFFORT event published outside one is
+    not sent: the new code `event.deadline_exceeded`, answered 504. The database counts whole seconds, so a statement
+    may end up to two seconds late.
+  - An audit record is a call of its own. It has two seconds from when its writing begins, whether the operation
+    succeeded or failed, after the call's deadline and on a thread that was asked to stop before, and it takes the
+    connections kept for work that has begun: the platform audit's records now do so too, which waited for a connection
+    as any new work and were lost when the pool was exhausted. The runtime knows its own audit writers and the platform
+    audit's `record`; a plugin cannot ask for it.
+  - A command written outside any unit of work, and a command's status read there, run in a short transaction instead of
+    going straight to the pool. A status that cannot be read there fails with the persistence code that says why, such
+    as `persistence.unavailable` (503), where it was a Spring exception (500).
 
 ---
 

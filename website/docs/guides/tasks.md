@@ -28,7 +28,7 @@ your plugin's with a `@Scheduled` method is a bean in its container.
 | When | A trigger is due at the same instants on every host. Runs start once the host has published its entries, and stop with the host. |
 | Once | With `task-trigger`, each trigger runs on one host: the host whose claim of `(taskId, triggerId)` commits first in your plugin's `<storageId>_task_run` table. The others skip it. |
 | Overlap | A trigger that comes due while the previous run is still running on that host is skipped and counted. The next trigger keeps its time. |
-| Deadline | A run that passes its deadline is cancelled: its cancellation signal is set and its thread interrupted. It fails, and its unit of work rolls back. |
+| Deadline | A run that passes its deadline is cancelled: its cancellation signal is set and its thread interrupted. It fails, and its unit of work rolls back. If it goes on nevertheless, no unit of work begins or commits in it, no command is written and no event is sent. |
 | Failure | A run that throws fails. With `task-transient-retry` it is tried again for the same trigger, after a backoff that doubles. |
 | Stopping | When the host stops, no trigger starts any more. Runs in flight get the drain timeout to end, and are then cancelled. |
 

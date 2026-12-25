@@ -163,7 +163,7 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
      * @return the policy audit writer
      */
     public PolicyAuditWriter policyAuditWriter(Supplier<IdGeneratorCapability> ids) {
-        return new JdbcPolicyAuditWriter(owners, entityManagerFactory, transactionManager, dataSource, transactionTimeout, ids);
+        return new JdbcPolicyAuditWriter(owners, entityManagerFactory, transactionManager, dataSource, ids);
     }
 
     /**
@@ -175,8 +175,7 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
      * @return the audit of message operations
      */
     public MessageOperationAudit messageOperationAudit(Supplier<IdGeneratorCapability> ids) {
-        return new JdbcMessageOperationAudit(owners, entityManagerFactory, transactionManager, dataSource,
-            transactionTimeout, ids);
+        return new JdbcMessageOperationAudit(owners, entityManagerFactory, transactionManager, dataSource, ids);
     }
 
     @Override
@@ -401,7 +400,7 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
         Objects.requireNonNull(ownerModuleId, "ownerModuleId must not be null");
         return commandBuses.computeIfAbsent(ownerModuleId, ownerId -> owners.declaresCommandBus(ownerId)
             ? Optional.of(new OwnerCommandBus(ownerId, owners.outboxOf(ownerId).orElse(null), dataSource,
-                Clock.systemUTC()))
+                transactionManager, transactionTimeout, Clock.systemUTC()))
             : Optional.empty());
     }
 
@@ -412,7 +411,8 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
      * @return the idempotency store
      */
     public OwnerCommandIdempotency commandIdempotency() {
-        return new JdbcOwnerCommandIdempotency(owners, dataSource, Clock.systemUTC());
+        return new JdbcOwnerCommandIdempotency(owners, dataSource, transactionManager, transactionTimeout,
+            Clock.systemUTC());
     }
 
     /**
