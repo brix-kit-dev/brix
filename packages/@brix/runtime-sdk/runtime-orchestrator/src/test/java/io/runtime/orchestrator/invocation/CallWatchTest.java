@@ -67,6 +67,9 @@ class CallWatchTest {
 
     @BeforeAll
     static void runEveryCase() throws Exception {
+        // The build runs a class that failed once more, in the same JVM.
+        ENDED.clear();
+        METRICS.clear();
         installed = RunningCall.measuredBy(METRICS);
         Map<String, Case> cases = Map.ofEntries(
             Map.entry("waits for a result", CallWatchTest::waitsForAResult),
@@ -545,9 +548,11 @@ class CallWatchTest {
             Connection callers = new Connection("caller's", seen);
             RunningCall.lend(RunningCall.borrower(), callers);
             return RunningCall.handle(() -> call("query-holds", TIME, () -> {
-                RunningCall.lend(RunningCall.borrower(), new Connection("query's", seen));
+                Connection querys = new Connection("query's", seen);
+                RunningCall.lend(RunningCall.borrower(), querys);
                 return RunningCall.handle(() -> {
-                    callers.ended.join();
+                    // Each of the two may be ended on a thread of its own, in either order.
+                    CompletableFuture.allOf(callers.ended, querys.ended).join();
                     throw new IllegalStateException("its connection is gone");
                 });
             }));
@@ -752,6 +757,11 @@ class CallWatchTest {
 
         private final List<String> takenBack = new CopyOnWriteArrayList<>();
         private final Map<String, List<Integer>> stuck = new ConcurrentHashMap<>();
+
+        void clear() {
+            takenBack.clear();
+            stuck.clear();
+        }
 
         @Override
         public void takenBack(String module, String kind, String entry) {
