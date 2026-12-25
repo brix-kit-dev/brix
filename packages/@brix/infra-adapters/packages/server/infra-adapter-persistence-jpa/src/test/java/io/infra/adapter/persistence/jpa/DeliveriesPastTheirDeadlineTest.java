@@ -13,6 +13,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -28,6 +29,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -46,13 +49,19 @@ import io.runtime.orchestrator.event.EventSubscribers;
 import io.runtime.orchestrator.event.EventSubscriptionMetrics;
 import io.runtime.orchestrator.event.SubscriptionDelivery;
 import io.runtime.orchestrator.event.conformance.TestStores;
+import io.runtime.orchestrator.invocation.RuntimeInvocation;
+import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxRelayPolicy;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager.BoundEventHandler;
 import io.runtime.orchestrator.tracing.MessageTracing;
+import io.runtime.sdk.plugin.AccessDecision;
+import io.runtime.sdk.plugin.CallerIdentity;
+import io.runtime.sdk.plugin.CancellationSignal;
 import io.runtime.sdk.plugin.EventHandler;
 import io.runtime.sdk.plugin.EventInvocation;
+import io.runtime.sdk.plugin.InvocationScope;
 
 /**
  * Whose doing it is that a delivery does not end in its time, and so whether it spends an attempt (review of 2026-12-25,
@@ -86,7 +95,9 @@ class DeliveriesPastTheirDeadlineTest {
     static void runEveryCase() throws Exception {
         try (Host host = new Host()) {
             host.casesThatRunAtOnce();
-            host.withoutAFreeConnection();
+            host.whileOthersHold(HostOnASilentDatabase.NEW_WORK, UnaryOperator.identity(), "no connection");
+            // As many as one plugin's messages and tasks may have, and its own tasks have them: the pool has eleven more.
+            host.whileOthersHold(6, Host::asATaskOfTheOwner, "no quota");
             host.withoutADatabase();
         }
     }
@@ -111,6 +122,11 @@ class DeliveriesPastTheirDeadlineTest {
     @Test
     void aWaitForAConnectionThatGetsNoneSpendsNoAttempt() {
         assertWaitedAndHandledOnce("no connection");
+    }
+
+    @Test
+    void aWaitForThePluginsOwnConnectionsThatGetsNoneSpendsNoAttempt() {
+        assertWaitedAndHandledOnce("no quota");
     }
 
     @Test
@@ -168,22 +184,31 @@ class DeliveriesPastTheirDeadlineTest {
             }
         }
 
-        void withoutAFreeConnection() throws Exception {
-            CountDownLatch holding = new CountDownLatch(HostOnASilentDatabase.NEW_WORK);
+        /** Delivers the case's event while {@code connections} units of work, run by {@code as}, have one each. */
+        void whileOthersHold(int connections, UnaryOperator<Supplier<Boolean>> as, String name) throws Exception {
+            CountDownLatch holding = new CountDownLatch(connections);
             CountDownLatch release = new CountDownLatch(1);
+            Supplier<Boolean> holds = as.apply(() -> host.owners().readWrite(OWNER, Duration.ofSeconds(30), () -> {
+                jdbc.queryForObject("SELECT 1", Integer.class);
+                holding.countDown();
+                return await(release);
+            }));
             List<Future<?>> others = new ArrayList<>();
-            for (int other = 0; other < HostOnASilentDatabase.NEW_WORK; other++) {
-                others.add(threads.submit(() -> host.owners().readWrite(OWNER, Duration.ofSeconds(30), () -> {
-                    jdbc.queryForObject("SELECT 1", Integer.class);
-                    holding.countDown();
-                    return await(release);
-                })));
+            for (int other = 0; other < connections; other++) {
+                others.add(threads.submit(holds::get));
             }
             assertTrue(holding.await(30, TimeUnit.SECONDS));
-            deliverUntilDone("no connection", ATTEMPTS, release::countDown);
+            deliverUntilDone(name, ATTEMPTS, release::countDown);
             for (Future<?> other : others) {
                 other.get(40, TimeUnit.SECONDS);
             }
+        }
+
+        static Supplier<Boolean> asATaskOfTheOwner(Supplier<Boolean> work) {
+            Duration time = Duration.ofMinutes(5);
+            return () -> RuntimeInvocations.watched(new RuntimeInvocation(CallerIdentity.service(OWNER),
+                RuntimeInvocation.Kind.TASK, Set.of(), InvocationScope.platform(), AccessDecision.none(), Optional.empty(),
+                Instant.now().plus(time), CancellationSignal.none(), 0), "nightly", time, IllegalStateException::new, work);
         }
 
         void withoutADatabase() throws Exception {

@@ -56,39 +56,40 @@ class ConnectionPoolBudgetTest {
 
     @Test
     void aPoolForEveryRelayAndMessageInAHandlerAndARequestWithEverythingInsideItIsLargeEnough() {
-        // The request: itself, another owner's write, a chain of two queries and an audit record.
+        // The request: itself, another owner's write, a chain of two queries and an audit record. Of the eight that are
+        // left to new work one plugin has half at most and one endpoint a quarter.
         assertEquals(List.of("INFO event=connection_pool.checked size=12 minimum=12 relays=3 consumers=4 messagesAtOnce=4 "
-            + "queryChain=2 keptForNestedWork=4"), logged(hikari(12), 2, acquisition));
+            + "queryChain=2 keptForNestedWork=4 forOnePlugin=4 forOneEndpoint=2"), logged(hikari(12), 2, acquisition));
     }
 
     @Test
     void howManySubscriptionsThereAreDoesNotMatterAsAHostHandlesOnlySoManyMessagesAtOnce() {
         assertEquals(List.of("INFO event=connection_pool.checked size=20 minimum=15 relays=3 consumers=40 messagesAtOnce=8 "
-            + "queryChain=1 keptForNestedWork=3"), logged(() -> ConnectionPoolBudget.apply(hikari(20),
-                new ConnectionPoolBudget.Demand(3, 40), 1, acquisition)));
+            + "queryChain=1 keptForNestedWork=3 forOnePlugin=8 forOneEndpoint=4"),
+            logged(() -> ConnectionPoolBudget.apply(hikari(20), new ConnectionPoolBudget.Demand(3, 40), 1, acquisition)));
         assertEquals(List.of("INFO event=connection_pool.checked size=20 minimum=7 relays=3 consumers=0 messagesAtOnce=0 "
-            + "queryChain=1 keptForNestedWork=3"), logged(() -> ConnectionPoolBudget.apply(hikari(20),
-                new ConnectionPoolBudget.Demand(3, 0), 1, acquisition)));
+            + "queryChain=1 keptForNestedWork=3 forOnePlugin=8 forOneEndpoint=4"),
+            logged(() -> ConnectionPoolBudget.apply(hikari(20), new ConnectionPoolBudget.Demand(3, 0), 1, acquisition)));
     }
 
     @Test
     void withoutQueriesAnOwnerStillReadsThroughAContract() {
         assertEquals(List.of("INFO event=connection_pool.checked size=11 minimum=11 relays=3 consumers=4 messagesAtOnce=4 "
-            + "queryChain=0 keptForNestedWork=3"), logged(hikari(11), 0, acquisition));
+            + "queryChain=0 keptForNestedWork=3 forOnePlugin=4 forOneEndpoint=2"), logged(hikari(11), 0, acquisition));
     }
 
     @Test
     void aSmallerPoolIsReportedAndStillKeepsConnections() {
         assertEquals(List.of("WARN event=connection_pool.too_small size=9 minimum=10 relays=3 consumers=4 messagesAtOnce=3 "
-            + "queryChain=0 keptForNestedWork=3 reason=requests wait while the relays and handlers are at work"),
-            logged(hikari(9), 0, acquisition));
+            + "queryChain=0 keptForNestedWork=3 forOnePlugin=3 forOneEndpoint=2 "
+            + "reason=requests wait while the relays and handlers are at work"), logged(hikari(9), 0, acquisition));
     }
 
     @Test
     void aPoolInWhichOneRequestDoesNotFitKeepsNone() {
         assertEquals(List.of("WARN event=connection_pool.too_small size=3 minimum=8 relays=3 consumers=4 messagesAtOnce=1 "
-            + "queryChain=0 keptForNestedWork=0 reason=work that holds connections can wait for one until its deadline"),
-            logged(hikari(3), 0, acquisition));
+            + "queryChain=0 keptForNestedWork=0 reason=work that holds connections can wait for one until its deadline, and "
+            + "one endpoint may have them all"), logged(hikari(3), 0, acquisition));
     }
 
     @Test
@@ -99,7 +100,9 @@ class ConnectionPoolBudgetTest {
 
     @Test
     void aPoolThatDoesNotTellItsSizeIsNotChecked() {
-        assertEquals(List.of(), logged(new JdbcDataSource(), 0, acquisition));
+        assertEquals(List.of("WARN event=connection_pool.unknown reason=not a HikariCP pool: work that holds connections can "
+            + "wait for one until its deadline, and one endpoint may have them all"),
+            logged(new JdbcDataSource(), 0, acquisition));
     }
 
     @Test

@@ -10,11 +10,16 @@ import static io.infra.adapter.persistence.jpa.TenantTestEnvironment.tenants;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.sql.SQLException;
+import java.sql.SQLTransientConnectionException;
+import java.util.List;
+
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessResourceFailureException;
 
 import io.infra.adapter.persistence.jpa.config.TenantIsolationMeterBinder;
 import io.infra.adapter.persistence.jpa.tenancy.P0Doc;
@@ -23,8 +28,11 @@ import io.infra.adapter.persistence.jpa.tenancy.P0Repositories.DocRepository;
 import io.infra.adapter.persistence.jpa.tenancy.P0Repositories.MemberRepository;
 import io.infra.adapter.persistence.jpa.tenancy.P0Repositories.TenantRegistryRepository;
 import io.infra.adapter.persistence.jpa.tenancy.P0Tenant;
+import io.runtime.orchestrator.invocation.ConnectionQuotaException;
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.persistence.TenantAccessPolicy;
 import io.runtime.orchestrator.persistence.TenantScope;
+import io.runtime.sdk.capability.PersistenceCapabilityException;
 
 /**
  * Each refused access is counted once, by the check that refused it, and each owner transaction
@@ -147,6 +155,23 @@ class TenantIsolationMetricsTest {
         }));
 
         assertEquals(0.0, total(TenantIsolationMetrics.OWNER_FAILURES));
+    }
+
+    @Test
+    void aConnectionThatTheCallersQuotaRefusesIsNotAnOwnerFailure() {
+        SQLException refused = new SQLTransientConnectionException("no connection in time", "08001",
+            new ConnectionQuotaException("no connection in time", new RunningCall.Entry("other", "http", "other.v1"),
+                "endpoint", 4));
+        SQLException unreachable = new SQLTransientConnectionException("no connection in time", "08001");
+        for (SQLException failure : List.of(refused, unreachable)) {
+            PersistenceCapabilityException thrown = assertThrows(PersistenceCapabilityException.class,
+                () -> environment.read(tenants(T1), () -> {
+                    throw new DataAccessResourceFailureException("no connection", failure);
+                }));
+            assertEquals(PersistenceCapabilityException.Code.UNAVAILABLE, thrown.code());
+        }
+
+        assertEquals(1.0, total(TenantIsolationMetrics.OWNER_FAILURES), "the database that could not be reached");
     }
 
     @Test

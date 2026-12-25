@@ -67,6 +67,9 @@ public final class RunningCall {
     private static final ThreadLocal<Admission> ADMITTING = new ThreadLocal<>();
     private static final ThreadLocal<Runnable> GOES_ON = new ThreadLocal<>();
 
+    /** What a call is to the runtime. One that is only {@code BOUNDED} has a deadline and is not watched past it. */
+    private enum Purpose { BOUNDED, HANDLER, ADMISSION, AUDIT }
+
     /** What the call is at: its handler, or a step of the runtime's own before or after it. */
     private enum Step { BEFORE_HANDLER, HANDLER, AFTER_HANDLER }
 
@@ -89,7 +92,7 @@ public final class RunningCall {
     private final CallThread thread;
     /** When the call's time is up, as a {@link System#nanoTime()} value. */
     private final long deadline;
-    private final boolean audit;
+    private final Purpose purpose;
     /** What the caller gets when the handler took too long; {@code null} when the runtime does not judge the call. */
     private final Function<Throwable, RuntimeException> late;
     /** Follows the call past its deadline; {@code null} when it is not watched. */
@@ -107,22 +110,22 @@ public final class RunningCall {
     private Commit commit = Commit.NONE;
     private boolean databaseSilent;
 
-    private RunningCall(Name name, RunningCall outer, long deadline, boolean audit, boolean watched,
+    private RunningCall(Name name, RunningCall outer, long deadline, Purpose purpose,
             Function<Throwable, RuntimeException> late) {
         this.name = name;
         this.outer = outer;
         this.thread = outer == null ? new CallThread() : outer.thread;
         this.deadline = deadline;
-        this.audit = audit;
+        this.purpose = purpose;
         this.late = late;
-        this.watch = watched ? new CallWatch(this) : null;
+        this.watch = purpose == Purpose.BOUNDED ? null : new CallWatch(this);
     }
 
     /** Runs {@code work} as a call that ends at {@code deadline}, or with the call around it when that ends earlier. */
     static <T> T until(Instant deadline, Supplier<T> work) {
         RunningCall outer = CURRENT.get();
-        return run(new RunningCall(null, outer, end(outer, Duration.between(Instant.now(), deadline)), false, false, null),
-            work);
+        return run(new RunningCall(null, outer, end(outer, Duration.between(Instant.now(), deadline)), Purpose.BOUNDED,
+            null), work);
     }
 
     /**
@@ -136,7 +139,7 @@ public final class RunningCall {
     static <T> T watched(Name name, Duration timeout, Function<Throwable, RuntimeException> late, Supplier<T> work) {
         RunningCall outer = CURRENT.get();
         ADMITTING.remove();
-        RunningCall call = new RunningCall(name, outer, end(outer, timeout), false, true, late);
+        RunningCall call = new RunningCall(name, outer, end(outer, timeout), Purpose.HANDLER, late);
         call.goesOn = outer == null ? GOES_ON.get() : null;
         return run(call, work);
     }
@@ -177,7 +180,7 @@ public final class RunningCall {
         }
         boolean interrupted = Thread.interrupted();
         Name name = new Name(told == null || told.name == null ? "host" : told.name.module(), "audit", "audit", null);
-        RunningCall written = new RunningCall(name, null, end(null, AUDIT), true, true, null);
+        RunningCall written = new RunningCall(name, null, end(null, AUDIT), Purpose.AUDIT, null);
         try {
             return run(written, record);
         } finally {
@@ -216,7 +219,8 @@ public final class RunningCall {
             return work.get();
         }
         Name name = new Name("host", "admission", "admission", null);
-        return run(new RunningCall(name, null, admission.end(), false, true, failure -> unavailable(name, failure)), work);
+        return run(new RunningCall(name, null, admission.end(), Purpose.ADMISSION, failure -> unavailable(name, failure)),
+            work);
     }
 
     /**
@@ -277,7 +281,26 @@ public final class RunningCall {
      */
     public static boolean inAudit() {
         RunningCall current = CURRENT.get();
-        return current != null && current.audit;
+        return current != null && current.purpose == Purpose.AUDIT;
+    }
+
+    /**
+     * Returns what the host does the current thread's work for: what it called first, inside which the thread has called
+     * whatever it is in now.
+     *
+     * @return the endpoint, event, command, task or query, or {@code null} where the work is the host's own: outside any
+     *     call, before a request's endpoint is called and in an audit record
+     */
+    public static Entry entry() {
+        RunningCall outermost = CURRENT.get();
+        if (outermost == null) {
+            return null;
+        }
+        while (outermost.outer != null) {
+            outermost = outermost.outer;
+        }
+        return outermost.purpose == Purpose.HANDLER
+            ? new Entry(outermost.name.module(), outermost.name.kind(), outermost.name.entry()) : null;
     }
 
     /**
@@ -525,6 +548,25 @@ public final class RunningCall {
             } else {
                 CURRENT.set(before);
             }
+        }
+    }
+
+    /**
+     * What the host calls a module for.
+     *
+     * @param module the plugin's id
+     * @param kind the {@link RuntimeInvocation.Kind} in lower case, as logs and meters name it
+     * @param id the endpoint's, handler's or task's id, or the query's type
+     */
+    public record Entry(String module, String kind, String id) {
+
+        /**
+         * Returns whether it is an endpoint: somebody waits for the answer then, on a thread of the web server.
+         *
+         * @return {@code true} for an endpoint
+         */
+        public boolean isRequest() {
+            return RuntimeInvocations.nameOf(RuntimeInvocation.Kind.HTTP).equals(kind);
         }
     }
 

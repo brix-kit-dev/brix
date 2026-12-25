@@ -575,6 +575,9 @@ those of one plugin a quarter, so that endpoints find connections too. A pool of
 other work: 8 at once for the host, 4 for a plugin. Hikari's default pool of 10 allows 3 and 1. It is always at least one.
 
 - An event whose turn has not come waits before its 15 seconds begin, and spends no attempt.
+- When the plugin's endpoints, events and tasks together have half of the connections already, the handler waits for one
+  within its 15 seconds. If none comes, the event is tried again and has spent no attempt
+  ([Connections](queries.md#host-settings)).
 - A place that gets free goes to the plugin that has the fewest, and in the plugin to the subscription that has the
   fewest. Events that have failed before get at most half of the places. So one with a long queue, with slow events or with
   events that keep failing leaves the others theirs. With a pool so small that a plugin has a single place, its

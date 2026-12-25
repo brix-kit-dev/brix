@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
+import java.sql.SQLTransientConnectionException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -39,6 +40,8 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import io.runtime.orchestrator.invocation.ConnectionQuotaException;
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
@@ -246,6 +249,33 @@ class QueryGatewayTest {
                 () -> as(eventHandler(later(1000)), () -> call(false)));
         }
         assertTrue(as(tenantActor(later(1000)), () -> call(false)).isPresent());
+    }
+
+    @Test
+    void aCallWhoseOwnPluginHasAllItsConnectionsIsRejectedAndTheProviderHasNotFailed() {
+        // The caller has not needed the database yet, so its first connection is the one for the provider's unit of work.
+        PersistenceCapabilityException refused = new PersistenceCapabilityException(
+            PersistenceCapabilityException.Code.UNAVAILABLE, Map.of("owner", PROVIDER),
+            new SQLTransientConnectionException("no connection in time", "08001", new ConnectionQuotaException(
+                "no connection in time", new RunningCall.Entry(CONSUMER, "http", "consumer.overview"), "endpoint", 4)));
+        owners.failures.addAll(List.of(refused, refused, refused));
+        for (int i = 0; i < 3; i++) {
+            // It is not tried again, though the caller has asked for that.
+            assertCode(BrixQueryException.Code.REJECTED, "connections",
+                () -> as(tenantActor(later(1000)), () -> call(true)));
+        }
+        assertEquals(3, owners.readOnly.size());
+
+        // The same goes for a query that the provider itself calls.
+        handler.answer = invocation -> {
+            throw new BrixQueryException(BrixQueryException.Code.REJECTED, Map.of(), refused);
+        };
+        for (int i = 0; i < 3; i++) {
+            assertCode(BrixQueryException.Code.REJECTED, "connections",
+                () -> as(tenantActor(later(1000)), () -> call(false)));
+        }
+        handler.answer = invocation -> CompletableFuture.completedFuture(Optional.empty());
+        assertEquals(Optional.empty(), as(tenantActor(later(1000)), () -> call(false)), "the circuit is closed");
     }
 
     @Test

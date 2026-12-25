@@ -80,7 +80,8 @@ public final class ConnectionPoolBudget {
     public static int apply(DataSource pool, Demand demand, int queryChain, ConnectionAcquisition acquisition) {
         Optional<Limits> limits = limits(pool);
         if (limits.isEmpty()) {
-            log.debug("event=connection_pool.unknown reason=not-hikari");
+            log.warn("event=connection_pool.unknown reason=not a HikariCP pool: work that holds connections can wait for "
+                + "one until its deadline, and one endpoint may have them all");
             return 0;
         }
         int size = limits.get().size();
@@ -93,11 +94,12 @@ public final class ConnectionPoolBudget {
         int minimum = demand.relays() + messagesAtOnce + ConnectionReserve.smallestPool(queryChain);
         String comparison = "size=" + size + " minimum=" + minimum + " relays=" + demand.relays() + " consumers="
             + demand.consumers() + " messagesAtOnce=" + messagesAtOnce + " queryChain=" + queryChain
-            + " keptForNestedWork=" + kept;
+            + " keptForNestedWork=" + kept + (kept == 0 ? "" : " forOnePlugin=" + ConnectionQuotas.forPlugin(size - kept)
+                + " forOneEndpoint=" + ConnectionQuotas.forEndpoint(size - kept));
         if (size < minimum) {
             log.warn("event=connection_pool.too_small {} reason={}", comparison, kept > 0
                 ? "requests wait while the relays and handlers are at work"
-                : "work that holds connections can wait for one until its deadline");
+                : "work that holds connections can wait for one until its deadline, and one endpoint may have them all");
         } else {
             log.info("event=connection_pool.checked {}", comparison);
         }

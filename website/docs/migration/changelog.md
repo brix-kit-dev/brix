@@ -2452,6 +2452,23 @@ All notable changes to Brix Framework are documented here.
   - Adapter authors: `SubscriptionDelivery.window` opens a `SubscriptionWindow`. `ReceivedRecord` gives its key, its time,
     its size and whether it is parked, and `EventSubscriptionTransport.parked` leaves out the subscriptions it cannot
     tell of.
+- **A slow endpoint no longer takes the connections of all others** (root BRX-RS-RESILIENCE-003; review of 2026-12-25,
+  finding 18; standard-link plan queue item 52, point 52i, D389). One endpoint whose calls took ten seconds had every
+  connection the host has for new work, and the other tenants' pages waited for 4 to 17 seconds. Now a call begins only
+  while its endpoint has less than a quarter of them, and its plugin less than half: 4 and 8 with a pool of 20. See
+  [Connections](../guides/queries.md#host-settings).
+  - A request that finds them taken waits a second at most and is then answered 503 `persistence.unavailable`. No more than
+    100 requests of a host wait at once, and the plugin that has the most of them waiting is refused first. Messages and
+    tasks wait until their deadline; a message spends no attempt.
+  - When the first connection of a call is one that a query's provider needs, the query fails with `query.rejected`. That
+    does not open the provider's circuit, and is not tried again.
+  - The platform console's login is an endpoint and has its limit too.
+  - **Look at the size of the pool.** Hikari's default of 10 leaves 2 connections to an endpoint and 3 to a plugin. The
+    host logs the numbers at startup, in `event=connection_pool.checked`, or `event=connection_pool.too_small` when the
+    pool is small. With a pool other than HikariCP's nobody is limited, and it logs `event=connection_pool.unknown`.
+  - New meter `brix.persistence.connections.refused`, by `module`, `kind` and `entry`. A connection refused for this reason
+    no longer counts in `brix.persistence.owner.failures`, and `brix.persistence.connections.waiting` counts who waits for
+    it.
 
 ---
 

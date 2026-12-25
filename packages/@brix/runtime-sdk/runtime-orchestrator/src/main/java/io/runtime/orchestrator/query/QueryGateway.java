@@ -24,6 +24,7 @@ import org.slf4j.LoggerFactory;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
+import io.runtime.orchestrator.invocation.ConnectionQuotaException;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
@@ -291,6 +292,9 @@ public final class QueryGateway {
         if (thrown.is(BrixQueryException.Code.INVALID_REQUEST)) {
             return thrown;
         }
+        if (ConnectionQuotaException.caused(thrown)) {
+            return noConnection(provider, thrown);
+        }
         if (!clock.instant().isBefore(deadline)) {
             return failure(BrixQueryException.Code.DEADLINE_EXCEEDED, provider.queryType(), "provider", thrown);
         }
@@ -300,6 +304,9 @@ public final class QueryGateway {
     /** A statement or transaction that timed out means the deadline passed; an unreachable database is transient. */
     private BrixQueryException classify(PersistenceCapabilityException thrown, PublishedQuery provider,
             Instant deadline) {
+        if (ConnectionQuotaException.caused(thrown)) {
+            return noConnection(provider, thrown);
+        }
         PersistenceCapabilityException.Code code = thrown.code();
         if (code == PersistenceCapabilityException.Code.TIMEOUT || !clock.instant().isBefore(deadline)) {
             return failure(BrixQueryException.Code.DEADLINE_EXCEEDED, provider.queryType(), "provider", thrown);
@@ -308,6 +315,15 @@ public final class QueryGateway {
             || code == PersistenceCapabilityException.Code.LOCK_TIMEOUT;
         return failure(BrixQueryException.Code.PROVIDER_FAILED, provider.queryType(),
             transientFailure ? "transient" : "provider", thrown);
+    }
+
+    /**
+     * The provider's unit of work needed the first connection of the call that the host made, and that call's endpoint or
+     * plugin had as many as it may (waits and connections design §3.4). The provider has not failed, so this neither opens
+     * its circuit nor is tried again.
+     */
+    private BrixQueryException noConnection(PublishedQuery provider, RuntimeException thrown) {
+        return failure(BrixQueryException.Code.REJECTED, provider.queryType(), "connections", thrown);
     }
 
     @SuppressWarnings("unchecked")

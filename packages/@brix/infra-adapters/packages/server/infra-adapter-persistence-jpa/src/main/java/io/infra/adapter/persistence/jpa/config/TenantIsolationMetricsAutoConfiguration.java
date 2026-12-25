@@ -15,6 +15,7 @@
  */
 package io.infra.adapter.persistence.jpa.config;
 
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.binder.MeterBinder;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -40,16 +41,27 @@ public class TenantIsolationMetricsAutoConfiguration {
 
     /**
      * Shows the threads that wait for a connection before the pool is asked, which the pool's own
-     * {@code hikaricp.connections.pending} does not count.
+     * {@code hikaricp.connections.pending} does not count, and the calls that got none.
      *
      * @param acquisition how Hibernate takes connections
-     * @return the gauge {@value ConnectionAcquisition#WAITING}
+     * @return the gauge {@value ConnectionAcquisition#WAITING} and the counter {@value ConnectionAcquisition#REFUSED}
      */
     @Bean
     @ConditionalOnBean(ConnectionAcquisition.class)
     public MeterBinder connectionWaitsMeterBinder(ConnectionAcquisition acquisition) {
-        return registry -> Gauge.builder(ConnectionAcquisition.WAITING, acquisition, ConnectionAcquisition::waiting)
-            .description("Threads that wait until a connection becomes free that is not kept for work already begun")
-            .register(registry);
+        return registry -> {
+            Gauge.builder(ConnectionAcquisition.WAITING, acquisition, ConnectionAcquisition::waiting)
+                .description("Threads that wait until their endpoint or plugin may have one more connection, or until one "
+                    + "becomes free that is not kept for work already begun")
+                .register(registry);
+            acquisition.countRefusals(entry -> Counter.builder(ConnectionAcquisition.REFUSED)
+                .description("Calls that got no connection because their endpoint or plugin had as many as it may, or "
+                    + "because too many requests waited for one")
+                .tag("module", entry.module())
+                .tag("kind", entry.kind())
+                .tag("entry", entry.id())
+                .register(registry)
+                .increment());
+        };
     }
 }

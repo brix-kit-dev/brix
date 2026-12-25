@@ -21,6 +21,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -98,7 +99,8 @@ class CallsPastTheirDeadlineTest {
     private static final Map<String, Ended> NEXT = new ConcurrentHashMap<>();
     private static List<String> holders;
     private static List<Integer> committed;
-    private static int heldAtOnceAfterTwentyJams;
+    private static List<String> manyJams;
+    private static int heldAtOnceAfterManyJams;
     private static int connectionsLeftInUse;
 
     /** How a call ended: after how many seconds, and with an answer or a code. */
@@ -115,7 +117,7 @@ class CallsPastTheirDeadlineTest {
             host.warmUp();
             host.casesThatRunAtOnce();
             host.withoutAFreeConnection();
-            host.twentyJams();
+            host.manyJams();
             host.withoutADatabase();
         }
     }
@@ -187,9 +189,11 @@ class CallsPastTheirDeadlineTest {
     }
 
     @Test
-    void afterTwentyCallsThatNeverEndedNewOnesAreServedAsBefore() {
-        assertEquals("answered", ENDED.get("after twenty jams").outcome());
-        assertEquals(NEW_WORK, heldAtOnceAfterTwentyJams, "every connection and every place in the reserve is back");
+    void afterManyCallsThatNeverEndedNewOnesAreServedAsBefore() {
+        // None was refused: the endpoints' and the plugin's quotas are back as well.
+        assertEquals(Collections.nCopies(24, TOO_LONG), manyJams);
+        assertEquals("answered", ENDED.get("after many jams").outcome());
+        assertEquals(NEW_WORK, heldAtOnceAfterManyJams, "every connection and every place in the reserve is back");
     }
 
     @Test
@@ -233,7 +237,7 @@ class CallsPastTheirDeadlineTest {
         /** Opens the pool's connections and loads what a call needs, so that the cases measure no first time. */
         void warmUp() throws Exception {
             heldAtOnce(new CountDownLatch(1), () -> { });
-            call(Duration.ofSeconds(30), () -> hold(200, "nobody"));
+            call("warm-up", Duration.ofSeconds(30), () -> hold(200, "nobody"));
         }
 
         void casesThatRunAtOnce() throws Exception {
@@ -267,13 +271,14 @@ class CallsPastTheirDeadlineTest {
             }, host.database()::endWhatTakesNoMore)));
             cases.add(commit("late commit", 1, 4.5));
             cases.add(commit("unanswered commit", 2, 10));
-            cases.add(threads.submit(() -> ENDED.put("the query's caller", call(Duration.ofSeconds(8), () -> {
-                jdbc.update("INSERT INTO late_commits VALUES (3, 0)");
-                ENDED.put("query", ended(() -> query(Duration.ofMillis(500), this::runForHalfAMinute)));
-            }))));
+            // That makes eight calls, as many as one plugin may have at once.
             for (Future<?> each : cases) {
                 each.get(60, TimeUnit.SECONDS);
             }
+            ENDED.put("the query's caller", call("query", Duration.ofSeconds(8), () -> {
+                jdbc.update("INSERT INTO late_commits VALUES (3, 0)");
+                ENDED.put("query", ended(() -> query(Duration.ofMillis(500), this::runForHalfAMinute)));
+            }));
             // The commit that was cut off takes ten seconds, whether anybody waits for it or not.
             long end = System.nanoTime() + Duration.ofSeconds(10).toNanos();
             do {
@@ -285,18 +290,21 @@ class CallsPastTheirDeadlineTest {
 
         void withoutAFreeConnection() throws Exception {
             CountDownLatch release = new CountDownLatch(1);
-            assertEquals(NEW_WORK, heldAtOnce(release, () -> ENDED.put("no connection", call(TIME, () -> hold(20, "first")))));
+            assertEquals(NEW_WORK, heldAtOnce(release, () -> ENDED.put("no connection",
+                call("no-connection", TIME, () -> hold(20, "first")))));
         }
 
-        void twentyJams() throws Exception {
+        /** Each round is as many as one plugin may have at once, half of them on each of two endpoints. */
+        void manyJams() throws Exception {
             CompletableFuture<Object> never = new CompletableFuture<>();
-            for (int round = 0; round < 2; round++) {
-                for (int each = 0; each < 10; each++) {
-                    int room = 30 + 10 * round + each;
-                    threads.execute(() -> call(TIME, () -> {
+            List<Future<Ended>> calls = new ArrayList<>();
+            for (int round = 0; round < 3; round++) {
+                for (int each = 0; each < 8; each++) {
+                    int room = 30 + 8 * round + each;
+                    calls.add(threads.submit(() -> call("many-" + room % 2, TIME, () -> {
                         hold(room, "first");
                         never.join();
-                    }));
+                    })));
                 }
                 long started = System.nanoTime();
                 // What is not back after ten seconds is not coming.
@@ -304,16 +312,20 @@ class CallsPastTheirDeadlineTest {
                     Thread.sleep(20);
                 }
             }
-            ENDED.put("after twenty jams", call(TIME, () -> hold(60, "next")));
-            heldAtOnceAfterTwentyJams = heldAtOnce(new CountDownLatch(1), () -> { });
+            ENDED.put("after many jams", call("many-0", TIME, () -> hold(60, "next")));
+            heldAtOnceAfterManyJams = heldAtOnce(new CountDownLatch(1), () -> { });
             never.complete(null);
+            manyJams = new ArrayList<>();
+            for (Future<Ended> each : calls) {
+                manyJams.add(each.get(40, TimeUnit.SECONDS).outcome());
+            }
         }
 
         void withoutADatabase() throws Exception {
             host.afterAQuietHour();
             CountDownLatch locked = new CountDownLatch(1);
             CountDownLatch silent = new CountDownLatch(1);
-            Future<Ended> call = threads.submit(() -> call(TIME, () -> {
+            Future<Ended> call = threads.submit(() -> call("silence", TIME, () -> {
                 hold(70, "first");
                 locked.countDown();
                 await(silent);
@@ -325,7 +337,7 @@ class CallsPastTheirDeadlineTest {
             ENDED.put("silence", call.get(90, TimeUnit.SECONDS));
             host.database().answerAgain();
             // The connections that were open meanwhile say nothing for good: the pool finds that out within a second each.
-            ENDED.put("after the silence", call(Duration.ofSeconds(IDLE + 5), () -> hold(72, "next")));
+            ENDED.put("after the silence", call("silence", Duration.ofSeconds(IDLE + 5), () -> hold(72, "next")));
             connectionsLeftInUse = inUse();
         }
 
@@ -340,7 +352,7 @@ class CallsPastTheirDeadlineTest {
                 try {
                     CountDownLatch locked = new CountDownLatch(1);
                     long started = System.nanoTime();
-                    Future<Ended> call = one.submit(() -> call(TIME, () -> {
+                    Future<Ended> call = one.submit(() -> call(name, TIME, () -> {
                         hold(room, "first");
                         locked.countDown();
                         jam.stuck().run();
@@ -350,7 +362,8 @@ class CallsPastTheirDeadlineTest {
                         ? secondsSince(started) : Double.POSITIVE_INFINITY);
                     jam.wake().run();
                     ENDED.put(name, call.get(40, TimeUnit.SECONDS));
-                    NEXT.put(name, one.submit(() -> call(TIME, () -> hold(room + 100, "next"))).get(40, TimeUnit.SECONDS));
+                    NEXT.put(name, one.submit(() -> call(name, TIME, () -> hold(room + 100, "next")))
+                        .get(40, TimeUnit.SECONDS));
                     return null;
                 } finally {
                     one.shutdownNow();
@@ -360,18 +373,18 @@ class CallsPastTheirDeadlineTest {
 
         private Future<?> commit(String name, int id, double seconds) {
             return threads.submit(() -> ENDED.put(name,
-                call(TIME, () -> jdbc.update("INSERT INTO late_commits VALUES (?, ?)", id, seconds))));
+                call("commit", TIME, () -> jdbc.update("INSERT INTO late_commits VALUES (?, ?)", id, seconds))));
         }
 
-        /** An endpoint's call whose handler does {@code work} in the owner's unit of work, as the host runs one. */
-        private Ended call(Duration time, Runnable work) {
+        /** A call of {@code endpoint}, whose handler does {@code work} in the owner's unit of work, as the host runs one. */
+        private Ended call(String endpoint, Duration time, Runnable work) {
             DefaultPluginEndpointDispatcher dispatcher = new DefaultPluginEndpointDispatcher(
                 EndpointPolicies.Limits.defaults(time), new OwnerUnitOfWorkEndpointBoundary(owners),
                 JsonMapper.builder().build(), EndpointTracing.NOOP, EndpointMetrics.NOOP, () -> null);
             EndpointAccessPolicy anonymous = EndpointAccessPolicy.fromDeclaration(
                 Map.of("mode", "anonymous", "policyRef", "approved-anonymous"),
                 Map.of("resourcePolicyRef", "public-data"), Map.of("mode", "forbidden"));
-            dispatcher.replaceSnapshot(List.of(new EndpointRoute(OWNER, "test.late.v1", "POST", "/api/test/late", anonymous,
+            dispatcher.replaceSnapshot(List.of(new EndpointRoute(OWNER, endpoint, "POST", "/api/test/late", anonymous,
                 typed(invocation -> {
                     work.run();
                     return CompletableFuture.completedFuture(Map.of("done", true));

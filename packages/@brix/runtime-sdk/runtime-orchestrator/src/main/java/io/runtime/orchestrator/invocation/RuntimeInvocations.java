@@ -68,9 +68,14 @@ public final class RuntimeInvocations {
         Objects.requireNonNull(timeout, "timeout must not be null");
         Objects.requireNonNull(late, "late must not be null");
         Objects.requireNonNull(work, "work must not be null");
-        RunningCall.Name name = new RunningCall.Name(invocation.caller().pluginId(),
-            invocation.kind().name().toLowerCase(Locale.ROOT), entry, traceId(invocation));
+        RunningCall.Name name = new RunningCall.Name(invocation.caller().pluginId(), nameOf(invocation.kind()), entry,
+            traceId(invocation));
         return bound(invocation, () -> RunningCall.watched(name, timeout, late, work));
+    }
+
+    /** What logs and meters call a kind of call. */
+    static String nameOf(RuntimeInvocation.Kind kind) {
+        return kind.name().toLowerCase(Locale.ROOT);
     }
 
     /** The trace id of a call for the log, or {@code null}: the second field of its {@code traceparent}. */

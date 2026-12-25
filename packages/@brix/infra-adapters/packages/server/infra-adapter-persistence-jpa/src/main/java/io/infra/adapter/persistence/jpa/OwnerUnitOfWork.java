@@ -32,6 +32,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import io.runtime.orchestrator.invocation.ConnectionQuotaException;
 import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.persistence.TenantScopes;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
@@ -209,7 +210,9 @@ final class OwnerUnitOfWork implements UnitOfWork {
             return result;
         } catch (RuntimeException failure) {
             RuntimeException translated = failureTranslator.translateUnitOfWorkFailure(ownerId, failure, deadline);
-            if (translated instanceof PersistenceCapabilityException persistence) {
+            // A connection that the caller's quota refused is counted there: the owner's database was not asked.
+            if (translated instanceof PersistenceCapabilityException persistence
+                    && !ConnectionQuotaException.caused(persistence)) {
                 TenantIsolationMetrics.ownerFailure(ownerId, persistence.code().wireCode());
             }
             throw translated;

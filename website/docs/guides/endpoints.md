@@ -313,6 +313,19 @@ Each endpoint runs at most 64 calls at once unless the host sets another limit. 
 `endpoint.rejected` at once, before your handler runs; other endpoints are not affected. Quotas per tenant or per
 caller belong to the entry gateway, not to the runtime.
 
+**One endpoint cannot have all database connections.** A call begins only while its endpoint has less than a quarter of
+those the host has for new work, and its plugin's endpoints, messages and tasks together less than half: 4 and 8 with a
+pool of 20 ([Connections](queries.md#host-settings)). A call that has none and needs one while they are taken waits a
+second at most, and then gets 503 `persistence.unavailable`. So a slow endpoint holds up its own callers, and not those of
+other plugins. Four connections are plenty for short calls: at 20 ms each they serve 200 a second. At a second each they
+serve four.
+
+- A call keeps its connection from its first statement to its end, so do slow work before that, or give it to a
+  [command](events-and-commands.md) or a [task](tasks.md). On an endpoint with an [`Idempotency-Key`](#repeating-a-call)
+  the first statement is the runtime's: it takes the key before your handler runs.
+- Hold no lock of your own, in Java or in Redis, when you ask for the first connection. The calls that have the
+  connections may be waiting for that lock.
+
 ## Writing the handler
 
 A handler implements `EndpointHandler<I, O>`: it takes the request as `I` and answers with `O`.

@@ -373,7 +373,7 @@ starting.
 | `query.access_denied` | The access policy refused the call | 403 |
 | `query.invalid_request` | The request is missing or not the contract type, or the provider refused it | 500: a defect of the caller |
 | `query.deadline_exceeded` | The deadline passed before or during the call, whatever held the provider up. `event=call.late` in the log says whether that was the provider or the database | 504 |
-| `query.rejected` | Not admitted: outside a handled call, too deeply nested, over the concurrency limit, or the host is shutting down | 503 |
+| `query.rejected` | Not admitted: outside a handled call, too deeply nested, over the concurrency limit, or the host is shutting down. Also when your call held no connection yet and [its endpoint or plugin had as many as it may](#host-settings) | 503 |
 | `query.circuit_open` | The caller's breaker for this query is open | 503 |
 | `query.serialization_failed` | The provider returned something other than the contract type, or the caller's and the provider's types differ | 500 |
 | `query.provider_failed` | The provider threw, or its database failed | 503 when the provider's database was out of reach or a lock was not free in time (a transient failure, which the caller may try again); 500, as `platform.unknown`, otherwise |
@@ -415,6 +415,26 @@ one keeps it while it calls another plugin, whose own unit of work needs a secon
   query of the longest chain the plugins' manifests declare (at least one, because owners also read from each other
   through internal contracts), and one for an audit record. With more callers than connections, new work waits and what
   has begun finishes. Otherwise callers that hold one connection each could all wait for a second.
+- **Nobody has them all.** A call begins only while its endpoint has less than a quarter of the connections for new work,
+  and its plugin, with all its endpoints, messages and tasks, less than half: 4 and 8 of 17 with a pool of 20, 2 and 3 of
+  7 with Hikari's default of 10. There is no setting; the numbers grow with the pool. So a plugin that is slow holds up
+  its own callers, not everybody.
+  - A connection counts for what the host called, the endpoint, the message or the task, whichever plugins that goes on to
+    call.
+  - Only a call that holds no connection waits for its turn, and those that wait go in the order they came. One that holds
+    a connection gets its next at once: otherwise the calls of one plugin could wait for each other for ever. So a plugin
+    whose calls need several each has more than its half for a moment when they begin together.
+  - A plugin's messages and tasks leave a quarter of its half to its endpoints, 2 of 8. They may wait for longer than a
+    request, and would have all of it.
+  - A request that has none waits a second at most for one, and then gets 503 `persistence.unavailable`. No more than 100
+    requests of a host wait at once, half of the web server's 200 threads (`server.tomcat.threads.max`). For one more, the
+    plugin with the most of them gives one up, its last to come, which gets the 503 at once.
+  - Messages and tasks wait until their deadline. A message that got no connection comes again without having spent an
+    attempt.
+  - Checking a token, the hosted login, the relay, clean-ups and audit records have no such limit. The platform console's
+    own login is an endpoint and has it.
+  - It takes a HikariCP pool with room for one request and everything inside it: four connections where no plugin sends a
+    query. A host that has another pool, or a smaller one, says at startup that it limits nobody.
 - **One owner deep, one way.** An owner that writes for another one, through an internal contract, does not call a third
   owner to write: the host keeps no connection for that, so under load such calls could wait for each other until their
   deadlines. The first time it happens, the host logs `event=connection_pool.nesting_not_covered`. Let the caller call
@@ -425,17 +445,20 @@ one keeps it while it calls another plugin, whose own unit of work needs a secon
   connection would stay taken until the answer is written, however slowly the client reads.
 - **Waits are bounded.** A query's provider waits for a connection no longer than the query's deadline. When none comes
   in time, the call fails within its deadline: `query.deadline_exceeded` when the wait used up the deadline, or a
-  transient `query.provider_failed` when the pool's own timeout ended it first. Only a database that
+  transient `query.provider_failed` when the pool's own timeout ended it first. When the call that sent the query had no
+  connection yet, and its endpoint or plugin had as many as it may, it is `query.rejected`: the provider has not failed, so
+  its circuit stays closed. Only a database that
   [does not answer](./deployment.md#a-database-that-does-not-answer) makes it later, by a second for each idle connection
   that the pool tries.
-- **Size.** At startup the host logs `event=connection_pool.checked` with the pool's size and the least it should have,
-  or `event=connection_pool.too_small` at WARN when it has less: one connection per relay, one for each of the
+- **Size.** At startup the host logs `event=connection_pool.checked` with the pool's size, the least it should have, and
+  what one plugin and one endpoint may have. It logs `event=connection_pool.too_small` at WARN when the pool has less than
+  that least: one connection per relay, one for each of the
   [events and commands that it handles at once](./events-and-commands.md#what-runs-at-the-same-time), one for a request,
-  and those kept for what starts inside it. New work never uses the kept ones, three where no plugin sends a
-  query, so add them when you size the pool for a number of requests at once. The database has to let every host open its
-  whole pool, so PostgreSQL's `max_connections` covers all of them. With a synchronous standby it needs room to spare: a
-  session whose commit waits for a standby that is away stays at the server, also when the host has given the commit up,
-  closed the connection and opened another one.
+  and those kept for what starts inside it. New work never uses the kept ones, three where no plugin sends a query, so add
+  them when you size the pool for a number of requests at once. The database has to let every host open its whole pool, so
+  PostgreSQL's `max_connections` covers all of them. With a synchronous standby it needs room to spare: a session whose
+  commit waits for a standby that is away stays at the server, also when the host has given the commit up, closed the
+  connection and opened another one.
 
 `brix.persistence.lazy-connections: false` turns all of this off, except the checks at startup. The host then also takes
 no connection back from [a handler that does not return](deployment.md#a-handler-that-does-not-return).
@@ -458,7 +481,8 @@ no connection back from [a handler that does not return](deployment.md#a-handler
 | `brix_query_calls_seconds` | `consumer`, `query`, `outcome` | Call durations; `outcome` is `ok` or the error code |
 | `brix_query_circuit_open` | `consumer`, `query` | 1 while the breaker is open |
 | `brix_query_in_flight` | `query` | Calls running now |
-| `brix_persistence_connections_waiting` | | Threads waiting until a connection is free that is not kept for work already begun. They have not asked the pool yet, so `hikaricp_connections_pending` does not count them |
+| `brix_persistence_connections_waiting` | | Threads waiting until their endpoint or plugin may have one more connection, or until one is free that is not kept for work already begun. They have not asked the pool yet, so `hikaricp_connections_pending` does not count them |
+| `brix_persistence_connections_refused_total` | `module`, `kind`, `entry` | Calls that got no connection in time, because their endpoint or their plugin had as many as it may, or because too many requests waited. The log says which in `event=connection_pool.quota_used_up`, every ten seconds at most for each of them: `limited` is `endpoint`, `messages-and-tasks`, `plugin` or `host` |
 
 The labels never carry a tenant, a user or request values. The enterprise host's alert rules
 (`prometheus-rules/queries.rules.yml`) cover three cases:

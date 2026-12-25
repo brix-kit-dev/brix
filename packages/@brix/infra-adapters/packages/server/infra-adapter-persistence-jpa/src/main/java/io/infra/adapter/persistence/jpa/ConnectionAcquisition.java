@@ -21,17 +21,25 @@ import java.sql.SQLTimeoutException;
 import java.sql.SQLTransientConnectionException;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import javax.sql.DataSource;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
 
+import io.runtime.orchestrator.invocation.ConnectionQuotaException;
 import io.runtime.orchestrator.invocation.RunningCall;
+import io.runtime.orchestrator.invocation.RunningCall.Entry;
 
 /**
  * How the owner persistence units' Hibernate takes connections from the Host's pool (query design §5.8).
@@ -45,6 +53,8 @@ import io.runtime.orchestrator.invocation.RunningCall;
  *   pool's own timeout.</li>
  *   <li>New work waits while the connections left are needed by work that has already begun, so that callers which
  *   need more than one at once never wait for each other's for ever ({@link ConnectionReserve}).</li>
+ *   <li>One endpoint, and one plugin, has only a part of them at once, so that a slow one does not hold up everybody
+ *   else ({@link ConnectionQuotas}).</li>
  *   <li>A connection is lent to the call that needs it, and taken back when the call does not end in its time
  *   ({@link CallConnection}).</li>
  * </ul>
@@ -59,10 +69,19 @@ import io.runtime.orchestrator.invocation.RunningCall;
 public final class ConnectionAcquisition implements AutoCloseable {
 
     /**
-     * Gauge of the threads that wait until a connection becomes free that is not kept for work already begun. They have
-     * not asked the pool yet, so {@code hikaricp.connections.pending} does not count them.
+     * Gauge of the threads that wait until their endpoint or their plugin may have one more connection, or until one
+     * becomes free that is not kept for work already begun. They have not asked the pool yet, so
+     * {@code hikaricp.connections.pending} does not count them.
      */
     public static final String WAITING = "brix.persistence.connections.waiting";
+
+    /** Counter of the calls that got no connection because their endpoint or their plugin had as many as it may. */
+    public static final String REFUSED = "brix.persistence.connections.refused";
+
+    /** How often the log says of one endpoint, or another entry, that it was refused. */
+    private static final Duration LOG_INTERVAL = Duration.ofSeconds(10);
+
+    private static final Logger log = LoggerFactory.getLogger(ConnectionAcquisition.class);
 
     private static final String CONNECTION_FAILURE = "08001";
 
@@ -70,7 +89,9 @@ public final class ConnectionAcquisition implements AutoCloseable {
     private static final ThreadLocal<Long> DEADLINE = new ThreadLocal<>();
 
     private final ScheduledThreadPoolExecutor alarms;
+    private final ConcurrentMap<Entry, AtomicLong> refusalLogged = new ConcurrentHashMap<>();
     private volatile ConnectionReserve reserve;
+    private volatile Consumer<Entry> refusals = entry -> { };
 
     /**
      * Creates the acquisition, with one daemon thread that ends waits at their deadline.
@@ -108,6 +129,15 @@ public final class ConnectionAcquisition implements AutoCloseable {
      */
     void keep(ConnectionReserve connections) {
         this.reserve = Objects.requireNonNull(connections, "connections must not be null");
+    }
+
+    /**
+     * Tells {@code refusals} from now on what asked for each connection that {@link #REFUSED} counts.
+     *
+     * @param refusals counts them
+     */
+    public void countRefusals(Consumer<Entry> refusals) {
+        this.refusals = Objects.requireNonNull(refusals, "refusals must not be null");
     }
 
     /**
@@ -191,28 +221,51 @@ public final class ConnectionAcquisition implements AutoCloseable {
             return lent;
         } finally {
             if (lent == null) {
-                if (pooled != null) {
-                    pooled.close();
-                }
-                if (place != null) {
-                    place.leave();
-                }
+                giveBack(pooled, place);
             }
         }
     }
 
-    private static ConnectionReserve.Place enter(ConnectionReserve connections, long nanos) throws SQLException {
+    /** Gives back what was not lent. The place comes back also when the connection turns out to be broken. */
+    private static void giveBack(Connection pooled, ConnectionReserve.Place place) throws SQLException {
+        try {
+            if (pooled != null) {
+                pooled.close();
+            }
+        } finally {
+            if (place != null) {
+                place.leave();
+            }
+        }
+    }
+
+    private ConnectionReserve.Place enter(ConnectionReserve connections, long nanos) throws SQLException {
         try {
             ConnectionReserve.Place place = connections.enter(nanos);
             if (place == null) {
                 throw unavailable(null);
             }
             return place;
+        } catch (ConnectionQuotaException refused) {
+            tell(refused);
+            throw new SQLTransientConnectionException(refused.getMessage(), CONNECTION_FAILURE, refused);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             // The runtime interrupts a call whose time is up, which may come before this wait ends by itself.
             throw RunningCall.over() ? unavailable(interrupted)
                 : new SQLException("interrupted while waiting for a pooled connection", interrupted);
+        }
+    }
+
+    private void tell(ConnectionQuotaException refused) {
+        Entry entry = refused.entry();
+        refusals.accept(entry);
+        long now = System.nanoTime();
+        AtomicLong logged = refusalLogged.computeIfAbsent(entry, first -> new AtomicLong(now - LOG_INTERVAL.toNanos()));
+        long last = logged.get();
+        if (now - last >= LOG_INTERVAL.toNanos() && logged.compareAndSet(last, now)) {
+            log.warn("event=connection_pool.quota_used_up module={} kind={} entry={} limited={} limit={}", entry.module(),
+                entry.kind(), entry.id(), refused.limited(), refused.limit());
         }
     }
 

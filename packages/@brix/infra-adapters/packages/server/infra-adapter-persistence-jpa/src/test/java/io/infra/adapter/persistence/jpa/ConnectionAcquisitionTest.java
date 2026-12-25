@@ -34,6 +34,8 @@ import java.sql.SQLTransientConnectionException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
@@ -45,13 +47,18 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import java.util.logging.Logger;
 
 import javax.sql.DataSource;
 
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
+import io.runtime.orchestrator.invocation.ConnectionQuotaException;
 import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
@@ -272,8 +279,81 @@ class ConnectionAcquisitionTest {
 
             assertInstanceOf(SQLTransientConnectionException.class, failure.get());
             assertEquals("08001", failure.get().getSQLState());
+            assertFalse(ConnectionQuotaException.caused(failure.get()));
             assertFalse(Thread.currentThread().isInterrupted());
         }
+    }
+
+    @Test
+    void whoWaitsForItsQuotaIsCountedAndLoggedAlsoWhenTheRuntimeStopsItFirst() throws Exception {
+        FakePool pool = new FakePool();
+        // One of the four connections is for new work, so one is all that a plugin may have.
+        acquisition.keep(new ConnectionReserve(4, Duration.ofSeconds(30), 0));
+        List<RunningCall.Entry> refused = new ArrayList<>();
+        acquisition.countRefusals(refused::add);
+        CountDownLatch taken = new CountDownLatch(1);
+        CountDownLatch enough = new CountDownLatch(1);
+        Future<?> other = threads.submit(() ->
+            inACall(RuntimeInvocation.Kind.EVENT, "slow.v1", Duration.ofSeconds(20), () -> {
+                take(pool);
+                taken.countDown();
+                await(enough);
+            }));
+        await(taken);
+        ch.qos.logback.classic.Logger logger =
+            (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(ConnectionAcquisition.class);
+        ListAppender<ILoggingEvent> logged = new ListAppender<>();
+        logged.start();
+        logger.addAppender(logged);
+        List<SQLException> failures = new ArrayList<>();
+        try {
+            for (String entry : List.of("slow.v1", "slow.v1", "other.v1")) {
+                // It may wait for five seconds, and its time is up long before.
+                inACall(RuntimeInvocation.Kind.EVENT, entry, Duration.ofMillis(200),
+                    () -> failures.add(failureWithin(Duration.ofSeconds(5), pool)));
+            }
+        } finally {
+            logger.detachAppender(logged);
+            enough.countDown();
+        }
+
+        assertTrue(failures.stream().allMatch(ConnectionQuotaException::caused), failures::toString);
+        assertTrue(failures.stream().allMatch(failure -> "08001".equals(failure.getSQLState())), failures::toString);
+        assertEquals(List.of("slow.v1", "slow.v1", "other.v1"), refused.stream().map(RunningCall.Entry::id).toList());
+        // Once in ten seconds for each entry.
+        assertEquals(List.of("event=connection_pool.quota_used_up module=owner-a kind=event entry=slow.v1 "
+                + "limited=messages-and-tasks limit=1", "event=connection_pool.quota_used_up module=owner-a kind=event "
+                + "entry=other.v1 limited=messages-and-tasks limit=1"),
+            logged.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
+        other.get(10, TimeUnit.SECONDS);
+        assertFalse(Thread.currentThread().isInterrupted());
+    }
+
+    @Test
+    void whoGetsNoConnectionLeavesItsQuotaToTheNext() throws Exception {
+        FakePool pool = new FakePool();
+        acquisition.keep(new ConnectionReserve(4, Duration.ofSeconds(30), 0));
+        Connection relay = onAnotherThread(() -> take(pool));
+        for (int each = 0; each < 3; each++) {
+            // It has its quota, and waits for the connection that the relay has.
+            inACall(() -> assertFalse(ConnectionQuotaException.caused(failureWithin(Duration.ofSeconds(5), pool))));
+        }
+        relay.close();
+
+        inACall(() -> take(pool));
+    }
+
+    @Test
+    void aConnectionThatComesTooLateAndIsBrokenGivesItsPlaceBackAllTheSame() throws Exception {
+        FakePool pool = new FakePool();
+        acquisition.keep(new ConnectionReserve(4, Duration.ofSeconds(30), 0));
+        pool.late = true;
+        pool.refusesClose = true;
+
+        inACall(() -> assertSame(pool.refusal, failureWithin(Duration.ofSeconds(5), pool)));
+
+        pool.late = false;
+        onAnotherThread(() -> ConnectionAcquisition.within(Duration.ofSeconds(5), () -> take(pool)));
     }
 
     @Test
@@ -344,13 +424,24 @@ class ConnectionAcquisitionTest {
         return threads.submit(work).get(10, TimeUnit.SECONDS);
     }
 
+    private static void await(CountDownLatch latch) {
+        try {
+            assertTrue(latch.await(10, TimeUnit.SECONDS));
+        } catch (InterruptedException interrupted) {
+            throw new IllegalStateException(interrupted);
+        }
+    }
+
     /** Runs {@code handler} in a call that has 300 ms. */
     private static void inACall(Runnable handler) {
-        Duration time = Duration.ofMillis(300);
-        RuntimeInvocation call = new RuntimeInvocation(CallerIdentity.service("owner-a"), RuntimeInvocation.Kind.HTTP,
-            Set.of(), InvocationScope.platform(), AccessDecision.none(), Optional.empty(), Instant.now().plus(time),
+        inACall(RuntimeInvocation.Kind.HTTP, "test.late.v1", Duration.ofMillis(300), handler);
+    }
+
+    private static void inACall(RuntimeInvocation.Kind kind, String entry, Duration time, Runnable handler) {
+        RuntimeInvocation call = new RuntimeInvocation(CallerIdentity.service("owner-a"), kind, Set.of(),
+            InvocationScope.platform(), AccessDecision.none(), Optional.empty(), Instant.now().plus(time),
             CancellationSignal.none(), 1);
-        RuntimeInvocations.watched(call, "test.late.v1", time, IllegalStateException::new, () -> RunningCall.handle(() -> {
+        RuntimeInvocations.watched(call, entry, time, IllegalStateException::new, () -> RunningCall.handle(() -> {
             handler.run();
             return null;
         }));
@@ -390,6 +481,8 @@ class ConnectionAcquisitionTest {
         final SQLException refusal = new SQLException("the connection is broken");
         final Connection connection = connection();
         volatile boolean exhausted;
+        /** Whether a connection comes only when the call's time is up. */
+        volatile boolean late;
         volatile boolean refusesClose;
         volatile SQLException failure;
 
@@ -407,6 +500,9 @@ class ConnectionAcquisitionTest {
                     throw new SQLException("Interrupted during connection acquisition", interrupted);
                 }
                 throw new SQLTransientConnectionException("the pool's own timeout");
+            }
+            while (late && !RunningCall.over()) {
+                LockSupport.parkNanos(Duration.ofMillis(1).toNanos());
             }
             return connection;
         }

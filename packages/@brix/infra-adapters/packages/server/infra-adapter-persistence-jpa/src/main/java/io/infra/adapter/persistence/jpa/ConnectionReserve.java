@@ -30,11 +30,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import io.runtime.orchestrator.invocation.ConnectionQuotaException;
 import io.runtime.orchestrator.invocation.RunningCall;
 
 /**
  * Keeps connections of the pool for work that starts inside other work, so that callers never wait for each other's
- * connections for ever (query design §5.8 item 6; standard-link plan queue item 43, D275).
+ * connections for ever (query design §5.8 item 6; standard-link plan queue item 43, D275). Of those it leaves for new work
+ * no endpoint and no plugin has more than its share ({@link ConnectionQuotas}).
  *
  * <p>A unit of work keeps its connection while it calls another owner, whose unit of work needs one of its own (root
  * BRX-RS-MESSAGE-008, DATA-029). When as many callers as the pool has connections each hold one and ask for a second,
@@ -73,6 +75,7 @@ final class ConnectionReserve {
 
     private final int poolSize;
     private final int leftByNewWork;
+    private final ConnectionQuotas quotas;
     private final Duration poolTimeout;
     /** By number {@code n}: the connections in use that leave {@code n} or more. Every change is a new array. */
     private final AtomicReference<int[]> inUse;
@@ -94,6 +97,7 @@ final class ConnectionReserve {
         }
         this.poolSize = poolSize;
         this.leftByNewWork = leftByNewWork(queryChain);
+        this.quotas = new ConnectionQuotas(poolSize - leftByNewWork, ConnectionQuotas.REQUEST_WAITS);
         this.poolTimeout = poolTimeout;
         this.inUse = new AtomicReference<>(new int[leftByNewWork + 1]);
         for (int left = 0; left <= leftByNewWork; left++) {
@@ -119,9 +123,9 @@ final class ConnectionReserve {
         return poolTimeout;
     }
 
-    /** How many threads wait here for a connection now. */
+    /** How many threads wait here for a connection now, or for one of those that their endpoint or plugin may have. */
     int waiting() {
-        return waiting.stream().mapToInt(Queue::size).sum();
+        return quotas.waiting() + waiting.stream().mapToInt(Queue::size).sum();
     }
 
     /**
@@ -130,17 +134,28 @@ final class ConnectionReserve {
      *
      * @param nanos how long to wait
      * @return the connection's place, or {@code null} when there was none in that time
+     * @throws ConnectionQuotaException when the thread's endpoint or plugin has as many as it may
      * @throws InterruptedException when the thread is interrupted while it waits
      */
-    Place enter(long nanos) throws InterruptedException {
+    Place enter(long nanos) throws ConnectionQuotaException, InterruptedException {
+        long end = System.nanoTime() + nanos;
         Held holder = held.get();
-        int left = left(holder.lowest());
-        boolean waited = !goesOn(left);
-        if (waited && !goesOnWithin(nanos, left)) {
-            return null;
+        int last = holder.lowest();
+        ConnectionQuotas.Use use = quotas.enter(last != NONE_HELD, nanos);
+        Place place = null;
+        try {
+            int left = left(last);
+            boolean waited = !goesOn(left);
+            if (!waited || goesOnWithin(end - System.nanoTime(), left)) {
+                holder.add(left);
+                place = new Place(holder, left, waited || use != null && use.waited(), use);
+            }
+            return place;
+        } finally {
+            if (place == null && use != null) {
+                use.leave();
+            }
         }
-        holder.add(left);
-        return new Place(holder, left, waited);
     }
 
     /** How many connections the one the current transaction asks for leaves to others. */
@@ -236,12 +251,15 @@ final class ConnectionReserve {
         private final Held holder;
         private final int left;
         private final boolean waited;
+        /** What counts for the thread's endpoint and plugin, or {@code null} for work of the host's own. */
+        private final ConnectionQuotas.Use use;
         private final AtomicBoolean given = new AtomicBoolean(true);
 
-        private Place(Held holder, int left, boolean waited) {
+        private Place(Held holder, int left, boolean waited, ConnectionQuotas.Use use) {
             this.holder = holder;
             this.left = left;
             this.waited = waited;
+            this.use = use;
         }
 
         /** Whether the thread had to wait for it. */
@@ -255,6 +273,9 @@ final class ConnectionReserve {
                 holder.remove(left);
                 inUse.updateAndGet(now -> changed(now, left, -1));
                 wakeNext();
+                if (use != null) {
+                    use.leave();
+                }
             }
         }
     }
