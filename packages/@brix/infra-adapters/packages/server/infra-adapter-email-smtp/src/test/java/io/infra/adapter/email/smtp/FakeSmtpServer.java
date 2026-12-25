@@ -129,8 +129,10 @@ final class FakeSmtpServer implements AutoCloseable {
                             return;
                         }
                         endsOfData.incrementAndGet();
-                        reply(out, "250 OK queued", false);
+                        hesitate(false);
+                        // Noted before the answer goes out: the client goes on as soon as it has it.
                         accepted.add(data.toString());
+                        send(out, "250 OK queued");
                     }
                     case "QUIT" -> {
                         reply(out, "221 bye", behaviour == Behaviour.SLOW_QUIT);
@@ -145,9 +147,17 @@ final class FakeSmtpServer implements AutoCloseable {
     }
 
     private void reply(OutputStream out, String text, boolean slowQuit) throws IOException, InterruptedException {
+        hesitate(slowQuit);
+        send(out, text);
+    }
+
+    private void hesitate(boolean slowQuit) throws InterruptedException {
         if (behaviour == Behaviour.SLOW || slowQuit) {
             Thread.sleep(delay.toMillis());
         }
+    }
+
+    private static void send(OutputStream out, String text) throws IOException {
         out.write((text + "\r\n").getBytes(StandardCharsets.ISO_8859_1));
         out.flush();
     }
