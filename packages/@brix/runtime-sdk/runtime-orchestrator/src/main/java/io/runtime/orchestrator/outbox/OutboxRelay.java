@@ -128,8 +128,7 @@ public final class OutboxRelay implements AutoCloseable {
             return new OutboxRelayRunResult(0, 0, 0, 0);
         }
         OffsetDateTime now = now();
-        OutboxBacklogSnapshot backlog = store.readBacklog(now);
-        metrics.recordBacklog(backlog);
+        String pending = countBacklog(now);
         boolean ready = transport.ready();
         metrics.recordWaiting(!ready);
         if (!ready) {
@@ -138,7 +137,7 @@ public final class OutboxRelay implements AutoCloseable {
             if (!waiting) {
                 waiting = true;
                 waitingSince = now;
-                log.info("event=outbox.relay_waiting pending={} reason=transport_not_ready", backlog.pendingCount());
+                log.info("event=outbox.relay_waiting pending={} reason=transport_not_ready", pending);
             }
             return new OutboxRelayRunResult(0, 0, 0, 0);
         }
@@ -147,7 +146,7 @@ public final class OutboxRelay implements AutoCloseable {
             // Nothing was tried meanwhile, so that time counts against no message. The waits stay: a moment without the
             // transport says nothing about what kept refusing them before it.
             waits.leaveOut(Duration.between(waitingSince, now));
-            log.info("event=outbox.relay_resumed pending={}", backlog.pendingCount());
+            log.info("event=outbox.relay_resumed pending={}", pending);
         }
         waitingTypes.values().removeIf(until -> !until.isAfter(now));
         String claim = relayOwner + ":" + UUID.randomUUID();
@@ -271,6 +270,22 @@ public final class OutboxRelay implements AutoCloseable {
         metrics.recordWaiting(true);
         log.info("event=outbox.relay_waiting pending={} reason=transport_lost_during_pass", left);
         return true;
+    }
+
+    /**
+     * Counts what the outbox holds, for the meters, and returns how much of it waits to be sent. The longer the queue, the
+     * longer that takes, up to the database's limit for a statement. The queue must not stop moving because of it, so a
+     * pass goes on without the numbers.
+     */
+    private String countBacklog(OffsetDateTime now) {
+        try {
+            OutboxBacklogSnapshot backlog = store.readBacklog(now);
+            metrics.recordBacklog(backlog);
+            return String.valueOf(backlog.pendingCount());
+        } catch (RuntimeException failure) {
+            log.warn("event=outbox.backlog_not_counted relay={} reason={}", relayOwner, failure.toString());
+            return "unknown";
+        }
     }
 
     /** Sends the message in its PRODUCER span, with the span's trace context (root BRX-RS-OTEL-002). */

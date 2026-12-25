@@ -20,7 +20,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 
+import javax.sql.DataSource;
+
 import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.TransactionTimedOutException;
@@ -40,6 +43,8 @@ import io.runtime.sdk.capability.PersistenceCapabilityException;
  */
 final class PlatformStatements {
 
+    private static final int SECONDS_ALONE = 30;
+
     private final PlatformTransactionManager transactionManager;
     private final Duration timeout;
     private final String name;
@@ -55,6 +60,18 @@ final class PlatformStatements {
         this.transactionManager = Objects.requireNonNull(transactionManager, "transactionManager must not be null");
         this.timeout = Objects.requireNonNull(timeout, "timeout must not be null");
         this.name = Objects.requireNonNull(name, "name must not be null");
+    }
+
+    /**
+     * Returns what the platform's own statements run on. In a transaction that has a timeout they have what is left of it.
+     * Outside one, as a clean-up and a task's claim are, the database ends a statement after 30 seconds. It could wait for a
+     * locked table longer than the host waits for an answer, and the database would go on with it after the host had given
+     * the connection up, and with one more after every new try.
+     */
+    static JdbcTemplate on(DataSource dataSource) {
+        JdbcTemplate jdbc = new JdbcTemplate(Objects.requireNonNull(dataSource, "dataSource must not be null"));
+        jdbc.setQueryTimeout(SECONDS_ALONE);
+        return jdbc;
     }
 
     /** Runs {@code statements} in a transaction of their own, which suspends the current one. */

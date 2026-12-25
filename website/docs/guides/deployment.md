@@ -333,6 +333,45 @@ nothing to set. Your own `spring.datasource.hikari.connection-init-sql` runs aft
 Where a pooler such as PgBouncer stands between the host and the database, set the same there: PostgreSQL then sees the
 pooler, not the host.
 
+### A Database That Does Not Answer
+
+A database that stands still, or a network that swallows what is sent, closes nothing either. Whoever waits for an answer
+would wait for ever, and keep their connection. So the host gives such a connection up:
+
+- **After about 25 seconds when the database's machine is gone, or the way to it.** The host's kernel checks a connection
+  that has been quiet for 10 seconds, as the database checks on the host. With a pooler such as PgBouncer in between, it is
+  the pooler's machine that the host sees.
+- **After 60 seconds without an answer when the machine is there and the database does not answer.**
+
+What waited fails with `persistence.unavailable`, and the pool opens new connections, at most about a minute after the
+database is back. Nothing has to be restarted. The relay, deliveries and clean-ups try again by themselves. Whoever called
+an endpoint sees the failure, and a task whose trigger fell into that time runs at its next one. A commit that got no
+answer may have been done all the same, so send a request again with the same `Idempotency-Key`.
+
+A statement that works may stay without an answer for 60 seconds too. The limit must therefore be at least twice
+`brix.persistence.transaction-timeout`, 30 s by default, and a host for which it is not does not start. The statements of
+the relay, of clean-ups and of tasks' claims, which have no transaction timeout, are cancelled after 30 seconds. To change
+the 60 seconds, set the driver's `socketTimeout`, in seconds:
+
+```yaml
+spring:
+  datasource:
+    hikari:
+      data-source-properties:
+        socketTimeout: 90
+```
+
+The host also gives each idle connection of the pool one second to show that it still works before it is used, and a new
+one a second for each step after its login. Where one round trip to the database can take longer, set
+`spring.datasource.hikari.validation-timeout`, in milliseconds. A request to cancel a statement waits two seconds for its
+connection and two for its answer (`cancelSignalTimeout`, set like `socketTimeout`).
+
+**Migrations** do not have the 60 seconds, because an index on a large table can take minutes without a word. A host that
+migrates while its database stands still waits until it goes on. A long migration has two other limits. A second host that
+starts meanwhile waits about 50 seconds for its turn, and then fails. And a startup probe like the one
+[above](#kubernetes-deployment) ends a host that is not up within five minutes, and its migration with it; the next start
+begins that again. So start one host first, with a probe that leaves it the time.
+
 ### A Slow Caller
 
 Every request keeps one of the host's request threads, 200 by default, while the host reads its body. The host waits for

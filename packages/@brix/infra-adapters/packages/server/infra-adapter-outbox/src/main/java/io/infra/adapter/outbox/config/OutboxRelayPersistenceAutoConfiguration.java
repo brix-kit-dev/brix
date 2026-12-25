@@ -32,13 +32,22 @@ import io.runtime.orchestrator.outbox.OutboxStoreRegistry;
 public class OutboxRelayPersistenceAutoConfiguration {
 
     /**
+     * How long the database lets one of the relay's statements take, such as one that waits for a locked table. It is less
+     * than the host waits for an answer: after that the database would go on with it for nobody, and with one more after
+     * every pass.
+     */
+    private static final int STATEMENT_SECONDS = 30;
+
+    /**
      * One store for each owner outbox the plugin manifests declare (P4 design D12). Its dependencies are
      * plain bean references, so it does not depend on the order in which auto-configurations run.
      */
     @Bean
     @ConditionalOnMissingBean(OutboxStoreRegistry.class)
     public OutboxStoreRegistry outboxStoreRegistry(DataSource dataSource, PlatformTransactionManager transactionManager) {
-        return new ManifestOutboxStoreRegistry(ClassUtils.getDefaultClassLoader(), new JdbcTemplate(dataSource),
+        JdbcTemplate statements = new JdbcTemplate(dataSource);
+        statements.setQueryTimeout(STATEMENT_SECONDS);
+        return new ManifestOutboxStoreRegistry(ClassUtils.getDefaultClassLoader(), statements,
             new TransactionTemplate(transactionManager));
     }
 }

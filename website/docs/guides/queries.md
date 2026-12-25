@@ -425,7 +425,9 @@ one keeps it while it calls another plugin, whose own unit of work needs a secon
   connection would stay taken until the answer is written, however slowly the client reads.
 - **Waits are bounded.** A query's provider waits for a connection no longer than the query's deadline. When none comes
   in time, the call fails within its deadline: `query.deadline_exceeded` when the wait used up the deadline, or a
-  transient `query.provider_failed` when the pool's own timeout ended it first.
+  transient `query.provider_failed` when the pool's own timeout ended it first. Only a database that
+  [does not answer](./deployment.md#a-database-that-does-not-answer) makes it later, by a second for each idle connection
+  that the pool tries.
 - **Size.** At startup the host logs `event=connection_pool.checked` with the pool's size and the least it should have,
   or `event=connection_pool.too_small` at WARN when it has less: one connection per relay and per consumer, one for a
   request, and those kept for what starts inside it. New work never uses the kept ones, three where no plugin sends a

@@ -250,10 +250,12 @@ public class JpaPersistenceAutoConfiguration {
     }
 
     /**
-     * Keeps connections of the Host's pool for work that starts inside other work, and warns at startup when the pool
-     * is clearly too small for the work that holds connections (query design §5.8 items 4 and 6).
+     * Keeps connections of the Host's pool for work that starts inside other work, warns at startup when the pool
+     * is clearly too small for the work that holds connections (query design §5.8 items 4 and 6), and refuses one whose
+     * connections are given up while a transaction may still run (waits and connections design §3.6).
      *
      * @param dataSource the Host's data source
+     * @param properties adapter settings, with the time limit of the owners' transactions
      * @param ownerPersistenceUnits owner persistence registry, which knows the active manifests
      * @param queries the Host's query runtime, if any
      * @param acquisition how Hibernate takes connections, unless it uses the pool itself
@@ -263,12 +265,16 @@ public class JpaPersistenceAutoConfiguration {
     @ConditionalOnBean(OwnerPersistenceUnits.class)
     public SmartInitializingSingleton connectionPoolBudget(
             DataSource dataSource,
+            PersistenceProperties properties,
             OwnerPersistenceUnits ownerPersistenceUnits,
             ObjectProvider<QueryRuntime> queries,
             ObjectProvider<ConnectionAcquisition> acquisition) {
-        return () -> ConnectionPoolBudget.apply(dataSource, ownerPersistenceUnits.connectionDemand(),
-            ownerPersistenceUnits.longestQueryChain(queries.getIfAvailable(QueryRuntime::unconfigured).maxDepth()),
-            acquisition.getIfAvailable());
+        return () -> {
+            ConnectionPoolBudget.checkReadLimit(dataSource, properties.getTransactionTimeout());
+            ConnectionPoolBudget.apply(dataSource, ownerPersistenceUnits.connectionDemand(),
+                ownerPersistenceUnits.longestQueryChain(queries.getIfAvailable(QueryRuntime::unconfigured).maxDepth()),
+                acquisition.getIfAvailable());
+        };
     }
 
     /**

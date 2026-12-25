@@ -8,7 +8,14 @@ package io.infra.adapter.persistence.jpa;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Answers.RETURNS_DEEP_STUBS;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -148,6 +155,19 @@ class JdbcTaskRunClaimsTest {
         assertThatThrownBy(() -> claims.purge("sample_orders_outbox", cutoff, 10))
             .isInstanceOf(IllegalArgumentException.class);
         assertThat(claims.tables()).containsExactly(storageId + "_task_run");
+    }
+
+    /** The host gives a connection up after a minute without an answer, and the database would go on with the statement. */
+    @Test
+    void theDatabaseEndsAClaimThatTakesTooLongBeforeTheHostGivesItUp() throws SQLException {
+        DataSource pool = mock(DataSource.class, RETURNS_DEEP_STUBS);
+        PreparedStatement statement = mock(PreparedStatement.class);
+        when(pool.getConnection().prepareStatement(anyString())).thenReturn(statement);
+
+        new JdbcTaskRunClaims(module -> Optional.of(storageId), () -> List.of(storageId), pool, Clock.systemUTC())
+            .claim("sample-orders", "sample-orders.heartbeat", NOW.toString(), NOW, "host-a");
+
+        verify(statement).setQueryTimeout(30);
     }
 
     @Test

@@ -195,6 +195,22 @@ class OutboxRelayTest {
     }
 
     @Test
+    void aQueueTooLongToBeCountedInTimeIsStillSent() {
+        InMemoryStore store = new InMemoryStore() {
+            @Override
+            public OutboxBacklogSnapshot readBacklog(OffsetDateTime now) {
+                throw new IllegalStateException("canceling statement due to user request");
+            }
+        };
+        store.add("m-9", 0);
+
+        OutboxRelayRunResult result = relay(store, message -> { }).processDueBatch();
+
+        assertEquals(new OutboxRelayRunResult(1, 1, 0, 0), result);
+        assertEquals("PUBLISHED", store.status("m-9"));
+    }
+
+    @Test
     void everyPassClaimsUnderATokenOfItsOwn() {
         // Kafka design §14 K12: a relay finalizes only what it claimed in that pass, so relays may share an outbox.
         InMemoryStore store = new InMemoryStore();
@@ -821,7 +837,7 @@ class OutboxRelayTest {
             attemptCount);
     }
 
-    private static final class InMemoryStore implements TestStores.Outbox {
+    private static class InMemoryStore implements TestStores.Outbox {
 
         private final Map<String, StoredMessage> records = new HashMap<>();
 

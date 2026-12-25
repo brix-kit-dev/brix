@@ -51,7 +51,7 @@ final class JdbcTaskRunClaims implements TaskRunClaims {
             DataSource dataSource, Clock clock) {
         this.storageIdOf = Objects.requireNonNull(storageIdOf, "storageIdOf must not be null");
         this.storageIds = Objects.requireNonNull(storageIds, "storageIds must not be null");
-        this.jdbc = new JdbcTemplate(Objects.requireNonNull(dataSource, "dataSource must not be null"));
+        this.jdbc = PlatformStatements.on(dataSource);
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 

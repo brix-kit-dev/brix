@@ -16,6 +16,7 @@
 package io.infra.adapter.database.config;
 
 import io.infra.adapter.database.LostHostDetection;
+import io.infra.adapter.database.SilentDatabaseDetection;
 import io.infra.adapter.database.health.DatabaseHealthIndicator;
 import io.infra.adapter.database.metrics.HikariPoolMetricsExporter;
 
@@ -31,10 +32,10 @@ import org.springframework.context.annotation.Bean;
 
 /**
  * What the platform adds to the host's own connection pool, which Spring Boot makes from {@code spring.datasource}: the
- * database notices a lost host ({@link LostHostDetection}), the pool shows in the host's health, and its metrics are
- * exported. It makes no pool and gives a plugin nothing: a plugin reaches its data through its
- * {@code PersistenceCapability} (root BRX-RS-DATA-025, DATA-041). {@code brix.infra.database.enabled=false} leaves it
- * out.
+ * database notices a lost host ({@link LostHostDetection}), the host notices a database that does not answer
+ * ({@link SilentDatabaseDetection}), the pool shows in the host's health, and its metrics are exported. It makes no pool
+ * and gives a plugin nothing: a plugin reaches its data through its {@code PersistenceCapability} (root
+ * BRX-RS-DATA-025, DATA-041). {@code brix.infra.database.enabled=false} leaves it out.
  *
  * @author Brix Platform Authors
  * @since 3.0.0
@@ -45,16 +46,17 @@ import org.springframework.context.annotation.Bean;
 public class DatabaseAutoConfiguration {
 
     /**
-     * Has the database notice when this host is lost, whoever makes the pool: Spring Boot's own has its settings bound
-     * before this sees it, and has opened no connection yet.
+     * Has the database notice when this host is lost, and this host when the database is silent, whoever makes the pool:
+     * Spring Boot's own has its settings bound before this sees it, and has opened no connection yet.
      */
     @Bean
-    static BeanPostProcessor lostHostDetection() {
+    static BeanPostProcessor connectionSettings() {
         return new BeanPostProcessor() {
             @Override
             public Object postProcessBeforeInitialization(Object bean, String beanName) {
                 if (bean instanceof HikariDataSource pool) {
                     LostHostDetection.apply(pool);
+                    SilentDatabaseDetection.apply(pool);
                 }
                 return bean;
             }

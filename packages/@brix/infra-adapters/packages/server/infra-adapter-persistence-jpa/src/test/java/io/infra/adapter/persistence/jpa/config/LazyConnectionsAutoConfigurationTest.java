@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.time.Duration;
 import java.util.UUID;
@@ -98,6 +99,22 @@ class LazyConnectionsAutoConfigurationTest {
 
             assertEquals(1, active);
         });
+    }
+
+    @Test
+    void aHostWhoseConnectionsAreGivenUpWhileATransactionMayStillRunDoesNotStart() {
+        String url = System.getenv("BRIX_P0_POSTGRES_URL");
+        assumeTrue(url != null, "BRIX_P0_POSTGRES_URL is not set");
+        ApplicationContextRunner postgresql = runner.withPropertyValues(
+            "spring.datasource.url=" + url,
+            "spring.datasource.username=" + System.getenv("BRIX_P0_POSTGRES_USER"),
+            "spring.datasource.password=" + System.getenv("BRIX_P0_POSTGRES_PASSWORD"),
+            "spring.datasource.hikari.data-source-properties.socketTimeout=60");
+
+        postgresql.withPropertyValues("brix.persistence.transaction-timeout=31s").run(context ->
+            assertTrue(context.getStartupFailure().getMessage().contains("brix.persistence.transaction-timeout=31000 ms"),
+                context.getStartupFailure()::toString));
+        postgresql.run(context -> assertNull(context.getStartupFailure()));
     }
 
     @Test

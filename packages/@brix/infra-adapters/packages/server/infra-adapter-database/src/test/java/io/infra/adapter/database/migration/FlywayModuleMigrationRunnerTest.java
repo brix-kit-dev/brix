@@ -38,6 +38,9 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
+
 import io.runtime.manifest.validation.ManifestValidationException;
 import io.runtime.orchestrator.outbox.CanonicalMessagingTables;
 
@@ -476,6 +479,35 @@ class FlywayModuleMigrationRunnerTest {
             for (String suffix : List.of("outbox", "inbox", "idempotency", "command_outcome")) {
                 jdbc.execute("DROP TABLE IF EXISTS brix_msg_history_" + storage + "_" + suffix);
             }
+        }
+    }
+
+    @Test
+    void onPostgresqlAMigrationMayStayWithoutAnAnswerForLongerThanTheHostWaitsOtherwise() throws Exception {
+        // Waits and connections design §3.6 (D393): building an index on a large table can take minutes without a word.
+        assumeTrue(POSTGRES != null && !POSTGRES.isBlank(), "needs a throwaway PostgreSQL");
+        JdbcTemplate admin = new JdbcTemplate(postgres(null));
+        String schema = "k52d" + Long.toHexString(System.nanoTime() & 0xffffffL);
+        admin.execute("CREATE SCHEMA " + schema);
+        HikariConfig host = new HikariConfig();
+        host.setJdbcUrl(((DriverManagerDataSource) postgres(schema)).getUrl() + "&socketTimeout=1");
+        host.setUsername(System.getenv("BRIX_P0_POSTGRES_USER"));
+        host.setPassword(System.getenv("BRIX_P0_POSTGRES_PASSWORD"));
+        try (HikariDataSource pool = new HikariDataSource(host)) {
+            URL manifest = manifest("app-large", "app_large", "db/migration/app-large");
+            Files.writeString(roots.resolve("app-large/db/migration/app-large/V1__index_a_large_table.sql"),
+                "SELECT pg_sleep(3);");
+
+            assertEquals(List.of("app-large 1"), migrate(pool, manifest).stream()
+                .filter(result -> result.module().equals("app-large"))
+                .map(result -> result.module() + " " + result.migrationsApplied())
+                .toList());
+
+            try (Connection connection = pool.getConnection()) {
+                assertEquals(1000, connection.getNetworkTimeout(), "the host's own work has its limit again");
+            }
+        } finally {
+            admin.execute("DROP SCHEMA " + schema + " CASCADE");
         }
     }
 

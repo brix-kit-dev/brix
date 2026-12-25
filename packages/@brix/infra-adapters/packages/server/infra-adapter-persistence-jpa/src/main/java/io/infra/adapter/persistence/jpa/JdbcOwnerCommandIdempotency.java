@@ -53,7 +53,7 @@ final class JdbcOwnerCommandIdempotency implements OwnerCommandIdempotency {
     JdbcOwnerCommandIdempotency(OwnerDirectory owners, DataSource dataSource,
             PlatformTransactionManager transactionManager, Duration transactionTimeout, Clock clock) {
         this.owners = Objects.requireNonNull(owners, "owners must not be null");
-        this.jdbc = new JdbcTemplate(Objects.requireNonNull(dataSource, "dataSource must not be null"));
+        this.jdbc = PlatformStatements.on(dataSource);
         this.statements = new PlatformStatements(transactionManager, transactionTimeout, "brix-command-status");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }

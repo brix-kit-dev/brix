@@ -38,6 +38,7 @@ import org.flywaydb.core.api.MigrationInfo;
 import org.flywaydb.core.api.output.MigrateResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.datasource.DelegatingDataSource;
 
 import io.runtime.manifest.loader.PluginManifestLoader;
 import io.runtime.manifest.model.PluginManifest;
@@ -55,6 +56,9 @@ import io.runtime.orchestrator.outbox.CanonicalMessagingTables;
  * fails stops the host, whether the host requires the module or not: the check of an Owner's tables at start would
  * notice a missing table or column, and no more than that. What ran before it stays, and once the cause is gone the
  * next start goes on from there.</p>
+ *
+ * <p>A migration may take as long as it needs: building an index on a large table can stay without an answer for longer
+ * than the host waits for one otherwise ({@code SilentDatabaseDetection}).</p>
  *
  * @author Brix Platform Authors
  * @since 3.1.0
@@ -89,7 +93,7 @@ public class FlywayModuleMigrationRunner {
      * @throws FlywayModuleMigrationException when a migration fails
      */
     public FlywayModuleMigrationRunner(DataSource dataSource) {
-        this.dataSource = dataSource;
+        this.dataSource = new WithoutReadLimit(dataSource);
         this.results = migrateAll();
     }
 
@@ -401,6 +405,28 @@ public class FlywayModuleMigrationRunner {
         } catch (Exception e) {
             throw new FlywayModuleMigrationException("Migration failed for module '" + migration.module() + "': "
                 + e.getMessage(), e);
+        }
+    }
+
+    /** The host's connections, which wait for an answer for as long as it takes. The pool sets its limit again after use. */
+    private static final class WithoutReadLimit extends DelegatingDataSource {
+
+        WithoutReadLimit(DataSource pool) {
+            super(pool);
+        }
+
+        @Override
+        public Connection getConnection() throws SQLException {
+            Connection connection = super.getConnection();
+            try {
+                if (connection.getNetworkTimeout() != 0) {
+                    connection.setNetworkTimeout(Runnable::run, 0);
+                }
+                return connection;
+            } catch (SQLException | RuntimeException failure) {
+                connection.close();
+                throw failure;
+            }
         }
     }
 

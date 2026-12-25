@@ -16,8 +16,8 @@
 
 /**
  * What the platform does with a host's database besides the plugins' persistence, which is
- * {@code infra-adapter-persistence-jpa}'s: it runs the owners' migrations, has the database notice a lost host, and
- * shows the connection pool in the host's health and metrics.
+ * {@code infra-adapter-persistence-jpa}'s: it runs the owners' migrations, has the database notice a lost host and the
+ * host a silent database, and shows the connection pool in the host's health and metrics.
  *
  * @author Brix Platform Authors
  * @since 3.0.0

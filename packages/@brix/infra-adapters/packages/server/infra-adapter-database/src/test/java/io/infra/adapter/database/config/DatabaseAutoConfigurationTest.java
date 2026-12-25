@@ -48,7 +48,7 @@ class DatabaseAutoConfigurationTest {
                 assertThat(Arrays.stream(context.getBeanDefinitionNames())
                         .filter(name -> String.valueOf(context.getBeanFactory().getBeanDefinition(name)
                             .getResourceDescription()).contains("DatabaseAutoConfiguration")))
-                    .containsExactlyInAnyOrder("lostHostDetection", "databaseHealthIndicator",
+                    .containsExactlyInAnyOrder("connectionSettings", "databaseHealthIndicator",
                         "hikariPoolMetricsExporter");
             });
     }

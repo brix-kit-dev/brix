@@ -52,7 +52,7 @@ final class JdbcEventInboxStore implements EventInboxStore {
 
     JdbcEventInboxStore(OwnerDirectory owners, DataSource dataSource, Clock clock) {
         this.owners = Objects.requireNonNull(owners, "owners must not be null");
-        this.jdbc = new JdbcTemplate(Objects.requireNonNull(dataSource, "dataSource must not be null"));
+        this.jdbc = PlatformStatements.on(dataSource);
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 

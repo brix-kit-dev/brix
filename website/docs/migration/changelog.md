@@ -2355,6 +2355,21 @@ All notable changes to Brix Framework are documented here.
     `persistence.timeout` once its time is up. A row that was found is still answered.
   - A call to `/api/*` whose token the host cannot check, since its database is out of reach or too slow, is answered 503
     `endpoint.authentication_unavailable` before any entry sees it, instead of 401 or 500.
+- **A database that does not answer holds nobody for ever** (root BRX-RS-RESILIENCE-001; review of 2026-12-25, finding 5;
+  standard-link plan queue item 52, point 52d, D393). When the database stood still, or the network swallowed what was sent,
+  whoever waited for an answer waited for ever, and so did the relay: it stayed stopped after the network was back. See
+  [Deployment](../guides/deployment.md#a-database-that-does-not-answer).
+  - Whoever has waited 60 seconds for an answer fails with `persistence.unavailable`, and the connection is closed.
+    Migrations have no such limit. A host does not start when the limit, the driver's `socketTimeout`, is less than twice
+    `brix.persistence.transaction-timeout`: a host that set that to more than 30 s sets `socketTimeout` too.
+  - When the database's machine or the way to it is gone, that takes 25 seconds, and a migration fails then too. The driver
+    gets `tcpKeepAlive` and a `socketFactory` for that; a host that sets its own, for a cloud database, keeps it.
+  - The pool gives an idle connection one second instead of five to show that it works, unless the host sets
+    `spring.datasource.hikari.validation-timeout`. With five of them, a call with a deadline of 2 s came back after 25 s,
+    and now does after about 5.
+  - The driver waits 2 seconds instead of 10 for the answer to a request to cancel a statement.
+  - The database cancels a statement of the relay, of a clean-up or of a task's claim after 30 seconds, for example one
+    that waits for a locked table. A relay whose queue is too long to be counted in that time goes on sending.
 
 ---
 

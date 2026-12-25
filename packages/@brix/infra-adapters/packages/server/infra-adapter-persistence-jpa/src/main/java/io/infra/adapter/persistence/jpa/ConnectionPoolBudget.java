@@ -15,6 +15,7 @@
  */
 package io.infra.adapter.persistence.jpa;
 
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Optional;
@@ -28,8 +29,9 @@ import org.springframework.util.ClassUtils;
 import com.zaxxer.hikari.HikariDataSource;
 
 /**
- * Sets up the Host's connection pool at startup: keeps connections of it for work that starts inside other work, and
- * warns when it is clearly too small (query design §5.8 items 4 and 6).
+ * Sets up the Host's connection pool at startup: keeps connections of it for work that starts inside other work, warns
+ * when it is clearly too small (query design §5.8 items 4 and 6), and refuses one whose connections are given up while a
+ * transaction may still run (waits and connections design §3.6).
  *
  * <p>Every relay and every consumer holds a pooled connection while it works, and a request holds up to one for
  * itself, one for another owner's write, one for each query of the longest chain the active manifests declare (or one
@@ -90,6 +92,37 @@ public final class ConnectionPoolBudget {
                 : "work that holds connections can wait for one until its deadline");
         } else {
             log.info("event=connection_pool.checked {}", comparison);
+        }
+    }
+
+    /**
+     * Refuses connections that end after a silence shorter than twice the longest transaction: a statement that works, and
+     * says nothing until it is done, would be cut off. A connection without such a limit is only reported: whoever waits
+     * for a database that has stopped answering waits for ever.
+     *
+     * @param pool the Host's data source
+     * @param longestTransaction the time limit of the owners' transactions
+     * @throws IllegalStateException when the connections' read limit is too short
+     */
+    public static void checkReadLimit(DataSource pool, Duration longestTransaction) {
+        long limit;
+        String database;
+        try (Connection connection = pool.getConnection()) {
+            limit = connection.getNetworkTimeout();
+            database = connection.getMetaData().getDatabaseProductName();
+        } catch (SQLException failure) {
+            throw new IllegalStateException("The Host's database did not give a connection to check its read limit with",
+                failure);
+        }
+        if (limit > 0 && limit < longestTransaction.toMillis() * 2) {
+            throw new IllegalStateException("A connection of the Host's pool is given up after " + limit + " ms without an"
+                + " answer, which must be at least twice the longest transaction, brix.persistence.transaction-timeout="
+                + longestTransaction.toMillis() + " ms: shorten that, or set a longer socketTimeout, in seconds, in"
+                + " spring.datasource.hikari.data-source-properties");
+        }
+        if (limit == 0 && "PostgreSQL".equals(database)) {
+            log.warn("event=connection_pool.no_read_limit reason=a thread waits for ever for a database that does not"
+                + " answer; set socketTimeout, in seconds, in spring.datasource.hikari.data-source-properties");
         }
     }
 
