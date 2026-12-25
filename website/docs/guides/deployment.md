@@ -379,8 +379,10 @@ so a handler that hangs keeps no row locked and no connection for long
 ([Deadlines and limits](endpoints.md#deadlines-and-limits)). Its thread comes back only when what it runs returns: Java
 has no way to end a thread. While it has not, the host counts it in `brix.call.threads.stuck`, and logs
 `event=call.thread_stuck` at ERROR once, with the module, the entry and where the thread is. Alert when the meter has been
-above 0 for a minute. Each such thread is one fewer for requests. The way out is to repair the plugin and restart the
-host; a restart alone helps until it happens again.
+above 0 for a minute. Such a thread of an endpoint is one fewer for requests. Subscriptions and tasks go on with another
+one, but a subscription that has lost four leaves its consumer group on this host
+([A handler that does not come back](events-and-commands.md#a-handler-that-does-not-come-back)). The way out is to repair
+the plugin and restart the host; a restart alone helps until it happens again.
 
 `brix.call.taken_back` counts every call whose connections were taken back. When it grows and no thread is stuck,
 statements run longer than their calls may: look at the database first. `event=call.taken_back` names the calls, and says

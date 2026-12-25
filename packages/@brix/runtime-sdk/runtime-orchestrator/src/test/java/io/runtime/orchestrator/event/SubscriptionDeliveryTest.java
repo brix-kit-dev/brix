@@ -207,7 +207,7 @@ class SubscriptionDeliveryTest {
         SubscriptionDelivery.Outcome outcome = shortDeadline.receive(event("1.0.0"), 1);
 
         assertEquals(SubscriptionDelivery.Kind.RETRY, outcome.kind());
-        assertEquals(EventDelivery.HANDLER_FAILED, outcome.errorCode());
+        assertEquals(EventDelivery.HANDLER_TIMED_OUT, outcome.errorCode());
         assertEquals(List.of(), world.handled(), "its unit of work rolled back");
     }
 
@@ -267,8 +267,8 @@ class SubscriptionDeliveryTest {
     }
 
     private static boolean waitsFor(RuntimeException failure) {
-        return SubscriptionDelivery.unavailable(EventDeliveryException.whileHandling(EventDelivery.HANDLER_FAILED, "failed",
-            failure));
+        return SubscriptionDelivery.unavailable(EventDeliveryException.whileHandling(EventDelivery.HANDLER_FAILED,
+            EventDelivery.HANDLER_TIMED_OUT, "failed", failure));
     }
 
     private static PersistenceCapabilityException unreachable(String owner) {

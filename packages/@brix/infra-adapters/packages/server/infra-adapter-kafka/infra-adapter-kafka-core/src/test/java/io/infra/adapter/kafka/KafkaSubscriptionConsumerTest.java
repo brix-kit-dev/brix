@@ -23,11 +23,13 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Queue;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -39,6 +41,7 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import org.apache.kafka.clients.consumer.Consumer;
+import org.apache.kafka.clients.consumer.ConsumerRebalanceListener;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.MockConsumer;
@@ -66,12 +69,19 @@ import io.runtime.orchestrator.event.ParkedEvent;
 import io.runtime.orchestrator.event.SubscriptionDelivery;
 import io.runtime.orchestrator.event.SubscriptionDelivery.Kind;
 import io.runtime.orchestrator.event.SubscriptionDelivery.Outcome;
+import io.runtime.orchestrator.event.SubscriptionWindow;
+import io.runtime.orchestrator.invocation.RuntimeInvocation;
+import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
+import io.runtime.sdk.plugin.AccessDecision;
+import io.runtime.sdk.plugin.CallerIdentity;
+import io.runtime.sdk.plugin.InvocationScope;
 
 /**
- * One subscription's consumer (Kafka design §4.2, §14 K10, K11; root BRX-RS-MESSAGE-025, MESSAGE-027, MESSAGE-028):
- * an offset is committed once the subscriber took its record, a failed record holds its partition back until its retry
- * is due, a record the subscription cannot take is parked and passed, and whatever stops the loop, it starts again.
+ * One subscription's consumer (Kafka design §4.2, §14 K10, K11; waits and connections design §3.2; root
+ * BRX-RS-MESSAGE-025, MESSAGE-027, MESSAGE-028): it polls on whatever its handler does, an offset is committed once the
+ * subscriber took its record, a failed record holds its partition back until its retry is due, a record the subscription
+ * cannot take is parked and passed, and whatever stops the loop, it starts again.
  */
 class KafkaSubscriptionConsumerTest {
 
@@ -130,6 +140,39 @@ class KafkaSubscriptionConsumerTest {
     }
 
     @Test
+    void theConsumerStaysInItsGroupHoweverLongAHandlerTakes() {
+        Hold handler = subscriber.hold("evt-1");
+        topic.append(0, envelope("evt-1"));
+        start();
+        await("evt-1 in the handler", handler::entered);
+
+        awaitPolls(5);
+
+        assertThat(metrics.lag).isEqualTo(1);
+        handler.release();
+        await("evt-1 committed", () -> topic.committed(0).isPresent());
+    }
+
+    @Test
+    void thePositionsAreCommittedOnceASecondAtMost() {
+        topic.append(0, envelope("evt-1"));
+        start();
+        await("evt-1 committed", () -> topic.committed(0).equals(Optional.of(1L)));
+        topic.append(0, envelope("evt-2"));
+        await("evt-2 done", () -> subscriber.received().size() == 2);
+        topic.append(1, envelope("evt-3"));
+
+        await("both committed", () -> topic.committed(0).equals(Optional.of(2L)) && topic.committed(1).isPresent());
+
+        List<Long> at = List.copyOf(topic.committedAt);
+        assertThat(at).as("the last two may share one").hasSizeBetween(2, 3);
+        for (int commit = 1; commit < at.size(); commit++) {
+            // The reader counts from when it asks, the topic from when it is asked.
+            assertThat(Duration.ofNanos(at.get(commit) - at.get(commit - 1))).isGreaterThan(Duration.ofMillis(500));
+        }
+    }
+
+    @Test
     void aFailedRecordIsDeliveredAgainWithTheNextAttemptOnceItsDelayIsOverAndBeforeAnyLaterRecord() {
         subscriber.replies("evt-1", retryAfter(Duration.ofSeconds(30)));
         topic.append(0, envelope("evt-1"));
@@ -165,7 +208,7 @@ class KafkaSubscriptionConsumerTest {
 
         await("evt-3 committed", () -> topic.committed(1).equals(Optional.of(2L)));
 
-        assertThat(heldBack(0)).isTrue();
+        await("evt-1 held back", () -> heldBack(0));
         assertThat(topic.committed(0)).isEmpty();
         assertThat(subscriber.received())
             .containsExactlyInAnyOrder(new Received("evt-1", 1), new Received("evt-2", 1), new Received("evt-3", 1));
@@ -294,11 +337,11 @@ class KafkaSubscriptionConsumerTest {
         assertThat(subscriber.received()).containsExactly(new Received("evt-1", 1));
 
         parkingTopic.refusing = false;
-        clock.advance(KafkaSubscriptionConsumer.PARK_RETRY);
+        clock.advance(SubscriptionWindow.PARK_RETRY);
 
         await("evt-2 committed", () -> topic.committed(0).equals(Optional.of(2L)));
-        assertThat(subscriber.received()).as("the same attempt comes back, so it is parked rather than retried")
-            .containsExactly(new Received("evt-1", 1), new Received("evt-1", 1), new Received("evt-2", 1));
+        assertThat(subscriber.received()).as("only the parking is tried again")
+            .containsExactly(new Received("evt-1", 1), new Received("evt-2", 1));
         assertThat(parkingTopic.taken()).extracting(ProducerRecord::key).containsExactly("evt-1");
         assertThat(parking.find(SUBSCRIPTION, "evt-1")).isPresent();
         assertThat(subscriber.parked())
@@ -360,6 +403,128 @@ class KafkaSubscriptionConsumerTest {
 
         assertThat(topic.commits()).containsExactly(Map.of(partition(0), 1L));
         assertThat(subscriber.received()).containsExactly(new Received("evt-1", 1));
+    }
+
+    @Test
+    void aPartitionThatMovesGoesWithThePositionReachedAndIsReadFromThereWhenItComesBack() {
+        Hold handler = subscriber.hold("evt-1");
+        topic.append(0, envelope("evt-1"));
+        topic.append(0, envelope("evt-2"));
+        topic.append(1, envelope("evt-3"));
+        start();
+        await("evt-1 in the handler", handler::entered);
+
+        topic.moves = false;
+        topic.given = List.of(partition(1));
+        await("the partition going", () -> topic.moves);
+        handler.release();
+        await("evt-3 committed", () -> topic.committed(1).equals(Optional.of(1L)));
+
+        assertThat(topic.committed(0)).as("what was in the handler ended before the partition went").contains(1L);
+        assertThat(subscriber.received()).containsExactly(new Received("evt-1", 1), new Received("evt-3", 1));
+        topic.given = topic.partitions();
+        await("evt-2 committed", () -> topic.committed(0).equals(Optional.of(2L)));
+        assertThat(subscriber.received())
+            .containsExactly(new Received("evt-1", 1), new Received("evt-3", 1), new Received("evt-2", 1));
+    }
+
+    @Test
+    void whatWasDoneOfAPartitionThatGoesIsReadAgainWhenTheBrokerDidNotTakeItsPosition() {
+        Hold handler = subscriber.hold("evt-1");
+        topic.append(0, envelope("evt-1"));
+        start();
+        await("evt-1 in the handler", handler::entered);
+
+        topic.refuseNextCommit = true;
+        topic.moves = false;
+        topic.given = List.of(partition(1));
+        await("the partition going", () -> topic.moves);
+        handler.release();
+        await("the position refused", () -> !topic.refuseNextCommit);
+        topic.given = topic.partitions();
+
+        await("evt-1 committed", () -> topic.committed(0).equals(Optional.of(1L)));
+        assertThat(subscriber.received()).as("its inbox recognises it")
+            .containsExactly(new Received("evt-1", 1), new Received("evt-1", 1));
+        assertThat(topic.members()).as("the reader has gone on").hasSize(1);
+    }
+
+    @Test
+    void whatComesOfARecordWhosePartitionIsLostDoesNotCount() {
+        subscriber.replies("evt-1", () -> {
+            await("the partition lost", () -> topic.lost && topic.moves);
+            awaitPolls(1);
+            return new Outcome(Kind.PARK, EventDelivery.HANDLER_FAILED, Duration.ZERO);
+        });
+        topic.append(0, envelope("evt-1"));
+        topic.append(1, envelope("evt-2"));
+        start();
+        await("evt-1 in the handler", () -> subscriber.received().size() == 1);
+
+        topic.moves = false;
+        topic.lost = true;
+        topic.given = List.of(partition(1));
+        await("evt-2 committed", () -> topic.committed(1).equals(Optional.of(1L)));
+
+        assertThat(topic.committed(0)).isEmpty();
+        assertThat(parkingTopic.taken()).isEmpty();
+        topic.given = topic.partitions();
+        await("evt-1 committed", () -> topic.committed(0).equals(Optional.of(1L)));
+        assertThat(subscriber.received())
+            .containsExactly(new Received("evt-1", 1), new Received("evt-2", 1), new Received("evt-1", 1));
+    }
+
+    @Test
+    void aHostThatStoodStillStartsNothingUntilTheBrokerHasTakenAPosition() {
+        Hold handler = subscriber.hold("evt-1");
+        List<Integer> commits = new CopyOnWriteArrayList<>();
+        subscriber.replies("evt-2", () -> {
+            commits.add(topic.commits().size());
+            return Outcome.DELIVERED;
+        });
+        topic.append(0, envelope("evt-1"));
+        topic.append(0, envelope("evt-2"));
+        start();
+        await("evt-1 in the handler", handler::entered);
+
+        CountDownLatch goesOn = new CountDownLatch(1);
+        topic.standstill = goesOn;
+        await("the reader standing still", () -> topic.stands);
+        clock.advance(KafkaSubscriptionConsumer.SESSION_TIMEOUT.plusSeconds(1));
+        handler.release();
+        await("evt-1 done", () -> consumer.state().unfinished() == 1);
+        topic.standstill = null;
+        goesOn.countDown();
+
+        await("evt-2 committed", () -> topic.committed(0).equals(Optional.of(2L)));
+        assertThat(commits).as("the commits before evt-2 was handled").containsExactly(1);
+    }
+
+    @Test
+    void aSubscriptionWhoseHandlerDoesNotComeBackLeavesItsGroupUntilItsThreadsAreBack() {
+        // Waits and connections design §3.2: each of the four threads is given up five seconds after its deadline.
+        List<Hold> handlers = Stream.of("evt-1", "evt-2", "evt-3", "evt-4").map(subscriber::holdPastItsDeadline).toList();
+        Stream.of("evt-1", "evt-2", "evt-3", "evt-4", "evt-5").forEach(id -> topic.append(0, envelope(id)));
+        start();
+
+        await("this host out of the group", consumer::away);
+
+        assertThat(consumer.running()).isFalse();
+        assertThat(topic.members()).singleElement().satisfies(member -> assertThat(member.closed()).isTrue());
+        assertThat(topic.committed(0)).as("the next one is another host's").contains(4L);
+        assertThat(parkingTopic.taken()).extracting(ProducerRecord::key)
+            .containsExactly("evt-1", "evt-2", "evt-3", "evt-4");
+        assertThat(parkingTopic.taken()).allSatisfy(parked ->
+            assertThat(header(parked, KafkaParkingLot.CODE)).isEqualTo(EventDelivery.HANDLER_STUCK));
+        await("the gauge", () -> metrics.threadsGivenUp == 4);
+        assertThat(metrics.lag).as("evt-5 is not this host's to report").isZero();
+
+        handlers.forEach(Hold::release);
+        clock.advance(Duration.ofHours(1));
+        await("evt-5 committed", () -> topic.committed(0).equals(Optional.of(5L)));
+        assertThat(consumer.running()).isTrue();
+        assertThat(consumer.away()).isFalse();
+        await("the gauge", () -> metrics.threadsGivenUp == 0);
     }
 
     @Test
@@ -425,7 +590,7 @@ class KafkaSubscriptionConsumerTest {
         consumer.stop(Duration.ofMillis(200));
 
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isBetween(Duration.ofMillis(200), Duration.ofSeconds(5));
-        assertThat(consumer.running()).as("the handler still holds the consumer's thread").isTrue();
+        assertThat(consumer.running()).as("the consumer still waits for the handler").isTrue();
         handler.release();
         await("the consumer stopped", () -> !consumer.running());
         assertThat(topic.committed(0)).contains(1L);
@@ -437,9 +602,11 @@ class KafkaSubscriptionConsumerTest {
         consumer.start();
     }
 
+    /** Whether the partition's first record has failed, and nothing is in the handler. */
     private boolean heldBack(int partition) {
         List<GroupMember> members = topic.members();
-        return !members.isEmpty() && members.get(members.size() - 1).paused().contains(partition(partition));
+        return !members.isEmpty() && members.get(members.size() - 1).paused().contains(partition(partition))
+            && consumer.state().handling() == 0;
     }
 
     /** Waits until the consumer has polled this many more times, so it has passed its loop at least once since. */
@@ -482,7 +649,7 @@ class KafkaSubscriptionConsumerTest {
     }
 
     private static void await(String what, BooleanSupplier condition) {
-        long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+        long deadline = System.nanoTime() + Duration.ofSeconds(40).toNanos();
         while (!condition.getAsBoolean()) {
             if (System.nanoTime() > deadline) {
                 fail("timed out waiting for " + what);
@@ -528,6 +695,21 @@ class KafkaSubscriptionConsumerTest {
             };
         }
 
+        /** The handler ignores that its time is up, so that the runtime gives its thread up. */
+        Reply replyPastItsDeadline() {
+            RuntimeInvocation call = new RuntimeInvocation(CallerIdentity.service(SUBSCRIPTION.pluginId()),
+                RuntimeInvocation.Kind.EVENT, Set.of(), InvocationScope.platform(), AccessDecision.none(), Optional.empty(),
+                Instant.now(), () -> false, 0);
+            return () -> RuntimeInvocations.watched(call, SUBSCRIPTION.handlerId(), Duration.ofMillis(100),
+                IllegalStateException::new, () -> {
+                    while (released.getCount() > 0) {
+                        sleep(Duration.ofMillis(20));
+                        Thread.interrupted();
+                    }
+                    return Outcome.DELIVERED;
+                });
+        }
+
         boolean entered() {
             return entered.getCount() == 0;
         }
@@ -554,6 +736,13 @@ class KafkaSubscriptionConsumerTest {
             Hold hold = new Hold();
             holds.add(hold);
             replies(eventId, hold.reply());
+            return hold;
+        }
+
+        Hold holdPastItsDeadline(String eventId) {
+            Hold hold = new Hold();
+            holds.add(hold);
+            replies(eventId, hold.replyPastItsDeadline());
             return hold;
         }
 
@@ -601,6 +790,7 @@ class KafkaSubscriptionConsumerTest {
 
         private volatile long lag = -1;
         private volatile Duration stalled = Duration.ZERO;
+        private volatile int threadsGivenUp;
         private volatile Supplier<Duration> handlingFor;
         private volatile BooleanSupplier running;
 
@@ -612,6 +802,11 @@ class KafkaSubscriptionConsumerTest {
         @Override
         public void recordStalled(Duration age) {
             stalled = age;
+        }
+
+        @Override
+        public void recordThreadsGivenUp(int threads) {
+            threadsGivenUp = threads;
         }
 
         @Override
@@ -631,15 +826,25 @@ class KafkaSubscriptionConsumerTest {
         private final List<List<ConsumerRecord<String, String>>> partitions = new ArrayList<>();
         private final Map<TopicPartition, Long> committed = new ConcurrentHashMap<>();
         private final List<Map<TopicPartition, Long>> commits = new CopyOnWriteArrayList<>();
+        private final List<Long> committedAt = new CopyOnWriteArrayList<>();
         private final List<GroupMember> members = new CopyOnWriteArrayList<>();
         private final AtomicLong polls = new AtomicLong();
         private volatile boolean refuseNextCommit;
+        /** The partitions the group gives its member, and whether some have begun to move. */
+        private volatile List<TopicPartition> given;
+        private volatile boolean moves;
+        /** Whether the partitions that go are another member's already. */
+        private volatile boolean lost;
+        /** While it is closed, the member stands still in its poll. */
+        private volatile CountDownLatch standstill;
+        private volatile boolean stands;
 
         EventTopic(String name, int partitionCount) {
             this.name = name;
             for (int partition = 0; partition < partitionCount; partition++) {
                 partitions.add(new CopyOnWriteArrayList<>());
             }
+            given = partitions();
         }
 
         synchronized ConsumerRecord<String, String> append(int partition, String value) {
@@ -682,8 +887,8 @@ class KafkaSubscriptionConsumerTest {
     }
 
     /**
-     * A member of the subscription's group: it is given every partition at the group's committed offsets, fetches what
-     * its partitions hold from their positions, and with nothing to fetch waits out its poll timeout, as a real one does.
+     * A member of the subscription's group: it is given its partitions at the group's committed offsets, fetches what
+     * they hold from their positions, and with nothing to fetch waits out its poll timeout, as a real one does.
      */
     private static final class GroupMember extends MockConsumer<String, String> {
 
@@ -698,13 +903,45 @@ class KafkaSubscriptionConsumerTest {
         }
 
         @Override
+        public void subscribe(Collection<String> topics, ConsumerRebalanceListener listener) {
+            super.subscribe(topics, new ConsumerRebalanceListener() {
+                @Override
+                public void onPartitionsRevoked(Collection<TopicPartition> partitions) {
+                    if (topic.lost) {
+                        listener.onPartitionsLost(partitions);
+                    } else {
+                        listener.onPartitionsRevoked(partitions);
+                    }
+                }
+
+                @Override
+                public void onPartitionsAssigned(Collection<TopicPartition> partitions) {
+                    listener.onPartitionsAssigned(partitions);
+                }
+            });
+        }
+
+        @Override
         public ConsumerRecords<String, String> poll(Duration timeout) {
+            CountDownLatch goesOn = topic.standstill;
+            if (goesOn != null) {
+                topic.stands = true;
+                try {
+                    goesOn.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             topic.polls.incrementAndGet();
             Map<TopicPartition, List<ConsumerRecord<String, String>>> fetched = new HashMap<>();
             synchronized (this) {
-                if (assignment().isEmpty() && subscription().contains(topic.name)) {
-                    rebalance(topic.partitions());
-                    topic.committed.forEach((partition, offset) -> seek(partition, offset));
+                Set<TopicPartition> had = Set.copyOf(assignment());
+                List<TopicPartition> given = topic.given;
+                if (!had.equals(Set.copyOf(given)) && subscription().contains(topic.name)) {
+                    topic.moves = true;
+                    rebalance(given);
+                    given.stream().filter(partition -> !had.contains(partition)).forEach(partition ->
+                        topic.committed(partition.partition()).ifPresent(offset -> seek(partition, offset)));
                 }
                 Map<TopicPartition, Long> ends = new HashMap<>();
                 for (TopicPartition partition : assignment()) {
@@ -741,6 +978,7 @@ class KafkaSubscriptionConsumerTest {
             offsets.forEach((partition, offset) -> committed.put(partition, offset.offset()));
             // In this order: a test waits for committed and then reads commits.
             topic.commits.add(Map.copyOf(committed));
+            topic.committedAt.add(System.nanoTime());
             topic.committed.putAll(committed);
         }
     }

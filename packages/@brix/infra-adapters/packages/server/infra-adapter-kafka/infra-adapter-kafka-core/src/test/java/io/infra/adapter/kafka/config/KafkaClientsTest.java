@@ -10,10 +10,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.lang.management.ManagementFactory;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 
 import javax.management.MBeanServer;
 import javax.management.ObjectName;
@@ -114,6 +116,25 @@ class KafkaClientsTest {
         assertThat(registry.find("spring.kafka.template").timers()).isEmpty();
         assertThat(jmx.isRegistered(producer)).as("the producer after the host closed").isFalse();
         assertThat(jmx.queryNames(admins, null)).as("admin clients after the host closed").isEqualTo(otherAdmins);
+    }
+
+    @Test
+    void aHostWhoseKafkaIsGoneDoesNotWaitForItWhenItStops() {
+        // It waited half a minute for a record that nobody waits for any more (waits and connections design D387, D388).
+        EmbeddedKafkaBroker gone = new EmbeddedKafkaKraftBroker(1, 1);
+        gone.afterPropertiesSet();
+        AtomicLong stops = new AtomicLong();
+        host.withPropertyValues("brix.infra.kafka.bootstrap-servers=" + gone.getBrokersAsString(),
+                "brix.infra.kafka.topic-prefix=gone-", "brix.infra.kafka.producer.linger-ms=50000",
+                "brix.infra.kafka.outbox.publish-timeout-ms=90000")
+            .run(context -> {
+                // The producer keeps the record for a moment, and Kafka goes before it is sent.
+                context.getBean(OutboxTransport.class).publishAsync(event("event-gone-1", "{\"memberId\":1}"));
+                gone.destroy();
+                stops.set(System.nanoTime());
+            });
+
+        assertThat(Duration.ofNanos(System.nanoTime() - stops.get())).isLessThan(Duration.ofSeconds(20));
     }
 
     @Test

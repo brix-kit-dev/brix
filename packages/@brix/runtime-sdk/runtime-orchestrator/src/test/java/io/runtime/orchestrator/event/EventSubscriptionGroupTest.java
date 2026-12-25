@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
@@ -129,6 +130,22 @@ class EventSubscriptionGroupTest {
         assertTrue(broker.calls.contains("consume " + SUBSCRIPTION));
     }
 
+    @Test
+    void aSubscriptionTheHostHasLeftIsListedAndTheHostStaysUp() {
+        // Waits and connections design §3.2: the plugin is broken, not the host, and other hosts go on with it.
+        group.start();
+        await(group::isReady);
+        EventSubscriptionsHealthIndicator health = new EventSubscriptionsHealthIndicator(group);
+        assertEquals(List.of(), health.health().getDetails().get("left"));
+
+        broker.left.add(SUBSCRIPTION);
+        assertEquals(Status.UP, health.health().getStatus());
+        assertEquals(List.of(SUBSCRIPTION), health.health().getDetails().get("left"));
+
+        broker.dead.add(ConformanceWorld.SETUP_SUBSCRIBER + "." + ConformanceWorld.SETUP_HANDLER);
+        assertEquals(Status.DOWN, health.health().getStatus(), "a consumer that stopped by itself still counts");
+    }
+
     private static OutboxRelayProperties properties() {
         OutboxRelayProperties properties = new OutboxRelayProperties();
         properties.setOwner("test");
@@ -163,6 +180,8 @@ class EventSubscriptionGroupTest {
         private final List<String> calls = new CopyOnWriteArrayList<>();
         private final AtomicInteger refusals = new AtomicInteger();
         private final AtomicInteger configurationRefusals = new AtomicInteger();
+        private final Set<String> left = ConcurrentHashMap.newKeySet();
+        private final Set<String> dead = ConcurrentHashMap.newKeySet();
         private volatile boolean reachable = true;
         private volatile Duration retention = Duration.ZERO;
 
@@ -195,7 +214,12 @@ class EventSubscriptionGroupTest {
 
                 @Override
                 public boolean running() {
-                    return running;
+                    return running && !away() && !dead.contains(subscription.name());
+                }
+
+                @Override
+                public boolean away() {
+                    return left.contains(subscription.name());
                 }
 
                 @Override

@@ -69,6 +69,7 @@ import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.EndpointTracing;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.orchestrator.event.DeliveryDeadline;
+import io.runtime.orchestrator.event.EventDelivery;
 import io.runtime.orchestrator.event.PayloadLimit;
 import io.runtime.orchestrator.event.conformance.ConformanceWorld;
 import io.runtime.orchestrator.persistence.TenantScope;
@@ -266,7 +267,7 @@ class OwnerCommandBusTest {
 
         assertRefusedAtOnce(() -> inUnitOfWork(TenantScope.none(), status -> DeliveryDeadline.await(
             reserve().durableReceipt().thenAccept(done -> { }), Clock.systemUTC(), Instant.now().plusSeconds(20),
-            cancelled)));
+            cancelled, EventDelivery.HANDLER_TIMED_OUT)));
 
         assertFalse(cancelled.get());
     }

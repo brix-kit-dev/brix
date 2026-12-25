@@ -2392,6 +2392,32 @@ All notable changes to Brix Framework are documented here.
   - A thread that does not come back is logged with its stack (`event=call.thread_stuck`) and counted until it does. New
     meters `brix.call.taken_back` and `brix.call.threads.stuck`, both by `module`, `kind` and `entry`
     ([A Handler That Does Not Return](../guides/deployment.md#a-handler-that-does-not-return)).
+- **A handler that does not come back costs one event, not the subscription** (root BRX-RS-MESSAGE-027, RESILIENCE-001;
+  review of 2026-12-25, finding 5; standard-link plan queue item 52, point 52f, D386 and D387). A subscription's handler ran
+  on the thread that reads from Kafka. One that never returned stopped the subscription on its host for good: nine events
+  behind the first were never handled, and none was parked. See
+  [A handler that does not come back](../guides/events-and-commands.md#a-handler-that-does-not-come-back).
+  - Handlers of events and commands run on threads of their own, and the consumer keeps polling. Order is as it was.
+  - At the deadline a handler is interrupted, and what it holds is taken back, as an endpoint's is. One that does not
+    return is parked at once with `EVENT_HANDLER_STUCK` or `COMMAND_HANDLER_STUCK`, and the next event goes on. After four
+    of them the host leaves the subscription to the others; its health lists it under `left` and stays UP.
+  - A delivery whose time ran out because the database gave no connection or did not answer spends no attempt. One whose
+    handler took too long fails with `EVENT_HANDLER_TIMED_OUT` or `COMMAND_HANDLER_TIMED_OUT`; it was
+    `EVENT_HANDLER_FAILED` or `COMMAND_HANDLER_FAILED`.
+  - What cannot be parked, since Kafka does not take it, is offered again after five seconds, without calling the handler
+    again. Only when the event goes to another host before that, or this one restarts, is the handler called again.
+  - A host reads ahead at most 100 events of a partition, and 12 MB of a subscription, shared by its partitions. The
+    position is committed once a second at most. So a subscription without an inbox may handle more events again after a
+    crash: usually those of the last second, and all that were read ahead when Kafka took no position meanwhile.
+  - A task's run gives back what it holds in the same way, and the other tasks get a thread more while one does not return
+    ([The deadline of a run](../guides/tasks.md#the-deadline-of-a-run)).
+  - A host that stops while Kafka is gone waits five seconds for its producer; it was thirty. Whoever sent what the producer
+    still has no longer waits for it, or sends it again.
+  - New meter `brix.event.subscription.threads.given.up`; `brix.event.subscription.lag` counts what is read and not
+    finished too.
+  - Adapter authors: `KafkaSubscriptionConsumer`'s loop is now `SubscriptionWindow` in `runtime-orchestrator`, which keeps
+    what an adapter has read, delivers it and names the positions. `DeliveryDeadline.await` and
+    `EventDeliveryException.whileHandling` take the code of a handler that took too long.
 
 ---
 

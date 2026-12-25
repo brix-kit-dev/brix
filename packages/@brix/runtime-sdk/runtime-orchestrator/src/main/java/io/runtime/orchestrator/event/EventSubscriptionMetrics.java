@@ -32,20 +32,27 @@ public interface EventSubscriptionMetrics {
     default void recordParkedNow(int count) {
     }
 
-    /** How many records wait behind the consumer's position. */
+    /** How many records this host has still to do: those it has not read, and those it has read and not finished. */
     default void recordLag(long records) {
     }
 
-    /** How long the record at the head of a partition has been failing; zero when none is. */
+    /** How long the record has been failing that began to first; zero when none is. */
     default void recordStalled(Duration age) {
+    }
+
+    /**
+     * How many threads of the subscription's handler were given up on this host and count against it: at
+     * {@value SubscriptionWindow#GIVES_UP} the host leaves the subscription to the others.
+     */
+    default void recordThreadsGivenUp(int threads) {
     }
 
     /**
      * Watches the consumer from outside its thread (Kafka design §14 K10): the gauges are read when they are
      * scraped, so a consumer that stopped, or a handler that hangs, still shows.
      *
-     * @param handlingFor how long the record being handled has been in its handler, zero when none is
-     * @param running whether the consumer's thread is consuming
+     * @param handlingFor how long the record has been in its handler that has been there longest, zero when none is
+     * @param running whether this host consumes the subscription now
      */
     default void watch(Supplier<Duration> handlingFor, BooleanSupplier running) {
     }

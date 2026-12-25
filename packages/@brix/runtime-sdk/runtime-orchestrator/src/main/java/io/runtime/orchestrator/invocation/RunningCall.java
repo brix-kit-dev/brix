@@ -27,9 +27,9 @@ import io.runtime.sdk.capability.PersistenceCapabilityException;
  * deadline, whichever module makes it. A call inside another one, such as a query's provider, ends no later than the
  * outer one. Work outside any call, such as the relay's or a cleanup's, has no deadline here.</p>
  *
- * <p>An endpoint's and a query's call is also watched ({@link CallWatch}): from its deadline on its thread is told to
- * stop, then its database connections are taken back, and what its handler returns or throws counts no more. The runtime
- * says why the time ran out, by the first of these that holds:</p>
+ * <p>The runtime watches the calls it admits ({@link CallWatch}): from its deadline on a call's thread is told to stop,
+ * then its database connections are taken back, and what its handler returns or throws counts no more. The runtime says
+ * why the time ran out, by the first of these that holds:</p>
  * <ol>
  *   <li>the call's own commit was answered: the commit counts, and a commit that got no answer at all has an unknown
  *   outcome, for which the database answers;</li>
@@ -65,6 +65,10 @@ public final class RunningCall {
 
     private static final ThreadLocal<RunningCall> CURRENT = new ThreadLocal<>();
     private static final ThreadLocal<Admission> ADMITTING = new ThreadLocal<>();
+    private static final ThreadLocal<Runnable> GOES_ON = new ThreadLocal<>();
+
+    /** What the call is at: its handler, or a step of the runtime's own before or after it. */
+    private enum Step { BEFORE_HANDLER, HANDLER, AFTER_HANDLER }
 
     /** What became of the commit of the call's own unit of work. */
     private enum Commit { NONE, UNDER_WAY, ANSWERED, CUT_OFF }
@@ -90,9 +94,11 @@ public final class RunningCall {
     private final Function<Throwable, RuntimeException> late;
     /** Follows the call past its deadline; {@code null} when it is not watched. */
     private final CallWatch watch;
+    /** Goes on without the thread once it is given up; {@code null} when nobody does, or did already. */
+    private Runnable goesOn;
 
-    /** Whether the handler has begun; only the call's own thread uses it, as the next one. */
-    private boolean handling;
+    /** Only the call's own thread uses it, as the next one. */
+    private Step step = Step.BEFORE_HANDLER;
     private boolean failedInTime;
     /** Whether the thread waits for a connection now, and whether its last wait got none. */
     private volatile boolean waiting;
@@ -130,7 +136,29 @@ public final class RunningCall {
     static <T> T watched(Name name, Duration timeout, Function<Throwable, RuntimeException> late, Supplier<T> work) {
         RunningCall outer = CURRENT.get();
         ADMITTING.remove();
-        return run(new RunningCall(name, outer, end(outer, timeout), false, true, late), work);
+        RunningCall call = new RunningCall(name, outer, end(outer, timeout), false, true, late);
+        call.goesOn = outer == null ? GOES_ON.get() : null;
+        return run(call, work);
+    }
+
+    /**
+     * Runs work for somebody who goes on without the current thread once the runtime has given it up: a subscription
+     * whose handler does not return parks the message and takes another thread for the next one.
+     *
+     * @param goesOn what happens then, before the thread is back if it ever is. The runtime's clock runs it, so it must
+     *     not wait for anything
+     * @param work the work, which has the runtime watch each call it makes
+     * @param <T> result type
+     * @return what {@code work} returns
+     */
+    public static <T> T replaceable(Runnable goesOn, Supplier<T> work) {
+        Objects.requireNonNull(goesOn, "goesOn must not be null");
+        GOES_ON.set(goesOn);
+        try {
+            return work.get();
+        } finally {
+            GOES_ON.remove();
+        }
     }
 
     /**
@@ -203,13 +231,32 @@ public final class RunningCall {
         if (call == null) {
             return handler.get();
         }
-        call.handling = true;
+        call.step = Step.HANDLER;
         try {
             return handler.get();
         } catch (RuntimeException | Error failure) {
             call.failedInTime = !call.isOver();
             throw failure;
         }
+    }
+
+    /**
+     * Runs a step of the runtime's own in the current call once its handler has ended, such as recording what the handler
+     * refused. When the time runs out in it, that is not the handler's doing; when it was up before, it is.
+     *
+     * @param work the step, with a unit of work of its own
+     * @param <T> result type
+     * @return what {@code work} returns
+     */
+    public static <T> T afterHandler(Supplier<T> work) {
+        RunningCall call = CURRENT.get();
+        if (call != null) {
+            call.failedInTime = false;
+            if (!call.isOver()) {
+                call.step = Step.AFTER_HANDLER;
+            }
+        }
+        return work.get();
     }
 
     /**
@@ -220,7 +267,7 @@ public final class RunningCall {
      */
     public static Borrower borrower() {
         RunningCall current = CURRENT.get();
-        return new Borrower(current, current != null && !current.handling);
+        return new Borrower(current, current != null && current.step != Step.HANDLER);
     }
 
     /**
@@ -368,7 +415,7 @@ public final class RunningCall {
                 return false;
             }
         }
-        if (own && handling) {
+        if (own && step != Step.BEFORE_HANDLER) {
             commit = Commit.UNDER_WAY;
         }
         return true;
@@ -390,6 +437,15 @@ public final class RunningCall {
     void commitCutOff() {
         if (commit == Commit.UNDER_WAY) {
             commit = Commit.CUT_OFF;
+        }
+    }
+
+    /** The runtime gave the thread up: whoever goes on without it does so now. Only the watch's clock calls this. */
+    void threadGivenUp() {
+        Runnable next = goesOn;
+        goesOn = null;
+        if (next != null) {
+            next.run();
         }
     }
 
@@ -429,7 +485,7 @@ public final class RunningCall {
                 }
                 return (RuntimeException) failure;
             }
-            database = !handling || commit == Commit.CUT_OFF || isKeptByDatabase();
+            database = step != Step.HANDLER || commit == Commit.CUT_OFF || isKeptByDatabase();
         }
         RuntimeException answer = database ? unavailable(name, failure) : late.apply(failure);
         log.warn("event=call.late {} reason={} ended_with={}", name, database ? "database" : "handler",

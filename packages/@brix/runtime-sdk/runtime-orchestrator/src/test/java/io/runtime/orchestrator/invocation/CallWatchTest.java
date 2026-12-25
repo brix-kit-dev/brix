@@ -74,6 +74,7 @@ class CallWatchTest {
             Map.entry("a connection cannot be ended", CallWatchTest::aConnectionCannotBeEnded),
             Map.entry("the cancel takes long", CallWatchTest::theCancelTakesLong),
             Map.entry("never comes back for a while", CallWatchTest::neverComesBackForAWhile),
+            Map.entry("its query never comes back for a while", CallWatchTest::itsQueryNeverComesBackForAWhile),
             Map.entry("commits late", CallWatchTest::commitsLate),
             Map.entry("commits and gets no answer", CallWatchTest::commitsAndGetsNoAnswer),
             Map.entry("wants to commit too late", CallWatchTest::wantsToCommitTooLate),
@@ -90,6 +91,8 @@ class CallWatchTest {
             Map.entry("gets no connection", CallWatchTest::getsNoConnection),
             Map.entry("got one after all", CallWatchTest::gotOneAfterAll),
             Map.entry("failed in time", CallWatchTest::failedInTime),
+            Map.entry("refused in time", CallWatchTest::refusedInTime),
+            Map.entry("refused too late", CallWatchTest::refusedTooLate),
             Map.entry("answers late", CallWatchTest::answersLate),
             Map.entry("cannot load a class once it is late", CallWatchTest::cannotLoadAClassOnceItIsLate),
             Map.entry("a request's admission", CallWatchTest::aRequestsAdmission));
@@ -155,6 +158,16 @@ class CallWatchTest {
         assertEquals(List.of(1, -1), METRICS.stuck.get("m/task/stuck"), "from five seconds after the deadline on");
         assertNull(METRICS.stuck.get("m/task/ignores"), "one that is back in time is not reported");
         assertEquals(0, takenBack("m/task/stuck"), "it had no connection");
+    }
+
+    @Test
+    void whoeverCanGoOnWithoutTheThreadDoesOnceItIsGivenUp() {
+        assertEquals(List.of("goes on", "back"), ENDED.get("never comes back for a while").seen());
+
+        Ended inAQuery = ENDED.get("its query never comes back for a while");
+        assertEquals(List.of("goes on", "back"), inAQuery.seen(), "once, whichever call the thread is in");
+        assertEquals(List.of(1, -1), METRICS.stuck.get("m/task/asked"));
+        assertNull(METRICS.stuck.get("m/task/asks"), "and it is one thread, not two");
     }
 
     @Test
@@ -272,6 +285,12 @@ class CallWatchTest {
     }
 
     @Test
+    void whatTheRuntimeDoesAfterTheHandlerIsTheDatabasesDoingUnlessTheTimeWasUpBefore() {
+        assertUnavailable(ENDED.get("refused in time"));
+        assertEquals(TooLong.class, ENDED.get("refused too late").failure().getClass());
+    }
+
+    @Test
     void whatTheHandlerThrowsAfterTheDeadlineDoesNotCount() {
         Ended ended = ENDED.get("answers late");
 
@@ -351,10 +370,20 @@ class CallWatchTest {
     }
 
     private static Object neverComesBackForAWhile(List<Object> seen) {
-        return call("stuck", TIME, () -> RunningCall.handle(() -> {
+        return RunningCall.replaceable(() -> seen.add("goes on"), () -> call("stuck", TIME, () -> RunningCall.handle(() -> {
             sleepWhateverComes(TIME.plusMillis(6500));
+            seen.add("back");
             return "late";
-        }));
+        })));
+    }
+
+    private static Object itsQueryNeverComesBackForAWhile(List<Object> seen) {
+        return RunningCall.replaceable(() -> seen.add("goes on"), () -> call("asks", TIME, () -> RunningCall.handle(() ->
+            call("asked", TIME, () -> RunningCall.handle(() -> {
+                sleepWhateverComes(TIME.plusMillis(6500));
+                seen.add("back");
+                return "late";
+            })))));
     }
 
     private static Object commitsLate(List<Object> seen) {
@@ -558,6 +587,33 @@ class CallWatchTest {
                 });
             } finally {
                 sleepWhateverComes(TIME.plusMillis(200));
+            }
+        });
+    }
+
+    private static Object refusedInTime(List<Object> seen) {
+        return call("refused", TIME, () -> {
+            try {
+                return RunningCall.handle(() -> {
+                    throw new IllegalStateException("refused");
+                });
+            } catch (IllegalStateException refused) {
+                return RunningCall.afterHandler(() -> await(new CountDownLatch(1)));
+            }
+        });
+    }
+
+    private static Object refusedTooLate(List<Object> seen) {
+        return call("refused-late", TIME, () -> {
+            try {
+                return RunningCall.handle(() -> {
+                    sleepWhateverComes(TIME.plusMillis(100));
+                    throw new IllegalStateException("refused");
+                });
+            } catch (IllegalStateException refused) {
+                return RunningCall.afterHandler(() -> {
+                    throw new IllegalStateException("no time is left to record it");
+                });
             }
         });
     }

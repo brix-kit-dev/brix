@@ -37,7 +37,7 @@ class JdbcEventInboxStoreTest {
     @BeforeEach
     void setUp() {
         dataSource = new JdbcDataSource();
-        dataSource.setURL("jdbc:h2:mem:inbox-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1");
+        dataSource.setURL("jdbc:h2:mem:inbox-" + UUID.randomUUID() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1");
         new JdbcTemplate(dataSource).execute("""
             CREATE TABLE test_owner_inbox (
                 handler_id VARCHAR(128) NOT NULL,

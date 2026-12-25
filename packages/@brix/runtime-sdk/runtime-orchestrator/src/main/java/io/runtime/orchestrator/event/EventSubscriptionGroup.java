@@ -7,7 +7,7 @@
 package io.runtime.orchestrator.event;
 
 import java.time.Duration;
-import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -51,7 +51,8 @@ public final class EventSubscriptionGroup implements SmartLifecycle {
     private final Supplier<EventDelivery> deliveries;
     private final Supplier<EventSubscriptionTransport> brokers;
     private final EventSubscriptionMetricsFactory metrics;
-    private final List<EventSubscriptionTransport.Consumption> consumptions = new ArrayList<>();
+    /** By the name of the subscription, in the order they were started. */
+    private final Map<String, EventSubscriptionTransport.Consumption> consumptions = new LinkedHashMap<>();
     private final Map<String, EventSubscriptionMetrics> subscriptionMetrics = new ConcurrentHashMap<>();
     private EventDelivery delivery;
     private EventSubscriptionTransport broker;
@@ -119,7 +120,7 @@ public final class EventSubscriptionGroup implements SmartLifecycle {
             }
             stopping = true;
             waiting = supervisor;
-            started = List.copyOf(consumptions);
+            started = List.copyOf(consumptions.values());
             consumptions.clear();
         }
         waiting.interrupt();
@@ -147,7 +148,7 @@ public final class EventSubscriptionGroup implements SmartLifecycle {
      * @return readiness
      */
     public synchronized boolean isReady() {
-        return consuming && consumptions.stream().allMatch(EventSubscriptionTransport.Consumption::running);
+        return consuming && consumptions.values().stream().allMatch(EventSubscriptionTransport.Consumption::running);
     }
 
     /**
@@ -156,12 +157,14 @@ public final class EventSubscriptionGroup implements SmartLifecycle {
      * @return the consumers' state
      */
     public synchronized SubscriptionsState state() {
-        int running = (int) consumptions.stream().filter(EventSubscriptionTransport.Consumption::running).count();
-        Duration longest = consumptions.stream()
+        int running = (int) consumptions.values().stream().filter(EventSubscriptionTransport.Consumption::running).count();
+        List<String> left = consumptions.entrySet().stream().filter(entry -> entry.getValue().away())
+            .map(Map.Entry::getKey).toList();
+        Duration longest = consumptions.values().stream()
             .map(EventSubscriptionTransport.Consumption::handlingFor)
             .max(Duration::compareTo)
             .orElse(Duration.ZERO);
-        return new SubscriptionsState(consuming, consumptions.size(), running, longest, refusal);
+        return new SubscriptionsState(consuming, consumptions.size(), running, left, longest, refusal);
     }
 
     /**
@@ -170,12 +173,13 @@ public final class EventSubscriptionGroup implements SmartLifecycle {
      * @param consuming whether the group has started its consumers; it waits for the plugins and the broker first
      * @param consumers how many consumers it started
      * @param running how many of them are consuming
+     * @param left the subscriptions this host has left to the others, since their handlers do not come back
      * @param longestHandling how long the longest-running record has been in its handler
      * @param refusal why the broker refuses to carry the subscriptions until an operator fixes its configuration
      *     ({@link EventTransportRefusedException}); {@code null} while it does not
      */
-    public record SubscriptionsState(boolean consuming, int consumers, int running, Duration longestHandling,
-            String refusal) {
+    public record SubscriptionsState(boolean consuming, int consumers, int running, List<String> left,
+            Duration longestHandling, String refusal) {
     }
 
     private void supervise() {
@@ -230,7 +234,8 @@ public final class EventSubscriptionGroup implements SmartLifecycle {
         for (ConsumedSubscription subscription : subscriptions) {
             EventSubscriptionMetrics meters = metrics.forSubscription(subscription.name());
             subscriptionMetrics.put(subscription.name(), meters);
-            consumptions.add(broker.consume(subscription, new SubscriptionDelivery(subscription, delivery, policy, meters)));
+            consumptions.put(subscription.name(),
+                broker.consume(subscription, new SubscriptionDelivery(subscription, delivery, policy, meters)));
         }
         consuming = true;
         log.info("event=event.subscriptions_started subscriptions={}",

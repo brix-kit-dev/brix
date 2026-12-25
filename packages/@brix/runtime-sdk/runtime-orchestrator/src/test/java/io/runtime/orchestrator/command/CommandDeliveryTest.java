@@ -95,11 +95,13 @@ class CommandDeliveryTest {
         RuntimeException failure;
         boolean failsItsStage;
         Runnable whileHandling = () -> { };
+        CommandInvocation<Reserve> current;
         int calls;
 
         @Override
         public CompletionStage<Void> handle(CommandInvocation<Reserve> invocation) {
             calls++;
+            current = invocation;
             whileHandling.run();
             if (failure != null) {
                 if (failsItsStage) {
@@ -150,6 +152,8 @@ class CommandDeliveryTest {
     private final List<String> traceIdsAtCommit = new ArrayList<>();
     private final List<String> unitsOfWork = new ArrayList<>();
     private RuntimeException reserveFailure;
+    /** What the database does before it takes a command's outcome. */
+    private Runnable whileRecording = () -> { };
     /** What the next unit of work fails with at its commit, after its work returned, as a constraint the flush breaks. */
     private RuntimeException commitFailure;
     private boolean started = true;
@@ -164,6 +168,11 @@ class CommandDeliveryTest {
 
     @BeforeEach
     void setUp() {
+        deliverWithin(Duration.ofSeconds(15), clock);
+    }
+
+    /** Delivers from now on with this much time for a handler, by this clock. */
+    private void deliverWithin(Duration deadline, Clock time) {
         UnitOfWork unitOfWork = mock(UnitOfWork.class);
         when(unitOfWork.required(any())).thenAnswer(call -> {
             unitsOfWork.add("began");
@@ -260,11 +269,24 @@ class CommandDeliveryTest {
                 public void recordOutcome(String owner, String handlerId, CommandRecord outcome) {
                     assertEquals("began", unitsOfWork.get(unitsOfWork.size() - 1),
                         "an outcome is written in the provider's unit of work");
+                    whileRecording.run();
                     outcomes.add(outcome);
                 }
             },
-            clock, Duration.ofSeconds(15), MessageTracing.NOOP,
+            time, deadline, MessageTracing.NOOP,
             (owner, handlerId) -> conflicts.add(owner + "/" + handlerId));
+    }
+
+    /** Waits until the runtime interrupts this thread, and goes on as if nothing had happened, or ends with it. */
+    private static void untilInterrupted(boolean goesOn) {
+        try {
+            Thread.sleep(Duration.ofSeconds(30).toMillis());
+        } catch (InterruptedException told) {
+            if (!goesOn) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("interrupted", told);
+            }
+        }
     }
 
     /** Delivers as the consumer of the provided command does. */
@@ -763,6 +785,53 @@ class CommandDeliveryTest {
     }
 
     @Test
+    void aRejectionThatComesTooLateIsTheHandlersDoing() {
+        // Waits and connections design §2 (D386): it spends an attempt, whatever the runtime did not get to record.
+        deliverWithin(Duration.ofMillis(300), Clock.systemUTC());
+        handler.whileHandling = () -> untilInterrupted(true);
+        handler.failure = new StockException(ErrorCategory.NOT_FOUND);
+
+        EventDeliveryException failed = assertThrows(EventDeliveryException.class,
+            () -> deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
+
+        assertEquals(CommandDelivery.HANDLER_TIMED_OUT, failed.errorCode());
+        assertFalse(failed.permanent());
+        assertTrue(outcomes.isEmpty());
+        assertFalse(Thread.interrupted(), "the interrupt ends with the call");
+    }
+
+    @Test
+    void aRejectionThatTheDatabaseDoesNotTakeInTimeWaitsForTheDatabase() {
+        // Waits and connections design §2 (D386): the handler had refused the command in time, so no attempt is spent.
+        deliverWithin(Duration.ofMillis(300), Clock.systemUTC());
+        handler.failure = new StockException(ErrorCategory.NOT_FOUND);
+        whileRecording = () -> untilInterrupted(false);
+
+        EventDeliveryException failed = assertThrows(EventDeliveryException.class,
+            () -> deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
+
+        assertEquals(SubscriptionDelivery.OWNER_UNAVAILABLE, failed.errorCode());
+        assertTrue(outcomes.isEmpty());
+        assertTrue(inbox.isEmpty());
+        assertFalse(Thread.interrupted(), "the interrupt ends with the call");
+    }
+
+    @Test
+    void aHandlerIsToldAtItsDeadlineAndNotOnlyOnceItHasReturned() {
+        // Waits and connections design §2 (D386).
+        List<Boolean> told = new ArrayList<>();
+        handler.whileHandling = () -> {
+            told.add(handler.current.cancellation().isCancelled());
+            clock.advance(Duration.ofSeconds(15));
+            told.add(handler.current.cancellation().isCancelled());
+        };
+
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
+
+        assertEquals(List.of(false, true), told);
+    }
+
+    @Test
     void theProvidersUnitOfWorkLastsNoLongerThanTheTimeLeftBeforeItsDeadline() {
         // Standard-link plan point 3 (root BRX-RS-DATA-011): its statements stop, and its waits for a connection end,
         // at the delivery's deadline.
@@ -781,10 +850,8 @@ class CommandDeliveryTest {
         EventDeliveryException failed = assertThrows(EventDeliveryException.class,
             () -> deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
 
-        assertEquals(CommandDelivery.HANDLER_FAILED, failed.errorCode());
+        assertEquals(CommandDelivery.HANDLER_TIMED_OUT, failed.errorCode());
         assertFalse(failed.permanent());
-        assertTrue(failed.getCause().getMessage().contains("finished after its deadline"),
-            failed.getCause().getMessage());
         assertTrue(handler.handled.get(0).cancellation().isCancelled(),
             "the handler is told the runtime stopped waiting");
         assertEquals(List.of("began", "rolled back"), unitsOfWork, "its unit of work did not commit");

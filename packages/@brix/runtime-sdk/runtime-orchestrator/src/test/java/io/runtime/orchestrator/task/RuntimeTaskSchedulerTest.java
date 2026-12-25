@@ -21,6 +21,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
@@ -30,6 +31,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 
@@ -210,6 +212,45 @@ class RuntimeTaskSchedulerTest {
     }
 
     @Test
+    void aRunThatDoesNotComeBackTakesNoThreadFromTheOtherTasks() throws Exception {
+        // Waits and connections design §3.3: five seconds after the run's deadline its thread is given up.
+        CountDownLatch back = new CountDownLatch(1);
+        AtomicInteger syncs = new AtomicInteger();
+        provide(everySecond("sample-orders.heartbeat"));
+        started.add(new TaskProvider(MODULE, everySecond("sample-orders.sync"), new ManagedTask() {
+            @Override
+            public CompletionStage<Void> execute(TaskInvocation invocation) {
+                syncs.incrementAndGet();
+                while (back.getCount() > 0) {
+                    try {
+                        back.await();
+                    } catch (InterruptedException ignored) {
+                        // It goes on waiting, which is what is wrong with it.
+                    }
+                }
+                return CompletableFuture.completedFuture(null);
+            }
+        }));
+        TaskProperties settings = settings("host-a");
+        settings.setThreads(1);
+        settings.setTimeout(Duration.ofMillis(200));
+        RuntimeTaskScheduler scheduler = scheduler(settings);
+        Set<Thread> others = taskThreads();
+        scheduler.start();
+        await(() -> syncs.get() == 1);
+        runs.clear();
+
+        await(() -> runs.size() >= 2);
+
+        assertEquals(1, syncs.get(), "the task itself is skipped meanwhile");
+        assertTrue(skipped.contains("overlap"));
+        back.countDown();
+        await(() -> syncs.get() >= 2);
+        await(() -> taskThreads().stream().filter(thread -> !others.contains(thread)).count() == 1);
+        scheduler.stop();
+    }
+
+    @Test
     void aTaskRunsInTheUnitOfWorkItDeclares() {
         scheduler("host-a").runNow(provide(task(TaskPolicies.RETRY_NONE, TaskPolicies.IDEMPOTENCY_LOCAL,
             PluginRuntimeDescriptor.ProvidedTask.TRANSACTION_NONE)), DUE);
@@ -327,6 +368,17 @@ class RuntimeTaskSchedulerTest {
         return new PluginRuntimeDescriptor.ProvidedTask("sample-orders.heartbeat", "sample-orders.heartbeat.v1",
             TaskPolicies.SCOPE_PLATFORM, TaskPolicies.IDENTITY_SERVICE, "every:PT1H", TaskPolicies.TIMEOUT_STANDARD,
             TaskPolicies.CONCURRENCY_NO_OVERLAP, retry, idempotency, transaction);
+    }
+
+    private static PluginRuntimeDescriptor.ProvidedTask everySecond(String taskId) {
+        return new PluginRuntimeDescriptor.ProvidedTask(taskId, taskId + ".v1", TaskPolicies.SCOPE_PLATFORM,
+            TaskPolicies.IDENTITY_SERVICE, "every:PT1S", TaskPolicies.TIMEOUT_STANDARD,
+            TaskPolicies.CONCURRENCY_NO_OVERLAP, TaskPolicies.RETRY_NONE, TaskPolicies.IDEMPOTENCY_LOCAL, null);
+    }
+
+    private static Set<Thread> taskThreads() {
+        return Thread.getAllStackTraces().keySet().stream()
+            .filter(thread -> thread.getName().matches("brix-task-[0-9]+")).collect(Collectors.toSet());
     }
 
     private RuntimeTaskScheduler scheduler(String instanceId) {

@@ -455,7 +455,8 @@ class UnitOfWorkPastDeadlineTest {
 
     /** What the delivery core makes of a handler that let {@code failure} out. */
     private static EventDeliveryException deliveryFailure(PersistenceCapabilityException failure) {
-        return EventDeliveryException.whileHandling(EventDelivery.HANDLER_FAILED, "the handler failed", failure);
+        return EventDeliveryException.whileHandling(EventDelivery.HANDLER_FAILED, EventDelivery.HANDLER_TIMED_OUT,
+            "the handler failed", failure);
     }
 
     private String textOf(String code) {

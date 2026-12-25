@@ -726,6 +726,23 @@ public abstract class EventTransportConformance {
     }
 
     @Test
+    void aSubscriberWhoseDatabaseDoesNotAnswerInTimeIsWaitedForWithoutSpendingAttempts() {
+        // Waits and connections design §2 (D386): nothing was refused, the delivery's time ran out in the wait for a
+        // connection. That counted as a failed handler, and the event was parked.
+        world.handlerDeadline(Duration.ofMillis(300));
+        world.subscriberDatabaseSilent(true);
+        world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1);
+        harness.start();
+
+        pause(Duration.ofSeconds(4));
+        assertEquals(List.of(), harness.parked());
+        world.subscriberDatabaseSilent(false);
+
+        await("event-1 is handled", () -> world.handledIds().equals(List.of("event-1")));
+        assertEquals(1, world.handled().get(0).attempt(), "no attempt was spent while it waited");
+    }
+
+    @Test
     void aHandlerThatLosesItsOwnersDatabaseWaitsForItWithoutSpendingAttempts() {
         // The database may go while the handler runs: the persistence adapter says so, whatever the handler wraps it in.
         world.failingWith(new IllegalStateException("saving the projection", new PersistenceCapabilityException(

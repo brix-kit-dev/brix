@@ -37,10 +37,10 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
  *
  * <p>The receipt is written on the owner's current transaction, the one the runtime opened for the
  * delivery, so it commits or rolls back with what the handler does, or the one it opened to record
- * that an operator discarded the message. The store first looks for the receipt and only then
- * inserts it: on PostgreSQL a failed insert would abort the whole transaction. The primary key
- * {@code (handler_id, message_id)} still guards against a concurrent duplicate, whose transaction
- * then fails and is retried.</p>
+ * that an operator discarded the message. The primary key {@code (handler_id, message_id)} tells a
+ * duplicate from a first delivery. While another transaction that nobody can see yet has the same
+ * receipt, such as one whose commit was given up without an answer, the insert waits for it, and
+ * then says that the message was handled.</p>
  */
 final class JdbcEventInboxStore implements EventInboxStore {
 
@@ -64,18 +64,13 @@ final class JdbcEventInboxStore implements EventInboxStore {
         String table = owners.inboxOf(ownerId)
             .filter(name -> TABLE.matcher(name).matches())
             .orElseThrow(() -> new IllegalStateException(ownerId + " declares no data.inbox for its deliveries"));
-        Integer existing = jdbc.queryForObject(
-            "SELECT COUNT(*) FROM " + table + " WHERE handler_id = ? AND message_id = ?",
-            Integer.class, handlerId, message.eventId());
-        if (existing != null && existing > 0) {
-            return false;
-        }
         Timestamp now = Timestamp.from(clock.instant());
-        jdbc.update("INSERT INTO " + table + " (handler_id, message_id, message_kind, message_type, schema_version,"
-                + " tenant_id, status, processed_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'PROCESSED', ?, ?)",
+        // Without ON CONFLICT a duplicate would abort the whole transaction on PostgreSQL.
+        return jdbc.update("INSERT INTO " + table + " (handler_id, message_id, message_kind, message_type, schema_version,"
+                + " tenant_id, status, processed_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'PROCESSED', ?, ?)"
+                + " ON CONFLICT DO NOTHING",
             handlerId, message.eventId(), message.messageKind(), message.messageType(), message.schemaVersion(),
-            message.tenantId(), now, now);
-        return true;
+            message.tenantId(), now, now) > 0;
     }
 
     @Override

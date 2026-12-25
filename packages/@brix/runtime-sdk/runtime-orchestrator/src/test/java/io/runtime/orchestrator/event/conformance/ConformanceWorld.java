@@ -22,6 +22,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
@@ -44,6 +45,7 @@ import io.runtime.orchestrator.event.EventDelivery;
 import io.runtime.orchestrator.event.EventSubscribers;
 import io.runtime.orchestrator.event.MessagePayloads;
 import io.runtime.orchestrator.event.PayloadLimit;
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.outbox.CanonicalMessagingTables;
 import io.runtime.orchestrator.outbox.OutboxEndpoint;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
@@ -213,6 +215,7 @@ public final class ConformanceWorld {
     private volatile ErrorCategory commandFailure;
     private volatile Duration deadline = Duration.ofSeconds(5);
     private volatile boolean databaseDown;
+    private volatile boolean databaseSilent;
     private volatile RuntimeException handlerFailure;
     private volatile RuntimeException inboxFailure;
     private volatile String commandAccessPolicy = CommandPolicies.ACCESS_DECLARED_CONSUMERS;
@@ -708,6 +711,11 @@ public final class ConformanceWorld {
         this.databaseDown = down;
     }
 
+    /** Makes the subscriber's database answer nothing, or answer again: its units of work wait for a connection. */
+    public void subscriberDatabaseSilent(boolean silent) {
+        this.databaseSilent = silent;
+    }
+
     /** Makes the subscriber's database refuse each inbox record with this failure. */
     public void refusingInboxRecords(RuntimeException failure) {
         this.inboxFailure = failure;
@@ -864,6 +872,9 @@ public final class ConformanceWorld {
             throw new PersistenceCapabilityException(PersistenceCapabilityException.Code.UNAVAILABLE,
                 Map.of("owner", SUBSCRIBER));
         }
+        if (databaseSilent) {
+            waitForAConnectionInVain();
+        }
         Transaction current = new Transaction();
         transaction.set(current);
         try {
@@ -872,6 +883,19 @@ public final class ConformanceWorld {
             return result;
         } finally {
             transaction.remove();
+        }
+    }
+
+    /** Waits as the persistence adapter does while the pool has no connection to give, until the thread is interrupted. */
+    private static void waitForAConnectionInVain() {
+        RunningCall.waits();
+        try {
+            new CountDownLatch(1).await();
+        } catch (InterruptedException told) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("no connection came", told);
+        } finally {
+            RunningCall.waited(false);
         }
     }
 

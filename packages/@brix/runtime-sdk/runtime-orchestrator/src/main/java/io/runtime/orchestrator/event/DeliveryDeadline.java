@@ -25,10 +25,11 @@ import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
  * plan point 3).
  *
  * <p>The owner's unit of work lasts no longer than the time left before the deadline, so its statements stop, and
- * its waits for a pooled connection end, when the deadline passes. A handler that has not finished by then is told
- * through its cancellation signal; so is one that finishes after it, as a synchronous handler that ran past it does.
- * Either way the delivery fails before the commit: the unit of work rolls back, the attempt counts, and the message is
- * tried again.</p>
+ * its waits for a pooled connection end, when the deadline passes. A handler that has not finished by then fails the
+ * delivery before the commit, also when it finishes later, as a synchronous handler that ran past the deadline does: the
+ * unit of work rolls back, the attempt counts, and the message is tried again. A delivery that does not end then loses
+ * its connections and at last its thread, and one whose time ran out because the database did not answer spends no
+ * attempt ({@link io.runtime.orchestrator.invocation.RunningCall}; waits and connections design §2, D386).</p>
  */
 public final class DeliveryDeadline {
 
@@ -66,8 +67,10 @@ public final class DeliveryDeadline {
      * @param clock the delivery clock
      * @param deadline the invocation's deadline
      * @param cancelled the invocation's cancellation signal
+     * @param timedOut the stable error code of a handler that took too long
      */
-    public static void await(CompletionStage<Void> handled, Clock clock, Instant deadline, AtomicBoolean cancelled) {
+    public static void await(CompletionStage<Void> handled, Clock clock, Instant deadline, AtomicBoolean cancelled,
+            String timedOut) {
         CompletableFuture<Void> future = handled.toCompletableFuture();
         long wait = Math.max(0L, Duration.between(clock.instant(), deadline).toMillis());
         try {
@@ -75,7 +78,7 @@ public final class DeliveryDeadline {
         } catch (TimeoutException late) {
             cancelled.set(true);
             future.cancel(true);
-            throw new IllegalStateException("the handler did not finish by its deadline " + deadline, late);
+            throw timedOut(timedOut, deadline, late);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             cancelled.set(true);
@@ -89,7 +92,21 @@ public final class DeliveryDeadline {
         if (clock.instant().isAfter(deadline)) {
             // A synchronous handler ran past the deadline before it returned: its work must not commit.
             cancelled.set(true);
-            throw new IllegalStateException("the handler finished after its deadline " + deadline);
+            throw timedOut(timedOut, deadline, null);
         }
+    }
+
+    /**
+     * The failure of a delivery whose handler took too long. It is the handler's doing whatever it threw once its time was
+     * up, such as that its connection was gone.
+     *
+     * @param timedOut the stable error code of a handler that took too long
+     * @param deadline the invocation's deadline
+     * @param failure what the handler threw, or {@code null}
+     * @return the delivery's failure; {@code failure} itself when it says so already
+     */
+    public static EventDeliveryException timedOut(String timedOut, Instant deadline, Throwable failure) {
+        return failure instanceof EventDeliveryException late && timedOut.equals(late.errorCode()) ? late
+            : new EventDeliveryException(timedOut, "the handler did not finish by its deadline " + deadline, failure, false);
     }
 }

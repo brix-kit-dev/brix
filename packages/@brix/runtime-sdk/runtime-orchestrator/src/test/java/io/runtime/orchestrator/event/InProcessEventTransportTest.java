@@ -82,6 +82,7 @@ class InProcessEventTransportTest {
     private MessageTracing tracing = MessageTracing.NOOP;
     private Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     private Runnable whileHandling = () -> { };
+    private EventInvocation<Accepted> handling;
     private final List<Duration> timeouts = new ArrayList<>();
     /** The deadline of the call each unit of work committed in: a notification sent at the commit keeps it. */
     private final List<Optional<Instant>> deadlinesAtCommit = new ArrayList<>();
@@ -110,6 +111,7 @@ class InProcessEventTransportTest {
         @Override
         public CompletionStage<Void> handle(EventInvocation<Accepted> invocation) {
             scopes.add(TenantScopes.requested());
+            handling = invocation;
             if (failure != null) {
                 throw failure;
             }
@@ -337,12 +339,27 @@ class InProcessEventTransportTest {
         OutboxTransportException retry = assertThrows(OutboxTransportException.class,
             () -> transport().publish(message("{\"tenantId\":910001,\"memberId\":7}", "1.0.0", 1)));
 
-        assertEquals(InProcessEventTransport.HANDLER_FAILED, retry.errorCode());
+        assertEquals(EventDelivery.HANDLER_TIMED_OUT, retry.errorCode());
         assertFalse(retry.permanent());
-        assertTrue(retry.getCause().getMessage().contains("finished after its deadline"),
-            retry.getCause().getMessage());
         assertTrue(handled.get(0).cancellation().isCancelled(), "the handler is told the runtime stopped waiting");
         assertEquals(List.of("required"), persistence.modes(), "it failed inside its unit of work");
+    }
+
+    @Test
+    void aHandlerIsToldAtItsDeadlineAndNotOnlyOnceItHasReturned() {
+        // Waits and connections design §2 (D386).
+        MutableClock moving = new MutableClock(NOW);
+        clock = moving;
+        List<Boolean> told = new ArrayList<>();
+        whileHandling = () -> {
+            told.add(handling.cancellation().isCancelled());
+            moving.advance(Duration.ofSeconds(15));
+            told.add(handling.cancellation().isCancelled());
+        };
+
+        transport().publish(message("{\"tenantId\":910001,\"memberId\":7}", "1.0.0", 1));
+
+        assertEquals(List.of(false, true), told);
     }
 
     @Test

@@ -23,7 +23,6 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
@@ -37,6 +36,7 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.context.SmartLifecycle;
 
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
@@ -63,9 +63,10 @@ import io.runtime.sdk.plugin.TraceContext;
  * <p>A trigger runs at most once at a time per task on this host ({@code task-no-overlap}); with {@code task-trigger},
  * at most one host runs it, the one whose claim in the module's task-run table commits first. A run is the task's
  * attempts: each in the module's unit of work ({@code transaction}), in the platform scope, as the module, with its
- * own deadline, at which the runtime sets the run's cancellation signal and interrupts it. A failed attempt is tried
- * again with {@code task-transient-retry}. How the run ended is logged, measured and, for a claimed trigger,
- * recorded.</p>
+ * own deadline, at which the runtime sets the run's cancellation signal and interrupts it. An attempt that does not end
+ * then loses its database connections and at last its thread ({@link RunningCall}): the other tasks get one more, until
+ * it is back, and the task itself is skipped meanwhile. A failed attempt is tried again with
+ * {@code task-transient-retry}. How the run ended is logged, measured and, for a claimed trigger, recorded.</p>
  *
  * @author Runtime SDK Team
  * @since 3.3.0
@@ -93,7 +94,6 @@ public final class RuntimeTaskScheduler implements SmartLifecycle {
     private final Map<String, Scheduled> scheduled = new ConcurrentHashMap<>();
     private final Set<AtomicBoolean> inFlight = ConcurrentHashMap.newKeySet();
     private ScheduledThreadPoolExecutor executor;
-    private ScheduledThreadPoolExecutor deadlines;
     private Thread supervisor;
     private volatile TaskProviders current;
     private volatile boolean draining;
@@ -178,8 +178,6 @@ public final class RuntimeTaskScheduler implements SmartLifecycle {
         }
         log.info("event=task.scheduler_stopped tasks={} cancelled={}", scheduled.size(), inFlight.size());
         synchronized (this) {
-            deadlines().shutdownNow();
-            deadlines = null;
             executor = null;
             scheduled.clear();
             running = false;
@@ -188,28 +186,15 @@ public final class RuntimeTaskScheduler implements SmartLifecycle {
 
     private synchronized ScheduledThreadPoolExecutor executor() {
         if (executor == null) {
-            executor = pool(settings.getThreads(), "brix-task-");
+            executor = new ScheduledThreadPoolExecutor(settings.getThreads(), runnable -> {
+                Thread thread = new Thread(runnable, "brix-task-" + THREADS.incrementAndGet());
+                thread.setDaemon(true);
+                return thread;
+            });
             executor.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
             executor.setRemoveOnCancelPolicy(true);
         }
         return executor;
-    }
-
-    /** The deadlines run apart from the tasks, so a deadline passes even while every task thread is busy. */
-    private synchronized ScheduledThreadPoolExecutor deadlines() {
-        if (deadlines == null) {
-            deadlines = pool(1, "brix-task-deadline-");
-            deadlines.setRemoveOnCancelPolicy(true);
-        }
-        return deadlines;
-    }
-
-    private static ScheduledThreadPoolExecutor pool(int threads, String prefix) {
-        return new ScheduledThreadPoolExecutor(threads, runnable -> {
-            Thread thread = new Thread(runnable, prefix + THREADS.incrementAndGet());
-            thread.setDaemon(true);
-            return thread;
-        });
     }
 
     @Override
@@ -287,7 +272,12 @@ public final class RuntimeTaskScheduler implements SmartLifecycle {
             return;
         }
         schedule(task, due);
-        run(task, due);
+        Replacement replacement = new Replacement(executor());
+        try {
+            RunningCall.replaceable(replacement::add, () -> run(task, due));
+        } finally {
+            replacement.remove();
+        }
     }
 
     /**
@@ -383,13 +373,13 @@ public final class RuntimeTaskScheduler implements SmartLifecycle {
         String errorCode = null;
         for (int attempt = 1; attempt <= attempts; attempt++) {
             Instant deadline = clock.instant().plus(task.policies().timeout());
-            AtomicBoolean late = new AtomicBoolean();
             TaskInvocation invocation = new TaskInvocation(task.taskId(), triggerId, due,
                 ExecutionIdentity.service(task.moduleId()), InvocationScope.platform(), AccessDecision.none(),
-                new TraceContext(newTraceparent(), null), deadline, () -> late.get() || cancelled.get(),
+                new TraceContext(newTraceparent(), null), deadline,
+                () -> cancelled.get() || !clock.instant().isBefore(deadline),
                 new IdempotencyContext(task.taskId(), triggerId), attempt);
             try {
-                execute(task, live, invocation, late);
+                execute(task, live, invocation);
                 return new Result(TaskRunClaims.Outcome.SUCCEEDED, attempt, null);
             } catch (DeadlineExceeded pastDeadline) {
                 errorCode = DEADLINE_EXCEEDED;
@@ -411,36 +401,30 @@ public final class RuntimeTaskScheduler implements SmartLifecycle {
     }
 
     /**
-     * One attempt: in the module's unit of work, the platform scope and the run's invocation. At the deadline the
-     * runtime sets {@code late}, which the invocation's cancellation signal reports, and interrupts the attempt, which
-     * then fails and rolls back.
+     * One attempt: in the module's unit of work, the platform scope and the run's invocation. From its deadline on the
+     * runtime gets the thread and its connections back, the attempt fails, and its unit of work rolls back. An attempt
+     * whose time ran out because the database did not answer says so (waits and connections design §2 and §3.3, D386).
      */
-    private void execute(Scheduled task, TaskProvider live, TaskInvocation invocation, AtomicBoolean late) {
-        Thread attempt = Thread.currentThread();
-        long timeout = Math.max(1, Duration.between(clock.instant(), invocation.deadline()).toMillis());
-        ScheduledFuture<?> watchdog = deadlines().schedule(() -> {
-            late.set(true);
-            attempt.interrupt();
-        }, timeout, TimeUnit.MILLISECONDS);
+    private void execute(Scheduled task, TaskProvider live, TaskInvocation invocation) {
         String traceparent = MDC.get("traceparent");
         MDC.put("traceparent", invocation.trace().traceparent());
         try {
             Supplier<Void> work = () -> {
-                await(live.task().execute(invocation), invocation.deadline(), late);
-                if (late.get()) {
+                RunningCall.handle(() -> {
+                    await(live.task().execute(invocation), invocation.deadline());
+                    return null;
+                });
+                if (RunningCall.over()) {
                     throw new DeadlineExceeded();
                 }
                 return null;
             };
-            TenantScopes.within(TenantScope.none(), () -> RuntimeInvocations.within(
-                RuntimeInvocation.forTask(task.moduleId(), invocation), () -> inUnitOfWork(task, work)));
-        } catch (RuntimeException failure) {
-            throw late.get() ? new DeadlineExceeded() : failure;
+            TenantScopes.within(TenantScope.none(), () -> RuntimeInvocations.watched(
+                RuntimeInvocation.forTask(task.moduleId(), invocation), task.taskId(),
+                Duration.between(clock.instant(), invocation.deadline()),
+                failure -> failure instanceof DeadlineExceeded late ? late : new DeadlineExceeded(),
+                () -> inUnitOfWork(task, work)));
         } finally {
-            watchdog.cancel(false);
-            if (late.get()) {
-                Thread.interrupted();
-            }
             if (traceparent == null) {
                 MDC.remove("traceparent");
             } else {
@@ -461,13 +445,12 @@ public final class RuntimeTaskScheduler implements SmartLifecycle {
             : persistence.unitOfWork().required(work);
     }
 
-    private void await(java.util.concurrent.CompletionStage<Void> stage, Instant deadline, AtomicBoolean late) {
+    private void await(java.util.concurrent.CompletionStage<Void> stage, Instant deadline) {
         CompletableFuture<Void> future = stage.toCompletableFuture();
         long remaining = Math.max(1, Duration.between(clock.instant(), deadline).toMillis());
         try {
             future.get(remaining, TimeUnit.MILLISECONDS);
         } catch (TimeoutException | InterruptedException stopped) {
-            late.set(true);
             future.cancel(true);
             throw new DeadlineExceeded();
         } catch (ExecutionException failed) {
@@ -543,6 +526,38 @@ public final class RuntimeTaskScheduler implements SmartLifecycle {
     }
 
     private record Result(TaskRunClaims.Outcome outcome, int attempts, String errorCode) {
+    }
+
+    /** One more thread for the pool while the runtime has given one of its threads up. The pool's monitor guards it. */
+    private static final class Replacement {
+
+        private final ScheduledThreadPoolExecutor pool;
+        private boolean added;
+        private boolean back;
+
+        Replacement(ScheduledThreadPoolExecutor pool) {
+            this.pool = pool;
+        }
+
+        /** The thread was given up. */
+        void add() {
+            synchronized (pool) {
+                if (!back && !added) {
+                    added = true;
+                    pool.setCorePoolSize(pool.getCorePoolSize() + 1);
+                }
+            }
+        }
+
+        /** The thread is back. */
+        void remove() {
+            synchronized (pool) {
+                back = true;
+                if (added) {
+                    pool.setCorePoolSize(pool.getCorePoolSize() - 1);
+                }
+            }
+        }
     }
 
     /** An attempt ran past its deadline. */

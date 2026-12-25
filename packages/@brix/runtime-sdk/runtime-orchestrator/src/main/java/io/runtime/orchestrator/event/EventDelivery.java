@@ -16,6 +16,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import org.slf4j.Logger;
@@ -23,6 +24,7 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
 
 import io.runtime.orchestrator.command.CommandDelivery;
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
@@ -45,7 +47,8 @@ import io.runtime.sdk.plugin.TraceContext;
  * <p>Each subscriber handles the event in its own owner's unit of work, after the owner's persistent
  * inbox has recorded {@code (handlerId, eventId)} in the same transaction (root BRX-RS-MESSAGE-025). The unit of work
  * lasts no longer than the time left before the delivery's deadline, and a handler that finishes after the deadline
- * rolls it back ({@link DeliveryDeadline}).
+ * rolls it back ({@link DeliveryDeadline}). From the deadline on the runtime gets the delivery's connections and its
+ * thread back.
  * A subscription that keeps no inbox takes BEST_EFFORT events only and handles each delivery, in its owner's
  * unit of work when the owner has one (MANIFEST-025). A TENANT event binds its envelope's tenant; a PLATFORM event binds no tenant, unless the
  * subscription names a registered cross-tenant policy, which {@link EventDeliveryScopes} binds (P4
@@ -68,6 +71,10 @@ public final class EventDelivery {
     /** The event reached a subscription its type does not have, for example one an upgrade removed. */
     public static final String SUBSCRIPTION_UNKNOWN = "EVENT_SUBSCRIPTION_UNKNOWN";
     public static final String HANDLER_FAILED = "EVENT_HANDLER_FAILED";
+    /** The handler did not finish by its deadline, while the database answered. */
+    public static final String HANDLER_TIMED_OUT = "EVENT_HANDLER_TIMED_OUT";
+    /** The handler did not come back at all: its thread was given up, and the event is parked at once. */
+    public static final String HANDLER_STUCK = "EVENT_HANDLER_STUCK";
 
     private static final Logger log = LoggerFactory.getLogger(EventDelivery.class);
 
@@ -273,17 +280,19 @@ public final class EventDelivery {
                 bound.pluginId() + " has no persistence unit for its inbox", null, false);
         }
         List<Long> reached = new ArrayList<>();
-        EventDeliveryScope scope = null;
+        AtomicReference<EventDeliveryScope> scope = new AtomicReference<>();
         try {
-            scope = scopes.scopeOf(bound, message, invocation.event().payload());
-            EventDeliveryScope bind = scope;
             Supplier<Boolean> handle = () -> {
                 try {
                     if (keepsInbox && !inbox.insertProcessed(bound.pluginId(), handlerId, message)) {
                         return false;
                     }
-                    DeliveryDeadline.await(handler.handle(invocation), clock, invocation.deadline(), cancelled);
-                    bind.handled(TenantScopes.bound());
+                    RunningCall.handle(() -> {
+                        DeliveryDeadline.await(handler.handle(invocation), clock, invocation.deadline(), cancelled,
+                            HANDLER_TIMED_OUT);
+                        return null;
+                    });
+                    scope.get().handled(TenantScopes.bound());
                     return true;
                 } finally {
                     reached.addAll(TenantScopes.bound());
@@ -291,15 +300,21 @@ public final class EventDelivery {
             };
             // Typed queries the handler makes run as this subscriber, in the event's tenant (root BRX-RS-MANIFEST-028).
             // The unit of work commits inside this call too, so that a notification sent at its commit keeps the
-            // call's deadline (root BRX-RS-ERROR-017 items 1 and 2).
-            boolean handled = RuntimeInvocations.within(RuntimeInvocation.forEvent(bound.pluginId(), invocation),
-                () -> TenantScopes.within(bind.tenantScope(), () -> DeliveryDeadline.inUnitOfWork(owners,
-                    bound.pluginId(), clock, invocation.deadline(), handle)));
+            // call's deadline (root BRX-RS-ERROR-017 items 1 and 2). So is the scope read in it, which for a policy
+            // subscription asks the database: from the deadline on the runtime gets the thread and its connections back,
+            // and says whose doing it was that the delivery did not end (waits and connections design §2, D386).
+            boolean handled = RuntimeInvocations.watched(RuntimeInvocation.forEvent(bound.pluginId(), invocation),
+                handlerId, Duration.between(clock.instant(), invocation.deadline()),
+                late -> DeliveryDeadline.timedOut(HANDLER_TIMED_OUT, invocation.deadline(), late), () -> {
+                    scope.set(scopes.scopeOf(bound, message, invocation.event().payload()));
+                    return TenantScopes.within(scope.get().tenantScope(), () -> DeliveryDeadline.inUnitOfWork(owners,
+                        bound.pluginId(), clock, invocation.deadline(), handle));
+                });
             log.info("event=event.delivered type={} event_id={} handler={} owner={} outcome={} attempt={}",
                 message.messageType(), message.eventId(), handlerId, bound.pluginId(), handled ? "handled" : "duplicate",
                 invocation.deliveryAttempt());
             if (handled) {
-                scope.committed(List.copyOf(reached));
+                scope.get().committed(List.copyOf(reached));
             }
         } catch (RuntimeException | Error thrown) {
             // An Error from a handler, such as a class that cannot load or a failed assertion, fails this delivery like
@@ -307,13 +322,13 @@ public final class EventDelivery {
             Failures.rethrowFatal(thrown);
             RuntimeException failure = thrown instanceof RuntimeException exception ? exception
                 : new IllegalStateException(handlerId + " threw " + thrown, thrown);
-            if (scope != null) {
-                scope.failed(List.copyOf(reached), failure);
+            if (scope.get() != null) {
+                scope.get().failed(List.copyOf(reached), failure);
             }
             log.warn("event=event.delivery_failed type={} event_id={} handler={} owner={} attempt={}",
                 message.messageType(), message.eventId(), handlerId, bound.pluginId(), invocation.deliveryAttempt(), failure);
-            throw EventDeliveryException.whileHandling(HANDLER_FAILED, handlerId + " failed to handle " + message.eventId(),
-                failure);
+            throw EventDeliveryException.whileHandling(HANDLER_FAILED, HANDLER_TIMED_OUT,
+                handlerId + " failed to handle " + message.eventId(), failure);
         }
     }
 
@@ -342,10 +357,12 @@ public final class EventDelivery {
             message.partitionKey(),
             payload,
             EventReliability.valueOf(message.reliability()));
-        Instant now = clock.instant();
+        Instant ends = clock.instant().plus(deadline);
         return new EventInvocation<>(envelope,
             new PublisherDecision(message.producerPluginId(), bound.subscription().publisherPolicyRef()),
-            new TraceContext(traceparent, span.tracestate()), now.plus(deadline), () -> stopped || cancelled.get(),
+            new TraceContext(traceparent, span.tracestate()), ends,
+            // At the deadline itself, not once the handler has returned (waits and connections design §2).
+            () -> stopped || cancelled.get() || !clock.instant().isBefore(ends),
             Math.max(1, message.attemptCount()));
     }
 

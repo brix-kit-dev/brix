@@ -65,8 +65,8 @@ flowchart LR
 | Order | A subscriber sees the events of **one event type with the same partition key** (the event's routing key) in publish order. While an event is retried, the later events of its key wait for it. **A parked event is the exception:** parked in the publisher's outbox or at a subscription, it holds nothing back. The later events of its key go on, and a replayed one arrives after them. There is no order across event types or keys. `BEST_EFFORT` events keep their order only among those one host publishes. To order events of different types for one aggregate, or to ignore a replayed event that is older than what you have, put the aggregate's version in the payloads and compare it in the subscriber. |
 | New subscriptions | A subscription starts at the moment it is first registered. It does not receive older events; a renamed `handlerId` is a new subscription. For history, an operator republishes events that are still in the outbox (see [Operating](#operating)). |
 | Returning subscriptions | A subscription that no host ran for a while goes on where it stopped, with what its topic still holds (7 days by default). Kafka may have forgotten its position by then: it starts with the oldest event of the topic, which can be older than the subscription, and its inbox skips what it has applied and what an operator discarded. A parked event is then tried again too, after the later events of its key. One applied this way, or by a republish, stays listed. Replay it within 30 days, while the inbox has its record: that only releases it. Later than that, look at your data first, and discard it if it was applied. |
-| Failures | A handler that throws is retried with exponential backoff and jitter. After the last attempt the event is **parked** for an operator, and later events of the subscription go on. A handler that does not finish by its deadline counts as a failed attempt, even one that did its work and returned late: its writes and the inbox receipt roll back. So does a handler that cannot reach a service it calls. A command's handler can instead reject the command, which ends it without a retry (see [Providing a command](#providing-a-command)). |
-| Outages | If the subscriber's database is down or its plugin has not started yet, the subscription pauses. If the brokers refuse writes (too few replicas, no leader, an ACL), the events of that type wait in the outbox and the other types go on. Attempts are not used up, and the event is delivered once the cause is gone. A wait has a limit, 24 hours by default: an event that has waited that long is parked, and the later events of its key go on. While Kafka cannot be reached at all, the relay pauses: nothing is tried, so nothing is parked. |
+| Failures | A handler that throws is retried with exponential backoff and jitter. After the last attempt the event is **parked** for an operator, and later events of the subscription go on. A handler that does not finish by its deadline counts as a failed attempt, even one that did its work and returned late: its writes and the inbox receipt roll back. So does a handler that cannot reach a service it calls. One that does not come back at all is parked at once, and the other events go on (see [A handler that does not come back](#a-handler-that-does-not-come-back)). A command's handler can instead reject the command, which ends it without a retry (see [Providing a command](#providing-a-command)). |
+| Outages | If the subscriber's database is down or does not answer, or its plugin has not started yet, the subscription pauses. If the brokers refuse writes (too few replicas, no leader, an ACL), the events of that type wait in the outbox and the other types go on. Attempts are not used up, and the event is delivered once the cause is gone. A wait has a limit, 24 hours by default: an event that has waited that long is parked, and the later events of its key go on. While Kafka cannot be reached at all, the relay pauses: nothing is tried, so nothing is parked. |
 | Tenancy | A TENANT event is handled in its own tenant; a PLATFORM event in none. The runtime binds the producer, and refuses an event of a tenant the publishing unit of work does not reach: an event cannot claim another publisher or tenant. |
 | Contracts | Each event type has one publisher. Its payload has a versioned JSON schema, and subscribers name the schema range they accept. |
 
@@ -526,14 +526,32 @@ private static ShipmentDesk desk(PluginContext context) {
   return a completed stage.
 - To fail, throw. Your writes and the inbox receipt roll back, and the event is retried.
 - Finish within the deadline: half the host's relay lease (`brix.outbox.relay.lease-duration`, 30 s by default),
-  so 15 s. Your unit of work ends with it. A statement still running is stopped, and a handler that returns later
-  rolls back like one that throws.
+  so 15 s. Your unit of work ends with it. At the deadline `invocation.cancellation().isCancelled()` turns true and your
+  thread is interrupted; let the interrupt end your handler, and never catch it to go on. Two seconds later a statement
+  that still runs is stopped and the runtime takes your database connections back. A handler that returns later rolls back
+  like one that throws.
 - `invocation.event()` also carries the event id, type, schema version, tenant, partition key and trace.
 - The handler runs in the event's trace. While it runs, its unit of work, the commit and an email sent at the commit
   included, the logging context holds `traceparent` and `traceId`, so what is logged carries the event's trace id; the
   events, commands and external calls it makes continue that trace. An event without a well-formed W3C `traceparent`
   starts a new trace.
 - `invocation.deliveryAttempt()` tells you how many attempts there have been.
+
+### A handler that does not come back
+
+Java has no way to end a thread. A handler that ignores its interrupt, as one does that waits in a `join()`, for a lock
+or in a loop of its own, keeps its thread for as long as it likes. The runtime goes on without it. Five seconds after the
+deadline it gives the thread up:
+
+- The event is parked at once, with `EVENT_HANDLER_STUCK` (`COMMAND_HANDLER_STUCK` for a command). It is not tried again
+  by itself: the next try would most likely cost another thread. Replay it once the plugin is repaired.
+- Another thread goes on with the next event. What the lost one still does counts for nothing: its connection is gone, and
+  what it calls refuses to write.
+- After four such threads this host leaves the subscription's consumer group, so that a broken handler does not take one
+  thread after another. Other hosts go on with it. Where there is none, its events wait in Kafka. The host joins again
+  once fewer than four are left: a thread counts until it is back, and for an hour at least.
+
+Bound every wait of your handler, then none of this happens to you.
 
 ## Commands
 
@@ -918,12 +936,14 @@ Choose them once. The samples show each one:
 |---|---|
 | Outbox | `brix_outbox_messages{outbox,status}`, `brix_outbox_oldest_pending_age_seconds`, `brix_outbox_relay_waiting`, `brix_outbox_waits_total{outbox,type,code}` |
 | BEST_EFFORT events | `brix_event_best_effort_dropped_total{type,code}`: events the host gave up on, without a confirmation from Kafka. `brix_event_best_effort_oldest_age_seconds`: how long the host has held its oldest one; more than five minutes means that its queue has stopped |
-| Subscriptions | `brix_event_subscription_parked`, `_lag`, `_stalled_age_seconds`, `_handling_age_seconds`, `_consumer_running` |
+| Subscriptions | `brix_event_subscription_parked`; `_lag`: the records this host has not read yet, or has read and not finished; `_stalled_age_seconds`: how long the record has been failing that began to first; `_handling_age_seconds`; `_consumer_running`; `_threads_given_up`: threads of [a handler that does not come back](#a-handler-that-does-not-come-back) |
 | Commands | `brix_command_idempotency_conflicts_total{owner,handler}`: commands that reused a key with other content, a mistake of their sender. A rejection is the owner's answer, not a fault: it is logged as `event=command.rejected` with its code and not counted |
 | Cleaning | `brix_messaging_retention_deleted_total`, `_failures_total`, `_last_pass_seconds` |
 | Plugins | `brix_module_loaded{module}`: 0 for an optional plugin the host left out, whose messages wait in Kafka (see [A Plugin the Host Leaves Out](./deployment.md#a-plugin-the-host-leaves-out)) |
 
-Subscription readiness is part of the host's health.
+Subscription readiness is part of the host's health. A subscription that the host has left, since its handler does not come
+back, is listed there under `left`, and the host stays UP: other hosts go on, and nothing is wrong with this one. Repair the
+plugin, then restart the host.
 
 **Messages that wait.** A message the receiving side cannot take now spends no attempt and is not parked yet, so no
 parked alert fires: watch `brix_outbox_waits_total`. The messages leave by themselves once the cause is gone. The pauses
@@ -955,9 +975,11 @@ On the in-process test double only the message's key waits, with a code such as 
 `EVENT_OWNER_UNAVAILABLE`. A subscription's consumer waits in the same way: it holds back the record's partition, and
 `brix_event_retries_total` counts the tries with `code="EVENT_OWNER_UNAVAILABLE"`.
 
-Only the owner is waited for: the plugin has not started yet, or the persistence layer says that the database cannot be
-reached. A service the handler calls may never come back, so that is a failed attempt. A host consumes nothing for a
-plugin it left out, so no wait begins there: the messages stay in Kafka (see
+Only the owner is waited for: the plugin has not started yet, the persistence layer says that the database cannot be
+reached, or the time ran out while the handler waited for a connection or for a database that did not answer. When it ran
+out in anything else, the handler took too long: a failed attempt with `EVENT_HANDLER_TIMED_OUT`, or
+`COMMAND_HANDLER_TIMED_OUT`. A service the handler calls may never come back, so that is a failed attempt as well. A host
+consumes nothing for a plugin it left out, so no wait begins there: the messages stay in Kafka (see
 [A Plugin the Host Leaves Out](./deployment.md#a-plugin-the-host-leaves-out)).
 
 **The limit of a wait.** A message that has been refused for `brix.outbox.relay.max-wait` (24 hours by default) is parked

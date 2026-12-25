@@ -48,6 +48,12 @@ import io.infra.adapter.kafka.KafkaEventTopics;
  */
 final class KafkaClients implements SmartInitializingSingleton, AutoCloseable {
 
+    /**
+     * How long the producer has to get rid of its records when the host stops. Whoever sent them no longer waits by then:
+     * the relay sends again what Kafka did not confirm, and the queue has counted its BEST_EFFORT events as dropped.
+     */
+    private static final int CLOSES_WITHIN_SECONDS = 5;
+
     private final KafkaClientSettings settings;
     private final KafkaEventTopics topics;
     private final KafkaEventBroker broker;
@@ -63,6 +69,7 @@ final class KafkaClients implements SmartInitializingSingleton, AutoCloseable {
         // From the context the factory takes the application's name, for the client id.
         producers.setApplicationContext(context);
         producers.setBeanName("kafkaProducerFactory");
+        producers.setPhysicalCloseTimeout(CLOSES_WITHIN_SECONDS);
         this.template = new KafkaTemplate<>(producers);
         // From the context the template takes the meter registry; the bean name is its timer's name.
         template.setApplicationContext(context);

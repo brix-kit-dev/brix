@@ -30,8 +30,8 @@ import org.slf4j.LoggerFactory;
  *   database has two seconds to end it, the runtime looks where the thread is, and the connections are closed. Their row
  *   locks go, the pool fills up again, and what the thread does with them afterwards fails.</li>
  *   <li>Three seconds later the runtime gives the thread up: it logs where the thread is, counts it until it is back,
- *   and the host's alert says so. Only the plugin's repair and a restart of the host end such a thread (root
- *   BRX-RS-LIFE-006).</li>
+ *   and the host's alert says so. Whoever can go on without the thread does ({@link RunningCall#replaceable}). Only the
+ *   plugin's repair and a restart of the host end such a thread (root BRX-RS-LIFE-006).</li>
  * </ol>
  * <p>Every step counts from when the one before it was really done, so a host that stood still for a while does not take
  * them all at once. One thread keeps the time for all calls and never waits itself: what talks to the database runs on
@@ -245,20 +245,28 @@ final class CallWatch {
                 // It was given up in a commit that was cut off, came back from that and is stuck elsewhere now.
                 return;
             }
-            if (thread.leftAlone() || call.isWaiting() || thread.isLateInside(call)) {
-                // A wait for a connection, a commit and an audit record all have an end; and a thread that is stuck in a
-                // call inside this one is reported once, as that one's.
+            if (thread.leftAlone() || call.isWaiting()) {
+                // A wait for a connection, a commit and an audit record all have an end.
                 follow(this::giveUp, ASKS_AGAIN);
                 return;
             }
-            givenUp = true;
+            givenUp = !thread.isLateInside(call);
             where = thread.stack();
+            if (!givenUp) {
+                // It is stuck in a call inside this one: it is reported once, as that one's.
+                follow(this::giveUp, ASKS_AGAIN);
+            }
+        }
+        if (!givenUp) {
+            call.threadGivenUp();
+            return;
         }
         counted(metrics -> metrics.stuck(call.name().module(), call.name().kind(), call.name().entry(), 1));
         Throwable stack = new Throwable("where the thread is");
         stack.setStackTrace(where);
         log.error("event=call.thread_stuck {} reason=what it runs ignores the interrupt and keeps the thread until it "
             + "returns: repair the plugin and restart the host", call.name(), stack);
+        call.threadGivenUp();
     }
 
     /** The step that comes next, in place of any other. The caller holds the thread's monitor. */

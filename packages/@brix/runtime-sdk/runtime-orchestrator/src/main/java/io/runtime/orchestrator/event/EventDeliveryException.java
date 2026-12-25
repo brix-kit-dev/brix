@@ -41,14 +41,21 @@ public class EventDeliveryException extends RuntimeException {
      * then waits for the owner (Kafka design §14 K11). All owners share one database, so that holds through whichever
      * owner the failure came, such as the read that binds a policy subscription's scope before the subscriber's unit of
      * work begins. A service the handler calls being down spends attempts like any other failure: nothing says that it
-     * will come back (standard-link plan D90).
+     * will come back (standard-link plan D90). When the time ran out, the runtime has said whose doing it was, and what
+     * the handler threw afterwards, such as that its connection was gone, says nothing about the database (waits and
+     * connections design §2, D386).
      *
      * @param handlerFailed the stable error code of a failed handler
+     * @param handlerTimedOut the stable error code of a handler that took too long
      * @param message error message
      * @param failure what ended the delivery
      * @return the delivery failure
      */
-    public static EventDeliveryException whileHandling(String handlerFailed, String message, RuntimeException failure) {
+    public static EventDeliveryException whileHandling(String handlerFailed, String handlerTimedOut, String message,
+            RuntimeException failure) {
+        if (failure instanceof EventDeliveryException late && handlerTimedOut.equals(late.errorCode())) {
+            return new EventDeliveryException(handlerTimedOut, message, failure, false);
+        }
         String code = Failures.carries(failure, PersistenceCapabilityException.Code.UNAVAILABLE)
             ? SubscriptionDelivery.OWNER_UNAVAILABLE : handlerFailed;
         return new EventDeliveryException(code, message, failure, false);

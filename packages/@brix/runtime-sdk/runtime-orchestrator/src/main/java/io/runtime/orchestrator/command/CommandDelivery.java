@@ -31,6 +31,7 @@ import io.runtime.orchestrator.event.ConsumedSubscription;
 import io.runtime.orchestrator.event.DeliveryDeadline;
 import io.runtime.orchestrator.event.EventDeliveryException;
 import io.runtime.orchestrator.event.EventInboxStore;
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
@@ -66,7 +67,8 @@ import io.runtime.sdk.plugin.TraceContext;
  * for its sender (standard-link plan points 7, 8): as a duplicate of the command holding the key when its payload has
  * the holder's fingerprint, otherwise as a conflict, which is neither retried nor parked. The unit of work lasts no
  * longer than the time left before the delivery's deadline, and a handler that finishes after the deadline rolls it
- * back ({@link DeliveryDeadline}).</p>
+ * back ({@link DeliveryDeadline}). From the deadline on the runtime gets the delivery's connections and its thread
+ * back.</p>
  *
  * <p>A handler that throws a {@link BrixException} of a business category ({@code INVALID}, {@code DENIED},
  * {@code NOT_FOUND}, {@code CONFLICT}) rejects the command (standard-link plan point 9; idempotency design D65): its
@@ -94,6 +96,10 @@ public final class CommandDelivery {
     public static final String SUBSCRIPTION_UNKNOWN = "COMMAND_SUBSCRIPTION_UNKNOWN";
     /** The handler failed, other than by rejecting the command, or its rejection could not be recorded. */
     public static final String HANDLER_FAILED = "COMMAND_HANDLER_FAILED";
+    /** The handler did not finish by its deadline, while the database answered. */
+    public static final String HANDLER_TIMED_OUT = "COMMAND_HANDLER_TIMED_OUT";
+    /** The handler did not come back at all: its thread was given up, and the command is parked at once. */
+    public static final String HANDLER_STUCK = "COMMAND_HANDLER_STUCK";
     /**
      * The owner accepts the command only on behalf of a user, and it carries none (standard-link plan L4.4). The
      * sender's runtime checks the user's permission when the command is submitted.
@@ -276,7 +282,11 @@ public final class CommandDelivery {
                     return taken(ownerId, handlerId, message, ownerScope, decoded);
                 }
                 try {
-                    DeliveryDeadline.await(handler.handle(invocation), clock, invocation.deadline(), cancelled);
+                    RunningCall.handle(() -> {
+                        DeliveryDeadline.await(handler.handle(invocation), clock, invocation.deadline(), cancelled,
+                            HANDLER_TIMED_OUT);
+                        return null;
+                    });
                 } catch (BrixException failure) {
                     if (rejects(failure)) {
                         rejection.set(failure);
@@ -285,23 +295,27 @@ public final class CommandDelivery {
                 }
                 return "handled";
             };
-            String outcome;
-            try {
-                // Typed queries the handler makes run as this provider, in the command's tenant (root
-                // BRX-RS-MANIFEST-028). The unit of work commits inside this call too, so that a notification sent at
-                // its commit keeps the call's deadline (root BRX-RS-ERROR-017 items 1 and 2).
-                outcome = RuntimeInvocations.within(RuntimeInvocation.forCommand(ownerId, invocation),
-                    () -> TenantScopes.within(scope,
-                        () -> DeliveryDeadline.inUnitOfWork(owners, ownerId, clock, invocation.deadline(), work)));
-            } catch (BrixException failure) {
-                if (failure != rejection.get()) {
-                    throw failure;
+            Supplier<String> delivery = () -> TenantScopes.within(scope, () -> {
+                try {
+                    return DeliveryDeadline.inUnitOfWork(owners, ownerId, clock, invocation.deadline(), work);
+                } catch (BrixException failure) {
+                    if (failure != rejection.get()) {
+                        throw failure;
+                    }
+                    // The handler's work rolled back with its inbox record and key. The rejection is recorded in a unit
+                    // of work begun after that one ended, not nested in it (root BRX-RS-DATA-029; design §4.4).
+                    return RunningCall.afterHandler(() -> DeliveryDeadline.inUnitOfWork(owners, ownerId, clock,
+                        invocation.deadline(), () -> rejected(ownerId, handlerId, message, ownerScope, decoded, failure)));
                 }
-                // The handler's work rolled back with its inbox record and key. The rejection is recorded in a unit
-                // of work begun after that one ended, not nested in it (root BRX-RS-DATA-029; design §4.4).
-                outcome = TenantScopes.within(scope, () -> DeliveryDeadline.inUnitOfWork(owners, ownerId, clock,
-                    invocation.deadline(), () -> rejected(ownerId, handlerId, message, ownerScope, decoded, failure)));
-            }
+            });
+            // Typed queries the handler makes run as this provider, in the command's tenant (root BRX-RS-MANIFEST-028).
+            // The units of work commit inside this call too, so that a notification sent at a commit keeps the call's
+            // deadline (root BRX-RS-ERROR-017 items 1 and 2). From the deadline on the runtime gets the thread and its
+            // connections back, and says whose doing it was that the delivery did not end (waits and connections design
+            // §2, D386).
+            String outcome = RuntimeInvocations.watched(RuntimeInvocation.forCommand(ownerId, invocation), handlerId,
+                Duration.between(clock.instant(), invocation.deadline()),
+                late -> DeliveryDeadline.timedOut(HANDLER_TIMED_OUT, invocation.deadline(), late), delivery);
             log.info("event=command.delivered type={} command_id={} handler={} owner={} outcome={} attempt={}",
                 message.messageType(), message.messageId(), handlerId, ownerId, outcome, invocation.deliveryAttempt());
             if (IDEMPOTENCY_CONFLICT.equals(outcome)) {
@@ -318,8 +332,8 @@ public final class CommandDelivery {
         } catch (RuntimeException failure) {
             log.warn("event=command.delivery_failed type={} command_id={} handler={} owner={} attempt={}",
                 message.messageType(), message.messageId(), handlerId, ownerId, invocation.deliveryAttempt(), failure);
-            throw EventDeliveryException.whileHandling(HANDLER_FAILED, handlerId + " failed to handle " + message.messageId(),
-                failure);
+            throw EventDeliveryException.whileHandling(HANDLER_FAILED, HANDLER_TIMED_OUT,
+                handlerId + " failed to handle " + message.messageId(), failure);
         }
     }
 
@@ -423,13 +437,15 @@ public final class CommandDelivery {
             decoded.idempotencyKey(),
             decoded.payload(),
             decoded.actorId());
-        Instant now = clock.instant();
+        Instant ends = clock.instant().plus(deadline);
         // What the access policy admitted: the permission the sender's user was verified to hold, if any.
         AccessDecision admitted = access.kind() == CommandPolicies.Access.Kind.ON_BEHALF_OF
             ? new AccessDecision(Set.of(access.permission()), Map.of(), Optional.empty(), Optional.empty(), Map.of())
             : AccessDecision.none();
         return new CommandInvocation<>(envelope, admitted, new TraceContext(traceparent, span.tracestate()),
-            now.plus(deadline), () -> stopped || cancelled.get(),
+            ends,
+            // At the deadline itself, not once the handler has returned (waits and connections design §2).
+            () -> stopped || cancelled.get() || !clock.instant().isBefore(ends),
             new IdempotencyContext(message.messageType(), decoded.idempotencyKey()),
             Math.max(1, message.attemptCount()));
     }

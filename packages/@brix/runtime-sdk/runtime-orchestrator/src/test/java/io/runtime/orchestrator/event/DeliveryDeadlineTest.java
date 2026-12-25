@@ -76,7 +76,7 @@ class DeliveryDeadlineTest {
         AtomicBoolean cancelled = new AtomicBoolean();
 
         DeliveryDeadline.await(CompletableFuture.completedFuture(null), Clock.fixed(NOW, ZoneOffset.UTC),
-            NOW.plusSeconds(15), cancelled);
+            NOW.plusSeconds(15), cancelled, EventDelivery.HANDLER_TIMED_OUT);
 
         assertFalse(cancelled.get());
     }
@@ -89,10 +89,12 @@ class DeliveryDeadlineTest {
         AtomicBoolean cancelled = new AtomicBoolean();
         clock.advance(Duration.ofSeconds(16));
 
-        IllegalStateException late = assertThrows(IllegalStateException.class,
-            () -> DeliveryDeadline.await(CompletableFuture.completedFuture(null), clock, deadline, cancelled));
+        EventDeliveryException late = assertThrows(EventDeliveryException.class,
+            () -> DeliveryDeadline.await(CompletableFuture.completedFuture(null), clock, deadline, cancelled,
+                EventDelivery.HANDLER_TIMED_OUT));
 
-        assertTrue(late.getMessage().contains("finished after its deadline"), late.getMessage());
+        assertEquals(EventDelivery.HANDLER_TIMED_OUT, late.errorCode());
+        assertFalse(late.permanent());
         assertTrue(cancelled.get(), "the invocation's cancellation signal is set");
     }
 
@@ -102,9 +104,11 @@ class DeliveryDeadlineTest {
         AtomicBoolean cancelled = new AtomicBoolean();
         Clock clock = Clock.systemUTC();
 
-        IllegalStateException late = assertThrows(IllegalStateException.class,
-            () -> DeliveryDeadline.await(running, clock, clock.instant().plusMillis(50), cancelled));
+        EventDeliveryException late = assertThrows(EventDeliveryException.class,
+            () -> DeliveryDeadline.await(running, clock, clock.instant().plusMillis(50), cancelled,
+                EventDelivery.HANDLER_TIMED_OUT));
 
+        assertEquals(EventDelivery.HANDLER_TIMED_OUT, late.errorCode());
         assertTrue(late.getMessage().contains("did not finish by its deadline"), late.getMessage());
         assertTrue(cancelled.get());
         assertTrue(running.isCancelled());
@@ -116,7 +120,8 @@ class DeliveryDeadlineTest {
         AtomicBoolean cancelled = new AtomicBoolean();
 
         IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class, () -> DeliveryDeadline.await(
-            CompletableFuture.failedFuture(refused), Clock.fixed(NOW, ZoneOffset.UTC), NOW.plusSeconds(15), cancelled));
+            CompletableFuture.failedFuture(refused), Clock.fixed(NOW, ZoneOffset.UTC), NOW.plusSeconds(15), cancelled,
+            EventDelivery.HANDLER_TIMED_OUT));
 
         assertEquals(refused, thrown);
         assertFalse(cancelled.get());

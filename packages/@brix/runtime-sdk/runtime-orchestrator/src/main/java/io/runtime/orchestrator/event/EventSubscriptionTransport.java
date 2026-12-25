@@ -18,9 +18,9 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
  * L2B boundary to a broker that delivers events per subscription (Kafka design §4.2, §11.1).
  * <p>The runtime creates every subscription (root BRX-RS-MANIFEST-029): once the plugins have started it
  * asks the adapter to prepare the broker for the declared event types and subscriptions, then to consume
- * each subscription, handing every record to a {@link SubscriptionDelivery} in order per partition key.
- * The adapter keeps an event a subscription could not deliver in that subscription's parking place until
- * an operator replays it. Plugins never see a consumer, a topic or an offset.</p>
+ * each subscription: the adapter reads, and puts every record into the subscription's {@link SubscriptionWindow},
+ * which delivers them in order per partition key. The adapter keeps an event a subscription could not deliver in that
+ * subscription's parking place until an operator replays it. Plugins never see a consumer, a topic or an offset.</p>
  */
 public interface EventSubscriptionTransport {
 
@@ -45,7 +45,8 @@ public interface EventSubscriptionTransport {
      * Starts consuming a subscription.
      *
      * @param subscription the subscription
-     * @param delivery delivers each record and decides what happens to it
+     * @param delivery delivers each record and decides what happens to it; the adapter hands it to the subscription's
+     *     window
      * @return the running consumption
      */
     Consumption consume(ConsumedSubscription subscription, SubscriptionDelivery delivery);
@@ -110,6 +111,16 @@ public interface EventSubscriptionTransport {
         boolean running();
 
         /**
+         * Whether this host has left the subscription to the others, since too many of its handler's threads do not come
+         * back ({@link SubscriptionWindow}). It is not running then, and that is no fault of the host's.
+         *
+         * @return whether it is away
+         */
+        default boolean away() {
+            return false;
+        }
+
+        /**
          * How long the record in the handler has been there, zero when none is (Kafka design §14 K10).
          *
          * @return the handling age
@@ -119,9 +130,9 @@ public interface EventSubscriptionTransport {
         }
 
         /**
-         * Stops fetching, lets the record in hand finish, keeps the position reached and closes.
+         * Stops fetching, lets the records in hand finish, keeps the position reached and closes.
          *
-         * @param timeout how long to wait for the record in hand
+         * @param timeout how long to wait for the records in hand
          */
         void stop(Duration timeout);
     }

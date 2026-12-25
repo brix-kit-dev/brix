@@ -92,7 +92,7 @@ tenants.
 | `executionIdentityPolicyRef` | `plugin-service` | The task runs as its plugin, with no user |
 | `triggerPolicyRef` | `every:<ISO-8601 duration>` | At every multiple of the duration since 1970-01-01T00:00Z, in whole seconds |
 | | `cron:<second minute hour day month weekday>` | When the expression matches, in UTC |
-| `timeoutPolicyRef` | `task-standard` | The host's task deadline, `brix.tasks.timeout` |
+| `timeoutPolicyRef` | `task-standard` | The host's task deadline, `brix.tasks.timeout` (see [The deadline of a run](#the-deadline-of-a-run)) |
 | `concurrencyPolicyRef` | `task-no-overlap` | A trigger due while the previous run is running is skipped |
 | `retryPolicyRef` | `task-no-retry` | A failed run is not tried again |
 | | `task-transient-retry` | A failed run is tried again for the same trigger, up to `brix.tasks.attempts` |
@@ -103,6 +103,18 @@ tenants.
 A name the runtime does not know stops the plugin at startup, and so does a trigger due more often than
 `brix.tasks.min-interval`. A platform operational module's tasks use the same policies. They must be
 `task-instance-local`, and they run without a unit of work.
+
+### The deadline of a run
+
+At its deadline the run's cancellation signal is set and its thread is interrupted. Two seconds later a statement that
+still runs is stopped, and the runtime takes the run's database connections back: what it wrote rolls back, and the run
+has failed with `task.deadline_exceeded`. When the time ran out because the database gave no connection or did not answer,
+the error code is `persistence.unavailable`.
+
+A run that ignores the interrupt keeps its thread until it returns. The other tasks get another one five seconds after
+the deadline, and this host skips the task's own triggers until the run is back; other hosts run them.
+`event=call.thread_stuck` in the log says where it is
+([A Handler That Does Not Return](./deployment.md#a-handler-that-does-not-return)).
 
 ## Host settings
 
@@ -153,6 +165,6 @@ Finished runs are deleted after the run retention.
 ## Do and don't
 
 - Do declare every task in the manifest and bind its factory in `configure`.
-- Do keep a run within its deadline, and check its cancellation signal in long work.
+- Do keep a run within its deadline: check its cancellation signal in long work, and let an interrupt end it.
 - Don't start threads, timers or schedulers.
 - Don't rely on a run being on a particular host. With `task-trigger` any host may run a trigger.

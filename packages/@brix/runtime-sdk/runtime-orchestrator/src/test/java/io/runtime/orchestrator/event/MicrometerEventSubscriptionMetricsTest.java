@@ -60,6 +60,18 @@ class MicrometerEventSubscriptionMetricsTest {
         assertEquals(3, gauge(MicrometerEventSubscriptionMetrics.LAG));
     }
 
+    @Test
+    void theThreadsGivenUpAreThoseThatCountNow() {
+        EventSubscriptionMetrics metrics = factory.forSubscription(SUBSCRIPTION);
+        assertEquals(0, gauge(MicrometerEventSubscriptionMetrics.THREADS_GIVEN_UP));
+
+        metrics.recordThreadsGivenUp(4);
+        assertEquals(4, gauge(MicrometerEventSubscriptionMetrics.THREADS_GIVEN_UP));
+
+        metrics.recordThreadsGivenUp(1);
+        assertEquals(1, gauge(MicrometerEventSubscriptionMetrics.THREADS_GIVEN_UP));
+    }
+
     private double gauge(String name) {
         return registry.get(name).tag("subscription", SUBSCRIPTION).gauge().value();
     }

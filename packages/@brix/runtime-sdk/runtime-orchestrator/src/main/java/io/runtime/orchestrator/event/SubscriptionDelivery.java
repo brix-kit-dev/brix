@@ -131,7 +131,7 @@ public final class SubscriptionDelivery {
             }
             return failed(message, failure.errorCode(), failure.permanent(), attempt);
         } catch (RuntimeException | Error failure) {
-            // An Error from a handler fails this delivery, not the consumer's thread (Kafka design §14 K10).
+            // An Error from a handler fails this delivery, not the thread it runs on (Kafka design §14 K10).
             Failures.rethrowFatal(failure);
             log.warn("event=event.delivery_failed subscription={} type={} event_id={} code={} attempt={}",
                 subscription.name(), message.messageType(), message.eventId(), UNEXPECTED, attempt, failure);
@@ -151,6 +151,12 @@ public final class SubscriptionDelivery {
         metrics.recordParked(eventType, errorCode);
         log.warn("event=event.parked subscription={} type={} event_id={} code={} attempts={}",
             subscription.name(), eventType, eventId, errorCode, attempts);
+    }
+
+    /** Why a message is parked whose handler did not come back, so that its thread was given up. */
+    static String stuck(ConsumedSubscription subscription) {
+        return subscription.command() ? io.runtime.orchestrator.command.CommandDelivery.HANDLER_STUCK
+            : EventDelivery.HANDLER_STUCK;
     }
 
     /** Whether the failure says the subscriber or its database is not there, rather than that the handler failed. */

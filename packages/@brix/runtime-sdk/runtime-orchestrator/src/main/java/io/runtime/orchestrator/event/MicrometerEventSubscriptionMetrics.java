@@ -37,11 +37,13 @@ public final class MicrometerEventSubscriptionMetrics implements EventSubscripti
     public static final String PARKED = "brix.event.parked";
     /** Events the subscription holds parked now. */
     public static final String PARKED_NOW = "brix.event.subscription.parked";
-    /** Records waiting behind the consumer's position. */
+    /** Records this host has still to do: not read yet, or read and not finished. */
     public static final String LAG = "brix.event.subscription.lag";
-    /** How long the record at the head of a partition has been failing, in seconds. */
+    /** How long the record has been failing that began to first, in seconds. */
     public static final String STALLED_AGE = "brix.event.subscription.stalled.age";
-    /** How long the record in the handler has been there; it grows while a handler hangs (Kafka design §14 K10). */
+    /** Threads of the subscription's handler given up on this host; at four the host leaves the subscription's group. */
+    public static final String THREADS_GIVEN_UP = "brix.event.subscription.threads.given.up";
+    /** How long the record has been in its handler that has been there longest (Kafka design §14 K10). */
     public static final String HANDLING_AGE = "brix.event.subscription.handling.age";
     /** 1 while the subscription's consumer is consuming, 0 when it has stopped. */
     public static final String RUNNING = "brix.event.subscription.consumer.running";
@@ -51,6 +53,7 @@ public final class MicrometerEventSubscriptionMetrics implements EventSubscripti
     private final AtomicLong parkedNow = new AtomicLong();
     private final AtomicLong lag = new AtomicLong();
     private final AtomicLong stalledSeconds = new AtomicLong();
+    private final AtomicLong threadsGivenUp = new AtomicLong();
     private final AtomicReference<Supplier<Duration>> handlingFor = new AtomicReference<>();
     private final AtomicReference<BooleanSupplier> running = new AtomicReference<>();
 
@@ -86,12 +89,16 @@ public final class MicrometerEventSubscriptionMetrics implements EventSubscripti
             .tag("subscription", subscription)
             .register(registry);
         Gauge.builder(LAG, lag, AtomicLong::get)
-            .description("Records waiting behind the subscription's consumer position")
+            .description("Records the subscription has not read, or read and not finished")
             .tag("subscription", subscription)
             .register(registry);
         Gauge.builder(STALLED_AGE, stalledSeconds, AtomicLong::get)
-            .description("How long the record at the head of a partition has been failing")
+            .description("How long the record has been failing that began to first")
             .baseUnit("seconds")
+            .tag("subscription", subscription)
+            .register(registry);
+        Gauge.builder(THREADS_GIVEN_UP, threadsGivenUp, AtomicLong::get)
+            .description("Threads of the subscription's handler that were given up on this host")
             .tag("subscription", subscription)
             .register(registry);
     }
@@ -127,6 +134,11 @@ public final class MicrometerEventSubscriptionMetrics implements EventSubscripti
         stalledSeconds.set(age.toSeconds());
     }
 
+    @Override
+    public void recordThreadsGivenUp(int threads) {
+        threadsGivenUp.set(threads);
+    }
+
     /**
      * {@inheritDoc}
      *
@@ -142,7 +154,7 @@ public final class MicrometerEventSubscriptionMetrics implements EventSubscripti
             return;
         }
         Gauge.builder(HANDLING_AGE, this.handlingFor, watched -> watched.get().get().toMillis() / 1000.0)
-            .description("How long the record in the subscription's handler has been there")
+            .description("How long the record has been in the subscription's handler that has been there longest")
             .baseUnit("seconds")
             .tag("subscription", subscription)
             .register(registry);
