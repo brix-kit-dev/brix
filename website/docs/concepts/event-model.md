@@ -44,7 +44,7 @@ On Kafka the envelope is the record's value. The record's headers carry only the
 | Level | Path | Promise |
 |---|---|---|
 | CRITICAL, STANDARD | Written to the publisher's outbox in the same local transaction as its business change; a relay sends it after the commit | Delivered at least once, and only if the business change committed |
-| BEST_EFFORT | Sent directly once the unit of work has committed | No retry and no promise; for signals nothing depends on |
+| BEST_EFFORT | Put in a queue of the host's once the unit of work has committed, and sent from there; the call does not wait | No retry and no promise; for signals nothing depends on |
 
 ## Delivery and idempotency
 
@@ -66,6 +66,7 @@ A subscriber sees the events of **one event type with the same partition key** i
 restarts. Nothing else is ordered:
 - not events of different types;
 - not different keys;
+- not BEST_EFFORT events from different hosts: each host sends its own from a queue;
 - not the platform as a whole.
 
 **A parked message is the exception.** While a message is retried, the later messages of its key wait for it. Once

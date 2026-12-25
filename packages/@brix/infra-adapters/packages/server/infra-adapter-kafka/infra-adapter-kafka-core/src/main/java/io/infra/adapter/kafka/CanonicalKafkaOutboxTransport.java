@@ -10,7 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -28,9 +28,10 @@ import org.apache.kafka.common.errors.RetriableException;
 import org.apache.kafka.common.errors.SerializationException;
 import org.apache.kafka.common.header.Headers;
 import org.apache.kafka.common.header.internals.RecordHeaders;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.kafka.KafkaException;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.kafka.support.SendResult;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -58,14 +59,17 @@ import io.runtime.orchestrator.outbox.OutboxTransportException;
  *       relay's next readiness check;</li>
  *   <li>any other failure spends an attempt.</li>
  * </ul>
- * <p>The producer gives up on a record within the publish timeout ({@code delivery.timeout.ms}), and the transport
- * waits a little longer than that, so a send reported as failed is not still under way. The broker does not create
- * topics by itself, so the transport makes sure an event type's topic exists before its first send.</p>
+ * <p>The producer gives up on a record within the publish timeout ({@code delivery.timeout.ms}), and
+ * {@link #publish} waits a little longer than that, so a send reported as failed is not still under way. The broker
+ * does not create topics by itself, so the transport makes sure an event type's topic exists before its first
+ * send.</p>
  *
  * @author Brix Platform Authors
  * @since 3.0.10
  */
 public final class CanonicalKafkaOutboxTransport implements OutboxTransport {
+
+    private static final Logger log = LoggerFactory.getLogger(CanonicalKafkaOutboxTransport.class);
 
     private static final String ERROR_PAYLOAD_INVALID = "KAFKA_PAYLOAD_INVALID";
     private static final String ERROR_TOPIC_INVALID = "KAFKA_TOPIC_INVALID";
@@ -124,6 +128,52 @@ public final class CanonicalKafkaOutboxTransport implements OutboxTransport {
 
     @Override
     public void publish(CanonicalOutboxMessage message) {
+        ProducerRecord<String, String> record = prepare(message);
+        try {
+            kafkaTemplate.send(record).get(publishTimeout.plus(VERDICT_MARGIN).toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new OutboxTransportException(ERROR_INTERRUPTED, "Kafka outbox publish interrupted", ex);
+        } catch (ExecutionException | KafkaException | org.apache.kafka.common.KafkaException ex) {
+            // What the producer finds before it queues the record, such as a record too large, KafkaTemplate throws.
+            throw told(message, refused(ex));
+        } catch (TimeoutException ex) {
+            broker.suspect();
+            throw told(message, OutboxTransportException.typeUnavailable(ERROR_TIMEOUT, "Kafka outbox publish timed out",
+                ex));
+        }
+    }
+
+    /** Logs why Kafka did not take a message of the outbox: the relay keeps the code only. */
+    private static OutboxTransportException told(CanonicalOutboxMessage message, OutboxTransportException failure) {
+        log.warn("event=kafka.send_failed type={} message_id={} code={}", message.messageType(), message.messageId(),
+            failure.errorCode(), failure);
+        return failure;
+    }
+
+    /**
+     * Hands the record to the producer, which sends it from its own thread and says what became of it within the
+     * publish timeout. This thread still waits for a topic the transport has not seen yet, and for the producer: for
+     * the topic's partitions, and for room among the records it holds.
+     */
+    @Override
+    public CompletionStage<Void> publishAsync(CanonicalOutboxMessage message) {
+        ProducerRecord<String, String> record = prepare(message);
+        try {
+            return kafkaTemplate.send(record).handle((taken, failure) -> {
+                if (failure != null) {
+                    // On the producer's own thread: asking the broker again would keep every other record waiting.
+                    throw refusal(failure);
+                }
+                return null;
+            });
+        } catch (KafkaException | org.apache.kafka.common.KafkaException ex) {
+            throw refused(ex);
+        }
+    }
+
+    /** Makes sure the message's topic exists and builds its record. */
+    private ProducerRecord<String, String> prepare(CanonicalOutboxMessage message) {
         Objects.requireNonNull(message, "message must not be null");
         boolean command = "COMMAND".equals(message.messageKind());
         if (!command && !"EVENT".equals(message.messageKind())) {
@@ -156,29 +206,24 @@ public final class CanonicalKafkaOutboxTransport implements OutboxTransport {
             throw OutboxTransportException.typeUnavailable(ERROR_TOPIC_UNAVAILABLE, "Kafka topic " + topic
                 + " is not available", unavailable);
         }
-        ProducerRecord<String, String> record = new ProducerRecord<>(
+        return new ProducerRecord<>(
             topic,
             null,
             message.partitionKey(),
             writeEnvelope(message),
             trace(message));
-        try {
-            CompletableFuture<SendResult<String, String>> future = kafkaTemplate.send(record);
-            future.get(publishTimeout.plus(VERDICT_MARGIN).toMillis(), TimeUnit.MILLISECONDS);
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new OutboxTransportException(ERROR_INTERRUPTED, "Kafka outbox publish interrupted", ex);
-        } catch (ExecutionException | KafkaException | org.apache.kafka.common.KafkaException ex) {
-            // What the producer finds before it queues the record, such as a record too large, KafkaTemplate throws.
-            throw refusal(ex);
-        } catch (TimeoutException ex) {
+    }
+
+    /** Says why Kafka did not take the record, and has the broker asked again when it is the broker's fault. */
+    private OutboxTransportException refused(Throwable failure) {
+        if (brokerFault(kafkaCause(failure))) {
             broker.suspect();
-            throw OutboxTransportException.typeUnavailable(ERROR_TIMEOUT, "Kafka outbox publish timed out", ex);
         }
+        return refusal(failure);
     }
 
     /** Says why Kafka did not take the record. */
-    private OutboxTransportException refusal(Throwable failure) {
+    private static OutboxTransportException refusal(Throwable failure) {
         Throwable cause = kafkaCause(failure);
         String name = cause.getClass().getSimpleName();
         if (neverAccepted(cause)) {
@@ -188,7 +233,6 @@ public final class CanonicalKafkaOutboxTransport implements OutboxTransport {
             return OutboxTransportException.typeUnavailable(ERROR_ACCESS_DENIED, "Kafka refuses this client: " + name, cause);
         }
         if (brokerFault(cause)) {
-            broker.suspect();
             return OutboxTransportException.typeUnavailable(
                 cause instanceof org.apache.kafka.common.errors.TimeoutException ? ERROR_TIMEOUT : ERROR_BROKER_UNAVAILABLE,
                 "Kafka cannot take writes now: " + name, cause);

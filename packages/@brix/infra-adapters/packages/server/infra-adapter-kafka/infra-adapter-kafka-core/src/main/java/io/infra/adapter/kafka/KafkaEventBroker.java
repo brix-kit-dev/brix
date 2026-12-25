@@ -245,7 +245,7 @@ public final class KafkaEventBroker implements AutoCloseable {
 
     /**
      * Forgets the last reachability answer, so the next {@link #reachable()} asks the broker again; the
-     * transport calls it when a send times out or the connection fails.
+     * transport calls it when a send it waits for times out or the connection fails.
      */
     public synchronized void suspect() {
         probedAt = null;

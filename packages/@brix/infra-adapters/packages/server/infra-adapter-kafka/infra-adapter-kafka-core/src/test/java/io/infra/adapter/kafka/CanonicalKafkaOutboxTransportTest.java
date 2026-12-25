@@ -226,6 +226,61 @@ class CanonicalKafkaOutboxTransportTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void anAsynchronousSendGivesTheRecordToTheProducerAndHasTheAnswerLater() {
+        // Waits and connections design §3.3: the queue of BEST_EFFORT events sends the next one meanwhile.
+        CompletableFuture<SendResult<String, String>> answer = new CompletableFuture<>();
+        when(kafkaTemplate.send(any(ProducerRecord.class))).thenReturn(answer);
+
+        CompletableFuture<Void> sent = transport.publishAsync(message("{\"tenantId\":100}")).toCompletableFuture();
+
+        verify(broker).ensureEventTopics(Set.of("TenantFirstOwnerAccepted"));
+        verify(kafkaTemplate).send(recordCaptor.capture());
+        assertThat(recordCaptor.getValue().topic()).isEqualTo("prod-brix.event.TenantFirstOwnerAccepted");
+        assertThat(recordCaptor.getValue().key()).isEqualTo("tenant-100");
+        assertThat(sent).isNotDone();
+        answer.complete(new SendResult<>(null, null));
+        assertThat(sent).isCompleted();
+    }
+
+    @ParameterizedTest
+    @MethodSource("refusals")
+    @SuppressWarnings("unchecked")
+    void whatTheProducerReportsLaterSaysTheSameAndAsksNoBrokerOnTheProducersThread(RuntimeException refusal,
+            String code, boolean permanent, boolean waits, boolean probesAgain) {
+        CompletableFuture<SendResult<String, String>> answer = new CompletableFuture<>();
+        when(kafkaTemplate.send(any(ProducerRecord.class))).thenReturn(answer);
+
+        CompletableFuture<Void> sent = transport.publishAsync(message("{\"tenantId\":100}")).toCompletableFuture();
+        answer.completeExceptionally(new KafkaProducerException(new ProducerRecord<>("topic", "value"), "Failed to send",
+            refusal));
+
+        assertThatThrownBy(() -> sent.get(1, TimeUnit.SECONDS)).cause()
+            .isInstanceOf(OutboxTransportException.class)
+            .satisfies(failure -> {
+                OutboxTransportException ex = (OutboxTransportException) failure;
+                assertThat(ex.errorCode()).isEqualTo(code);
+                assertThat(ex.permanent()).isEqualTo(permanent);
+                assertThat(ex.unavailable()).isEqualTo(waits);
+            });
+        // The view's lock may be held for the seconds a probe takes, and every record waits for the producer's thread.
+        verify(broker, never()).suspect();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void whatTheProducerFindsAtOnceTheAsynchronousSendThrows() {
+        when(kafkaTemplate.send(any(ProducerRecord.class)))
+            .thenThrow(new KafkaException("Send failed", new TimeoutException("no metadata")));
+
+        assertThatThrownBy(() -> transport.publishAsync(message("{\"tenantId\":100}")))
+            .isInstanceOf(OutboxTransportException.class)
+            .satisfies(failure -> assertThat(((OutboxTransportException) failure).errorCode())
+                .isEqualTo("KAFKA_SEND_TIMEOUT"));
+        verify(broker).suspect();
+    }
+
+    @Test
     void aCommandGoesToItsCommandTypesTopic() {
         // Kafka design §14 K22: commands travel like events, on brix.command.<commandType>.
         mockSendSuccess("prod-brix.command.TenantFirstOwnerAccepted");

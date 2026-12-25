@@ -33,14 +33,17 @@ import io.runtime.sdk.annotation.Since;
  *   <tr><th>Manifest {@code reliability}</th><th>Path</th><th>Promise</th></tr>
  *   <tr><td>CRITICAL, STANDARD</td><td>The plugin's own outbox, written in its current unit of work</td>
  *       <td>Sent once the business change commits, at least once; never sent when it rolls back</td></tr>
- *   <tr><td>BEST_EFFORT</td><td>Sent directly after the unit of work commits (at once outside one)</td>
- *       <td>No retry, no promise of delivery</td></tr>
+ *   <tr><td>BEST_EFFORT</td><td>Put in a queue of the host's after the unit of work commits (at once outside one) and
+ *       sent from there; the call does not wait for it</td>
+ *       <td>No retry, no promise of delivery: what the broker does not take, or the queue cannot hold, is dropped</td>
+ *       </tr>
  * </table>
  *
  * <h3>Ordering</h3>
  * <p>Subscribers see the events of one event type with the same partition key in the order they were published.
- * Nothing else is ordered: not across event types, not across keys. A subscriber that needs the order of one
- * aggregate across several event types compares an aggregate version the payloads carry (Kafka design D31).</p>
+ * Nothing else is ordered: not across event types, not across keys, and BEST_EFFORT events only among those one host
+ * publishes. A subscriber that needs the order of one aggregate across several event types compares an aggregate version
+ * the payloads carry (Kafka design D31).</p>
  *
  * <h3>Usage Example</h3>
  * <pre>{@code
@@ -97,8 +100,9 @@ public interface EventBusCapability {
      * </ul>
      *
      * <h4>Ordering Guarantees</h4>
-     * <p>Events of one event type with the same partition key reach each subscriber in publish order; there is no
-     * ordering across event types or keys (root BRX-RS-MESSAGE-027; Kafka design D31).</p>
+     * <p>Events of one event type with the same partition key reach each subscriber in publish order, BEST_EFFORT ones
+     * among those one host publishes; there is no ordering across event types or keys (root BRX-RS-MESSAGE-027; Kafka
+     * design D31).</p>
      *
      * @param event The integration event to publish, must not be null
      * @throws NullPointerException if event is null

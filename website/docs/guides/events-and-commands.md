@@ -62,7 +62,7 @@ flowchart LR
 | Topic | Guarantee |
 |---|---|
 | Delivery | CRITICAL and STANDARD events are delivered **at least once** after the publisher commits, and never if it rolls back. With a persistent inbox, each handler applies an event **once**. |
-| Order | A subscriber sees the events of **one event type with the same partition key** (the event's routing key) in publish order. While an event is retried, the later events of its key wait for it. **A parked event is the exception:** parked in the publisher's outbox or at a subscription, it holds nothing back. The later events of its key go on, and a replayed one arrives after them. There is no order across event types or keys. To order events of different types for one aggregate, or to ignore a replayed event that is older than what you have, put the aggregate's version in the payloads and compare it in the subscriber. |
+| Order | A subscriber sees the events of **one event type with the same partition key** (the event's routing key) in publish order. While an event is retried, the later events of its key wait for it. **A parked event is the exception:** parked in the publisher's outbox or at a subscription, it holds nothing back. The later events of its key go on, and a replayed one arrives after them. There is no order across event types or keys. `BEST_EFFORT` events keep their order only among those one host publishes. To order events of different types for one aggregate, or to ignore a replayed event that is older than what you have, put the aggregate's version in the payloads and compare it in the subscriber. |
 | New subscriptions | A subscription starts at the moment it is first registered. It does not receive older events; a renamed `handlerId` is a new subscription. For history, an operator republishes events that are still in the outbox (see [Operating](#operating)). |
 | Returning subscriptions | A subscription that no host ran for a while goes on where it stopped, with what its topic still holds (7 days by default). Kafka may have forgotten its position by then: it starts with the oldest event of the topic, which can be older than the subscription, and its inbox skips what it has applied and what an operator discarded. A parked event is then tried again too, after the later events of its key. One applied this way, or by a republish, stays listed. Replay it within 30 days, while the inbox has its record: that only releases it. Later than that, look at your data first, and discard it if it was applied. |
 | Failures | A handler that throws is retried with exponential backoff and jitter. After the last attempt the event is **parked** for an operator, and later events of the subscription go on. A handler that does not finish by its deadline counts as a failed attempt, even one that did its work and returned late: its writes and the inbox receipt roll back. So does a handler that cannot reach a service it calls. A command's handler can instead reject the command, which ends it without a retry (see [Providing a command](#providing-a-command)). |
@@ -116,10 +116,17 @@ Choose the reliability per event type:
 |---|---|---|
 | `CRITICAL` | Outbox, in your unit of work | Facts other plugins must act on and that you would page someone about if they stalled |
 | `STANDARD` | Outbox, in your unit of work | Most business facts |
-| `BEST_EFFORT` | Sent after your unit of work commits; no outbox, no retry | Signals nothing depends on, such as activity feeds and refresh hints |
+| `BEST_EFFORT` | Put in the host's queue after your unit of work commits, and sent from there; no outbox, no retry | Signals nothing depends on, such as activity feeds and refresh hints |
 
 CRITICAL and STANDARD travel the same path. The difference is how you alert on them. A plugin that publishes only
 BEST_EFFORT events needs no outbox.
+
+Publishing a BEST_EFFORT event never waits for Kafka. The host drops it when Kafka does not take it, when the host
+already holds 1,000 such events (or 16 MB of them) that Kafka has not answered, and when the host stops and Kafka has not
+answered within 5 seconds. Every event it drops is counted ([Operating](#operating)); what a killed host held is lost
+without a count. The limit holds for one unit of work too: the events leave together when it commits, so one that
+publishes thousands of them loses most of them, even while Kafka is well. Publish fewer per unit of work, or declare the
+type `STANDARD`.
 
 ### 2. Write the schema
 
@@ -360,7 +367,8 @@ return persistence.unitOfWork().required(() -> {
 ```
 
 `SampleOrderPlaced` is STANDARD: it goes into the outbox in this transaction, and exists if and only if the order
-does. `SampleOrderActivity` is BEST_EFFORT: it is sent once the transaction has committed.
+does. `SampleOrderActivity` is BEST_EFFORT: it goes into the host's queue once the transaction has committed, and the
+call does not wait until it is sent.
 
 The runtime refuses a publish in the call, before it writes or sends anything, with an `EventPublishException` and a
 stable code. Each code declares its category, which gives the status an endpoint answers when you let the failure out.
@@ -899,7 +907,7 @@ Choose them once. The samples show each one:
 | Contract | `EventSchemaContract.verify(...)` in the publisher's build, as above |
 | Domain service and handler | Plain unit tests: both are classes with constructor arguments. See [Unit tests](./backend-development.md#unit-tests). |
 | End to end | Start your plugins in a host made of configuration, as `sample-e2e` does: a throwaway PostgreSQL schema, an embedded Kafka broker, real HTTP, then wait for the outbox row, the subscriber's change and the inbox receipt |
-| Transport | Adapter authors run the transport conformance suite (`EventTransportConformance` in the `runtime-orchestrator` test jar); every transport passes it. The same jar has the in-process test double, `InProcessEventTransport`, for tests that run without a broker; a host always runs on Kafka |
+| Transport | Adapter authors run the transport conformance suite (`EventTransportConformance` in the `runtime-orchestrator` test jar); every transport passes it. The same jar has the in-process test double, `InProcessEventTransport`, for tests that run without a broker; a host always runs on Kafka. On the double too, a BEST_EFFORT event reaches its subscribers after the call has returned: wait for it |
 
 ## Operating
 
@@ -908,6 +916,7 @@ Choose them once. The samples show each one:
 | Area | Metrics |
 |---|---|
 | Outbox | `brix_outbox_messages{outbox,status}`, `brix_outbox_oldest_pending_age_seconds`, `brix_outbox_relay_waiting`, `brix_outbox_waits_total{outbox,type,code}` |
+| BEST_EFFORT events | `brix_event_best_effort_dropped_total{type,code}`: events the host gave up on, without a confirmation from Kafka. `brix_event_best_effort_oldest_age_seconds`: how long the host has held its oldest one; more than five minutes means that its queue has stopped |
 | Subscriptions | `brix_event_subscription_parked`, `_lag`, `_stalled_age_seconds`, `_handling_age_seconds`, `_consumer_running` |
 | Commands | `brix_command_idempotency_conflicts_total{owner,handler}`: commands that reused a key with other content, a mistake of their sender. A rejection is the owner's answer, not a fault: it is logged as `event=command.rejected` with its code and not counted |
 | Cleaning | `brix_messaging_retention_deleted_total`, `_failures_total`, `_last_pass_seconds` |
@@ -928,6 +937,18 @@ sends the other types. `code` says why:
 | `KAFKA_SEND_TIMEOUT` | The brokers answered nothing within the publish timeout |
 | `KAFKA_TOPIC_UNAVAILABLE` | The host could not prepare the topic |
 | `KAFKA_TOPIC_PARTITIONS` | The topic has fewer partitions than the production profile needs |
+
+A BEST_EFFORT event is not tried again. `brix_event_best_effort_dropped_total` counts it with one of these codes or one
+of the next table, and the log names one event per code every 10 seconds at most, in `event=event.best_effort_dropped`.
+The count says that the host has no confirmation: Kafka may still take an event it has in hand. While Kafka can take none
+of a type, the host drops the type's next events for as long as the last try took, so the other types go on.
+
+| Code | Cause |
+|---|---|
+| `BEST_EFFORT_QUEUE_FULL` | The host held as many of these events as it may |
+| `BEST_EFFORT_HOST_STOPPING` | The host was stopping. Only its log says so (`event=event.best_effort_stopped dropped=N`): by then its metrics cannot be read any more |
+| `KAFKA_RECORD_REJECTED`, `KAFKA_TOPIC_INVALID`, `KAFKA_PAYLOAD_INVALID` | Kafka will never take this event, such as a type whose name makes no valid topic |
+| `KAFKA_SEND_FAILED`, `BEST_EFFORT_SEND_FAILED` | Any other failure; the log has it |
 
 On the in-process test double only the message's key waits, with a code such as `EVENT_SUBSCRIBER_NOT_READY` or
 `EVENT_OWNER_UNAVAILABLE`. A subscription's consumer waits in the same way: it holds back the record's partition, and

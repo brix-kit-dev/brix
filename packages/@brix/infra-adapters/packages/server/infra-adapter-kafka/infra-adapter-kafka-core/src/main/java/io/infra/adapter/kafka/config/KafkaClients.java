@@ -25,6 +25,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.ProducerListener;
 
 import io.infra.adapter.kafka.KafkaClientSettings;
 import io.infra.adapter.kafka.KafkaEventBroker;
@@ -66,6 +67,11 @@ final class KafkaClients implements SmartInitializingSingleton, AutoCloseable {
         // From the context the template takes the meter registry; the bean name is its timer's name.
         template.setApplicationContext(context);
         template.setBeanName("kafkaTemplate");
+        // Spring's own listener logs an error for every record that fails, and the queue of the BEST_EFFORT events can
+        // have a thousand under way. Whoever sends logs its failures: the transport the relay's, the queue one of its
+        // own every ten seconds, the consumer those of the records it parks.
+        template.setProducerListener(new ProducerListener<>() {
+        });
         this.broker = new KafkaEventBroker(Admin.create(settings.configs()), topics,
             KafkaAutoConfiguration.eventSettings(properties), settings.minimumPartitions(), Clock.systemUTC());
     }

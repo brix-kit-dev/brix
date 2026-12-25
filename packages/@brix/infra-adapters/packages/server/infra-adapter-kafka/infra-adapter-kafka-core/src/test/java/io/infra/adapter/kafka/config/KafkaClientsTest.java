@@ -7,6 +7,7 @@
 package io.infra.adapter.kafka.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.lang.management.ManagementFactory;
 import java.time.OffsetDateTime;
@@ -20,9 +21,14 @@ import javax.management.ObjectName;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.producer.Producer;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaAdminOperations;
 import org.springframework.kafka.core.KafkaOperations;
@@ -40,6 +46,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.runtime.orchestrator.event.EventSubscriptionTransport;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxTransport;
+import io.runtime.orchestrator.outbox.OutboxTransportException;
 
 /**
  * The adapter keeps its Kafka clients to itself: the host's container hands out none of them (the event bus's row of
@@ -48,9 +55,22 @@ import io.runtime.orchestrator.outbox.OutboxTransport;
  */
 class KafkaClientsTest {
 
+    private static EmbeddedKafkaBroker kafka;
+
     private final ApplicationContextRunner host = new ApplicationContextRunner()
         .withConfiguration(AutoConfigurations.of(KafkaAutoConfiguration.class))
         .withPropertyValues("brix.infra.kafka.bootstrap-servers=localhost:9");
+
+    @BeforeAll
+    static void startKafka() {
+        kafka = new EmbeddedKafkaKraftBroker(1, 1).brokerProperties(Map.of("auto.create.topics.enable", "false"));
+        kafka.afterPropertiesSet();
+    }
+
+    @AfterAll
+    static void stopKafka() {
+        kafka.destroy();
+    }
 
     @Test
     void theHostsContainerHoldsNoKafkaClient() {
@@ -73,39 +93,54 @@ class KafkaClientsTest {
         ObjectName producer = new ObjectName("kafka.producer:type=app-info,id=timed-host-producer-1");
         ObjectName admins = new ObjectName("kafka.admin.client:type=app-info,id=*");
         MeterRegistry registry = new SimpleMeterRegistry();
-        EmbeddedKafkaBroker kafka = new EmbeddedKafkaKraftBroker(1, 1)
-            .brokerProperties(Map.of("auto.create.topics.enable", "false"));
-        kafka.afterPropertiesSet();
-        try {
-            Set<ObjectName> otherAdmins = jmx.queryNames(admins, null);
-            host.withBean(MeterRegistry.class, () -> registry)
-                .withPropertyValues("spring.application.name=timed-host",
-                    "brix.infra.kafka.bootstrap-servers=" + kafka.getBrokersAsString(),
-                    "brix.infra.kafka.topic-prefix=timed-")
-                .run(context -> {
-                    assertThat(context).hasNotFailed();
-                    context.getBean(OutboxTransport.class).publish(event("event-timed-1"));
+        Set<ObjectName> otherAdmins = jmx.queryNames(admins, null);
+        host.withBean(MeterRegistry.class, () -> registry)
+            .withPropertyValues("spring.application.name=timed-host",
+                "brix.infra.kafka.bootstrap-servers=" + kafka.getBrokersAsString(),
+                "brix.infra.kafka.topic-prefix=timed-")
+            .run(context -> {
+                assertThat(context).hasNotFailed();
+                context.getBean(OutboxTransport.class).publish(event("event-timed-1", "{\"memberId\":1}"));
 
-                    Timer sends = registry.find("spring.kafka.template").tag("name", "kafkaTemplate")
-                        .tag("result", "success").timer();
-                    assertThat(sends).as("the template's timer of successful sends").isNotNull();
-                    assertThat(sends.count()).isEqualTo(1);
-                    assertThat(jmx.isRegistered(producer)).as("a producer named after the application").isTrue();
-                    assertThat(jmx.queryNames(admins, null)).as("the broker view's admin client")
-                        .hasSizeGreaterThan(otherAdmins.size());
-                });
+                Timer sends = registry.find("spring.kafka.template").tag("name", "kafkaTemplate")
+                    .tag("result", "success").timer();
+                assertThat(sends).as("the template's timer of successful sends").isNotNull();
+                assertThat(sends.count()).isEqualTo(1);
+                assertThat(jmx.isRegistered(producer)).as("a producer named after the application").isTrue();
+                assertThat(jmx.queryNames(admins, null)).as("the broker view's admin client")
+                    .hasSizeGreaterThan(otherAdmins.size());
+            });
 
-            assertThat(registry.find("spring.kafka.template").timers()).isEmpty();
-            assertThat(jmx.isRegistered(producer)).as("the producer after the host closed").isFalse();
-            assertThat(jmx.queryNames(admins, null)).as("admin clients after the host closed").isEqualTo(otherAdmins);
-        } finally {
-            kafka.destroy();
-        }
+        assertThat(registry.find("spring.kafka.template").timers()).isEmpty();
+        assertThat(jmx.isRegistered(producer)).as("the producer after the host closed").isFalse();
+        assertThat(jmx.queryNames(admins, null)).as("admin clients after the host closed").isEqualTo(otherAdmins);
     }
 
-    private static CanonicalOutboxMessage event(String eventId) {
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void aRecordKafkaRefusesIsLoggedOnceByWhoeverSendsIt(CapturedOutput output) {
+        // Waits and connections design D388: a thousand BEST_EFFORT events can fail at once.
+        String tooLarge = "\"" + "y".repeat(2_000_000) + "\"";
+        host.withPropertyValues("brix.infra.kafka.bootstrap-servers=" + kafka.getBrokersAsString(),
+                "brix.infra.kafka.topic-prefix=refused-")
+            .run(context -> {
+                OutboxTransport transport = context.getBean(OutboxTransport.class);
+
+                assertThatThrownBy(() -> transport.publish(event("event-refused-1", tooLarge)))
+                    .isInstanceOf(OutboxTransportException.class);
+                assertThatThrownBy(() -> transport.publishAsync(event("event-refused-2", tooLarge)))
+                    .isInstanceOf(OutboxTransportException.class);
+            });
+
+        assertThat(output).contains("event=kafka.send_failed type=MemberAccepted message_id=event-refused-1"
+            + " code=KAFKA_RECORD_REJECTED");
+        assertThat(output).as("the queue logs its own").doesNotContain("event-refused-2");
+        assertThat(output).as("Spring Kafka's line for every record").doesNotContain("Exception thrown when sending");
+    }
+
+    private static CanonicalOutboxMessage event(String eventId, String payload) {
         return new CanonicalOutboxMessage(eventId, eventId, "EVENT", "MemberAccepted", "1.0.0", "CRITICAL",
             "timed-publisher", "TENANT", 910001L, "member-1", OffsetDateTime.parse("2026-12-22T03:00:00Z"),
-            "correlation-" + eventId, null, null, null, "{\"memberId\":1}", 1);
+            "correlation-" + eventId, null, null, null, payload, 1);
     }
 }

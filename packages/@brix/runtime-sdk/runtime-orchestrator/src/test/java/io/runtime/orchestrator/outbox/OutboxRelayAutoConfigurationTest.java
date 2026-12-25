@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.micrometer.core.instrument.MeterRegistry;
@@ -41,8 +42,8 @@ import io.runtime.orchestrator.event.EventSubscriptionTransport;
 import io.runtime.orchestrator.event.EventsEndpoint;
 import io.runtime.orchestrator.event.InProcessEventTransport;
 import io.runtime.orchestrator.event.ParkedEvent;
+import io.runtime.orchestrator.event.QueuedBestEffortSender;
 import io.runtime.orchestrator.event.SubscriptionDelivery;
-import io.runtime.orchestrator.event.TransportBestEffortSender;
 import io.runtime.orchestrator.event.conformance.TestStores;
 import io.runtime.orchestrator.tracing.MessageTracing;
 
@@ -269,8 +270,35 @@ class OutboxRelayAutoConfigurationTest {
 
             assertTrue(context.getBean(OutboxRelayGroup.class).isRunning(), "the relay delivers through the double");
             assertFalse(context.getBean(EventSubscriptionGroup.class).isRunning(), "no subscription is consumed");
-            assertTrue(context.getBean(BestEffortEventSender.class) instanceof TransportBestEffortSender);
         }
+    }
+
+    @Test
+    void bestEffortEventsLeaveFromTheHostsQueueWhichRunsWithTheHostAndCountsWhatItDrops() {
+        List<String> sent = new CopyOnWriteArrayList<>();
+        QueuedBestEffortSender queue;
+        MeterRegistry meters = new SimpleMeterRegistry();
+        CanonicalOutboxMessage event = new CanonicalOutboxMessage("event-1", "event-1", "EVENT", "Heartbeat", "1.0.0",
+            "BEST_EFFORT", "test-owner", "PLATFORM", null, "heartbeat",
+            OffsetDateTime.parse("2026-12-25T03:00:00Z"), "correlation-1", null, null, null, "{}", 0);
+        try (AnnotationConfigApplicationContext context = relayContext(Map.of())) {
+            context.registerBean(OutboxTransport.class, () -> message -> sent.add(message.eventId()));
+            context.registerBean(EventSubscriptionTransport.class, UnreachableBroker::new);
+            context.registerBean(MeterRegistry.class, () -> meters);
+            context.refresh();
+
+            BestEffortEventSender sender = context.getBean(BestEffortEventSender.class);
+            queue = context.getBean(QueuedBestEffortSender.class);
+            assertTrue(sender == queue && queue.isRunning());
+            assertEquals(0, meters.get("brix.event.best_effort.oldest.age").gauge().value());
+            sender.send(event);
+        }
+
+        assertEquals(List.of("event-1"), sent, "the stopping host sent what it held");
+        assertFalse(queue.isRunning());
+        queue.send(event);
+        assertEquals(1, meters.get("brix.event.best_effort.dropped").tags("type", "Heartbeat", "code",
+            "BEST_EFFORT_HOST_STOPPING").counter().count());
     }
 
     @Test

@@ -29,10 +29,12 @@ import io.runtime.orchestrator.command.CommandProviders;
 import io.runtime.orchestrator.command.MicrometerCommandMetrics;
 import io.runtime.orchestrator.command.OwnerCommandIdempotency;
 import io.runtime.orchestrator.endpoint.OwnerEndpointIdempotency;
+import io.runtime.orchestrator.event.BestEffortEventMetrics;
 import io.runtime.orchestrator.event.BestEffortEventSender;
-import io.runtime.orchestrator.event.TransportBestEffortSender;
+import io.runtime.orchestrator.event.MicrometerBestEffortEventMetrics;
 import io.runtime.orchestrator.event.MicrometerEventSubscriptionMetrics;
 import io.runtime.orchestrator.event.PluginEventSubscribers;
+import io.runtime.orchestrator.event.QueuedBestEffortSender;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
 import io.runtime.orchestrator.tracing.MessageTracing;
@@ -133,12 +135,15 @@ public class OutboxRelayAutoConfiguration {
 
     /**
      * BEST_EFFORT events skip the outbox but go out through the relay's transport, so the same subscriptions
-     * receive them (Kafka design §14 K21).
+     * receive them (Kafka design §14 K21). They leave from a queue, so the call that published one does not wait for
+     * the broker (waits and connections design §3.3, D388).
      */
     @Bean
-    @ConditionalOnMissingBean
-    public BestEffortEventSender bestEffortEventSender(ObjectProvider<OutboxTransport> transport) {
-        return new TransportBestEffortSender(transport::getObject);
+    @ConditionalOnMissingBean(BestEffortEventSender.class)
+    public QueuedBestEffortSender bestEffortEventSender(ObjectProvider<OutboxTransport> transport,
+            ObjectProvider<BestEffortEventMetrics> metrics) {
+        return new QueuedBestEffortSender(transport::getObject,
+            metrics.getIfAvailable(() -> BestEffortEventMetrics.NOOP));
     }
 
     /**
@@ -185,6 +190,12 @@ public class OutboxRelayAutoConfiguration {
         @ConditionalOnMissingBean
         EventSubscriptionMetricsFactory eventSubscriptionMetricsFactory(ObjectProvider<MeterRegistry> registry) {
             return MicrometerEventSubscriptionMetrics.factory(registry::getIfAvailable);
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        BestEffortEventMetrics bestEffortEventMetrics(ObjectProvider<MeterRegistry> registry) {
+            return new MicrometerBestEffortEventMetrics(registry::getIfAvailable);
         }
 
         @Bean

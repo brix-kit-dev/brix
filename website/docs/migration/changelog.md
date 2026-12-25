@@ -2303,6 +2303,29 @@ All notable changes to Brix Framework are documented here.
 - **The address in an audit record is never looked up as a name.** `RequestMetadataMasking.maskAddress` took
   `999.1.1.1` for an address, which the JDK asks the DNS server for, so whoever sent such an `X-Forwarded-For` made the
   audited call wait for that server. It now takes strict addresses only.
+- **Publishing an event that may be lost waits for nobody** (root BRX-RS-RESILIENCE-001, MESSAGE-019; standard-link
+  plan queue item 52, point 52a, D388). The call that published a BEST_EFFORT event sent it itself, after its commit
+  and with its database connection still in hand, and waited for Kafka's answer. While the brokers did not answer, that
+  took 30 seconds: 17 such calls held every connection the host has for new work, and other calls answered 503. The
+  event now goes into a queue of the host's and the call ends. One thread hands the events to Kafka, in their order,
+  and does not wait for an answer before the next one.
+  - The host holds 1,000 of these events and 16 MB of them at most, until Kafka has answered. It drops what comes on top
+    of that, what Kafka does not take, and what Kafka has not answered 5 seconds after the host began to stop. A unit of
+    work that publishes thousands of them at once loses most of them, even while Kafka is well: publish fewer per unit of
+    work, or declare the type `STANDARD`.
+  - While Kafka can take none of a type, such as one whose topic is gone, the host drops the type's next events for as
+    long as the last try took, and the other types go on.
+  - BEST_EFFORT events with the same key keep their order only among those one host publishes.
+  - New meters: `brix_event_best_effort_dropped_total{type,code}`, and `brix_event_best_effort_oldest_age_seconds`, how
+    long the host has held its oldest one. The log names one dropped event per code every 10 seconds at most
+    (`event=event.best_effort_dropped`).
+  - The host no longer logs Spring Kafka's `Exception thrown when sending a message` for every record that fails. A
+    message of an outbox that Kafka does not take is logged as `event=kafka.send_failed`, with its id and code instead of
+    its content.
+  - In automated tests on the in-process transport, a BEST_EFFORT event reaches its subscribers on the queue's thread:
+    wait for it instead of expecting it when the call returns.
+  - `QueuedBestEffortSender` takes the place of `TransportBestEffortSender`, and `OutboxTransport` has
+    `publishAsync`, which publishes and waits unless the transport does better.
 
 ---
 

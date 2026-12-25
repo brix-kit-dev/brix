@@ -180,10 +180,12 @@ final class OwnerOutboxEventBus implements EventBusCapability {
     }
 
     /**
-     * Sends a BEST_EFFORT event without the outbox (root BRX-RS-MESSAGE-019; Kafka design §14 K21). The runtime
-     * binds the producer, and the tenant of a TENANT event must be one the Owner's unit of work reaches, as for the
-     * outbox's events: the envelope is the runtime's, not what the event says about itself (multi-tenant §10).
-     * Inside a transaction the event leaves after it commits, and not at all when it rolls back.
+     * Hands a BEST_EFFORT event to its sender, without the outbox (root BRX-RS-MESSAGE-019; Kafka design §14 K21). The
+     * runtime binds the producer, and the tenant of a TENANT event must be one the Owner's unit of work reaches, as for
+     * the outbox's events: the envelope is the runtime's, not what the event says about itself (multi-tenant §10).
+     * Inside a transaction the event is handed over after it commits, and not at all when it rolls back. The sender
+     * returns at once: the call, which still holds its connection then, does not wait for the broker (waits and
+     * connections design §3.3).
      */
     private void publishBestEffort(IntegrationEvent event, String eventType, PluginManifest.EventPublish publication,
             String partitionKey) {
