@@ -245,7 +245,12 @@ public final class EventSubscriptionGroup implements SmartLifecycle {
     private void countParked() {
         try {
             Map<String, List<ParkedEvent>> parked = broker.parked(PARKED_COUNT_LIMIT);
-            subscriptionMetrics.forEach((name, meters) -> meters.recordParkedNow(parked.getOrDefault(name, List.of()).size()));
+            subscriptionMetrics.forEach((name, meters) -> {
+                List<ParkedEvent> events = parked.get(name);
+                if (events != null) {
+                    meters.recordParkedNow(events.size());
+                }
+            });
         } catch (RuntimeException failure) {
             log.debug("event=event.parked_count_failed", failure);
         }

@@ -25,6 +25,10 @@ import java.util.concurrent.CompletionStage;
  * Deliveries are at least once: a handler sees an event again after a failure, and the runtime's
  * inbox skips one it has already committed (root MESSAGE-025).</p>
  *
+ * <p>Events with the same partition key come one after another, in the order they were published. Those of different keys
+ * come at the same time, to this one object: keep nothing in its fields, and guard a row that two of them can change with
+ * a version or a lock (root MESSAGE-027).</p>
+ *
  * @param <E> payload type
  * @author Runtime SDK Team
  * @since 3.0.10

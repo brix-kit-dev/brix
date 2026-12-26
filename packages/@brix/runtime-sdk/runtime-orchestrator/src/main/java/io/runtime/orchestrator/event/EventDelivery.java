@@ -86,6 +86,7 @@ public final class EventDelivery {
     private final EventDeliveryScopes scopes;
     private final MessageTracing tracing;
     private final CommandDelivery commands;
+    private final DeliveryPlaces places;
     private volatile boolean stopped;
 
     /**
@@ -118,6 +119,15 @@ public final class EventDelivery {
         this.scopes = Objects.requireNonNull(scopes, "scopes must not be null");
         this.tracing = Objects.requireNonNull(tracing, "tracing must not be null");
         this.commands = Objects.requireNonNull(commands, "commands must not be null");
+        this.places = new DeliveryPlaces(owners::connectionsForNewWork);
+    }
+
+    /**
+     * The places of the host's deliveries, which the subscriptions and the operators' replays take before they call
+     * {@link #deliverTo} (waits and connections design §3.2).
+     */
+    DeliveryPlaces places() {
+        return places;
     }
 
     /**
@@ -129,8 +139,12 @@ public final class EventDelivery {
         return subscribers.ready();
     }
 
-    /** Tells handlers still running, through their cancellation signal, that the runtime no longer waits for them. */
+    /**
+     * Starts no further delivery, of whichever subscription, and tells handlers still running, through their cancellation
+     * signal, that the runtime no longer waits for them.
+     */
     public void stop() {
+        places.close();
         stopped = true;
         commands.stop();
     }
@@ -154,12 +168,16 @@ public final class EventDelivery {
             commands.discarded(pluginId, handlerId, message, errorCode);
             return;
         }
-        boolean keepsInbox = subscribers.subscriptions().stream()
-            .anyMatch(declared -> is(declared, pluginId, handlerId) && declared.subscription().persistentInbox());
-        if (keepsInbox) {
+        if (keepsInbox(subscription)) {
             TenantScopes.within(EventDeliveryScopes.envelope(message).tenantScope(), () -> owners.readWrite(pluginId,
                 deadline, () -> inbox.insertProcessed(pluginId, handlerId, message)));
         }
+    }
+
+    /** Whether the subscriber recognises a message it has handled: a command's provider always does. */
+    boolean keepsInbox(ConsumedSubscription subscription) {
+        return subscription.command() || subscribers.subscriptions().stream().anyMatch(declared ->
+            is(declared, subscription.pluginId(), subscription.handlerId()) && declared.subscription().persistentInbox());
     }
 
     /**

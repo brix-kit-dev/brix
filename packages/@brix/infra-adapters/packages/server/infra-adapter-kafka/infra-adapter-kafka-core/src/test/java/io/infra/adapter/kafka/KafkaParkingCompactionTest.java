@@ -184,8 +184,8 @@ class KafkaParkingCompactionTest {
     }
 
     private KafkaParkingLot lot(java.util.function.Supplier<Consumer<String, String>> readers) {
-        KafkaParkingLot lot = new KafkaParkingLot(new KafkaTemplate<>(producers), topics, readers, envelopes, settings,
-            Clock.systemUTC());
+        KafkaParkingLot lot = new KafkaParkingLot(new KafkaTemplate<>(producers), topics, readers, broker::ends, envelopes,
+            settings, Clock.systemUTC());
         lots.add(lot);
         return lot;
     }

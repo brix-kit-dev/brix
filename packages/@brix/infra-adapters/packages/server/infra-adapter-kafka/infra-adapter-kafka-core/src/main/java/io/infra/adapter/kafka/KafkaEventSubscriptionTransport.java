@@ -17,6 +17,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.CooperativeStickyAssignor;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -72,8 +73,8 @@ public final class KafkaEventSubscriptionTransport implements EventSubscriptionT
         this.clientConfigs = Map.copyOf(Objects.requireNonNull(clientConfigs, "clientConfigs must not be null"));
         this.envelopes = new CanonicalEnvelopeCodec(Objects.requireNonNull(objectMapper, "objectMapper must not be null"));
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
-        this.parking = new KafkaParkingLot(producer, topics, () -> new KafkaConsumer<>(readerConfigs()), envelopes,
-            settings, clock);
+        this.parking = new KafkaParkingLot(producer, topics, () -> new KafkaConsumer<>(readerConfigs()), broker::ends,
+            envelopes, settings, clock);
         // A subscription is registered when the host that first runs it starts: everything this host publishes is
         // later, and the minute covers clocks a little apart (Kafka design D32).
         this.registeredAt = () -> Instant.ofEpochMilli(java.lang.management.ManagementFactory.getRuntimeMXBean().getStartTime())
@@ -144,6 +145,10 @@ public final class KafkaEventSubscriptionTransport implements EventSubscriptionT
         configs.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
         configs.put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, settings.maxPollRecords());
         configs.put(ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG, (int) KafkaSubscriptionConsumer.SESSION_TIMEOUT.toMillis());
+        configs.put(ConsumerConfig.HEARTBEAT_INTERVAL_MS_CONFIG, (int) KafkaSubscriptionConsumer.HEARTBEAT.toMillis());
+        // When a host joins or leaves, only the partitions that change hands stop. The client's own first choice takes all
+        // of them from every host, and what comes to a host waits until it knows what is parked of it.
+        configs.put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, CooperativeStickyAssignor.class.getName());
         configs.put(ConsumerConfig.ALLOW_AUTO_CREATE_TOPICS_CONFIG, false);
         configs.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
         configs.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);

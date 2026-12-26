@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -81,8 +82,9 @@ class OrderCorrectionsTest {
             SampleOrderRepository.class.getClassLoader(), new Class<?>[] {SampleOrderRepository.class},
             (proxy, method, arguments) -> switch (method.getName()) {
                 case "findById" -> Optional.ofNullable(stored.get((Long) arguments[0]));
-                case "save" -> {
+                case "saveAndFlush" -> {
                     SampleOrder order = (SampleOrder) arguments[0];
+                    takeNextVersion(order);
                     stored.put(order.getId(), order);
                     yield order;
                 }
@@ -99,6 +101,13 @@ class OrderCorrectionsTest {
                 throw new UnsupportedOperationException("the runtime opens the contract call's unit of work");
             }
         };
+    }
+
+    /** As the database does when a change is flushed. */
+    private static void takeNextVersion(SampleOrder order) throws ReflectiveOperationException {
+        Field version = SampleOrder.class.getDeclaredField("version");
+        version.setAccessible(true);
+        version.setLong(order, order.version() + 1);
     }
 
     private EventBusCapability bus() {

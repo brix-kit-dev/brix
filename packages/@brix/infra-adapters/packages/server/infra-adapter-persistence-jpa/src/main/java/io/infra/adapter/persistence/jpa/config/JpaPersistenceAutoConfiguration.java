@@ -271,9 +271,10 @@ public class JpaPersistenceAutoConfiguration {
             ObjectProvider<ConnectionAcquisition> acquisition) {
         return () -> {
             ConnectionPoolBudget.checkReadLimit(dataSource, properties.getTransactionTimeout());
-            ConnectionPoolBudget.apply(dataSource, ownerPersistenceUnits.connectionDemand(),
+            ownerPersistenceUnits.setConnectionsForNewWork(ConnectionPoolBudget.apply(dataSource,
+                ownerPersistenceUnits.connectionDemand(),
                 ownerPersistenceUnits.longestQueryChain(queries.getIfAvailable(QueryRuntime::unconfigured).maxDepth()),
-                acquisition.getIfAvailable());
+                acquisition.getIfAvailable()));
         };
     }
 

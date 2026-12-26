@@ -29,6 +29,20 @@ public interface ReceivedRecord {
     long offset();
 
     /**
+     * What the record's sender wants handled in order: records with the same key go one after another.
+     *
+     * @return the key, or {@code null} when the record has none and so waits for no other
+     */
+    String key();
+
+    /**
+     * When the record was sent, as the broker says, which is what its retention counts from.
+     *
+     * @return the time in milliseconds since 1970
+     */
+    long sentAt();
+
+    /**
      * What the record holds.
      *
      * @return the bytes of its message, as the broker counts them
@@ -41,6 +55,15 @@ public interface ReceivedRecord {
      * @return the message, or {@code null} when the record is no message envelope, so that nothing can deliver it
      */
     CanonicalOutboxMessage message();
+
+    /**
+     * Whether the subscription has the record parked already, as after a restart, or a move to this host, that reads it
+     * again. This host's own list answers, without asking the broker.
+     *
+     * @param message what {@link #message()} returned
+     * @return whether it is parked
+     */
+    boolean isParked(CanonicalOutboxMessage message);
 
     /**
      * Keeps the record in the subscription's parking place.

@@ -9,22 +9,24 @@ package io.runtime.orchestrator.event;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.Deque;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
+import java.util.NavigableSet;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Predicate;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,24 +35,30 @@ import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 
 /**
- * What one subscription has read on this host and not finished (waits and connections design §3.2, D387).
+ * What one subscription has read on this host and not finished (waits and connections design §3.2, D387, D395).
  *
  * <p>The broker's adapter reads on a thread of its own and runs no handler. It puts what it has read in here, asks which
- * partitions it may read on and which positions to keep, and says which partitions the host is losing. Workers take the
- * messages out, deliver them ({@link SubscriptionDelivery}) and park what cannot be delivered. So a handler that is slow,
- * or never comes back, does not cost the host its place in the group.</p>
+ * partitions it may read on and which positions to keep, and says which partitions come and go. Workers take the messages
+ * out, deliver them ({@link SubscriptionDelivery}) and park what cannot be delivered. So a handler that is slow, or never
+ * comes back, does not cost the host its place in the group.</p>
  *
  * <ul>
- *   <li>The messages of a partition go one after another: one that failed is tried again, or parked, before the next one
- *   starts (root BRX-RS-MESSAGE-027). One message of the subscription is delivered at a time.</li>
+ *   <li>The messages of one key go one after another: one that failed is tried again, or parked, before the next one
+ *   starts (root BRX-RS-MESSAGE-027). Messages of different keys do not wait for each other. How many are in handlers at
+ *   once the host's {@link DeliveryPlaces} say.</li>
  *   <li>The position of a partition is that of its first unfinished message, so all that lie before it are done. A host
- *   that takes the partition over begins there, and the inbox recognises what was done already (MESSAGE-025).</li>
- *   <li>A partition is read on until {@value #READ_AHEAD} of its messages are here, or its share of the
- *   {@value #MEGABYTES} MB that the subscription may hold on a host.</li>
- *   <li>A message whose handler does not come back is parked, its thread is given up and another one goes on. A
- *   subscription that has given up {@value #GIVES_UP} threads leaves the group on this host, so that a broken handler does
- *   not take one thread after another: other hosts may go on, and the broker keeps what nobody takes. A thread counts until
- *   it is back and an hour has passed.</li>
+ *   that takes the partition over begins there, and the inbox recognises what was done already (MESSAGE-025). What was
+ *   parked already no inbox knows: it is looked up before every try and left out. So nothing of a partition starts before
+ *   this host knows what is parked.</li>
+ *   <li>A partition is read on until it is full: {@value #AHEAD} records past its first unfinished message, or its share
+ *   of the {@value #MEGABYTES} MB that the subscription may hold on a host. Until then a message that keeps failing does
+ *   not stop the others of its partition. How soon that is depends on what comes behind it on its key: with twelve
+ *   partitions four messages of the largest size fill the share, small ones may take days.</li>
+ *   <li>A message whose handler does not come back is parked, its thread is given up and another one goes on. When that has
+ *   happened {@value #GIVES_UP} times this host leaves the subscription's group, so that a broken handler does not take one
+ *   thread after another: other hosts may go on, and the broker keeps what nobody takes. Threads of messages that were in
+ *   handlers together count as one time: what they all wait for may be away for a moment only. A time counts until its
+ *   threads are back and an hour has passed.</li>
  *   <li>What comes of a delivery whose partition has moved meanwhile does not count: the message is the next host's.</li>
  *   <li>A host that stood still for longer than the group waits for a member may have lost its partitions without knowing.
  *   It starts nothing and parks nothing until the broker has taken a position from it. A host that only does not reach
@@ -61,31 +69,54 @@ public final class SubscriptionWindow {
 
     /** How long before a message is parked again that its parking place did not take. */
     public static final Duration PARK_RETRY = Duration.ofSeconds(5);
-    /** How many unfinished messages of a partition are kept here; the adapter reads it no further meanwhile. */
-    static final int READ_AHEAD = 100;
+    /** How many records a partition is read past its first unfinished message. */
+    static final int AHEAD = 10_000;
+    /** The same without an inbox: what was done past it would be done again after a crash. */
+    static final int AHEAD_WITHOUT_INBOX = 100;
     /** What the unfinished messages may hold together, as the broker counts it. The partitions share it equally. */
     static final int MEGABYTES = 12;
-    /** How many threads a subscription may have given up before this host leaves it to the others. */
+    /** How often threads of a subscription have been given up when this host leaves it to the others. */
     static final int GIVES_UP = 4;
     /** How long a thread that was given up counts at least, also when it is back. */
     static final Duration COUNTS_FOR = Duration.ofHours(1);
     /** How long a worker without work stays. */
     private static final Duration IDLE = Duration.ofMinutes(1);
+    /** Why something that came of a message does not count on this host. */
+    private static final String GONE = "its partition moved or is read again";
+
+    private static final Comparator<Entry> BY_PLACE =
+        Comparator.comparingInt((Entry entry) -> entry.record.partition()).thenComparingLong(entry -> entry.record.offset());
+    private static final Comparator<Entry> OLDEST_FIRST =
+        Comparator.comparingLong((Entry entry) -> entry.record.sentAt()).thenComparing(BY_PLACE);
+    private static final Comparator<Entry> DUE_FIRST =
+        Comparator.comparing((Entry entry) -> entry.due).thenComparing(BY_PLACE);
+    private static final Comparator<Entry> FAILED_FIRST =
+        Comparator.comparing((Entry entry) -> entry.failedFirst).thenComparing(BY_PLACE);
 
     private static final Logger log = LoggerFactory.getLogger(SubscriptionWindow.class);
 
     private final ConsumedSubscription subscription;
     private final SubscriptionDelivery delivery;
+    private final DeliveryPlaces places;
+    private final DeliveryPlaces.Line line = this::next;
+    private final int ahead;
     private final Duration standstill;
     private final Clock clock;
     private final ExecutorService workers;
 
-    // This object's monitor guards everything below. Nobody talks to the database or the broker while holding it.
+    // This object's monitor guards everything below. Nobody talks to the database or the broker while holding it, and
+    // nobody asks for a place: the places take their own monitor before this one.
     private final NavigableMap<Integer, Partition> partitions = new TreeMap<>();
+    /** The deliveries under way, the first to begin first. */
+    private final Set<Turn> turns = new LinkedHashSet<>();
+    /** What is to be parked, and what a worker is parking now, if one is. */
+    private final NavigableSet<Entry> toPark = new TreeSet<>(DUE_FIRST);
+    private Entry parking;
+    /** The unfinished messages that have failed. */
+    private final NavigableSet<Entry> failing = new TreeSet<>(FAILED_FIRST);
+    /** The deliveries whose threads were given up and count, and how often that has happened so far, counted or not. */
     private final List<Turn> givenUp = new ArrayList<>();
-    /** What a worker is at, or {@code null}. */
-    private Turn turn;
-    private int servedLast = -1;
+    private int timesGivenUp;
     private boolean stopped;
     private Instant readLast;
     /** Whether the broker has to take a position before anything starts, after a standstill. */
@@ -98,19 +129,34 @@ public final class SubscriptionWindow {
      *
      * @param subscription the subscription
      * @param delivery delivers its messages
+     * @param places the host's places for deliveries
+     * @param keepsInbox whether the subscriber recognises a message it has handled
      * @param standstill how long the broker's group waits for a member it does not hear from
      * @param clock the host's clock
      */
-    public SubscriptionWindow(ConsumedSubscription subscription, SubscriptionDelivery delivery, Duration standstill,
-            Clock clock) {
+    SubscriptionWindow(ConsumedSubscription subscription, SubscriptionDelivery delivery, DeliveryPlaces places,
+            boolean keepsInbox, Duration standstill, Clock clock) {
+        this(subscription, delivery, places, keepsInbox, standstill, clock, workers(subscription));
+    }
+
+    /** With workers of its own, for a test that has to know when they are done. */
+    SubscriptionWindow(ConsumedSubscription subscription, SubscriptionDelivery delivery, DeliveryPlaces places,
+            boolean keepsInbox, Duration standstill, Clock clock, ExecutorService workers) {
         this.subscription = Objects.requireNonNull(subscription, "subscription must not be null");
         this.delivery = Objects.requireNonNull(delivery, "delivery must not be null");
+        this.places = Objects.requireNonNull(places, "places must not be null");
+        this.ahead = keepsInbox ? AHEAD : AHEAD_WITHOUT_INBOX;
         this.standstill = Objects.requireNonNull(standstill, "standstill must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
+        this.workers = Objects.requireNonNull(workers, "workers must not be null");
         this.readLast = clock.instant();
+        places.join(subscription.pluginId(), line);
+    }
+
+    private static ExecutorService workers(ConsumedSubscription subscription) {
         AtomicInteger number = new AtomicInteger();
-        this.workers = new ThreadPoolExecutor(0, Integer.MAX_VALUE, IDLE.toSeconds(), TimeUnit.SECONDS,
-            new SynchronousQueue<>(), work -> {
+        return new ThreadPoolExecutor(0, Integer.MAX_VALUE, IDLE.toSeconds(), TimeUnit.SECONDS, new SynchronousQueue<>(),
+            work -> {
                 Thread worker = new Thread(work, "brix-event-" + subscription.name() + "-" + number.incrementAndGet());
                 worker.setDaemon(true);
                 return worker;
@@ -126,38 +172,59 @@ public final class SubscriptionWindow {
     }
 
     /**
+     * Partitions are this host's from now on. They are read, but nothing of them starts before {@link #parkedKnown}.
+     *
+     * @param numbers the partitions' numbers
+     */
+    public synchronized void assigned(Collection<Integer> numbers) {
+        drop(numbers);
+        numbers.forEach(number -> partitions.put(number, new Partition()));
+    }
+
+    /**
+     * This host knows now what of these partitions was parked before it got them, so their messages may start.
+     *
+     * @param numbers the partitions' numbers
+     */
+    public void parkedKnown(Collection<Integer> numbers) {
+        synchronized (this) {
+            numbers.stream().map(partitions::get).filter(Objects::nonNull).forEach(partition -> partition.starts = true);
+        }
+        goOn();
+    }
+
+    /**
      * Takes in what the adapter has read. The adapter calls this each time it has asked the broker, also when nothing
      * came: messages whose next try has come start here too.
      *
      * @param records the records, those of a partition in the order of their offsets
      * @throws RuntimeException or an Error, what has escaped a delivery since: the adapter begins again
      */
-    public synchronized void read(Collection<? extends ReceivedRecord> records) {
-        throwWhatEscaped();
-        unproven |= stoodStill();
-        readLast = clock.instant();
-        for (ReceivedRecord record : records) {
-            partitions.computeIfAbsent(record.partition(), partition -> new Partition(record.offset())).add(record);
+    public void read(Collection<? extends ReceivedRecord> records) {
+        synchronized (this) {
+            throwWhatEscaped();
+            unproven |= stoodStill();
+            readLast = clock.instant();
+            records.forEach(this::add);
+            // Without a position here there is nothing to start, and nothing that could prove anything.
+            unproven &= partitions.values().stream().anyMatch(partition -> partition.position() != Partition.UNREAD);
         }
-        // Without a message here there is nothing to start, and no position that could prove anything.
-        unproven &= !partitions.isEmpty();
-        start();
+        goOn();
     }
 
     /**
-     * Whether the adapter may read a partition on: not while its first message is failing, nor while it is full.
+     * Whether the adapter may read a partition on: not while it is full.
      *
      * @param partition the partition's number
      * @return whether to read it
      */
     public synchronized boolean reads(int partition) {
         Partition read = partitions.get(partition);
-        Entry first = read == null ? null : read.unfinished.peekFirst();
-        return first == null || first.failedFirst == null && !isFull(read);
+        return read == null || !isFull(read);
     }
 
     /**
-     * Whether a partition is not read on only because it is full, so there may be room again at any moment.
+     * Whether a partition is full, so there may be room again at any moment.
      *
      * @return whether one is
      */
@@ -174,8 +241,9 @@ public final class SubscriptionWindow {
     public synchronized Map<Integer, Long> positions() {
         Map<Integer, Long> positions = new TreeMap<>();
         partitions.forEach((number, partition) -> {
-            if (unproven || partition.position() != partition.kept) {
-                positions.put(number, partition.position());
+            long position = partition.position();
+            if (position != Partition.UNREAD && (unproven || position != partition.kept)) {
+                positions.put(number, position);
             }
         });
         return positions;
@@ -186,15 +254,17 @@ public final class SubscriptionWindow {
      *
      * @param positions what {@link #positions()} returned
      */
-    public synchronized void kept(Map<Integer, Long> positions) {
-        positions.forEach((number, position) -> {
-            Partition partition = partitions.get(number);
-            if (partition != null) {
-                partition.kept = position;
-            }
-        });
-        unproven = false;
-        start();
+    public void kept(Map<Integer, Long> positions) {
+        synchronized (this) {
+            positions.forEach((number, position) -> {
+                Partition partition = partitions.get(number);
+                if (partition != null) {
+                    partition.kept = position;
+                }
+            });
+            unproven = false;
+        }
+        goOn();
     }
 
     /**
@@ -206,17 +276,21 @@ public final class SubscriptionWindow {
      * @param atMost how long to wait for what is under way
      */
     public synchronized void handOver(Collection<Integer> leaving, Duration atMost) {
-        leaving.stream().map(partitions::get).filter(Objects::nonNull).forEach(partition -> partition.leaving = true);
+        leaving.stream().map(partitions::get).filter(Objects::nonNull).forEach(partition -> partition.starts = false);
         long end = System.nanoTime() + atMost.toNanos();
         try {
-            for (long left = atMost.toNanos(); left > 0 && (isAt(leaving) || parks(leaving));
-                    left = end - System.nanoTime()) {
+            long left = atMost.toNanos();
+            while (left > 0 && (isDelivering(leaving) || isParking(leaving))) {
                 TimeUnit.NANOSECONDS.timedWait(this, left);
+                left = end - System.nanoTime();
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         }
-        leaving.stream().map(partitions::get).filter(Objects::nonNull).forEach(partition -> partition.left = true);
+        leaving.stream().map(partitions::get).filter(Objects::nonNull).forEach(partition -> {
+            partition.left = true;
+            partition.unfinished.values().forEach(toPark::remove);
+        });
     }
 
     /**
@@ -228,9 +302,14 @@ public final class SubscriptionWindow {
         for (Integer number : gone) {
             Partition partition = partitions.remove(number);
             if (partition != null) {
-                partition.unfinished.forEach(entry -> entry.dropped = true);
-                // A thread that does not come back keeps its message for ever, and the partition with it.
-                partition.unfinished.clear();
+                partition.unfinished.values().forEach(entry -> {
+                    entry.dropped = true;
+                    toPark.remove(entry);
+                    if (entry.failedFirst != null) {
+                        failing.remove(entry);
+                    }
+                });
+                partition.clear();
             }
         }
     }
@@ -242,6 +321,7 @@ public final class SubscriptionWindow {
 
     /** Lets the workers go once they are done. The window is not used again. */
     public void close() {
+        places.leave(line);
         workers.shutdown();
     }
 
@@ -251,29 +331,33 @@ public final class SubscriptionWindow {
      * @return whether one is
      */
     public synchronized boolean isAtWork() {
-        return turn != null || parks(partitions.keySet());
+        return !turns.isEmpty() || parking != null || isParking(partitions.keySet());
     }
 
     /**
-     * Whether this host has given up too many threads of the subscription to go on, and is done with what it began: the
+     * Whether this host has given up threads of the subscription too often to go on, and is done with what it began: the
      * adapter leaves the group until {@link #mayJoin()}. What its parking place does not take is left to the next host.
      *
      * @return whether to leave now
      */
     public synchronized boolean isToLeave() {
-        return !mayJoin() && turn == null && partitions.values().stream()
-            .flatMap(partition -> partition.unfinished.stream()).allMatch(entry -> entry.parksAs == null || entry.refused);
+        return !mayJoin() && turns.isEmpty() && parking == null && toPark.stream().allMatch(entry -> entry.refused);
     }
 
     /**
-     * Whether so few threads are given up that the subscription can be consumed on this host.
+     * Whether threads were given up so rarely that the subscription can be consumed on this host.
      *
      * @return whether it can
      */
     public synchronized boolean mayJoin() {
         Instant now = clock.instant();
         givenUp.removeIf(lost -> lost.back && !now.isBefore(lost.givenUpAt.plus(COUNTS_FOR)));
-        return givenUp.size() < GIVES_UP;
+        return timesStuck() < GIVES_UP;
+    }
+
+    /** How often threads were given up that still count. */
+    private int timesStuck() {
+        return (int) givenUp.stream().mapToInt(lost -> lost.givenUpBefore).distinct().count();
     }
 
     /**
@@ -283,12 +367,9 @@ public final class SubscriptionWindow {
      */
     public synchronized State state() {
         Instant now = clock.instant();
-        List<Entry> unfinished = partitions.values().stream().flatMap(partition -> partition.unfinished.stream()).toList();
-        Duration failing = unfinished.stream().map(entry -> entry.failedFirst).filter(Objects::nonNull)
-            .min(Comparator.naturalOrder()).map(since -> Duration.between(since, now)).orElse(Duration.ZERO);
-        boolean handling = turn != null && turn.parksAs == null;
-        return new State(unfinished.size(), handling ? 1 : 0, handling ? Duration.between(turn.since, now) : Duration.ZERO,
-            failing, givenUp.size());
+        return new State(partitions.values().stream().mapToInt(partition -> partition.unfinished.size()).sum(), turns.size(),
+            turns.isEmpty() ? Duration.ZERO : Duration.between(turns.iterator().next().since, now),
+            failing.isEmpty() ? Duration.ZERO : Duration.between(failing.first().failedFirst, now), timesStuck());
     }
 
     /**
@@ -298,9 +379,24 @@ public final class SubscriptionWindow {
      * @param handling messages in a handler
      * @param handlingFor how long the one that has been there longest has been in its handler
      * @param failingFor how long ago the message failed first that has been failing longest
-     * @param givenUp threads given up that count against the subscription
+     * @param timesStuck how often threads were given up that count against the subscription
      */
-    public record State(int unfinished, int handling, Duration handlingFor, Duration failingFor, int givenUp) {
+    public record State(int unfinished, int handling, Duration handlingFor, Duration failingFor, int timesStuck) {
+    }
+
+    private void add(ReceivedRecord record) {
+        Partition partition = partitions.get(record.partition());
+        if (partition == null) {
+            throw new IllegalStateException("a record of partition " + record.partition() + ", which this host does not have");
+        }
+        if (record.offset() < partition.next) {
+            // The broker has lost records, also some this host has read, and goes on from an earlier position.
+            assigned(List.of(record.partition()));
+            Partition again = partitions.get(record.partition());
+            again.starts = partition.starts;
+            partition = again;
+        }
+        partition.add(record);
     }
 
     private void throwWhatEscaped() {
@@ -318,191 +414,329 @@ public final class SubscriptionWindow {
         return Duration.between(readLast, clock.instant()).compareTo(standstill) > 0;
     }
 
-    /** Whether a worker is at a message of these partitions. */
-    private boolean isAt(Collection<Integer> numbers) {
-        return turn != null && !turn.entry.dropped && numbers.contains(turn.entry.record.partition());
-    }
-
-    /** Whether a message of these partitions is parked as soon as a worker is free. */
-    private boolean parks(Collection<Integer> numbers) {
-        Instant now = clock.instant();
-        return escaped == null && !unproven && !stoodStill() && numbers.stream().map(partitions::get)
-            .filter(Objects::nonNull).filter(partition -> !partition.left)
-            .map(partition -> partition.unfinished.peekFirst()).filter(Objects::nonNull)
-            .anyMatch(first -> first.isToParkAtOnce() && !now.isBefore(first.due));
+    /** Whether anything may start or be parked: not after a standstill, nor before the adapter knows what has escaped. */
+    private boolean isSteady() {
+        return escaped == null && !unproven && !stoodStill();
     }
 
     private boolean isFull(Partition partition) {
-        return partition.unfinished.size() >= READ_AHEAD
-            || partition.bytes >= MEGABYTES * 1024L * 1024L / partitions.size();
+        long share = MEGABYTES * 1024L * 1024L / partitions.size();
+        return !partition.unfinished.isEmpty()
+            && (partition.next - partition.position() >= ahead || partition.bytes >= share);
     }
 
-    /** Has a worker take the next turn, when there is one and no other worker is at one. */
-    private void start() {
-        Turn next = next();
-        if (next == null) {
-            return;
-        }
-        try {
-            workers.execute(() -> work(next));
-        } catch (RuntimeException | Error noThread) {
-            turn = null;
-            escaped = noThread;
-        }
+    /** Whether a message of these partitions is in a handler. */
+    private boolean isDelivering(Collection<Integer> numbers) {
+        return turns.stream().anyMatch(turn -> isOf(turn.entry, numbers));
     }
 
-    /** The next turn, which is the caller's then; {@code null} when nothing may start, or another turn is under way. */
-    private Turn next() {
-        if (turn != null || escaped != null || unproven || stoodStill()) {
-            return null;
-        }
+    /** Whether a message of these partitions is being parked, or is as soon as a worker is free. */
+    private boolean isParking(Collection<Integer> numbers) {
         Instant now = clock.instant();
-        // What is to be parked goes first: an operator is to see it at once, not after the deliveries of other partitions.
-        // When its parking place does not take it, it waits for its turn as they do, so they go on however long that lasts.
-        Entry next = firstDue(now, Entry::isToParkAtOnce);
-        if (next == null && !stopped && mayJoin()) {
-            next = firstDue(now, first -> !first.partition.leaving);
-        }
-        if (next != null) {
-            servedLast = next.record.partition();
-            turn = new Turn(next, now);
-        }
-        return turn;
+        return parking != null && isOf(parking, numbers) || isSteady() && toPark.stream()
+            .takeWhile(entry -> !now.isBefore(entry.due)).anyMatch(entry -> isOf(entry, numbers));
     }
 
-    private Entry firstDue(Instant now, Predicate<Entry> wanted) {
-        return inTurn().stream().filter(partition -> !partition.left)
-            .map(partition -> partition.unfinished.peekFirst()).filter(Objects::nonNull)
-            .filter(first -> !now.isBefore(first.due)).filter(wanted).findFirst().orElse(null);
+    private static boolean isOf(Entry entry, Collection<Integer> numbers) {
+        return !entry.dropped && numbers.contains(entry.record.partition());
     }
 
-    /** The partitions, the one served last at the end, so that each has its turn. */
-    private List<Partition> inTurn() {
-        List<Partition> order = new ArrayList<>(partitions.tailMap(servedLast, false).values());
-        order.addAll(partitions.headMap(servedLast, true).values());
-        return order;
-    }
-
-    private void work(Turn first) {
-        Turn now = first;
-        while (now != null) {
-            // The handler before may have left the thread interrupted. That is not the next message's doing.
-            Thread.interrupted();
-            now = now.parksAs == null ? deliver(now) : park(now);
-        }
-    }
-
-    /** Delivers a message; returns the worker's next turn. */
-    private Turn deliver(Turn now) {
-        SubscriptionDelivery.Outcome outcome;
-        try {
-            CanonicalOutboxMessage message = now.entry.record.message();
-            outcome = message == null ? SubscriptionDelivery.Outcome.park(SubscriptionDelivery.ENVELOPE_INVALID)
-                : RunningCall.replaceable(() -> giveUp(now), () -> delivery.receive(message, now.attempt, now.waited));
-        } catch (RuntimeException | Error failure) {
-            return ended(now, () -> escaped = failure);
-        }
-        return ended(now, () -> now.entry.settle(outcome, clock.instant()));
-    }
-
-    /** Parks a message; returns the worker's next turn. */
-    private Turn park(Turn now) {
-        CanonicalOutboxMessage message;
-        String id;
-        try {
-            message = now.entry.record.message();
-            id = now.entry.record.park(message, now.parksAs, now.attempt);
-        } catch (RuntimeException failure) {
-            log.warn("event=event.park_failed subscription={} partition={} offset={} code={}", subscription.name(),
-                now.entry.record.partition(), now.entry.record.offset(), now.parksAs, failure);
-            return ended(now, () -> now.entry.refused(clock.instant()));
-        } catch (Error failure) {
-            return ended(now, () -> escaped = failure);
-        }
-        return ended(now, () -> {
-            now.entry.done();
-            delivery.parked(message == null ? null : message.messageType(), id, now.parksAs, now.attempt);
-        });
+    /** Has what can start now start, and what is to be parked parked. Called without this object's monitor. */
+    private void goOn() {
+        startParking();
+        places.giveOut();
     }
 
     /**
-     * A turn is over. What came of it counts, unless the message is not this host's any more or was given up.
-     *
-     * @return the worker's next turn, or {@code null} when it has none
+     * Takes out the message that is next, if one may start now; the places ask for it. Of those not tried yet the oldest
+     * is next, of those that have failed the one whose time came first.
      */
-    private synchronized Turn ended(Turn now, Runnable counts) {
-        if (now != turn) {
-            now.back = true;
-            ignored(now, "its thread was given up, and another one has gone on");
+    private synchronized Turn next(boolean again) {
+        if (stopped || !isSteady() || !mayJoin()) {
             return null;
         }
-        turn = null;
-        if (now.entry.dropped) {
-            ignored(now, "its partition moved or is read again");
+        Entry first = partitions.values().stream().filter(partition -> partition.starts)
+            .map(partition -> partition.first(again)).filter(Objects::nonNull)
+            .min(again ? DUE_FIRST : OLDEST_FIRST).orElse(null);
+        Instant now = clock.instant();
+        if (first == null || now.isBefore(first.due)) {
+            return null;
+        }
+        first.partition.waiting(again).remove(first);
+        Turn turn = new Turn(first, now, timesGivenUp);
+        turns.add(turn);
+        return turn;
+    }
+
+    /** Delivers a message, unless it is parked already. */
+    private void deliver(Turn now) {
+        SubscriptionDelivery.Outcome outcome;
+        try {
+            CanonicalOutboxMessage message = now.entry.record.message();
+            if (now.entry.record.isParked(message)) {
+                log.info("event=event.skipped subscription={} partition={} offset={} reason=it is parked", subscription.name(),
+                    now.entry.record.partition(), now.entry.record.offset());
+                ended(now, () -> finished(now.entry));
+                return;
+            }
+            outcome = message == null ? SubscriptionDelivery.Outcome.park(SubscriptionDelivery.ENVELOPE_INVALID)
+                : RunningCall.replaceable(() -> giveUp(now), () -> delivery.receive(message, now.attempt, now.waited));
+        } catch (RuntimeException | Error failure) {
+            log.error("event=event.delivery_broken subscription={} partition={} offset={}", subscription.name(),
+                now.entry.record.partition(), now.entry.record.offset(), failure);
+            ended(now, () -> escaped = failure);
+            return;
+        }
+        ended(now, () -> settle(now.entry, outcome));
+    }
+
+    private void settle(Entry entry, SubscriptionDelivery.Outcome outcome) {
+        switch (outcome.kind()) {
+            case DELIVERED -> finished(entry);
+            case PARK -> parkAs(entry, outcome.errorCode());
+            case RETRY -> {
+                entry.attempt++;
+                failed(entry, outcome.delay());
+                entry.partition.failed.add(entry);
+            }
+            case WAIT -> {
+                entry.waits++;
+                failed(entry, outcome.delay());
+                entry.partition.failed.add(entry);
+            }
+        }
+    }
+
+    /** The message is done, or parked: the next one of its key may start. */
+    private void finished(Entry entry) {
+        entry.partition.remove(entry);
+        if (entry.failedFirst != null) {
+            failing.remove(entry);
+        }
+    }
+
+    /** The message goes on failing: it is due again after this time. */
+    private void failed(Entry entry, Duration delay) {
+        Instant now = clock.instant();
+        if (entry.failedFirst == null) {
+            entry.failedFirst = now;
+            failing.add(entry);
+        }
+        entry.due = now.plus(delay);
+    }
+
+    private void parkAs(Entry entry, String errorCode) {
+        entry.parksAs = errorCode;
+        entry.due = clock.instant();
+        awaitParking(entry);
+    }
+
+    private void awaitParking(Entry entry) {
+        // The next host has the position before it, and handles it again.
+        if (!entry.partition.left) {
+            toPark.add(entry);
+        }
+    }
+
+    /**
+     * A delivery is over. What came of it counts, unless the message is not this host's any more or its thread was given
+     * up. Its place goes to whoever is next.
+     */
+    private void ended(Turn now, Runnable counts) {
+        synchronized (this) {
+            if (!turns.remove(now)) {
+                // Its place has gone to another one long ago.
+                now.back = true;
+                ignored(now.entry, "its thread was given up, and another one has gone on");
+                return;
+            }
+            settled(now.entry, GONE, counts);
+        }
+        startParking();
+        now.place.giveBack();
+    }
+
+    private void settled(Entry entry, String ifGone, Runnable counts) {
+        if (entry.dropped) {
+            ignored(entry, ifGone);
         } else {
             counts.run();
         }
         notifyAll();
-        return next();
     }
 
-    private void ignored(Turn over, String reason) {
+    private void ignored(Entry entry, String reason) {
         log.info("event=event.outcome_ignored subscription={} partition={} offset={} reason={}", subscription.name(),
-            over.entry.record.partition(), over.entry.record.offset(), reason);
+            entry.record.partition(), entry.record.offset(), reason);
     }
 
     /**
-     * The runtime does not wait for a turn's thread any more: the message is parked, and another thread goes on. The
-     * runtime's clock calls this, so it waits for nothing.
+     * The runtime does not wait for a delivery's thread any more: the message is parked, and its place goes to whoever is
+     * next. The runtime's clock calls this, so it waits for nothing.
      */
-    private synchronized void giveUp(Turn stuck) {
-        if (stuck != turn) {
-            return;
+    private void giveUp(Turn stuck) {
+        synchronized (this) {
+            if (!turns.remove(stuck)) {
+                return;
+            }
+            stuck.givenUpAt = clock.instant();
+            givenUp.add(stuck);
+            if (stuck.givenUpBefore == timesGivenUp) {
+                // The first of those that were in handlers together. What begins from now on is the next time.
+                timesGivenUp++;
+            }
+            if (!stuck.entry.dropped) {
+                parkAs(stuck.entry, SubscriptionDelivery.stuck(subscription));
+            }
+            notifyAll();
         }
-        stuck.givenUpAt = clock.instant();
-        givenUp.add(stuck);
-        turn = null;
-        if (!stuck.entry.dropped) {
-            stuck.entry.parksAs = SubscriptionDelivery.stuck(subscription);
-        }
-        notifyAll();
-        start();
+        startParking();
+        stuck.place.giveBack();
     }
 
-    /** What was read of a partition and is not finished, in the order of the offsets. */
+    /** Has a worker park what is to be parked, one message after another, unless one is at it. */
+    private void startParking() {
+        Entry first;
+        synchronized (this) {
+            if (parking != null) {
+                return;
+            }
+            first = nextToPark();
+        }
+        if (first == null) {
+            return;
+        }
+        try {
+            workers.execute(() -> parkAll(first));
+        } catch (RuntimeException | Error noThread) {
+            synchronized (this) {
+                parking = null;
+                escaped = noThread;
+                notifyAll();
+            }
+        }
+    }
+
+    private void parkAll(Entry first) {
+        Entry now = first;
+        while (now != null) {
+            now = park(now);
+        }
+    }
+
+    private Entry nextToPark() {
+        parking = !isSteady() || toPark.isEmpty() || clock.instant().isBefore(toPark.first().due) ? null : toPark.pollFirst();
+        return parking;
+    }
+
+    /** Parks a message; returns the one to park next. Nobody's place is taken for it, and only its own key waits. */
+    private Entry park(Entry now) {
+        CanonicalOutboxMessage message;
+        String id;
+        try {
+            message = now.record.message();
+            id = now.record.park(message, now.parksAs, now.attempt);
+        } catch (RuntimeException failure) {
+            log.warn("event=event.park_failed subscription={} partition={} offset={} code={}", subscription.name(),
+                now.record.partition(), now.record.offset(), now.parksAs, failure);
+            return parked(now, GONE, () -> {
+                now.refused = true;
+                failed(now, PARK_RETRY);
+                awaitParking(now);
+            });
+        } catch (Error failure) {
+            return parked(now, GONE, () -> escaped = failure);
+        }
+        return parked(now, "it is parked as " + id + ", but " + GONE, () -> {
+            finished(now);
+            delivery.parked(message == null ? null : message.messageType(), id, now.parksAs, now.attempt);
+        });
+    }
+
+    private Entry parked(Entry now, String ifGone, Runnable counts) {
+        Entry next;
+        synchronized (this) {
+            parking = null;
+            settled(now, ifGone, counts);
+            next = nextToPark();
+        }
+        // The next message of its key may start now.
+        places.giveOut();
+        return next;
+    }
+
+    /** What was read of a partition and is not finished. */
     private static final class Partition {
 
-        private final Deque<Entry> unfinished = new ArrayDeque<>();
+        /** The position of a partition of which nothing was read yet. */
+        private static final long UNREAD = -1;
+
+        /** By offset. */
+        private final NavigableMap<Long, Entry> unfinished = new TreeMap<>();
+        /** By key: its last message, to which the next one is tied. */
+        private final Map<Object, Entry> lastOfKey = new HashMap<>();
+        /** Those that are first of their key and wait: for their first try, or for the next one after a failure. */
+        private final NavigableSet<Entry> untried = new TreeSet<>(OLDEST_FIRST);
+        private final NavigableSet<Entry> failed = new TreeSet<>(DUE_FIRST);
         /** The offset after the last one read. */
-        private long next;
+        private long next = UNREAD;
         /** The position the broker keeps, as far as this host knows. */
-        private long kept;
+        private long kept = UNREAD;
         /** What the unfinished ones hold. */
         private long bytes;
-        /** Whether it goes to another host now, so that nothing more of it is delivered here. */
-        private boolean leaving;
+        /** Whether its messages may start: not before it is known what is parked, nor once it goes to another host. */
+        private boolean starts;
         /** Whether its position is the next host's by now, so that nothing of it is parked here either. */
         private boolean left;
 
-        Partition(long first) {
-            next = first;
-            kept = first;
-        }
-
         void add(ReceivedRecord record) {
-            unfinished.addLast(new Entry(this, record));
-            bytes += record.size();
+            if (next == UNREAD) {
+                kept = record.offset();
+            }
             next = record.offset() + 1;
+            Entry entry = new Entry(this, record);
+            unfinished.put(record.offset(), entry);
+            bytes += record.size();
+            Entry before = lastOfKey.put(entry.key(), entry);
+            if (before == null) {
+                untried.add(entry);
+            } else {
+                before.after = entry;
+            }
         }
 
+        /** Takes out one that is done or parked. */
         void remove(Entry entry) {
-            unfinished.remove(entry);
+            unfinished.remove(entry.record.offset());
             bytes -= entry.record.size();
+            if (entry.after == null) {
+                lastOfKey.remove(entry.key());
+            } else {
+                untried.add(entry.after);
+                // A thread that does not come back keeps its message for ever, and must not keep the later ones with it.
+                entry.after = null;
+            }
+        }
+
+        void clear() {
+            unfinished.values().forEach(entry -> entry.after = null);
+            unfinished.clear();
+            lastOfKey.clear();
+            untried.clear();
+            failed.clear();
+        }
+
+        /** Those that wait and have failed before, or those that wait and have not been tried yet. */
+        NavigableSet<Entry> waiting(boolean again) {
+            return again ? failed : untried;
+        }
+
+        Entry first(boolean again) {
+            return waiting(again).isEmpty() ? null : waiting(again).first();
         }
 
         long position() {
-            Entry first = unfinished.peekFirst();
-            return first == null ? next : first.record.offset();
+            return unfinished.isEmpty() ? next : unfinished.firstKey();
         }
     }
 
@@ -511,6 +745,8 @@ public final class SubscriptionWindow {
 
         private final Partition partition;
         private final ReceivedRecord record;
+        /** The next message of its key, which waits for this one. */
+        private Entry after;
         /** The attempt that is next, or under way. */
         private int attempt = 1;
         /** How often it has waited for its subscriber. */
@@ -530,59 +766,43 @@ public final class SubscriptionWindow {
             this.record = record;
         }
 
-        void settle(SubscriptionDelivery.Outcome outcome, Instant now) {
-            switch (outcome.kind()) {
-                case DELIVERED -> done();
-                case PARK -> parksAs = outcome.errorCode();
-                case RETRY -> {
-                    attempt++;
-                    failed(outcome.delay(), now);
-                }
-                case WAIT -> {
-                    waits++;
-                    failed(outcome.delay(), now);
-                }
-            }
-        }
-
-        void failed(Duration delay, Instant now) {
-            failedFirst = failedFirst == null ? now : failedFirst;
-            due = now.plus(delay);
-        }
-
-        void refused(Instant now) {
-            refused = true;
-            failed(PARK_RETRY, now);
-        }
-
-        boolean isToParkAtOnce() {
-            return parksAs != null && !refused;
-        }
-
-        void done() {
-            partition.remove(this);
+        /** A record without a key waits for no other. */
+        Object key() {
+            return record.key() == null ? (Object) record.offset() : record.key();
         }
     }
 
-    /** What one worker is at: the delivery of a message, or parking it. */
-    private static final class Turn {
+    /** One delivery of a message. */
+    private final class Turn implements DeliveryPlaces.Delivery {
 
         private final Entry entry;
         private final int attempt;
         private final SubscriptionDelivery.Waited waited;
-        private final String parksAs;
         private final Instant since;
+        /** How often threads had been given up when it began: those with the same number were in handlers together. */
+        private final int givenUpBefore;
+        private DeliveryPlaces.Place place;
         private Instant givenUpAt;
         /** Whether the thread is back after it was given up. */
         private boolean back;
 
-        Turn(Entry entry, Instant now) {
+        Turn(Entry entry, Instant now, int givenUpBefore) {
             this.entry = entry;
             this.attempt = entry.attempt;
             this.waited = entry.failedFirst == null ? SubscriptionDelivery.Waited.NOT_YET
                 : new SubscriptionDelivery.Waited(entry.waits, Duration.between(entry.failedFirst, now));
-            this.parksAs = entry.parksAs;
             this.since = now;
+            this.givenUpBefore = givenUpBefore;
+        }
+
+        @Override
+        public void begin(DeliveryPlaces.Place given) {
+            place = given;
+            try {
+                workers.execute(() -> deliver(this));
+            } catch (RuntimeException | Error noThread) {
+                ended(this, () -> escaped = noThread);
+            }
         }
     }
 }

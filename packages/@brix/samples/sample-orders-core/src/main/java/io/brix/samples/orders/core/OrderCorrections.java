@@ -47,7 +47,8 @@ public final class OrderCorrections implements SampleOrderAdministration {
             throw new SampleOrderAdministrationException(SampleOrderAdministrationException.QUANTITY_INVALID,
                 "An order has from 1 to " + OrderPlacement.MAX_QUANTITY + " items");
         }
-        SampleOrder saved = orders.save(order);
+        // Flushed first, so that the event carries the version the database took.
+        SampleOrder saved = orders.saveAndFlush(order);
         events.publishIntegration(new SampleOrderQuantityAdjusted(saved));
         return new AdjustedOrder(String.valueOf(saved.getId()), saved.quantity(), saved.version());
     }

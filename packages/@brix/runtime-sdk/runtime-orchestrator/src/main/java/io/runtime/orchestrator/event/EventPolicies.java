@@ -38,7 +38,7 @@ public final class EventPolicies {
     /** The platform's standard retry and timeout policy. */
     public static final String STANDARD = "event-standard";
 
-    /** Deliveries of one partition key, one at a time and in order. */
+    /** Deliveries of one partition key one at a time and in order, those of different keys at the same time. */
     public static final String PARTITION_SERIAL = "partition-serial";
 
     /** The scope the event carries. */

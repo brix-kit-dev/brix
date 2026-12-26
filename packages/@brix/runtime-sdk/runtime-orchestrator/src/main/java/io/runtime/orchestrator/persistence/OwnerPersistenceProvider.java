@@ -85,6 +85,16 @@ public interface OwnerPersistenceProvider {
     }
 
     /**
+     * How many of the host's database connections work that begins may hold at once; the others are kept for what starts
+     * inside such work. The runtime lets the messages have at most half of them (waits and connections design §3.2).
+     *
+     * @return the number, or 0 when the provider does not know, which is the default
+     */
+    default int connectionsForNewWork() {
+        return 0;
+    }
+
+    /**
      * Runs a query provider's work in a read-only unit of work of the owner whose transaction lasts at most
      * {@code timeout}: the transaction of another owner on the thread is suspended, and the owner's statements stop
      * when the query's deadline passes (root BRX-RS-MESSAGE-008, DATA-028; query design §5.2). An owner without

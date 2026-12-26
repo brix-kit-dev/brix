@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -26,6 +27,8 @@ import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.CreateTopicsOptions;
 import org.apache.kafka.clients.admin.CreateTopicsResult;
 import org.apache.kafka.clients.admin.DescribeClusterOptions;
+import org.apache.kafka.clients.admin.DescribeTopicsOptions;
+import org.apache.kafka.clients.admin.ListOffsetsOptions;
 import org.apache.kafka.clients.admin.ListOffsetsResult;
 import org.apache.kafka.clients.admin.ListTopicsOptions;
 import org.apache.kafka.clients.admin.NewTopic;
@@ -241,6 +244,30 @@ public final class KafkaEventBroker implements AutoCloseable {
         } catch (ExecutionException | TimeoutException | KafkaException failure) {
             throw new IllegalStateException("The new consumer groups could not be placed", failure);
         }
+    }
+
+    /**
+     * Asks where the partitions of a topic end now. Nobody waits here for the answer, which comes, or fails, within the
+     * admin timeout.
+     *
+     * @param topic the topic
+     * @return the offset after each partition's last record
+     */
+    CompletionStage<Map<TopicPartition, Long>> ends(String topic) {
+        int timeout = (int) settings.adminTimeout().toMillis();
+        return admin.describeTopics(List.of(topic), new DescribeTopicsOptions().timeoutMs(timeout)).allTopicNames()
+            .toCompletionStage()
+            .thenCompose(described -> {
+                Map<TopicPartition, OffsetSpec> latest = new HashMap<>();
+                described.get(topic).partitions().forEach(partition ->
+                    latest.put(new TopicPartition(topic, partition.partition()), OffsetSpec.latest()));
+                return admin.listOffsets(latest, new ListOffsetsOptions().timeoutMs(timeout)).all().toCompletionStage();
+            })
+            .thenApply(found -> {
+                Map<TopicPartition, Long> ends = new HashMap<>();
+                found.forEach((partition, end) -> ends.put(partition, end.offset()));
+                return ends;
+            });
     }
 
     /**

@@ -61,15 +61,40 @@ class MicrometerEventSubscriptionMetricsTest {
     }
 
     @Test
-    void theThreadsGivenUpAreThoseThatCountNow() {
+    void theTimesAHandlerGotStuckAreThoseThatCountNow() {
         EventSubscriptionMetrics metrics = factory.forSubscription(SUBSCRIPTION);
-        assertEquals(0, gauge(MicrometerEventSubscriptionMetrics.THREADS_GIVEN_UP));
+        assertEquals(0, gauge(MicrometerEventSubscriptionMetrics.TIMES_STUCK));
 
-        metrics.recordThreadsGivenUp(4);
-        assertEquals(4, gauge(MicrometerEventSubscriptionMetrics.THREADS_GIVEN_UP));
+        metrics.recordTimesStuck(4);
+        assertEquals(4, gauge(MicrometerEventSubscriptionMetrics.TIMES_STUCK));
 
-        metrics.recordThreadsGivenUp(1);
-        assertEquals(1, gauge(MicrometerEventSubscriptionMetrics.THREADS_GIVEN_UP));
+        metrics.recordTimesStuck(1);
+        assertEquals(1, gauge(MicrometerEventSubscriptionMetrics.TIMES_STUCK));
+    }
+
+    @Test
+    void theGaugesHaveTheNamesTheAlertRulesAskFor() {
+        // A rule on a name that is gone never fires, and nothing says so.
+        EventSubscriptionMetrics metrics = factory.forSubscription(SUBSCRIPTION);
+        WatchedConsumer consumer = new WatchedConsumer(Duration.ofSeconds(9), true);
+        metrics.watch(consumer::handlingFor, consumer::running);
+
+        metrics.recordParkedNow(1);
+        metrics.recordLag(2);
+        metrics.recordWindow(3, 4);
+        metrics.recordStalled(Duration.ofSeconds(5));
+        metrics.recordParkingUnread(Duration.ofSeconds(6));
+        metrics.recordTimesStuck(7);
+
+        assertEquals(1, gauge("brix.event.subscription.parked"));
+        assertEquals(2, gauge("brix.event.subscription.lag"));
+        assertEquals(3, gauge("brix.event.subscription.handling"));
+        assertEquals(4, gauge("brix.event.subscription.window"));
+        assertEquals(5, gauge("brix.event.subscription.stalled.age"));
+        assertEquals(6, gauge("brix.event.subscription.parking.unread.age"));
+        assertEquals(7, gauge("brix.event.subscription.times.stuck"));
+        assertEquals(1, gauge("brix.event.subscription.consumer.running"));
+        assertEquals(9, gauge("brix.event.subscription.handling.age"));
     }
 
     private double gauge(String name) {

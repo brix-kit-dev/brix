@@ -18,48 +18,31 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Queue;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.apache.kafka.clients.consumer.ConsumerRecords;
-import org.apache.kafka.clients.consumer.MockConsumer;
-import org.apache.kafka.clients.producer.Callback;
-import org.apache.kafka.clients.producer.MockProducer;
-import org.apache.kafka.clients.producer.ProducerRecord;
-import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.KafkaException;
-import org.apache.kafka.common.Node;
-import org.apache.kafka.common.PartitionInfo;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.UnknownTopicOrPartitionException;
 import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.header.internals.RecordHeader;
-import org.apache.kafka.common.header.internals.RecordHeaders;
-import org.apache.kafka.common.record.TimestampType;
-import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.kafka.mock.MockProducerFactory;
 
 import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.json.JsonMapper;
@@ -92,7 +75,8 @@ class KafkaParkingLotTest {
         .configureForJackson2()
         .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
         .build());
-    private final ParkingTopics kafka = new ParkingTopics();
+    private final ParkingTopics kafka = new ParkingTopics(clock);
+    private Function<String, CompletionStage<Map<TopicPartition, Long>>> ends = kafka::ends;
     private final AtomicLong offsets = new AtomicLong(40);
     private final List<KafkaParkingLot> lots = new ArrayList<>();
 
@@ -122,7 +106,7 @@ class KafkaParkingLotTest {
         ParkedEvent expected = new ParkedEvent(INVOICES.name(), "evt-7", "OrderPlaced", EventDelivery.HANDLER_FAILED, 6,
             now(), EVENTS + "-2@41", "orders", null);
         assertThat(lot.find(INVOICES, "evt-7")).contains(expected);
-        assertThat(lot.list(10)).isEqualTo(Map.of(INVOICES.name(), List.of(expected)));
+        assertThat(lot.list(10)).isEqualTo(Map.of(INVOICES.name(), List.of(expected), RECEIPTS.name(), List.of()));
         assertThat(lot.message(INVOICES, "evt-7")).as("the event as it was received, to deliver it again")
             .contains(message);
         assertThat(lot.find(RECEIPTS, "evt-7")).as("each subscription has its own parking topic").isEmpty();
@@ -162,7 +146,7 @@ class KafkaParkingLotTest {
         assertThat(kafka.records(INVOICES_PARKED)).singleElement()
             .satisfies(parked -> assertThat(parked.value()).isEmpty());
         await("the parked record read back", () -> anotherHost.find(INVOICES, parkedAs).isPresent());
-        assertThat(anotherHost.list(10)).isEqualTo(parkedHere.list(10));
+        assertThat(anotherHost.list(10).get(INVOICES.name())).isEqualTo(parkedHere.list(10).get(INVOICES.name()));
         assertThat(anotherHost.message(INVOICES, parkedAs)).as("there is no event to deliver again").isEmpty();
     }
 
@@ -213,11 +197,11 @@ class KafkaParkingLotTest {
         assertThat(lot.find(INVOICES, "evt-1")).isEmpty();
         assertThat(lot.list(10).get(INVOICES.name())).extracting(ParkedEvent::eventId).containsExactly("evt-2");
         await("the tombstone read on the other host", () -> anotherHost.find(INVOICES, "evt-1").isEmpty());
-        assertThat(anotherHost.list(10)).isEqualTo(lot.list(10));
+        assertThat(anotherHost.list(10).get(INVOICES.name())).isEqualTo(lot.list(10).get(INVOICES.name()));
     }
 
     @Test
-    void theEarliestParkedEventsAreListedFirstUpToTheLimitAndASubscriptionWithNoneIsLeftOut() {
+    void theEarliestParkedEventsAreListedFirstUpToTheLimitAndASubscriptionWithNoneHasAnEmptyList() {
         KafkaParkingLot lot = hostWhoseReaderLags();
         Instant start = clock.instant();
         clock.set(start.plus(Duration.ofMinutes(2)));
@@ -229,7 +213,7 @@ class KafkaParkingLotTest {
         park(lot, RECEIPTS, "evt-4");
         lot.release(RECEIPTS, "evt-4");
 
-        assertThat(lot.list(2)).containsOnlyKeys(INVOICES.name());
+        assertThat(lot.list(2).get(RECEIPTS.name())).as("known to have none, unlike one that is not listed").isEmpty();
         assertThat(lot.list(2).get(INVOICES.name())).extracting(ParkedEvent::eventId).containsExactly("evt-1", "evt-2");
         assertThat(lot.list(10).get(INVOICES.name())).extracting(ParkedEvent::eventId)
             .containsExactly("evt-1", "evt-2", "evt-3");
@@ -239,21 +223,21 @@ class KafkaParkingLotTest {
     void aParkingRecordTheBrokerDoesNotTakeFailsAndIsNotListed() {
         KafkaParkingLot lot = host();
         CanonicalOutboxMessage message = message("evt-1");
-        kafka.refusing = true;
+        kafka.refuse(true);
 
         assertThatThrownBy(() -> lot.park(INVOICES, received(envelopes.write(message)), message,
             EventDelivery.HANDLER_FAILED, 6))
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining(INVOICES_PARKED);
         assertThat(lot.find(INVOICES, "evt-1")).isEmpty();
-        assertThat(lot.list(10)).isEmpty();
+        assertThat(lot.list(10).get(INVOICES.name())).isEmpty();
     }
 
     @Test
     void aReleaseTheBrokerDoesNotTakeFailsAndTheEventStaysParked() {
         KafkaParkingLot lot = host();
         park(lot, INVOICES, "evt-1");
-        kafka.refusing = true;
+        kafka.refuse(true);
 
         assertThatThrownBy(() -> lot.release(INVOICES, "evt-1"))
             .isInstanceOf(IllegalStateException.class)
@@ -321,7 +305,7 @@ class KafkaParkingLotTest {
 
     @Test
     void aHostReadsARecordItParkedBackAtItsOffsetBeforeItsReaderHasReachedIt() {
-        Reader slow = kafka.reader(Set.of(INVOICES_PARKED, RECEIPTS_PARKED));
+        ParkingTopics.Reader slow = kafka.reader();
         AtomicInteger readers = new AtomicInteger();
         KafkaParkingLot lot = read(lot(() -> readers.getAndIncrement() == 0 ? slow : kafka.reader()));
         slow.holdBack(true);
@@ -369,7 +353,7 @@ class KafkaParkingLotTest {
 
     @Test
     void aReadBackThatFindsNothingEndsWithItsTimeoutAndClosesItsConsumer() {
-        Reader reader = kafka.reader(Set.of(INVOICES_PARKED));
+        ParkingTopics.Reader reader = kafka.reader();
         Queue<Consumer<String, String>> readers = new ConcurrentLinkedQueue<>(List.of(kafka.reader(), reader));
         KafkaParkingLot lot = read(lot(readers::remove));
         park(lot, INVOICES, "evt-1");
@@ -398,7 +382,7 @@ class KafkaParkingLotTest {
 
     @Test
     void aRecordCompactionReplacedIsNotTakenForTheEventUntilTheHostHasReadWhatReplacedIt() {
-        Reader slow = kafka.reader(Set.of(INVOICES_PARKED, RECEIPTS_PARKED));
+        ParkingTopics.Reader slow = kafka.reader();
         AtomicInteger readers = new AtomicInteger();
         KafkaParkingLot behind = read(lot(() -> readers.getAndIncrement() == 0 ? slow : kafka.reader()));
         slow.holdBack(true);
@@ -417,7 +401,7 @@ class KafkaParkingLotTest {
     @Test
     void aHostThatHasNotReadTheTopicsSaysSoInsteadOfAnsweringThatNothingIsParked() {
         park(lot(), INVOICES, "evt-1");
-        Reader slow = kafka.reader(Set.of(INVOICES_PARKED));
+        ParkingTopics.Reader slow = kafka.reader();
         slow.holdBack(true);
         KafkaParkingLot starting = lot(() -> slow);
 
@@ -444,10 +428,10 @@ class KafkaParkingLotTest {
     void aReaderThatStoppedLeavesTheHostNotKnowingUntilItHasReadTheTopicsAgainWithoutWhatIsGoneFromThem() {
         park(lot(), INVOICES, "evt-1");
         park(lot(), INVOICES, "evt-2");
-        Reader first = kafka.reader(Set.of(INVOICES_PARKED));
-        Reader second = kafka.reader(Set.of(INVOICES_PARKED));
+        ParkingTopics.Reader first = kafka.reader();
+        ParkingTopics.Reader second = kafka.reader();
         second.holdBack(true);
-        Queue<Reader> readers = new ConcurrentLinkedQueue<>(List.of(first, second));
+        Queue<ParkingTopics.Reader> readers = new ConcurrentLinkedQueue<>(List.of(first, second));
         KafkaParkingLot lot = lot(readers::remove);
         lot.watch(List.of(INVOICES));
         await("both read", () -> lot.list(10).get(INVOICES.name()).size() == 2);
@@ -504,21 +488,107 @@ class KafkaParkingLotTest {
     @Test
     void theReaderKeepsTryingUntilItHasReadTheParkingTopicsAndStopsWithTheLot() {
         park(lot(), INVOICES, "evt-1");
-        Reader unknownTopic = kafka.reader(Set.of());
-        Reader disconnected = kafka.reader(Set.of(INVOICES_PARKED));
+        ParkingTopics.Reader disconnected = kafka.reader();
         disconnected.failNextPoll();
-        Reader connected = kafka.reader(Set.of(INVOICES_PARKED));
-        Queue<Reader> readers = new ConcurrentLinkedQueue<>(List.of(unknownTopic, disconnected, connected));
+        ParkingTopics.Reader connected = kafka.reader();
+        Queue<ParkingTopics.Reader> readers = new ConcurrentLinkedQueue<>(List.of(disconnected, connected));
+        AtomicInteger asked = new AtomicInteger();
+        // A topic created a moment ago, which not every broker knows yet.
+        ends = topic -> asked.incrementAndGet() < 3
+            ? CompletableFuture.failedStage(new UnknownTopicOrPartitionException("not yet")) : kafka.ends(topic);
         KafkaParkingLot anotherHost = lot(readers::remove);
 
         anotherHost.watch(List.of(INVOICES));
 
         await("the parked event read back", () -> anotherHost.find(INVOICES, "evt-1").isPresent());
+        assertThat(asked).hasValueGreaterThanOrEqualTo(3);
         assertThat(readers).isEmpty();
-        assertThat(unknownTopic.closed()).isTrue();
         assertThat(disconnected.closed()).isTrue();
         anotherHost.close();
         await("the reader closed", connected::closed);
+    }
+
+    @Test
+    void aTopicThatCannotBeReadAffectsNoOtherSubscription() {
+        KafkaParkingLot lot = host();
+        park(lot, INVOICES, "evt-1");
+        KafkaParkingLot anotherHost = lot();
+
+        kafka.unreadable(INVOICES_PARKED, true);
+        await("the host no longer claims to know", () -> !lot.unreadFor(INVOICES).isZero());
+        park(anotherHost, RECEIPTS, "evt-2");
+
+        await("the other topic is read on", () -> lot.find(RECEIPTS, "evt-2").isPresent());
+        assertThatThrownBy(() -> lot.find(INVOICES, "evt-1")).isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining(INVOICES_PARKED);
+        assertThat(lot.list(10)).as("what is not known is left out, and does not read as nothing")
+            .containsOnlyKeys(RECEIPTS.name());
+        assertThat(lot.unreadFor(RECEIPTS)).isZero();
+        assertThat(isParked(lot, INVOICES, "evt-1")).as("the deliveries go on with the list in hand").isTrue();
+        assertThat(isParked(lot, INVOICES, "evt-3")).isFalse();
+        await("a look at the other one", lot.look(RECEIPTS)::isKnown);
+
+        kafka.unreadable(INVOICES_PARKED, false);
+
+        await("the topic is read again", () -> lot.find(INVOICES, "evt-1").isPresent());
+        assertThat(lot.unreadFor(INVOICES)).isZero();
+    }
+
+    @Test
+    void aFailureIsAboutTheTopicItNamesAndNotAboutOneWithWhoseNameThatBegins() {
+        ConsumedSubscription invoice =
+            new ConsumedSubscription("billing", "invoice", "OrderPlaced", ConsumedSubscription.EVENT);
+        KafkaParkingLot lot = lot();
+        lot.watch(List.of(invoice, INVOICES));
+        await("the host read the parking topics", () -> knows(lot) && lot.unreadFor(invoice).isZero());
+
+        kafka.damaged(INVOICES_PARKED);
+        await("the host no longer claims to know", () -> !lot.unreadFor(INVOICES).isZero());
+        park(lot(), invoice, "evt-1");
+
+        await("the other topic is read on", () -> lot.find(invoice, "evt-1").isPresent());
+        assertThat(lot.unreadFor(invoice)).isZero();
+        assertThat(lot.list(10)).containsOnlyKeys(invoice.name());
+    }
+
+    @Test
+    void aHostThatStartsWhileATopicCannotBeReadKnowsWhatTheOthersHold() {
+        park(lot(), INVOICES, "evt-1");
+        park(lot(), RECEIPTS, "evt-2");
+        kafka.unreadable(INVOICES_PARKED, true);
+        KafkaParkingLot starting = lot();
+
+        starting.watch(List.of(INVOICES, RECEIPTS));
+
+        await("the other topic is read", () -> starting.find(RECEIPTS, "evt-2").isPresent());
+        assertThat(starting.list(10)).containsOnlyKeys(RECEIPTS.name());
+        KafkaParkingReader.Look look = starting.look(INVOICES);
+        sleep(Duration.ofMillis(300));
+        assertThat(look.isKnown()).isFalse();
+        assertThat(look.since()).isGreaterThan(Duration.ofMillis(250));
+
+        kafka.unreadable(INVOICES_PARKED, false);
+
+        await("what is parked is known", look::isKnown);
+        assertThat(isParked(starting, INVOICES, "evt-1")).isTrue();
+    }
+
+    @Test
+    void aLookKnowsOnceTheHostHasReadAllThatWasParkedWhenItBegan() {
+        ParkingTopics.Reader slow = kafka.reader();
+        KafkaParkingLot lot = read(lot(() -> slow));
+        await("a look at topics without records", lot.look(INVOICES)::isKnown);
+        slow.holdBack(true);
+        park(lot(), INVOICES, "evt-1");
+
+        KafkaParkingReader.Look look = lot.look(INVOICES);
+        sleep(Duration.ofMillis(100));
+
+        assertThat(look.isKnown()).isFalse();
+        assertThat(isParked(lot, INVOICES, "evt-1")).isFalse();
+        slow.holdBack(false);
+        await("the record that another host parked is read", look::isKnown);
+        assertThat(isParked(lot, INVOICES, "evt-1")).isTrue();
     }
 
     /** A host that has read the parking topics. */
@@ -528,7 +598,7 @@ class KafkaParkingLotTest {
 
     /** A host whose reader fetches nothing more, so that its view holds only what the host did itself. */
     private KafkaParkingLot hostWhoseReaderLags() {
-        Reader lagging = kafka.reader(Set.of(INVOICES_PARKED, RECEIPTS_PARKED));
+        ParkingTopics.Reader lagging = kafka.reader();
         KafkaParkingLot lot = read(lot(() -> lagging));
         lagging.holdBack(true);
         return lot;
@@ -543,7 +613,7 @@ class KafkaParkingLotTest {
     private static boolean knows(KafkaParkingLot lot) {
         try {
             lot.list(1);
-            return true;
+            return lot.unreadFor(INVOICES).isZero();
         } catch (IllegalStateException notYet) {
             return false;
         }
@@ -561,8 +631,8 @@ class KafkaParkingLotTest {
     }
 
     private KafkaParkingLot lot(Supplier<Consumer<String, String>> readers) {
-        KafkaParkingLot lot = new KafkaParkingLot(kafka.template(), new KafkaEventTopics(""), readers, envelopes, SETTINGS,
-            clock);
+        KafkaParkingLot lot = new KafkaParkingLot(kafka.template(), new KafkaEventTopics(""), readers, ends, envelopes,
+            SETTINGS, clock);
         lots.add(lot);
         return lot;
     }
@@ -570,6 +640,11 @@ class KafkaParkingLotTest {
     private void park(KafkaParkingLot lot, ConsumedSubscription subscription, String eventId) {
         CanonicalOutboxMessage message = message(eventId);
         lot.park(subscription, received(envelopes.write(message)), message, EventDelivery.HANDLER_FAILED, 6);
+    }
+
+    private boolean isParked(KafkaParkingLot lot, ConsumedSubscription subscription, String eventId) {
+        CanonicalOutboxMessage message = message(eventId);
+        return lot.isParked(subscription, received(envelopes.write(message)), message);
     }
 
     /** A record as the subscription's consumer received it from the event topic. */
@@ -620,137 +695,6 @@ class KafkaParkingLotTest {
             Thread.sleep(duration.toMillis());
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-        }
-    }
-
-    /**
-     * The parking topics as the broker holds them, one partition each: every record written to them, in order, stamped
-     * with the broker's time.
-     */
-    private final class ParkingTopics {
-
-        private final Map<String, List<ConsumerRecord<String, String>>> topics = new ConcurrentHashMap<>();
-        private volatile boolean refusing;
-
-        KafkaTemplate<String, String> template() {
-            return new KafkaTemplate<>(new MockProducerFactory<String, String>(this::producer));
-        }
-
-        synchronized long append(String topic, String key, String value, Header... headers) {
-            List<ConsumerRecord<String, String>> records = topics.computeIfAbsent(topic, name -> new CopyOnWriteArrayList<>());
-            long offset = records.isEmpty() ? 0 : records.get(records.size() - 1).offset() + 1;
-            records.add(new ConsumerRecord<>(topic, 0, offset, clock.millis(), TimestampType.LOG_APPEND_TIME, -1, -1,
-                key, value, new RecordHeaders(headers), Optional.empty()));
-            return offset;
-        }
-
-        /** Changes what the topic holds at an offset, so that a test can tell the topic from a host's memory. */
-        synchronized void replaceValue(String topic, long offset, String value) {
-            topics.get(topic).replaceAll(record -> record.offset() != offset ? record : new ConsumerRecord<>(topic, 0, offset,
-                record.timestamp(), TimestampType.LOG_APPEND_TIME, -1, -1, record.key(), value, record.headers(),
-                Optional.empty()));
-        }
-
-        /** What compaction does to a record a later one of its key replaced: the offsets of the others stay. */
-        synchronized void compactAway(String topic, long offset) {
-            topics.get(topic).removeIf(record -> record.offset() == offset);
-        }
-
-        /** A topic that gives nothing back, as one deleted behind the hosts' backs. */
-        synchronized void forget(String topic) {
-            topics.remove(topic);
-        }
-
-        List<ConsumerRecord<String, String>> records(String topic) {
-            return new ArrayList<>(topics.getOrDefault(topic, List.of()));
-        }
-
-        /** A host's reader, which finds both parking topics in the metadata. */
-        Consumer<String, String> reader() {
-            return reader(Set.of(INVOICES_PARKED, RECEIPTS_PARKED));
-        }
-
-        Reader reader(Set<String> known) {
-            return new Reader(known);
-        }
-
-        private MockProducer<String, String> producer() {
-            if (refusing) {
-                // A write the broker refuses is never acknowledged, so the parking lot gives up after its send timeout.
-                return new MockProducer<>(false, null, new StringSerializer(), new StringSerializer());
-            }
-            return new MockProducer<>(true, null, new StringSerializer(), new StringSerializer()) {
-                @Override
-                public synchronized Future<RecordMetadata> send(ProducerRecord<String, String> record, Callback callback) {
-                    long offset = append(record.topic(), record.key(), record.value(), record.headers().toArray());
-                    RecordMetadata written = new RecordMetadata(new TopicPartition(record.topic(), 0), offset, 0,
-                        clock.millis(), 0, 0);
-                    callback.onCompletion(written, null);
-                    return CompletableFuture.completedFuture(written);
-                }
-            };
-        }
-    }
-
-    /**
-     * A host's reader of the parking topics: it knows the topics the metadata holds, fetches what they hold from its
-     * positions, and with nothing new waits out its poll timeout, as a real consumer does.
-     */
-    private final class Reader extends MockConsumer<String, String> {
-
-        private boolean failNextPoll;
-        private volatile boolean heldBack;
-
-        Reader(Set<String> known) {
-            super("earliest");
-            for (String topic : known) {
-                updatePartitions(topic, List.of(new PartitionInfo(topic, 0, null, new Node[0], new Node[0])));
-                updateBeginningOffsets(Map.of(new TopicPartition(topic, 0), 0L));
-            }
-        }
-
-        synchronized void failNextPoll() {
-            failNextPoll = true;
-        }
-
-        /** A reader that fetches nothing, as one that lags, while its position stays where it is. */
-        synchronized void holdBack(boolean heldBack) {
-            this.heldBack = heldBack;
-        }
-
-        @Override
-        public synchronized Map<TopicPartition, Long> endOffsets(Collection<TopicPartition> partitions) {
-            Map<TopicPartition, Long> ends = new HashMap<>();
-            for (TopicPartition partition : partitions) {
-                List<ConsumerRecord<String, String>> records = kafka.records(partition.topic());
-                ends.put(partition, records.isEmpty() ? 0L : records.get(records.size() - 1).offset() + 1);
-            }
-            return ends;
-        }
-
-        @Override
-        public ConsumerRecords<String, String> poll(Duration timeout) {
-            Map<TopicPartition, List<ConsumerRecord<String, String>>> fetched = new HashMap<>();
-            synchronized (this) {
-                if (failNextPoll) {
-                    failNextPoll = false;
-                    throw new KafkaException("the connection to the broker was lost");
-                }
-                for (TopicPartition partition : heldBack ? Set.<TopicPartition>of() : assignment()) {
-                    long position = position(partition);
-                    List<ConsumerRecord<String, String>> next = kafka.records(partition.topic()).stream()
-                        .filter(record -> record.offset() >= position)
-                        .toList();
-                    if (!next.isEmpty()) {
-                        fetched.put(partition, next);
-                        seek(partition, next.get(next.size() - 1).offset() + 1);
-                    }
-                }
-            }
-            if (fetched.isEmpty()) {
-                sleep(timeout);
-            }
-            return new ConsumerRecords<>(fetched, Map.of());
         }
     }
 

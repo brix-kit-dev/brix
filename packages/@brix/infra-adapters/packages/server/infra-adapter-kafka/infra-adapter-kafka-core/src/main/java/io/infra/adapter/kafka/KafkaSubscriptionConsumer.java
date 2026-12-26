@@ -25,6 +25,7 @@ import org.apache.kafka.clients.consumer.ConsumerRebalanceListener;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.RebalanceInProgressException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -43,14 +44,19 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
  * The position committed is that of the first record that is neither done nor parked, so a crash delivers that one again,
  * and the inbox skips what was done after it (MESSAGE-025). A group without a committed offset starts from the earliest
  * record, so an event sent before the group first joined is not skipped.</p>
+ * <p>What was parked after the position no inbox knows. A partition that comes to this host is read, but none of its
+ * records starts before the host has read the subscription's parking topic up to where it ended by then.</p>
  */
 final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Consumption {
 
-    /**
-     * How long the group waits for a member that it does not hear from. A host that stood still for longer may have lost
-     * its partitions, and asks before it goes on.
-     */
+    /** How long the group waits for a member that it does not hear from, and how often a member is heard. */
     static final Duration SESSION_TIMEOUT = Duration.ofSeconds(45);
+    static final Duration HEARTBEAT = Duration.ofSeconds(3);
+    /**
+     * A host that stood still for longer may have lost its partitions, and asks before it goes on: when it stopped, the
+     * group had last heard from it up to a heartbeat before.
+     */
+    static final Duration STANDSTILL = SESSION_TIMEOUT.minus(HEARTBEAT);
     /** How long to wait before consuming again after the consumer failed. */
     static final Duration RESTART_DELAY = Duration.ofSeconds(5);
     /** How long what is being handled has to end when its partition goes to another host. */
@@ -58,8 +64,8 @@ final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Cons
     /** The positions are committed this often at most: in between, a crash costs the inbox some records more to skip. */
     private static final Duration COMMIT_EVERY = Duration.ofSeconds(1);
     private static final Duration COMMIT_TIMEOUT = Duration.ofSeconds(10);
-    /** How long a poll waits while a partition is paused only because its window is full. */
-    private static final Duration ROOM_SOON = Duration.ofMillis(50);
+    /** How long a poll waits while something else than a record may let the subscription go on at any moment. */
+    private static final Duration SOON = Duration.ofMillis(50);
 
     private static final Logger log = LoggerFactory.getLogger(KafkaSubscriptionConsumer.class);
 
@@ -73,6 +79,8 @@ final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Cons
     private final SubscriptionWindow window;
     private final Thread thread;
     private final CountDownLatch stopping = new CountDownLatch(1);
+    /** The partitions whose records wait until this host knows which of them are parked. */
+    private final Map<Integer, KafkaParkingReader.Look> looking = new HashMap<>();
     private long committedAt = System.nanoTime() - COMMIT_EVERY.toNanos();
     private volatile boolean running;
     private volatile boolean away;
@@ -93,7 +101,7 @@ final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Cons
         this.envelopes = Objects.requireNonNull(envelopes, "envelopes must not be null");
         this.topic = Objects.requireNonNull(topic, "topic must not be null");
         this.pollTimeout = Objects.requireNonNull(pollTimeout, "pollTimeout must not be null");
-        this.window = new SubscriptionWindow(subscription, delivery, SESSION_TIMEOUT, clock);
+        this.window = delivery.window(STANDSTILL, clock);
         this.thread = new Thread(this::run, "brix-event-" + subscription.name());
         this.thread.setDaemon(true);
     }
@@ -141,13 +149,15 @@ final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Cons
         while (!isStopping()) {
             try (Consumer<String, String> consumer = consumers.get()) {
                 window.begin();
+                looking.clear();
                 consumer.subscribe(List.of(topic), new Rebalance(consumer));
                 running = true;
                 away = false;
                 log.info("event=event.consumer_started subscription={} topic={}", subscription.name(), topic);
                 while (!isStopping() && !window.isToLeave()) {
                     steer(consumer);
-                    read(consumer, window.isFull() ? ROOM_SOON : pollTimeout);
+                    read(consumer, window.isFull() || !looking.isEmpty() ? SOON : pollTimeout);
+                    startKnown();
                     commit(consumer, false);
                     report(consumer);
                 }
@@ -197,6 +207,16 @@ final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Cons
         window.read(records);
     }
 
+    /** Lets the records of those partitions start of which this host knows by now which are parked. */
+    private void startKnown() {
+        List<Integer> known = looking.entrySet().stream().filter(each -> each.getValue().isKnown()).map(Map.Entry::getKey)
+            .toList();
+        if (!known.isEmpty()) {
+            known.forEach(looking::remove);
+            window.parkedKnown(known);
+        }
+    }
+
     /** Reads no more, lets what is being handled end and commits the position reached. The host stays in its group. */
     private void finish(Consumer<String, String> consumer) {
         while (window.isAtWork()) {
@@ -225,6 +245,9 @@ final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Cons
         try {
             consumer.commitSync(offsets, COMMIT_TIMEOUT);
             window.kept(positions);
+        } catch (RebalanceInProgressException notNow) {
+            // Partitions are changing hands, and the group takes no position until that is done: tried again a second later.
+            log.debug("event=event.commit_later subscription={} partitions={}", subscription.name(), positions.keySet());
         } catch (RuntimeException failure) {
             // It is tried again a second later. If the host is gone by then, the records come again and the inbox skips
             // them.
@@ -247,15 +270,18 @@ final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Cons
     }
 
     private void report(SubscriptionWindow.State state) {
+        delivery.metrics().recordWindow(state.handling(), state.unfinished());
         delivery.metrics().recordStalled(state.failingFor());
-        delivery.metrics().recordThreadsGivenUp(state.givenUp());
+        delivery.metrics().recordTimesStuck(state.timesStuck());
+        delivery.metrics().recordParkingUnread(looking.values().stream().map(KafkaParkingReader.Look::since)
+            .reduce(parking.unreadFor(subscription), (longest, next) -> longest.compareTo(next) < 0 ? next : longest));
     }
 
-    /** Waits, out of the group, while too many threads of the subscription are given up. */
+    /** Waits, out of the group, while threads of the subscription have been given up too often. */
     private void stayAway() {
-        log.error("event=event.subscription_left subscription={} threads_given_up={} reason=its handler does not come back: "
+        log.error("event=event.subscription_left subscription={} times_stuck={} reason=its handler does not come back: "
             + "repair the plugin and restart the host; until then other hosts consume the subscription, if there are any",
-            subscription.name(), window.state().givenUp());
+            subscription.name(), window.state().timesStuck());
         // What waits is not this host's to say any more.
         delivery.metrics().recordLag(0);
         while (!isStopping() && !window.mayJoin()) {
@@ -297,6 +323,16 @@ final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Cons
         }
 
         @Override
+        public String key() {
+            return record.key();
+        }
+
+        @Override
+        public long sentAt() {
+            return record.timestamp();
+        }
+
+        @Override
         public int size() {
             return Math.max(0, record.serializedValueSize());
         }
@@ -308,6 +344,11 @@ final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Cons
             } catch (IllegalArgumentException notAnEnvelope) {
                 return null;
             }
+        }
+
+        @Override
+        public boolean isParked(CanonicalOutboxMessage message) {
+            return parking.isParked(subscription, record, message);
         }
 
         @Override
@@ -330,16 +371,28 @@ final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Cons
             List<Integer> leaving = numbers(partitions);
             window.handOver(leaving, HAND_OVER);
             commit(consumer, true);
-            window.drop(leaving);
+            gone(leaving);
         }
 
         @Override
         public void onPartitionsAssigned(Collection<TopicPartition> partitions) {
+            if (partitions.isEmpty()) {
+                return;
+            }
+            List<Integer> coming = numbers(partitions);
+            window.assigned(coming);
+            KafkaParkingReader.Look look = parking.look(subscription);
+            coming.forEach(partition -> looking.put(partition, look));
         }
 
         @Override
         public void onPartitionsLost(Collection<TopicPartition> partitions) {
-            window.drop(numbers(partitions));
+            gone(numbers(partitions));
+        }
+
+        private void gone(List<Integer> partitions) {
+            partitions.forEach(looking::remove);
+            window.drop(partitions);
         }
 
         private static List<Integer> numbers(Collection<TopicPartition> partitions) {

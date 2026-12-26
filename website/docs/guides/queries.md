@@ -429,8 +429,9 @@ one keeps it while it calls another plugin, whose own unit of work needs a secon
   [does not answer](./deployment.md#a-database-that-does-not-answer) makes it later, by a second for each idle connection
   that the pool tries.
 - **Size.** At startup the host logs `event=connection_pool.checked` with the pool's size and the least it should have,
-  or `event=connection_pool.too_small` at WARN when it has less: one connection per relay and per consumer, one for a
-  request, and those kept for what starts inside it. New work never uses the kept ones, three where no plugin sends a
+  or `event=connection_pool.too_small` at WARN when it has less: one connection per relay, one for each of the
+  [events and commands that it handles at once](./events-and-commands.md#what-runs-at-the-same-time), one for a request,
+  and those kept for what starts inside it. New work never uses the kept ones, three where no plugin sends a
   query, so add them when you size the pool for a number of requests at once. The database has to let every host open its
   whole pool, so PostgreSQL's `max_connections` covers all of them. With a synchronous standby it needs room to spare: a
   session whose commit waits for a standby that is away stays at the server, also when the host has given the commit up,

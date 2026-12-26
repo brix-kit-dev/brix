@@ -62,16 +62,16 @@ A command is deduplicated twice:
 
 ## Ordering
 
-A subscriber sees the events of **one event type with the same partition key** in publish order, across retries and
-restarts. Nothing else is ordered:
+A subscriber sees the events of **one event type with the same partition key** in publish order, one at a time, across
+retries and restarts. Nothing else is ordered:
 - not events of different types;
-- not different keys;
+- not different keys: a host handles several of them at the same time;
 - not BEST_EFFORT events from different hosts: each host sends its own from a queue;
 - not the platform as a whole.
 
-**A parked message is the exception.** While a message is retried, the later messages of its key wait for it. Once
-it is parked, in the publisher's outbox or at a subscription, they go on without it, and if an operator replays it,
-it arrives after them.
+**A parked message is the exception.** While a message is retried, the later messages of its key wait for it, and no
+others. Once it is parked, in the publisher's outbox or at a subscription, they go on without it, and if an operator
+replays it, it arrives after them.
 
 When one aggregate publishes several event types and a subscriber needs their order, or must not apply a replayed
 older event over a newer one, the publisher puts the aggregate's version in each payload and the subscriber ignores
@@ -110,8 +110,8 @@ change once a plugin runs in production; see
 |---|---|
 | A command's handler rejects it with a `BrixException` of category `INVALID`, `DENIED`, `NOT_FOUND` or `CONFLICT` | Its writes and the inbox receipt roll back. The owner then records the command and the rejection with its code, in a transaction of its own. The command is not retried or parked, and its sender reads `REJECTED`. |
 | The handler fails in any other way, or does not finish by its deadline | Its writes and the inbox receipt roll back. Its statements stop at the deadline, and a handler that returns after it does not commit. The message is retried with exponential backoff and jitter. A handler that has not returned five seconds after its deadline is not called again: its message is parked at once. |
-| Retries run out, or a permanent error (undecodable payload, unsupported schema) | The message is **parked**. Later messages of the subscription go on. |
-| The subscriber's database is down, the subscriber is not started, or the broker is unreachable | Delivery pauses without using up attempts, and resumes when the cause is gone. |
+| Retries run out, or a permanent error (undecodable payload, unsupported schema) | The message is **parked**. The later messages of its key go on. |
+| The subscriber's database is down, the subscriber is not started, or the broker is unreachable | The message waits without using up attempts, and goes on when the cause is gone. |
 
 Operators handle parked messages on the host's management port:
 - list them;

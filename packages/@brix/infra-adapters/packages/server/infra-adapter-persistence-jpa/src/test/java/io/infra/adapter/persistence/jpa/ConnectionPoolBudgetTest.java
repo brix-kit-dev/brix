@@ -55,41 +55,59 @@ class ConnectionPoolBudgetTest {
     }
 
     @Test
-    void aPoolForEveryRelayAndConsumerAndARequestWithEverythingInsideItIsLargeEnough() {
+    void aPoolForEveryRelayAndMessageInAHandlerAndARequestWithEverythingInsideItIsLargeEnough() {
         // The request: itself, another owner's write, a chain of two queries and an audit record.
-        assertEquals(List.of("INFO event=connection_pool.checked size=12 minimum=12 relays=3 consumers=4 queryChain=2 "
-            + "keptForNestedWork=4"), logged(hikari(12), 2, acquisition));
+        assertEquals(List.of("INFO event=connection_pool.checked size=12 minimum=12 relays=3 consumers=4 messagesAtOnce=4 "
+            + "queryChain=2 keptForNestedWork=4"), logged(hikari(12), 2, acquisition));
+    }
+
+    @Test
+    void howManySubscriptionsThereAreDoesNotMatterAsAHostHandlesOnlySoManyMessagesAtOnce() {
+        assertEquals(List.of("INFO event=connection_pool.checked size=20 minimum=15 relays=3 consumers=40 messagesAtOnce=8 "
+            + "queryChain=1 keptForNestedWork=3"), logged(() -> ConnectionPoolBudget.apply(hikari(20),
+                new ConnectionPoolBudget.Demand(3, 40), 1, acquisition)));
+        assertEquals(List.of("INFO event=connection_pool.checked size=20 minimum=7 relays=3 consumers=0 messagesAtOnce=0 "
+            + "queryChain=1 keptForNestedWork=3"), logged(() -> ConnectionPoolBudget.apply(hikari(20),
+                new ConnectionPoolBudget.Demand(3, 0), 1, acquisition)));
     }
 
     @Test
     void withoutQueriesAnOwnerStillReadsThroughAContract() {
-        assertEquals(List.of("INFO event=connection_pool.checked size=11 minimum=11 relays=3 consumers=4 queryChain=0 "
-            + "keptForNestedWork=3"), logged(hikari(11), 0, acquisition));
+        assertEquals(List.of("INFO event=connection_pool.checked size=11 minimum=11 relays=3 consumers=4 messagesAtOnce=4 "
+            + "queryChain=0 keptForNestedWork=3"), logged(hikari(11), 0, acquisition));
     }
 
     @Test
     void aSmallerPoolIsReportedAndStillKeepsConnections() {
-        assertEquals(List.of("WARN event=connection_pool.too_small size=10 minimum=11 relays=3 consumers=4 queryChain=0 "
-            + "keptForNestedWork=3 reason=requests wait while the relays and consumers are at work"),
-            logged(hikari(10), 0, acquisition));
+        assertEquals(List.of("WARN event=connection_pool.too_small size=9 minimum=10 relays=3 consumers=4 messagesAtOnce=3 "
+            + "queryChain=0 keptForNestedWork=3 reason=requests wait while the relays and handlers are at work"),
+            logged(hikari(9), 0, acquisition));
     }
 
     @Test
     void aPoolInWhichOneRequestDoesNotFitKeepsNone() {
-        assertEquals(List.of("WARN event=connection_pool.too_small size=3 minimum=11 relays=3 consumers=4 queryChain=0 "
-            + "keptForNestedWork=0 reason=work that holds connections can wait for one until its deadline"),
+        assertEquals(List.of("WARN event=connection_pool.too_small size=3 minimum=8 relays=3 consumers=4 messagesAtOnce=1 "
+            + "queryChain=0 keptForNestedWork=0 reason=work that holds connections can wait for one until its deadline"),
             logged(hikari(3), 0, acquisition));
     }
 
     @Test
     void aHostWhoseHibernateUsesThePoolItselfKeepsNone() {
-        assertEquals(List.of("INFO event=connection_pool.checked size=11 minimum=11 relays=3 consumers=4 queryChain=0 "
-            + "keptForNestedWork=0"), logged(hikari(11), 0, null));
+        assertEquals(List.of("INFO event=connection_pool.checked size=14 minimum=14 relays=3 consumers=4 messagesAtOnce=7 "
+            + "queryChain=0 keptForNestedWork=0"), logged(hikari(14), 0, null));
     }
 
     @Test
     void aPoolThatDoesNotTellItsSizeIsNotChecked() {
         assertEquals(List.of(), logged(new JdbcDataSource(), 0, acquisition));
+    }
+
+    @Test
+    void whatIsNotKeptIsForWorkThatBegins() {
+        assertEquals(17, ConnectionPoolBudget.apply(hikari(20), DEMAND, 0, acquisition), "three are kept");
+        assertEquals(20, ConnectionPoolBudget.apply(hikari(20), DEMAND, 0, null), "none is kept");
+        assertEquals(3, ConnectionPoolBudget.apply(hikari(3), DEMAND, 0, acquisition), "too small to keep any");
+        assertEquals(0, ConnectionPoolBudget.apply(new JdbcDataSource(), DEMAND, 0, acquisition), "nobody knows");
     }
 
     @Test

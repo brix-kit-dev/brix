@@ -36,15 +36,26 @@ public interface EventSubscriptionMetrics {
     default void recordLag(long records) {
     }
 
+    /**
+     * What this host is at: how many records are in handlers now, and how many it has read and not finished, those in
+     * handlers included.
+     */
+    default void recordWindow(int handling, int unfinished) {
+    }
+
+    /** How long this host has not been able to tell which records are parked; zero when it can. */
+    default void recordParkingUnread(Duration age) {
+    }
+
     /** How long the record has been failing that began to first; zero when none is. */
     default void recordStalled(Duration age) {
     }
 
     /**
-     * How many threads of the subscription's handler were given up on this host and count against it: at
-     * {@value SubscriptionWindow#GIVES_UP} the host leaves the subscription to the others.
+     * How often threads of the subscription's handler were given up on this host and count against it, those that were at
+     * work together counted once: at {@value SubscriptionWindow#GIVES_UP} the host leaves the subscription to the others.
      */
-    default void recordThreadsGivenUp(int threads) {
+    default void recordTimesStuck(int times) {
     }
 
     /**

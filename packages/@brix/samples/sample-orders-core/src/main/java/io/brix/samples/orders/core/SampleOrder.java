@@ -16,6 +16,7 @@ import jakarta.persistence.PostLoad;
 import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
+import jakarta.persistence.Version;
 
 import org.springframework.data.domain.Persistable;
 
@@ -50,7 +51,11 @@ public class SampleOrder implements Persistable<Long> {
     @Column(name = "quantity", nullable = false)
     private int quantity;
 
-    /** The aggregate's version; events carry it so subscribers can order events of different types (D31). */
+    /**
+     * The aggregate's version: 1 when the order is placed. Each change takes the next one when it is flushed, and fails
+     * when another change was first. Events carry it so subscribers can order events of different types (D31).
+     */
+    @Version
     @Column(name = "version", nullable = false)
     private long version;
 
@@ -92,8 +97,7 @@ public class SampleOrder implements Persistable<Long> {
     }
 
     /**
-     * Cancels the order: it becomes {@code CANCELLED} and its version goes up. An order already cancelled stays as it
-     * is.
+     * Cancels the order: it becomes {@code CANCELLED}. An order already cancelled stays as it is.
      *
      * @param reason why it is cancelled
      * @return {@code true} when the order changed
@@ -104,13 +108,12 @@ public class SampleOrder implements Persistable<Long> {
         }
         status = CANCELLED;
         cancelReason = Objects.requireNonNull(reason, "reason must not be null");
-        version++;
         return true;
     }
 
     /**
-     * Changes how many items the order has, and its version goes up. A change that would leave it with none, or with
-     * more than {@code max}, is not made.
+     * Changes how many items the order has. A change that would leave it with none, or with more than {@code max}, is
+     * not made.
      *
      * @param delta how many items to add, or to take away when negative
      * @param max the most items it may have
@@ -122,7 +125,6 @@ public class SampleOrder implements Persistable<Long> {
             return false;
         }
         quantity = (int) adjusted;
-        version++;
         return true;
     }
 

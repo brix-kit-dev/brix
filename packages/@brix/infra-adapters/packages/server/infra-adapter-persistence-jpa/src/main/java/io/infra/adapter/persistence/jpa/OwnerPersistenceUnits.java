@@ -92,6 +92,7 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
     private final ConcurrentMap<String, Optional<CommandSender>> commandBuses = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, OwnerPersistenceValidator> validators = new ConcurrentHashMap<>();
     private final Supplier<BestEffortEventSender> bestEffort;
+    private volatile int connectionsForNewWork;
 
     /**
      * Creates the owner persistence registry.
@@ -441,6 +442,20 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
      */
     public ConnectionPoolBudget.Demand connectionDemand() {
         return owners.connectionDemand();
+    }
+
+    @Override
+    public int connectionsForNewWork() {
+        return connectionsForNewWork;
+    }
+
+    /**
+     * Takes in how many of the Host's connections work that begins may hold at once ({@link ConnectionPoolBudget}).
+     *
+     * @param connections the number, 0 when the pool does not say how many it has
+     */
+    public void setConnectionsForNewWork(int connections) {
+        this.connectionsForNewWork = connections;
     }
 
     /**

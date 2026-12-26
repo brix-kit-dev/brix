@@ -8,36 +8,35 @@ package io.infra.adapter.kafka;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
-import org.apache.kafka.common.PartitionInfo;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.header.internals.RecordHeaders;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 
+import io.infra.adapter.kafka.ParkingTopic.Parked;
 import io.runtime.orchestrator.event.ConsumedSubscription;
 import io.runtime.orchestrator.event.ParkedEvent;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
@@ -48,14 +47,18 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
  * event id, with headers that say why, after how many attempts, when, and where the record was. Releasing
  * writes a tombstone for the key. The parking topics are compacted, so a parked record stays until it is
  * released, however long that takes. A reader started with the subscriptions reads every parking topic from
- * the beginning and keeps what is parked now; each host instance reads the topics, so all see the same.</p>
+ * the beginning and keeps what is parked now ({@link KafkaParkingReader}, {@link ParkingTopic}); each host instance
+ * reads the topics, so all see the same.</p>
  * <p>The topic holds the payloads, and the hosts keep only what they list and where each record is, so a host's heap
  * grows with how many records are parked, not with how large they are (Kafka design D20; standard-link plan D88).
  * Delivering an event again reads its record back from the topic. A record's offset holds while it is the latest of its
  * key, which is what compaction keeps.</p>
- * <p>Until a host has read the topics up to where they ended when it started reading, it does not know what is parked,
- * and it says so instead of answering that nothing is (root BRX-RS-RESILIENCE-005; standard-link plan D89). A reader that
- * stops reads the topics again from the beginning, with the same effect.</p>
+ * <p>Until a host has read a topic up to where it ended when it started reading, it does not know what is parked there,
+ * and it says so instead of answering that nothing is (root BRX-RS-RESILIENCE-005; standard-link plan D89). A topic that
+ * cannot be read any more is read again from the beginning, with the same effect; the other topics are not affected.</p>
+ * <p>A subscription's partition that comes to this host starts once the host knows what is parked of it ({@link #look}):
+ * a parked record is not delivered again, though its position may not have been kept (waits and connections design
+ * §3.2).</p>
  */
 final class KafkaParkingLot implements AutoCloseable {
 
@@ -68,31 +71,30 @@ final class KafkaParkingLot implements AutoCloseable {
     /** Records read back at once: each takes a consumer of its own. */
     static final int READS_AT_ONCE = 4;
 
-    private static final Logger log = LoggerFactory.getLogger(KafkaParkingLot.class);
-
     private final KafkaTemplate<String, String> producer;
     private final KafkaEventTopics topics;
     private final Supplier<Consumer<String, String>> readers;
+    private final Function<String, CompletionStage<Map<TopicPartition, Long>>> ends;
     private final CanonicalEnvelopeCodec envelopes;
     private final KafkaEventSettings settings;
     private final Clock clock;
-    private final Map<String, Map<String, Parked>> parked = new ConcurrentHashMap<>();
-    private final Map<String, ConsumedSubscription> subscriptionsByTopic = new ConcurrentHashMap<>();
     private final Semaphore reads = new Semaphore(READS_AT_ONCE);
-    private Thread reader;
-    private volatile boolean stopping;
-    private volatile boolean behind = true;
+    /** By the subscriptions' names; {@code null} until {@link #watch}. */
+    private volatile Map<String, ParkingTopic> watched;
+    private volatile KafkaParkingReader reader;
 
     KafkaParkingLot(
             KafkaTemplate<String, String> producer,
             KafkaEventTopics topics,
             Supplier<Consumer<String, String>> readers,
+            Function<String, CompletionStage<Map<TopicPartition, Long>>> ends,
             CanonicalEnvelopeCodec envelopes,
             KafkaEventSettings settings,
             Clock clock) {
         this.producer = Objects.requireNonNull(producer, "producer must not be null");
         this.topics = Objects.requireNonNull(topics, "topics must not be null");
         this.readers = Objects.requireNonNull(readers, "readers must not be null");
+        this.ends = Objects.requireNonNull(ends, "ends must not be null");
         this.envelopes = Objects.requireNonNull(envelopes, "envelopes must not be null");
         this.settings = Objects.requireNonNull(settings, "settings must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
@@ -104,17 +106,49 @@ final class KafkaParkingLot implements AutoCloseable {
      * @param subscriptions the subscriptions, whose parking topics exist
      */
     synchronized void watch(List<ConsumedSubscription> subscriptions) {
-        if (reader != null) {
+        if (watched != null) {
             return;
         }
-        if (subscriptions.isEmpty()) {
-            behind = false;
-            return;
+        Map<String, ParkingTopic> all = new TreeMap<>();
+        subscriptions.forEach(subscription ->
+            all.put(subscription.name(), new ParkingTopic(subscription, topics.parkingTopic(subscription))));
+        reader = new KafkaParkingReader(all.values(), readers, ends, this::apply, settings.pollTimeout());
+        watched = all;
+        if (!all.isEmpty()) {
+            reader.start();
         }
-        subscriptions.forEach(subscription -> subscriptionsByTopic.put(topics.parkingTopic(subscription), subscription));
-        reader = new Thread(this::read, "brix-event-parking");
-        reader.setDaemon(true);
-        reader.start();
+    }
+
+    /**
+     * Looks at what a subscription has parked by now, for partitions that have come to this host.
+     *
+     * @param subscription the subscription, which is watched
+     * @return the look, which says when this host knows
+     */
+    KafkaParkingReader.Look look(ConsumedSubscription subscription) {
+        return reader.look(watched.get(subscription.name()));
+    }
+
+    /**
+     * Whether a record is parked, by the list this host has in hand.
+     *
+     * @param subscription the subscription
+     * @param record the record as received
+     * @param message the event, or {@code null} when the record is not an event envelope
+     * @return whether it is
+     */
+    boolean isParked(ConsumedSubscription subscription, ConsumerRecord<String, String> record, CanonicalOutboxMessage message) {
+        return watched.get(subscription.name()).isParked(message == null ? source(record) : message.eventId());
+    }
+
+    /**
+     * How long this host has not been able to follow a subscription's parking topic.
+     *
+     * @param subscription the subscription, which is watched
+     * @return the time, zero while it follows it
+     */
+    Duration unreadFor(ConsumedSubscription subscription) {
+        return watched.get(subscription.name()).unreadFor();
     }
 
     /**
@@ -130,7 +164,7 @@ final class KafkaParkingLot implements AutoCloseable {
      */
     String park(ConsumedSubscription subscription, ConsumerRecord<String, String> record, CanonicalOutboxMessage message,
             String errorCode, int attempts) {
-        String source = record.topic() + "-" + record.partition() + "@" + record.offset();
+        String source = source(record);
         String eventId = message == null ? source : message.eventId();
         String eventType = message == null ? null : message.messageType();
         OffsetDateTime parkedAt = OffsetDateTime.now(clock);
@@ -146,8 +180,8 @@ final class KafkaParkingLot implements AutoCloseable {
         RecordMetadata written = send(new ProducerRecord<>(topics.parkingTopic(subscription), null, eventId, value, headers));
         String producerPluginId = message == null ? null : message.producerPluginId();
         Long tenantId = message == null ? null : message.tenantId();
-        remember(subscription, new Parked(new ParkedEvent(subscription.name(), eventId, eventType, errorCode, attempts,
-            parkedAt, source, producerPluginId, tenantId), written.partition(), written.offset()));
+        topic(subscription).ifPresent(topic -> topic.add(new Parked(new ParkedEvent(subscription.name(), eventId, eventType,
+            errorCode, attempts, parkedAt, source, producerPluginId, tenantId), written.partition(), written.offset())));
         return eventId;
     }
 
@@ -161,32 +195,29 @@ final class KafkaParkingLot implements AutoCloseable {
      */
     void release(ConsumedSubscription subscription, String eventId) {
         send(new ProducerRecord<>(topics.parkingTopic(subscription), eventId, null));
-        Map<String, Parked> events = parked.get(subscription.name());
-        if (events != null) {
-            events.remove(eventId);
-        }
+        topic(subscription).ifPresent(topic -> topic.remove(eventId));
     }
 
     /**
      * Lists the parked events.
      *
      * @param limit most events listed per subscription
-     * @return the earliest parked events by subscription; a subscription with none is left out
-     * @throws IllegalStateException while this host does not know what is parked
+     * @return the earliest parked events by subscription; one whose topic this host has not read is left out
+     * @throws IllegalStateException while this host has read none of the topics
      */
     Map<String, List<ParkedEvent>> list(int limit) {
-        requireRead();
+        Map<String, ParkingTopic> all = watched;
         Map<String, List<ParkedEvent>> listed = new TreeMap<>();
-        parked.forEach((subscription, events) -> {
-            List<ParkedEvent> earliest = events.values().stream()
+        if (all != null) {
+            all.forEach((subscription, topic) -> topic.all().ifPresent(events -> listed.put(subscription, events.stream()
                 .map(Parked::event)
                 .sorted(Comparator.comparing(ParkedEvent::parkedAt))
                 .limit(limit)
-                .toList();
-            if (!earliest.isEmpty()) {
-                listed.put(subscription, earliest);
-            }
-        });
+                .toList())));
+        }
+        if (all == null || listed.isEmpty() && !all.isEmpty()) {
+            throw new IllegalStateException("This host has not read the parking topics yet");
+        }
         return listed;
     }
 
@@ -216,30 +247,26 @@ final class KafkaParkingLot implements AutoCloseable {
 
     @Override
     public void close() {
-        Thread reading;
-        synchronized (this) {
-            stopping = true;
-            reading = reader;
-        }
+        KafkaParkingReader reading = reader;
         if (reading != null) {
-            try {
-                reading.join(settings.pollTimeout().multipliedBy(4).toMillis());
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-            }
+            reading.close();
         }
+    }
+
+    private Optional<ParkingTopic> topic(ConsumedSubscription subscription) {
+        Map<String, ParkingTopic> all = watched;
+        return all == null ? Optional.empty() : Optional.ofNullable(all.get(subscription.name()));
     }
 
     private Optional<Parked> parked(ConsumedSubscription subscription, String eventId) {
-        requireRead();
-        Map<String, Parked> events = parked.get(subscription.name());
-        return events == null ? Optional.empty() : Optional.ofNullable(events.get(eventId));
+        return topic(subscription)
+            .orElseThrow(() -> new IllegalStateException("This host has not read the parking topics yet"))
+            .find(eventId);
     }
 
-    private void requireRead() {
-        if (behind) {
-            throw new IllegalStateException("This host has not read the parking topics yet");
-        }
+    /** Where the broker holds the record: the id of one that is no message. */
+    private static String source(ConsumerRecord<String, String> record) {
+        return record.topic() + "-" + record.partition() + "@" + record.offset();
     }
 
     /** Reads a record back at its offset, within the admin timeout, on a consumer of its own. */
@@ -287,74 +314,21 @@ final class KafkaParkingLot implements AutoCloseable {
         }
     }
 
-    private void remember(ConsumedSubscription subscription, Parked event) {
-        parked.computeIfAbsent(subscription.name(), name -> new ConcurrentHashMap<>()).put(event.event().eventId(), event);
-    }
-
-    private void read() {
-        while (!stopping) {
-            try (Consumer<String, String> consumer = readers.get()) {
-                List<TopicPartition> partitions = new ArrayList<>();
-                boolean known = true;
-                for (String topic : subscriptionsByTopic.keySet()) {
-                    List<PartitionInfo> infos = consumer.partitionsFor(topic, settings.adminTimeout());
-                    if (infos == null || infos.isEmpty()) {
-                        known = false;
-                    } else {
-                        infos.forEach(info -> partitions.add(new TopicPartition(info.topic(), info.partition())));
-                    }
-                }
-                if (!known) {
-                    // A topic created a moment ago may not be in the metadata yet.
-                    log.debug("event=event.parking_topics_pending topics={}", subscriptionsByTopic.keySet());
-                    pause();
-                    continue;
-                }
-                consumer.assign(partitions);
-                consumer.seekToBeginning(partitions);
-                Map<TopicPartition, Long> ends = consumer.endOffsets(partitions);
-                // What the topics hold now replaces what was read before: a tombstone may be gone by now.
-                parked.clear();
-                while (!stopping) {
-                    for (ConsumerRecord<String, String> record : consumer.poll(settings.pollTimeout())) {
-                        apply(record);
-                    }
-                    if (behind && reached(consumer, ends)) {
-                        behind = false;
-                    }
-                }
-            } catch (RuntimeException | Error failure) {
-                // The reader keeps every host's view of the parked events; whatever stops it, it reads again.
-                behind = true;
-                if (!stopping) {
-                    log.warn("event=event.parking_read_failed", failure);
-                    pause();
-                }
-            }
-        }
-    }
-
-    private static boolean reached(Consumer<String, String> consumer, Map<TopicPartition, Long> ends) {
-        return ends.entrySet().stream().allMatch(end -> consumer.position(end.getKey()) >= end.getValue());
-    }
-
-    private void apply(ConsumerRecord<String, String> record) {
-        ConsumedSubscription subscription = subscriptionsByTopic.get(record.topic());
-        if (subscription == null || record.key() == null) {
+    /** Takes a record of a parking topic, as the reader has read it. */
+    private void apply(ParkingTopic topic, ConsumerRecord<String, String> record) {
+        if (record.key() == null) {
             return;
         }
         if (record.value() == null) {
-            Map<String, Parked> events = parked.get(subscription.name());
-            if (events != null) {
-                events.remove(record.key());
-            }
+            topic.read(record.key(), null);
             return;
         }
         // The value is read here and let go: a host keeps who sent the event, so that a status query reads no record.
         Optional<CanonicalOutboxMessage> message = envelope(record.value());
-        remember(subscription, new Parked(new ParkedEvent(subscription.name(), record.key(), header(record, EVENT_TYPE),
-            header(record, CODE), attempts(header(record, ATTEMPTS)), parkedAt(header(record, PARKED_AT), record.timestamp()),
-            header(record, SOURCE), message.map(CanonicalOutboxMessage::producerPluginId).orElse(null),
+        topic.read(record.key(), new Parked(new ParkedEvent(topic.subscription().name(), record.key(),
+            header(record, EVENT_TYPE), header(record, CODE), attempts(header(record, ATTEMPTS)),
+            parkedAt(header(record, PARKED_AT), record.timestamp()), header(record, SOURCE),
+            message.map(CanonicalOutboxMessage::producerPluginId).orElse(null),
             message.map(CanonicalOutboxMessage::tenantId).orElse(null)), record.partition(), record.offset()));
     }
 
@@ -367,15 +341,6 @@ final class KafkaParkingLot implements AutoCloseable {
         } catch (ExecutionException | TimeoutException failure) {
             throw new IllegalStateException("Kafka did not take the record for " + record.topic(),
                 failure.getCause() == null ? failure : failure.getCause());
-        }
-    }
-
-    private void pause() {
-        try {
-            Thread.sleep(settings.pollTimeout().multipliedBy(10).toMillis());
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            stopping = true;
         }
     }
 
@@ -406,9 +371,5 @@ final class KafkaParkingLot implements AutoCloseable {
         } catch (DateTimeParseException unreadable) {
             return OffsetDateTime.ofInstant(Instant.ofEpochMilli(timestamp), ZoneOffset.UTC);
         }
-    }
-
-    /** What a host keeps of a parked record: what it lists and where the record is, never its value. */
-    private record Parked(ParkedEvent event, int partition, long offset) {
     }
 }

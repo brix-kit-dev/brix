@@ -6,6 +6,7 @@
  */
 package io.runtime.orchestrator.event;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +26,7 @@ import org.springframework.boot.actuate.endpoint.annotation.WriteOperation;
 import org.springframework.boot.actuate.endpoint.web.WebEndpointResponse;
 import org.springframework.boot.actuate.endpoint.web.annotation.WebEndpoint;
 
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.MessageOperationAudit;
 import io.runtime.orchestrator.outbox.MessageOperationAudit.MessageOperation;
@@ -35,7 +37,8 @@ import io.runtime.sdk.capability.PersistenceCapabilityException;
  * (Kafka design §4.2, D20, D33, §14 K14).
  *
  * <ul>
- *   <li>{@code GET /actuator/events} lists them by subscription, without payloads;</li>
+ *   <li>{@code GET /actuator/events} lists them by subscription, without payloads, and names the subscriptions of which
+ *       this host cannot tell now what is parked;</li>
  *   <li>{@code POST /actuator/events/{subscription}/{eventId}} with {@code {"operator": ..., "reason": ...}} delivers
  *       one again through the delivery core and releases it once its subscriber committed;</li>
  *   <li>{@code POST /actuator/events/{subscription}} with the same body does that for the subscription's parked events,
@@ -55,6 +58,9 @@ import io.runtime.sdk.capability.PersistenceCapabilityException;
  * record: a delivery writes the same record first, so it never reaches the handler. The endpoint is served on the
  * management port, which the host does not publish; a host allows the actions with
  * {@code management.endpoint.events.access=unrestricted}.</p>
+ *
+ * <p>A replay is one of the host's deliveries: it waits for its place among them, and answers 503 when it got none within
+ * {@value #PLACE_WAIT_SECONDS} seconds.</p>
  */
 @WebEndpoint(id = "events", defaultAccess = Access.READ_ONLY)
 public final class EventsEndpoint {
@@ -77,6 +83,10 @@ public final class EventsEndpoint {
     static final String DISCARD_UNRECORDED = "MESSAGE_DISCARD_UNRECORDED";
     /** The broker did not give a parked record back now: the event stays parked and the operator asks again. */
     static final String PARKED_UNREADABLE = "EVENT_PARKED_UNREADABLE";
+    /** As many deliveries as the host makes at once were under way all the time: the event stays parked. */
+    static final String HOST_BUSY = "EVENT_HOST_BUSY";
+    /** How long a replay waits for its place among the host's deliveries, each of which ends within its deadline. */
+    static final int PLACE_WAIT_SECONDS = 30;
 
     private static final Logger log = LoggerFactory.getLogger(EventsEndpoint.class);
 
@@ -103,17 +113,27 @@ public final class EventsEndpoint {
     /**
      * Lists the parked events of each subscription, the earliest parked first.
      *
-     * @return parked events by subscription; 503 while this host cannot tell what is parked
+     * @return parked events by subscription, and the subscriptions of which this host cannot tell now; 503 while it
+     *     cannot tell of any
      */
     @ReadOperation
     public WebEndpointResponse<ParkedEvents> parked() {
         EventSubscriptionTransport broker = brokers.get();
+        EventDelivery delivery = deliveries.get();
+        if (broker == null) {
+            return new WebEndpointResponse<>(new ParkedEvents(Map.of(), List.of()));
+        }
+        Map<String, List<ParkedEvent>> parked;
         try {
-            return new WebEndpointResponse<>(new ParkedEvents(broker == null ? Map.of() : new TreeMap<>(broker.parked(LIST_LIMIT))));
+            parked = new TreeMap<>(broker.parked(LIST_LIMIT));
         } catch (RuntimeException notKnown) {
             log.warn("event=event.parked_unreadable code={}", PARKED_UNREADABLE, notKnown);
             return new WebEndpointResponse<>(STATUS_UNAVAILABLE);
         }
+        List<String> unread = delivery == null ? List.of() : consumed(delivery).stream().map(ConsumedSubscription::name)
+            .filter(name -> !parked.containsKey(name)).sorted().toList();
+        parked.values().removeIf(List::isEmpty);
+        return new WebEndpointResponse<>(new ParkedEvents(parked, unread));
     }
 
     /**
@@ -138,7 +158,8 @@ public final class EventsEndpoint {
         }
         List<ParkedEvent> parked;
         try {
-            parked = target.get().broker().parked(LIST_LIMIT).getOrDefault(target.get().subscription().name(), List.of());
+            parked = Objects.requireNonNull(target.get().broker().parked(LIST_LIMIT).get(target.get().subscription().name()),
+                "what this subscription has parked is not known now");
         } catch (RuntimeException notKnown) {
             log.warn("event=event.parked_unreadable subscription={} code={}", subscription, PARKED_UNREADABLE, notKnown);
             return new WebEndpointResponse<>(new Batch(subscription, List.of()), STATUS_UNAVAILABLE);
@@ -294,18 +315,39 @@ public final class EventsEndpoint {
         if (message.isEmpty()) {
             return failed(operation.get(), SubscriptionDelivery.ENVELOPE_INVALID);
         }
+        DeliveryPlaces.Place place = place(target);
+        if (place == null) {
+            log.warn("event=event.replay_failed subscription={} event_id={} code={}", name, eventId, HOST_BUSY);
+            return failed(operation.get(), HOST_BUSY, STATUS_UNAVAILABLE);
+        }
         try {
-            target.delivery().deliverTo(target.subscription().pluginId(), target.subscription().handlerId(),
-                message.get());
+            // The place goes to the next delivery also when this one never comes back.
+            RunningCall.replaceable(place::giveBack, () -> {
+                target.delivery().deliverTo(target.subscription().pluginId(), target.subscription().handlerId(),
+                    message.get());
+                return null;
+            });
         } catch (EventDeliveryException failure) {
             log.warn("event=event.replay_failed subscription={} event_id={} code={}", name, eventId,
                 failure.errorCode(), failure);
             return failed(operation.get(), failure.errorCode());
+        } finally {
+            place.giveBack();
         }
         target.broker().release(target.subscription(), eventId);
         log.info("event=event.replayed subscription={} type={} event_id={} operator={}", name,
             message.get().messageType(), eventId, operation.get().operator());
         return new WebEndpointResponse<>(new Outcome(name, eventId, true, null), WebEndpointResponse.STATUS_OK);
+    }
+
+    /** A replay is a delivery like any other, so it waits for its place among them; {@code null} when it got none. */
+    private static DeliveryPlaces.Place place(Target target) {
+        try {
+            return target.delivery().places().await(target.subscription().pluginId(), Duration.ofSeconds(PLACE_WAIT_SECONDS));
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
     }
 
     /** Records the action before it takes effect; empty when it cannot be recorded, and the action must not happen. */
@@ -392,9 +434,10 @@ public final class EventsEndpoint {
     /**
      * Parked events by subscription.
      *
-     * @param subscriptions each subscription's parked events
+     * @param subscriptions each subscription's parked events; one that has none is left out
+     * @param unread the subscriptions of which this host cannot tell now what they have parked
      */
-    public record ParkedEvents(Map<String, List<ParkedEvent>> subscriptions) {
+    public record ParkedEvents(Map<String, List<ParkedEvent>> subscriptions, List<String> unread) {
     }
 
     /**

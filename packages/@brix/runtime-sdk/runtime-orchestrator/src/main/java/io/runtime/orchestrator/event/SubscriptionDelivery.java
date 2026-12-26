@@ -6,6 +6,7 @@
  */
 package io.runtime.orchestrator.event;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
@@ -19,12 +20,11 @@ import io.runtime.orchestrator.outbox.OutboxRelayPolicy;
 
 /**
  * Delivers the records of one subscription and decides what happens to each (Kafka design §4.2, D20).
- * <p>A transport hands every record to {@link #receive} in order per partition key, with the number of the
- * attempt. A delivered record is done. A permanent failure, or any failure on the last attempt, parks the
- * record: the transport keeps it in the subscription's parking place, reports it through {@link #parked},
- * and goes on. Any other failure keeps the record where it is: the transport delivers it again after the
- * delay, before any later record of its partition. The attempts, backoff and jitter are the relay's
- * (root BRX-RS-MESSAGE-015, MESSAGE-028).</p>
+ * <p>The subscription's {@link SubscriptionWindow} hands every record to {@link #receive} in order per partition key, with
+ * the number of the attempt. A delivered record is done. A permanent failure, or any failure on the last attempt, parks
+ * the record: the transport keeps it in the subscription's parking place, the window reports it through {@link #parked},
+ * and goes on. Any other failure keeps the record where it is: it is delivered again after the delay, before any later
+ * record of its key. The attempts, backoff and jitter are the relay's (root BRX-RS-MESSAGE-015, MESSAGE-028).</p>
  * <p>A subscriber that is not there spends no attempt: the record waits, and is parked like any other once it has
  * waited the relay's limit (root BRX-RS-RESILIENCE-002, standard-link plan D91). The transport says how long it has
  * waited. It keeps that in memory, as it keeps the attempts, so a host that restarts starts counting again.</p>
@@ -93,6 +93,19 @@ public final class SubscriptionDelivery {
 
     public EventSubscriptionMetrics metrics() {
         return metrics;
+    }
+
+    /**
+     * Opens the subscription's window, which the transport puts the records into that it reads. Its deliveries share the
+     * host's places with those of the other subscriptions.
+     *
+     * @param standstill how long the broker's group waits for a member it does not hear from
+     * @param clock the host's clock
+     * @return the window, which the transport closes
+     */
+    public SubscriptionWindow window(Duration standstill, Clock clock) {
+        return new SubscriptionWindow(subscription, this, delivery.places(), delivery.keepsInbox(subscription), standstill,
+            clock);
     }
 
     /**
@@ -250,7 +263,7 @@ public final class SubscriptionDelivery {
     public enum Kind {
         /** Done: move past it. */
         DELIVERED,
-        /** Deliver it again after the delay, before any later record of its partition. */
+        /** Deliver it again after the delay, before any later record of its key. */
         RETRY,
         /** Keep it in the subscription's parking place, then move past it. */
         PARK,

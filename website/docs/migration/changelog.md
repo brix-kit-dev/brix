@@ -2399,25 +2399,59 @@ All notable changes to Brix Framework are documented here.
   [A handler that does not come back](../guides/events-and-commands.md#a-handler-that-does-not-come-back).
   - Handlers of events and commands run on threads of their own, and the consumer keeps polling. Order is as it was.
   - At the deadline a handler is interrupted, and what it holds is taken back, as an endpoint's is. One that does not
-    return is parked at once with `EVENT_HANDLER_STUCK` or `COMMAND_HANDLER_STUCK`, and the next event goes on. After four
-    of them the host leaves the subscription to the others; its health lists it under `left` and stays UP.
+    return is parked at once with `EVENT_HANDLER_STUCK` or `COMMAND_HANDLER_STUCK`, and the next event goes on. When that
+    has happened four times the host leaves the subscription to the others; its health lists it under `left` and stays UP.
+    Several that do not return together count as one time.
   - A delivery whose time ran out because the database gave no connection or did not answer spends no attempt. One whose
     handler took too long fails with `EVENT_HANDLER_TIMED_OUT` or `COMMAND_HANDLER_TIMED_OUT`; it was
     `EVENT_HANDLER_FAILED` or `COMMAND_HANDLER_FAILED`.
   - What cannot be parked, since Kafka does not take it, is offered again after five seconds, without calling the handler
     again. Only when the event goes to another host before that, or this one restarts, is the handler called again.
-  - A host reads ahead at most 100 events of a partition, and 12 MB of a subscription, shared by its partitions. The
-    position is committed once a second at most. So a subscription without an inbox may handle more events again after a
-    crash: usually those of the last second, and all that were read ahead when Kafka took no position meanwhile.
+  - The position is committed once a second at most. So a subscription without an inbox may handle more events again after a
+    crash: usually those of the last second, and up to 100 of a partition when an earlier one of it is not done yet, or when
+    Kafka took no position meanwhile.
   - A task's run gives back what it holds in the same way, and the other tasks get a thread more while one does not return
     ([The deadline of a run](../guides/tasks.md#the-deadline-of-a-run)).
   - A host that stops while Kafka is gone waits five seconds for its producer; it was thirty. Whoever sent what the producer
     still has no longer waits for it, or sends it again.
-  - New meter `brix.event.subscription.threads.given.up`; `brix.event.subscription.lag` counts what is read and not
-    finished too.
+  - New meter `brix.event.subscription.times.stuck`; `brix.event.subscription.lag` counts what is read and not finished
+    too.
   - Adapter authors: `KafkaSubscriptionConsumer`'s loop is now `SubscriptionWindow` in `runtime-orchestrator`, which keeps
     what an adapter has read, delivers it and names the positions. `DeliveryDeadline.await` and
     `EventDeliveryException.whileHandling` take the code of a handler that took too long.
+- **An event that fails holds back the later events of its key, and no others** (root BRX-RS-MESSAGE-027; standard-link
+  plan queue item 52, point 52g, D395). A host took one event of a Kafka partition at a time. While it retried one, for
+  almost three minutes, every event behind it in the partition waited, whatever its key. Now it reads on, and handles
+  events of different keys at the same time; those of one key stay in order. See
+  [What runs at the same time](../guides/events-and-commands.md#what-runs-at-the-same-time).
+  - **Look at your handlers.** One handler object handles several events at once, so it keeps nothing in its fields. A row
+    that events of two keys can change, or an event and a request, needs a `@Version` or a lock
+    ([Changing one row from two handlers](../guides/events-and-commands.md#changing-one-row-from-two-handlers)).
+  - **Look at your partition keys.** Only the events of one key wait for each other now, so a key names the smallest thing
+    whose events must stay in order, and is unique over all tenants.
+  - Events and commands use at most half of the connections the host has for new work at once, and those of one plugin a
+    quarter: 8 and 4 with a pool of 20. Those that failed before get at most half of these places, and whoever has the
+    fewest gets the next one. What waits for a place spends none of its 15 seconds and no attempt.
+  - A parked event stays parked until an operator acts. It is not tried again when it arrives again, after a republish or
+    when Kafka has lost the subscription's position; before, it was.
+  - The host reads each parking topic by itself. One that cannot be read holds back only the partitions its subscription
+    gets meanwhile; before, the host forgot what was parked for all of them. `GET /actuator/events` names such a
+    subscription under the new member `unread` and lists the others.
+  - When a host joins or leaves, only the partitions that change hands stop, and the others go on: the consumers use
+    Kafka's `CooperativeStickyAssignor`. Hosts of the version before can stay in the group during a rolling restart. Until
+    the last of them is gone, a parked event may still be tried again there, and holds back its partition for about three
+    minutes.
+  - A replay waits for a place like any event, and answers 503 with `EVENT_HOST_BUSY` when it got none in 30 seconds.
+  - Kafka's own tools count a subscription's lag from its first unfinished event, so they count finished ones too.
+    `brix.event.subscription.lag` does not. New meters: `brix.event.subscription.handling`, `.window` and
+    `.parking.unread.age`.
+  - A host reads up to 10,000 events of a partition past the first unfinished one, 100 without an inbox, and up to 12 MB of
+    a subscription, shared by its partitions.
+  - `event=connection_pool.checked` and `event=connection_pool.too_small` count the events and commands a host handles at
+    once, `messagesAtOnce`, instead of one connection for each consumer.
+  - Adapter authors: `SubscriptionDelivery.window` opens a `SubscriptionWindow`. `ReceivedRecord` gives its key, its time,
+    its size and whether it is parked, and `EventSubscriptionTransport.parked` leaves out the subscriptions it cannot
+    tell of.
 
 ---
 

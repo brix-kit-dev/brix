@@ -28,16 +28,19 @@ import org.springframework.util.ClassUtils;
 
 import com.zaxxer.hikari.HikariDataSource;
 
+import io.runtime.orchestrator.event.DeliveryPlaces;
+
 /**
  * Sets up the Host's connection pool at startup: keeps connections of it for work that starts inside other work, warns
  * when it is clearly too small (query design §5.8 items 4 and 6), and refuses one whose connections are given up while a
  * transaction may still run (waits and connections design §3.6).
  *
- * <p>Every relay and every consumer holds a pooled connection while it works, and a request holds up to one for
- * itself, one for another owner's write, one for each query of the longest chain the active manifests declare (or one
- * for a read through a contract) and one for an audit record. A pool with a connection for all of that lets a request in
- * while every relay and consumer is at work. In a smaller one they wait for each other, but not for ever, as long as one
- * request fits with everything inside it ({@link ConnectionReserve}). Connections are taken lazily (see
+ * <p>Every relay holds a pooled connection while it works, and so does every message in a handler, of which a host has a
+ * limited number at once ({@link DeliveryPlaces}). A request holds up to one for itself, one for another owner's write, one
+ * for each query of the longest chain the active manifests declare (or one for a read through a contract) and one for an
+ * audit record. A pool with a connection for all of that lets a request in while every relay is at work and every message
+ * that may be is in its handler. In a smaller one they wait for each other, but not for ever, as long as one request fits
+ * with everything inside it ({@link ConnectionReserve}). Connections are taken lazily (see
  * {@link ConnectionAcquisition}), so an HTTP worker thread holds none until its first statement; the HTTP thread count is
  * therefore not part of the minimum.</p>
  */
@@ -72,12 +75,13 @@ public final class ConnectionPoolBudget {
      * @param demand the relays and consumers of the active owners
      * @param queryChain the longest chain of queries the active manifests declare, 0 when no plugin consumes one
      * @param acquisition how Hibernate takes connections, or {@code null} when it uses the pool itself
+     * @return how many connections work that begins may hold at once, 0 when the pool does not say how many it has
      */
-    public static void apply(DataSource pool, Demand demand, int queryChain, ConnectionAcquisition acquisition) {
+    public static int apply(DataSource pool, Demand demand, int queryChain, ConnectionAcquisition acquisition) {
         Optional<Limits> limits = limits(pool);
         if (limits.isEmpty()) {
             log.debug("event=connection_pool.unknown reason=not-hikari");
-            return;
+            return 0;
         }
         int size = limits.get().size();
         int kept = 0;
@@ -85,14 +89,19 @@ public final class ConnectionPoolBudget {
             acquisition.keep(new ConnectionReserve(size, limits.get().timeout(), queryChain));
             kept = ConnectionReserve.leftByNewWork(queryChain);
         }
-        String comparison = comparison(size, demand, queryChain, kept);
-        if (size < minimum(demand, queryChain)) {
+        int messagesAtOnce = demand.consumers() == 0 ? 0 : DeliveryPlaces.ofHost(size - kept);
+        int minimum = demand.relays() + messagesAtOnce + ConnectionReserve.smallestPool(queryChain);
+        String comparison = "size=" + size + " minimum=" + minimum + " relays=" + demand.relays() + " consumers="
+            + demand.consumers() + " messagesAtOnce=" + messagesAtOnce + " queryChain=" + queryChain
+            + " keptForNestedWork=" + kept;
+        if (size < minimum) {
             log.warn("event=connection_pool.too_small {} reason={}", comparison, kept > 0
-                ? "requests wait while the relays and consumers are at work"
+                ? "requests wait while the relays and handlers are at work"
                 : "work that holds connections can wait for one until its deadline");
         } else {
             log.info("event=connection_pool.checked {}", comparison);
         }
+        return size - kept;
     }
 
     /**
@@ -124,15 +133,6 @@ public final class ConnectionPoolBudget {
             log.warn("event=connection_pool.no_read_limit reason=a thread waits for ever for a database that does not"
                 + " answer; set socketTimeout, in seconds, in spring.datasource.hikari.data-source-properties");
         }
-    }
-
-    static int minimum(Demand demand, int queryChain) {
-        return demand.relays() + demand.consumers() + ConnectionReserve.smallestPool(queryChain);
-    }
-
-    private static String comparison(int size, Demand demand, int queryChain, int kept) {
-        return "size=" + size + " minimum=" + minimum(demand, queryChain) + " relays=" + demand.relays()
-            + " consumers=" + demand.consumers() + " queryChain=" + queryChain + " keptForNestedWork=" + kept;
     }
 
     private static Optional<Limits> limits(DataSource pool) {

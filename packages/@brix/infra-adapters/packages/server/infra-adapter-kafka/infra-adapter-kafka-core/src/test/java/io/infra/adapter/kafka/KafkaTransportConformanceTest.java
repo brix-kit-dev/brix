@@ -9,6 +9,8 @@ package io.infra.adapter.kafka;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.HashMap;
@@ -18,11 +20,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import org.apache.kafka.clients.CommonClientConfigs;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -122,6 +127,29 @@ class KafkaTransportConformanceTest extends EventTransportConformance {
     }
 
     @Test
+    void aHostGoesOnWithThePartitionsItKeepsWhenAnotherOneJoinsAlsoWhileItCannotReadAParkingTopic() {
+        // Waits and connections design §3.2: what comes to a host waits until it knows what is parked of it. A host that
+        // joins must therefore not take from the others, for a moment, all they have.
+        current.start();
+        for (int i = 1; i <= 10; i++) {
+            world.publish("event-" + i, "member-" + i, ConformanceWorld.TENANT, i);
+        }
+        await("the first ten are handled", () -> world.handledIds().size() == 10);
+
+        current.toldWhereTopicsEnd(false);
+        current.startAnotherHost();
+        await("both hosts have partitions", () -> current.membersWithPartitions() == 2);
+        for (int i = 11; i <= 40; i++) {
+            world.publish("event-" + i, "member-" + i, ConformanceWorld.TENANT, i);
+        }
+
+        await("all are handled", () -> world.handledIds().size() == 40);
+        assertEquals(40, Set.copyOf(world.handledIds()).size());
+        current.toldWhereTopicsEnd(true);
+        current.stopAnotherHost();
+    }
+
+    @Test
     void anEventParkedWhileTwoHostsRunIsListedOnBothAndTheSecondDeliversIt() {
         // Standard-link plan, Kafka item 2: each host reads the parking topic, keeps where the records are, and reads
         // a record back from the topic. Which host's consumer parked the event makes no difference.
@@ -160,7 +188,8 @@ class KafkaTransportConformanceTest extends EventTransportConformance {
     void aSubscriptionThatLostItsPositionHandlesOnlyWhatNobodyDealtWith() throws Exception {
         // Kafka design D32: the broker forgets the position of a group that nobody consumed for seven days, and the
         // subscription reads its topic again from the oldest record. Its inbox skips what it handled and what an
-        // operator discarded. What is still parked is tried again, and stays listed until a replay releases it.
+        // operator discarded. What is still parked is skipped too: it is an operator's now (waits and connections
+        // design §3.2).
         world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1);
         current.start();
         await("event-1 is handled", () -> world.handledIds().equals(List.of("event-1")));
@@ -176,13 +205,13 @@ class KafkaTransportConformanceTest extends EventTransportConformance {
         current.losePosition();
         current.start();
 
-        await("event-3 is handled", () -> world.handledIds().contains("event-3"));
-        settle();
-        assertEquals(List.of("event-1", "event-3"), world.handledIds());
+        world.publish("event-4", "member-1", ConformanceWorld.TENANT, 4);
+        await("event-4 is handled", () -> world.handledIds().contains("event-4"));
+        assertEquals(List.of("event-1", "event-4"), world.handledIds());
         assertEquals(List.of("event-3"), current.parkedHere());
         assertTrue(current.replay("event-3"));
         await("event-3 is released", () -> current.parkedHere().isEmpty());
-        assertEquals(List.of("event-1", "event-3"), world.handledIds(), "its inbox took it once");
+        assertEquals(List.of("event-1", "event-4", "event-3"), world.handledIds());
     }
 
     @Test
@@ -245,6 +274,8 @@ class KafkaTransportConformanceTest extends EventTransportConformance {
         private final ConformanceWorld world;
         private final DefaultKafkaProducerFactory<String, String> producers;
         private final KafkaEventBroker broker;
+        /** Whether the first host is told where topics end, without which it does not know what is parked. */
+        private volatile boolean toldWhereTopicsEnd = true;
         private final CanonicalKafkaOutboxTransport sender;
         private final KafkaEventSubscriptionTransport subscriptions;
         private volatile boolean reachable = true;
@@ -258,7 +289,9 @@ class KafkaTransportConformanceTest extends EventTransportConformance {
         private final KafkaEventTopics topics;
         private final KafkaEventSettings settings;
         private final ObjectMapper json;
+        private KafkaEventBroker anotherHostsBroker;
         private KafkaEventSubscriptionTransport anotherHostsSubscriptions;
+        private EventDelivery anotherHostsDelivery;
         private EventSubscriptionGroup anotherHostsGroup;
 
         KafkaHarness(ConformanceWorld world, String prefix) {
@@ -276,10 +309,29 @@ class KafkaTransportConformanceTest extends EventTransportConformance {
                 Duration.ofMillis(100), Duration.ofMillis(200), Duration.ofSeconds(10), Duration.ofSeconds(10));
             json = JsonMapper.builder().configureForJackson2()
                 .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build();
-            broker = new KafkaEventBroker(Admin.create(client), topics, settings, Clock.systemUTC());
+            broker = new KafkaEventBroker(admin(), topics, settings, Clock.systemUTC());
             sender = new CanonicalKafkaOutboxTransport(template, topics, broker, json, Duration.ofSeconds(10));
             subscriptions = new KafkaEventSubscriptionTransport(broker, topics, settings, client, template, json,
                 Clock.systemUTC());
+        }
+
+        private Admin admin() {
+            Admin admin = Admin.create(client);
+            return (Admin) Proxy.newProxyInstance(Admin.class.getClassLoader(), new Class<?>[] {Admin.class},
+                (proxy, method, arguments) -> {
+                    if (!toldWhereTopicsEnd && method.getName().equals("listOffsets")) {
+                        throw new KafkaException("the partition has no leader");
+                    }
+                    try {
+                        return method.invoke(admin, arguments);
+                    } catch (InvocationTargetException failure) {
+                        throw failure.getCause();
+                    }
+                });
+        }
+
+        void toldWhereTopicsEnd(boolean isTold) {
+            toldWhereTopicsEnd = isTold;
         }
 
         @Override
@@ -297,7 +349,7 @@ class KafkaTransportConformanceTest extends EventTransportConformance {
                     return reachable && sender.ready();
                 }
             };
-            group = group(subscriptions);
+            group = group(subscriptions, delivery);
             group.start();
             relay = new OutboxRelayManagedResource(new OutboxRelay("conformance", world.outbox(), gated, world.policy(),
                 Clock.systemUTC(), OutboxRelayMetrics.NOOP,
@@ -305,13 +357,13 @@ class KafkaTransportConformanceTest extends EventTransportConformance {
             relay.start();
         }
 
-        private EventSubscriptionGroup group(KafkaEventSubscriptionTransport transport) {
+        private EventSubscriptionGroup group(KafkaEventSubscriptionTransport transport, EventDelivery deliveries) {
             OutboxRelayProperties properties = new OutboxRelayProperties();
             properties.setOwner("conformance");
             properties.setTransport("kafka");
             properties.setPollDelay(Duration.ofMillis(50));
             properties.setLeaseDuration(Duration.ofSeconds(10));
-            return new EventSubscriptionGroup(properties, world.policy(), () -> delivery, () -> transport,
+            return new EventSubscriptionGroup(properties, world.policy(), () -> deliveries, () -> transport,
                 EventSubscriptionMetricsFactory.NOOP);
         }
 
@@ -325,10 +377,23 @@ class KafkaTransportConformanceTest extends EventTransportConformance {
 
         /** Starts the consumers of a second host: they join each subscription's group, which rebalances. */
         void startAnotherHost() {
-            anotherHostsSubscriptions = new KafkaEventSubscriptionTransport(broker, topics, settings, client, template,
-                json, Clock.systemUTC());
-            anotherHostsGroup = group(anotherHostsSubscriptions);
+            anotherHostsBroker = new KafkaEventBroker(Admin.create(client), topics, settings, Clock.systemUTC());
+            anotherHostsSubscriptions = new KafkaEventSubscriptionTransport(anotherHostsBroker, topics, settings, client,
+                template, json, Clock.systemUTC());
+            anotherHostsDelivery = world.newDelivery();
+            anotherHostsGroup = group(anotherHostsSubscriptions, anotherHostsDelivery);
             anotherHostsGroup.start();
+        }
+
+        /** How many hosts have partitions of the event topic. */
+        long membersWithPartitions() {
+            String group = consumerGroup();
+            try (Admin admin = Admin.create(client)) {
+                return admin.describeConsumerGroups(List.of(group)).all().get(30, TimeUnit.SECONDS).get(group).members()
+                    .stream().filter(member -> !member.assignment().topicPartitions().isEmpty()).count();
+            } catch (InterruptedException | ExecutionException | TimeoutException failure) {
+                throw new IllegalStateException(failure);
+            }
         }
 
         List<String> parkedHere() {
@@ -346,7 +411,8 @@ class KafkaTransportConformanceTest extends EventTransportConformance {
         /** Asks the second host's management port to deliver the event again. */
         boolean replayOnTheOtherHost(String eventId) {
             return subscriptionOf(eventId)
-                .map(subscription -> new EventsEndpoint(() -> anotherHostsSubscriptions, () -> delivery, world::audit)
+                .map(subscription -> new EventsEndpoint(() -> anotherHostsSubscriptions, () -> anotherHostsDelivery,
+                    world::audit)
                     .replay(subscription, eventId, OPERATOR, "conformance replay", SecurityContext.NONE).getStatus() == 200)
                 .orElse(false);
         }
@@ -366,17 +432,22 @@ class KafkaTransportConformanceTest extends EventTransportConformance {
 
         /** Makes the broker forget the position of the world's subscription, as when nobody consumed it for long. */
         void losePosition() throws Exception {
-            String group = topics.consumerGroup(new ConsumedSubscription(ConformanceWorld.SUBSCRIBER,
-                ConformanceWorld.HANDLER, ConformanceWorld.EVENT, ConsumedSubscription.EVENT));
             try (Admin admin = Admin.create(client)) {
-                admin.deleteConsumerGroups(List.of(group)).all().get(30, TimeUnit.SECONDS);
+                admin.deleteConsumerGroups(List.of(consumerGroup())).all().get(30, TimeUnit.SECONDS);
             }
+        }
+
+        /** The consumer group of the world's subscription. */
+        private String consumerGroup() {
+            return topics.consumerGroup(new ConsumedSubscription(ConformanceWorld.SUBSCRIBER, ConformanceWorld.HANDLER,
+                ConformanceWorld.EVENT, ConsumedSubscription.EVENT));
         }
 
         /** Stops the second host's consumers: they leave the groups, which rebalance again. */
         void stopAnotherHost() {
             anotherHostsGroup.stop();
             anotherHostsSubscriptions.close();
+            anotherHostsBroker.close();
         }
 
         @Override
