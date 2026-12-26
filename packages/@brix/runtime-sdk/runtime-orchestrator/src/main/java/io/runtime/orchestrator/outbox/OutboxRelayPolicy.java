@@ -26,16 +26,16 @@ public record OutboxRelayPolicy(int batchSize, int maxAttempts, Duration leaseDu
 
     /**
      * How long a message waits when nothing is configured. Ordinary outages pass within it, so they park nothing and
-     * keep the order of a key, the operators' alerts fire long before it ends, and it stays well within the retention
-     * of a topic, which would take a record that waited longer.
+     * keep the order within a type and key, the operators' alerts fire long before it ends, and it stays well within
+     * the retention of a topic, which would take a record that waited longer.
      */
     public static final Duration DEFAULT_MAX_WAIT = Duration.ofHours(24);
 
     /** The shortest pause before a message that waits is tried again. */
     private static final Duration SHORTEST_WAIT = Duration.ofSeconds(1);
 
-    /** The longest pause: a message leaves within it once the receiving side is back. */
-    private static final Duration LONGEST_WAIT = Duration.ofMinutes(1);
+    /** The longest pause between two tries, without jitter. */
+    static final Duration LONGEST_WAIT = Duration.ofMinutes(1);
 
     /**
      * Creates and validates relay policy.

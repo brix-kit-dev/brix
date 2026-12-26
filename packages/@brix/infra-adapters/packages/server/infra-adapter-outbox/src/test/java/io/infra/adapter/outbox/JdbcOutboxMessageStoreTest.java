@@ -587,6 +587,19 @@ class JdbcOutboxMessageStoreTest {
     }
 
     @Test
+    void aMessageStaysBehindTheEarlierOneThatAnotherRelayClaimedSinceTheCandidatesWereRead() {
+        // Relay b has read "a" and "b" as pending when relay a claims "a", which fills its batch, and commits. Relay b must
+        // not take "b": it could leave before "a".
+        insert("a", "PENDING", 0, NOW.minusSeconds(3), null, "key-1", NOW.minusSeconds(30));
+        insert("b", "PENDING", 0, NOW.minusSeconds(2), null, "key-1", NOW.minusSeconds(20));
+        JdbcOutboxMessageStore relayB = observed(
+            () -> assertEquals(List.of("a"), elsewhere(() -> claim(store, "relay-a", 1))), () -> { });
+
+        assertEquals(List.of(), claim(relayB, "relay-b", 10));
+        assertEquals("PENDING", queryString("status", "b"));
+    }
+
+    @Test
     void relaysThatReadTheSameMessagesInOppositeOrdersShareThem() throws Exception {
         // Relay a has read "a" and "b" when "a" is released for a later try, so relay b reads "b" first. Each claims one
         // and comes to the one the other has locked: if it waited, the database would end one of them as a deadlock.

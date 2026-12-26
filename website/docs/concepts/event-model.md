@@ -66,8 +66,9 @@ A subscriber sees the events of **one event type with the same partition key** i
 retries and restarts. Nothing else is ordered:
 - not events of different types;
 - not different keys: a host handles several of them at the same time;
-- not two units of work that run at the same time: either one's events may come first. Where that matters, let both
-  change the same row, one with a `@Version`: then only one of them commits, and the other has to start again;
+- not two units of work that run at the same time: either one's events may come first. Where that matters, let both read
+  the same row, one with a `@Version`, before they publish, and change it: then only one of them commits, and the other
+  has to start again;
 - not BEST_EFFORT events from different hosts: each host sends its own from a queue;
 - not the platform as a whole.
 

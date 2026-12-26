@@ -304,7 +304,7 @@ public final class TodoCompleted extends IntegrationEvent {
 
     @Override
     public String getRoutingKey() {
-        return "todo." + payload.todoId();            // events of one TODO stay in order
+        return "todo." + payload.todoId();            // one TODO's events of this type stay in order
     }
 
     @Override

@@ -475,6 +475,79 @@ class OutboxRelayTest {
     }
 
     @Test
+    void aRefusedTypeWhoseMessageIsDueAMomentLaterGetsItsNextTurnSoon() {
+        // The pause of the type and that of the message carry a jitter each.
+        InMemoryStore store = new InMemoryStore();
+        OffsetDateTime start = OffsetDateTime.now(CLOCK);
+        store.append(typed("m-1", "Refused", "key-1", start));
+        MovingClock clock = new MovingClock();
+        List<Long> triedAfter = new ArrayList<>();
+        OutboxRelay relay = relay(store, message -> {
+            triedAfter.add(Duration.between(start, OffsetDateTime.now(clock)).toSeconds());
+            throw OutboxTransportException.typeUnavailable("KAFKA_ACCESS_DENIED", "refused", null);
+        }, POLICY, clock);
+
+        for (int second = 0; second <= 160; second++) {
+            if (second == 76) {
+                store.dueAgain("m-1", start.plusSeconds(137));
+            }
+            relay.processDueBatch();
+            clock.forward(Duration.ofSeconds(1));
+        }
+
+        assertEquals(List.of(0L, 5L, 15L, 35L, 75L, 140L), triedAfter);
+    }
+
+    @Test
+    void aTryDuringWhichTheClockJumpsKeepsTheTypeNoLongerThanAMinute() {
+        // A host that was suspended while it sent counts that time as the try's.
+        InMemoryStore store = new InMemoryStore();
+        OffsetDateTime start = OffsetDateTime.now(CLOCK);
+        store.append(typed("m-1", "Refused", "key-1", start));
+        MovingClock clock = new MovingClock();
+        List<Long> triedAfter = new ArrayList<>();
+        OutboxRelay relay = relay(store, message -> {
+            triedAfter.add(Duration.between(start, OffsetDateTime.now(clock)).toSeconds());
+            if (triedAfter.size() == 1) {
+                clock.forward(Duration.ofHours(1));
+            }
+            throw OutboxTransportException.typeUnavailable("KAFKA_SEND_TIMEOUT", "timeout", null);
+        }, POLICY, clock);
+
+        for (int pass = 0; pass <= 62; pass++) {
+            relay.processDueBatch();
+            clock.forward(Duration.ofSeconds(1));
+        }
+
+        assertEquals(List.of(0L, 3660L), triedAfter);
+    }
+
+    @Test
+    void aQuickRefusalDoesNotCutShortWhatTheOthersGetForALongOne() {
+        InMemoryStore store = new InMemoryStore();
+        OffsetDateTime start = OffsetDateTime.now(CLOCK);
+        store.append(typed("m-slow", "Slow", "key-1", start.minusSeconds(2)));
+        store.append(typed("m-quick", "Quick", "key-2", start.minusSeconds(1)));
+        MovingClock clock = new MovingClock();
+        List<Long> triedAfter = new ArrayList<>();
+        OutboxRelay relay = relay(store, message -> {
+            triedAfter.add(Duration.between(start, OffsetDateTime.now(clock)).toSeconds());
+            if (message.messageId().equals("m-slow")) {
+                clock.forward(Duration.ofSeconds(30));
+            }
+            throw OutboxTransportException.typeUnavailable("KAFKA_BROKER_UNAVAILABLE", "refused", null);
+        }, POLICY, clock);
+
+        relay.processDueBatch();
+        while (triedAfter.size() < 3) {
+            clock.forward(Duration.ofSeconds(1));
+            relay.processDueBatch();
+        }
+
+        assertEquals(List.of(0L, 30L, 60L), triedAfter);
+    }
+
+    @Test
     void aRefusedTypeGoesWithTheOthersAgainOnceOneOfItsMessagesLeaves() {
         InMemoryStore store = new InMemoryStore();
         OffsetDateTime now = OffsetDateTime.now(CLOCK);
@@ -725,6 +798,39 @@ class OutboxRelayTest {
 
         assertEquals("PARKED", store.status("m-a"));
         assertEquals("PUBLISHED", store.status("m-b"), "in the pass that parked the earlier one");
+    }
+
+    @Test
+    void aTransportLostAsAMessageReachesItsLimitHandsTheRestBackUntried() {
+        InMemoryStore store = new InMemoryStore();
+        OffsetDateTime now = OffsetDateTime.now(CLOCK);
+        store.append(typed("m-a", "Partly", "key-1", now.minusSeconds(2)));
+        MovingClock clock = new MovingClock();
+        AtomicBoolean ready = new AtomicBoolean(true);
+        List<String> tried = new ArrayList<>();
+        OutboxRelay relay = relay(store, new OutboxTransport() {
+            @Override
+            public void publish(CanonicalOutboxMessage message) {
+                tried.add(message.messageId());
+                ready.set(tried.size() == 1);
+                throw OutboxTransportException.unavailable("EVENT_OWNER_UNAVAILABLE", "database down", null);
+            }
+
+            @Override
+            public boolean ready() {
+                return ready.get();
+            }
+        }, waitingAMinute(), clock);
+
+        relay.processDueBatch();
+        store.append(typed("m-b", "Partly", "key-2", now.plusSeconds(30)));
+        store.dueAgain("m-b", now.plusSeconds(30));
+        clock.forward(Duration.ofMinutes(1));
+        relay.processDueBatch();
+
+        assertEquals("PARKED", store.status("m-a"));
+        assertEquals(List.of("m-a", "m-a"), tried, "the later one only waits for the transport");
+        assertEquals("PENDING", store.status("m-b"));
     }
 
     @Test

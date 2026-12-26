@@ -2607,8 +2607,8 @@ All notable changes to Brix Framework are documented here.
   sends of two types of one outbox ran into their time limit, their waiting messages filled the relay's batches in turn: in
   an hour of our simulation, no message of a third type left. A refused type now stays out of the batches until Kafka takes
   one of its messages. After the others, one refused type per pass gets a batch of its own once its pause is over, and the
-  pause doubles with each refusal in a row. For as long as the refused send took, the others then have the relay for
-  themselves.
+  pause doubles with each refusal in a row. For as long as the refused send took, a minute at most, the others then
+  have the relay for themselves.
   - Authors of an `OutboxMessageStore` of their own: implement `claimDueOf`, which claims due messages of one type.
 
 ---

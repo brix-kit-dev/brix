@@ -34,7 +34,7 @@ public class OutboxRelayProperties {
     private String transport = OutboxRelayAutoConfiguration.KAFKA;
 
     /**
-     * Maximum claimed messages per polling pass.
+     * Maximum messages of one claim. A pass makes one for the types that leave, and one for a type that was refused.
      */
     private int batchSize = 25;
 

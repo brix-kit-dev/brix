@@ -40,7 +40,8 @@ public interface CommandClient<C> {
 
     /**
      * Submits a command with an ordering key: commands of this type with the same key reach the owner in submission order,
-     * those of two units of work that run at the same time in either order.
+     * those of two units of work that run at the same time in either order. One that was parked and is replayed comes
+     * after them.
      *
      * @param command the request
      * @param idempotencyKey the business key the owner deduplicates by

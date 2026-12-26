@@ -185,11 +185,31 @@ public final class OutboxRelay implements AutoCloseable {
                 || Thread.currentThread().isInterrupted()) {
             return new OutboxRelayRunResult(0, 0, 0, 0);
         }
-        // Where none of its messages leaves or is refused now, such as when none is due, it waits as long as before.
+        // Where none of its messages leaves or is refused now, such as when the claim fails, it waits as long as before.
         int times = refusedTypes.get(type).times();
         refusedTypes.put(type, new RefusedType(times, nextWaitAt(times)));
         String claim = newClaim();
-        return send(claim, store.claimDueOf(claim, now, policy.leaseDuration(), policy.batchSize(), type));
+        List<CanonicalOutboxMessage> due =
+            store.claimDueOf(claim, now, policy.leaseDuration(), policy.batchSize(), type);
+        if (due.isEmpty()) {
+            // Such as the one message that waits, whose own pause ends a moment after its type's.
+            refusedTypes.put(type, new RefusedType(times, nextWaitAt(1)));
+        }
+        return send(claim, due);
+    }
+
+    /**
+     * Leaves the relay to the other types for as long as a refused try took. A host that was suspended meanwhile, or
+     * whose clock jumped, counts far more than that: a minute is the most.
+     */
+    private void leaveToTheOthers(OffsetDateTime began) {
+        OffsetDateTime now = now();
+        OffsetDateTime asLong = now.plus(Duration.between(began, now));
+        OffsetDateTime longest = now.plus(OutboxRelayPolicy.LONGEST_WAIT);
+        OffsetDateTime until = asLong.isBefore(longest) ? asLong : longest;
+        if (until.isAfter(othersUntil)) {
+            othersUntil = until;
+        }
     }
 
     /** Sends the messages of one claim. */
@@ -243,7 +263,7 @@ public final class OutboxRelay implements AutoCloseable {
                         RefusedType before = refusedTypes.get(message.messageType());
                         int times = before == null ? 1 : before.times() + 1;
                         refusedTypes.put(message.messageType(), new RefusedType(times, nextWaitAt(times)));
-                        othersUntil = now().plus(Duration.between(began, now()));
+                        leaveToTheOthers(began);
                     }
                     Duration waited = Duration.between(wait.since(), now());
                     if (waited.compareTo(policy.maxWait()) >= 0) {
@@ -251,13 +271,13 @@ public final class OutboxRelay implements AutoCloseable {
                             message.messageType(), message.messageId(), failure.errorCode(), waited.toSeconds());
                         park(claim, message, failure);
                         parked++;
-                        continue;
+                    } else {
+                        store.releaseWaiting(claim, message.messageId(), nextWaitAt(wait.times()), failure.errorCode());
+                        metrics.recordWait(message.messageType(), failure.errorCode());
+                        heldBack.add(line);
+                        log.info("event=outbox.delivery_waiting type={} message_id={} code={}", message.messageType(),
+                            message.messageId(), failure.errorCode());
                     }
-                    store.releaseWaiting(claim, message.messageId(), nextWaitAt(wait.times()), failure.errorCode());
-                    metrics.recordWait(message.messageType(), failure.errorCode());
-                    heldBack.add(line);
-                    log.info("event=outbox.delivery_waiting type={} message_id={} code={}", message.messageType(),
-                        message.messageId(), failure.errorCode());
                     stopped = transportLost(messages.size() - published - parked);
                 } else if (failure == null) {
                     store.markPublished(claim, message.messageId(), now());

@@ -225,7 +225,7 @@ public String eventTypeId() {
 
 @Override
 public String getRoutingKey() {
-    return "order." + payload.orderId();  // events of one order stay in order
+    return "order." + payload.orderId();  // one order's events of this type stay in order
 }
 ```
 
