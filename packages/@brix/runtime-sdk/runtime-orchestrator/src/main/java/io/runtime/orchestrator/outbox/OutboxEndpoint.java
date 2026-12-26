@@ -5,7 +5,6 @@
  */
 package io.runtime.orchestrator.outbox;
 
-import java.security.Principal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -36,16 +35,18 @@ import io.runtime.orchestrator.outbox.MessageOperationAudit.MessageOperation;
  *
  * <ul>
  *   <li>{@code GET /actuator/outbox} lists the parked messages without payloads;</li>
- *   <li>{@code POST /actuator/outbox/{eventId}} with {@code {"operator": ..., "reason": ...}} makes a parked message
- *       due again with a fresh attempt budget;</li>
- *   <li>{@code DELETE /actuator/outbox/{eventId}?operator=...&reason=...} discards a parked message: it is never
- *       sent, and the retention removes it;</li>
- *   <li>{@code POST /actuator/outbox/{eventId}/republish} with {@code {"operator": ..., "reason": ...}} sends a
- *       published message again, while it was published within the outbox retention.</li>
+ *   <li>{@code POST /actuator/outbox/{eventId}} with {@code {"reason": ...}} makes a parked message due again with a
+ *       fresh attempt budget;</li>
+ *   <li>{@code DELETE /actuator/outbox/{eventId}?reason=...} discards a parked message: it is never sent, and the
+ *       retention removes it;</li>
+ *   <li>{@code POST /actuator/outbox/{eventId}/republish} with {@code {"reason": ...}} sends a published message
+ *       again, while it was published within the outbox retention.</li>
  * </ul>
  *
- * <p>Each action is recorded in the platform audit before it takes effect, with the operator and the reason, and is
- * refused (503) when it cannot be recorded; an action that then fails is recorded again with its error code. Every
+ * <p>An action needs an operator whom the management port has authenticated, and is refused (401) without one
+ * (standard-link plan §11.1, item 3 of the 22, D399); reading needs none. Each action is recorded in the platform audit
+ * before it takes effect, with the operator and the reason, and is refused (503) when it cannot be recorded; an action
+ * that then fails is recorded again with its error code. Every
  * action keeps the event id, so a subscriber that had already committed the event skips it through its inbox (root
  * BRX-RS-MESSAGE-028). The endpoint is served on the management port, which the host does not publish. Reading is
  * allowed by default; a host allows the actions with {@code management.endpoint.outbox.access=unrestricted}.</p>
@@ -67,10 +68,16 @@ public final class OutboxEndpoint {
     static final String CHANGED = "OUTBOX_MESSAGE_CHANGED";
     /** The platform audit could not record the action. */
     static final String AUDIT_UNAVAILABLE = "MESSAGE_AUDIT_UNAVAILABLE";
-    /** The operator or the reason is missing, or the path asks for no known action. */
+    /** The reason is missing, or the path asks for no known action. */
     static final String BAD_REQUEST = "MESSAGE_OPERATION_INVALID";
+    /**
+     * The outbox failed while it took the action, which may have taken effect all the same. Asking again is safe: a message
+     * that is no longer parked is refused, and one that is sent twice is skipped by its subscribers.
+     */
+    static final String FAILED = "OUTBOX_OPERATION_FAILED";
 
     static final int STATUS_BAD_REQUEST = 400;
+    static final int STATUS_UNAUTHORIZED = 401;
     static final int STATUS_CONFLICT = 409;
     static final int STATUS_UNAVAILABLE = 503;
 
@@ -118,15 +125,14 @@ public final class OutboxEndpoint {
      * Makes the parked message with this event id due again.
      *
      * @param eventId event id of the parked message
-     * @param operator who asks
      * @param reason why
-     * @param security who the management port authenticated
-     * @return the outcome; 404 when no outbox holds the message, 409 when it is not parked
+     * @param security who asks: whom the management port authenticated
+     * @return the outcome; 401 without an operator, 404 when no outbox holds the message, 409 when it is not parked
      */
     @WriteOperation
     public WebEndpointResponse<Outcome> replay(
-            @Selector String eventId, String operator, String reason, SecurityContext security) {
-        return act(MessageOperationAudit.REPLAYED, eventId, operator, reason, security,
+            @Selector String eventId, String reason, SecurityContext security) {
+        return act(MessageOperationAudit.REPLAYED, eventId, reason, security,
             (store, now) -> store.replayParked(eventId, now));
     }
 
@@ -134,15 +140,14 @@ public final class OutboxEndpoint {
      * Discards the parked message with this event id: it is never sent.
      *
      * @param eventId event id of the parked message
-     * @param operator who asks
      * @param reason why
-     * @param security who the management port authenticated
-     * @return the outcome; 404 when no outbox holds the message, 409 when it is not parked
+     * @param security who asks: whom the management port authenticated
+     * @return the outcome; 401 without an operator, 404 when no outbox holds the message, 409 when it is not parked
      */
     @DeleteOperation
     public WebEndpointResponse<Outcome> discard(
-            @Selector String eventId, String operator, String reason, SecurityContext security) {
-        return act(MessageOperationAudit.DISCARDED, eventId, operator, reason, security,
+            @Selector String eventId, String reason, SecurityContext security) {
+        return act(MessageOperationAudit.DISCARDED, eventId, reason, security,
             (store, now) -> store.discardParked(eventId, now));
     }
 
@@ -151,30 +156,32 @@ public final class OutboxEndpoint {
      *
      * @param eventId event id of the published message
      * @param action {@value #REPUBLISH}
-     * @param operator who asks
      * @param reason why
-     * @param security who the management port authenticated
-     * @return the outcome; 404 when no outbox holds the message, 409 when it is not published or was published
-     *         before the outbox retention
+     * @param security who asks: whom the management port authenticated
+     * @return the outcome; 401 without an operator, 404 when no outbox holds the message, 409 when it is not
+     *     published or was published before the outbox retention
      */
     @WriteOperation
     public WebEndpointResponse<Outcome> republish(
-            @Selector String eventId, @Selector String action, String operator, String reason, SecurityContext security) {
+            @Selector String eventId, @Selector String action, String reason, SecurityContext security) {
         if (!REPUBLISH.equals(action)) {
             return respond(new Outcome(null, eventId, false, BAD_REQUEST), STATUS_BAD_REQUEST);
         }
-        return act(MessageOperationAudit.REPUBLISHED, eventId, operator, reason, security,
+        return act(MessageOperationAudit.REPUBLISHED, eventId, reason, security,
             (store, now) -> store.republish(eventId, now, now.minus(retention)));
     }
 
     private WebEndpointResponse<Outcome> act(
             String action,
             String eventId,
-            String operator,
             String reason,
             SecurityContext security,
             BiPredicate<OutboxMessageStore, OffsetDateTime> perform) {
-        if (operator == null || operator.isBlank() || reason == null || reason.isBlank()) {
+        String operator = MessageOperators.of(security);
+        if (operator == null) {
+            return respond(new Outcome(null, eventId, false, MessageOperators.UNAUTHENTICATED), STATUS_UNAUTHORIZED);
+        }
+        if (reason == null || reason.isBlank()) {
             return respond(new Outcome(null, eventId, false, BAD_REQUEST), STATUS_BAD_REQUEST);
         }
         OffsetDateTime now = OffsetDateTime.now(clock);
@@ -193,7 +200,7 @@ public final class OutboxEndpoint {
         }
         MessageOperation operation;
         try {
-            operation = MessageOperation.of(action, eventId, outbox, operator, principal(security), reason);
+            operation = MessageOperation.of(action, eventId, outbox, operator, reason);
         } catch (IllegalArgumentException invalid) {
             return respond(new Outcome(outbox, eventId, false, BAD_REQUEST), STATUS_BAD_REQUEST);
         }
@@ -205,7 +212,16 @@ public final class OutboxEndpoint {
                 AUDIT_UNAVAILABLE, failure);
             return respond(new Outcome(outbox, eventId, false, AUDIT_UNAVAILABLE), STATUS_UNAVAILABLE);
         }
-        if (!perform.test(found.get().store(), now)) {
+        boolean done;
+        try {
+            done = perform.test(found.get().store(), now);
+        } catch (RuntimeException failure) {
+            log.warn("event=outbox.operation_failed action={} outbox={} event_id={} code={}", action, outbox, eventId, FAILED,
+                failure);
+            recordFailure(recorder, operation.failed(FAILED));
+            return respond(new Outcome(outbox, eventId, false, FAILED), STATUS_UNAVAILABLE);
+        }
+        if (!done) {
             recordFailure(recorder, operation.failed(CHANGED));
             return respond(new Outcome(outbox, eventId, false, CHANGED), STATUS_CONFLICT);
         }
@@ -236,12 +252,6 @@ public final class OutboxEndpoint {
             log.warn("event=message.operation_failure_unaudited action={} message_id={} place={} code={}",
                 failure.action(), failure.messageId(), failure.place(), failure.errorCode(), unrecorded);
         }
-    }
-
-    /** The name the management port authenticated, if any. */
-    private static String principal(SecurityContext security) {
-        Principal principal = security == null ? null : security.getPrincipal();
-        return principal == null ? null : principal.getName();
     }
 
     private static String verb(String action) {

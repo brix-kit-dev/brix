@@ -2545,6 +2545,25 @@ All notable changes to Brix Framework are documented here.
   other side, such as an external call whose header the HTTP client refuses, kept its place among them; when all were
   gone, every later call was answered `query.circuit_open` or `external_http.circuit_open` until the host was restarted.
   Such a call gives its place back now.
+- **Replaying, discarding and resending a message needs the key of an operator** (root BRX-RS-SECURITY-001; review of
+  2026-12-25, finding 11; standard-link plan item 3 of 22, D399). Whoever reached the management port could do it, and the
+  audit named whomever the request said it was. Now `brix.runtime-shell.operators` names each operator with the SHA-256 of a
+  key of their own, and the audit names the operator whose key it was. A management port asks for the key by HTTP Basic,
+  before it reads the body, for every request that is not a `GET`, `HEAD` or `OPTIONS`; reading needs none. See
+  [Who May Change Something](../guides/deployment.md#who-may-change-something).
+  - **Before you update:** give each operator a key and name them in the settings. Until then nobody can replay, discard or
+    resend, and the host logs a warning when it starts. A script that changes anything else through a management port, such
+    as a log level, needs a key too.
+  - The requests of `/actuator/outbox` and `/actuator/events` no longer take `operator`; one that has it is taken as if it
+    had not. Without an operator the answer is `401`.
+  - The management port takes a body of 16 KiB at most, and waits for it as long as the host's port does,
+    `brix.runtime-shell.request-body-timeout`.
+  - When the outbox fails after an action was audited, the audit now says so, with `OUTBOX_OPERATION_FAILED`, and the
+    answer is `503` instead of `500`.
+  - An audit row written before this version holds the name that the request gave, and nothing in it tells it from a later
+    one. The schema of these rows, `message-operation-record`, says so from version `1.0.1`.
+  - Host authors: `MessageOperationAudit.MessageOperation` has no `principal` any more; `operator` is whom the management port
+    authenticated.
 
 ---
 

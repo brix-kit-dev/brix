@@ -21,10 +21,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
+import static io.runtime.orchestrator.outbox.TestOperators.ALICE;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -49,6 +52,8 @@ import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.MessageOperationAudit;
 import io.runtime.orchestrator.outbox.MessageOperationAudit.MessageOperation;
+import io.runtime.orchestrator.outbox.MessageOperators;
+import io.runtime.orchestrator.outbox.TestOperators;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
 import io.runtime.sdk.command.CommandStatus;
 import io.runtime.sdk.plugin.AccessDecision;
@@ -85,21 +90,20 @@ class EventsEndpointTest {
     void aReplayIsAuditedThenDeliversTheEventWithItsIdAndReleasesIt() {
         broker.park(world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
 
-        WebEndpointResponse<EventsEndpoint.Outcome> replay = endpoint.replay(NAME, "event-1", "ops-alice",
-            "projection fixed", SecurityContext.NONE);
+        WebEndpointResponse<EventsEndpoint.Outcome> replay = endpoint.replay(NAME, "event-1", "projection fixed", ALICE);
 
         assertEquals(200, replay.getStatus());
         assertEquals(new EventsEndpoint.Outcome(NAME, "event-1", true, null), replay.getBody());
         assertEquals(List.of("event-1"), world.handledIds());
         assertTrue(broker.parked.isEmpty());
-        assertEquals(List.of(MessageOperation.of(MessageOperationAudit.REPLAYED, "event-1", NAME, "ops-alice", null,
+        assertEquals(List.of(MessageOperation.of(MessageOperationAudit.REPLAYED, "event-1", NAME, "ops-alice",
             "projection fixed")), audit.recorded());
     }
 
     @Test
     void anEventTheSubscriptionHasNotParkedIsNotFound() {
-        assertEquals(404, endpoint.replay(NAME, "event-1", "ops-alice", "why", SecurityContext.NONE).getStatus());
-        assertEquals(404, endpoint.replay("other.subscription", "event-1", "ops-alice", "why", SecurityContext.NONE)
+        assertEquals(404, endpoint.replay(NAME, "event-1", "why", ALICE).getStatus());
+        assertEquals(404, endpoint.replay("other.subscription", "event-1", "why", ALICE)
             .getStatus());
         assertEquals(List.of(), audit.recorded());
     }
@@ -110,8 +114,7 @@ class EventsEndpointTest {
         world.failNextWith(new InternalError("java.lang.reflect.InvocationTargetException"));
         broker.park(world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
 
-        WebEndpointResponse<EventsEndpoint.Outcome> replay = endpoint.replay(NAME, "event-1", "ops-alice", "why",
-            SecurityContext.NONE);
+        WebEndpointResponse<EventsEndpoint.Outcome> replay = endpoint.replay(NAME, "event-1", "why", ALICE);
 
         assertEquals(409, replay.getStatus());
         assertEquals(EventDelivery.HANDLER_FAILED, replay.getBody().errorCode());
@@ -123,8 +126,7 @@ class EventsEndpointTest {
         world.failing(true);
         broker.park(world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
 
-        WebEndpointResponse<EventsEndpoint.Outcome> replay = endpoint.replay(NAME, "event-1", "ops-alice", "why",
-            SecurityContext.NONE);
+        WebEndpointResponse<EventsEndpoint.Outcome> replay = endpoint.replay(NAME, "event-1", "why", ALICE);
 
         assertEquals(409, replay.getStatus());
         assertFalse(replay.getBody().done());
@@ -140,8 +142,7 @@ class EventsEndpointTest {
         broker.park(world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
         broker.unreadable = true;
 
-        WebEndpointResponse<EventsEndpoint.Outcome> replay = endpoint.replay(NAME, "event-1", "ops-alice", "why",
-            SecurityContext.NONE);
+        WebEndpointResponse<EventsEndpoint.Outcome> replay = endpoint.replay(NAME, "event-1", "why", ALICE);
 
         assertEquals(503, replay.getStatus());
         assertFalse(replay.getBody().done());
@@ -151,7 +152,7 @@ class EventsEndpointTest {
         assertEquals(EventsEndpoint.PARKED_UNREADABLE, audit.recorded().get(1).errorCode());
 
         broker.unreadable = false;
-        assertEquals(200, endpoint.replay(NAME, "event-1", "ops-alice", "again", SecurityContext.NONE).getStatus());
+        assertEquals(200, endpoint.replay(NAME, "event-1", "again", ALICE).getStatus());
         assertEquals(List.of("event-1"), world.handledIds());
     }
 
@@ -161,8 +162,8 @@ class EventsEndpointTest {
         broker.park(world.publish("event-2", "member-2", ConformanceWorld.TENANT, 2));
         broker.unreadable = true;
 
-        WebEndpointResponse<EventsEndpoint.Batch> batch = endpoint.replayAll(NAME, "ops-alice", "why",
-            SecurityContext.NONE);
+        WebEndpointResponse<EventsEndpoint.Batch> batch = endpoint.replayAll(NAME, "why",
+            ALICE);
 
         assertEquals(503, batch.getStatus());
         assertEquals(1, batch.getBody().events().size());
@@ -175,10 +176,9 @@ class EventsEndpointTest {
         broker.park(world.submit("command-1", "order-7", ConformanceWorld.TENANT, null));
         broker.unreadable = true;
 
-        WebEndpointResponse<EventsEndpoint.Outcome> event = endpoint.discard(NAME, "event-1", "ops-alice",
-            "superseded by event-2", SecurityContext.NONE);
+        WebEndpointResponse<EventsEndpoint.Outcome> event = endpoint.discard(NAME, "event-1", "superseded by event-2", ALICE);
         WebEndpointResponse<EventsEndpoint.Outcome> command = endpoint.discard(COMMANDS.name(), "command-1",
-            "ops-alice", "the order was cancelled by hand", SecurityContext.NONE);
+            "the order was cancelled by hand", ALICE);
 
         assertEquals(503, event.getStatus());
         assertEquals(EventsEndpoint.PARKED_UNREADABLE, event.getBody().errorCode());
@@ -195,12 +195,11 @@ class EventsEndpointTest {
 
         assertEquals(503, endpoint.parked().getStatus());
         assertNull(endpoint.parked().getBody(), "an empty list would read as nothing parked");
-        WebEndpointResponse<EventsEndpoint.Outcome> replay = endpoint.replay(NAME, "event-1", "ops-alice", "why",
-            SecurityContext.NONE);
+        WebEndpointResponse<EventsEndpoint.Outcome> replay = endpoint.replay(NAME, "event-1", "why", ALICE);
         assertEquals(503, replay.getStatus());
         assertEquals(EventsEndpoint.PARKED_UNREADABLE, replay.getBody().errorCode());
-        assertEquals(503, endpoint.discard(NAME, "event-1", "ops-alice", "why", SecurityContext.NONE).getStatus());
-        assertEquals(503, endpoint.replayAll(NAME, "ops-alice", "why", SecurityContext.NONE).getStatus());
+        assertEquals(503, endpoint.discard(NAME, "event-1", "why", ALICE).getStatus());
+        assertEquals(503, endpoint.replayAll(NAME, "why", ALICE).getStatus());
 
         assertTrue(broker.parked.containsKey("event-1"));
         assertEquals(List.of(), audit.recorded(), "nothing happened, so there is nothing to record");
@@ -236,8 +235,8 @@ class EventsEndpointTest {
 
         assertEquals(Set.of(NAME), listed.subscriptions().keySet());
         assertEquals(List.of(COMMANDS.name()), listed.unread());
-        assertEquals(503, endpoint.replayAll(COMMANDS.name(), "ops-alice", "why", SecurityContext.NONE).getStatus());
-        assertEquals(200, endpoint.replayAll(NAME, "ops-alice", "why", SecurityContext.NONE).getStatus());
+        assertEquals(503, endpoint.replayAll(COMMANDS.name(), "why", ALICE).getStatus());
+        assertEquals(200, endpoint.replayAll(NAME, "why", ALICE).getStatus());
         assertEquals(List.of("event-1"), world.handledIds());
         broker.unread = null;
         assertEquals(List.of(), endpoint.parked().getBody().unread());
@@ -255,8 +254,8 @@ class EventsEndpointTest {
 
         // The test does not wait as long as the endpoint does.
         Thread.currentThread().interrupt();
-        WebEndpointResponse<EventsEndpoint.Outcome> refused = busy.replay(NAME, "event-1", "ops-alice", "why",
-            SecurityContext.NONE);
+        WebEndpointResponse<EventsEndpoint.Outcome> refused = busy.replay(NAME, "event-1", "why",
+            ALICE);
 
         assertTrue(Thread.interrupted());
         assertEquals(503, refused.getStatus());
@@ -266,7 +265,7 @@ class EventsEndpointTest {
         assertTrue(broker.parked.containsKey("event-1"));
 
         taken.get(0).giveBack();
-        assertEquals(200, busy.replay(NAME, "event-1", "ops-alice", "again", SecurityContext.NONE).getStatus());
+        assertEquals(200, busy.replay(NAME, "event-1", "again", ALICE).getStatus());
         assertEquals(List.of("event-1"), world.handledIds());
         assertNotNull(delivery.places().await(SUBSCRIPTION.pluginId(), Duration.ofSeconds(30)), "the replay gave it back");
     }
@@ -281,7 +280,7 @@ class EventsEndpointTest {
 
         assertNull(delivery.places().await("another-plugin", Duration.ofSeconds(1)));
         WebEndpointResponse<EventsEndpoint.Outcome> refused = assertTimeoutPreemptively(Duration.ofSeconds(20),
-            () -> stopping.replay(NAME, "event-1", "ops-alice", "why", SecurityContext.NONE));
+            () -> stopping.replay(NAME, "event-1", "why", ALICE));
         assertEquals(503, refused.getStatus());
         assertEquals(EventsEndpoint.HOST_BUSY, refused.getBody().errorCode());
         assertEquals(List.of(), world.handledIds());
@@ -316,7 +315,7 @@ class EventsEndpointTest {
         }
         CompletableFuture<Integer> replay = new CompletableFuture<>();
         Thread operator = new Thread(() -> replay.complete(new EventsEndpoint(() -> broker, () -> delivery, () -> audit)
-            .replay(NAME, "event-1", "ops-alice", "why", SecurityContext.NONE).getStatus()));
+            .replay(NAME, "event-1", "why", ALICE).getStatus()));
         try {
             operator.start();
             verify(delivery, timeout(30_000)).deliverTo(any(), any(), any());
@@ -334,10 +333,9 @@ class EventsEndpointTest {
     void aRecordThatIsNoEnvelopeCannotBeReplayedButCanBeDiscarded() {
         broker.parked.put("kafka-0@7", null);
 
-        WebEndpointResponse<EventsEndpoint.Outcome> replay = endpoint.replay(NAME, "kafka-0@7", "ops-alice", "why",
-            SecurityContext.NONE);
-        WebEndpointResponse<EventsEndpoint.Outcome> discard = endpoint.discard(NAME, "kafka-0@7", "ops-alice",
-            "not an envelope", SecurityContext.NONE);
+        WebEndpointResponse<EventsEndpoint.Outcome> replay = endpoint.replay(NAME, "kafka-0@7", "why",
+            ALICE);
+        WebEndpointResponse<EventsEndpoint.Outcome> discard = endpoint.discard(NAME, "kafka-0@7", "not an envelope", ALICE);
 
         assertEquals(409, replay.getStatus());
         assertEquals(SubscriptionDelivery.ENVELOPE_INVALID, replay.getBody().errorCode());
@@ -351,14 +349,13 @@ class EventsEndpointTest {
     void aDiscardReleasesTheEventWithoutDeliveringIt() {
         broker.park(world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
 
-        WebEndpointResponse<EventsEndpoint.Outcome> discard = endpoint.discard(NAME, "event-1", "ops-alice",
-            "superseded by event-2", SecurityContext.NONE);
+        WebEndpointResponse<EventsEndpoint.Outcome> discard = endpoint.discard(NAME, "event-1", "superseded by event-2", ALICE);
 
         assertEquals(200, discard.getStatus());
         assertTrue(broker.parked.isEmpty());
         assertEquals(List.of(), world.handledIds());
         assertTrue(world.inboxed("event-1"), "the subscriber skips it when it arrives again");
-        assertEquals(List.of(MessageOperation.of(MessageOperationAudit.DISCARDED, "event-1", NAME, "ops-alice", null,
+        assertEquals(List.of(MessageOperation.of(MessageOperationAudit.DISCARDED, "event-1", NAME, "ops-alice",
             "superseded by event-2")), audit.recorded());
     }
 
@@ -367,8 +364,7 @@ class EventsEndpointTest {
         broker.park(world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
         world.subscriberDatabaseDown(true);
 
-        WebEndpointResponse<EventsEndpoint.Outcome> discard = endpoint.discard(NAME, "event-1", "ops-alice",
-            "superseded by event-2", SecurityContext.NONE);
+        WebEndpointResponse<EventsEndpoint.Outcome> discard = endpoint.discard(NAME, "event-1", "superseded by event-2", ALICE);
 
         assertEquals(409, discard.getStatus());
         assertEquals(EventsEndpoint.DISCARD_UNRECORDED, discard.getBody().errorCode());
@@ -376,7 +372,7 @@ class EventsEndpointTest {
         assertEquals(EventsEndpoint.DISCARD_UNRECORDED, audit.recorded().get(1).errorCode());
 
         world.subscriberDatabaseDown(false);
-        assertEquals(200, endpoint.discard(NAME, "event-1", "ops-alice", "again", SecurityContext.NONE).getStatus());
+        assertEquals(200, endpoint.discard(NAME, "event-1", "again", ALICE).getStatus());
         assertTrue(world.inboxed("event-1"));
         assertTrue(broker.parked.isEmpty());
     }
@@ -393,8 +389,7 @@ class EventsEndpointTest {
                 PersistenceCapabilityException.Code.FAILURE)) {
             world.refusingInboxRecords(refusedWith(refusal));
 
-            WebEndpointResponse<EventsEndpoint.Outcome> discard = endpoint.discard(NAME, "event-1", "ops-alice",
-                "superseded by event-2", SecurityContext.NONE);
+            WebEndpointResponse<EventsEndpoint.Outcome> discard = endpoint.discard(NAME, "event-1", "superseded by event-2", ALICE);
 
             assertEquals(409, discard.getStatus(), refusal::toString);
             assertTrue(broker.parked.containsKey("event-1"), refusal::toString);
@@ -409,8 +404,7 @@ class EventsEndpointTest {
         world.refusingInboxRecords(new IllegalStateException("wrapped",
             refusedWith(PersistenceCapabilityException.Code.DATA_INTEGRITY_VIOLATION)));
 
-        WebEndpointResponse<EventsEndpoint.Outcome> discard = endpoint.discard(NAME, "event-1", "ops-alice",
-            "nothing the platform sent", SecurityContext.NONE);
+        WebEndpointResponse<EventsEndpoint.Outcome> discard = endpoint.discard(NAME, "event-1", "nothing the platform sent", ALICE);
 
         assertEquals(200, discard.getStatus());
         assertTrue(broker.parked.isEmpty());
@@ -422,12 +416,11 @@ class EventsEndpointTest {
     void aDiscardThatWasRecordedButNotReleasedIsFinishedByTheNext() {
         broker.park(world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
         broker.failReleases = true;
-        assertThrows(IllegalStateException.class, () -> endpoint.discard(NAME, "event-1", "ops-alice",
-            "superseded by event-2", SecurityContext.NONE));
+        assertThrows(IllegalStateException.class, () -> endpoint.discard(NAME, "event-1", "superseded by event-2", ALICE));
         assertTrue(broker.parked.containsKey("event-1"));
         broker.failReleases = false;
 
-        assertEquals(200, endpoint.discard(NAME, "event-1", "ops-alice", "again", SecurityContext.NONE).getStatus());
+        assertEquals(200, endpoint.discard(NAME, "event-1", "again", ALICE).getStatus());
 
         assertTrue(broker.parked.isEmpty());
         assertTrue(world.inboxed("event-1"));
@@ -441,7 +434,7 @@ class EventsEndpointTest {
         broker.park(repeatable.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
 
         WebEndpointResponse<EventsEndpoint.Outcome> discard = new EventsEndpoint(() -> broker, repeatable::newDelivery,
-            () -> audit).discard(NAME, "event-1", "ops-alice", "superseded by event-2", SecurityContext.NONE);
+            () -> audit).discard(NAME, "event-1", "superseded by event-2", ALICE);
 
         assertEquals(200, discard.getStatus());
         assertTrue(broker.parked.isEmpty());
@@ -454,7 +447,7 @@ class EventsEndpointTest {
         broker.park(world.submit("command-1", "order-7", ConformanceWorld.TENANT, null));
 
         WebEndpointResponse<EventsEndpoint.Outcome> discard = endpoint.discard(COMMANDS.name(), "command-1",
-            "ops-alice", "the order was cancelled by hand", SecurityContext.NONE);
+            "the order was cancelled by hand", ALICE);
 
         assertEquals(200, discard.getStatus());
         assertTrue(broker.parked.isEmpty());
@@ -471,7 +464,7 @@ class EventsEndpointTest {
         world.subscriberDatabaseDown(true);
 
         WebEndpointResponse<EventsEndpoint.Outcome> discard = endpoint.discard(COMMANDS.name(), "command-1",
-            "ops-alice", "the order was cancelled by hand", SecurityContext.NONE);
+            "the order was cancelled by hand", ALICE);
 
         assertEquals(409, discard.getStatus());
         assertEquals(EventsEndpoint.DISCARD_UNRECORDED, discard.getBody().errorCode());
@@ -490,8 +483,8 @@ class EventsEndpointTest {
         broker.park(world.publish("event-2", "member-2", ConformanceWorld.TENANT, 2));
         broker.park(world.publish("event-3", "member-1", ConformanceWorld.TENANT, 1));
 
-        WebEndpointResponse<EventsEndpoint.Batch> batch = endpoint.replayAll(NAME, "ops-alice", "projection fixed",
-            SecurityContext.NONE);
+        WebEndpointResponse<EventsEndpoint.Batch> batch = endpoint.replayAll(NAME, "projection fixed",
+            ALICE);
 
         assertEquals(200, batch.getStatus());
         assertEquals(List.of("event-1", "event-2", "event-3"), world.handledIds());
@@ -508,8 +501,8 @@ class EventsEndpointTest {
         broker.park(world.publish("event-3", "member-1", ConformanceWorld.TENANT, 1));
         world.failNextOf("event-2", 1);
 
-        WebEndpointResponse<EventsEndpoint.Batch> batch = endpoint.replayAll(NAME, "ops-alice", "why",
-            SecurityContext.NONE);
+        WebEndpointResponse<EventsEndpoint.Batch> batch = endpoint.replayAll(NAME, "why",
+            ALICE);
 
         assertEquals(409, batch.getStatus());
         assertEquals(List.of("event-1"), world.handledIds());
@@ -522,12 +515,12 @@ class EventsEndpointTest {
         broker.park(world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
         audit.refusing(true);
 
-        assertEquals(EventsEndpoint.STATUS_UNAVAILABLE, endpoint.replay(NAME, "event-1", "ops-alice", "why",
-            SecurityContext.NONE).getStatus());
-        assertEquals(EventsEndpoint.STATUS_UNAVAILABLE, endpoint.discard(NAME, "event-1", "ops-alice", "why",
-            SecurityContext.NONE).getStatus());
-        assertEquals(EventsEndpoint.STATUS_UNAVAILABLE, endpoint.replayAll(NAME, "ops-alice", "why",
-            SecurityContext.NONE).getStatus());
+        assertEquals(EventsEndpoint.STATUS_UNAVAILABLE, endpoint.replay(NAME, "event-1", "why",
+            ALICE).getStatus());
+        assertEquals(EventsEndpoint.STATUS_UNAVAILABLE, endpoint.discard(NAME, "event-1", "why",
+            ALICE).getStatus());
+        assertEquals(EventsEndpoint.STATUS_UNAVAILABLE, endpoint.replayAll(NAME, "why",
+            ALICE).getStatus());
         assertEquals(List.of(), world.handledIds());
         assertTrue(broker.parked.containsKey("event-1"));
     }
@@ -537,21 +530,39 @@ class EventsEndpointTest {
         broker.park(world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
         EventsEndpoint unaudited = new EventsEndpoint(() -> broker, world::newDelivery, () -> null);
 
-        assertEquals(EventsEndpoint.STATUS_UNAVAILABLE, unaudited.discard(NAME, "event-1", "ops-alice", "why",
-            SecurityContext.NONE).getStatus());
+        assertEquals(EventsEndpoint.STATUS_UNAVAILABLE, unaudited.discard(NAME, "event-1", "why",
+            ALICE).getStatus());
         assertTrue(broker.parked.containsKey("event-1"));
     }
 
     @Test
-    void anActionNeedsAnOperatorAndAReason() {
+    void whoeverTheManagementPortDidNotAuthenticateDoesNothing() {
+        // Standard-link plan §11.1, item 3 of the 22, D399: the audit named whoever the request said it was.
         broker.park(world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
 
-        assertEquals(EventsEndpoint.STATUS_BAD_REQUEST, endpoint.replay(NAME, "event-1", "", "why",
-            SecurityContext.NONE).getStatus());
-        assertEquals(EventsEndpoint.STATUS_BAD_REQUEST, endpoint.discard(NAME, "event-1", "ops-alice", " ",
-            SecurityContext.NONE).getStatus());
-        assertEquals(EventsEndpoint.STATUS_BAD_REQUEST, endpoint.replayAll(NAME, "ops-alice", null,
-            SecurityContext.NONE).getStatus());
+        for (SecurityContext nobody : Arrays.asList(SecurityContext.NONE, null, TestOperators.USER,
+                TestOperators.named(" "))) {
+            assertEquals(EventsEndpoint.STATUS_UNAUTHORIZED, endpoint.replayAll(NAME, "why", nobody).getStatus());
+            for (WebEndpointResponse<EventsEndpoint.Outcome> refused : List.of(
+                    endpoint.replay(NAME, "event-1", "why", nobody), endpoint.discard(NAME, "event-1", "why", nobody))) {
+                assertEquals(EventsEndpoint.STATUS_UNAUTHORIZED, refused.getStatus());
+                assertEquals(MessageOperators.UNAUTHENTICATED, refused.getBody().errorCode());
+            }
+        }
+        assertEquals(List.of(), audit.recorded());
+        assertEquals(List.of(), world.handledIds());
+        assertTrue(broker.parked.containsKey("event-1"));
+    }
+
+    @Test
+    void anActionNeedsAReason() {
+        broker.park(world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
+
+        assertEquals(EventsEndpoint.STATUS_BAD_REQUEST, endpoint.replay(NAME, "event-1", "", ALICE).getStatus());
+        assertEquals(EventsEndpoint.STATUS_BAD_REQUEST, endpoint.discard(NAME, "event-1", " ",
+            ALICE).getStatus());
+        assertEquals(EventsEndpoint.STATUS_BAD_REQUEST, endpoint.replayAll(NAME, null,
+            ALICE).getStatus());
         assertEquals(List.of(), audit.recorded());
     }
 

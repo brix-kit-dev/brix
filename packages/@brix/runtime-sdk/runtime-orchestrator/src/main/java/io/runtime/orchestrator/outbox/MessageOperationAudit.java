@@ -50,13 +50,12 @@ public interface MessageOperationAudit {
      * @param action {@link #REPLAYED}, {@link #DISCARDED} or {@link #REPUBLISHED}
      * @param messageId the event or command id
      * @param place the outbox table or the subscription
-     * @param operator who asked, as named in the request
-     * @param principal whom the management port authenticated, or {@code null}
+     * @param operator who asked: the name under which the management port knows the key they used (D399)
      * @param reason why
      * @param errorCode why the action failed after it was recorded, or {@code null} for the request itself
      */
-    record MessageOperation(String action, String messageId, String place, String operator, String principal,
-            String reason, String errorCode) {
+    record MessageOperation(String action, String messageId, String place, String operator, String reason,
+            String errorCode) {
 
         /** Texts longer than this are cut. */
         static final int MAX_TEXT = 200;
@@ -79,7 +78,6 @@ public interface MessageOperationAudit {
             if (messageId.length() > MAX_MESSAGE_ID) {
                 throw new IllegalArgumentException("messageId is longer than " + MAX_MESSAGE_ID);
             }
-            principal = principal == null || principal.isBlank() ? null : cut(principal);
             errorCode = errorCode == null || errorCode.isBlank() ? null
                 : errorCode.length() > MAX_ERROR_CODE ? errorCode.substring(0, MAX_ERROR_CODE) : errorCode;
         }
@@ -91,13 +89,12 @@ public interface MessageOperationAudit {
          * @param messageId the event or command id
          * @param place the outbox table or the subscription
          * @param operator who asked
-         * @param principal whom the management port authenticated, or {@code null}
          * @param reason why
          * @return the record
          */
         public static MessageOperation of(String action, String messageId, String place, String operator,
-                String principal, String reason) {
-            return new MessageOperation(action, messageId, place, operator, principal, reason, null);
+                String reason) {
+            return new MessageOperation(action, messageId, place, operator, reason, null);
         }
 
         /**
@@ -107,7 +104,7 @@ public interface MessageOperationAudit {
          * @return the record of the failure
          */
         public MessageOperation failed(String code) {
-            return new MessageOperation(action, messageId, place, operator, principal, reason,
+            return new MessageOperation(action, messageId, place, operator, reason,
                 Objects.requireNonNull(code, "code must not be null"));
         }
 

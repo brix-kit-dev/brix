@@ -490,14 +490,7 @@ public class RuntimeShellBootstrapAutoConfiguration {
         @ConditionalOnMissingBean(name = "runtimeShellRequestBodyLimit")
         FilterRegistrationBean<RequestBodyLimitFilter> runtimeShellRequestBodyLimit(
                 RuntimeShellBootstrapProperties properties, Environment environment) {
-            long dropped = Binder.get(environment).bind("server.tomcat.max-swallow-size", DataSize.class)
-                .orElse(DataSize.ofMegabytes(2)).toBytes();
-            FilterRegistrationBean<RequestBodyLimitFilter> registration = new FilterRegistrationBean<>(
-                new RequestBodyLimitFilter(properties.getMaxRequestBodySize().toBytes(),
-                    properties.getRequestBodyTimeout(), dropped));
-            registration.setName("runtimeShellRequestBodyLimit");
-            registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 20);
-            return registration;
+            return requestBodyLimit(properties.getMaxRequestBodySize(), properties, environment);
         }
 
         /**
@@ -554,6 +547,18 @@ public class RuntimeShellBootstrapAutoConfiguration {
         TrustedProxies runtimeShellTrustedProxies(RuntimeShellBootstrapProperties properties, Environment environment) {
             return new TrustedProxies(properties.getTrustedProxies(), environment);
         }
+    }
+
+    /** The filter that limits a request's body, for the host's port and for a management port of its own. */
+    static FilterRegistrationBean<RequestBodyLimitFilter> requestBodyLimit(
+            DataSize longest, RuntimeShellBootstrapProperties properties, Environment environment) {
+        long dropped = Binder.get(environment).bind("server.tomcat.max-swallow-size", DataSize.class)
+            .orElse(DataSize.ofMegabytes(2)).toBytes();
+        FilterRegistrationBean<RequestBodyLimitFilter> registration = new FilterRegistrationBean<>(
+            new RequestBodyLimitFilter(longest.toBytes(), properties.getRequestBodyTimeout(), dropped));
+        registration.setName("runtimeShellRequestBodyLimit");
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 20);
+        return registration;
     }
 
     /** The modules' meter, when the host has Micrometer (standard-link plan D301). */

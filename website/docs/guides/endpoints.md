@@ -504,6 +504,7 @@ With the OpenTelemetry adapter, the server span is named after the method and th
 | `brix.runtime-shell.max-request-body-size` | `1MB` for a request body that the host reads as a stream, see below |
 | `brix.runtime-shell.request-body-timeout` | `30s` that the host waits for a request body in all, see below |
 | `brix.runtime-shell.trusted-proxies` | none: the proxies whose word the host takes for a caller's address, see [Behind a Proxy](./deployment.md#behind-a-proxy) |
+| `brix.runtime-shell.operators` | none: who may change something through the management port, see [Who May Change Something](./deployment.md#who-may-change-something) |
 
 A deadline longer than the endpoint deadline stops the host.
 
@@ -562,9 +563,11 @@ parameter and the query, or the form sent with `POST`, is broken. It logs a warn
 what failed. When it is the host that cannot keep the parts, because its disk is full for example, the answer is 500
 and the log has the error.
 
-The management port has no limits. A gateway in front of the host has a limit of its own, 1 MiB in nginx: raise both
-together, and have it receive the whole body before it passes a request on, as
-[A Slow Caller](deployment.md#a-slow-caller) says.
+A management port of the host's own waits as long as this one, and takes 16 KiB at most. It answers a body that is too
+long 413 with the platform's handler and 400 without it, and one that is late 408.
+
+A gateway in front of the host has a limit of its own, 1 MiB in nginx: raise both together, and have it receive the
+whole body before it passes a request on, as [A Slow Caller](deployment.md#a-slow-caller) says.
 
 | Meter | What |
 |---|---|

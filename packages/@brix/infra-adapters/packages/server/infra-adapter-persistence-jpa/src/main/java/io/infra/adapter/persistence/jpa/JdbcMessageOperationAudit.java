@@ -79,9 +79,6 @@ final class JdbcMessageOperationAudit implements MessageOperationAudit {
         Map<String, String> context = new LinkedHashMap<>();
         context.put("place", operation.place());
         context.put("operator", operation.operator());
-        if (operation.principal() != null) {
-            context.put("principal", operation.principal());
-        }
         context.put("reason", operation.reason());
         String traceId = MDC.get("traceId");
         RunningCall.audit(() -> statements.alone(() -> jdbc.update(insert(),

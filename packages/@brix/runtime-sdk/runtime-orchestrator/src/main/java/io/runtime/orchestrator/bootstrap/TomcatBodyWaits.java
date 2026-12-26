@@ -16,8 +16,9 @@ import org.springframework.core.Ordered;
 
 /**
  * Sets up Tomcat for the time the host waits for the body of a request (standard-link plan §11.1, point 2a, D281), on
- * the host's port. {@link io.runtime.orchestrator.endpoint.RequestBodyLimitFilter} limits how long the reads of a body
- * wait in all and reads and drops what a call left of it while that time lasts; Tomcat would otherwise go on reading
+ * the host's port and on a management port of its own.
+ * {@link io.runtime.orchestrator.endpoint.RequestBodyLimitFilter} limits how long the reads of a body wait in all and
+ * reads and drops what a call left of it while that time lasts; Tomcat would otherwise go on reading
  * and dropping up to {@code server.tomcat.max-swallow-size} after the answer, as slowly as the caller sends, and wait
  * for the next bytes of a body as long as for a new request. So Tomcat drops nothing itself, and no wait of its for the
  * next bytes of a body is longer than the host's time, nor than its own connection timeout.

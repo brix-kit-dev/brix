@@ -13,14 +13,18 @@ import static io.brix.samples.e2e.SampleInfrastructure.count;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -34,9 +38,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.actuate.endpoint.SecurityContext;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -49,7 +53,6 @@ import io.runtime.orchestrator.event.EventsEndpoint;
 import io.runtime.orchestrator.event.MicrometerEventSubscriptionMetrics;
 import io.runtime.orchestrator.event.ParkedEvent;
 import io.runtime.orchestrator.outbox.MessageOperationAudit;
-import io.runtime.orchestrator.outbox.OutboxEndpoint;
 
 /**
  * What an operator discards stays discarded, end to end on PostgreSQL and Kafka (Kafka design D33; standard-link plan
@@ -72,7 +75,13 @@ import io.runtime.orchestrator.outbox.OutboxEndpoint;
     "brix.outbox.relay.retry-backoff-base=200ms",
     "brix.outbox.relay.retry-jitter-max=50ms",
     "brix.query.max-deadline=5s",
-    "brix.tasks.min-interval=1s"
+    "brix.tasks.min-interval=1s",
+    "management.server.port=0",
+    "management.endpoints.web.exposure.include=events,outbox",
+    "management.endpoint.events.access=unrestricted",
+    "management.endpoint.outbox.access=unrestricted",
+    // printf %s the-key-of-alice | sha256sum
+    "brix.runtime-shell.operators=ops-alice:c56afa272807529f1103b55a4419e3c9770a6782759bfedfaeffe2eecbfbfae5"
 })
 @EnabledIfEnvironmentVariable(named = "BRIX_P0_POSTGRES_URL", matches = ".+",
     disabledReason = "needs a throwaway PostgreSQL in BRIX_P0_POSTGRES_URL, _USER and _PASSWORD")
@@ -88,6 +97,8 @@ class SampleDiscardedMessageEndToEndTest {
 
     private static final SampleInfrastructure INFRASTRUCTURE = new SampleInfrastructure();
     private static final AtomicBoolean STARTED = new AtomicBoolean();
+    private static final String ALICE = "Basic "
+        + Base64.getEncoder().encodeToString("ops-alice:the-key-of-alice".getBytes(StandardCharsets.UTF_8));
 
     @LocalServerPort
     private int port;
@@ -104,8 +115,11 @@ class SampleDiscardedMessageEndToEndTest {
     @Autowired
     private EventsEndpoint events;
 
-    @Autowired
-    private OutboxEndpoint outboxes;
+    @LocalManagementPort
+    private int management;
+
+    /** Who the audit says acted, and what they did. */
+    private static final List<String> AUDITED = new CopyOnWriteArrayList<>();
 
     /** Stands for platform-audit, which this host does not carry: without an audit every discard is refused. */
     @TestConfiguration
@@ -113,7 +127,7 @@ class SampleDiscardedMessageEndToEndTest {
 
         @Bean
         MessageOperationAudit messageOperationAudit() {
-            return operation -> { };
+            return operation -> AUDITED.add(operation.operator() + " " + operation.action());
         }
     }
 
@@ -227,17 +241,25 @@ class SampleDiscardedMessageEndToEndTest {
             .toList();
     }
 
-    private void discard(String subscription, String eventId) {
-        EventsEndpoint.Outcome outcome = events.discard(subscription, eventId, "ops-alice", "corrected by hand",
-            SecurityContext.NONE).getBody();
-        assertEquals(new EventsEndpoint.Outcome(subscription, eventId, true, null), outcome);
+    /** Discards it as an operator does: through the management port, with a key of their own. */
+    private void discard(String subscription, String eventId) throws Exception {
+        String path = "/actuator/events/" + subscription + "/" + eventId + "?reason=corrected%20by%20hand";
+        assertEquals(401, SampleInfrastructure.delete(management, path).statusCode());
+
+        HttpResponse<String> discarded = SampleInfrastructure.delete(management, path, "Authorization", ALICE);
+
+        assertEquals(200, discarded.statusCode(), discarded.body());
+        assertEquals("ops-alice " + MessageOperationAudit.DISCARDED, AUDITED.get(AUDITED.size() - 1));
     }
 
     /** Has the publisher's outbox send the message again, and waits until its one subscription is done with it. */
-    private void sendAgain(String eventId, String type) throws InterruptedException {
+    private void sendAgain(String eventId, String type) throws Exception {
         double before = delivered(type);
-        assertTrue(outboxes.republish(eventId, OutboxEndpoint.REPUBLISH, "ops-alice", "another subscription needs it",
-            SecurityContext.NONE).getBody().done());
+        HttpResponse<String> sent = SampleInfrastructure.post(management, "/actuator/outbox/" + eventId + "/republish",
+            HttpRequest.BodyPublishers.ofString("{\"reason\":\"another subscription needs it\"}"),
+            "Content-Type", "application/json", "Authorization", ALICE);
+        assertEquals(200, sent.statusCode(), sent.body());
+        assertEquals("ops-alice " + MessageOperationAudit.REPUBLISHED, AUDITED.get(AUDITED.size() - 1));
         await("the message arrived again", () -> delivered(type) > before);
     }
 

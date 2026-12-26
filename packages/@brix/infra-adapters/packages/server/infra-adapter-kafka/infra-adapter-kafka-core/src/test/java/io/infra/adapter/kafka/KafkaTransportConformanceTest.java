@@ -32,7 +32,6 @@ import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.actuate.endpoint.SecurityContext;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.test.EmbeddedKafkaBroker;
@@ -413,7 +412,7 @@ class KafkaTransportConformanceTest extends EventTransportConformance {
             return subscriptionOf(eventId)
                 .map(subscription -> new EventsEndpoint(() -> anotherHostsSubscriptions, () -> anotherHostsDelivery,
                     world::audit)
-                    .replay(subscription, eventId, OPERATOR, "conformance replay", SecurityContext.NONE).getStatus() == 200)
+                    .replay(subscription, eventId, "conformance replay", AUTHENTICATED).getStatus() == 200)
                 .orElse(false);
         }
 
@@ -482,16 +481,16 @@ class KafkaTransportConformanceTest extends EventTransportConformance {
         @Override
         public boolean replay(String eventId) {
             return subscriptionOf(eventId)
-                .map(subscription -> endpoint().replay(subscription, eventId, OPERATOR, "conformance replay",
-                    SecurityContext.NONE).getStatus() == 200)
+                .map(subscription -> endpoint().replay(subscription, eventId, "conformance replay",
+                    AUTHENTICATED).getStatus() == 200)
                 .orElse(false);
         }
 
         @Override
         public boolean discard(String eventId) {
             return subscriptionOf(eventId)
-                .map(subscription -> endpoint().discard(subscription, eventId, OPERATOR, "conformance discard",
-                    SecurityContext.NONE).getStatus() == 200)
+                .map(subscription -> endpoint().discard(subscription, eventId, "conformance discard",
+                    AUTHENTICATED).getStatus() == 200)
                 .orElse(false);
         }
 

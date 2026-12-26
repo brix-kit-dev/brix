@@ -5,18 +5,19 @@
  */
 package io.runtime.orchestrator.outbox;
 
+import static io.runtime.orchestrator.outbox.TestOperators.ALICE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.security.Principal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,44 +66,58 @@ class OutboxEndpointTest {
     void aReplayIsAuditedWithTheOperatorAndTheReasonBeforeItTakesEffect() {
         tenant.park("event-1");
 
-        WebEndpointResponse<OutboxEndpoint.Outcome> replay = endpoint.replay("event-1", "ops-alice", "broker fixed",
-            SecurityContext.NONE);
+        WebEndpointResponse<OutboxEndpoint.Outcome> replay = endpoint.replay("event-1", "broker fixed",
+            ALICE);
 
         assertEquals(WebEndpointResponse.STATUS_OK, replay.getStatus());
         assertEquals(new OutboxEndpoint.Outcome(TENANT, "event-1", true, null), replay.getBody());
         assertEquals(List.of("audited MESSAGE_REPLAYED", "replayed event-1@" + AT), happened);
-        assertEquals(List.of(MessageOperation.of(MessageOperationAudit.REPLAYED, "event-1", TENANT, "ops-alice", null,
+        assertEquals(List.of(MessageOperation.of(MessageOperationAudit.REPLAYED, "event-1", TENANT, "ops-alice",
             "broker fixed")), audit.recorded());
         assertEquals("PENDING", tenant.status("event-1"));
     }
 
     @Test
-    void theAuditKeepsWhomTheManagementPortAuthenticated() {
+    void whoeverTheManagementPortDidNotAuthenticateDoesNothing() {
+        // Standard-link plan §11.1, item 3 of the 22, D399: the audit named whoever the request said it was.
         tenant.park("event-1");
-        Principal principal = () -> "svc-operator";
+        tenant.publish("event-2", AT.minusDays(1));
 
-        endpoint.replay("event-1", "ops-alice", "broker fixed", new SecurityContext() {
-            @Override
-            public Principal getPrincipal() {
-                return principal;
+        for (SecurityContext nobody : Arrays.asList(SecurityContext.NONE, null, TestOperators.USER,
+                TestOperators.named(" "))) {
+            for (WebEndpointResponse<OutboxEndpoint.Outcome> refused : List.of(
+                    endpoint.replay("event-1", "why", nobody),
+                    endpoint.discard("event-1", "why", nobody),
+                    endpoint.republish("event-2", OutboxEndpoint.REPUBLISH, "why", nobody))) {
+                assertEquals(OutboxEndpoint.STATUS_UNAUTHORIZED, refused.getStatus());
+                assertEquals(MessageOperators.UNAUTHENTICATED, refused.getBody().errorCode());
             }
+        }
+        assertEquals(List.of(), happened);
+        assertEquals("PARKED", tenant.status("event-1"));
+    }
 
-            @Override
-            public boolean isUserInRole(String role) {
-                return false;
-            }
-        });
+    @Test
+    void anActionThatFailsAfterItWasAuditedIsAuditedAsFailed() {
+        // Hardening item 25: the audit said that the message was replayed, and nothing that it was not.
+        tenant.park("event-1");
+        tenant.failing = new IllegalStateException("the database is gone");
 
-        assertEquals("svc-operator", audit.recorded().get(0).principal());
-        assertEquals("ops-alice", audit.recorded().get(0).operator());
+        WebEndpointResponse<OutboxEndpoint.Outcome> replay = endpoint.replay("event-1", "broker fixed", ALICE);
+
+        assertEquals(OutboxEndpoint.STATUS_UNAVAILABLE, replay.getStatus());
+        assertEquals(new OutboxEndpoint.Outcome(TENANT, "event-1", false, OutboxEndpoint.FAILED), replay.getBody());
+        MessageOperation asked = MessageOperation.of(MessageOperationAudit.REPLAYED, "event-1", TENANT, "ops-alice",
+            "broker fixed");
+        assertEquals(List.of(asked, asked.failed(OutboxEndpoint.FAILED)), audit.recorded());
     }
 
     @Test
     void aDiscardedMessageIsNeverSent() {
         tenant.park("event-1");
 
-        WebEndpointResponse<OutboxEndpoint.Outcome> discard = endpoint.discard("event-1", "ops-alice",
-            "payload rejected by every subscriber", SecurityContext.NONE);
+        WebEndpointResponse<OutboxEndpoint.Outcome> discard = endpoint.discard("event-1",
+            "payload rejected by every subscriber", ALICE);
 
         assertEquals(WebEndpointResponse.STATUS_OK, discard.getStatus());
         assertEquals(List.of("audited MESSAGE_DISCARDED", "discarded event-1@" + AT), happened);
@@ -114,7 +129,7 @@ class OutboxEndpointTest {
         tenant.publish("event-1", AT.minusDays(13));
 
         WebEndpointResponse<OutboxEndpoint.Outcome> republish = endpoint.republish("event-1", OutboxEndpoint.REPUBLISH,
-            "ops-alice", "new subscription needs history", SecurityContext.NONE);
+            "new subscription needs history", ALICE);
 
         assertEquals(WebEndpointResponse.STATUS_OK, republish.getStatus());
         assertEquals(List.of("audited MESSAGE_REPUBLISHED", "republished event-1@" + AT + " since " + AT.minus(RETENTION)),
@@ -127,7 +142,7 @@ class OutboxEndpointTest {
         tenant.publish("event-1", AT.minusDays(15));
 
         WebEndpointResponse<OutboxEndpoint.Outcome> republish = endpoint.republish("event-1", OutboxEndpoint.REPUBLISH,
-            "ops-alice", "late backfill", SecurityContext.NONE);
+            "late backfill", ALICE);
 
         assertEquals(OutboxEndpoint.STATUS_CONFLICT, republish.getStatus());
         assertEquals(OutboxEndpoint.RETENTION_EXCEEDED, republish.getBody().errorCode());
@@ -138,18 +153,17 @@ class OutboxEndpointTest {
     void anUnknownActionIsABadRequest() {
         tenant.publish("event-1", AT.minusDays(1));
 
-        assertEquals(OutboxEndpoint.STATUS_BAD_REQUEST, endpoint.republish("event-1", "resend", "ops-alice", "why",
-            SecurityContext.NONE).getStatus());
+        assertEquals(OutboxEndpoint.STATUS_BAD_REQUEST, endpoint.republish("event-1", "resend", "why",
+            ALICE).getStatus());
         assertEquals(List.of(), happened);
     }
 
     @Test
-    void anActionNeedsAnOperatorAndAReason() {
+    void anActionNeedsAReason() {
         tenant.park("event-1");
 
-        assertEquals(OutboxEndpoint.STATUS_BAD_REQUEST, endpoint.replay("event-1", " ", "why", SecurityContext.NONE)
-            .getStatus());
-        assertEquals(OutboxEndpoint.STATUS_BAD_REQUEST, endpoint.discard("event-1", "ops-alice", "", SecurityContext.NONE)
+        assertEquals(OutboxEndpoint.STATUS_BAD_REQUEST, endpoint.replay("event-1", " ", ALICE).getStatus());
+        assertEquals(OutboxEndpoint.STATUS_BAD_REQUEST, endpoint.discard("event-1", "", ALICE)
             .getStatus());
         assertEquals(List.of(), happened);
         assertEquals("PARKED", tenant.status("event-1"));
@@ -159,8 +173,8 @@ class OutboxEndpointTest {
     void onlyAParkedMessageIsReplayedOrDiscarded() {
         tenant.publish("event-1", AT.minusDays(1));
 
-        WebEndpointResponse<OutboxEndpoint.Outcome> replay = endpoint.replay("event-1", "ops-alice", "why",
-            SecurityContext.NONE);
+        WebEndpointResponse<OutboxEndpoint.Outcome> replay = endpoint.replay("event-1", "why",
+            ALICE);
 
         assertEquals(OutboxEndpoint.STATUS_CONFLICT, replay.getStatus());
         assertEquals(OutboxEndpoint.WRONG_STATE, replay.getBody().errorCode());
@@ -169,8 +183,8 @@ class OutboxEndpointTest {
 
     @Test
     void anEventIdNoOutboxHoldsIsNotFound() {
-        WebEndpointResponse<OutboxEndpoint.Outcome> replay = endpoint.replay("event-unknown", "ops-alice", "why",
-            SecurityContext.NONE);
+        WebEndpointResponse<OutboxEndpoint.Outcome> replay = endpoint.replay("event-unknown", "why",
+            ALICE);
 
         assertEquals(WebEndpointResponse.STATUS_NOT_FOUND, replay.getStatus());
         assertFalse(replay.getBody().done());
@@ -183,8 +197,8 @@ class OutboxEndpointTest {
         tenant.park("event-1");
         audit.refusing(true);
 
-        WebEndpointResponse<OutboxEndpoint.Outcome> replay = endpoint.replay("event-1", "ops-alice", "why",
-            SecurityContext.NONE);
+        WebEndpointResponse<OutboxEndpoint.Outcome> replay = endpoint.replay("event-1", "why",
+            ALICE);
 
         assertEquals(OutboxEndpoint.STATUS_UNAVAILABLE, replay.getStatus());
         assertEquals(OutboxEndpoint.AUDIT_UNAVAILABLE, replay.getBody().errorCode());
@@ -197,8 +211,8 @@ class OutboxEndpointTest {
         OutboxEndpoint unaudited = new OutboxEndpoint(() -> () -> Map.of(TENANT, tenant), () -> null, RETENTION,
             Clock.fixed(NOW, ZoneOffset.UTC));
 
-        assertEquals(OutboxEndpoint.STATUS_UNAVAILABLE, unaudited.discard("event-1", "ops-alice", "why",
-            SecurityContext.NONE).getStatus());
+        assertEquals(OutboxEndpoint.STATUS_UNAVAILABLE, unaudited.discard("event-1", "why",
+            ALICE).getStatus());
         assertEquals("PARKED", tenant.status("event-1"));
     }
 
@@ -207,8 +221,8 @@ class OutboxEndpointTest {
         tenant.park("event-1");
         tenant.changeBeforeActing = true;
 
-        WebEndpointResponse<OutboxEndpoint.Outcome> replay = endpoint.replay("event-1", "ops-alice", "why",
-            SecurityContext.NONE);
+        WebEndpointResponse<OutboxEndpoint.Outcome> replay = endpoint.replay("event-1", "why",
+            ALICE);
 
         assertEquals(OutboxEndpoint.STATUS_CONFLICT, replay.getStatus());
         assertEquals(OutboxEndpoint.CHANGED, replay.getBody().errorCode());
@@ -222,8 +236,8 @@ class OutboxEndpointTest {
         OutboxEndpoint none = new OutboxEndpoint(() -> null, () -> audit, RETENTION, Clock.systemUTC());
 
         assertEquals(Map.of(), none.parked().outboxes());
-        assertEquals(WebEndpointResponse.STATUS_NOT_FOUND, none.replay("event-1", "ops-alice", "why",
-            SecurityContext.NONE).getStatus());
+        assertEquals(WebEndpointResponse.STATUS_NOT_FOUND, none.replay("event-1", "why",
+            ALICE).getStatus());
     }
 
     private static ParkedOutboxMessage parked(String eventId) {
@@ -238,6 +252,7 @@ class OutboxEndpointTest {
         private final Map<String, OutboxMessageState> messages = new LinkedHashMap<>();
         private int limit;
         private boolean changeBeforeActing;
+        private RuntimeException failing;
 
         void park(String eventId) {
             messages.put(eventId, new OutboxMessageState("PARKED", null));
@@ -267,6 +282,9 @@ class OutboxEndpointTest {
 
         @Override
         public boolean replayParked(String eventId, OffsetDateTime now) {
+            if (failing != null) {
+                throw failing;
+            }
             return move(eventId, "PARKED", "PENDING", "replayed " + eventId + "@" + now);
         }
 

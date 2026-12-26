@@ -17,8 +17,15 @@ package io.runtime.orchestrator.bootstrap;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
+import org.springframework.beans.factory.InitializingBean;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.util.unit.DataSize;
 
@@ -32,7 +39,10 @@ import org.springframework.util.unit.DataSize;
  * @since 3.0.10
  */
 @ConfigurationProperties(prefix = "brix.runtime-shell")
-public class RuntimeShellBootstrapProperties {
+public class RuntimeShellBootstrapProperties implements InitializingBean {
+
+    private static final String OPERATORS = "brix.runtime-shell.operators";
+    private static final Pattern OPERATOR = Pattern.compile("([A-Za-z0-9][A-Za-z0-9._@-]{0,99}):([0-9A-Fa-f]{64})");
 
     /**
      * Composition-required backend plugin ids.
@@ -75,6 +85,12 @@ public class RuntimeShellBootstrapProperties {
      * logins, in login records and in audits.
      */
     private List<String> trustedProxies = new ArrayList<>();
+
+    /**
+     * Who may change something through the management port, such as replay or discard a parked message: each operator as
+     * {@code <name>:<SHA-256 of the operator's key, in hex>}. The name goes into the audit. Nobody unless it names one.
+     */
+    private List<String> operators = new ArrayList<>();
 
     /**
      * Returns required plugin ids.
@@ -230,6 +246,61 @@ public class RuntimeShellBootstrapProperties {
      */
     public void setTrustedProxies(List<String> trustedProxies) {
         this.trustedProxies = trustedProxies != null ? trustedProxies : new ArrayList<>();
+    }
+
+    /**
+     * Returns who may change something through the management port.
+     *
+     * @return the operators, each with the SHA-256 of their key
+     */
+    public List<String> getOperators() {
+        return operators;
+    }
+
+    /**
+     * Sets who may change something through the management port.
+     *
+     * @param operators the operators, each as {@code <name>:<SHA-256 of the key in hex>}
+     */
+    public void setOperators(List<String> operators) {
+        this.operators = operators != null ? operators : new ArrayList<>();
+    }
+
+    /**
+     * Stops a host whose operators cannot be right before any of its ports takes a call: Spring sets up the management
+     * port only after the host's own.
+     */
+    @Override
+    public void afterPropertiesSet() {
+        operatorKeys();
+    }
+
+    /**
+     * Returns the operators these properties name. What is wrong with an entry is said without the entry: somebody may
+     * have written the key.
+     *
+     * @return the SHA-256 of each operator's key, by the operator's name
+     * @throws IllegalArgumentException when an entry is not of the form, or names an operator or has a key once more
+     */
+    Map<String, String> operatorKeys() {
+        Map<String, String> keys = new LinkedHashMap<>();
+        Map<String, Integer> places = new HashMap<>();
+        for (int place = 1; place <= operators.size(); place++) {
+            Matcher entry = OPERATOR.matcher(operators.get(place - 1).trim());
+            if (!entry.matches()) {
+                throw new IllegalArgumentException("Entry " + place + " of " + OPERATORS
+                    + " is not <name>:<SHA-256 of the key, 64 hexadecimal digits>");
+            }
+            if (keys.put(entry.group(1), entry.group(2)) != null) {
+                throw new IllegalArgumentException(OPERATORS + " names the operator '" + entry.group(1) + "' twice");
+            }
+            Integer other = places.put(entry.group(2).toLowerCase(Locale.ROOT), place);
+            if (other != null) {
+                throw new IllegalArgumentException("Entries " + other + " and " + place + " of " + OPERATORS
+                    + " have the same key: the audit could not tell the two operators apart");
+            }
+        }
+        return keys;
     }
 
     /**

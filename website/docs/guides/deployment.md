@@ -286,7 +286,7 @@ management:
         include: health,metrics,prometheus,outbox,events
   endpoint:
     outbox:
-      access: unrestricted     # to replay and discard parked messages; by default the endpoint only lists them
+      access: unrestricted     # operators may replay and discard; by default the endpoint only lists what is parked
     events:
       access: unrestricted
     health:
@@ -301,8 +301,52 @@ Under the `prod` or `production` profile a host does not start with less than th
 [Operating](./events-and-commands.md#operating) has each requirement and what happens to a topic that exists already.
 Passwords come from the environment or from a secret, never from the repository.
 
-Whoever reaches the management port can replay and discard messages. Keep it off the network that callers reach, and
-let only your monitoring and your operators in.
+Whoever reaches the management port can read what it shows, such as the ids of parked messages. Keep it off the network
+that callers reach, and let only your monitoring and your operators in.
+
+### Who May Change Something
+
+A change through the management port, such as replaying or discarding a parked message, needs the key of an operator.
+Reading needs none, so health checks and Prometheus come without one. The default names nobody, and nobody can change
+anything. The audit names the operator who replayed or discarded a message or sent it again. It has no record of other
+changes, such as one of a log level.
+
+Give each operator a key of their own, made at random:
+
+```bash
+key=$(openssl rand -base64 32)
+echo "$key"                            # for the operator, to keep in a password manager
+printf %s "$key" | sha256sum           # for the settings of the host
+```
+
+```yaml
+brix:
+  runtime-shell:
+    operators:                         # or BRIX_RUNTIME_SHELL_OPERATORS=alice:...,bob:...
+      - "alice:<what sha256sum printed for alice, 64 digits>"   # with the quotes
+      - "bob:<what it printed for bob>"
+```
+
+- The settings hold only the SHA-256 of a key. That protects a key made at random as above, not a password somebody
+  thought of, which whoever reads the settings can guess.
+- A host logs its operators' names when it starts, `event=management.operators names=[alice, bob]`, and
+  `event=management.key_refused` for each call with a wrong key.
+- To take somebody's right away, or to give them a new key, change the entry and start the hosts again. With Docker
+  Compose that is `docker compose up -d`: after `docker compose restart` a host still has its old settings. Then try the
+  old key once. The answer has to be `401`.
+- `curl -u alice` asks for the key and sends it by HTTP Basic, as it is. So call the port from the host's own machine, or
+  give the port TLS with `management.server.ssl`. On Kubernetes, `kubectl port-forward statefulset/brix-app 9081 -n brix`
+  brings it to your machine. With the Compose file above, use the `curl` of the Kafka container, since the host's image
+  has none:
+
+  ```bash
+  docker compose exec kafka curl -u alice -X DELETE "http://app:9081/actuator/outbox/{eventId}?reason=..."
+  ```
+
+- This is for a management port of its own, on Tomcat. A host that serves its management endpoints on the port that its
+  callers reach takes no change at `/actuator/outbox` and `/actuator/events`, but does at others, such as
+  `/actuator/loggers`: do not expose those there. If a filter chain of Spring Security of your own covers `/actuator/**`,
+  these two answer `401` whatever the key: they see whom that chain knows, not the operator.
 
 ### More Than One Host
 
@@ -397,9 +441,9 @@ the pool already.
 Every request keeps one of the host's request threads, 200 by default, while the host reads its body. The host waits for
 a body 30 s in all, forms sent with `POST` and multipart bodies, which the servlet container reads itself, included,
 and drops what a call left of one only while that time lasts (see
-[Host settings](endpoints.md#host-settings-and-meters)); a body sent in chunks can keep a thread longer. The management
-port has no such limits. A large upload over a slow link has to come within that time too, unless the proxy in front
-of the host receives it whole first, as below, or the host sets `brix.runtime-shell.request-body-timeout` longer.
+[Host settings](endpoints.md#host-settings-and-meters)); a body sent in chunks can keep a thread longer. A large upload
+over a slow link has to come within that time too, unless the proxy in front of the host receives it whole first, as
+below, or the host sets `brix.runtime-shell.request-body-timeout` longer.
 These limits keep one slow caller from keeping a thread for long, not many slow callers from keeping all of them.
 
 So have the proxy in front of the host receive the whole body of a request before it passes the request on, with a
@@ -626,6 +670,7 @@ caller.
 - [ ] **HTTPS only** - Configure TLS termination
 - [ ] **Whole requests** - The proxy receives a body before it passes the request on ([A Slow Caller](#a-slow-caller))
 - [ ] **Callers' addresses** - The host names its proxies, and only they reach its port ([Behind a Proxy](#behind-a-proxy))
+- [ ] **Operators' keys** - Each operator has a key of their own ([Who May Change Something](#who-may-change-something))
 - [ ] **Secrets management** - Use Kubernetes Secrets or Vault
 - [ ] **Network policies** - Restrict pod-to-pod communication
 - [ ] **Image scanning** - Scan for vulnerabilities

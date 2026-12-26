@@ -114,7 +114,7 @@ data:
         - user_agent
         - writer
       actions: [MESSAGE_REPLAYED, MESSAGE_DISCARDED, MESSAGE_REPUBLISHED]
-      recordSchemaRef: "brix://schemas/platform-audit/message-operation-record/1.0.0"
+      recordSchemaRef: "brix://schemas/platform-audit/message-operation-record/1.0.1"
 permissions: []
 config: []
 ui:

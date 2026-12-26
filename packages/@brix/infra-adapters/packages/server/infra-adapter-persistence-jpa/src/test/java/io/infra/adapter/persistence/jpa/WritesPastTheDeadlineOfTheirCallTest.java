@@ -371,7 +371,7 @@ class WritesPastTheDeadlineOfTheirCallTest {
     private static void recordThroughBothCustodians(ApplicationContext context) {
         recordAPolicyUse(context);
         context.getBean(MessageOperationAudit.class).record(MessageOperation.of(MessageOperationAudit.REPLAYED,
-            "event-1", "platform-audit.identity-locked", "ops-alice", "svc-operator", "projection fixed"));
+            "event-1", "platform-audit.identity-locked", "ops-alice", "projection fixed"));
     }
 
     private static Object recordAPolicyUse(ApplicationContext context) {

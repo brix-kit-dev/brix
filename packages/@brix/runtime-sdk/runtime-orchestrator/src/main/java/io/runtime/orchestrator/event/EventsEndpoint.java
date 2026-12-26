@@ -30,6 +30,7 @@ import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.MessageOperationAudit;
 import io.runtime.orchestrator.outbox.MessageOperationAudit.MessageOperation;
+import io.runtime.orchestrator.outbox.MessageOperators;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
 
 /**
@@ -39,16 +40,18 @@ import io.runtime.sdk.capability.PersistenceCapabilityException;
  * <ul>
  *   <li>{@code GET /actuator/events} lists them by subscription, without payloads, and names the subscriptions of which
  *       this host cannot tell now what is parked;</li>
- *   <li>{@code POST /actuator/events/{subscription}/{eventId}} with {@code {"operator": ..., "reason": ...}} delivers
- *       one again through the delivery core and releases it once its subscriber committed;</li>
+ *   <li>{@code POST /actuator/events/{subscription}/{eventId}} with {@code {"reason": ...}} delivers one again
+ *       through the delivery core and releases it once its subscriber committed;</li>
  *   <li>{@code POST /actuator/events/{subscription}} with the same body does that for the subscription's parked events,
  *       the earliest parked first, up to {@value #LIST_LIMIT}, and stops at the first that fails again;</li>
- *   <li>{@code DELETE /actuator/events/{subscription}/{eventId}?operator=...&reason=...} releases one without delivering
- *       it, for good, also when it cannot be delivered at all.</li>
+ *   <li>{@code DELETE /actuator/events/{subscription}/{eventId}?reason=...} releases one without delivering it, for
+ *       good, also when it cannot be delivered at all.</li>
  * </ul>
  *
- * <p>Each event's replay or discard is recorded in the platform audit before it takes effect, with the operator, the
- * reason and the subscription, and is refused (503) when it cannot be recorded; a replay that then fails is recorded
+ * <p>An action needs an operator whom the management port has authenticated, and is refused (401) without one
+ * (standard-link plan §11.1, item 3 of the 22, D399); reading needs none. Each event's replay or discard is recorded in
+ * the platform audit before it takes effect, with the operator, the reason and the subscription, and is refused (503)
+ * when it cannot be recorded; a replay that then fails is recorded
  * again with its error code. The event id stays the same, so a subscriber that had already committed the event skips it
  * through its inbox (root BRX-RS-MESSAGE-028). The endpoint answers 404 when this host does not run the subscription,
  * as for a plugin it left out, or the subscription has not parked the event, and 409 when the subscriber could not take
@@ -75,10 +78,12 @@ public final class EventsEndpoint {
     static final String NOT_FOUND = "EVENT_NOT_PARKED";
     /** The platform audit could not record the action. */
     static final String AUDIT_UNAVAILABLE = "MESSAGE_AUDIT_UNAVAILABLE";
-    /** The operator or the reason is missing. */
+    /** The reason is missing. */
     static final String BAD_REQUEST = "MESSAGE_OPERATION_INVALID";
-    /** The operator or the reason is missing. */
+    /** The reason is missing. */
     static final int STATUS_BAD_REQUEST = 400;
+    /** Nobody asked whom the management port knows as an operator. */
+    static final int STATUS_UNAUTHORIZED = 401;
     /** The subscriber could not record the discard: the event stays parked and the operator asks again. */
     static final String DISCARD_UNRECORDED = "MESSAGE_DISCARD_UNRECORDED";
     /** The broker did not give a parked record back now: the event stays parked and the operator asks again. */
@@ -145,16 +150,19 @@ public final class EventsEndpoint {
      * Delivers the subscription's parked events again, the earliest parked first, and stops at the first that fails.
      *
      * @param subscription the subscription's name, as listed
-     * @param operator who asks
      * @param reason why
-     * @param security who the management port authenticated
-     * @return each event's outcome; 404 when the subscription does not exist, 409 when an event failed again, 503 while
-     *     this host cannot tell what is parked or the broker did not give a record back
+     * @param security who asks: whom the management port authenticated
+     * @return each event's outcome; 401 without an operator, 404 when the subscription does not exist, 409 when an
+     *     event failed again, 503 while this host cannot tell what is parked or the broker did not give a record back
      */
     @WriteOperation
     public WebEndpointResponse<Batch> replayAll(
-            @Selector String subscription, String operator, String reason, SecurityContext security) {
-        if (blank(operator) || blank(reason)) {
+            @Selector String subscription, String reason, SecurityContext security) {
+        String operator = MessageOperators.of(security);
+        if (operator == null) {
+            return new WebEndpointResponse<>(new Batch(subscription, List.of()), STATUS_UNAUTHORIZED);
+        }
+        if (blank(reason)) {
             return new WebEndpointResponse<>(new Batch(subscription, List.of()), STATUS_BAD_REQUEST);
         }
         Optional<Target> target = target(subscription);
@@ -172,7 +180,7 @@ public final class EventsEndpoint {
         List<Outcome> outcomes = new ArrayList<>();
         int status = WebEndpointResponse.STATUS_OK;
         for (ParkedEvent event : parked) {
-            WebEndpointResponse<Outcome> replayed = replay(target.get(), event.eventId(), operator, reason, security);
+            WebEndpointResponse<Outcome> replayed = replay(target.get(), event.eventId(), operator, reason);
             outcomes.add(replayed.getBody());
             if (replayed.getStatus() != WebEndpointResponse.STATUS_OK) {
                 status = replayed.getStatus() == WebEndpointResponse.STATUS_NOT_FOUND ? STATUS_CONFLICT
@@ -188,9 +196,8 @@ public final class EventsEndpoint {
      *
      * @param subscription the subscription's name, as listed
      * @param eventId the event id, as listed
-     * @param operator who asks
      * @param reason why
-     * @param security who the management port authenticated
+     * @param security who asks: whom the management port authenticated
      * @return the outcome; 404 when the subscription has not parked the event, 409 when it could not take it again,
      *     503 when the broker did not give the record back now
      */
@@ -198,17 +205,20 @@ public final class EventsEndpoint {
     public WebEndpointResponse<Outcome> replay(
             @Selector String subscription,
             @Selector String eventId,
-            String operator,
             String reason,
             SecurityContext security) {
-        if (blank(operator) || blank(reason)) {
+        String operator = MessageOperators.of(security);
+        if (operator == null) {
+            return unauthenticated(subscription, eventId);
+        }
+        if (blank(reason)) {
             return invalid(subscription, eventId);
         }
         Optional<Target> target = target(subscription);
         if (target.isEmpty()) {
             return notFound(subscription, eventId);
         }
-        return replay(target.get(), eventId, operator, reason, security);
+        return replay(target.get(), eventId, operator, reason);
     }
 
     /**
@@ -217,9 +227,8 @@ public final class EventsEndpoint {
      *
      * @param subscription the subscription's name, as listed
      * @param eventId the event id, as listed
-     * @param operator who asks
      * @param reason why
-     * @param security who the management port authenticated
+     * @param security who asks: whom the management port authenticated
      * @return the outcome; 404 when the subscription has not parked the event, 409 when the subscriber could not record
      *     the discard, 503 while this host cannot tell what is parked or the broker did not give the record back
      */
@@ -227,10 +236,13 @@ public final class EventsEndpoint {
     public WebEndpointResponse<Outcome> discard(
             @Selector String subscription,
             @Selector String eventId,
-            String operator,
             String reason,
             SecurityContext security) {
-        if (blank(operator) || blank(reason)) {
+        String operator = MessageOperators.of(security);
+        if (operator == null) {
+            return unauthenticated(subscription, eventId);
+        }
+        if (blank(reason)) {
             return invalid(subscription, eventId);
         }
         Optional<Target> target = target(subscription);
@@ -244,7 +256,7 @@ public final class EventsEndpoint {
             return notFound(subscription, eventId);
         }
         Optional<MessageOperation> operation = recorded(MessageOperationAudit.DISCARDED, subscription, eventId,
-            operator, reason, security);
+            operator, reason);
         if (operation.isEmpty()) {
             return refused(subscription, eventId);
         }
@@ -296,8 +308,7 @@ public final class EventsEndpoint {
         return consumed;
     }
 
-    private WebEndpointResponse<Outcome> replay(
-            Target target, String eventId, String operator, String reason, SecurityContext security) {
+    private WebEndpointResponse<Outcome> replay(Target target, String eventId, String operator, String reason) {
         String name = target.subscription().name();
         try {
             if (target.broker().parkedEvent(target.subscription(), eventId).isEmpty()) {
@@ -307,7 +318,7 @@ public final class EventsEndpoint {
             return notKnown(name, eventId, notKnown);
         }
         Optional<MessageOperation> operation = recorded(MessageOperationAudit.REPLAYED, name, eventId, operator,
-            reason, security);
+            reason);
         if (operation.isEmpty()) {
             return refused(name, eventId);
         }
@@ -357,9 +368,8 @@ public final class EventsEndpoint {
 
     /** Records the action before it takes effect; empty when it cannot be recorded, and the action must not happen. */
     private Optional<MessageOperation> recorded(
-            String action, String subscription, String eventId, String operator, String reason, SecurityContext security) {
-        MessageOperation operation = MessageOperation.of(action, eventId, subscription, operator, principal(security),
-            reason);
+            String action, String subscription, String eventId, String operator, String reason) {
+        MessageOperation operation = MessageOperation.of(action, eventId, subscription, operator, reason);
         try {
             Objects.requireNonNullElse(audit.get(), MessageOperationAudit.NONE).record(operation);
             return Optional.of(operation);
@@ -410,11 +420,6 @@ public final class EventsEndpoint {
             .map(consumed -> new Target(broker, delivery, consumed));
     }
 
-    private static String principal(SecurityContext security) {
-        java.security.Principal principal = security == null ? null : security.getPrincipal();
-        return principal == null ? null : principal.getName();
-    }
-
     private static WebEndpointResponse<Outcome> notFound(String subscription, String eventId) {
         return new WebEndpointResponse<>(new Outcome(subscription, eventId, false, NOT_FOUND),
             WebEndpointResponse.STATUS_NOT_FOUND);
@@ -423,6 +428,11 @@ public final class EventsEndpoint {
     private static WebEndpointResponse<Outcome> refused(String subscription, String eventId) {
         return new WebEndpointResponse<>(new Outcome(subscription, eventId, false, AUDIT_UNAVAILABLE),
             STATUS_UNAVAILABLE);
+    }
+
+    private static WebEndpointResponse<Outcome> unauthenticated(String subscription, String eventId) {
+        return new WebEndpointResponse<>(new Outcome(subscription, eventId, false, MessageOperators.UNAUTHENTICATED),
+            STATUS_UNAUTHORIZED);
     }
 
     private static WebEndpointResponse<Outcome> invalid(String subscription, String eventId) {

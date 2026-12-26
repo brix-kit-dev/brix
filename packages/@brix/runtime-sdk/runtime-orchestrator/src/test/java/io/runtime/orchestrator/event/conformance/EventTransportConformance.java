@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.ConnectException;
+import java.security.Principal;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +40,7 @@ import io.runtime.orchestrator.event.MessagePayloads;
 import io.runtime.orchestrator.event.PayloadLimit;
 import io.runtime.orchestrator.event.SubscriptionDelivery;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
+import io.runtime.orchestrator.outbox.MessageOperators;
 import io.runtime.orchestrator.outbox.OutboxEndpoint;
 import io.runtime.orchestrator.persistence.PolicyUseRecord;
 import io.runtime.orchestrator.persistence.TenantAccessPolicy;
@@ -60,6 +62,18 @@ public abstract class EventTransportConformance {
     protected static final Duration WAIT = Duration.ofSeconds(60);
     /** Who replays, discards and republishes in these scenarios. */
     protected static final String OPERATOR = "conformance-operator";
+    /** The same operator, as the management port has authenticated them. */
+    protected static final SecurityContext AUTHENTICATED = new SecurityContext() {
+        @Override
+        public Principal getPrincipal() {
+            return () -> OPERATOR;
+        }
+
+        @Override
+        public boolean isUserInRole(String role) {
+            return MessageOperators.ROLE.equals(role);
+        }
+    };
 
     protected ConformanceWorld world;
     private Harness harness;
@@ -98,8 +112,8 @@ public abstract class EventTransportConformance {
          * outbox took it (Kafka design D34, §14 K16).
          */
         default boolean republish(String eventId) {
-            return world().outboxEndpoint().republish(eventId, OutboxEndpoint.REPUBLISH, OPERATOR,
-                "conformance republish", SecurityContext.NONE).getStatus() == 200;
+            return world().outboxEndpoint().republish(eventId, OutboxEndpoint.REPUBLISH, "conformance republish",
+                AUTHENTICATED).getStatus() == 200;
         }
 
         /** The world the harness delivers. */

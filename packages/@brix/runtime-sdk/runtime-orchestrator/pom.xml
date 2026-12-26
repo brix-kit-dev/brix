@@ -104,6 +104,12 @@
             <artifactId>spring-boot-actuator</artifactId>
             <optional>true</optional>
         </dependency>
+        <!-- Only for the annotation that puts a configuration into the servlet container of a management port. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-actuator-autoconfigure</artifactId>
+            <optional>true</optional>
+        </dependency>
 
         <!--
           Spring Web (optional dependency)

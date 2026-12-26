@@ -1131,18 +1131,20 @@ take in `event=event.refused` with the reason, such as the version it carries. A
 one whose members are not of the JSON types the runtime writes, such as a tenant written as a string, has only its code,
 `EVENT_ENVELOPE_INVALID`.
 
-The management port lists parked messages. Every action needs an `operator` and a `reason`. It is
-recorded in the platform audit before it takes effect, and it is refused if the audit cannot be written:
+The management port lists parked messages. Every action needs a `reason` and the key of an operator, whom the host's
+settings name ([Who may change something](./deployment.md#who-may-change-something)); without one the answer is `401`.
+It is recorded in the platform audit, with the operator's name and the reason, before it takes effect, and it is refused
+if the audit cannot be written:
 
 | Request | Effect |
 |---|---|
 | `GET /actuator/outbox` and `GET /actuator/events` | List parked messages, without payloads |
 | `POST /actuator/outbox/{eventId}` | Send a parked outbox message again |
-| `DELETE /actuator/outbox/{eventId}?operator=…&reason=…` | Discard a parked outbox message |
+| `DELETE /actuator/outbox/{eventId}?reason=…` | Discard a parked outbox message |
 | `POST /actuator/outbox/{eventId}/republish` | Send a published message again while the outbox keeps it. A subscription that has it parked leaves it parked: replay it there |
 | `POST /actuator/events/{subscription}/{eventId}` | Deliver one parked event to its subscription again |
 | `POST /actuator/events/{subscription}` | Replay the subscription's parked events, earliest first, stopping at the first failure |
-| `DELETE /actuator/events/{subscription}/{eventId}?operator=…&reason=…` | Discard a parked event for good: the subscriber's inbox records it first and skips the event when it arrives again. A discarded command is recorded for its sender too, who then reads it as `DISCARDED`. If the subscriber cannot record it, the answer is `409` with `MESSAGE_DISCARD_UNRECORDED` and the message stays parked. One whose content the subscriber's tables can never hold is let go without a record: it could not have been handled either. If it is a command, one with a business key of more than 128 characters, its sender reads `QUEUED` from then on |
+| `DELETE /actuator/events/{subscription}/{eventId}?reason=…` | Discard a parked event for good: the subscriber's inbox records it first and skips the event when it arrives again. A discarded command is recorded for its sender too, who then reads it as `DISCARDED`. If the subscriber cannot record it, the answer is `409` with `MESSAGE_DISCARD_UNRECORDED` and the message stays parked. One whose content the subscriber's tables can never hold is let go without a record: it could not have been handled either. If it is a command, one with a business key of more than 128 characters, its sender reads `QUEUED` from then on |
 
 A parked event's payload stays in Kafka. Each host lists what is parked for the plugins it runs and reads a record back
 only to replay or discard it, so any of them can do either, and its memory does not grow with the size of what is
@@ -1157,7 +1159,13 @@ A replay takes one of the [places](#what-runs-at-the-same-time) the host has for
 seconds the request answers `503` with `EVENT_HOST_BUSY`, and the event stays parked: ask again. However a replay ends, it
 spends no attempt.
 
-POST bodies are `{"operator": "...", "reason": "..."}`. Event ids never change, so subscribers that already applied
+```bash
+# curl asks for the key of alice
+curl -u alice -H 'Content-Type: application/json' -d '{"reason": "the plugin is repaired"}' \
+  http://localhost:9081/actuator/events/{subscription}/{eventId}
+```
+
+Event ids never change, so subscribers that already applied
 an event skip it through their inbox. A replayed message arrives after the messages of its key that went on while it
 was parked.
 

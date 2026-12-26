@@ -94,7 +94,7 @@ class JdbcMessageOperationAuditTest {
     @Test
     void anOperatorsActionIsInsertedWithTheRegisteredColumnsAndTheTableDefaults() {
         audit().record(MessageOperation.of(MessageOperationAudit.REPLAYED, "event-1", "platform-audit.identity-locked",
-            "ops-alice", "svc-operator", "projection fixed"));
+            "ops-alice", "projection fixed"));
 
         Map<String, Object> row = jdbc.queryForMap("SELECT * FROM test_policy_audit");
         assertThat(row.get("ID")).isEqualTo(nextId.get() - 1);
@@ -106,7 +106,6 @@ class JdbcMessageOperationAuditTest {
         assertThat(jdbc.queryForObject("SELECT CAST(context AS VARCHAR) FROM test_policy_audit", String.class))
             .contains("\"place\":\"platform-audit.identity-locked\"")
             .contains("\"operator\":\"ops-alice\"")
-            .contains("\"principal\":\"svc-operator\"")
             .contains("\"reason\":\"projection fixed\"");
         assertThat(row.get("SUCCESS")).isEqualTo(true);
         assertThat(row.get("ERROR_CODE")).isNull();
@@ -129,7 +128,7 @@ class JdbcMessageOperationAuditTest {
         });
 
         audit().record(MessageOperation.of(MessageOperationAudit.REPLAYED, "event-1", "platform-audit.identity-locked",
-            "ops-alice", "svc-operator", "projection fixed"));
+            "ops-alice", "projection fixed"));
 
         assertThat(begun).containsExactly("brix-custodian:runtime.message-operations audit=true");
     }
@@ -137,7 +136,7 @@ class JdbcMessageOperationAuditTest {
     @Test
     void anActionThatFailedAfterItsRecordIsRecordedAsAFailure() {
         MessageOperation discard = MessageOperation.of(MessageOperationAudit.DISCARDED, "event-2", "platform_tenant_outbox",
-            "ops-alice", null, "rejected by every subscriber");
+            "ops-alice", "rejected by every subscriber");
 
         audit().record(discard.failed("OUTBOX_MESSAGE_CHANGED"));
 
@@ -154,7 +153,7 @@ class JdbcMessageOperationAuditTest {
 
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             audit.record(MessageOperation.of(MessageOperationAudit.REPUBLISHED, "event-3", "platform_tenant_outbox",
-                "ops-alice", null, "subscription started later"));
+                "ops-alice", "subscription started later"));
             status.setRollbackOnly();
         });
 
@@ -168,7 +167,7 @@ class JdbcMessageOperationAuditTest {
                 new PluginManifestLoader()), entityManagerFactory, transactionManager, dataSource, () -> numericIds());
 
             assertThatThrownBy(() -> audit.record(MessageOperation.of(MessageOperationAudit.REPLAYED, "event-4", "outbox",
-                "ops-alice", null, "why")))
+                "ops-alice", "why")))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining(MessageOperationAudit.CUSTODIAN);
         }
@@ -178,16 +177,16 @@ class JdbcMessageOperationAuditTest {
     @Test
     void anActionOutsideTheMessageOperationsIsRefused() {
         assertThatThrownBy(() -> audit().record(MessageOperation.of("LOGIN_TENANT_DISCOVERY", "event-5", "outbox",
-            "ops-alice", null, "why")))
+            "ops-alice", "why")))
             .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void anOperatorAndAReasonAreRequired() {
-        assertThatThrownBy(() -> MessageOperation.of(MessageOperationAudit.REPLAYED, "event-6", "outbox", " ", null,
+        assertThatThrownBy(() -> MessageOperation.of(MessageOperationAudit.REPLAYED, "event-6", "outbox", " ",
             "why")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> MessageOperation.of(MessageOperationAudit.REPLAYED, "event-6", "outbox", "ops-alice",
-            null, null)).isInstanceOf(IllegalArgumentException.class);
+            null)).isInstanceOf(IllegalArgumentException.class);
     }
 
     private JdbcMessageOperationAudit audit() {

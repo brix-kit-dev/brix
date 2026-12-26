@@ -14,6 +14,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.security.Principal;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -35,6 +36,7 @@ import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
+import org.springframework.boot.actuate.endpoint.SecurityContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.test.EmbeddedKafkaBroker;
 import org.springframework.kafka.test.EmbeddedKafkaKraftBroker;
@@ -43,6 +45,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
+
+import io.runtime.orchestrator.outbox.MessageOperators;
 
 /**
  * What one end-to-end test class runs against: its own PostgreSQL schema in the throwaway database of
@@ -211,6 +215,16 @@ final class SampleInfrastructure {
         return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
+    static HttpResponse<String> delete(int port, String path, String... headers) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+            .timeout(Duration.ofSeconds(30))
+            .DELETE();
+        if (headers.length > 0) {
+            request.headers(headers);
+        }
+        return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
     /** Writes a record to one of this run's topics, as a program other than the platform does. */
     void send(String topic, String key, String value) throws Exception {
         send(topic, Map.of(key, value));
@@ -286,5 +300,20 @@ final class SampleInfrastructure {
     private static Connection connect() throws SQLException {
         return DriverManager.getConnection(System.getenv("BRIX_P0_POSTGRES_URL"),
             System.getenv("BRIX_P0_POSTGRES_USER"), System.getenv("BRIX_P0_POSTGRES_PASSWORD"));
+    }
+
+    /** What the management port says of an operator who used their key (standard-link plan §11.1, item 3 of the 22). */
+    static SecurityContext operator(String name) {
+        return new SecurityContext() {
+            @Override
+            public Principal getPrincipal() {
+                return () -> name;
+            }
+
+            @Override
+            public boolean isUserInRole(String role) {
+                return MessageOperators.ROLE.equals(role);
+            }
+        };
     }
 }

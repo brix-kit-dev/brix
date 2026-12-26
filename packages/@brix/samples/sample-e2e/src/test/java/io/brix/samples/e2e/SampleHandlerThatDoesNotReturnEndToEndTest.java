@@ -34,7 +34,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.BeanPostProcessor;
-import org.springframework.boot.actuate.endpoint.SecurityContext;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -171,7 +170,7 @@ class SampleHandlerThatDoesNotReturnEndToEndTest {
         assertEquals(1, parked().size());
 
         assertEquals(new EventsEndpoint.Outcome(SHIPMENTS, stuck.eventId(), true, null), events.replay(SHIPMENTS,
-            stuck.eventId(), "ops-alice", "the plugin is repaired", SecurityContext.NONE).getBody());
+            stuck.eventId(), "the plugin is repaired", SampleInfrastructure.operator("ops-alice")).getBody());
         assertEquals(orders.stream().sorted().toList(), shipped(jdbc));
         assertEquals(ORDERS, count(jdbc, "SELECT COUNT(*) FROM sample_shipping_inbox WHERE status = 'PROCESSED'"));
         await("nothing is parked any more", () -> parked().isEmpty());

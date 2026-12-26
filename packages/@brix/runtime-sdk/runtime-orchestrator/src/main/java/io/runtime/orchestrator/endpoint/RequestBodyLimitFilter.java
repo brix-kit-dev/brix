@@ -54,8 +54,8 @@ import io.runtime.orchestrator.invocation.Causes;
  * and close the connection; the runtime's auto-configuration sets Tomcat up so. It reads forms sent with {@code POST}
  * and multipart bodies itself, with limits of its own and not through this filter's request; the runtime's
  * auto-configuration has Tomcat count the waits of those reads too, against the same time, and log their end when this
- * filter has not ({@link #TIMEOUT_LOGGED}, point 2b, D282). The management port has a servlet context of its own,
- * without this filter.</p>
+ * filter has not ({@link #TIMEOUT_LOGGED}, point 2b, D282). A management port of the host's own has a servlet context of
+ * its own, with a filter like this one.</p>
  *
  * @author Runtime SDK Team
  * @since 3.4.0

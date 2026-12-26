@@ -10,7 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -114,6 +113,23 @@ class RuntimeShellBootstrapAutoConfigurationTest {
 
             assertEquals("brix.runtime-shell.fatal-exit-code must be from 1 to 255", NestedExceptionUtils
                 .getMostSpecificCause(assertThrows(BeanCreationException.class, host::refresh)).getMessage());
+        }
+    }
+
+    @Test
+    void aHostWhoseOperatorsCannotBeRightDoesNotStart() {
+        // It has no port of its own to manage it here: a wrong entry is found before any port of a host takes a call.
+        try (AnnotationConfigApplicationContext host = new AnnotationConfigApplicationContext()) {
+            host.setEnvironment(new MockEnvironment().withProperty("brix.runtime-shell.operators", "alice:the-key"));
+            host.registerBean(CapabilityRegistry.class, () -> new DefaultCapabilityRegistry());
+            host.registerBean(RuntimeShellFatalAction.class, () -> failure -> { });
+            host.register(RuntimeShellBootstrapAutoConfiguration.class);
+
+            BeanCreationException refused = assertThrows(BeanCreationException.class, host::refresh);
+
+            assertTrue(NestedExceptionUtils.getMostSpecificCause(refused).getMessage()
+                .startsWith("Entry 1 of brix.runtime-shell.operators "), refused.getMessage());
+            assertFalse(refused.toString().contains("the-key"), refused.toString());
         }
     }
 
