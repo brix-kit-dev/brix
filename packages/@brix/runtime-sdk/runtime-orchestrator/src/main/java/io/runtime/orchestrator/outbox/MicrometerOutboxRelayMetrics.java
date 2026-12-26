@@ -5,6 +5,7 @@
  */
 package io.runtime.orchestrator.outbox;
 
+import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -37,6 +38,12 @@ public final class MicrometerOutboxRelayMetrics implements OutboxRelayMetrics {
     public static final String PARKED = "brix.outbox.parked";
     /** 1 while the relay waits because its transport cannot deliver, such as a broker that cannot be reached. */
     public static final String WAITING = "brix.outbox.relay.waiting";
+    /**
+     * When the relay last got through a pass or a message of one, in seconds since the epoch; until then, when it was created.
+     * It stands still while a call of a pass hangs and while every pass fails. The other gauges do too, at values that look
+     * well.
+     */
+    public static final String LAST_PASS = "brix.outbox.relay.last.pass";
 
     private final MeterRegistry registry;
     private final String outbox;
@@ -45,6 +52,7 @@ public final class MicrometerOutboxRelayMetrics implements OutboxRelayMetrics {
     private final AtomicLong parked = new AtomicLong();
     private final AtomicLong oldestPendingAgeSeconds = new AtomicLong();
     private final AtomicLong waiting = new AtomicLong();
+    private final AtomicLong lastPass = new AtomicLong(Instant.now().getEpochSecond());
 
     /**
      * Creates one set of meters per outbox and keeps it, so a relay that restarts reports through the
@@ -85,6 +93,11 @@ public final class MicrometerOutboxRelayMetrics implements OutboxRelayMetrics {
             .description("1 while the relay waits because its transport cannot deliver")
             .tag("outbox", outbox)
             .register(registry);
+        Gauge.builder(LAST_PASS, lastPass, AtomicLong::get)
+            .description("When the relay last got through a pass or a message of one")
+            .baseUnit("seconds")
+            .tag("outbox", outbox)
+            .register(registry);
     }
 
     @Override
@@ -98,6 +111,11 @@ public final class MicrometerOutboxRelayMetrics implements OutboxRelayMetrics {
     @Override
     public void recordWaiting(boolean waiting) {
         this.waiting.set(waiting ? 1 : 0);
+    }
+
+    @Override
+    public void recordProgress(Instant at) {
+        lastPass.set(at.getEpochSecond());
     }
 
     @Override

@@ -37,7 +37,6 @@ public final class OutboxRelayManagedResource implements SmartLifecycle {
     private final AtomicBoolean running = new AtomicBoolean(false);
     private ScheduledExecutorService executor;
     private ScheduledFuture<?> task;
-    private volatile RuntimeException lastFailure;
 
     /**
      * Creates the polling loop of one relay.
@@ -100,35 +99,14 @@ public final class OutboxRelayManagedResource implements SmartLifecycle {
         return running.get();
     }
 
-    /**
-     * Reports whether the resource has no latest polling failure.
-     *
-     * @return true when running without latest failure
-     */
-    public boolean isReady() {
-        return isRunning() && lastFailure == null;
-    }
-
-    /**
-     * Returns the latest polling failure.
-     *
-     * @return latest failure or {@code null}
-     */
-    public RuntimeException getLastFailure() {
-        return lastFailure;
-    }
-
     private void process() {
         try {
             relay.processDueBatch();
-            lastFailure = null;
         } catch (RuntimeException ex) {
-            lastFailure = ex;
             log.error("Outbox relay polling pass failed", ex);
         } catch (Error error) {
             // A pass that throws ends the schedule for good; the relay keeps polling instead, as the consumers do
             // (Kafka design §14 K10).
-            lastFailure = new IllegalStateException("Outbox relay polling pass failed with " + error, error);
             log.error("Outbox relay polling pass failed", error);
         }
     }

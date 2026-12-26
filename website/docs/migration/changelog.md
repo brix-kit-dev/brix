@@ -2585,6 +2585,13 @@ All notable changes to Brix Framework are documented here.
     `server.tomcat.max-http-form-post-size` for the one, and see
     [Host settings](../guides/endpoints.md#host-settings-and-meters) for the other.
   - Host authors: `EndpointRequestBody.read` takes the longest body the endpoint takes, in bytes.
+- **A relay that is stuck shows** (standard-link plan item 6 of 22, D402). When a call of the relay hung, or every pass
+  failed, its thread was alive and the outbox's gauges stood still at values that look well. The new gauge
+  `brix.outbox.relay.last.pass` (Prometheus `brix_outbox_relay_last_pass_seconds{outbox}`) is the time at which this host's
+  relay last got through a pass or a message of one. Alert when it is more than five minutes old. See
+  [Operating](../guides/events-and-commands.md#operating).
+  - `OutboxRelayGroup.isReady()`, `OutboxRelayManagedResource.isReady()` and `getLastFailure()` are gone; nothing read them.
+    `OutboxRelayMetrics` has a new method `recordProgress(Instant)`, which does nothing unless you override it.
 
 ---
 

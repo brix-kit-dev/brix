@@ -6,6 +6,8 @@
  */
 package io.runtime.orchestrator.outbox;
 
+import java.time.Instant;
+
 /**
  * Low-cardinality metrics sink for the L2B outbox relay.
  *
@@ -40,5 +42,13 @@ public interface OutboxRelayMetrics {
     }
 
     default void recordWaiting(boolean waiting) {
+    }
+
+    /**
+     * The relay got through a pass, or through the claim or a message of one.
+     *
+     * @param at when
+     */
+    default void recordProgress(Instant at) {
     }
 }

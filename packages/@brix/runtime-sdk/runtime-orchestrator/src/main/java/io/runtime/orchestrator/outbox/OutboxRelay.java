@@ -124,6 +124,12 @@ public final class OutboxRelay implements AutoCloseable {
      * @return batch result
      */
     public OutboxRelayRunResult processDueBatch() {
+        OutboxRelayRunResult result = runPass();
+        metrics.recordProgress(clock.instant());
+        return result;
+    }
+
+    private OutboxRelayRunResult runPass() {
         if (!accepting.get()) {
             return new OutboxRelayRunResult(0, 0, 0, 0);
         }
@@ -164,6 +170,8 @@ public final class OutboxRelay implements AutoCloseable {
         Set<String> heldBack = new HashSet<>();
         boolean stopped = false;
         for (CanonicalOutboxMessage message : messages) {
+            // A full batch whose sends all run into their time limit takes many minutes, and is no relay that hangs.
+            metrics.recordProgress(clock.instant());
             if (stopped || heldBack.contains(message.partitionKey())
                     || waitingTypes.containsKey(message.messageType())) {
                 // A later message of its key may be of another type: it stays behind this one.

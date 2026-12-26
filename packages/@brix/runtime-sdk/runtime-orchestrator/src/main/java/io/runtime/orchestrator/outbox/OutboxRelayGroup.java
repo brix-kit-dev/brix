@@ -118,13 +118,4 @@ public final class OutboxRelayGroup implements SmartLifecycle {
     public boolean isRunning() {
         return running;
     }
-
-    /**
-     * Whether every relay is running and its last polling pass succeeded.
-     *
-     * @return readiness
-     */
-    public boolean isReady() {
-        return running && loops.stream().allMatch(OutboxRelayManagedResource::isReady);
-    }
 }

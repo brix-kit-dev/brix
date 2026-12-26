@@ -9,6 +9,7 @@ package io.runtime.orchestrator.outbox;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Clock;
@@ -27,6 +28,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
+
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 import io.runtime.orchestrator.event.conformance.RecordingMessageTracing;
 import io.runtime.orchestrator.event.conformance.TestStores;
@@ -737,6 +742,52 @@ class OutboxRelayTest {
         } finally {
             Thread.interrupted();
         }
+    }
+
+    @Test
+    void aRelayWhosePassesHangOrFailShowsNoProgress() {
+        // Hardening item 12: the gauges a pass writes stand still then, at values that look well, and no alert fired.
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        MovingClock clock = new MovingClock();
+        AtomicReference<RuntimeException> database = new AtomicReference<>();
+        InMemoryStore store = new InMemoryStore() {
+            @Override
+            public List<CanonicalOutboxMessage> claimDue(String relayOwner, OffsetDateTime now, Duration leaseDuration,
+                    int batchSize, Set<String> leftOutTypes) {
+                if (database.get() != null) {
+                    throw database.get();
+                }
+                return super.claimDue(relayOwner, now, leaseDuration, batchSize, leftOutTypes);
+            }
+        };
+        store.add("m-1", 0);
+        store.add("m-2", 0);
+        List<Double> whileSending = new ArrayList<>();
+        OutboxRelay relay = new OutboxRelay("relay-a", store, message -> {
+            whileSending.add(lastPass(registry));
+            clock.forward(Duration.ofSeconds(30));
+        }, POLICY, clock, ignored -> Duration.ZERO,
+            MicrometerOutboxRelayMetrics.factory(() -> registry).forOutbox("orders_outbox"), MessageTracing.NOOP);
+        double start = clock.instant().getEpochSecond();
+
+        relay.processDueBatch();
+
+        assertEquals(List.of(start, start + 30), whileSending, "each message of a long pass is progress");
+        assertEquals(start + 60, lastPass(registry), "so is the end of a pass");
+
+        database.set(new IllegalStateException("permission denied for table orders_outbox"));
+        clock.forward(Duration.ofMinutes(5));
+        assertThrows(IllegalStateException.class, relay::processDueBatch);
+        assertEquals(start + 60, lastPass(registry), "a pass that fails is none");
+
+        database.set(null);
+        relay.processDueBatch();
+        assertEquals(start + 360, lastPass(registry));
+    }
+
+    private static double lastPass(MeterRegistry registry) {
+        Gauge gauge = registry.find("brix.outbox.relay.last.pass").tag("outbox", "orders_outbox").gauge();
+        return gauge == null ? Double.NaN : gauge.value();
     }
 
     @Test
