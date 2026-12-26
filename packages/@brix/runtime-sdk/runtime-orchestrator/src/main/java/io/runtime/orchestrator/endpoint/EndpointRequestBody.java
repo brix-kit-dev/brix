@@ -29,6 +29,21 @@ import tools.jackson.databind.JsonNode;
 public interface EndpointRequestBody {
 
     /**
+     * Receives the body without building its tree, so that {@link #read} waits for no caller any more.
+     *
+     * <p>A dispatcher asks for it before {@link #read}, since it builds the trees of few large bodies at once.</p>
+     *
+     * @param longest as for {@link #read}
+     * @return how many bytes it has; 0 when the request has no JSON body, or the implementation cannot tell
+     * @throws EndpointMediaTypeUnsupportedException as {@link #read}
+     * @throws EndpointRequestTooLargeException when it is longer than the host or the endpoint takes
+     * @throws EndpointRequestTimeoutException when it does not arrive in the time the host waits for it
+     */
+    default int receive(int longest) {
+        return 0;
+    }
+
+    /**
      * Reads the body into a tree that keeps every decimal digit the client wrote (queue item 7, D123).
      *
      * <p>A dispatcher asks for it once for every call that passed its access checks, also for a {@code GET}: a query

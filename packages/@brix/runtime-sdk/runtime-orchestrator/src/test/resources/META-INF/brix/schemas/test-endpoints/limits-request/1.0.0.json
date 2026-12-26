@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/test-endpoints/limits-request/1.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "oneOf": {
+      "type": "array",
+      "items": { "oneOf": [{ "required": ["a", "b"] }, { "required": ["c", "d"] }] }
+    },
+    "anyOf": {
+      "type": "array",
+      "items": { "anyOf": [{ "required": ["a", "b"] }, { "required": ["c", "d"] }] }
+    },
+    "names": { "type": "object", "propertyNames": { "maxLength": 2 } },
+    "address": { "type": "string", "maxLength": 254, "pattern": "^\\S+@\\S+\\.\\S+$" },
+    "rule": { "$ref": "#/$defs/rule" },
+    "inner": {}
+  },
+  "$defs": {
+    "rule": {
+      "oneOf": [
+        { "required": ["all"], "properties": { "all": { "$ref": "#/$defs/rules" } } },
+        { "required": ["any"], "properties": { "all": { "$ref": "#/$defs/rules" }, "any": { "$ref": "#/$defs/rules" } } }
+      ]
+    },
+    "rules": { "type": "array", "items": { "$ref": "#/$defs/rule" } }
+  }
+}

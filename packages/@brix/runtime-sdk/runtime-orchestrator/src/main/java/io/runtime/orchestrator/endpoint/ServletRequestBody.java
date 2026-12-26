@@ -73,6 +73,7 @@ final class ServletRequestBody implements EndpointRequestBody {
 
     private final HttpServletRequest request;
     private final ObjectReader exact;
+    private byte[] received;
     private boolean read;
     private JsonNode tree;
 
@@ -88,28 +89,44 @@ final class ServletRequestBody implements EndpointRequestBody {
     }
 
     @Override
+    public int receive(int longest) {
+        if (received == null) {
+            received = isJson(mediaType()) ? bytes(longest) : new byte[0];
+        }
+        return received.length;
+    }
+
+    @Override
     public JsonNode read(int longest) {
         if (!read) {
             tree = readTree(longest);
+            received = null;
             read = true;
         }
         return tree;
     }
 
+    private MediaType mediaType() {
+        String header = request.getContentType();
+        try {
+            return header == null || header.isEmpty() ? null : MediaType.parseMediaType(header);
+        } catch (InvalidMediaTypeException unparsed) {
+            throw new EndpointMediaTypeUnsupportedException(header, method(request), unparsed);
+        }
+    }
+
+    private static boolean isJson(MediaType type) {
+        return type != null && JSON_TYPES.stream().anyMatch(json -> json.includes(type));
+    }
+
     private JsonNode readTree(int longest) {
         String method = method(request);
-        String header = request.getContentType();
-        MediaType type;
-        try {
-            type = header == null || header.isEmpty() ? null : MediaType.parseMediaType(header);
-        } catch (InvalidMediaTypeException unparsed) {
-            throw new EndpointMediaTypeUnsupportedException(header, method, unparsed);
-        }
-        if (type != null && JSON_TYPES.stream().anyMatch(json -> json.includes(type))) {
-            byte[] bytes = bytes(longest);
-            if (bytes.length == 0) {
+        MediaType type = mediaType();
+        if (isJson(type)) {
+            if (receive(longest) == 0) {
                 return null;
             }
+            byte[] bytes = received;
             Charset charset = type.getCharset() != null ? type.getCharset() : StandardCharsets.UTF_8;
             boolean found = FOUND_IN_THE_BYTES.contains(charset.name());
             JsonNode body;
@@ -131,7 +148,7 @@ final class ServletRequestBody implements EndpointRequestBody {
         if (type == null && !hasBody()) {
             return null;
         }
-        throw new EndpointMediaTypeUnsupportedException(header, method, null);
+        throw new EndpointMediaTypeUnsupportedException(request.getContentType(), method, null);
     }
 
     /** Reads up to the end of the body's value: what comes after it is the tree's reader's to judge, by the host's settings. */

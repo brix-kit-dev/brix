@@ -7,10 +7,8 @@
 package io.runtime.orchestrator.endpoint;
 
 import java.math.BigDecimal;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.UnaryOperator;
 
 import tools.jackson.databind.DeserializationFeature;
@@ -24,9 +22,17 @@ import tools.jackson.databind.ObjectReader;
  *
  * <p>A decimal reads into a {@link BigDecimal} with every digit; it is never rounded to a {@code double}. An exponent
  * cannot make a number longer than the host's parser takes it written out: {@code 1e999999999} is eleven characters,
- * but a billion digits for the request fingerprint to write and for a schema's {@code multipleOf} to divide.</p>
+ * but a billion digits for the request fingerprint to write and for a schema's {@code multipleOf} to divide. Nor do the
+ * exponents of a request, however many numbers it has, stand for more than {@value #MOST_ZEROS} zeros in all
+ * (standard-link plan point 4g of the 22).</p>
  */
 final class EndpointNumbers {
+
+    /** The rule such a number breaks: it is no number the platform takes. */
+    private static final String RULE = "type";
+
+    /** How many zeros the exponents of a request stand for in all: as many as a body has bytes by default. */
+    private static final long MOST_ZEROS = 1 << 20;
 
     private EndpointNumbers() {
     }
@@ -53,18 +59,19 @@ final class EndpointNumbers {
     }
 
     /**
-     * Returns where a request has a number with more digits, written out without its exponent, than the limit.
+     * Returns where a request has a number with more digits, written out without its exponent, than the limit, or one
+     * whose exponent stands for more zeros than are left after those before it.
      *
      * @param request the request
      * @param maxDigits the limit
      * @param token writes a member name into a path: {@code *} for one the request schema does not declare
      *     (convergence list point 45k-4a)
-     * @return JSON pointers to those numbers, each once; empty when there is none
+     * @return the violations, in the order of the request; empty when there is none
      */
-    static List<String> tooLong(JsonNode request, int maxDigits, UnaryOperator<String> token) {
-        Set<String> paths = new LinkedHashSet<>();
-        collect(request, "", maxDigits, token, paths);
-        return List.copyOf(paths);
+    static List<EndpointSchemas.Violation> tooLong(JsonNode request, int maxDigits, UnaryOperator<String> token) {
+        EndpointViolations violations = new EndpointViolations();
+        collect(request, new StringBuilder(), maxDigits, token, violations, 0);
+        return violations.toList();
     }
 
     /**
@@ -79,20 +86,34 @@ final class EndpointNumbers {
         return Math.max(value.precision() - scale, 0) + Math.max(scale, 0);
     }
 
-    private static void collect(JsonNode node, String path, int maxDigits, UnaryOperator<String> token,
-            Set<String> paths) {
+    /** Looks through a value. Returns how many zeros the exponents up to its end stand for, given those before it. */
+    private static long collect(JsonNode node, StringBuilder path, int maxDigits, UnaryOperator<String> token,
+            EndpointViolations violations, long before) {
+        if (violations.full()) {
+            return before;
+        }
+        long zeros = before;
+        int here = path.length();
         if (node.isBigDecimal()) {
-            if (writtenOut(node.decimalValue()) > maxDigits) {
-                paths.add(path);
+            BigDecimal value = node.decimalValue();
+            long digits = writtenOut(value);
+            long added = digits - value.precision();
+            zeros += added;
+            if (digits > maxDigits || added > 0 && zeros > MOST_ZEROS) {
+                violations.add(path, RULE);
             }
         } else if (node.isObject()) {
             for (Map.Entry<String, JsonNode> property : node.properties()) {
-                collect(property.getValue(), path + "/" + token.apply(property.getKey()), maxDigits, token, paths);
+                zeros = collect(property.getValue(), path.append('/').append(token.apply(property.getKey())), maxDigits,
+                    token, violations, zeros);
+                path.setLength(here);
             }
         } else if (node.isArray()) {
             for (int index = 0; index < node.size(); index++) {
-                collect(node.get(index), path + "/" + index, maxDigits, token, paths);
+                zeros = collect(node.get(index), path.append('/').append(index), maxDigits, token, violations, zeros);
+                path.setLength(here);
             }
         }
+        return zeros;
     }
 }

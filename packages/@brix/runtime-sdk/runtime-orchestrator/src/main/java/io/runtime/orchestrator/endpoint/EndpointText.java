@@ -6,10 +6,8 @@
  */
 package io.runtime.orchestrator.endpoint;
 
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.UnaryOperator;
 
 import tools.jackson.databind.JsonNode;
@@ -37,12 +35,12 @@ final class EndpointText {
      *
      * @param request the request
      * @param token writes a member name into a path: {@code *} for one the request schema does not declare
-     * @return the violations, each once, in the order of the request; empty when there is none
+     * @return the violations, in the order of the request; empty when there is none
      */
     static List<EndpointSchemas.Violation> unstorable(JsonNode request, UnaryOperator<String> token) {
-        Set<EndpointSchemas.Violation> violations = new LinkedHashSet<>();
-        collect(request, "", token, violations);
-        return List.copyOf(violations);
+        EndpointViolations violations = new EndpointViolations();
+        collect(request, new StringBuilder(), token, violations);
+        return violations.toList();
     }
 
     /**
@@ -56,22 +54,28 @@ final class EndpointText {
         return text.codePoints().noneMatch(point -> point == 0 || Character.getType(point) == Character.SURROGATE);
     }
 
-    private static void collect(JsonNode node, String path, UnaryOperator<String> token,
-            Set<EndpointSchemas.Violation> violations) {
+    private static void collect(JsonNode node, StringBuilder path, UnaryOperator<String> token,
+            EndpointViolations violations) {
+        if (violations.full()) {
+            return;
+        }
+        int here = path.length();
         if (node.isString()) {
             if (!storable(node.asString())) {
-                violations.add(new EndpointSchemas.Violation(path, VALUE_RULE));
+                violations.add(path, VALUE_RULE);
             }
         } else if (node.isObject()) {
             for (Map.Entry<String, JsonNode> property : node.properties()) {
                 if (!storable(property.getKey())) {
-                    violations.add(new EndpointSchemas.Violation(path, NAME_RULE));
+                    violations.add(path, NAME_RULE);
                 }
-                collect(property.getValue(), path + "/" + token.apply(property.getKey()), token, violations);
+                collect(property.getValue(), path.append('/').append(token.apply(property.getKey())), token, violations);
+                path.setLength(here);
             }
         } else if (node.isArray()) {
             for (int index = 0; index < node.size(); index++) {
-                collect(node.get(index), path + "/" + index, token, violations);
+                collect(node.get(index), path.append('/').append(index), token, violations);
+                path.setLength(here);
             }
         }
     }

@@ -360,7 +360,8 @@ final class PlaceOrder implements EndpointHandler<PlaceOrderRequest, PlacedOrder
   `BigDecimal` as it is, never rounded to a `double`. Take amounts as `BigDecimal`, or as whole minor units such as
   cents. An `integer` property refuses `2.0000000000000001`, and `multipleOf` checks the digits sent. A number whose
   exponent would make it longer, written out, than the host's parser takes one (1000 digits by default), such as
-  `1e5000`, breaks the rule `type`.
+  `1e5000`, breaks the rule `type`. So does the first one that has the exponents of a request stand for more than
+  1,048,576 zeros in all.
 - Text is what PostgreSQL can store. A string with the character U+0000, or with half of a surrogate pair, breaks the
   rule `type` wherever the request has it: in the body, a query parameter or a path variable. A member name with one
   breaks the rule `propertyNames`, at the object that has it. A whole pair, such as an emoji, is text.
@@ -368,6 +369,11 @@ final class PlaceOrder implements EndpointHandler<PlaceOrderRequest, PlacedOrder
   U+FEFF, every Unicode space separator (such as the space, U+00A0 and U+3000 IDEOGRAPHIC SPACE) and the line
   terminators LF, CR, U+2028 and U+2029. `\S` is any other character, so `"pattern": "\\S"` refuses a name of
   full-width spaces with the rule `pattern`.
+- A schema leaves the host one way to read a request. In a `pattern` such as `^\S+@\S+\.\S+$` two parts take the same
+  characters, so the host tries every way to divide a long value between them, also where a `maxLength` refuses it;
+  `^[^\s@]+@[^\s@]+$` reads the value once. Where two choices of a `oneOf` or an `anyOf` take the same member and lead back
+  to it, each level of a request doubles the ways. The host tries until the call's deadline, answers 504, and the log
+  says where in the schema it was (`event=endpoint.schema_slow`).
 - Write the handler as a class that names `I`, in its `implements` clause or through a superclass or an interface:
   the runtime reads the request into it. Name `Void` for a request without parameters, and `JsonNode` or `ObjectNode`
   to take the checked request object itself. A lambda or a method reference names no `I`, and neither does `Object`:
@@ -455,11 +461,11 @@ The runtime's own answers:
 
 | Code | Status | When |
 |---|---|---|
-| `endpoint.invalid_request` | 400 | The request breaks its schema, has a number too long written out or text PostgreSQL cannot store, its body is not JSON text or has bytes that the charset its `Content-Type` names does not have (US-ASCII is read as UTF-8), or its query cannot be read, such as `?a=%zz`. The body lists `violations`, each a `path` and a `rule`, never a value, and each once. A `path` names only what the schema declares: a member name it does not declare, such as a map's key, is written `*`. A body that is not JSON text has one violation, path `$`, rule `json`, and a query that cannot be read one, path `$`, rule `query`. |
+| `endpoint.invalid_request` | 400 | The request breaks its schema, has a number too long written out or text PostgreSQL cannot store, its body is not JSON text or has bytes that the charset its `Content-Type` names does not have (US-ASCII is read as UTF-8), or its query cannot be read, such as `?a=%zz`. The body lists `violations`, each a `path` and a `rule`, never a value, and each once: those of the first 200 errors, and fewer when their paths are very long. A `path` names only what the schema declares: a member name it does not declare, such as a map's key, is written `*`. A body that is not JSON text has one violation, path `$`, rule `json`, and a query that cannot be read one, path `$`, rule `query`. |
 | `endpoint.request_too_large` | 413 | The body is longer than the host takes, 1 MiB unless it sets another limit, or than the endpoint does, see [Host settings](#host-settings-and-meters). Keep large content in `FileStorageCapability` and send its path. |
 | `endpoint.request_timeout` | 408 | The body did not arrive in the time the host waits for it, 30 s in all unless it sets another time. The handler did not run; the call may be sent again. |
 | `endpoint.rejected` | 503 | The endpoint already runs as many calls as the host allows |
-| `endpoint.deadline_exceeded` | 504 | The handler did not answer before the deadline, or answered after it; its unit of work rolls back |
+| `endpoint.deadline_exceeded` | 504 | The handler did not answer before the deadline, or answered after it; its unit of work rolls back. Or a large body did not get its turn before the deadline, see [Host settings](#host-settings-and-meters), or the check of the request against its schema had not ended by then, and the handler did not run |
 | `endpoint.idempotency_key_required`, `endpoint.idempotency_in_progress`, `endpoint.idempotency_conflict` | 400, 409, 422 | See [Repeating a call](#repeating-a-call) |
 | `platform.unknown` | 500 | Anything else, such as a response that breaks its schema or an unexpected exception. The cause is only in the log. |
 
@@ -517,6 +523,10 @@ An endpoint has two limits of its own. One that serves callers nobody has verifi
 short fields. And no endpoint takes JSON of more than 100,000 tokens; each name, each value, and the start and the end of
 each object and array is one. Such a body is answered 413 with `endpoint.request_too_large`. The hosted sign-in of the
 identity provider takes 16 KiB of JSON too.
+
+Bodies longer than 16 KiB take turns: the host reads and checks as many of them at once as it has processors, and the
+others wait, no longer than their deadline. A body has all arrived before it takes its turn, so a slow caller keeps no
+other waiting, and a shorter body waits for no turn at all.
 
 The host's mapper makes the names in a text anew each time, where Jackson keeps those it has read for the next time:
 they are the callers' to choose. A `JsonMapper` that the host defines itself takes the place of Spring Boot's; make it

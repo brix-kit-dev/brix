@@ -2585,6 +2585,17 @@ All notable changes to Brix Framework are documented here.
     `server.tomcat.max-http-form-post-size` for the one, and see
     [Host settings](../guides/endpoints.md#host-settings-and-meters) for the other.
   - Host authors: `EndpointRequestBody.read` takes the longest body the endpoint takes, in bytes.
+- **A refusal names the first 200 errors of a request, and large bodies take turns** (root BRX-RS-MANIFEST-022;
+  standard-link plan point 4g of 22, D400). The runtime stops looking after 200 errors, as ASP.NET Core does, so the
+  `violations` of `endpoint.invalid_request` are 200 at most, and fewer when their paths are very long. The exponents of
+  a request's numbers stand for 1,048,576 zeros in all at most; a number over that breaks the rule `type`. The check of
+  a request against its schema ends with the call's deadline: the call is answered 504 `endpoint.deadline_exceeded`, and
+  the log says at which `pattern` or keyword it was (`event=endpoint.schema_slow`). Bodies longer than 16 KiB are read
+  into a tree and checked for as many calls at once as the host has processors. The others wait for their turn, no longer
+  than their deadline; a shorter body waits for none. See
+  [Host settings](../guides/endpoints.md#host-settings-and-meters).
+  - Host authors: `EndpointRequestBody` has a new method `receive(int longest)`, which receives the body and tells its
+    length before the tree is built. One that does not implement it is read as before, and its bodies take no turns.
 - **A relay that is stuck shows** (standard-link plan item 6 of 22, D402). When a call of the relay hung, or every pass
   failed, its thread was alive and the outbox's gauges stood still at values that look well. The new gauge
   `brix.outbox.relay.last.pass` (Prometheus `brix_outbox_relay_last_pass_seconds{outbox}`) is the time at which this host's

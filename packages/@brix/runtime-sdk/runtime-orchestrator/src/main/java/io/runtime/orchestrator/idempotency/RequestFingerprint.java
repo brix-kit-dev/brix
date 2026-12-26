@@ -6,8 +6,15 @@
  */
 package io.runtime.orchestrator.idempotency;
 
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.io.UncheckedIOException;
+import java.io.Writer;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.security.DigestOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -48,13 +55,20 @@ public final class RequestFingerprint {
      */
     public static String of(JsonNode request) {
         Objects.requireNonNull(request, "request must not be null");
+        MessageDigest digest;
         try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                .digest(canonical(request).getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest);
+            digest = MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException absent) {
             throw new IllegalStateException("SHA-256 is part of every Java runtime", absent);
         }
+        // Digested as it is written, since the text may be longer than the request: it writes the exponents out.
+        try (Writer out = new BufferedWriter(new OutputStreamWriter(
+                new DigestOutputStream(OutputStream.nullOutputStream(), digest), StandardCharsets.UTF_8))) {
+            write(request, out);
+        } catch (IOException impossible) {
+            throw new UncheckedIOException(impossible);
+        }
+        return HexFormat.of().formatHex(digest.digest());
     }
 
     /**
@@ -65,11 +79,15 @@ public final class RequestFingerprint {
      */
     public static String canonical(JsonNode request) {
         StringBuilder out = new StringBuilder();
-        write(Objects.requireNonNull(request, "request must not be null"), out);
+        try {
+            write(Objects.requireNonNull(request, "request must not be null"), out);
+        } catch (IOException impossible) {
+            throw new UncheckedIOException(impossible);
+        }
         return out.toString();
     }
 
-    private static void write(JsonNode node, StringBuilder out) {
+    private static void write(JsonNode node, Appendable out) throws IOException {
         switch (node.getNodeType()) {
             case OBJECT -> {
                 List<Map.Entry<String, JsonNode>> members = new ArrayList<>();
@@ -102,7 +120,7 @@ public final class RequestFingerprint {
             }
             case STRING -> string(node.asString(), out);
             case NUMBER -> out.append(number(node.decimalValue()));
-            case BOOLEAN -> out.append(node.booleanValue());
+            case BOOLEAN -> out.append(String.valueOf(node.booleanValue()));
             case NULL -> out.append("null");
             default -> throw new IllegalArgumentException("not a JSON value: " + node.getNodeType());
         }
@@ -113,7 +131,7 @@ public final class RequestFingerprint {
     }
 
     /** Escapes as RFC 8785 does: the two-character forms where JSON has them, otherwise backslash-u for controls. */
-    private static void string(String value, StringBuilder out) {
+    private static void string(String value, Appendable out) throws IOException {
         out.append('"');
         for (int i = 0; i < value.length(); i++) {
             char c = value.charAt(i);

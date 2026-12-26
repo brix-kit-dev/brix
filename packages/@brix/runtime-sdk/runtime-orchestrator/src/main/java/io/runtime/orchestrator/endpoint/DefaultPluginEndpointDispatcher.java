@@ -26,6 +26,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -93,6 +94,12 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
     private static final String TRACEPARENT_HEADER = "traceparent";
     private static final String MDC_TRACEPARENT = "traceparent";
     private static final String MDC_TRACE_ID = "traceId";
+
+    /**
+     * The calls that build and check the tree of a large body, one longer than {@link #OPEN_BODY_BYTES}, at the same
+     * time: no more than there are processors, for that is what the work waits for.
+     */
+    private final Semaphore largeBodies = new Semaphore(Runtime.getRuntime().availableProcessors(), true);
 
     private final AtomicReference<Snapshot> snapshot = new AtomicReference<>(Snapshot.EMPTY);
     private final EndpointPolicies.Limits limits;
@@ -245,10 +252,20 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
         // a body that is not JSON text is an invalid request (D131), one of another content type is not read (D132).
         // It is read once, keeping every decimal digit (D123; convergence list point 45k-2b-2). The request is then
         // checked against its schema.
-        JsonNode sent = body.read(route.accessPolicy().requiresVerifiedPrincipal() ? Integer.MAX_VALUE
-            : OPEN_BODY_BYTES);
-        TypedEndpoints.Input input = typed.input(route, route.handler(), method, sent, queryParameters,
-            match.pathVariables());
+        int longest = route.accessPolicy().requiresVerifiedPrincipal() ? Integer.MAX_VALUE : OPEN_BODY_BYTES;
+        boolean large = body.receive(longest) > OPEN_BODY_BYTES;
+        if (large) {
+            awaitPlace(route, deadline);
+        }
+        TypedEndpoints.Input input;
+        try {
+            input = RunningCall.until(deadline, () -> typed.input(route, route.handler(), method, body.read(longest),
+                queryParameters, match.pathVariables()));
+        } finally {
+            if (large) {
+                largeBodies.release();
+            }
+        }
         Object request = input.value();
         JsonNode requestTree = input.tree();
 
@@ -304,6 +321,18 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
             permits.release();
             metrics.inFlight(route.pluginId(), route.endpointId(), -1);
         }
+    }
+
+    /** Waits for a place among the calls that build the tree of a large body, until the call's deadline. */
+    private void awaitPlace(EndpointRoute route, Instant deadline) {
+        try {
+            if (largeBodies.tryAcquire(Duration.between(Instant.now(), deadline).toMillis(), TimeUnit.MILLISECONDS)) {
+                return;
+            }
+        } catch (InterruptedException stopping) {
+            Thread.currentThread().interrupt();
+        }
+        throw new EndpointDeadlineExceededException(route.endpointId());
     }
 
     @SuppressWarnings("unchecked")

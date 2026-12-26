@@ -250,7 +250,23 @@ class EndpointRequestBodyTest {
             .filter(method -> !Modifier.isStatic(method.getModifiers()))
             .map(method -> method.getName() + ": " + method.getReturnType().getSimpleName())
             .toList();
-        assertEquals(List.of("read: JsonNode"), readings);
+        assertEquals(Set.of("receive: int", "read: JsonNode"), Set.copyOf(readings));
+    }
+
+    @Test
+    void aBodyTellsHowManyBytesItHasBeforeItsTreeIsBuilt() {
+        // Standard-link plan point 4g of the 22: the dispatcher builds the trees of few large bodies at once.
+        String text = "{\"name\": \"café\"}";
+        MockHttpServletRequest json = new MockHttpServletRequest("POST", TYPED);
+        json.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        json.setContent(text.getBytes(StandardCharsets.UTF_8));
+        EndpointRequestBody body = new ServletRequestBody(json, JSON);
+
+        assertEquals(text.length() + 1, body.receive(1024));
+        assertEquals("café", body.read(1024).get("name").asString());
+
+        MockHttpServletRequest none = new MockHttpServletRequest("GET", PLAIN);
+        assertEquals(0, new ServletRequestBody(none, JSON).receive(1024));
     }
 
     @Test

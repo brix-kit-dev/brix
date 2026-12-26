@@ -12,20 +12,33 @@ import static io.runtime.orchestrator.endpoint.TestEndpointCalls.bodyOf;
 import static io.runtime.orchestrator.endpoint.TestEndpointCalls.bodyText;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 
@@ -184,6 +197,207 @@ class TypedEndpointDispatcherTest {
         assertEquals(2, refused.violations().size(), refused.violations().toString());
         assertEquals(Set.of(Map.of("path", "/labels/*", "rule", "type"), Map.of("path", "", "rule",
             "additionalProperties")), Set.copyOf(refused.violations()));
+    }
+
+    @Test
+    void aRequestThatBreaksARuleManyTimesIsToldTheFirst200() {
+        // Standard-link plan point 4g of the 22: each of them costs many times the memory of the value that broke it.
+        DefaultPluginEndpointDispatcher dispatcher = dispatcher(route("POST", "/api/test/things", new CreateHandler(),
+            new EndpointContract(CREATE, THING, 201)));
+        String many = String.join(",", Collections.nCopies(1000, "%s"));
+
+        for (String value : List.of("1", "\"\\u0000\"", "1e2000")) {
+            EndpointRequestInvalidException refused = assertThrows(EndpointRequestInvalidException.class,
+                () -> dispatcher.invoke("POST", "/api/test/things", bodyText("{\"name\": \"a\", \"size\": 2, \"tags\": ["
+                    + many.replace("%s", value) + "]}"), Map.of(), Map.of(), NO_TRACE), value);
+
+            assertTrue(refused.violations().size() <= 200, value + ": " + refused.violations().size());
+            assertTrue(refused.violations().size() > 100, value + ": " + refused.violations().size());
+        }
+        assertNull(received.get());
+    }
+
+    @Test
+    void whicheverRuleARequestBreaksManyTimesItIsToldTheFirst200() {
+        // The library's oneOf, anyOf and propertyNames put the errors of an item into its list by themselves.
+        DefaultPluginEndpointDispatcher dispatcher = limits(Duration.ofSeconds(30));
+        String items = String.join(",", Collections.nCopies(1000, "{}"));
+        String names = IntStream.range(1000, 2000).mapToObj(name -> "\"" + name + "\":1")
+            .collect(Collectors.joining(","));
+        // Each object around the 200 strings has a name of its own that PostgreSQL cannot store.
+        String nested = "{\"inner\":".repeat(100) + "[" + String.join(",", Collections.nCopies(200, "\"\\u0000\""))
+            + "]" + ",\"\\u0000\":1}".repeat(100);
+
+        for (String body : List.of("{\"oneOf\":[" + items + "]}", "{\"anyOf\":[" + items + "]}",
+                "{\"names\":{" + names + "}}", nested)) {
+            EndpointRequestInvalidException refused = assertThrows(EndpointRequestInvalidException.class,
+                () -> dispatcher.invoke("POST", "/api/test/limits", bodyText(body), Map.of(), Map.of(), NO_TRACE));
+
+            int told = refused.violations().size();
+            assertTrue(told >= 1 && told <= 200, body.substring(0, 20) + ": " + told);
+        }
+    }
+
+    @Test
+    void theAnswerToARequestNestedHundredsOfLevelsDeepIsNotManyTimesTheRequest() {
+        DefaultPluginEndpointDispatcher dispatcher = limits(Duration.ofSeconds(30));
+        String deep = "{\"inner\":".repeat(450) + "[" + String.join(",", Collections.nCopies(200, "\"\\u0000\"")) + "]"
+            + "}".repeat(450);
+
+        EndpointRequestInvalidException refused = assertThrows(EndpointRequestInvalidException.class,
+            () -> dispatcher.invoke("POST", "/api/test/limits", bodyText(deep), Map.of(), Map.of(), NO_TRACE));
+
+        assertEquals("/inner".repeat(450) + "/0", refused.violations().get(0).get("path"));
+        int length = refused.violations().stream().mapToInt(violation -> violation.get("path").length()).sum();
+        assertTrue(length < 20_000, "characters of all paths: " + length);
+    }
+
+    @Test
+    void aSchemaThatFindsTooManyWaysThroughARequestEndsWithTheCallWhichGivesItsPlaceBack() {
+        int places = Runtime.getRuntime().availableProcessors();
+        DefaultPluginEndpointDispatcher dispatcher = limits(Duration.ofSeconds(1));
+        // "\\S+" takes every "@" and "." too, so the pattern tries each way to divide the first one before it gives up.
+        // Both choices of a rule look into "all", so each level of the second one is read twice.
+        List<EndpointRequestBody> endless = List.of(large("{\"address\":\"" + "@.".repeat(20_000) + " \"}"),
+            large("{\"rule\":" + "{\"all\":[".repeat(60) + "{}" + "]}".repeat(60) + "}"));
+        ExecutorService callers = Executors.newFixedThreadPool(places);
+        try {
+            List<Future<EndpointResponse>> calls = new ArrayList<>();
+            for (int call = 0; call < places; call++) {
+                EndpointRequestBody body = endless.get(call % endless.size());
+                calls.add(callers.submit(() -> dispatcher.invoke("POST", "/api/test/limits", body, Map.of(), Map.of(),
+                    NO_TRACE)));
+            }
+            for (Future<EndpointResponse> call : calls) {
+                ExecutionException late = assertThrows(ExecutionException.class, () -> call.get(20, TimeUnit.SECONDS));
+                assertInstanceOf(EndpointDeadlineExceededException.class, late.getCause());
+            }
+        } finally {
+            callers.shutdownNow();
+        }
+
+        assertEquals(200, dispatcher.invoke("POST", "/api/test/limits", large("{\"address\":\"a@b.c\"}"), Map.of(),
+            Map.of(), NO_TRACE).status());
+    }
+
+    @Test
+    void aLargeBodyThatIsRefusedGivesItsPlaceBack() {
+        DefaultPluginEndpointDispatcher dispatcher = limits(Duration.ofSeconds(2));
+
+        for (int call = 0; call <= Runtime.getRuntime().availableProcessors(); call++) {
+            assertThrows(EndpointRequestInvalidException.class, () -> dispatcher.invoke("POST", "/api/test/limits",
+                large("{\"address\":1}"), Map.of(), Map.of(), NO_TRACE));
+        }
+
+        assertEquals(200, dispatcher.invoke("POST", "/api/test/limits", large("{}"), Map.of(), Map.of(), NO_TRACE)
+            .status());
+    }
+
+    private static DefaultPluginEndpointDispatcher limits(Duration deadline) {
+        DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher(deadline, TestEndpointCalls.DIRECT);
+        dispatcher.replaceSnapshot(List.of(route("POST", "/api/test/limits",
+            TestEndpointHandlers.typed(invocation -> Map.of()), new EndpointContract(
+                "brix://schemas/test-endpoints/limits-request/1.0.0", TestEndpointContracts.ANY_ANSWER, 200))),
+            TenantGrantTable.empty());
+        return dispatcher;
+    }
+
+    @Test
+    void asManyLargeBodiesAsThereAreProcessorsAreReadIntoTreesAtOnceAndASmallOneWaitsForNone() throws Exception {
+        // Standard-link plan point 4g of the 22: a tree takes several times the memory of its text.
+        int places = Runtime.getRuntime().availableProcessors();
+        DefaultPluginEndpointDispatcher dispatcher = dispatcher(route("POST", "/api/test/things", new CreateHandler(),
+            new EndpointContract(CREATE, THING, 201)));
+        AtomicInteger reading = new AtomicInteger();
+        AtomicInteger most = new AtomicInteger();
+        CountDownLatch all = new CountDownLatch(places);
+        CountDownLatch go = new CountDownLatch(1);
+        ExecutorService callers = Executors.newFixedThreadPool(places + 3);
+        try {
+            List<Future<EndpointResponse>> calls = new ArrayList<>();
+            for (int call = 0; call < places + 3; call++) {
+                calls.add(callers.submit(() -> dispatcher.invoke("POST", "/api/test/things", large(LARGE, () -> {
+                    most.accumulateAndGet(reading.incrementAndGet(), Math::max);
+                    all.countDown();
+                    await(go);
+                    reading.decrementAndGet();
+                }), Map.of(), Map.of(), NO_TRACE)));
+            }
+            assertTrue(all.await(10, TimeUnit.SECONDS));
+            assertEquals(201, dispatcher.invoke("POST", "/api/test/things", bodyOf(Map.of("name", "small", "size", 2)),
+                Map.of(), Map.of(), NO_TRACE).status());
+            pause(Duration.ofMillis(200));
+            go.countDown();
+            for (Future<EndpointResponse> call : calls) {
+                assertEquals(201, call.get(10, TimeUnit.SECONDS).status());
+            }
+        } finally {
+            go.countDown();
+            callers.shutdownNow();
+        }
+
+        assertEquals(places, most.get());
+    }
+
+    @Test
+    void aLargeBodyWaitsForItsPlaceNoLongerThanTheCallsDeadline() throws Exception {
+        int places = Runtime.getRuntime().availableProcessors();
+        DefaultPluginEndpointDispatcher dispatcher =
+            TestEndpointCalls.dispatcher(Duration.ofMillis(300), TestEndpointCalls.DIRECT);
+        dispatcher.replaceSnapshot(List.of(route("POST", "/api/test/things", new CreateHandler(),
+            new EndpointContract(CREATE, THING, 201))), TenantGrantTable.empty());
+        CountDownLatch all = new CountDownLatch(places);
+        CountDownLatch go = new CountDownLatch(1);
+        AtomicBoolean read = new AtomicBoolean();
+        ExecutorService callers = Executors.newFixedThreadPool(places + 1);
+        try {
+            for (int call = 0; call < places; call++) {
+                callers.submit(() -> dispatcher.invoke("POST", "/api/test/things", large(LARGE, () -> {
+                    all.countDown();
+                    await(go);
+                }), Map.of(), Map.of(), NO_TRACE));
+            }
+            assertTrue(all.await(10, TimeUnit.SECONDS));
+
+            Future<EndpointResponse> late = callers.submit(() -> dispatcher.invoke("POST", "/api/test/things",
+                large(LARGE, () -> read.set(true)), Map.of(), Map.of(), NO_TRACE));
+
+            ExecutionException refused = assertThrows(ExecutionException.class, () -> late.get(10, TimeUnit.SECONDS));
+            assertInstanceOf(EndpointDeadlineExceededException.class, refused.getCause());
+            assertFalse(read.get());
+        } finally {
+            go.countDown();
+            callers.shutdownNow();
+        }
+    }
+
+    /** A body that takes a place, as one of more than 16 KiB does. */
+    private static EndpointRequestBody large(String text) {
+        return large(text, () -> { });
+    }
+
+    /** A body that takes a place, and does something while it is read. */
+    private static EndpointRequestBody large(String text, Runnable whileRead) {
+        return new EndpointRequestBody() {
+            @Override
+            public int receive(int longest) {
+                return 100_000;
+            }
+
+            @Override
+            public JsonNode read(int longest) {
+                whileRead.run();
+                return bodyText(text).read(longest);
+            }
+        };
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            assertTrue(latch.await(10, TimeUnit.SECONDS));
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     @Test
@@ -454,6 +668,7 @@ class TypedEndpointDispatcherTest {
 
     private static final String CREATE = "brix://schemas/test-endpoints/create-thing-request/1.0.0";
     private static final String THING = "brix://schemas/test-endpoints/thing/1.0.0";
+    private static final String LARGE = "{\"name\": \"large\", \"size\": 2}";
     private static final String LIST = "brix://schemas/test-endpoints/list-things-request/1.0.0";
     private static final String LABELLED = "brix://schemas/test-endpoints/labelled-request/1.0.0";
     private static final String NAMED = "brix://schemas/test-endpoints/named-request/1.0.0";

@@ -10,6 +10,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.databind.DeserializationFeature;
@@ -66,6 +73,19 @@ class RequestFingerprintTest {
     void escapesAreReadNotCompared() {
         assertEquals(fingerprint("{\"s\":\"A\\u00e9\"}"), fingerprint("{\"s\":\"Aé\"}"));
         assertEquals("{\"s\":\"\\u0001\\\\\\\"\"}", RequestFingerprint.canonical(exact("{\"s\":\"\\u0001\\\\\\\"\"}")));
+    }
+
+    @Test
+    void theFingerprintIsTheHashOfTheCanonicalJsonHoweverLongItIs() throws NoSuchAlgorithmException {
+        // Longer than the pieces it is written in, with characters of one to four bytes at every place of them.
+        for (String text : List.of("", "a", "é".repeat(9_000), "a" + "\uD83D\uDE00".repeat(9_000),
+                "\uD83D\uDE00".repeat(9_000), "名".repeat(20_001))) {
+            JsonNode request = JSON.createObjectNode().put("text", text).put("n", new BigDecimal("1e999"));
+
+            assertEquals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(
+                RequestFingerprint.canonical(request).getBytes(StandardCharsets.UTF_8))),
+                RequestFingerprint.of(request));
+        }
     }
 
     @Test

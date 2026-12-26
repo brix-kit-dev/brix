@@ -122,8 +122,16 @@ public final class RunningCall {
         this.watch = purpose == Purpose.BOUNDED ? null : new CallWatch(this);
     }
 
-    /** Runs {@code work} as a call that ends at {@code deadline}, or with the call around it when that ends earlier. */
-    static <T> T until(Instant deadline, Supplier<T> work) {
+    /**
+     * Runs work as a call that ends at a deadline, or with the call around it when that ends earlier. Nobody watches
+     * it: what it does asks {@link #over} by itself.
+     *
+     * @param deadline the deadline
+     * @param work the work
+     * @param <T> result type
+     * @return what {@code work} returns
+     */
+    public static <T> T until(Instant deadline, Supplier<T> work) {
         RunningCall outer = CURRENT.get();
         return run(new RunningCall(null, outer, end(outer, Duration.between(Instant.now(), deadline)), Purpose.BOUNDED,
             null), work);

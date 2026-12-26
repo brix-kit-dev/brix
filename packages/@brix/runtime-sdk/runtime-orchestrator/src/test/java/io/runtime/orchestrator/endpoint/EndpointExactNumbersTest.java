@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -121,6 +122,21 @@ class EndpointExactNumbersTest {
         assertTrue(written.contains("\"amount\":12345678901234567.89"), written);
         assertTrue(written.contains("\"fee\":19.90"), written);
         assertEquals(written, JSON.writeValueAsString(again.body()));
+    }
+
+    @Test
+    void theExponentsOfARequestStandForAMegabyteOfZerosInAllAtMost() {
+        // Each stands for 999 zeros (standard-link plan point 4g of the 22).
+        DefaultPluginEndpointDispatcher dispatcher = replaying();
+        String most = String.join(",", Collections.nCopies(1049, "1e999"));
+
+        post(dispatcher, "{\"amount\": 1, \"rates\": [" + most + "]}", "k-1");
+        received.set(null);
+        EndpointRequestInvalidException refused = assertThrows(EndpointRequestInvalidException.class,
+            () -> post(dispatcher, "{\"amount\": 1, \"rates\": [" + most + ", 1e999, 7.5]}", "k-2"));
+
+        assertEquals(List.of(Map.of("path", "/rates/1049", "rule", "type")), refused.violations());
+        assertNull(received.get());
     }
 
     @Test

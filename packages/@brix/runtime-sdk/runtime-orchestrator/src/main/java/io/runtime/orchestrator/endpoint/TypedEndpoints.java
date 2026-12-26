@@ -33,6 +33,8 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.type.TypeFactory;
 
+import io.runtime.orchestrator.event.SchemaTimeoutException;
+import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.sdk.plugin.EndpointHandler;
 
 /**
@@ -93,6 +95,7 @@ final class TypedEndpoints {
      * @param pathVariables the path variables
      * @return the request
      * @throws EndpointRequestInvalidException when it breaks the request schema or does not read as {@code I}
+     * @throws EndpointDeadlineExceededException when the schema's check has not ended by the call's deadline
      * @throws IllegalStateException when a schema is not on the class path, or the handler's class names no request
      *     type: the runtime starts neither
      */
@@ -126,25 +129,10 @@ final class TypedEndpoints {
         }
         pathVariables.forEach((name, value) -> request.set(name, parameter(schema, name, List.of(value))));
         // D124: before anything works on its numbers, the schema check's multipleOf and the fingerprint among them.
-        List<String> tooLong = EndpointNumbers.tooLong(request, maxDigits, schema::token);
-        if (!tooLong.isEmpty()) {
-            throw new EndpointRequestInvalidException(tooLong.stream()
-                .map(path -> Map.of("path", path, "rule", "type"))
-                .toList());
-        }
+        refuse(EndpointNumbers.tooLong(request, maxDigits, schema::token));
         // Convergence list point 45k-4b: text PostgreSQL cannot store, before a handler stores it.
-        List<EndpointSchemas.Violation> unstorable = EndpointText.unstorable(request, schema::token);
-        if (!unstorable.isEmpty()) {
-            throw new EndpointRequestInvalidException(unstorable.stream()
-                .map(violation -> Map.of("path", violation.path(), "rule", violation.rule()))
-                .toList());
-        }
-        List<EndpointSchemas.Violation> violations = EndpointSchemas.violations(schema, request);
-        if (!violations.isEmpty()) {
-            throw new EndpointRequestInvalidException(violations.stream()
-                .map(violation -> Map.of("path", violation.path(), "rule", violation.rule()))
-                .toList());
-        }
+        refuse(EndpointText.unstorable(request, schema::token));
+        refuse(violations(route, schema, request));
         if (type.hasRawClass(JsonNode.class) || type.hasRawClass(ObjectNode.class)) {
             return new Input(request, request);
         }
@@ -200,6 +188,7 @@ final class TypedEndpoints {
      * @param result the handler's {@code O}
      * @return the answer
      * @throws EndpointResponseInvalidException when it breaks the response schema
+     * @throws EndpointDeadlineExceededException when the schema's check has not ended by the call's deadline
      */
     EndpointResponse output(EndpointRoute route, Object result) {
         EndpointContract contract = route.contract();
@@ -207,8 +196,8 @@ final class TypedEndpoints {
             return new EndpointResponse(204, null);
         }
         JsonNode tree = json.valueToTree(result);
-        List<EndpointSchemas.Violation> violations = EndpointSchemas.violations(
-            schemas.schema(contract.responseSchemaRef()), tree);
+        List<EndpointSchemas.Violation> violations = violations(route, schemas.schema(contract.responseSchemaRef()),
+            tree);
         if (!violations.isEmpty()) {
             log.error("event=endpoint.response_invalid plugin={} endpoint={} violations={}", route.pluginId(),
                 route.endpointId(), violations);
@@ -260,6 +249,30 @@ final class TypedEndpoints {
             }
         }
         return type.asString("string");
+    }
+
+    /** Checks a request or a response. The log says where in the schema a check was that the deadline has ended. */
+    private static List<EndpointSchemas.Violation> violations(EndpointRoute route, EndpointSchemas.Compiled schema,
+            JsonNode tree) {
+        if (RunningCall.over()) {
+            // Not the schema's doing: the body has come late, or the handler has answered late.
+            throw new EndpointDeadlineExceededException(route.endpointId());
+        }
+        try {
+            return EndpointSchemas.violations(schema, tree);
+        } catch (SchemaTimeoutException late) {
+            log.warn("event=endpoint.schema_slow plugin={} endpoint={} cause={}", route.pluginId(), route.endpointId(),
+                late.getMessage());
+            throw new EndpointDeadlineExceededException(route.endpointId(), late);
+        }
+    }
+
+    private static void refuse(List<EndpointSchemas.Violation> violations) {
+        if (!violations.isEmpty()) {
+            throw new EndpointRequestInvalidException(violations.stream()
+                .map(violation -> Map.of("path", violation.path(), "rule", violation.rule()))
+                .toList());
+        }
     }
 
     private static EndpointRequestInvalidException invalid(String path, String rule) {

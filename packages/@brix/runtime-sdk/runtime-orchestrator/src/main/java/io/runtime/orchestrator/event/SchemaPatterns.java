@@ -6,9 +6,13 @@
  */
 package io.runtime.orchestrator.event;
 
-import com.networknt.schema.regex.JDKRegularExpressionFactory;
+import java.util.regex.Pattern;
+
 import com.networknt.schema.regex.RegularExpression;
 import com.networknt.schema.regex.RegularExpressionFactory;
+import com.networknt.schema.regex.RegularExpressions;
+
+import io.runtime.orchestrator.invocation.RunningCall;
 
 /**
  * How the platform's validators read a schema's regular expressions, such as a {@code pattern}: JSON Schema reads them
@@ -18,6 +22,11 @@ import com.networknt.schema.regex.RegularExpressionFactory;
  * (such as U+0020, U+00A0 and U+3000) and LF, CR, U+2028 and U+2029; {@code \S} is any other character (convergence
  * list point 45k-4c). {@code "pattern": "\\S"} so refuses a value of full-width spaces, as every validator that reads
  * the pattern the JSON Schema way does. The rest of a regular expression reads as the library reads it.
+ *
+ * <p>A pattern reads no longer than the call it reads for has time ({@link RunningCall#over}), and then fails with
+ * {@link SchemaTimeoutException}. {@code Pattern} tries one way through a value after the other, and in a long value a
+ * pattern such as {@code ^\S+@\S+\.\S+$} finds so many that it would hold its thread for good (standard-link plan
+ * point 4g of the 22).</p>
  *
  * @author Runtime SDK Team
  * @since 3.3.0
@@ -35,7 +44,10 @@ public final class SchemaPatterns implements RegularExpressionFactory {
 
     @Override
     public RegularExpression getRegularExpression(String regex) {
-        return JDKRegularExpressionFactory.getInstance().getRegularExpression(java(regex));
+        // As the library's own factory compiles it; that one reads nothing but a String.
+        Pattern pattern = Pattern.compile(RegularExpressions.replaceLongformCharacterProperties(
+            RegularExpressions.replaceDollarAnchors(java(regex))));
+        return value -> pattern.matcher(new Timed(value, regex)).find();
     }
 
     /**
@@ -63,5 +75,44 @@ public final class SchemaPatterns implements RegularExpressionFactory {
             }
         }
         return java.toString();
+    }
+
+    /** A value that asks now and then, as it is read, whether the call still has time. */
+    private static final class Timed implements CharSequence {
+
+        /** Some tenth of a millisecond. */
+        private static final int READS_BETWEEN = 1 << 16;
+
+        private final String value;
+        private final String regex;
+        private int reads;
+
+        private Timed(String value, String regex) {
+            this.value = value;
+            this.regex = regex;
+        }
+
+        @Override
+        public char charAt(int index) {
+            if (reads++ % READS_BETWEEN == 0 && RunningCall.over()) {
+                throw new SchemaTimeoutException("pattern " + regex);
+            }
+            return value.charAt(index);
+        }
+
+        @Override
+        public int length() {
+            return value.length();
+        }
+
+        @Override
+        public CharSequence subSequence(int start, int end) {
+            return value.subSequence(start, end);
+        }
+
+        @Override
+        public String toString() {
+            return value;
+        }
     }
 }

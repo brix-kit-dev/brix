@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.AbstractList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -17,6 +18,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+import com.networknt.schema.Error;
+import com.networknt.schema.ExecutionConfig;
+import com.networknt.schema.ExecutionContext;
+import com.networknt.schema.ExecutionContextCustomizer;
+import com.networknt.schema.OutputFormat;
 import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaLocation;
 import com.networknt.schema.SchemaRegistry;
@@ -29,6 +35,8 @@ import tools.jackson.databind.ObjectMapper;
 import io.runtime.orchestrator.event.EventPolicies;
 import io.runtime.orchestrator.event.PayloadSchemas;
 import io.runtime.orchestrator.event.SchemaPatterns;
+import io.runtime.orchestrator.event.SchemaTimeoutException;
+import io.runtime.orchestrator.invocation.RunningCall;
 
 /**
  * The schemas of endpoint contracts, read from the class path and compiled once (root BRX-RS-MANIFEST-022;
@@ -108,17 +116,86 @@ final class EndpointSchemas {
     }
 
     /**
-     * Returns the rules an instance breaks, without its values, each once.
+     * Returns the rules an instance breaks, without its values, each once: those of the library's first
+     * {@value EndpointViolations#MOST} errors.
      *
      * @param schema the schema
      * @param instance the instance
      * @return the violations, empty when it is valid
+     * @throws SchemaTimeoutException when the check has not ended by the current call's deadline
      */
     static List<Violation> violations(Compiled schema, JsonNode instance) {
-        return schema.schema().validate(instance).stream()
-            .map(error -> new Violation(path(schema, error.getInstanceLocation()), error.getKeyword()))
-            .distinct()
-            .toList();
+        ExecutionConfig config = schema.schema().createExecutionContext().getExecutionConfig();
+        ExecutionContextCustomizer none = null;
+        EndpointViolations violations = new EndpointViolations();
+        for (Error error : schema.schema().validate(new Execution(config), instance, OutputFormat.DEFAULT, none)) {
+            violations.add(path(schema, error.getInstanceLocation()), error.getKeyword());
+        }
+        return violations.toList();
+    }
+
+    /**
+     * A check that ends with its call, however many ways a schema has the library try: a {@code oneOf} whose choices
+     * both lead back to it doubles them at each level of a request. The library's validators, each of which may use a
+     * list of its own, keep their first errors only.
+     */
+    private static final class Execution extends ExecutionContext {
+
+        /** How much of a place in a schema the log gets: one that leads back to itself has places of any length. */
+        private static final int LONGEST_PLACE = 200;
+
+        private Execution(ExecutionConfig config) {
+            super(config);
+            setErrors(getErrors());
+        }
+
+        /** The library calls it before each keyword it checks. */
+        @Override
+        public void evaluationPathAddLast(String keyword) {
+            super.evaluationPathAddLast(keyword);
+            if (RunningCall.over()) {
+                String at = getEvaluationPath().toString();
+                throw new SchemaTimeoutException("keyword " + at.substring(0, Math.min(at.length(), LONGEST_PLACE)));
+            }
+        }
+
+        @Override
+        public void setErrors(List<Error> errors) {
+            super.setErrors(errors instanceof FirstErrors ? errors : new FirstErrors(errors));
+        }
+    }
+
+    /**
+     * A list of errors that takes no more once it has enough. An instance that is not valid still has one, so it stays
+     * invalid. The errors lie in the list it is made of, which a validator such as {@code oneOf} looks into itself.
+     */
+    private static final class FirstErrors extends AbstractList<Error> {
+
+        private final List<Error> errors;
+
+        private FirstErrors(List<Error> errors) {
+            this.errors = errors;
+        }
+
+        @Override
+        public boolean add(Error error) {
+            return errors.size() < EndpointViolations.MOST && errors.add(error);
+        }
+
+        @Override
+        public Error get(int index) {
+            return errors.get(index);
+        }
+
+        @Override
+        public int size() {
+            return errors.size();
+        }
+
+        @Override
+        public void clear() {
+            errors.clear();
+        }
     }
 
     private static String path(Compiled schema, NodePath at) {
