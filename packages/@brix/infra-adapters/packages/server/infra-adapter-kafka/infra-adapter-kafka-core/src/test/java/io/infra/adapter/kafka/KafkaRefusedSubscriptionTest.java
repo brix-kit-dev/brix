@@ -103,7 +103,7 @@ class KafkaRefusedSubscriptionTest {
         AclBinding denied = new AclBinding(
             new ResourcePattern(ResourceType.GROUP, topics.consumerGroup(COMMANDS), PatternType.LITERAL),
             new AccessControlEntry("User:ANONYMOUS", "*", AclOperation.ALL, AclPermissionType.DENY));
-        try (Host host = new Host(topics)) {
+        try (Host host = host(topics)) {
             host.admin.createTopics(List.of(new NewTopic(small, 3, (short) 1))).all().get();
             host.admin.createAcls(List.of(denied)).all().get();
             host.subscriptions.start();
@@ -147,7 +147,7 @@ class KafkaRefusedSubscriptionTest {
         AclBinding onlyWrite = new AclBinding(
             new ResourcePattern(ResourceType.TOPIC, topics.eventTopic(ConformanceWorld.EVENT), PatternType.LITERAL),
             new AccessControlEntry("User:ANONYMOUS", "*", AclOperation.WRITE, AclPermissionType.ALLOW));
-        try (Host host = new Host(topics)) {
+        try (Host host = host(topics)) {
             host.subscriptions.start();
             host.sender.publish(world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
             await("the event is handled", () -> world.handledIds().equals(List.of("event-1")));
@@ -176,20 +176,25 @@ class KafkaRefusedSubscriptionTest {
         return text.split(Pattern.quote(part), -1).length - 1;
     }
 
-    /** A host that consumes the world's subscriptions from the broker, and a sender. */
-    private final class Host implements AutoCloseable {
+    private Host host(KafkaEventTopics topics) {
+        return new Host(Map.of(CommonClientConfigs.BOOTSTRAP_SERVERS_CONFIG, kafka.getBrokersAsString()), topics, world,
+            clock, gauges);
+    }
 
-        private final Admin admin;
+    /** A host under the production profile that consumes the world's subscriptions from the broker, and a sender. */
+    static final class Host implements AutoCloseable {
+
+        final Admin admin;
+        final KafkaEventSubscriptionTransport transport;
+        final CanonicalKafkaOutboxTransport sender;
+        final EventDelivery delivery;
+        final EventSubscriptionGroup subscriptions;
+        final EventSubscriptionsHealthIndicator health;
         private final KafkaEventBroker broker;
-        private final KafkaEventSubscriptionTransport transport;
         private final DefaultKafkaProducerFactory<String, String> producers;
-        private final CanonicalKafkaOutboxTransport sender;
-        private final EventSubscriptionGroup subscriptions;
-        private final EventSubscriptionsHealthIndicator health;
 
-        Host(KafkaEventTopics topics) {
-            Map<String, Object> client =
-                Map.of(CommonClientConfigs.BOOTSTRAP_SERVERS_CONFIG, kafka.getBrokersAsString());
+        Host(Map<String, Object> client, KafkaEventTopics topics, ConformanceWorld world, Clock clock,
+                Map<String, BooleanSupplier> gauges) {
             KafkaEventSettings settings = new KafkaEventSettings(12, (short) 1, (short) 1, Duration.ofDays(7), 10,
                 Duration.ofMillis(100), Duration.ofMillis(200), Duration.ofSeconds(10), Duration.ofSeconds(10));
             ObjectMapper json = JsonMapper.builder().configureForJackson2()
@@ -197,13 +202,12 @@ class KafkaRefusedSubscriptionTest {
             admin = Admin.create(client);
             producers = new DefaultKafkaProducerFactory<>(client, new StringSerializer(), new StringSerializer());
             KafkaTemplate<String, String> template = new KafkaTemplate<>(producers);
-            broker = new KafkaEventBroker(Admin.create(client), topics, settings,
-                KafkaClientSettings.PRODUCTION_PARTITIONS, Clock.systemUTC());
+            broker = new KafkaEventBroker(Admin.create(client), topics, settings, true, Clock.systemUTC());
             transport = new KafkaEventSubscriptionTransport(broker, topics, settings, client, template, json, clock);
             sender = new CanonicalKafkaOutboxTransport(template, topics, broker, json, Duration.ofSeconds(10));
-            EventDelivery delivery = world.newDelivery();
+            delivery = world.newDelivery();
             subscriptions = new EventSubscriptionGroup(properties(), world.policy(), () -> delivery, () -> transport,
-                KafkaRefusedSubscriptionTest.this::metrics);
+                subscription -> metrics(subscription, gauges));
             health = new EventSubscriptionsHealthIndicator(subscriptions);
         }
 
@@ -242,7 +246,7 @@ class KafkaRefusedSubscriptionTest {
         }
     }
 
-    private EventSubscriptionMetrics metrics(String subscription) {
+    private static EventSubscriptionMetrics metrics(String subscription, Map<String, BooleanSupplier> gauges) {
         return new EventSubscriptionMetrics() {
             @Override
             public void watch(Supplier<Duration> handlingFor, BooleanSupplier running) {
@@ -260,7 +264,7 @@ class KafkaRefusedSubscriptionTest {
         return properties;
     }
 
-    private static void await(String what, BooleanSupplier condition) throws InterruptedException {
+    static void await(String what, BooleanSupplier condition) throws InterruptedException {
         // A subscription that fails once, as it may on a busy machine, counts as consumed again 35 seconds later.
         long until = System.nanoTime() + Duration.ofSeconds(60).toNanos();
         while (!condition.getAsBoolean()) {

@@ -2621,6 +2621,16 @@ All notable changes to Brix Framework are documented here.
   pause doubles with each refusal in a row. For as long as the refused send took, a minute at most, the others then
   have the relay for themselves.
   - Authors of an `OutboxMessageStore` of their own: implement `claimDueOf`, which claims due messages of one type.
+- **Who sends a message is checked before it leaves** (root BRX-RS-MESSAGE-014, item 1; standard-link plan item 8 of 22,
+  D404).
+  - An outbox holds the messages of the plugin it belongs to. The relay parks a row that names another producer, with
+    `OUTBOX_INVALID_ROW`. The event and the command bus have always written the right one.
+  - Under the `prod` or `production` profile the Kafka brokers need an authorizer, so that only the hosts write to the
+    platform's topics. Without one a host sends and consumes nothing and its health is DOWN, until the brokers have one.
+    Look at your brokers before you upgrade. The deployment guide says how, and which rights a host needs:
+    [Rights at the Brokers](../guides/deployment.md#rights-at-the-brokers).
+  - `JdbcOutboxMessageStore` takes the id of the plugin the outbox belongs to. `KafkaClientSettings.production()` replaces
+    `minimumPartitions()`, and `KafkaEventBroker` takes it in place of the number.
 
 ---
 

@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -19,18 +20,32 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
+import org.apache.kafka.clients.CommonClientConfigs;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.Config;
+import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.acl.AccessControlEntry;
+import org.apache.kafka.common.acl.AclBinding;
+import org.apache.kafka.common.acl.AclOperation;
+import org.apache.kafka.common.acl.AclPermissionType;
 import org.apache.kafka.common.config.ConfigResource;
 import org.apache.kafka.common.config.TopicConfig;
 import org.apache.kafka.common.errors.SslAuthenticationException;
+import org.apache.kafka.common.errors.TopicAuthorizationException;
+import org.apache.kafka.common.resource.PatternType;
+import org.apache.kafka.common.resource.ResourcePattern;
+import org.apache.kafka.common.resource.ResourceType;
 import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
 import org.apache.kafka.common.test.KafkaClusterTestKit;
 import org.apache.kafka.common.test.TestKitNodes;
 import org.apache.kafka.common.utils.Exit;
@@ -43,13 +58,18 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 import io.infra.adapter.kafka.config.AdapterKafkaClients;
 import io.infra.adapter.kafka.config.KafkaAutoConfiguration;
+import io.runtime.orchestrator.event.EventsEndpoint;
+import io.runtime.orchestrator.event.conformance.ConformanceWorld;
+import io.runtime.orchestrator.event.conformance.EventTransportConformance;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxTransport;
 
 /**
  * The adapter's clients reach a broker that requires TLS and a client certificate with the settings the host passes
  * through, and a client without a certificate is turned away (root BRX-RS-SECURITY-006; Kafka design D35, §14 K24).
- * The certificates are made for the test by the JDK's keytool.
+ * The broker gives a certificate the rights that the deployment guide names and no other: they are all a host needs,
+ * and who has none writes nothing (standard-link plan item 8 of 22). The certificates are made for the test by the
+ * JDK's keytool.
  */
 class KafkaMutualTlsTest {
 
@@ -74,6 +94,8 @@ class KafkaMutualTlsTest {
         keytool("-importcert", "-alias", "ca", "-file", "ca.pem", "-noprompt", "-keystore", "trust.p12");
         signed("broker", "SAN=dns:localhost,ip:127.0.0.1");
         signed("client", null);
+        signed("admin", null);
+        signed("other", null);
         TestKitNodes nodes = new TestKitNodes.Builder()
             .setCombined(true)
             .setNumBrokerNodes(1)
@@ -91,6 +113,9 @@ class KafkaMutualTlsTest {
             Map.entry("ssl.truststore.location", certificates.resolve("trust.p12").toString()),
             Map.entry("ssl.truststore.password", PASSWORD),
             Map.entry("ssl.client.auth", "required"),
+            Map.entry("authorizer.class.name", "org.apache.kafka.metadata.authorizer.StandardAuthorizer"),
+            // The test kit's controller has no certificates: the broker is nobody by name there.
+            Map.entry("super.users", "User:CN=broker;User:CN=admin;User:ANONYMOUS"),
             Map.entry("auto.create.topics.enable", "false"),
             Map.entry("offsets.topic.replication.factor", "1"),
             Map.entry("transaction.state.log.replication.factor", "1"),
@@ -101,6 +126,21 @@ class KafkaMutualTlsTest {
         cluster.format();
         cluster.startup();
         cluster.waitForReadyBrokers();
+        try (Admin admin = Admin.create(clientOf("admin"))) {
+            for (String names : List.of("tls-brix.", "rights-brix.")) {
+                admin.createAcls(List.of(
+                    right(ResourceType.GROUP, names, AclOperation.READ),
+                    right(ResourceType.TOPIC, names, AclOperation.CREATE),
+                    right(ResourceType.TOPIC, names, AclOperation.READ),
+                    right(ResourceType.TOPIC, names, AclOperation.WRITE))).all().get(30, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    /** What the deployment guide gives a host. */
+    private static AclBinding right(ResourceType type, String names, AclOperation operation) {
+        return new AclBinding(new ResourcePattern(type, names, PatternType.PREFIXED),
+            new AccessControlEntry("User:CN=client", "*", operation, AclPermissionType.ALLOW));
     }
 
     @AfterAll
@@ -116,7 +156,7 @@ class KafkaMutualTlsTest {
     void theAdaptersAdminProducerAndConsumersUseTheClientCertificate() throws Exception {
         new ApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(KafkaAutoConfiguration.class))
-            .withPropertyValues(withClientCertificate("brix.infra.kafka.client."))
+            .withPropertyValues(settings("brix.infra.kafka.client.", certificateOf("client")))
             .withPropertyValues(
                 "brix.infra.kafka.bootstrap-servers=" + cluster.bootstrapServers(),
                 "brix.infra.kafka.topic-prefix=tls-",
@@ -128,9 +168,9 @@ class KafkaMutualTlsTest {
 
                 context.getBean(OutboxTransport.class).publish(event("event-tls-1"));
 
-                assertThat(read(client.configs(), "tls-brix.event.MemberAccepted"))
+                assertThat(read(clientOf("admin"), "tls-brix.event.MemberAccepted"))
                     .singleElement().satisfies(value -> assertThat(value).contains("event-tls-1"));
-                try (Admin admin = Admin.create(client.configs())) {
+                try (Admin admin = Admin.create(clientOf("admin"))) {
                     Config topic = admin.describeConfigs(List.of(new ConfigResource(ConfigResource.Type.TOPIC,
                         "tls-brix.event.MemberAccepted"))).all().get(10, TimeUnit.SECONDS).values().iterator().next();
                     assertThat(topic.get(TopicConfig.MIN_IN_SYNC_REPLICAS_CONFIG).value())
@@ -140,8 +180,52 @@ class KafkaMutualTlsTest {
     }
 
     @Test
+    void theRightsTheDeploymentGuideNamesAreAllAHostNeeds() throws Exception {
+        ConformanceWorld world = new ConformanceWorld();
+        KafkaEventTopics topics = new KafkaEventTopics("rights-");
+        String subscription = ConformanceWorld.SUBSCRIBER + "." + ConformanceWorld.HANDLER;
+        try (KafkaRefusedSubscriptionTest.Host host = new KafkaRefusedSubscriptionTest.Host(clientOf("client"), topics,
+                world, Clock.systemUTC(), new ConcurrentHashMap<>())) {
+            assertThat(host.sender.ready()).isTrue();
+            host.subscriptions.start();
+            host.sender.publish(world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
+            host.sender.publish(world.submit("command-1", "order-7"));
+            KafkaRefusedSubscriptionTest.await("the event is handled",
+                () -> world.handledIds().equals(List.of("event-1")));
+            KafkaRefusedSubscriptionTest.await("the command is done",
+                () -> world.handledCommands().equals(List.of("command-1")));
+
+            world.failing(true);
+            host.sender.publish(world.publish("event-2", "member-1", ConformanceWorld.TENANT, 2));
+            KafkaRefusedSubscriptionTest.await("the event is parked",
+                () -> !host.transport.parked(10).get(subscription).isEmpty());
+            world.failing(false);
+            assertThat(new EventsEndpoint(() -> host.transport, () -> host.delivery, world::audit)
+                .replay(subscription, "event-2", "the handler works again", EventTransportConformance.AUTHENTICATED)
+                .getStatus()).isEqualTo(200);
+            assertThat(world.handledIds()).containsExactly("event-1", "event-2");
+
+            assertThatThrownBy(() -> host.admin.deleteTopics(List.of(topics.eventTopic(ConformanceWorld.EVENT))).all()
+                .get()).as("a right it does not have").hasCauseInstanceOf(TopicAuthorizationException.class);
+        }
+    }
+
+    @Test
+    void whoHasNoRightsWritesNoCommandWithACertificateOfTheirOwn() throws Exception {
+        String topic = "tls-brix.command.orders.cancel-order";
+        try (Admin admin = Admin.create(clientOf("admin"));
+                KafkaProducer<String, String> other = new KafkaProducer<>(clientOf("other"), new StringSerializer(),
+                    new StringSerializer())) {
+            admin.createTopics(List.of(new NewTopic(topic, 12, (short) 1))).all().get(30, TimeUnit.SECONDS);
+
+            assertThatThrownBy(() -> other.send(new ProducerRecord<>(topic, "order-7", "{}")).get(30, TimeUnit.SECONDS))
+                .hasRootCauseInstanceOf(TopicAuthorizationException.class);
+        }
+    }
+
+    @Test
     void aClientWithoutACertificateIsTurnedAway() {
-        Map<String, String> serverOnly = new HashMap<>(clientCertificate());
+        Map<String, String> serverOnly = new HashMap<>(certificateOf("client"));
         serverOnly.keySet().removeIf(name -> name.startsWith("ssl.keystore") || name.equals("ssl.key.password"));
         KafkaClientSettings client = KafkaClientSettings.of(cluster.bootstrapServers(), serverOnly,
             KafkaEventSettings.defaults(), false);
@@ -172,17 +256,23 @@ class KafkaMutualTlsTest {
         return values;
     }
 
-    private static String[] withClientCertificate(String prefix) {
-        return clientCertificate().entrySet().stream()
+    private static String[] settings(String prefix, Map<String, String> settings) {
+        return settings.entrySet().stream()
             .map(setting -> prefix + setting.getKey() + "=" + setting.getValue())
             .toArray(String[]::new);
     }
 
-    private static Map<String, String> clientCertificate() {
+    private static Map<String, Object> clientOf(String name) {
+        Map<String, Object> client = new HashMap<>(certificateOf(name));
+        client.put(CommonClientConfigs.BOOTSTRAP_SERVERS_CONFIG, cluster.bootstrapServers());
+        return client;
+    }
+
+    private static Map<String, String> certificateOf(String name) {
         return Map.of(
             "security.protocol", "SSL",
             "ssl.keystore.type", "PKCS12",
-            "ssl.keystore.location", certificates.resolve("client.p12").toString(),
+            "ssl.keystore.location", certificates.resolve(name + ".p12").toString(),
             "ssl.keystore.password", PASSWORD,
             "ssl.key.password", PASSWORD,
             "ssl.truststore.type", "PKCS12",

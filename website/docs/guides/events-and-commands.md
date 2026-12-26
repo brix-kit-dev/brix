@@ -1091,7 +1091,7 @@ than a minute until the relay sees that Kafka takes one of them again. `code` sa
 | `KAFKA_ACCESS_DENIED` | An ACL refuses the host, or the brokers refuse its identity |
 | `KAFKA_BROKER_UNAVAILABLE` | The brokers cannot take writes now, such as too few in-sync replicas or no leader |
 | `KAFKA_SEND_TIMEOUT` | The brokers answered nothing within the publish timeout |
-| `KAFKA_TOPIC_UNAVAILABLE` | The host could not prepare the topic |
+| `KAFKA_TOPIC_UNAVAILABLE` | The host could not prepare the topic, or a production host found brokers without an authorizer ([Rights at the Brokers](./deployment.md#rights-at-the-brokers)) |
 | `KAFKA_TOPIC_PARTITIONS` | The topic has fewer partitions than the production profile needs |
 
 A BEST_EFFORT event is not tried again. `brix_event_best_effort_dropped_total` counts it with one of these codes or one
@@ -1135,7 +1135,9 @@ other send failure spends an attempt.
 **Parked messages.** The log has each in `event=event.parked` with its code, and one that its subscription can never
 take in `event=event.refused` with the reason, such as the version it carries. A record that is no message at all, also
 one whose members are not of the JSON types the runtime writes, such as a tenant written as a string, has only its code,
-`EVENT_ENVELOPE_INVALID`.
+`EVENT_ENVELOPE_INVALID`. An outbox parks a row that no bus wrote with `OUTBOX_INVALID_ROW`, such as one that names
+another plugin as its producer: `event=outbox.parked` has the table, the message id and what is wrong. Sent again it is
+parked again. Find out who wrote it, then discard it.
 
 The management port lists parked messages. Every action needs a `reason` and the key of an operator, whom the host's
 settings name ([Who may change something](./deployment.md#who-may-change-something)); without one the answer is `401`.
@@ -1217,6 +1219,10 @@ consume, and the outbox keeps the topic's messages without spending attempts. Th
 only while nothing of the topic is waiting: let the subscriptions consume what it holds, for example with the hosts of the
 previous version, then run `kafka-topics --alter --topic <topic> --partitions 12`. The hosts go on by themselves. Outside
 production such a topic is only reported, with `event=kafka.topic_partitions_below_setting`.
+
+The brokers also have to control who may use the topics. A production host asks them, and while they have no authorizer it
+sends and consumes nothing, as above for a single topic. [Rights at the Brokers](./deployment.md#rights-at-the-brokers) has
+the rights a host needs.
 
 ## Do and don't
 

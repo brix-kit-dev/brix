@@ -19,6 +19,8 @@ import java.time.Clock;
 import java.util.HashMap;
 
 import org.apache.kafka.clients.admin.Admin;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
@@ -54,6 +56,8 @@ final class KafkaClients implements SmartInitializingSingleton, AutoCloseable {
      */
     private static final int CLOSES_WITHIN_SECONDS = 5;
 
+    private static final Logger log = LoggerFactory.getLogger(KafkaClients.class);
+
     private final KafkaClientSettings settings;
     private final KafkaEventTopics topics;
     private final KafkaEventBroker broker;
@@ -80,7 +84,9 @@ final class KafkaClients implements SmartInitializingSingleton, AutoCloseable {
         template.setProducerListener(new ProducerListener<>() {
         });
         this.broker = new KafkaEventBroker(Admin.create(settings.configs()), topics,
-            KafkaAutoConfiguration.eventSettings(properties), settings.minimumPartitions(), Clock.systemUTC());
+            KafkaAutoConfiguration.eventSettings(properties), settings.production(), Clock.systemUTC());
+        // A profile's name that is misspelt asks for nothing, and nothing else would say so.
+        log.info("event=kafka.clients_made production_requirements={}", settings.production());
     }
 
     /** The template finds the host's meter registry and registers its timer. */

@@ -27,6 +27,7 @@ import java.util.function.Supplier;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.CreateTopicsOptions;
 import org.apache.kafka.clients.admin.CreateTopicsResult;
+import org.apache.kafka.clients.admin.DescribeAclsOptions;
 import org.apache.kafka.clients.admin.DescribeClusterOptions;
 import org.apache.kafka.clients.admin.DescribeTopicsOptions;
 import org.apache.kafka.clients.admin.ListOffsetsOptions;
@@ -40,10 +41,17 @@ import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.TopicPartitionInfo;
+import org.apache.kafka.common.acl.AccessControlEntryFilter;
+import org.apache.kafka.common.acl.AclBindingFilter;
 import org.apache.kafka.common.config.TopicConfig;
+import org.apache.kafka.common.errors.AuthorizationException;
+import org.apache.kafka.common.errors.SecurityDisabledException;
 import org.apache.kafka.common.errors.TopicExistsException;
 import org.apache.kafka.common.errors.UnknownMemberIdException;
 import org.apache.kafka.common.errors.UnknownTopicOrPartitionException;
+import org.apache.kafka.common.resource.PatternType;
+import org.apache.kafka.common.resource.ResourcePatternFilter;
+import org.apache.kafka.common.resource.ResourceType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -61,6 +69,9 @@ import io.runtime.orchestrator.event.ConsumedSubscription;
  * partitions. Under the production profile one with fewer than {@link KafkaClientSettings#PRODUCTION_PARTITIONS} is
  * refused ({@link KafkaTopicPartitionsException}) until it has more; elsewhere one with fewer than the configured
  * partitions is only reported (standard-link plan point 5).</p>
+ * <p>Under the production profile the brokers also have to control access to their topics, which they do with an
+ * authorizer. Without one nothing is prepared, and so nothing is sent or consumed, until they have one (standard-link
+ * plan item 8 of 22).</p>
  */
 public final class KafkaEventBroker implements AutoCloseable {
 
@@ -75,9 +86,10 @@ public final class KafkaEventBroker implements AutoCloseable {
     private final KafkaEventTopics topics;
     private final KafkaEventSettings settings;
     private final Clock clock;
-    private final int minimumPartitions;
+    private final boolean production;
     private final Set<String> ensured = ConcurrentHashMap.newKeySet();
     private final Set<String> reported = ConcurrentHashMap.newKeySet();
+    private volatile boolean accessControlled;
     private Instant probedAt;
     private Boolean reachable;
 
@@ -90,27 +102,24 @@ public final class KafkaEventBroker implements AutoCloseable {
      * @param clock probe clock
      */
     public KafkaEventBroker(Admin admin, KafkaEventTopics topics, KafkaEventSettings settings, Clock clock) {
-        this(admin, topics, settings, 0, clock);
+        this(admin, topics, settings, false, clock);
     }
 
     /**
-     * Creates the broker view of a host whose profile requires a number of partitions per event and command topic.
+     * Creates the broker view of a host that may run the production profile.
      *
      * @param admin the broker's admin client; closed with this view
      * @param topics resource names
      * @param settings partitions, replicas, retention and timeouts
-     * @param minimumPartitions the partitions an existing event or command topic must have at least; 0 for none
+     * @param production whether the brokers have to meet the production profile's requirements
      * @param clock probe clock
      */
-    public KafkaEventBroker(Admin admin, KafkaEventTopics topics, KafkaEventSettings settings, int minimumPartitions,
+    public KafkaEventBroker(Admin admin, KafkaEventTopics topics, KafkaEventSettings settings, boolean production,
             Clock clock) {
         this.admin = Objects.requireNonNull(admin, "admin must not be null");
         this.topics = Objects.requireNonNull(topics, "topics must not be null");
         this.settings = Objects.requireNonNull(settings, "settings must not be null");
-        if (minimumPartitions < 0) {
-            throw new IllegalArgumentException("minimumPartitions must not be negative");
-        }
-        this.minimumPartitions = minimumPartitions;
+        this.production = production;
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -140,7 +149,21 @@ public final class KafkaEventBroker implements AutoCloseable {
         }
         reachable = answered;
         probedAt = now;
+        if (answered && production && !accessControlled) {
+            lookForAccessControl();
+        }
         return answered;
+    }
+
+    /**
+     * Whether an outbox may hand its messages over: the brokers can be reached and, under the production profile,
+     * control access to their topics. The brokers are asked as often as for {@link #reachable}, which a subscription
+     * goes by: that one goes on trying, and says why it is not consumed.
+     *
+     * @return whether messages may be sent
+     */
+    public synchronized boolean takesMessages() {
+        return reachable() && (!production || accessControlled);
     }
 
     /**
@@ -349,6 +372,9 @@ public final class KafkaEventBroker implements AutoCloseable {
         }
         long timeout = settings.adminTimeout().toMillis();
         try {
+            if (production && !accessControlled) {
+                requireAccessControl(timeout);
+            }
             Set<String> existing = topicNames(timeout);
             if (messageTopics) {
                 checkPartitions(wanted.keySet().stream().filter(existing::contains).toList(), timeout);
@@ -356,6 +382,7 @@ public final class KafkaEventBroker implements AutoCloseable {
             List<NewTopic> missing = wanted.values().stream().filter(topic -> !existing.contains(topic.name())).toList();
             if (!missing.isEmpty()) {
                 CreateTopicsResult created = admin.createTopics(missing, new CreateTopicsOptions().timeoutMs((int) timeout));
+                List<String> madeMeanwhile = new ArrayList<>();
                 for (NewTopic topic : missing) {
                     try {
                         created.values().get(topic.name()).get(timeout, TimeUnit.MILLISECONDS);
@@ -364,7 +391,12 @@ public final class KafkaEventBroker implements AutoCloseable {
                             throw new IllegalStateException("Kafka topic " + topic.name() + " could not be created",
                                 failure.getCause());
                         }
+                        madeMeanwhile.add(topic.name());
                     }
+                }
+                if (messageTopics) {
+                    // Somebody made them after the list was drawn up, or the broker did not list them yet.
+                    checkPartitions(madeMeanwhile, timeout);
                 }
                 log.info("event=kafka.topics_created topics={}", missing.stream().map(NewTopic::name).toList());
             }
@@ -378,6 +410,44 @@ public final class KafkaEventBroker implements AutoCloseable {
         }
     }
 
+    /** Leaves what it finds to the log and to whoever prepares a topic; the next probe looks again. */
+    private void lookForAccessControl() {
+        try {
+            requireAccessControl(PROBE_TIMEOUT.toMillis());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException | TimeoutException | IllegalStateException | KafkaException notYet) {
+            log.debug("event=kafka.access_control_unknown", notYet);
+        }
+    }
+
+    /**
+     * Refuses brokers without an authorizer: there the client certificates say who somebody is, and everybody may do
+     * everything. Brokers that answer the question, or refuse this client the answer, have one.
+     */
+    private void requireAccessControl(long timeout) throws InterruptedException, ExecutionException, TimeoutException {
+        AclBindingFilter clusterRights = new AclBindingFilter(
+            new ResourcePatternFilter(ResourceType.CLUSTER, null, PatternType.ANY), AccessControlEntryFilter.ANY);
+        try {
+            admin.describeAcls(clusterRights, new DescribeAclsOptions().timeoutMs((int) timeout)).values()
+                .get(timeout, TimeUnit.MILLISECONDS);
+        } catch (ExecutionException failure) {
+            if (failure.getCause() instanceof SecurityDisabledException) {
+                if (reported.add("no authorizer")) {
+                    log.error("event=kafka.access_control_missing");
+                }
+                throw new IllegalStateException("The production profile needs Kafka brokers that control access to their"
+                    + " topics, and these have no authorizer. Nothing is sent or consumed until they have one"
+                    + " (authorizer.class.name) and the host's certificate has its rights: see Rights at the Brokers in"
+                    + " the deployment guide. The hosts then go on by themselves", failure.getCause());
+            }
+            if (!(failure.getCause() instanceof AuthorizationException)) {
+                throw failure;
+            }
+        }
+        accessControlled = true;
+    }
+
     /**
      * Checks the partitions of event and command topics that already exist: under the production profile one with
      * fewer than the required partitions is refused, and anywhere one with fewer than the configured partitions is
@@ -389,6 +459,7 @@ public final class KafkaEventBroker implements AutoCloseable {
             return;
         }
         Map<String, TopicDescription> described = onceKnown(timeout, () -> admin.describeTopics(names).allTopicNames());
+        int minimumPartitions = production ? KafkaClientSettings.PRODUCTION_PARTITIONS : 0;
         List<String> tooFew = new ArrayList<>();
         for (String name : names) {
             int partitions = described.get(name).partitions().size();

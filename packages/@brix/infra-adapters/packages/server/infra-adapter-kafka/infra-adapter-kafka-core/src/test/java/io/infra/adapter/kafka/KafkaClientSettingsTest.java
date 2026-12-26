@@ -70,10 +70,10 @@ class KafkaClientSettingsTest {
     }
 
     @Test
-    void onlyProductionHandsItsPartitionFloorToTheTopics() {
-        assertThat(KafkaClientSettings.of("kafka:9093", mutualTls(), DURABLE, true).minimumPartitions()).isEqualTo(12);
-        assertThat(KafkaClientSettings.of("kafka:9092", Map.of(), KafkaEventSettings.defaults(), false)
-            .minimumPartitions()).isZero();
+    void onlyProductionHasTheBrokersMeetItsRequirements() {
+        assertThat(KafkaClientSettings.of("kafka:9093", mutualTls(), DURABLE, true).production()).isTrue();
+        assertThat(KafkaClientSettings.of("kafka:9092", Map.of(), KafkaEventSettings.defaults(), false).production())
+            .isFalse();
     }
 
     @Test

@@ -303,10 +303,53 @@ management:
 
 Under the `prod` or `production` profile a host does not start with less than this for Kafka:
 [Operating](./events-and-commands.md#operating) has each requirement and what happens to a topic that exists already.
-Passwords come from the environment or from a secret, never from the repository.
+A host whose profile has another name is held to none of it. The log says at the start which it is:
+`event=kafka.clients_made production_requirements=true`. Passwords come from the environment or from a secret, never from
+the repository.
 
 Whoever reaches the management port can read what it shows, such as the ids of parked messages. Keep it off the network
 that callers reach, and let only your monitoring and your operators in.
+
+### Rights at the Brokers
+
+Only the hosts read and write the platform's topics, and the brokers see to that. Every broker and every controller
+needs an authorizer for it. With one, whoever has no right may do nothing, the brokers themselves included. So name
+those, and an administrator, as the ones that need no rights:
+
+```properties
+# server.properties of every broker and controller; allow.everyone.if.no.acl.found stays off, as it is by default
+authorizer.class.name=org.apache.kafka.metadata.authorizer.StandardAuthorizer
+super.users=User:CN=kafka-1;User:CN=kafka-2;User:CN=kafka-3;User:CN=admin
+```
+
+Then give the hosts' certificate these rights, and nobody else any to `brix.*`:
+
+```bash
+# admin.properties holds the administrator's certificate
+allow() {
+  kafka-acls --bootstrap-server kafka-1:9093 --command-config admin.properties \
+    --add --allow-principal "User:CN=brix-host" --resource-pattern-type prefixed "$@"
+}
+allow --operation Read --group brix.
+allow --operation Create --operation Read --operation Write --topic brix.
+```
+
+- `User:` takes the subject of the certificate as the brokers see it: all of it, such as
+  `User:CN=brix-host,O=Example,C=DE`, unless the brokers' `ssl.principal.mapping.rules` shorten it.
+- Keep the order. A host that may send to the topics while its groups are still refused cannot say from where a new
+  subscription begins ([Operating](events-and-commands.md#operating) has the way to set that).
+- With `brix.infra.kafka.topic-prefix` the names of the groups and of the topics begin with the prefix, such as
+  `dev-brix.`.
+
+Under the `prod` or `production` profile a host asks a broker whether it has an authorizer. Without one the host sends
+and consumes nothing: its health is DOWN, the messages wait in their outboxes and spend no attempt, and the log says
+`event=kafka.access_control_missing`. The hosts go on by themselves once the brokers have one. Hosts that are DOWN for
+this are still ready, so a rolling upgrade does not stop at them. Look before you upgrade, at every broker:
+
+```bash
+kafka-configs --bootstrap-server kafka-1:9093 --command-config admin.properties \
+  --describe --all --entity-type brokers | grep -E '^All configs|authorizer.class.name'
+```
 
 ### Who May Change Something
 
@@ -713,6 +756,8 @@ caller.
       ([A Slow Caller](#a-slow-caller))
 - [ ] **Callers' addresses** - The host names its proxies, and only they reach its port ([Behind a Proxy](#behind-a-proxy))
 - [ ] **Operators' keys** - Each operator has a key of their own ([Who May Change Something](#who-may-change-something))
+- [ ] **Rights at the brokers** - Only the hosts' certificate reads and writes `brix.*`
+      ([Rights at the Brokers](#rights-at-the-brokers))
 - [ ] **Secrets management** - Use Kubernetes Secrets or Vault
 - [ ] **Network policies** - Restrict pod-to-pod communication
 - [ ] **Image scanning** - Scan for vulnerabilities

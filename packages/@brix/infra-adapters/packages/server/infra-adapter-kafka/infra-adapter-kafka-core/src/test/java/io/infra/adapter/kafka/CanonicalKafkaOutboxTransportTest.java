@@ -301,7 +301,7 @@ class CanonicalKafkaOutboxTransportTest {
     @Test
     void theTransportIsReadyWhileTheBrokerAnswers() {
         // Kafka design D21: while Kafka cannot be reached the relay claims nothing and spends no attempts.
-        when(broker.reachable()).thenReturn(false, true);
+        when(broker.takesMessages()).thenReturn(false, true);
 
         assertThat(transport.ready()).isFalse();
         assertThat(transport.ready()).isTrue();

@@ -81,8 +81,8 @@ public final class ManifestOutboxStoreRegistry implements OutboxStoreRegistry {
                                 outbox.getValue(), String.join("; ", problems));
                             continue;
                         }
-                        created.put(outbox.getValue(),
-                            new JdbcOutboxMessageStore(jdbcTemplate, transactionTemplate, outbox.getValue()));
+                        created.put(outbox.getValue(), new JdbcOutboxMessageStore(jdbcTemplate, transactionTemplate,
+                            outbox.getValue(), outbox.getKey()));
                     }
                     found = Collections.unmodifiableMap(created);
                     stores = found;

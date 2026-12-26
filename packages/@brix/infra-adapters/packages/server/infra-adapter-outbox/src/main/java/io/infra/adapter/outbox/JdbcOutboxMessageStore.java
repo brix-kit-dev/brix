@@ -42,9 +42,10 @@ import io.runtime.orchestrator.outbox.ParkedOutboxMessage;
  * canonical table), not by the producers' clocks. A message is claimed only while every earlier message
  * of its type and partition key that is still pending or in flight belongs to the same claim; the claim UPDATE
  * checks this itself, so two relays cannot split these between them (root BRX-RS-MESSAGE-027). A claim does not
- * choose rows by their reliability. A claimed row that does not form a canonical message, or holds a BEST_EFFORT
- * one, which never goes through an outbox, is parked with {@value #ERROR_INVALID_ROW} instead of failing the claim;
- * until then it holds the later messages of its type and key back as any other.</p>
+ * choose rows by their reliability. A claimed row that does not form a canonical message, holds a BEST_EFFORT one,
+ * which never goes through an outbox, or names another producer than the plugin the outbox belongs to, is parked with
+ * {@value #ERROR_INVALID_ROW} instead of failing the claim; until then it holds the later messages of its type and key
+ * back as any other.</p>
  *
  * <p>A claim and a purge never wait for a row another transaction has locked, such as a message another relay is
  * claiming: they leave it out. The other one deals with it, or the next pass does.</p>
@@ -74,6 +75,7 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
     private final JdbcTemplate jdbcTemplate;
     private final TransactionTemplate transactionTemplate;
     private final String tableName;
+    private final String ownerId;
 
     /**
      * Creates a JDBC outbox store.
@@ -81,14 +83,18 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
      * @param jdbcTemplate JDBC template
      * @param transactionTemplate transaction template
      * @param tableName canonical outbox table name
+     * @param ownerId the plugin the outbox belongs to, which has produced every message in it
      */
     public JdbcOutboxMessageStore(
             JdbcTemplate jdbcTemplate,
             TransactionTemplate transactionTemplate,
-            String tableName) {
+            String tableName,
+            String ownerId) {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate must not be null");
         this.transactionTemplate = Objects.requireNonNull(transactionTemplate, "transactionTemplate must not be null");
         this.tableName = validateTableName(tableName);
+        requireText(ownerId, "ownerId");
+        this.ownerId = ownerId;
     }
 
     @Override
@@ -505,6 +511,10 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
                 throw new IllegalArgumentException("reliability must be CRITICAL or STANDARD in an outbox, not "
                     + message.reliability() + ": a BEST_EFFORT event goes to its sender without one (root"
                     + " BRX-RS-MESSAGE-033, item 1)");
+            }
+            if (message != null && !ownerId.equals(message.producerPluginId())) {
+                throw new IllegalArgumentException("producer_plugin_id must be " + ownerId
+                    + ", the plugin this outbox belongs to");
             }
             return message;
         } catch (IllegalArgumentException | NullPointerException invalid) {

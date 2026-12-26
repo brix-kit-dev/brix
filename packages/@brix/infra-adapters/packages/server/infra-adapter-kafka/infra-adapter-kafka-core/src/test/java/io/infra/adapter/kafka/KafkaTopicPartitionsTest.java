@@ -36,7 +36,9 @@ class KafkaTopicPartitionsTest {
 
     @BeforeAll
     static void startKafka() {
-        kafka = new EmbeddedKafkaKraftBroker(1, 3).brokerProperties(Map.of("auto.create.topics.enable", "false"));
+        kafka = new EmbeddedKafkaKraftBroker(1, 3).brokerProperties(Map.of("auto.create.topics.enable", "false",
+            "authorizer.class.name", "org.apache.kafka.metadata.authorizer.StandardAuthorizer",
+            "allow.everyone.if.no.acl.found", "true"));
         kafka.afterPropertiesSet();
     }
 
@@ -51,8 +53,8 @@ class KafkaTopicPartitionsTest {
         KafkaEventTopics topics = new KafkaEventTopics("refused-");
         String topic = topics.eventTopic("OrderPlaced");
         try (Admin admin = Admin.create(client);
-                KafkaEventBroker broker = new KafkaEventBroker(Admin.create(client), topics, settings(),
-                    KafkaClientSettings.PRODUCTION_PARTITIONS, Clock.systemUTC())) {
+                KafkaEventBroker broker = new KafkaEventBroker(Admin.create(client), topics, settings(), true,
+                    Clock.systemUTC())) {
             admin.createTopics(List.of(new NewTopic(topic, 3, (short) 1))).all().get();
 
             assertThatThrownBy(() -> broker.ensureEventTopics(Set.of("OrderPlaced")))
@@ -83,8 +85,8 @@ class KafkaTopicPartitionsTest {
         KafkaEventTopics topics = new KafkaEventTopics("created-");
         String topic = topics.commandTopic("orders.cancel-order");
         try (Admin admin = Admin.create(client);
-                KafkaEventBroker broker = new KafkaEventBroker(Admin.create(client), topics, settings(),
-                    KafkaClientSettings.PRODUCTION_PARTITIONS, Clock.systemUTC())) {
+                KafkaEventBroker broker = new KafkaEventBroker(Admin.create(client), topics, settings(), true,
+                    Clock.systemUTC())) {
             broker.ensureCommandTopics(Set.of("orders.cancel-order"));
 
             assertThat(partitionsOf(admin, topic)).isEqualTo(12);

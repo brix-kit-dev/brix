@@ -14,6 +14,10 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -23,6 +27,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+
+import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 
 /**
  * The relay serves exactly the outboxes the plugin manifests declare (P4 design D12).
@@ -61,6 +67,38 @@ class ManifestOutboxStoreRegistryTest {
                 new TransactionTemplate(new DataSourceTransactionManager(dataSource)));
             assertEquals(Set.of("owner_a_outbox"), registry.stores().keySet());
         }
+    }
+
+    @Test
+    void aRowThatNamesAnotherPluginAsItsProducerIsParked() throws IOException {
+        // Standard-link plan item 8 of 22: an outbox holds the messages of the plugin it belongs to, and of no other.
+        try (URLClassLoader manifests = manifests(Map.of("owner-a", "owner_a_outbox"))) {
+            JdbcDataSource dataSource = new JdbcDataSource();
+            dataSource.setURL("jdbc:h2:mem:registry_producer;DB_CLOSE_DELAY=-1");
+            JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+            createCanonicalOutbox(jdbc, "owner_a_outbox");
+            insertCommand(jdbc, "own", "owner-a");
+            insertCommand(jdbc, "foreign", "owner-b");
+            ManifestOutboxStoreRegistry registry = new ManifestOutboxStoreRegistry(manifests, jdbc,
+                new TransactionTemplate(new DataSourceTransactionManager(dataSource)));
+
+            List<CanonicalOutboxMessage> claimed = registry.stores().get("owner_a_outbox")
+                .claimDue("relay-a", OffsetDateTime.now(ZoneOffset.UTC), Duration.ofSeconds(30), 10, Set.of());
+
+            assertEquals(List.of("own"), claimed.stream().map(CanonicalOutboxMessage::messageId).toList());
+            assertEquals("PARKED OUTBOX_INVALID_ROW", jdbc.queryForObject("SELECT status || ' ' || last_error_code"
+                + " FROM owner_a_outbox WHERE message_id = 'foreign'", String.class));
+        }
+    }
+
+    private static void insertCommand(JdbcTemplate jdbc, String id, String producer) {
+        jdbc.update("""
+            INSERT INTO owner_a_outbox (message_id, event_id, message_kind, message_type, event_type, schema_version,
+                tenant_id, partition_key, payload, reliability, producer_plugin_id, scope, correlation_id, status,
+                occurred_at, available_at, attempt_count, created_at)
+            VALUES (?, ?, 'COMMAND', 'orders.cancel-order', 'orders.cancel-order', '1.0.0', 42, '42', '{}', 'CRITICAL', ?,
+                'TENANT', ?, 'PENDING', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP)
+            """, id, id, producer, id);
     }
 
     static void createCanonicalOutbox(JdbcTemplate jdbc, String table) {

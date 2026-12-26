@@ -63,7 +63,7 @@ public abstract class EventTransportConformance {
     /** Who replays, discards and republishes in these scenarios. */
     protected static final String OPERATOR = "conformance-operator";
     /** The same operator, as the management port has authenticated them. */
-    protected static final SecurityContext AUTHENTICATED = new SecurityContext() {
+    public static final SecurityContext AUTHENTICATED = new SecurityContext() {
         @Override
         public Principal getPrincipal() {
             return () -> OPERATOR;

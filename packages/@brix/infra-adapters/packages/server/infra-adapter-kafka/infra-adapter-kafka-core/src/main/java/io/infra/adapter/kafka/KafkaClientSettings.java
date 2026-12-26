@@ -28,8 +28,9 @@ import org.apache.kafka.common.security.auth.SecurityProtocol;
  * certificate, the broker's host name is verified, and topics are created with at least
  * {@value #PRODUCTION_REPLICAS} replicas of which at least {@value #PRODUCTION_MIN_INSYNC} must have each write, and
  * with at least {@value #PRODUCTION_PARTITIONS} partitions per event and command topic. A shared secret such as
- * SASL/SCRAM is not a client identity for production (D35). Event and command topics that already exist with fewer
- * partitions are refused when the topics are prepared ({@link KafkaEventBroker}; standard-link plan point 5).</p>
+ * SASL/SCRAM is not a client identity for production (D35). What only the brokers know is asked when the topics are
+ * prepared ({@link KafkaEventBroker}): whether they control access, and whether an event or command topic that already
+ * exists has fewer partitions.</p>
  *
  * @author Brix Platform Authors
  * @since 3.3.0
@@ -51,11 +52,11 @@ public final class KafkaClientSettings {
     private static final List<String> PASS_THROUGH_PREFIXES = List.of("ssl.", "sasl.");
 
     private final Map<String, Object> configs;
-    private final int minimumPartitions;
+    private final boolean production;
 
-    private KafkaClientSettings(Map<String, Object> configs, int minimumPartitions) {
+    private KafkaClientSettings(Map<String, Object> configs, boolean production) {
         this.configs = Map.copyOf(configs);
-        this.minimumPartitions = minimumPartitions;
+        this.production = production;
     }
 
     /**
@@ -95,7 +96,7 @@ public final class KafkaClientSettings {
         if (production) {
             requireProductionGrade(configs, events);
         }
-        return new KafkaClientSettings(configs, production ? PRODUCTION_PARTITIONS : 0);
+        return new KafkaClientSettings(configs, production);
     }
 
     /**
@@ -108,13 +109,12 @@ public final class KafkaClientSettings {
     }
 
     /**
-     * Returns the partitions an event or command topic that already exists must have at least: the production
-     * profile's floor, or 0 elsewhere.
+     * Whether the host runs the production profile, whose requirements the brokers have to meet as well.
      *
-     * @return the required partitions
+     * @return {@code true} under the production profile
      */
-    public int minimumPartitions() {
-        return minimumPartitions;
+    public boolean production() {
+        return production;
     }
 
     /**

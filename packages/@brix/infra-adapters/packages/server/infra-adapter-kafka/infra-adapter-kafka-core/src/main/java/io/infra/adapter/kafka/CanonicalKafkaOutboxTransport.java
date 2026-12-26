@@ -121,10 +121,10 @@ public final class CanonicalKafkaOutboxTransport implements OutboxTransport {
         this.publishTimeout = publishTimeout;
     }
 
-    /** Ready while the broker answers; until then the relay waits without claiming. */
+    /** Ready while the brokers {@linkplain KafkaEventBroker#takesMessages take messages}. */
     @Override
     public boolean ready() {
-        return broker.reachable();
+        return broker.takesMessages();
     }
 
     @Override

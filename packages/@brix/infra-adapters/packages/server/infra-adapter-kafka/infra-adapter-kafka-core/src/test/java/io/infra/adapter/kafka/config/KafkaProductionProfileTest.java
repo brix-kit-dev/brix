@@ -9,8 +9,11 @@ package io.infra.adapter.kafka.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
  * A host under the production profile does not start with an insecure or unreliable Kafka configuration (root
@@ -62,11 +65,13 @@ class KafkaProductionProfileTest {
     }
 
     @Test
-    void outsideProductionTheSharedSingleNodeSetupStarts() {
+    @ExtendWith(OutputCaptureExtension.class)
+    void outsideProductionTheSharedSingleNodeSetupStarts(CapturedOutput log) {
         host.withInitializer(context -> context.getEnvironment().setActiveProfiles("standalone"))
             .run(context -> {
                 assertThat(context).hasNotFailed();
                 assertThat(context.getBean(KafkaClients.class).settings().securityProtocol()).isEqualTo("PLAINTEXT");
+                assertThat(log.getOut()).contains("event=kafka.clients_made production_requirements=false");
             });
     }
 }

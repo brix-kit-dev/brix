@@ -162,4 +162,5 @@ if it is optional the host leaves it out with a warning. Either way the log name
 In production the Kafka adapter requires:
 - TLS with a client certificate;
 - at least three replicas;
-- two in-sync replicas.
+- two in-sync replicas;
+- brokers that control who may use the topics ([Rights at the Brokers](../guides/deployment.md#rights-at-the-brokers)).

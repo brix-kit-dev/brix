@@ -76,7 +76,7 @@ class JdbcOutboxMessageStoreTest {
             new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource);
         table = "outbox_test_" + Long.toHexString(System.nanoTime());
         transactions = new TransactionTemplate(transactionManager);
-        store = new JdbcOutboxMessageStore(jdbcTemplate, transactions, table);
+        store = new JdbcOutboxMessageStore(jdbcTemplate, transactions, table, "platform-tenant");
         jdbcTemplate.execute("""
             CREATE TABLE %s (
                 message_id VARCHAR(64) PRIMARY KEY,
@@ -180,7 +180,7 @@ class JdbcOutboxMessageStoreTest {
             INSERT INTO %s (message_id, event_id, message_kind, message_type, event_type, schema_version, reliability,
                 producer_plugin_id, scope, partition_key, occurred_at, correlation_id, payload, status, available_at,
                 attempt_count, created_at)
-            SELECT 'm-' || n, 'event-' || n, 'EVENT', 'Placed', 'Placed', '1.0.0', 'STANDARD', 'orders', 'PLATFORM', 'key-1',
+            SELECT 'm-' || n, 'event-' || n, 'EVENT', 'Placed', 'Placed', '1.0.0', 'STANDARD', 'platform-tenant', 'PLATFORM', 'key-1',
                    ?, 'corr', '{}', 'PENDING', ?, 0, ?
               FROM generate_series(1, 20000) AS s(n)
              ORDER BY n
@@ -746,7 +746,7 @@ class JdbcOutboxMessageStoreTest {
                 return rows;
             }
         };
-        return new JdbcOutboxMessageStore(statements, transactions, table);
+        return new JdbcOutboxMessageStore(statements, transactions, table, "platform-tenant");
     }
 
     /** Runs {@code work} on another thread while a transaction that has run {@code statement} is open, then commits it. */
