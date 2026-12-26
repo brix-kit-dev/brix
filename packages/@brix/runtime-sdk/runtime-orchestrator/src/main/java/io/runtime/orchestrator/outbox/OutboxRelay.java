@@ -32,7 +32,7 @@ import io.runtime.orchestrator.tracing.MessageTracing;
  *
  * <p>Every pass claims under a token of its own ({@code <relayOwner>:<uuid>}), so relays on several
  * hosts can share one outbox: a relay finalizes only the rows of its own claim, and the store hands out
- * a later message of a partition key only together with the earlier ones (root BRX-RS-MESSAGE-027).
+ * a later message of a type and partition key only together with the earlier ones (root BRX-RS-MESSAGE-027).
  * When the transport stops answering in the middle of a pass, or the relay is being stopped, the rest
  * of the pass goes back untried and spends no attempt (Kafka design D21).</p>
  *
@@ -43,9 +43,9 @@ import io.runtime.orchestrator.tracing.MessageTracing;
  * and the next try falls on another key (standard-link plan §10.28, D87).</p>
  *
  * <p>A wait has a budget like the attempts (root BRX-RS-RESILIENCE-002): the pauses grow, with jitter, and a message that
- * has waited {@link OutboxRelayPolicy#maxWait()} is parked with what it waited for. The later messages of its key stay
- * behind it untried, so a long outage parks one message of a key per limit, and the others leave by themselves once it
- * ends. The relay counts in memory, so a host that restarts starts counting again (standard-link plan D91, D92). A
+ * has waited {@link OutboxRelayPolicy#maxWait()} is parked with what it waited for. The later messages of its type and
+ * key stay behind it untried, so a long outage parks one message of these per limit, and the others leave by themselves
+ * once it ends. The relay counts in memory, so a host that restarts starts counting again (standard-link plan D91, D92). A
  * transport that is not ready is no try at all: nothing is claimed, so nothing parks, and that time counts against no
  * wait (D21).</p>
  *
@@ -166,16 +166,14 @@ public final class OutboxRelay implements AutoCloseable {
         int published = 0;
         int retried = 0;
         int parked = 0;
-        // Keys whose earlier message failed in this pass: their later messages wait for it, untried.
-        Set<String> heldBack = new HashSet<>();
+        // The types and keys whose earlier message failed in this pass: their later messages wait for it, untried.
+        Set<Line> heldBack = new HashSet<>();
         boolean stopped = false;
         for (CanonicalOutboxMessage message : messages) {
             // A full batch whose sends all run into their time limit takes many minutes, and is no relay that hangs.
             metrics.recordProgress(clock.instant());
-            if (stopped || heldBack.contains(message.partitionKey())
-                    || waitingTypes.containsKey(message.messageType())) {
-                // A later message of its key may be of another type: it stays behind this one.
-                heldBack.add(message.partitionKey());
+            Line line = new Line(message.messageType(), message.partitionKey());
+            if (stopped || heldBack.contains(line) || waitingTypes.containsKey(message.messageType())) {
                 handBack(claim, message);
                 continue;
             }
@@ -203,7 +201,8 @@ public final class OutboxRelay implements AutoCloseable {
                 if (failure != null && failure.unavailable()) {
                     // The receiving side cannot take it now (a subscriber not started or its database down, brokers
                     // that refuse writes): it waits without spending an attempt, as the transport's own outages do
-                    // (Kafka design §14 K11, D21); its key waits too, and its type if the transport says so.
+                    // (Kafka design §14 K11, D21). So do the later ones of its type and key, and all of its type if the
+                    // transport says so.
                     MessageWaits.Wait wait = waits.refused(message.messageId(), now());
                     OffsetDateTime tryAgainAt = nextWaitAt(wait.times());
                     if (failure.wholeType()) {
@@ -219,7 +218,7 @@ public final class OutboxRelay implements AutoCloseable {
                     }
                     store.releaseWaiting(claim, message.messageId(), tryAgainAt, failure.errorCode());
                     metrics.recordWait(message.messageType(), failure.errorCode());
-                    heldBack.add(message.partitionKey());
+                    heldBack.add(line);
                     log.info("event=outbox.delivery_waiting type={} message_id={} code={}", message.messageType(),
                         message.messageId(), failure.errorCode());
                     stopped = transportLost(messages.size() - published - parked);
@@ -234,17 +233,21 @@ public final class OutboxRelay implements AutoCloseable {
                 } else {
                     store.releaseForRetry(claim, message.messageId(), nextAvailableAt(message), failure.errorCode());
                     metrics.recordRetry(message.messageType(), failure.errorCode());
-                    heldBack.add(message.partitionKey());
+                    heldBack.add(line);
                     retried++;
                     stopped = transportLost(messages.size() - published - parked);
                 }
             } catch (RuntimeException lost) {
                 // The claim was lost (the lease expired and another pass took the row): its new claimant decides.
                 log.warn("event=outbox.claim_lost type={} message_id={}", message.messageType(), message.messageId(), lost);
-                heldBack.add(message.partitionKey());
+                heldBack.add(line);
             }
         }
         return new OutboxRelayRunResult(messages.size(), published, retried, parked);
+    }
+
+    /** What leaves in its order: the messages of one type with the same partition key. */
+    private record Line(String messageType, String partitionKey) {
     }
 
     /**

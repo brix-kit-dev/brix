@@ -2592,6 +2592,17 @@ All notable changes to Brix Framework are documented here.
   [Operating](../guides/events-and-commands.md#operating).
   - `OutboxRelayGroup.isReady()`, `OutboxRelayManagedResource.isReady()` and `getLastFailure()` are gone; nothing read them.
     `OutboxRelayMetrics` has a new method `recordProgress(Instant)`, which does nothing unless you override it.
+- **A message type that cannot leave holds back no other type** (root BRX-RS-MESSAGE-027; standard-link plan item 7 of 22,
+  D403). A message in the outbox waited for every earlier one of its partition key, also of another type. While Kafka
+  refused one type, the others of the same key waited too, for up to 24 hours. Now it waits for the earlier ones of its own
+  type and key, which is the order that is promised: there has never been one across types.
+  - A subscriber that needs an order across the types of one aggregate compares the version in the payloads, as before. See
+    [Ordering](../concepts/event-model.md#ordering), which now also says what has always been so: two units of work that run
+    at the same time have no order between them.
+  - A relay finds what may leave in one pass over what waits. It compared the waiting messages of a key with each other: 19
+    seconds for 100,000 messages of 200 keys in our measurement, now less than one. The database ends a relay's statement
+    after 30 seconds, so nothing of a larger backlog would have left any more.
+  - Authors of an `OutboxMessageStore` of their own: `claimDue` holds messages back by type and key.
 
 ---
 

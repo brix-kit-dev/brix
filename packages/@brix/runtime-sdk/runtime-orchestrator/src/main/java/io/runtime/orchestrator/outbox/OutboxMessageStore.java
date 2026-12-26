@@ -32,15 +32,14 @@ public interface OutboxMessageStore {
      * Atomically claims due messages: what has been due longest first, and what came due together in the order the
      * outbox recorded it. A message that waited or is retried goes behind the messages already due, so it does not keep
      * them from their turn (standard-link plan §10.28, D87).
-     * <p>A message whose partition key has an earlier message that waits for its retry or is in flight is not
-     * claimed: it stays behind that message, so the events of one key leave in their order (root
-     * BRX-RS-MESSAGE-027). The same goes for a message due before an earlier one of its key: it follows once that one
-     * has left. Other due messages of one key are claimed together, in order. This holds when several relays claim from
-     * the same outbox at once.</p>
+     * <p>A message whose type and partition key have an earlier message that waits for its retry or is in flight is not
+     * claimed: it stays behind that message, so the events of one type and key leave in their order (root
+     * BRX-RS-MESSAGE-027). The same goes for a message due before an earlier one of its type and key: it follows once
+     * that one has left. Other due messages of one type and key are claimed together, in order. This holds when several
+     * relays claim from the same outbox at once.</p>
      *
-     * <p>Messages of a left-out type stay pending and take no place in the batch, so a type the transport cannot take
-     * now does not hold back the others (standard-link plan §10.28). A later message of a left-out message's partition
-     * key stays behind it, whatever its type.</p>
+     * <p>No order is promised across types, so a type that cannot be sent holds back no other, not even one of the same
+     * key. Messages of a left-out type stay pending and take no place in the batch (standard-link plan §10.28).</p>
      *
      * @param relayOwner the claim token of this pass
      * @param now claim timestamp
@@ -76,7 +75,7 @@ public interface OutboxMessageStore {
     void releaseForRetry(String relayOwner, String messageId, OffsetDateTime availableAt, String errorCode);
 
     /**
-     * Hands a claimed message back untried, because an earlier message with its partition key failed in the
+     * Hands a claimed message back untried, because an earlier message of its type and partition key failed in the
      * same pass: it waits for that message. The claim's attempt is not counted.
      *
      * @param relayOwner the claim token the message was claimed under
@@ -87,7 +86,7 @@ public interface OutboxMessageStore {
     /**
      * Hands a claimed message back without counting the attempt, to be tried again at {@code availableAt}, because
      * the receiving side could not take it now, for example a subscriber whose database is down (Kafka design §14
-     * K11). Later messages of its partition key wait for it, as for a retry.
+     * K11). Later messages of its type and partition key wait for it, as for a retry.
      *
      * @param relayOwner the claim token the message was claimed under
      * @param messageId canonical message id

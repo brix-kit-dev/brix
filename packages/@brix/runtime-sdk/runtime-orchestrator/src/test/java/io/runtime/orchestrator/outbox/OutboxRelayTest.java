@@ -115,7 +115,7 @@ class OutboxRelayTest {
 
     @Test
     void aFailedMessageHoldsBackTheLaterMessagesOfItsKeyWithoutSpendingTheirAttempts() {
-        // Root BRX-RS-MESSAGE-027: the messages of one partition key leave in their order.
+        // Root BRX-RS-MESSAGE-027: the messages of one type and partition key leave in their order.
         InMemoryStore store = new InMemoryStore();
         OffsetDateTime now = OffsetDateTime.now(CLOCK);
         store.add("m-a", "key-1", now.minusSeconds(3));
@@ -134,6 +134,35 @@ class OutboxRelayTest {
         assertEquals(new OutboxRelayRunResult(3, 1, 1, 0), result);
         assertEquals(List.of("m-c"), published, "the other key goes on");
         assertEquals("PENDING", store.status("m-a"));
+        assertEquals("PENDING", store.status("m-b"));
+        assertEquals(0, store.attempts("m-b"), "m-b was handed back untried");
+    }
+
+    @Test
+    void aMessageWhoseClaimWasLostHoldsBackTheLaterOnesOfItsTypeAndKey() {
+        // Its lease ran out while the send went on, and another relay has it now. The later one must not leave from here
+        // before that relay has sent the earlier one.
+        InMemoryStore store = new InMemoryStore() {
+            @Override
+            public void releaseForRetry(String relayOwner, String messageId, OffsetDateTime availableAt, String errorCode) {
+                throw new IllegalStateException("message is not owned by relay");
+            }
+        };
+        OffsetDateTime now = OffsetDateTime.now(CLOCK);
+        store.add("m-a", "key-1", now.minusSeconds(3));
+        store.add("m-b", "key-1", now.minusSeconds(2));
+        store.add("m-c", "key-2", now.minusSeconds(1));
+        List<String> tried = new ArrayList<>();
+        OutboxRelay relay = relay(store, message -> {
+            tried.add(message.messageId());
+            if (message.messageId().equals("m-a")) {
+                throw new OutboxTransportException("KAFKA_TIMEOUT", "timeout", null);
+            }
+        });
+
+        relay.processDueBatch();
+
+        assertEquals(List.of("m-a", "m-c"), tried);
         assertEquals("PENDING", store.status("m-b"));
         assertEquals(0, store.attempts("m-b"), "m-b was handed back untried");
     }
@@ -318,21 +347,33 @@ class OutboxRelayTest {
     }
 
     @Test
-    void aMessageHandedBackBecauseItsTypeWaitsKeepsTheLaterMessagesOfItsKeyBehindIt() {
-        // Root BRX-RS-MESSAGE-027, whatever type the later message has: m-c must not overtake m-b.
+    void aMessageThatDoesNotLeaveHoldsBackNoOtherTypeOfItsKey() {
+        // Root BRX-RS-MESSAGE-027 orders the messages of one key within their type, and EventBusCapability promises no more:
+        // one type the broker refuses must not keep all that a tenant or an order sends from leaving.
         InMemoryStore store = new InMemoryStore();
         OffsetDateTime now = OffsetDateTime.now(CLOCK);
-        store.append(typed("m-a", "Refused", "key-1", now.minusSeconds(3)));
-        store.append(typed("m-b", "Refused", "key-2", now.minusSeconds(2)));
-        store.append(typed("m-c", "Taken", "key-2", now.minusSeconds(1)));
+        store.append(typed("refused", "Refused", "key-1", now.minusSeconds(6)));
+        store.append(typed("other-1", "Taken", "key-1", now.minusSeconds(5)));
+        store.append(typed("failed", "Failing", "key-2", now.minusSeconds(4)));
+        store.append(typed("other-2", "Taken", "key-2", now.minusSeconds(3)));
+        store.append(typed("behind", "Failing", "key-2", now.minusSeconds(2)));
         List<String> tried = new ArrayList<>();
-        OutboxRelay relay = relay(store, refusing("Refused", tried));
+        OutboxRelay relay = relay(store, message -> {
+            tried.add(message.messageId());
+            if (message.messageType().equals("Refused")) {
+                throw OutboxTransportException.typeUnavailable("KAFKA_ACCESS_DENIED", "denied", null);
+            }
+            if (message.messageType().equals("Failing")) {
+                throw new OutboxTransportException("KAFKA_TIMEOUT", "timeout", null);
+            }
+        });
 
         relay.processDueBatch();
 
-        assertEquals(List.of("m-a"), tried);
-        assertEquals("PENDING", store.status("m-c"));
-        assertEquals(0, store.attempts("m-c"));
+        assertEquals(List.of("refused", "other-1", "failed", "other-2"), tried, "a later one of the same type still waits");
+        assertEquals("PUBLISHED", store.status("other-1"));
+        assertEquals("PUBLISHED", store.status("other-2"));
+        assertEquals(0, store.attempts("behind"));
     }
 
     @Test

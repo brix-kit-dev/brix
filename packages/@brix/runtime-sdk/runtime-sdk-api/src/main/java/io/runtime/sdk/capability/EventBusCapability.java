@@ -42,8 +42,10 @@ import io.runtime.sdk.annotation.Since;
  * <h3>Ordering</h3>
  * <p>Subscribers see the events of one event type with the same partition key in the order they were published, one at a
  * time. Nothing else is ordered: not across event types, not across keys, which a host handles at the same time, and
- * BEST_EFFORT events only among those one host publishes. A subscriber that needs the order of one aggregate across
- * several event types compares an aggregate version the payloads carry (Kafka design D31).</p>
+ * BEST_EFFORT events only among those one host publishes. Two units of work that run at the same time have no order
+ * between them: either one's events may come first. Two changes of one versioned aggregate cannot both commit then, so
+ * theirs are in order. A subscriber that needs the order of one aggregate across several event types compares an
+ * aggregate version the payloads carry (Kafka design D31).</p>
  *
  * <h3>Usage Example</h3>
  * <pre>{@code

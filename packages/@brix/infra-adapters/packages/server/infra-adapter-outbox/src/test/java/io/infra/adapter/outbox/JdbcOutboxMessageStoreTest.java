@@ -118,7 +118,7 @@ class JdbcOutboxMessageStoreTest {
 
     @Test
     void aMessageWaitsBehindAnEarlierMessageOfItsKeyThatWaitsForItsRetry() {
-        // Root BRX-RS-MESSAGE-027: the events of one partition key leave in their order.
+        // Root BRX-RS-MESSAGE-027: the events of one type and partition key leave in their order.
         insert("a", "PENDING", 1, NOW.plusSeconds(30), null, "key-1", NOW.minusSeconds(30));
         insert("b", "PENDING", 0, NOW.minusSeconds(1), null, "key-1", NOW.minusSeconds(20));
         insert("c", "PENDING", 0, NOW.minusSeconds(1), null, "key-2", NOW.minusSeconds(10));
@@ -159,6 +159,42 @@ class JdbcOutboxMessageStoreTest {
     }
 
     @Test
+    void aBacklogBehindAMessageInFlightDoesNotFillTheBatch() {
+        // Another relay sends the first one. What waits for it cannot leave, so it must not take the places of the others.
+        insert("a", "IN_FLIGHT", 1, NOW.minusSeconds(50), NOW.plusSeconds(20), "key-1", NOW.minusSeconds(30));
+        for (int i = 1; i <= 10; i++) {
+            insert("b-" + i, "PENDING", 0, NOW.minusSeconds(40), null, "key-1", NOW.minusSeconds(29));
+        }
+        insert("e", "PENDING", 0, NOW.minusSeconds(20), null, "key-2", NOW.minusSeconds(26));
+
+        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 2, Set.of());
+
+        assertEquals(List.of("e"), claimed.stream().map(CanonicalOutboxMessage::messageId).toList());
+    }
+
+    @Test
+    void aLargeBacklogOfOneKeyIsClaimedInTime() {
+        // Compared with each other, these take the database minutes. It ends a relay's statement after 30 seconds, so
+        // nothing would leave any more (item 7 of 22, D403).
+        jdbcTemplate.update("""
+            INSERT INTO %s (message_id, event_id, message_kind, message_type, event_type, schema_version, reliability,
+                producer_plugin_id, scope, partition_key, occurred_at, correlation_id, payload, status, available_at,
+                attempt_count, created_at)
+            SELECT 'm-' || n, 'event-' || n, 'EVENT', 'Placed', 'Placed', '1.0.0', 'STANDARD', 'orders', 'PLATFORM', 'key-1',
+                   ?, 'corr', '{}', 'PENDING', ?, 0, ?
+              FROM generate_series(1, 20000) AS s(n)
+             ORDER BY n
+            """.formatted(table), timestamp(NOW.minusSeconds(60)), timestamp(NOW.minusSeconds(60)),
+            timestamp(NOW.minusSeconds(60)));
+
+        jdbcTemplate.setQueryTimeout(20);
+
+        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 3, Set.of());
+
+        assertEquals(List.of("m-1", "m-2", "m-3"), claimed.stream().map(CanonicalOutboxMessage::messageId).toList());
+    }
+
+    @Test
     void aTypeLeftOutIsNotClaimedAndTakesNoPlaceInTheBatch() {
         // Standard-link plan §10.28, D87: a backlog of a type the transport refuses does not hold the others back.
         insertTyped("a", "Refused", "key-1", NOW.minusSeconds(30));
@@ -174,27 +210,23 @@ class JdbcOutboxMessageStoreTest {
     }
 
     @Test
-    void aMessageLeftOutKeepsTheLaterMessagesOfItsKeyBehindIt() {
-        // Root BRX-RS-MESSAGE-027, whatever the later message's type is.
-        insertTyped("a", "Refused", "key-1", NOW.minusSeconds(30));
-        insertTyped("b", "Taken", "key-1", NOW.minusSeconds(20));
+    void aMessageThatCannotLeaveHoldsBackOnlyTheLaterOnesOfItsTypeAndKey() {
+        // Root BRX-RS-MESSAGE-027 orders the messages of one key within their type; no order is promised across types.
+        insertTyped("left-out", "Refused", "key-1", NOW.minusSeconds(40));
+        insertTyped("beside-left-out", "Taken", "key-1", NOW.minusSeconds(39));
+        insert("retried", "PENDING", 1, NOW.plusSeconds(30), null, "key-2", NOW.minusSeconds(30), "Failing");
+        insertTyped("beside-retried", "Taken", "key-2", NOW.minusSeconds(29));
+        insertTyped("behind-retried", "Failing", "key-2", NOW.minusSeconds(28));
+        insert("in-flight", "IN_FLIGHT", 1, NOW.minusSeconds(5), NOW.plusSeconds(20), "key-3", NOW.minusSeconds(20), "Slow");
+        insertTyped("beside-in-flight", "Taken", "key-3", NOW.minusSeconds(19));
+        insertTyped("behind-in-flight", "Slow", "key-3", NOW.minusSeconds(18));
 
-        assertEquals(List.of(), store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10, Set.of("Refused")));
-        assertEquals("PENDING", queryString("status", "b"));
-        assertEquals("0", queryString("attempt_count", "b"));
-    }
+        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 10, Set.of("Refused"));
 
-    @Test
-    void aMessageBehindALeftOutOneTakesNoPlaceInTheBatchEither() {
-        insertTyped("a", "Refused", "key-1", NOW.minusSeconds(30));
-        for (int i = 1; i <= 5; i++) {
-            insertTyped("b-" + i, "Taken", "key-1", NOW.minusSeconds(20));
-        }
-        insertTyped("c", "Taken", "key-2", NOW.minusSeconds(10));
-
-        List<CanonicalOutboxMessage> claimed = store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 1, Set.of("Refused"));
-
-        assertEquals(List.of("c"), claimed.stream().map(CanonicalOutboxMessage::messageId).toList());
+        assertEquals(List.of("beside-left-out", "beside-retried", "beside-in-flight"),
+            claimed.stream().map(CanonicalOutboxMessage::messageId).toList());
+        assertEquals("0", queryString("attempt_count", "behind-retried"));
+        assertEquals("0", queryString("attempt_count", "behind-in-flight"));
     }
 
     @Test
@@ -207,8 +239,8 @@ class JdbcOutboxMessageStoreTest {
 
     @Test
     void aParkedMessageHoldsNothingBackOfItsKeyAndLeavesAfterItsLaterMessagesWhenReplayed() {
-        // The exception to the order of a key that the events guide names: a parked message no longer holds the later
-        // messages of its key back, and replayed, it leaves after them.
+        // The exception to the order that the events guide names: a parked message no longer holds back the later messages
+        // of its type and key, and replayed, it leaves after them.
         insert("a", "PARKED", 6, NOW.minusSeconds(10), null, "key-1", NOW.minusSeconds(30));
         insert("b", "PENDING", 0, NOW.minusSeconds(1), null, "key-1", NOW.minusSeconds(20));
 

@@ -62,11 +62,11 @@ flowchart LR
 | Topic | Guarantee |
 |---|---|
 | Delivery | CRITICAL and STANDARD events are delivered **at least once** after the publisher commits, and never if it rolls back. With a persistent inbox, each handler applies an event **once**. |
-| Order | A subscriber sees the events of **one event type with the same partition key** (the event's routing key) in publish order, one at a time. While an event is retried, the later events of its key wait for it, and no others, unless the subscription [pauses](#when-one-event-after-another-fails): a host handles events of different keys at the same time (see [What runs at the same time](#what-runs-at-the-same-time)). **A parked event is the exception:** parked in the publisher's outbox or at a subscription, it holds nothing back. The later events of its key go on, and a replayed one arrives after them, possibly at the same time as the next one of its key. There is no order across event types or keys. `BEST_EFFORT` events keep their order only among those one host publishes. To order events of different types for one aggregate, or to ignore a replayed event that is older than what you have, put the aggregate's version in the payloads and compare it in the subscriber. |
+| Order | A subscriber sees the events of **one event type with the same partition key** (the event's routing key) in publish order, one at a time. Of two units of work that run at the same time, either one's events may come first, unless both change the same `@Version`ed row, where only one of them commits. While an event is retried, the later events of its type and key wait for it, and no others, unless the subscription [pauses](#when-one-event-after-another-fails): a host handles events of different keys at the same time (see [What runs at the same time](#what-runs-at-the-same-time)). **A parked event is the exception:** parked in the publisher's outbox or at a subscription, it holds nothing back. The later events of its type and key go on, and a replayed one arrives after them, possibly at the same time as the next one. There is no order across event types or keys. `BEST_EFFORT` events keep their order only among those one host publishes. To order events of different types for one aggregate, or to ignore a replayed event that is older than what you have, put the aggregate's version in the payloads and compare it in the subscriber. |
 | New subscriptions | A subscription starts at the moment it is first registered. It does not receive older events; a renamed `handlerId` is a new subscription. One that Kafka does not take at first can miss what was sent before Kafka took it, unless you set where it starts (see [Operating](#operating), a subscription Kafka does not take). For history, an operator republishes events that are still in the outbox (see [Operating](#operating)). |
 | Returning subscriptions | A subscription that no host ran for a while goes on where it stopped, with what its topic still holds (7 days by default). Kafka may have forgotten its position by then: it starts with the oldest event of the topic, which can be older than the subscription, and its inbox skips what it has applied and what an operator discarded. What is parked stays parked until an operator acts. |
-| Failures | A handler that throws is retried with exponential backoff and jitter. After the last attempt the event is **parked** for an operator, and the later events of its key go on. A handler that does not finish by its deadline counts as a failed attempt, even one that did its work and returned late: its writes and the inbox receipt roll back. So does a handler that cannot reach a service it calls. One that does not come back at all is parked at once, and the other events go on (see [A handler that does not come back](#a-handler-that-does-not-come-back)). When ten different events in a row are not done, the subscription pauses until one is, for 24 hours at most (see [When one event after another fails](#when-one-event-after-another-fails)). A command's handler can instead reject the command, which ends it without a retry (see [Providing a command](#providing-a-command)). |
-| Outages | If the subscriber's database is down or does not answer, or its plugin has not started yet, the events wait. If the brokers refuse writes (too few replicas, no leader, an ACL), the events of that type wait in the outbox and the other types go on. Attempts are not used up, and the event is delivered once the cause is gone. A wait has a limit, 24 hours by default: an event that has waited that long is parked, and the later events of its key go on. While Kafka cannot be reached at all, the relay pauses: nothing is tried, so nothing is parked. |
+| Failures | A handler that throws is retried with exponential backoff and jitter. After the last attempt the event is **parked** for an operator, and the later events of its type and key go on. A handler that does not finish by its deadline counts as a failed attempt, even one that did its work and returned late: its writes and the inbox receipt roll back. So does a handler that cannot reach a service it calls. One that does not come back at all is parked at once, and the other events go on (see [A handler that does not come back](#a-handler-that-does-not-come-back)). When ten different events in a row are not done, the subscription pauses until one is, for 24 hours at most (see [When one event after another fails](#when-one-event-after-another-fails)). A command's handler can instead reject the command, which ends it without a retry (see [Providing a command](#providing-a-command)). |
+| Outages | If the subscriber's database is down or does not answer, or its plugin has not started yet, the events wait. If the brokers refuse writes (too few replicas, no leader, an ACL), the events of that type wait in the outbox and the other types go on. Attempts are not used up, and the event is delivered once the cause is gone. A wait has a limit, 24 hours by default: an event that has waited that long is parked, and the later events of its type and key go on. While Kafka cannot be reached at all, the relay pauses: nothing is tried, so nothing is parked. |
 | Tenancy | A TENANT event is handled in its own tenant; a PLATFORM event in none. The runtime binds the producer, and refuses an event of a tenant the publishing unit of work does not reach: an event cannot claim another publisher or tenant. |
 | Contracts | Each event type has one publisher. Its payload has a versioned JSON schema, and subscribers name the schema range they accept. |
 
@@ -844,8 +844,8 @@ return CompletableFuture.completedFuture(new RefusedShipment(orderId, cancellati
   outbox in that transaction and leaves after the commit. If the transaction rolls back, it never leaves. A `GET`
   endpoint's unit of work is read-only, so it cannot send a command.
 - The second argument is the business key, here the order id. The owner applies one command per key from your plugin
-  in a tenant, so use the id of what the command is about. A third argument sets a partition key when the order of
-  commands should follow something else; by default it is the business key.
+  in a tenant, so use the id of what the command is about. Commands of one type with the same partition key run in the
+  order you sent them. It is the business key, unless you name another as the third argument.
 - Sending the key again with the same content is a harmless duplicate. Sending it with other content is a conflict:
   the owner does not run it, and you read `CONFLICT`. In the sample, refusing an order a second time with the other
   reason does that. Send new content with a key of its own.
@@ -920,7 +920,7 @@ command was sent for do not count.
 | | `on-behalf-of:<permission>` | A plugin may send it only while acting for a user who holds the permission. The sender's runtime checks the user at submission and the command records the user; the owner parks a command that names none |
 | `timeoutPolicyRef` | `command-standard` | The host's delivery deadline |
 | `retryPolicyRef` | `command-transient-retry` | A failed delivery is tried again, up to the host's attempts and after a backoff, and then parked |
-| `concurrencyPolicyRef` | `partition-serial` | One command at a time per partition key, in order, and commands of different keys at the same time. A parked command holds nothing back, as for events |
+| `concurrencyPolicyRef` | `partition-serial` | One command of the type at a time per partition key, in order, and commands of different keys at the same time. A parked command holds nothing back, as for events |
 | `idempotencyPolicyRef` | `command-key` | The inbox drops a repeated command id, and the idempotency table a repeated business key of the same sender and tenant: a duplicate with the same content, a conflict with other content. A rejected command takes no key |
 
 A provider names all six. A sender names only `commandType`, `versionRange` and `required`: its commands are
@@ -1078,7 +1078,7 @@ the host. After 24 hours the events are parked as without a pause.
 parked alert fires: watch `brix_outbox_waits_total`. The messages leave by themselves once the cause is gone. The pauses
 between the tries of a message double from `retry-backoff-base`, with jitter, up to a minute, so it leaves within about a
 minute. When Kafka cannot take a message, its whole type waits: the relay tries one message of the type at a time and
-sends the other types. `code` says why:
+sends the other types, also those of the same key. `code` says why:
 
 | Code | Cause |
 |---|---|
@@ -1113,10 +1113,10 @@ consumes nothing for a plugin it left out, so no wait begins there: the messages
 [A Plugin the Host Leaves Out](./deployment.md#a-plugin-the-host-leaves-out)).
 
 **The limit of a wait.** A message that has been refused for `brix.outbox.relay.max-wait` (24 hours by default) is parked
-with the code it waited for, and the parked alert fires. Replay it once the cause is gone. The later messages of its key
-have not been refused yet: they get a wait of their own and, once the cause is gone, go on ahead of the parked one. So a
-long outage parks one message of a key per limit. Each host counts its waits in memory, so a restart or a rebalance starts
-them again.
+with the code it waited for, and the parked alert fires. Replay it once the cause is gone. The later messages of its type
+and key have not been refused yet: they get a wait of their own and, once the cause is gone, go on ahead of the parked
+one. So a long outage parks one message of a type and key per limit. Each host counts its waits in memory, so a restart or
+a rebalance starts them again.
 
 Keep the limit below the retention of the event topics, or the host does not start: a record that waited longer would be
 gone before it could be parked. The limit says nothing about the records that still wait in Kafka behind it: a
@@ -1166,8 +1166,8 @@ curl -u alice -H 'Content-Type: application/json' -d '{"reason": "the plugin is 
 ```
 
 Event ids never change, so subscribers that already applied
-an event skip it through their inbox. A replayed message arrives after the messages of its key that went on while it
-was parked.
+an event skip it through their inbox. A replayed message arrives after the messages of its type and key that went on
+while it was parked.
 
 The inbox remembers an event for 30 days. Look at your data before you send or replay a message that was parked longer
 ago: it may have been applied before it was parked, and would be applied a second time. That happens when a handler

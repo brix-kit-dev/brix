@@ -53,7 +53,7 @@ import io.runtime.orchestrator.outbox.OutboxTransportException;
  * (standard-link plan §10.28):</p>
  * <ul>
  *   <li>a record Kafka can never take (too large, an invalid topic or record) fails permanently, so the relay parks
- *       it at once instead of holding its key back for every retry;</li>
+ *       it at once: the later messages of its type and key do not wait for every retry;</li>
  *   <li>brokers that cannot take writes now (too few replicas, no leader, a send that timed out, a topic that cannot
  *       be prepared) or that refuse this client (an ACL, its identity) are no fault of the message: it waits without
  *       spending an attempt, its type waits with it, and a broker fault makes the broker probe again before the

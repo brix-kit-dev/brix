@@ -57,7 +57,7 @@ public class OutboxTransportException extends RuntimeException {
     /**
      * Creates the exception of a delivery the receiving side cannot take now through no fault of the message, such as
      * a subscriber that has not started or whose database is down (Kafka design §14 K11). The relay hands the message
-     * back without spending an attempt, holds back its key and tries it again later.
+     * back without spending an attempt, holds back the later ones of its type and key and tries it again later.
      *
      * @param errorCode stable error code
      * @param message error message

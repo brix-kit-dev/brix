@@ -40,11 +40,11 @@ import io.runtime.orchestrator.outbox.ParkedOutboxMessage;
  *
  * <p>Messages leave in the order the database numbered them ({@code seq}, an identity column of the
  * canonical table), not by the producers' clocks. A message is claimed only while every earlier message
- * of its partition key that is still pending or in flight belongs to the same claim; the claim UPDATE
- * checks this itself, so two relays cannot split one key between them (root BRX-RS-MESSAGE-027). A claim does not
+ * of its type and partition key that is still pending or in flight belongs to the same claim; the claim UPDATE
+ * checks this itself, so two relays cannot split these between them (root BRX-RS-MESSAGE-027). A claim does not
  * choose rows by their reliability. A claimed row that does not form a canonical message, or holds a BEST_EFFORT
  * one, which never goes through an outbox, is parked with {@value #ERROR_INVALID_ROW} instead of failing the claim;
- * until then it holds the later messages of its key back as any other.</p>
+ * until then it holds the later messages of its type and key back as any other.</p>
  *
  * <p>A claim and a purge never wait for a row another transaction has locked, such as a message another relay is
  * claiming: they leave it out. The other one deals with it, or the next pass does.</p>
@@ -107,46 +107,41 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
         }
         String types = String.join(", ", Collections.nCopies(leftOutTypes.size(), "?"));
         String leftOut = leftOutTypes.isEmpty() ? "" : "AND m.message_type NOT IN (" + types + ")";
-        String behindLeftOut = leftOutTypes.isEmpty() ? "" : "OR (e.status IN (?, ?) AND e.message_type IN (" + types + "))";
-        List<Object> arguments = new ArrayList<>(List.of(STATUS_PENDING, timestamp(now), STATUS_IN_FLIGHT, timestamp(now)));
+        List<Object> arguments = new ArrayList<>(List.of(STATUS_IN_FLIGHT, STATUS_PENDING, STATUS_IN_FLIGHT));
         arguments.addAll(leftOutTypes);
-        arguments.addAll(List.of(STATUS_PENDING, timestamp(now), STATUS_IN_FLIGHT, timestamp(now), STATUS_PENDING,
-            STATUS_IN_FLIGHT));
-        if (!leftOutTypes.isEmpty()) {
-            arguments.addAll(List.of(STATUS_PENDING, STATUS_IN_FLIGHT));
-            arguments.addAll(leftOutTypes);
-        }
-        arguments.add(batchSize * CANDIDATES_PER_MESSAGE);
+        arguments.addAll(List.of(STATUS_PENDING, timestamp(now), STATUS_IN_FLIGHT, timestamp(now), timestamp(now),
+            batchSize * CANDIDATES_PER_MESSAGE));
         return transactionTemplate.execute(status -> {
-            // A message stays behind an earlier one of its partition key that waits for its retry or is in
-            // flight (root BRX-RS-MESSAGE-027). What has been due longest goes first, so a message that waited does not
-            // keep the others from their turn; a message due before an earlier one of its key waits for that one, or
-            // a backlog of its key would fill the batch without the earlier one that has to leave first.
-            // This statement does not lock: with a large backlog the database then has no fast plan for it.
+            // A message stays behind an earlier one of its type and partition key that waits for its retry or is in
+            // flight (root BRX-RS-MESSAGE-027); no order is promised across types. What has been due longest goes first, so
+            // a message that waited does not keep the others from their turn; a message due before an earlier one of its
+            // type and key waits for that one, or a backlog of these would fill the batch without the earlier one that has
+            // to leave first.
+            // One pass over what waits finds them: compared with every earlier one of its key, a backlog of few keys costs
+            // the database more than a statement may take, and nothing leaves any more. It does not lock, which would
+            // cost the same.
             List<Candidate> candidates = jdbcTemplate.query("""
-                SELECT m.message_id, m.partition_key, m.seq
-                  FROM %1$s m
+                SELECT w.message_id, w.partition_key, w.message_type, w.seq
+                  FROM (
+                        SELECT m.message_id, m.partition_key, m.message_type, m.seq, m.status, m.available_at, m.claim_until,
+                               MAX(m.available_at) OVER earlier AS due_before,
+                               MAX(CASE WHEN m.status = ? THEN m.claim_until END) OVER earlier AS claimed_before
+                          FROM %1$s m
+                         WHERE m.status IN (?, ?)
+                           %2$s
+                        WINDOW earlier AS (PARTITION BY m.partition_key, m.message_type ORDER BY m.seq
+                               ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)
+                       ) w
                  WHERE (
-                        (m.status = ? AND m.available_at <= ?)
-                     OR (m.status = ? AND m.claim_until < ?)
+                        (w.status = ? AND w.available_at <= ?)
+                     OR (w.status = ? AND w.claim_until < ?)
                    )
-                   %2$s
-                   AND NOT EXISTS (
-                        SELECT 1
-                          FROM %1$s e
-                         WHERE e.partition_key = m.partition_key
-                           AND e.seq < m.seq
-                           AND (
-                                (e.status = ? AND e.available_at > ?)
-                             OR (e.status = ? AND e.claim_until >= ?)
-                             OR (e.status IN (?, ?) AND e.available_at > m.available_at)
-                             %3$s
-                           )
-                   )
-                 ORDER BY m.available_at, m.seq
+                   AND (w.due_before IS NULL OR w.due_before <= w.available_at)
+                   AND (w.claimed_before IS NULL OR w.claimed_before < ?)
+                 ORDER BY w.available_at, w.seq
                  LIMIT ?
-                """.formatted(tableName, leftOut, behindLeftOut),
-                (rs, rowNum) -> new Candidate(rs.getString(1), rs.getString(2), rs.getLong(3)),
+                """.formatted(tableName, leftOut),
+                (rs, rowNum) -> new Candidate(rs.getString(1), rs.getString(2), rs.getString(3), rs.getLong(4)),
                 arguments.toArray());
             List<CanonicalOutboxMessage> claimed = new ArrayList<>();
             OffsetDateTime claimUntil = now.plus(leaseDuration);
@@ -155,8 +150,8 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
                     break;
                 }
                 // A message another transaction has locked is left out, not waited for: relays that claim at the same
-                // moment, each in an order of its own, would deadlock. Every earlier message of the key that is still
-                // pending or in flight must be ours already: another relay may hold one that this transaction cannot
+                // moment, each in an order of its own, would deadlock. Every earlier message of the type and key that is
+                // still pending or in flight must be ours already: another relay may hold one that this transaction cannot
                 // see as claimed yet.
                 int updated = jdbcTemplate.update("""
                     UPDATE %1$s
@@ -173,6 +168,7 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
                             SELECT 1
                               FROM %1$s e
                              WHERE e.partition_key = ?
+                               AND e.message_type = ?
                                AND e.seq < ?
                                AND e.status IN (?, ?)
                                AND NOT (e.status = ? AND e.claim_owner = ?)
@@ -187,6 +183,7 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
                     STATUS_IN_FLIGHT,
                     timestamp(now),
                     candidate.partitionKey(),
+                    candidate.messageType(),
                     candidate.seq(),
                     STATUS_PENDING,
                     STATUS_IN_FLIGHT,
@@ -585,7 +582,7 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
         return timestamp == null ? null : OffsetDateTime.ofInstant(timestamp.toInstant(), ZoneOffset.UTC);
     }
 
-    private record Candidate(String messageId, String partitionKey, long seq) {
+    private record Candidate(String messageId, String partitionKey, String messageType, long seq) {
     }
 
 }

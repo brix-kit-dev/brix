@@ -23,8 +23,8 @@ import io.runtime.orchestrator.outbox.ParkedOutboxMessage;
 
 /**
  * An owner outbox in memory, with the claim, lease, retry and park rules of the JDBC store: what has been due longest
- * is claimed first, a row waits behind an earlier row of its partition key that waits for its retry, is in flight or
- * came due later, a claim counts an attempt, an expired lease makes the row claimable again, and only the claimant may
+ * is claimed first, a row waits behind an earlier row of its type and partition key that waits for its retry, is in flight
+ * or came due later, a claim counts an attempt, an expired lease makes the row claimable again, and only the claimant may
  * finish it.
  */
 public final class InMemoryOutboxStore implements OutboxMessageStore {
@@ -53,8 +53,7 @@ public final class InMemoryOutboxStore implements OutboxMessageStore {
             }
             boolean due = row.status == Status.PENDING && !row.availableAt.isAfter(now);
             boolean expired = row.status == Status.IN_FLIGHT && row.claimUntil.isBefore(now);
-            if ((due || expired) && !leftOutTypes.contains(row.message.messageType())
-                    && !waitsBehind(row, now, leftOutTypes)) {
+            if ((due || expired) && !leftOutTypes.contains(row.message.messageType()) && !waitsBehind(row, now)) {
                 candidates.add(row);
             }
         }
@@ -223,19 +222,19 @@ public final class InMemoryOutboxStore implements OutboxMessageStore {
                 row.status == Status.PUBLISHED ? row.publishedAt : row.message.occurredAt()));
     }
 
-    /** Whether an earlier row of the same partition key waits for its retry or is in flight. */
-    private boolean waitsBehind(Row row, OffsetDateTime now, Set<String> leftOutTypes) {
+    /** Whether an earlier row of the same type and partition key waits for its retry or is in flight. */
+    private boolean waitsBehind(Row row, OffsetDateTime now) {
         for (Row earlier : rows) {
             if (earlier == row) {
                 return false;
             }
-            boolean sameKey = earlier.message.partitionKey().equals(row.message.partitionKey());
+            boolean sameLine = earlier.message.partitionKey().equals(row.message.partitionKey())
+                && earlier.message.messageType().equals(row.message.messageType());
             boolean waiting = earlier.status == Status.PENDING && earlier.availableAt.isAfter(now);
             boolean inFlight = earlier.status == Status.IN_FLIGHT && !earlier.claimUntil.isBefore(now);
             boolean open = earlier.status == Status.PENDING || earlier.status == Status.IN_FLIGHT;
             boolean dueLater = open && earlier.availableAt.isAfter(row.availableAt);
-            boolean leftOut = open && leftOutTypes.contains(earlier.message.messageType());
-            if (sameKey && (waiting || inFlight || dueLater || leftOut)) {
+            if (sameLine && (waiting || inFlight || dueLater)) {
                 return true;
             }
         }
