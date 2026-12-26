@@ -448,18 +448,22 @@ These limits keep one slow caller from keeping a thread for long, not many slow 
 
 So have the proxy in front of the host receive the whole body of a request before it passes the request on, with a
 limit on its size and on the time it takes to come, and let nobody reach the host past the proxy. A proxy that handles
-many connections on a few threads, as nginx, Caddy and HAProxy do, holds a slow caller at little cost, and the host gets
-the body at once:
+many connections on a few threads holds a slow caller at little cost, and the host gets the body at once:
 
 - nginx does so by default (`proxy_request_buffering on`); `client_max_body_size`, 1 MiB by default, limits the size,
-  and `client_body_timeout` each wait for the next bytes. It puts larger bodies on disk.
-- Caddy passes a body on as it comes, unless you set `request_buffers`, at least as large as the host's limit. It keeps
-  the bodies in memory: give it room for as many as may come at once.
+  and `client_body_timeout` each wait for the next bytes. A body longer than `client_body_buffer_size` waits on disk.
+- Caddy does so with `request_buffers`. Set it higher than `max_size`: Caddy passes a body on as soon as the buffer is
+  full, so with two equal values one that stops right there reaches the host unfinished. Leave the calls over HTTP/1
+  that have no body out, as `@noBody` does here: with the buffer Caddy ends them after `read_body`, also while the host
+  still works on the answer. The bodies wait in memory, each in up to twice its size: give Caddy room for as many as
+  may come at once. Use 2.11.6 or later: old versions let every chunked body through `@noBody`, or wait for ever for one
+  that comes over HTTP/3.
 
   ```caddyfile
   {
       servers {
           timeouts {
+              read_header 10s
               read_body 30s
           }
       }
@@ -469,14 +473,21 @@ the body at once:
       request_body {
           max_size 1MiB
       }
+      @noBody {
+          not protocol http/2+
+          not header_regexp Content-Length [1-9]
+          not header Transfer-Encoding *
+      }
+      reverse_proxy @noBody 127.0.0.1:8080
       reverse_proxy 127.0.0.1:8080 {
-          request_buffers 1MiB
+          request_buffers 2MiB
       }
   }
   ```
 
-- HAProxy: `option http-buffer-request` with `timeout http-request`; it waits for a body only until its buffer,
-  `tune.bufsize`, is full.
+- HAProxy waits for a body with `option http-buffer-request` and `timeout http-request`, but only until its buffer,
+  which holds the head of the request too, is full (`tune.bufsize`, 16 KiB by default), and passes a longer one on
+  unfinished. So it keeps slow callers from the host only when every request it lets through fits in there.
 
 Keep the management port off the network that callers reach.
 
