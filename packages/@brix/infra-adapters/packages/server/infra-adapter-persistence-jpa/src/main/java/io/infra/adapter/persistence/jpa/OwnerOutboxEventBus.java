@@ -35,6 +35,7 @@ import io.runtime.orchestrator.event.BestEffortEventSender;
 import io.runtime.orchestrator.event.MessagePayloads;
 import io.runtime.orchestrator.event.PayloadLimit;
 import io.runtime.orchestrator.event.PayloadSchemas;
+import io.runtime.orchestrator.event.SchemaTimeoutException;
 import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.sdk.capability.EventBusCapability;
@@ -291,7 +292,12 @@ final class OwnerOutboxEventBus implements EventBusCapability {
                 "size", String.valueOf(measured.bytes()),
                 "limit", String.valueOf(PayloadLimit.MAX_BYTES)), null);
         }
-        List<PayloadSchemas.Violation> violations = schemas.get(eventType).violations(measured.tree());
+        List<PayloadSchemas.Violation> violations;
+        try {
+            violations = schemas.get(eventType).violations(measured.tree());
+        } catch (SchemaTimeoutException late) {
+            throw refused(EventPublishException.Code.DEADLINE_EXCEEDED, event, "deadline_passed", late);
+        }
         if (!violations.isEmpty()) {
             log.warn("event=event.publish_refused code={} owner={} type={} event_id={} reason=schema_violation"
                 + " violations={}", EventPublishException.Code.PAYLOAD_INVALID.wireCode(), ownerId, eventType,

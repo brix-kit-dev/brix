@@ -37,10 +37,17 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 import tools.jackson.databind.JsonNode;
 
@@ -278,6 +285,29 @@ class TypedEndpointDispatcherTest {
 
         assertEquals(200, dispatcher.invoke("POST", "/api/test/limits", large("{\"address\":\"a@b.c\"}"), Map.of(),
             Map.of(), NO_TRACE).status());
+    }
+
+    @Test
+    void theLogSaysOfALateCheckWhereItWasAndHowLongItTookAndNothingOfTheRequest() {
+        ListAppender<ILoggingEvent> logged = new ListAppender<>();
+        logged.start();
+        List<Logger> loggers = Stream.of("io.runtime.orchestrator.endpoint", "com.networknt.schema")
+            .map(name -> (Logger) LoggerFactory.getLogger(name)).toList();
+        loggers.forEach(logger -> logger.addAppender(logged));
+        try {
+            assertThrows(EndpointDeadlineExceededException.class, () -> limits(Duration.ofMillis(500)).invoke("POST",
+                "/api/test/limits", bodyText("{\"address\":\"" + "@.".repeat(20_000) + " \"}"), Map.of(), Map.of(),
+                NO_TRACE));
+        } finally {
+            loggers.forEach(logger -> logger.detachAppender(logged));
+        }
+
+        List<String> lines = logged.list.stream().filter(line -> line.getLevel().isGreaterOrEqual(Level.WARN))
+            .map(ILoggingEvent::getFormattedMessage).toList();
+        assertEquals(1, lines.size(), lines::toString);
+        assertTrue(lines.get(0).matches("event=endpoint\\.schema_slow plugin=\\S+ endpoint=\\S+ took_ms=[1-9]\\d*"
+            + " cause=the call's time was up while the check was at the schema's pattern "
+            + Pattern.quote("^\\S+@\\S+\\.\\S+$")), lines::toString);
     }
 
     @Test

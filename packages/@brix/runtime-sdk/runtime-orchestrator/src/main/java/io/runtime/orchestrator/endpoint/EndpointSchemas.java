@@ -139,12 +139,12 @@ final class EndpointSchemas {
      * both lead back to it doubles them at each level of a request. The library's validators, each of which may use a
      * list of its own, keep their first errors only.
      */
-    private static final class Execution extends ExecutionContext {
+    static final class Execution extends ExecutionContext {
 
         /** How much of a place in a schema the log gets: one that leads back to itself has places of any length. */
         private static final int LONGEST_PLACE = 200;
 
-        private Execution(ExecutionConfig config) {
+        Execution(ExecutionConfig config) {
             super(config);
             setErrors(getErrors());
         }

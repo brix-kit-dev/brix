@@ -24,7 +24,7 @@
       "additionalProperties": false,
       "required": ["sku", "count"],
       "properties": {
-        "sku": { "type": "string", "x-brix-classification": "operational" },
+        "sku": { "type": "string", "pattern": "^\\S+$", "x-brix-classification": "operational" },
         "count": { "type": "integer", "format": "int32", "x-brix-classification": "operational" }
       }
     },

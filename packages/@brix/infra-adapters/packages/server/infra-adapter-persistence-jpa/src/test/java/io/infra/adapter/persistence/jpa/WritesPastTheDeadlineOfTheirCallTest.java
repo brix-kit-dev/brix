@@ -68,6 +68,8 @@ import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.PolicyAuditWriter;
 import io.runtime.orchestrator.persistence.PolicyUseRecord;
 import io.runtime.orchestrator.persistence.TenantAccessPolicy;
+import io.runtime.orchestrator.persistence.TenantScope;
+import io.runtime.orchestrator.persistence.TenantScopes;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.sdk.capability.IdGeneratorCapability;
 import io.runtime.sdk.capability.UnitOfWork;
@@ -203,6 +205,23 @@ class WritesPastTheDeadlineOfTheirCallTest {
 
             inCall(Duration.ofSeconds(30), () -> publishABestEffortEvent(context));
             assertEquals(1, sent.size(), "in time it leaves, as before");
+        });
+    }
+
+    @Test
+    void anEventWhosePayloadIsStillCheckedWhenTheTimeIsUpIsRefusedAsLate() {
+        // The check of a payload stops at the deadline in a schema's pattern, and the charge's schema has one.
+        onTheHost(context -> {
+            String ended = codeOf(() -> inCall(LONG_ENOUGH,
+                () -> TenantScopes.within(TenantScope.tenant(910001L), () -> anotherModule(context).required(() -> {
+                    pause(LONG_ENOUGH);
+                    context.getBean(OwnerPersistenceProvider.class).eventBusFor(OWNER).orElseThrow()
+                        .publishIntegration(new PayloadHostSettingsTest.ChargeRecordedEvent());
+                    return null;
+                }))));
+
+            assertEquals("event.deadline_exceeded", ended);
+            assertEquals(0, rows(context, OUTBOX));
         });
     }
 

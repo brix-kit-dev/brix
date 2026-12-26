@@ -87,8 +87,9 @@ public class EventPublishException extends BrixException {
         PAYLOAD_TOO_LARGE("event.payload_too_large", ErrorCategory.INTERNAL),
 
         /**
-         * A BEST_EFFORT event published outside a unit of work after the deadline of the call that publishes it: its
-         * caller has given up, so the event is not sent ({@link ErrorCategory#DEADLINE_EXCEEDED}, answered 504).
+         * A BEST_EFFORT event published outside a unit of work after the deadline of the call that publishes it, or an
+         * event whose payload is still checked against its schema then: the caller has given up, so the event is not
+         * sent ({@link ErrorCategory#DEADLINE_EXCEEDED}, answered 504).
          */
         DEADLINE_EXCEEDED("event.deadline_exceeded", ErrorCategory.DEADLINE_EXCEEDED);
 

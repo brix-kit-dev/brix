@@ -373,7 +373,7 @@ final class PlaceOrder implements EndpointHandler<PlaceOrderRequest, PlacedOrder
   characters, so the host tries every way to divide a long value between them, also where a `maxLength` refuses it;
   `^[^\s@]+@[^\s@]+$` reads the value once. Where two choices of a `oneOf` or an `anyOf` take the same member and lead back
   to it, each level of a request doubles the ways. The host tries until the call's deadline, answers 504, and the log
-  says where in the schema it was (`event=endpoint.schema_slow`).
+  says where in the schema it was and for how long (`event=endpoint.schema_slow`, `took_ms`).
 - Write the handler as a class that names `I`, in its `implements` clause or through a superclass or an interface:
   the runtime reads the request into it. Name `Void` for a request without parameters, and `JsonNode` or `ObjectNode`
   to take the checked request object itself. A lambda or a method reference names no `I`, and neither does `Object`:

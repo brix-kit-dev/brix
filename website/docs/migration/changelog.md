@@ -2590,9 +2590,10 @@ All notable changes to Brix Framework are documented here.
   `violations` of `endpoint.invalid_request` are 200 at most, and fewer when their paths are very long. The exponents of
   a request's numbers stand for 1,048,576 zeros in all at most; a number over that breaks the rule `type`. The check of
   a request against its schema ends with the call's deadline: the call is answered 504 `endpoint.deadline_exceeded`, and
-  the log says at which `pattern` or keyword it was (`event=endpoint.schema_slow`). Bodies longer than 16 KiB are read
-  into a tree and checked for as many calls at once as the host has processors. The others wait for their turn, no longer
-  than their deadline; a shorter body waits for none. See
+  the log says at which `pattern` or keyword it was and for how long (`event=endpoint.schema_slow`). An event whose
+  payload is still checked by then is refused with `event.deadline_exceeded`. Bodies longer than 16 KiB are read into a
+  tree and checked for as many calls at once as the host has processors. The others wait for their turn, no longer than
+  their deadline; a shorter body waits for none. See
   [Host settings](../guides/endpoints.md#host-settings-and-meters).
   - Host authors: `EndpointRequestBody` has a new method `receive(int longest)`, which receives the body and tells its
     length before the tree is built. One that does not implement it is read as before, and its bodies take no turns.

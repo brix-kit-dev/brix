@@ -251,18 +251,22 @@ final class TypedEndpoints {
         return type.asString("string");
     }
 
-    /** Checks a request or a response. The log says where in the schema a check was that the deadline has ended. */
+    /**
+     * Checks a request or a response. Of a check that the deadline has ended the log says where in the schema it was
+     * and how long it took: one that took long is slow, and one that did not began when the call's time was nearly up.
+     */
     private static List<EndpointSchemas.Violation> violations(EndpointRoute route, EndpointSchemas.Compiled schema,
             JsonNode tree) {
         if (RunningCall.over()) {
             // Not the schema's doing: the body has come late, or the handler has answered late.
             throw new EndpointDeadlineExceededException(route.endpointId());
         }
+        long begun = System.nanoTime();
         try {
             return EndpointSchemas.violations(schema, tree);
         } catch (SchemaTimeoutException late) {
-            log.warn("event=endpoint.schema_slow plugin={} endpoint={} cause={}", route.pluginId(), route.endpointId(),
-                late.getMessage());
+            log.warn("event=endpoint.schema_slow plugin={} endpoint={} took_ms={} cause={}", route.pluginId(),
+                route.endpointId(), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begun), late.getMessage());
             throw new EndpointDeadlineExceededException(route.endpointId(), late);
         }
     }
