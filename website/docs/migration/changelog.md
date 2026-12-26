@@ -2452,6 +2452,21 @@ All notable changes to Brix Framework are documented here.
   - Adapter authors: `SubscriptionDelivery.window` opens a `SubscriptionWindow`. `ReceivedRecord` gives its key, its time,
     its size and whether it is parked, and `EventSubscriptionTransport.parked` leaves out the subscriptions it cannot
     tell of.
+- **A subscription pauses when one event after another is not done** (root BRX-RS-RESILIENCE-002; standard-link plan
+  queue item 52, point 52h, D394). Since events of different keys no longer wait for each other, a broken handler would
+  have every event tried six times and parked within minutes. Now ten different events in a row that are not done pause
+  the subscription on that host. One event is tried after about 5 seconds, then after 10, 20, 40 and 60, and the
+  subscription goes on by itself as soon as one is done. A handler that is broken for eight hours costs about ten parked
+  events on each host, and up to ten an hour when the events have only a few keys. See
+  [When one event after another fails](../guides/events-and-commands.md#when-one-event-after-another-fails).
+  - A pause lasts 24 hours at most (`brix.outbox.relay.max-wait`). Then events are tried and parked as without it, until
+    one is done.
+  - A run of events that can never be handled pauses the subscription too, and the good ones behind them wait. For a
+    subscription that has such runs there is the new setting `brix.outbox.relay.subscriptions-without-pause`: the names
+    of those that never pause. `event=event.subscriptions_started` lists them under `without_pause`. A name that no
+    subscription of the host has is logged (`event=event.subscriptions_without_pause_unknown`) and changes nothing.
+  - New meter `brix.event.subscription.paused`: 1 while a subscription pauses on this host, and after a pause of 24 hours
+    until an event is done.
 - **A slow endpoint no longer takes the connections of all others** (root BRX-RS-RESILIENCE-003; review of 2026-12-25,
   finding 18; standard-link plan queue item 52, point 52i, D389). One endpoint whose calls took ten seconds had every
   connection the host has for new work, and the other tenants' pages waited for 4 to 17 seconds. Now a call begins only

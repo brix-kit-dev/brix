@@ -70,8 +70,9 @@ retries and restarts. Nothing else is ordered:
 - not the platform as a whole.
 
 **A parked message is the exception.** While a message is retried, the later messages of its key wait for it, and no
-others. Once it is parked, in the publisher's outbox or at a subscription, they go on without it, and if an operator
-replays it, it arrives after them.
+others, unless [one message after another fails](../guides/events-and-commands.md#when-one-event-after-another-fails).
+Once it is parked, in the publisher's outbox or at a subscription, they go on without it, and if an operator replays it,
+it arrives after them.
 
 When one aggregate publishes several event types and a subscriber needs their order, or must not apply a replayed
 older event over a newer one, the publisher puts the aggregate's version in each payload and the subscriber ignores
@@ -112,6 +113,7 @@ change once a plugin runs in production; see
 | The handler fails in any other way, or does not finish by its deadline | Its writes and the inbox receipt roll back. Its statements stop at the deadline, and a handler that returns after it does not commit. The message is retried with exponential backoff and jitter. A handler that has not returned five seconds after its deadline is not called again: its message is parked at once. |
 | Retries run out, or a permanent error (undecodable payload, unsupported schema) | The message is **parked**. The later messages of its key go on. |
 | The subscriber's database is down, the subscriber is not started, or the broker is unreachable | The message waits without using up attempts, and goes on when the cause is gone. |
+| Ten different messages of a subscription in a row are not done | The subscription pauses on that host. One message at a time is tried, after 5 seconds at first and a minute at most, until one is done. See [When one event after another fails](../guides/events-and-commands.md#when-one-event-after-another-fails). |
 
 Operators handle parked messages on the host's management port:
 - list them;

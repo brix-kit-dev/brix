@@ -567,6 +567,26 @@ class KafkaSubscriptionConsumerTest {
     }
 
     @Test
+    void aSubscriptionThatPausesSaysSoStaysInItsGroupAndGoesOnByItself() {
+        // Waits and connections design §3.2, D394: ten messages of ten keys are not done, one after another.
+        for (int number = 1; number <= 10; number++) {
+            subscriber.replies("evt-" + number, retryAfter(Duration.ofHours(1)));
+            topic.append(0, "order-" + number, envelope("evt-" + number));
+        }
+        start();
+        await("the gauge", () -> metrics.paused);
+        topic.append(1, envelope("evt-11"));
+
+        awaitPolls(5);
+        assertThat(subscriber.received()).hasSize(10);
+        assertThat(topic.members()).singleElement().satisfies(member -> assertThat(member.closed()).isFalse());
+
+        clock.advance(Duration.ofSeconds(5));
+        await("evt-11 committed", () -> topic.committed(1).equals(Optional.of(1L)));
+        await("the gauge", () -> !metrics.paused);
+    }
+
+    @Test
     void aSubscriptionWhoseHandlerDoesNotComeBackLeavesItsGroupUntilItsThreadsAreBack() {
         // Waits and connections design §3.2: one after the other, each thread given up five seconds after its deadline.
         List<Hold> handlers = Stream.of("evt-1", "evt-2", "evt-3", "evt-4").map(subscriber::holdPastItsDeadline).toList();
@@ -879,6 +899,7 @@ class KafkaSubscriptionConsumerTest {
         private volatile Duration stalled = Duration.ZERO;
         private volatile Duration parkingUnread = Duration.ZERO;
         private volatile int timesStuck;
+        private volatile boolean paused;
         private volatile Supplier<Duration> handlingFor;
         private volatile BooleanSupplier running;
 
@@ -900,6 +921,11 @@ class KafkaSubscriptionConsumerTest {
         @Override
         public void recordTimesStuck(int times) {
             timesStuck = times;
+        }
+
+        @Override
+        public void recordPaused(boolean pauses) {
+            paused = pauses;
         }
 
         @Override

@@ -231,15 +231,26 @@ public final class EventSubscriptionGroup implements SmartLifecycle {
         if (stopping) {
             return;
         }
+        List<String> names = subscriptions.stream().map(ConsumedSubscription::name).toList();
+        Set<String> withoutPause = new TreeSet<>(properties.getSubscriptionsWithoutPause());
         for (ConsumedSubscription subscription : subscriptions) {
             EventSubscriptionMetrics meters = metrics.forSubscription(subscription.name());
             subscriptionMetrics.put(subscription.name(), meters);
-            consumptions.put(subscription.name(),
-                broker.consume(subscription, new SubscriptionDelivery(subscription, delivery, policy, meters)));
+            SubscriptionDelivery deliveries = new SubscriptionDelivery(subscription, delivery, policy, meters);
+            if (withoutPause.contains(subscription.name())) {
+                deliveries = deliveries.withoutPause();
+            }
+            consumptions.put(subscription.name(), broker.consume(subscription, deliveries));
+        }
+        List<String> unknown = withoutPause.stream().filter(name -> !name.isBlank() && !names.contains(name)).toList();
+        if (!unknown.isEmpty()) {
+            // A plugin that was taken out must not keep the host from starting (root BRX-RS-RESILIENCE-004).
+            log.warn("event=event.subscriptions_without_pause_unknown names={} reason=no subscription of this host is called "
+                + "that; check brix.outbox.relay.subscriptions-without-pause", unknown);
         }
         consuming = true;
-        log.info("event=event.subscriptions_started subscriptions={}",
-            subscriptions.stream().map(ConsumedSubscription::name).toList());
+        log.info("event=event.subscriptions_started subscriptions={} without_pause={}", names,
+            names.stream().filter(withoutPause::contains).toList());
     }
 
     private void countParked() {

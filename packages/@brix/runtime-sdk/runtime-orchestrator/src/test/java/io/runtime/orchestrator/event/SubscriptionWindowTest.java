@@ -42,6 +42,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -80,8 +81,9 @@ class SubscriptionWindowTest {
     private final AtomicInteger tasks = new AtomicInteger();
     private final AtomicInteger stuck = new AtomicInteger();
     private final SubscriptionWindow window = window(true);
-    /** What the handler answers for a message, in this order, the last one ever after. Any other message it handles. */
+    /** What the handler answers for a message, in this order, the last one ever after, and for all others. */
     private final Map<String, Deque<Supplier<Outcome>>> handler = new ConcurrentHashMap<>();
+    private volatile Outcome others = Outcome.DELIVERED;
     /** The deliveries as {@code id#attempt}, with {@code ~times/seconds} when the message has waited. */
     private final List<String> delivered = new CopyOnWriteArrayList<>();
     /** What the parking place was given, as {@code id code attempts}. */
@@ -102,7 +104,7 @@ class SubscriptionWindowTest {
                 + (waited.times() == 0 ? "" : "~" + waited.times() + "/" + waited.sofar().toSeconds()));
             Deque<Supplier<Outcome>> answers = handler.get(id);
             if (answers == null) {
-                return Outcome.DELIVERED;
+                return others;
             }
             return (answers.size() > 1 ? answers.poll() : answers.peek()).get();
         });
@@ -163,7 +165,7 @@ class SubscriptionWindowTest {
         assertEquals(List.of("evt-1#1", "evt-1#2", "evt-1#2~1/3", "evt-1#2~2/7", "evt-2#1"),
             delivered.stream().filter(message -> !message.equals("evt-3#1")).toList(),
             "waiting for the subscriber costs no attempt");
-        assertEquals(new SubscriptionWindow.State(0, 0, Duration.ZERO, Duration.ZERO, 0), window.state());
+        assertEquals(new SubscriptionWindow.State(0, 0, Duration.ZERO, Duration.ZERO, 0, false), window.state());
     }
 
     @Test
@@ -241,7 +243,8 @@ class SubscriptionWindowTest {
         await(() -> delivered.size() == 4);
         assertEquals(Set.of("evt-6#1", "evt-5#1", "evt-4#1", "evt-3#1"), Set.copyOf(delivered));
         clock.advance(Duration.ofSeconds(9));
-        assertEquals(new SubscriptionWindow.State(6, 4, Duration.ofSeconds(9), Duration.ZERO, 0), window.state());
+        assertEquals(new SubscriptionWindow.State(6, 4, Duration.ofSeconds(9), Duration.ZERO, 0, false),
+            window.state());
         open.countDown();
         awaitRest();
         assertEquals(6, delivered.size());
@@ -409,7 +412,7 @@ class SubscriptionWindowTest {
         second.countDown();
         awaitRest();
         assertTrue(window.reads(1));
-        assertEquals(new SubscriptionWindow.State(0, 0, Duration.ZERO, Duration.ZERO, 0), window.state());
+        assertEquals(new SubscriptionWindow.State(0, 0, Duration.ZERO, Duration.ZERO, 0, false), window.state());
     }
 
     @Test
@@ -732,6 +735,191 @@ class SubscriptionWindowTest {
         assertEquals(Map.of(0, 1L), window.positions());
     }
 
+    @Test
+    void afterTenMessagesThatWereNotDoneOneIsTriedAtATimeUntilOneIsDone() throws Exception {
+        pauses();
+        others = new Outcome(SubscriptionDelivery.Kind.RETRY, FAILED, Duration.ofSeconds(1));
+        readOneByOne(0, 9);
+        assertFalse(window.state().paused());
+        readOneByOne(9, 10);
+        assertTrue(window.state().paused());
+
+        window.read(List.of(at(1, 0, "evt-1", "1"), at(1, 1, "evt-2", "2"), at(1, 2, "evt-3", "3")));
+        later(Duration.ofMillis(4999));
+        assertFalse(window.isAtWork(), "neither a new one starts nor one whose time has come");
+        later(Duration.ofMillis(1));
+        awaitRest();
+        assertEquals(11, delivered.size());
+
+        others = new Outcome(SubscriptionDelivery.Kind.WAIT, AWAY, Duration.ofSeconds(1));
+        later(Duration.ofSeconds(10));
+        awaitRest();
+        assertEquals(12, delivered.size());
+
+        others = Outcome.DELIVERED;
+        later(Duration.ofMillis(19_999));
+        assertFalse(window.isAtWork());
+        later(Duration.ofMillis(1));
+        awaitRest();
+        assertFalse(window.state().paused());
+        assertEquals(12 + 13, delivered.size(), "with the one that was done all go on");
+        assertEquals(Map.of(0, 10L, 1, 3L), window.positions());
+    }
+
+    @Test
+    void whatIsInItsHandlerWhenAPauseBeginsEndsAndIsATryToo() throws Exception {
+        pauses();
+        CountDownLatch slow = holds("slow");
+        window.read(List.of(at(1, 0, "slow")));
+        others = new Outcome(SubscriptionDelivery.Kind.RETRY, FAILED, Duration.ofSeconds(1));
+        IntStream.range(0, 10)
+            .forEach(offset -> window.read(List.of(at(0, offset, "evt-" + offset, "order-" + offset))));
+        await(() -> window.state().paused());
+        others = Outcome.DELIVERED;
+
+        later(Duration.ofSeconds(5));
+        assertEquals(1, window.state().handling(), "nothing is tried beside it");
+
+        slow.countDown();
+        awaitRest();
+        assertFalse(window.state().paused());
+        assertEquals(1 + 10 + 10, delivered.size());
+    }
+
+    @Test
+    void whatIsParkedAtOnceNeitherCountsNorBeginsTheRowAnew() throws Exception {
+        pauses();
+        others = new Outcome(SubscriptionDelivery.Kind.RETRY, FAILED, Duration.ofHours(1));
+        readOneByOne(0, 9);
+
+        window.read(IntStream.range(0, 12).<ReceivedRecord>mapToObj(offset -> at(1, offset, null)).toList());
+        awaitRest();
+        assertEquals(12, parked.size());
+        assertFalse(window.state().paused());
+
+        readOneByOne(9, 10);
+        assertTrue(window.state().paused());
+    }
+
+    @Test
+    void aTryThatIsParkedAtOnceOrDoesNotComeBackWasInVain() throws Exception {
+        pauses();
+        others = new Outcome(SubscriptionDelivery.Kind.RETRY, FAILED, Duration.ofHours(1));
+        readOneByOne(0, 10);
+        others = Outcome.DELIVERED;
+        neverReturns("evt-2");
+        window.read(List.of(at(1, 0, null, "1"), at(1, 1, "evt-2", "2"), at(1, 2, "evt-3", "3")));
+
+        later(Duration.ofSeconds(5));
+        awaitRest();
+        assertEquals(List.of("1-0 " + SubscriptionDelivery.ENVELOPE_INVALID + " 1"), parked);
+        later(Duration.ofMillis(9999));
+        assertFalse(window.isAtWork());
+
+        later(Duration.ofMillis(1));
+        awaitRest();
+        assertEquals("evt-2 " + EventDelivery.HANDLER_STUCK + " 1", parked.get(1));
+        later(Duration.ofMillis(19_999));
+        assertFalse(window.isAtWork());
+
+        later(Duration.ofMillis(1));
+        awaitRest();
+        assertEquals("evt-3#1", delivered.get(delivered.size() - 1));
+        assertFalse(window.state().paused());
+    }
+
+    @Test
+    void theRowStaysWhenPartitionsMoveAndAnotherIsTriedWhenTheTriedOneIsTheNextHostsOrParkedAlready() throws Exception {
+        pauses();
+        others = new Outcome(SubscriptionDelivery.Kind.RETRY, FAILED, Duration.ofHours(1));
+        readOneByOne(0, 9);
+        window.drop(List.of(0));
+        has(window, 0);
+        readOneByOne(0, 9);
+        assertFalse(window.state().paused(), "they are the same nine messages");
+        readOneByOne(9, 10);
+        assertTrue(window.state().paused());
+
+        parkedBefore.add("evt-1");
+        CountDownLatch moves = holds("evt-2");
+        CountDownLatch next = holds("evt-3");
+        window.read(List.of(at(1, 0, "evt-1", "1"), at(1, 1, "evt-2", "2"), at(2, 0, "evt-3", "3")));
+        later(Duration.ofSeconds(5));
+        await(() -> delivered.contains("evt-2#1"));
+        window.drop(List.of(1));
+        moves.countDown();
+        await(() -> delivered.contains("evt-3#1"));
+
+        assertTrue(window.state().paused(), "what came of the one before does not count");
+        assertFalse(delivered.contains("evt-1#1"));
+        next.countDown();
+        awaitRest();
+        assertFalse(window.state().paused());
+    }
+
+    @Test
+    void aPauseHoldsBackNoOtherSubscriptionOfThePlugin() throws Exception {
+        pauses();
+        SubscriptionWindow another = window(true);
+        has(another, 0);
+        others = new Outcome(SubscriptionDelivery.Kind.RETRY, FAILED, Duration.ofHours(1));
+        readOneByOne(0, 10);
+        others = Outcome.DELIVERED;
+        try {
+            another.read(List.of(at(0, 0, "other-1", "1"), at(0, 1, "other-2", "2")));
+
+            await(() -> delivered.contains("other-1#1") && delivered.contains("other-2#1"));
+            assertTrue(window.state().paused());
+        } finally {
+            another.close();
+        }
+    }
+
+    @Test
+    void inAPauseNewMessagesAndThoseThatFailedTakeTurnsWhateverTheOthersOfThePluginDo() throws Exception {
+        pauses();
+        SubscriptionWindow another = window(true);
+        has(another, 0);
+        others = new Outcome(SubscriptionDelivery.Kind.RETRY, FAILED, Duration.ofSeconds(1));
+        readOneByOne(0, 10);
+        window.read(IntStream.range(0, 5).<ReceivedRecord>mapToObj(each -> at(1, each, "new-" + each, "new-" + each))
+            .toList());
+        try {
+            for (int waits = 0; waits < 4; waits++) {
+                String id = "other-" + waits;
+                answers(id, () -> Outcome.DELIVERED);
+                another.read(List.of(at(0, waits, id, id)));
+                await(() -> delivered.contains(id + "#1"));
+                later(Duration.ofSeconds(5).multipliedBy(1L << waits));
+                awaitRest();
+            }
+        } finally {
+            another.close();
+        }
+
+        assertEquals(List.of("bad-0#2", "new-0#1", "bad-1#2", "new-1#1"),
+            delivered.stream().skip(10).filter(id -> !id.startsWith("other-")).toList());
+    }
+
+    @Test
+    void afterTheLongestPauseItStillShowsUntilAMessageIsDone() throws Exception {
+        pauses();
+        others = new Outcome(SubscriptionDelivery.Kind.RETRY, FAILED, Duration.ofHours(1));
+        readOneByOne(0, 10);
+
+        later(Duration.ofHours(24));
+        window.kept(window.positions());
+        awaitRest();
+        assertEquals(20, delivered.size(), "all are tried again, as without a pause");
+        assertTrue(window.state().paused());
+
+        others = Outcome.DELIVERED;
+        later(Duration.ofHours(1));
+        window.kept(window.positions());
+        awaitRest();
+        assertFalse(window.state().paused());
+    }
+
     private SubscriptionWindow window(boolean keepsInbox) {
         return new SubscriptionWindow(INVOICES, delivery, places, keepsInbox, STANDSTILL, clock, workers());
     }
@@ -761,6 +949,22 @@ class SubscriptionWindowTest {
      */
     private void awaitRest() throws InterruptedException {
         await(() -> tasks.get() == stuck.get() && !window.isAtWork());
+    }
+
+    /** The subscription pauses, for 5 seconds before the first try and twice the time before each further one. */
+    private void pauses() {
+        when(delivery.pauses()).thenReturn(true);
+        when(delivery.waitAfter(anyInt()))
+            .thenAnswer(call -> Duration.ofSeconds(5).multipliedBy(1L << call.<Integer>getArgument(0) - 1));
+        when(delivery.longestWait()).thenReturn(Duration.ofHours(24));
+    }
+
+    /** Reads messages of the first partition, each of its own key and only once the one before it has been tried. */
+    private void readOneByOne(int from, int to) throws InterruptedException {
+        for (int offset = from; offset < to; offset++) {
+            window.read(List.of(at(0, offset, "bad-" + offset, "bad-" + offset)));
+            awaitRest();
+        }
     }
 
     /** These partitions are the host's, and it knows what is parked of them. */

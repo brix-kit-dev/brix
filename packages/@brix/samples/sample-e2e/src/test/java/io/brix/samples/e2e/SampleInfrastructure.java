@@ -213,10 +213,18 @@ final class SampleInfrastructure {
 
     /** Writes a record to one of this run's topics, as a program other than the platform does. */
     void send(String topic, String key, String value) throws Exception {
+        send(topic, Map.of(key, value));
+    }
+
+    /** Writes a record for each key to one of this run's topics, in the order of the map. */
+    void send(String topic, Map<String, String> values) throws Exception {
         Map<String, Object> configs = Map.of(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBrokersAsString());
         try (KafkaProducer<String, String> producer =
                 new KafkaProducer<>(configs, new StringSerializer(), new StringSerializer())) {
-            producer.send(new ProducerRecord<>(topic, key, value)).get(WAIT.toSeconds(), TimeUnit.SECONDS);
+            for (Map.Entry<String, String> each : values.entrySet()) {
+                producer.send(new ProducerRecord<>(topic, each.getKey(), each.getValue()))
+                    .get(WAIT.toSeconds(), TimeUnit.SECONDS);
+            }
         }
     }
 

@@ -121,7 +121,8 @@ class OutboxRelayAutoConfigurationTest {
             context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("relay", Map.of(
                 "brix.outbox.relay.enabled", "true",
                 "brix.outbox.relay.owner", "enterprise-shell",
-                "brix.outbox.relay.transport", "kafka")));
+                "brix.outbox.relay.transport", "kafka",
+                "brix.outbox.relay.subscriptions-without-pause", "app-a.handler.v1, app-b.handler.v1")));
             context.registerBean(MeterRegistry.class, SimpleMeterRegistry::new);
             context.registerBean(OutboxStoreRegistry.class,
                 () -> () -> Map.of("platform_tenant_outbox", new EmptyOutboxMessageStore()));
@@ -133,6 +134,8 @@ class OutboxRelayAutoConfigurationTest {
             context.register(OutboxRelayAutoConfiguration.class);
             context.refresh();
 
+            assertEquals(List.of("app-a.handler.v1", "app-b.handler.v1"),
+                context.getBean(OutboxRelayProperties.class).getSubscriptionsWithoutPause());
             assertTrue(context.getBean(OutboxRelayGroup.class).isRunning());
             assertTrue(context.getBean(EventSubscriptionGroup.class).isRunning());
             assertFalse(context.getBean(EventSubscriptionGroup.class).isReady(), "nothing is consumed before the plugins start");

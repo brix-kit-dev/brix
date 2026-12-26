@@ -59,6 +59,7 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
  *   thread after another: other hosts may go on, and the broker keeps what nobody takes. Threads of messages that were in
  *   handlers together count as one time: what they all wait for may be away for a moment only. A time counts until its
  *   threads are back and an hour has passed.</li>
+ *   <li>When one message after another is not done the subscription pauses on this host: {@link SubscriptionPause}.</li>
  *   <li>What comes of a delivery whose partition has moved meanwhile does not count: the message is the next host's.</li>
  *   <li>A host that stood still for longer than the group waits for a member may have lost its partitions without knowing.
  *   It starts nothing and parks nothing until the broker has taken a position from it. A host that only does not reach
@@ -117,6 +118,9 @@ public final class SubscriptionWindow {
     /** The deliveries whose threads were given up and count, and how often that has happened so far, counted or not. */
     private final List<Turn> givenUp = new ArrayList<>();
     private int timesGivenUp;
+    private final SubscriptionPause pause;
+    /** Whether the last message that started had failed before. */
+    private boolean lastAgain;
     private boolean stopped;
     private Instant readLast;
     /** Whether the broker has to take a position before anything starts, after a standstill. */
@@ -149,6 +153,7 @@ public final class SubscriptionWindow {
         this.standstill = Objects.requireNonNull(standstill, "standstill must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
         this.workers = Objects.requireNonNull(workers, "workers must not be null");
+        this.pause = new SubscriptionPause(subscription, delivery);
         this.readLast = clock.instant();
         places.join(subscription.pluginId(), line);
     }
@@ -369,7 +374,8 @@ public final class SubscriptionWindow {
         Instant now = clock.instant();
         return new State(partitions.values().stream().mapToInt(partition -> partition.unfinished.size()).sum(), turns.size(),
             turns.isEmpty() ? Duration.ZERO : Duration.between(turns.iterator().next().since, now),
-            failing.isEmpty() ? Duration.ZERO : Duration.between(failing.first().failedFirst, now), timesStuck());
+            failing.isEmpty() ? Duration.ZERO : Duration.between(failing.first().failedFirst, now), timesStuck(),
+            pause.isUnsolved());
     }
 
     /**
@@ -380,8 +386,11 @@ public final class SubscriptionWindow {
      * @param handlingFor how long the one that has been there longest has been in its handler
      * @param failingFor how long ago the message failed first that has been failing longest
      * @param timesStuck how often threads were given up that count against the subscription
+     * @param paused whether the subscription pauses, since one message after another was not done, or has paused for as
+     *     long as it may and none was done since
      */
-    public record State(int unfinished, int handling, Duration handlingFor, Duration failingFor, int timesStuck) {
+    public record State(int unfinished, int handling, Duration handlingFor, Duration failingFor, int timesStuck,
+            boolean paused) {
     }
 
     private void add(ReceivedRecord record) {
@@ -448,24 +457,31 @@ public final class SubscriptionWindow {
     }
 
     /**
-     * Takes out the message that is next, if one may start now; the places ask for it. Of those not tried yet the oldest
-     * is next, of those that have failed the one whose time came first.
+     * Takes out the message that is next, if one may start now; the places ask for it. In a pause, where one at a time is
+     * tried, those not tried yet and those that have failed take turns here: whose turn it is among all of the plugin's
+     * says nothing about this subscription's own.
      */
     private synchronized Turn next(boolean again) {
-        if (stopped || !isSteady() || !mayJoin()) {
+        Instant now = clock.instant();
+        if (stopped || !isSteady() || !mayJoin() || !pause.lets(!turns.isEmpty(), now)) {
             return null;
         }
-        Entry first = partitions.values().stream().filter(partition -> partition.starts)
-            .map(partition -> partition.first(again)).filter(Objects::nonNull)
-            .min(again ? DUE_FIRST : OLDEST_FIRST).orElse(null);
-        Instant now = clock.instant();
-        if (first == null || now.isBefore(first.due)) {
+        Entry first = first(again, now);
+        if (first == null || pause.isOn() && again == lastAgain && first(!again, now) != null) {
             return null;
         }
         first.partition.waiting(again).remove(first);
-        Turn turn = new Turn(first, now, timesGivenUp);
+        lastAgain = again;
+        Turn turn = new Turn(first, now, timesGivenUp, pause.isOn());
         turns.add(turn);
         return turn;
+    }
+
+    /** The one that may start first now: of those not tried yet the oldest, of those that have failed the longest due. */
+    private Entry first(boolean again, Instant now) {
+        return partitions.values().stream().filter(partition -> partition.starts)
+            .map(partition -> partition.first(again)).filter(Objects::nonNull)
+            .min(again ? DUE_FIRST : OLDEST_FIRST).filter(entry -> !now.isBefore(entry.due)).orElse(null);
     }
 
     /** Delivers a message, unless it is parked already. */
@@ -487,10 +503,11 @@ public final class SubscriptionWindow {
             ended(now, () -> escaped = failure);
             return;
         }
-        ended(now, () -> settle(now.entry, outcome));
+        ended(now, () -> settle(now, outcome));
     }
 
-    private void settle(Entry entry, SubscriptionDelivery.Outcome outcome) {
+    private void settle(Turn turn, SubscriptionDelivery.Outcome outcome) {
+        Entry entry = turn.entry;
         switch (outcome.kind()) {
             case DELIVERED -> finished(entry);
             case PARK -> parkAs(entry, outcome.errorCode());
@@ -504,6 +521,14 @@ public final class SubscriptionWindow {
                 failed(entry, outcome.delay());
                 entry.partition.failed.add(entry);
             }
+        }
+        Instant now = clock.instant();
+        if (outcome.kind() == SubscriptionDelivery.Kind.DELIVERED) {
+            pause.done(now);
+        } else if (turn.inPause) {
+            pause.triedInVain(now);
+        } else if (outcome.kind() != SubscriptionDelivery.Kind.PARK) {
+            pause.notDone(entry.record, outcome.errorCode(), now);
         }
     }
 
@@ -587,6 +612,9 @@ public final class SubscriptionWindow {
             }
             if (!stuck.entry.dropped) {
                 parkAs(stuck.entry, SubscriptionDelivery.stuck(subscription));
+                if (stuck.inPause) {
+                    pause.triedInVain(stuck.givenUpAt);
+                }
             }
             notifyAll();
         }
@@ -781,18 +809,21 @@ public final class SubscriptionWindow {
         private final Instant since;
         /** How often threads had been given up when it began: those with the same number were in handlers together. */
         private final int givenUpBefore;
+        /** Whether the subscription paused when it began, so that it is the one message that is tried. */
+        private final boolean inPause;
         private DeliveryPlaces.Place place;
         private Instant givenUpAt;
         /** Whether the thread is back after it was given up. */
         private boolean back;
 
-        Turn(Entry entry, Instant now, int givenUpBefore) {
+        Turn(Entry entry, Instant now, int givenUpBefore, boolean inPause) {
             this.entry = entry;
             this.attempt = entry.attempt;
             this.waited = entry.failedFirst == null ? SubscriptionDelivery.Waited.NOT_YET
                 : new SubscriptionDelivery.Waited(entry.waits, Duration.between(entry.failedFirst, now));
             this.since = now;
             this.givenUpBefore = givenUpBefore;
+            this.inPause = inPause;
         }
 
         @Override

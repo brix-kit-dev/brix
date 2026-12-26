@@ -7,6 +7,7 @@
 package io.runtime.orchestrator.outbox;
 
 import java.time.Duration;
+import java.util.List;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -67,6 +68,13 @@ public class OutboxRelayProperties {
      * of the event topics.
      */
     private Duration maxWait = OutboxRelayPolicy.DEFAULT_MAX_WAIT;
+
+    /**
+     * The subscriptions that go on when ten different messages in a row are not done, instead of pausing (waits and
+     * connections design §3.2, D394), by the names that the alert and the metrics have for them, such as
+     * {@code sample-shipping.sample-shipping.prepare-shipment.v1}. For those whose messages often fail by themselves.
+     */
+    private List<String> subscriptionsWithoutPause = List.of();
 
     /**
      * Fixed delay between polling passes.
@@ -140,6 +148,14 @@ public class OutboxRelayProperties {
 
     public void setMaxWait(Duration maxWait) {
         this.maxWait = maxWait;
+    }
+
+    public List<String> getSubscriptionsWithoutPause() {
+        return subscriptionsWithoutPause;
+    }
+
+    public void setSubscriptionsWithoutPause(List<String> subscriptionsWithoutPause) {
+        this.subscriptionsWithoutPause = subscriptionsWithoutPause;
     }
 
     public Duration getPollDelay() {

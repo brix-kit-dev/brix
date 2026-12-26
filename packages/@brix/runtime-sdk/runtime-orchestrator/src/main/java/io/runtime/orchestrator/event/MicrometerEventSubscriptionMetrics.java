@@ -54,6 +54,11 @@ public final class MicrometerEventSubscriptionMetrics implements EventSubscripti
      * once; at four the host leaves the subscription's group.
      */
     public static final String TIMES_STUCK = "brix.event.subscription.times.stuck";
+    /**
+     * 1 while the subscription pauses on this host, since one record after another was not done, and after the longest
+     * pause until one is done; 0 otherwise.
+     */
+    public static final String PAUSED = "brix.event.subscription.paused";
     /** How long the record has been in its handler that has been there longest (Kafka design §14 K10). */
     public static final String HANDLING_AGE = "brix.event.subscription.handling.age";
     /** 1 while the subscription's consumer is consuming, 0 when it has stopped. */
@@ -68,6 +73,7 @@ public final class MicrometerEventSubscriptionMetrics implements EventSubscripti
     private final AtomicLong parkingUnreadSeconds = new AtomicLong();
     private final AtomicLong stalledSeconds = new AtomicLong();
     private final AtomicLong timesStuck = new AtomicLong();
+    private final AtomicLong paused = new AtomicLong();
     private final AtomicReference<Supplier<Duration>> handlingFor = new AtomicReference<>();
     private final AtomicReference<BooleanSupplier> running = new AtomicReference<>();
 
@@ -128,6 +134,10 @@ public final class MicrometerEventSubscriptionMetrics implements EventSubscripti
             .description("How often threads of the subscription's handler were given up on this host")
             .tag("subscription", subscription)
             .register(registry);
+        Gauge.builder(PAUSED, paused, AtomicLong::get)
+            .description("Whether the subscription pauses on this host, or did so for as long as it may in vain")
+            .tag("subscription", subscription)
+            .register(registry);
     }
 
     @Override
@@ -175,6 +185,11 @@ public final class MicrometerEventSubscriptionMetrics implements EventSubscripti
     @Override
     public void recordTimesStuck(int times) {
         timesStuck.set(times);
+    }
+
+    @Override
+    public void recordPaused(boolean pauses) {
+        paused.set(pauses ? 1 : 0);
     }
 
     /**

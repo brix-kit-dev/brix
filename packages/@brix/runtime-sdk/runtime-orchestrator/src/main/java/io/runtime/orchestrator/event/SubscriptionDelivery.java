@@ -48,6 +48,7 @@ public final class SubscriptionDelivery {
     private final OutboxRelayPolicy policy;
     private final IntFunction<Duration> jitter;
     private final EventSubscriptionMetrics metrics;
+    private final boolean pauses;
 
     /**
      * Creates the delivery of one subscription with random jitter.
@@ -80,11 +81,32 @@ public final class SubscriptionDelivery {
             OutboxRelayPolicy policy,
             IntFunction<Duration> jitter,
             EventSubscriptionMetrics metrics) {
+        this(subscription, delivery, policy, jitter, metrics, true);
+    }
+
+    private SubscriptionDelivery(
+            ConsumedSubscription subscription,
+            EventDelivery delivery,
+            OutboxRelayPolicy policy,
+            IntFunction<Duration> jitter,
+            EventSubscriptionMetrics metrics,
+            boolean pauses) {
         this.subscription = Objects.requireNonNull(subscription, "subscription must not be null");
         this.delivery = Objects.requireNonNull(delivery, "delivery must not be null");
         this.policy = Objects.requireNonNull(policy, "policy must not be null");
         this.jitter = Objects.requireNonNull(jitter, "jitter must not be null");
         this.metrics = Objects.requireNonNull(metrics, "metrics must not be null");
+        this.pauses = pauses;
+    }
+
+    /** The same delivery for a subscription that does not pause, however many of its messages are not done. */
+    SubscriptionDelivery withoutPause() {
+        return new SubscriptionDelivery(subscription, delivery, policy, jitter, metrics, false);
+    }
+
+    /** Whether the subscription pauses when one message after another is not done ({@link SubscriptionPause}). */
+    boolean pauses() {
+        return pauses;
     }
 
     public ConsumedSubscription subscription() {
@@ -183,17 +205,31 @@ public final class SubscriptionDelivery {
      * though: parked, the record is seen, and stays when the topic's retention would have taken it.
      */
     private Outcome waitOrPark(CanonicalOutboxMessage message, String errorCode, int attempt, Waited waited) {
-        if (waited.sofar().compareTo(policy.maxWait()) >= 0) {
+        if (waited.sofar().compareTo(longestWait()) >= 0) {
             log.warn("event=event.wait_limit_reached subscription={} type={} event_id={} code={} waited_s={}",
                 subscription.name(), message.messageType(), message.eventId(), errorCode, waited.sofar().toSeconds());
             return Outcome.park(errorCode);
         }
-        int times = waited.times() + 1;
-        Duration wait = policy.waitAfter(times).plus(jitter.apply(times));
+        Duration wait = waitAfter(waited.times() + 1);
         metrics.recordRetry(message.messageType(), OWNER_UNAVAILABLE);
         log.info("event=event.subscriber_waiting subscription={} type={} event_id={} code={} attempt={} delay_ms={}",
             subscription.name(), message.messageType(), message.eventId(), errorCode, attempt, wait.toMillis());
         return Outcome.waitFor(OWNER_UNAVAILABLE, wait);
+    }
+
+    /**
+     * How long the subscriber is waited for before the next try, jitter included.
+     *
+     * @param times how often it has been waited for, this time included
+     * @return the time
+     */
+    Duration waitAfter(int times) {
+        return policy.waitAfter(times).plus(jitter.apply(times));
+    }
+
+    /** How long the subscriber is waited for at most. */
+    Duration longestWait() {
+        return policy.maxWait();
     }
 
     private Outcome failed(CanonicalOutboxMessage message, String errorCode, boolean permanent, int attempt) {

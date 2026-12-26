@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -25,6 +26,7 @@ import java.util.stream.IntStream;
 
 import javax.sql.DataSource;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,13 +46,14 @@ import org.springframework.test.context.DynamicPropertySource;
 import io.runtime.orchestrator.bootstrap.RuntimeShellBootstrap;
 import io.runtime.orchestrator.event.ConsumedSubscription;
 import io.runtime.orchestrator.event.EventsEndpoint;
+import io.runtime.orchestrator.event.MicrometerEventSubscriptionMetrics;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Events of different keys do not wait for each other, also in one partition, end to end on PostgreSQL and Kafka (review
- * of 2026-12-25, finding 19; waits and connections design §3.2, D395). An event that keeps failing holds up only what
- * comes after it with the same key, until it is parked. And two handlers that change one row side by side keep both
- * changes.
+ * of 2026-12-25, finding 19; waits and connections design §3.2, D394, D395). An event that keeps failing holds up only
+ * what comes after it with the same key, until it is parked. When one event after another fails, their subscription
+ * pauses, and none is parked. And two handlers that change one row side by side keep both changes.
  *
  * <p>Every topic has one partition here, and an event that fails is tried once more, ten seconds later.</p>
  */
@@ -87,6 +90,11 @@ class SampleKeysApartEndToEndTest {
     private static final String FAILS = "bad00000000000000000000000000001";
     private static final AtomicInteger TRIES = new AtomicInteger();
 
+    /** The trace of the events whose handler fails while it is broken, and how often it was tried with them. */
+    private static final String FAILS_WHILE_BROKEN = "bad00000000000000000000000000002";
+    private static final AtomicBoolean BROKEN = new AtomicBoolean();
+    private static final AtomicInteger TRIES_WHILE_BROKEN = new AtomicInteger();
+
     /** The next change of an order waits before it is written, until the test lets it go on. */
     private static final AtomicBoolean HOLD = new AtomicBoolean();
     private static final CountDownLatch HELD = new CountDownLatch(1);
@@ -104,6 +112,9 @@ class SampleKeysApartEndToEndTest {
     @Autowired
     private EventsEndpoint events;
 
+    @Autowired
+    private MeterRegistry meters;
+
     private JdbcTemplate jdbc;
 
     @TestConfiguration
@@ -115,6 +126,11 @@ class SampleKeysApartEndToEndTest {
                 if (sql.startsWith("insert into sample_shipping_shipment") && FAILS.equals(MDC.get("traceId"))) {
                     TRIES.incrementAndGet();
                     throw new IllegalStateException("this one always fails");
+                }
+                if (sql.startsWith("insert into sample_shipping_shipment") && BROKEN.get()
+                        && FAILS_WHILE_BROKEN.equals(MDC.get("traceId"))) {
+                    TRIES_WHILE_BROKEN.incrementAndGet();
+                    throw new IllegalStateException("every event fails now");
                 }
                 if (sql.startsWith("update sample_orders_order") && HOLD.compareAndSet(true, false)) {
                     HELD.countDown();
@@ -158,9 +174,7 @@ class SampleKeysApartEndToEndTest {
         send(topic, event, "one", "one-1", FAILS);
         await("the event that fails was tried", () -> TRIES.get() == 1);
         send(topic, event, "one", "one-2", "0af7651916cd43dd8448eb211c80319c");
-        for (String order : others) {
-            send(topic, event, order, order, "0af7651916cd43dd8448eb211c80319c");
-        }
+        sendEach(topic, event, others, "0af7651916cd43dd8448eb211c80319c");
 
         await("the events of the other keys were handled", () -> shipped().containsAll(others));
         assertEquals(1, TRIES.get(), "none of them waited until the one that fails was tried again");
@@ -169,6 +183,29 @@ class SampleKeysApartEndToEndTest {
         await("the next event of its key was handled", () -> shipped().contains("one-2"));
         assertEquals(2, TRIES.get());
         assertFalse(shipped().contains("one-1"));
+    }
+
+    @Test
+    void aHandlerThatFailsForEveryEventPausesItsSubscriptionWhichGoesOnByItself() throws Exception {
+        String topic = INFRASTRUCTURE.topic("brix.event.SampleOrderPlaced");
+        shippedOrder();
+        ObjectNode event = (ObjectNode) JSON.readTree(INFRASTRUCTURE.read(topic).get(0));
+        List<String> first = IntStream.range(0, 10).mapToObj(order -> "broken-" + order).toList();
+        List<String> later = IntStream.range(10, 20).mapToObj(order -> "broken-" + order).toList();
+        int parkedBefore = parked();
+
+        BROKEN.set(true);
+        sendEach(topic, event, first, FAILS_WHILE_BROKEN);
+        await("the subscription pauses", () -> gauge(MicrometerEventSubscriptionMetrics.PAUSED) == 1);
+        sendEach(topic, event, later, FAILS_WHILE_BROKEN);
+        await("the host has read the others", () -> gauge(MicrometerEventSubscriptionMetrics.WINDOW) == 20);
+        assertEquals(10, TRIES_WHILE_BROKEN.get(), "nothing starts during the pause");
+
+        BROKEN.set(false);
+        await("all were handled", () -> shipped().containsAll(first) && shipped().containsAll(later));
+        assertEquals(10, TRIES_WHILE_BROKEN.get());
+        assertEquals(parkedBefore, parked());
+        await("the subscription goes on", () -> gauge(MicrometerEventSubscriptionMetrics.PAUSED) == 0);
     }
 
     @Test
@@ -204,17 +241,34 @@ class SampleKeysApartEndToEndTest {
 
     /** Sends an event as sample-orders' outbox does, about an order of its own. */
     private static void send(String topic, ObjectNode like, String key, String orderId, String trace) throws Exception {
+        INFRASTRUCTURE.send(topic, key, event(like, key, orderId, trace));
+    }
+
+    /** The same for several orders, each with a key of its own. They are there well before the next try, ten seconds on. */
+    private static void sendEach(String topic, ObjectNode like, List<String> orderIds, String trace) throws Exception {
+        Map<String, String> events = new LinkedHashMap<>();
+        for (String orderId : orderIds) {
+            events.put(orderId, event(like, orderId, orderId, trace));
+        }
+        INFRASTRUCTURE.send(topic, events);
+    }
+
+    private static String event(ObjectNode like, String key, String orderId, String trace) {
         ObjectNode event = like.deepCopy();
         event.put("messageId", "event-" + orderId);
         event.put("eventId", "event-" + orderId);
         event.put("partitionKey", key);
         event.put("traceparent", "00-" + trace + "-b7ad6b7169203331-01");
         ((ObjectNode) event.get("payload")).put("orderId", orderId);
-        INFRASTRUCTURE.send(topic, key, JSON.writeValueAsString(event));
+        return JSON.writeValueAsString(event);
     }
 
     private List<String> shipped() {
         return jdbc.queryForList("SELECT order_id FROM sample_shipping_shipment", String.class);
+    }
+
+    private double gauge(String name) {
+        return meters.get(name).tag("subscription", SHIPMENTS).gauge().value();
     }
 
     private int parked() {

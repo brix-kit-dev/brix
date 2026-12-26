@@ -273,6 +273,7 @@ final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Cons
         delivery.metrics().recordWindow(state.handling(), state.unfinished());
         delivery.metrics().recordStalled(state.failingFor());
         delivery.metrics().recordTimesStuck(state.timesStuck());
+        delivery.metrics().recordPaused(state.paused());
         delivery.metrics().recordParkingUnread(looking.values().stream().map(KafkaParkingReader.Look::since)
             .reduce(parking.unreadFor(subscription), (longest, next) -> longest.compareTo(next) < 0 ? next : longest));
     }

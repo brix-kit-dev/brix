@@ -23,8 +23,13 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.Status;
 
@@ -146,6 +151,36 @@ class EventSubscriptionGroupTest {
         assertEquals(Status.DOWN, health.health().getStatus(), "a consumer that stopped by itself still counts");
     }
 
+    @Test
+    void aSubscriptionOnTheListDoesNotPauseAndANameNobodyHasDoesNotKeepTheHostFromStarting() {
+        // Waits and connections design §3.2, D394.
+        OutboxRelayProperties properties = properties();
+        properties.setSubscriptionsWithoutPause(List.of("app-gone.handler.v1", "", SUBSCRIPTION));
+        EventSubscriptionGroup listed = new EventSubscriptionGroup(properties, world.policy(), world::newDelivery,
+            () -> broker, EventSubscriptionMetricsFactory.NOOP);
+        Logger log = (Logger) LoggerFactory.getLogger(EventSubscriptionGroup.class);
+        ListAppender<ILoggingEvent> logged = new ListAppender<>();
+        logged.start();
+        log.addAppender(logged);
+        log.setLevel(Level.INFO);
+        try {
+            listed.start();
+            await(listed::isReady);
+        } finally {
+            log.setLevel(null);
+            log.detachAppender(logged);
+            listed.stop();
+        }
+
+        assertEquals(Set.of(SUBSCRIPTION), broker.withoutPause);
+        List<String> warnings = logged.list.stream().filter(event -> event.getLevel() == Level.WARN)
+            .map(ILoggingEvent::getFormattedMessage).toList();
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.get(0).contains("names=[app-gone.handler.v1]"), warnings.get(0));
+        assertTrue(logged.list.stream().map(ILoggingEvent::getFormattedMessage)
+            .anyMatch(line -> line.endsWith(" without_pause=[" + SUBSCRIPTION + "]")), "so an operator sees who is on it");
+    }
+
     private static OutboxRelayProperties properties() {
         OutboxRelayProperties properties = new OutboxRelayProperties();
         properties.setOwner("test");
@@ -182,6 +217,8 @@ class EventSubscriptionGroupTest {
         private final AtomicInteger configurationRefusals = new AtomicInteger();
         private final Set<String> left = ConcurrentHashMap.newKeySet();
         private final Set<String> dead = ConcurrentHashMap.newKeySet();
+        /** The subscriptions that go on however many of their messages are not done. */
+        private final Set<String> withoutPause = ConcurrentHashMap.newKeySet();
         private volatile boolean reachable = true;
         private volatile Duration retention = Duration.ZERO;
 
@@ -209,6 +246,9 @@ class EventSubscriptionGroupTest {
         @Override
         public Consumption consume(ConsumedSubscription subscription, SubscriptionDelivery delivery) {
             calls.add("consume " + subscription.name());
+            if (!delivery.pauses()) {
+                withoutPause.add(subscription.name());
+            }
             return new Consumption() {
                 private volatile boolean running = true;
 

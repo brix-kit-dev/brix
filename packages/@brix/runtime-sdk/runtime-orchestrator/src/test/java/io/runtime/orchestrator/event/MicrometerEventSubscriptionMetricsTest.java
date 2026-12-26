@@ -73,6 +73,18 @@ class MicrometerEventSubscriptionMetricsTest {
     }
 
     @Test
+    void aPauseShowsForAsLongAsItLasts() {
+        EventSubscriptionMetrics metrics = factory.forSubscription(SUBSCRIPTION);
+        assertEquals(0, gauge(MicrometerEventSubscriptionMetrics.PAUSED));
+
+        metrics.recordPaused(true);
+        assertEquals(1, gauge(MicrometerEventSubscriptionMetrics.PAUSED));
+
+        metrics.recordPaused(false);
+        assertEquals(0, gauge(MicrometerEventSubscriptionMetrics.PAUSED));
+    }
+
+    @Test
     void theGaugesHaveTheNamesTheAlertRulesAskFor() {
         // A rule on a name that is gone never fires, and nothing says so.
         EventSubscriptionMetrics metrics = factory.forSubscription(SUBSCRIPTION);
@@ -85,6 +97,7 @@ class MicrometerEventSubscriptionMetricsTest {
         metrics.recordStalled(Duration.ofSeconds(5));
         metrics.recordParkingUnread(Duration.ofSeconds(6));
         metrics.recordTimesStuck(7);
+        metrics.recordPaused(true);
 
         assertEquals(1, gauge("brix.event.subscription.parked"));
         assertEquals(2, gauge("brix.event.subscription.lag"));
@@ -93,6 +106,7 @@ class MicrometerEventSubscriptionMetricsTest {
         assertEquals(5, gauge("brix.event.subscription.stalled.age"));
         assertEquals(6, gauge("brix.event.subscription.parking.unread.age"));
         assertEquals(7, gauge("brix.event.subscription.times.stuck"));
+        assertEquals(1, gauge("brix.event.subscription.paused"));
         assertEquals(1, gauge("brix.event.subscription.consumer.running"));
         assertEquals(9, gauge("brix.event.subscription.handling.age"));
     }

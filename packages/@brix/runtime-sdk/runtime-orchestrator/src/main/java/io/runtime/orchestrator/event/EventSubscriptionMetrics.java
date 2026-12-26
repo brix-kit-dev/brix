@@ -59,6 +59,13 @@ public interface EventSubscriptionMetrics {
     }
 
     /**
+     * Whether the subscription pauses on this host, since one message after another was not done, or has paused for as long
+     * as it may and none was done since.
+     */
+    default void recordPaused(boolean paused) {
+    }
+
+    /**
      * Watches the consumer from outside its thread (Kafka design §14 K10): the gauges are read when they are
      * scraped, so a consumer that stopped, or a handler that hangs, still shows.
      *
