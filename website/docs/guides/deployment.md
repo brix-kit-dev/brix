@@ -48,6 +48,10 @@ ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError"
 ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar app.jar"]
 ```
 
+`MaxRAMPercentage=75.0` gives the heap three quarters of the container's memory. Beside it the JVM needs up to half a
+GiB for classes, compiled code and threads. So **give the container 2 GiB of memory or more**. In a smaller one the two
+do not fit together: once a load has filled the heap, the kernel ends the host, which shows as exit code 137.
+
 ## Docker Compose
 
 A host with everything it needs on one machine, to try it out:
@@ -174,10 +178,10 @@ spec:
               readOnly: true
           resources:
             requests:
-              memory: "512Mi"
+              memory: "2Gi" # as much as the limit: a host gives little of its heap back
               cpu: "250m"
             limits:
-              memory: "1Gi"
+              memory: "2Gi"
               cpu: "1000m"
           startupProbe: # a host takes a minute or two to start; one that is not ready after 5 is started again
             httpGet:
@@ -489,6 +493,11 @@ many connections on a few threads holds a slow caller at little cost, and the ho
   which holds the head of the request too, is full (`tune.bufsize`, 16 KiB by default), and passes a longer one on
   unfinished. So it keeps slow callers from the host only when every request it lets through fits in there.
 
+A caller that does not read its answer keeps a thread too, for up to a minute, once the answer is longer than what its
+connection takes in, some tens of KiB. What the platform itself answers a caller who has not signed in is shorter. For
+longer answers have the proxy take them whole as well: nginx does so by default (`proxy_buffering on`), Caddy with
+`response_buffers`, set to the length of your longest answer.
+
 Keep the management port off the network that callers reach.
 
 ### Behind a Proxy
@@ -736,13 +745,9 @@ spec:
         target:
           type: Utilization
           averageUtilization: 70
-    - type: Resource
-      resource:
-        name: memory
-        target:
-          type: Utilization
-          averageUtilization: 80
 ```
+
+Memory is no measure of the load here: a host gives little of what its heap once took back.
 
 ## Troubleshooting
 
