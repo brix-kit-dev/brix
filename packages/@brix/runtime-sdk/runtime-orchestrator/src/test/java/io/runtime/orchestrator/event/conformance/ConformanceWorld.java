@@ -208,7 +208,7 @@ public final class ConformanceWorld {
     private final String reliability;
     private volatile boolean pluginsStarted = true;
     private volatile boolean failing;
-    private volatile Error nextError;
+    private volatile Throwable nextError;
     private volatile boolean hanging;
     private final AtomicInteger hangsLeft = new AtomicInteger();
     private final AtomicInteger overrunsLeft = new AtomicInteger();
@@ -658,8 +658,11 @@ public final class ConformanceWorld {
         failuresOfEvent.put(eventId, new AtomicInteger(count));
     }
 
-    /** Makes the handler throw this error once, as a handler whose class cannot load does. */
-    public void failNextWith(Error error) {
+    /**
+     * Makes the handler throw this once: an Error, as one whose class cannot load does, or a checked exception, which
+     * the handler's method does not declare, but Kotlin and Lombok throw past the compiler.
+     */
+    public void failNextWith(Throwable error) {
         this.nextError = error;
     }
 
@@ -866,6 +869,11 @@ public final class ConformanceWorld {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    private static <E extends Throwable> void throwUnseen(Throwable failure) throws E {
+        throw (E) failure;
+    }
+
     private <T> T inTransaction(Supplier<T> work) {
         if (transaction.get() != null) {
             return work.get();
@@ -986,10 +994,10 @@ public final class ConformanceWorld {
             if (failure != null) {
                 throw failure;
             }
-            Error error = nextError;
+            Throwable error = nextError;
             if (error != null) {
                 nextError = null;
-                throw error;
+                ConformanceWorld.<RuntimeException>throwUnseen(error);
             }
             if (hanging || hangsLeft.getAndUpdate(left -> Math.max(0, left - 1)) > 0) {
                 return new CompletableFuture<>();

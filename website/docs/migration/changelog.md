@@ -2525,6 +2525,11 @@ All notable changes to Brix Framework are documented here.
   - **To do:** have the startup probe in Kubernetes ask `/actuator/health/readiness`. The liveness address answers before
     the plugins start, so a host whose plugin does not come back was never started again. See
     [A Host That Does Not Start](../guides/deployment.md#a-host-that-does-not-start).
+- **A handler that throws a checked exception it does not declare fails its call like any other** (standard-link plan
+  point 2a, D398). Java does not let it, but Kotlin and Lombok's `@SneakyThrows` do. In a plugin without tables, the
+  thread that delivered the message died of it: the message and those after it in its partition stood still until the
+  host was restarted, and then again. A task's run was never recorded as ended. The runtime passes it on in an
+  `UndeclaredThrowableException` now, so the message is tried again and then parked, and the run counts as failed.
 
 ---
 

@@ -6,6 +6,7 @@
  */
 package io.runtime.orchestrator.invocation;
 
+import java.lang.reflect.UndeclaredThrowableException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -238,7 +239,7 @@ public final class RunningCall {
         call.step = Step.HANDLER;
         try {
             return handler.get();
-        } catch (RuntimeException | Error failure) {
+        } catch (Throwable failure) {
             call.failedInTime = !call.isOver();
             throw failure;
         }
@@ -496,7 +497,9 @@ public final class RunningCall {
 
     /**
      * What the caller gets for a call that failed: the failure itself, unless the call's time was up. Running out of
-     * memory is the host's failure and never the call's.
+     * memory is the host's failure and never the call's. A checked exception, which no handler declares but Kotlin and
+     * Lombok throw past the compiler, comes in an exception, as Spring's transactions have it: who called the handler
+     * catches nothing else, and the thread of a subscription would die of it, with its message still on its hands.
      */
     private RuntimeException judged(Throwable failure) {
         boolean database;
@@ -506,7 +509,8 @@ public final class RunningCall {
                 if (failure instanceof Error error) {
                     throw error;
                 }
-                return (RuntimeException) failure;
+                return failure instanceof RuntimeException exception ? exception : new UndeclaredThrowableException(
+                    failure, "The handler threw a checked exception that it does not declare: " + failure);
             }
             database = step != Step.HANDLER || commit == Commit.CUT_OFF || isKeptByDatabase();
         }
@@ -536,7 +540,7 @@ public final class RunningCall {
                 call.watch.begin();
             }
             return work.get();
-        } catch (RuntimeException | Error failure) {
+        } catch (Throwable failure) {
             throw call.judged(failure);
         } finally {
             if (call.watch != null) {

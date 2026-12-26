@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.ConnectException;
 import java.time.Duration;
@@ -827,7 +828,18 @@ public abstract class EventTransportConformance {
     void aHandlerThatThrowsAnErrorFailsOnlyThatDelivery() {
         // Kafka design §14 K10: an Error from a handler, such as a failed assertion or a class that cannot load, fails
         // that delivery like an exception. The transport keeps delivering and the event is tried again.
-        world.failNextWith(new AssertionError("an invariant the handler checks"));
+        failsOnlyItsDelivery(new AssertionError("an invariant the handler checks"));
+    }
+
+    @Test
+    void aHandlerThatThrowsACheckedExceptionFailsOnlyThatDelivery() {
+        // Review of item 2 of the 22: a handler declares none, but Kotlin and Lombok throw one past the compiler. The
+        // thread that delivered the event died of it, and the event and all that came after it stood still.
+        failsOnlyItsDelivery(new IOException("no such file"));
+    }
+
+    private void failsOnlyItsDelivery(Throwable failure) {
+        world.failNextWith(failure);
         world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1);
         world.publish("event-2", "member-2", ConformanceWorld.TENANT, 2);
         harness.start();

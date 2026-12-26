@@ -8,9 +8,12 @@ package io.runtime.orchestrator.invocation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.lang.reflect.UndeclaredThrowableException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
@@ -108,6 +111,22 @@ class RunningCallTest {
         }
         RunningCall.audit(() -> null);
         assertFalse(Thread.currentThread().isInterrupted(), "it makes none of its own");
+    }
+
+    @Test
+    void aCheckedExceptionThatAHandlerDoesNotDeclareFailsItsCallLikeAnyOther() {
+        // Kotlin and Lombok throw one past the compiler, and who called the handler catches exceptions and Errors only.
+        IOException failure = new IOException("no such file");
+
+        UndeclaredThrowableException ended = assertThrows(UndeclaredThrowableException.class,
+            () -> inCall(LONG, () -> RunningCall.handle(() -> {
+                Undeclared.raise(failure);
+                return null;
+            })));
+
+        assertSame(failure, ended.getCause());
+        assertEquals("The handler threw a checked exception that it does not declare: java.io.IOException: no such file",
+            ended.getMessage());
     }
 
     /** Runs {@code work} as the runtime runs a task's attempt that has {@code left} to go. */
