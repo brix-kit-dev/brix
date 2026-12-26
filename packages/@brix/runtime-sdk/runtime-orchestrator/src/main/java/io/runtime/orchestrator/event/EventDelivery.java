@@ -24,6 +24,7 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
 
 import io.runtime.orchestrator.command.CommandDelivery;
+import io.runtime.orchestrator.invocation.FatalErrors;
 import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
@@ -337,7 +338,7 @@ public final class EventDelivery {
         } catch (RuntimeException | Error thrown) {
             // An Error from a handler, such as a class that cannot load or a failed assertion, fails this delivery like
             // an exception: its unit of work has rolled back, and the transport retries it (Kafka design §14 K10).
-            Failures.rethrowFatal(thrown);
+            FatalErrors.rethrow(thrown);
             RuntimeException failure = thrown instanceof RuntimeException exception ? exception
                 : new IllegalStateException(handlerId + " threw " + thrown, thrown);
             if (scope.get() != null) {

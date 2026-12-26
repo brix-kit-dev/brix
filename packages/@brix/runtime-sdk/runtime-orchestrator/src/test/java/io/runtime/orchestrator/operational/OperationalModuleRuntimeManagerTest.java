@@ -11,12 +11,15 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -33,9 +36,11 @@ import io.runtime.orchestrator.endpoint.EndpointPolicies;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
 import io.runtime.orchestrator.internalcontract.TestInternalContracts;
+import io.runtime.orchestrator.invocation.Undeclared;
 import io.runtime.orchestrator.persistence.RecordingPersistence;
 import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.sdk.internalcontract.InternalContractProvider;
+import io.runtime.sdk.plugin.BrixHealth;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.ManagedTask;
@@ -152,6 +157,78 @@ class OperationalModuleRuntimeManagerTest {
         assertEquals(PluginLifecycleState.STOPPED, manager.states().get(0).lifecycleState());
         assertEquals(List.of(), manager.preparedRoutes());
         assertTrue(manager.ready());
+    }
+
+    @Test
+    void aModuleWhoseArtifactLacksAClassIsLeftOutAndARequiredOneStopsTheHost() {
+        // Review of 2026-12-25, finding 9: such an Error passed every handler of the host's start.
+        assertLeftOut(new NoClassDefFoundError("io/acme/Gone"));
+    }
+
+    @Test
+    void aModuleThatThrowsACheckedExceptionIsLeftOutAndARequiredOneStopsTheHost() {
+        assertLeftOut(new IOException("no such file"));
+    }
+
+    private void assertLeftOut(Throwable failure) {
+        var fails = module(() -> Undeclared.raise(failure), BrixHealth::up);
+        OperationalModuleRuntimeManager without = manager(() -> List.of(fails), List.of());
+
+        without.prepare();
+        without.startPrepared();
+        without.markPublished();
+
+        assertEquals(PluginLifecycleState.STOPPED, without.states().get(0).lifecycleState());
+        assertTrue(without.ready());
+        OperationalRuntimeException refused = assertThrows(OperationalRuntimeException.class,
+            () -> manager(() -> List.of(fails), List.of("test-module")).prepare());
+        assertEquals("Required operational module 'test-module' failed to start: " + failure, refused.getMessage());
+    }
+
+    @Test
+    void aModuleWhoseHealthFailsOnceItHasStartedIsNotReady() {
+        List<String> asked = new ArrayList<>();
+        var module = module(() -> { }, () -> {
+            asked.add("health");
+            if (asked.size() > 1) {
+                throw new NoClassDefFoundError("io/acme/Gone");
+            }
+            return BrixHealth.up();
+        });
+        OperationalModuleRuntimeManager manager = manager(() -> List.of(module), List.of("test-module"));
+
+        manager.prepare();
+        manager.startPrepared();
+        manager.markPublished();
+
+        assertEquals(PluginLifecycleState.STARTED, manager.states().get(0).lifecycleState());
+        assertFalse(manager.ready());
+        assertEquals("java.lang.NoClassDefFoundError: io/acme/Gone", manager.states().get(0).health().message());
+    }
+
+    private ServiceLoaderOperationalModuleDiscovery.DiscoveredOperationalModule module(Runnable whenConfigured,
+            Supplier<BrixHealth> howItIs) {
+        return new ServiceLoaderOperationalModuleDiscovery.DiscoveredOperationalModule(
+            new PlatformOperationalModule() {
+                @Override
+                public void configure(OperationalBootstrapContext bootstrap) {
+                    whenConfigured.run();
+                    bootstrap.bindEndpointHandlerFactory("runtime.status", context -> new AnswersOk());
+                }
+
+                @Override
+                public void onStart(OperationalContext context) {
+                }
+
+                @Override
+                public void onStop() {
+                }
+
+                @Override
+                public BrixHealth health() {
+                    return howItIs.get();
+                }
+            }, descriptor("test-module"), getClass().getProtectionDomain().getCodeSource().getLocation());
     }
 
     @Test

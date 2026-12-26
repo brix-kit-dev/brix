@@ -70,9 +70,10 @@ public class HostApplication {
 ```
 
 `SpringApplication.run` starts the adapters and runs the migrations. `RuntimeShellBootstrap.start` then starts the
-plugins: it checks every manifest, lets each plugin bind its handlers, starts them in the order of their dependencies,
-and opens all endpoints, queries, commands, subscriptions and tasks at once. Without that call the host runs no plugin
-and is never ready.
+plugins: it checks every manifest, lets each plugin bind its handlers, starts one after the other, and opens all
+endpoints, queries, commands, subscriptions and tasks at once. Without that call the host runs no plugin
+and is never ready. When the start fails, it logs the reason, closes the context and calls the `RuntimeShellFatalAction`
+(see [A Host That Does Not Start](../guides/deployment.md#a-host-that-does-not-start)).
 
 Keep the class in a package of its own, as here. Spring Boot looks for components and Spring Data repositories in the
 packages below it, and a host does not start while its container holds a plugin's controller, `@Scheduled` method or

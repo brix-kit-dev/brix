@@ -50,6 +50,7 @@ import io.runtime.orchestrator.command.CommandStatuses;
 import io.runtime.orchestrator.event.EventPolicies;
 import io.runtime.orchestrator.event.PayloadSchemas;
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
+import io.runtime.orchestrator.invocation.FatalErrors;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.PolicyEventDeliveryScopes;
 import io.runtime.orchestrator.query.PublishedQuery;
@@ -294,7 +295,7 @@ public final class PluginRuntimeManager {
             if (plugin.state.lifecycleState() != PluginLifecycleState.STARTED) {
                 continue;
             }
-            BrixHealth health = pluginHealth(plugin);
+            BrixHealth health = healthOnceStarted(plugin);
             plugin.state = state(plugin, PluginLifecycleState.STARTED, health.isReadyStatus(), health, health.message());
         }
         queries.publish(publishedQueries());
@@ -824,7 +825,7 @@ public final class PluginRuntimeManager {
             validateTasks(plugin);
             plugin.state = state(plugin, PluginLifecycleState.RESOLVED, false,
                 BrixHealth.unknown("Plugin resolved"), "Plugin manifest resolved");
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
             handleStartupFailure(plugin, e);
         }
     }
@@ -863,9 +864,10 @@ public final class PluginRuntimeManager {
             plugin.state = state(plugin, PluginLifecycleState.STARTED, false, health, health.message());
             if (isRequired(plugin) && !health.isReadyStatus()) {
                 throw new PluginRuntimeException("Required plugin '" + plugin.id()
-                    + "' started but is not ready: " + health.status());
+                    + "' started but is not ready: " + health.status() + " (" + health.message() + ")");
             }
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
+            // Whatever it throws is the plugin's failure, such as a class its artifact lacks (standard-link plan D398).
             handleStartupFailure(plugin, e);
         }
     }
@@ -1250,12 +1252,12 @@ public final class PluginRuntimeManager {
                     "Plugin '" + plugin.id() + "' provides internal contracts without an L2B binder");
             }
             if (provides && sameArtifact.size() != 1) {
-                throw new PluginRuntimeException(sameArtifact.isEmpty()
-                    ? "Providing plugin artifact must publish exactly one InternalContractProvider"
-                    : "Providing plugin artifact published duplicate InternalContractProvider instances");
+                throw new PluginRuntimeException("Plugin '" + plugin.id() + "' provides internal contracts, so its artifact"
+                    + " must publish exactly one InternalContractProvider, and it publishes " + sameArtifact.size());
             }
             if (!provides && !sameArtifact.isEmpty()) {
-                throw new PluginRuntimeException("Non-providing plugin artifact published an InternalContractProvider");
+                throw new PluginRuntimeException("The artifact of plugin '" + plugin.id()
+                    + "' publishes an InternalContractProvider, but its manifest provides no internal contract");
             }
             if (provides) {
                 internalContracts.bindPlugin(
@@ -1308,24 +1310,40 @@ public final class PluginRuntimeManager {
         return health;
     }
 
-    private void handleStartupFailure(ManagedPlugin plugin, RuntimeException cause) {
+    /**
+     * The health of a plugin whose entries are open. One that cannot say how it is, is not ready, which stops the host
+     * only when it requires the plugin.
+     */
+    private BrixHealth healthOnceStarted(ManagedPlugin plugin) {
+        try {
+            return pluginHealth(plugin);
+        } catch (Throwable e) {
+            FatalErrors.rethrow(e);
+            log.warn("event=module.health_failed module={} reason={}", plugin.id(), e.toString(), e);
+            return BrixHealth.down(e.toString());
+        }
+    }
+
+    private void handleStartupFailure(ManagedPlugin plugin, Throwable cause) {
+        FatalErrors.rethrow(cause);
+        String reason = cause instanceof PluginRuntimeException ? cause.getMessage() : cause.toString();
         boolean providerStarted = plugin.state.lifecycleState() == PluginLifecycleState.WIRED
             || plugin.state.lifecycleState() == PluginLifecycleState.STARTED
             || plugin.state.lifecycleState() == PluginLifecycleState.DRAINING;
         plugin.state = state(plugin, PluginLifecycleState.FAILED, false,
-            BrixHealth.down(cause.getMessage()), cause.getMessage());
+            BrixHealth.down(reason), reason);
         if (providerStarted) {
             safeStop(plugin);
         }
         plugin.state = state(plugin, PluginLifecycleState.STOPPED, false,
-            BrixHealth.down(cause.getMessage()), "Plugin stopped after startup failure");
+            BrixHealth.down(reason), "Plugin stopped after startup failure");
         if (isRequired(plugin)) {
-            throw cause instanceof PluginRuntimeException
-                ? cause
-                : new PluginRuntimeException("Required plugin '" + plugin.id() + "' failed to start", cause);
+            throw cause instanceof PluginRuntimeException refused
+                ? refused
+                : new PluginRuntimeException("Required plugin '" + plugin.id() + "' failed to start: " + reason, cause);
         }
         plugin.leftOut = true;
-        log.warn("event=module.not_loaded module={} reason={}", plugin.id(), cause.getMessage(), cause);
+        log.warn("event=module.not_loaded module={} reason={}", plugin.id(), reason, cause);
     }
 
     private List<EndpointRoute> endpointRoutes() {
@@ -1353,8 +1371,9 @@ public final class PluginRuntimeManager {
     private void safeStop(ManagedPlugin plugin) {
         try {
             plugin.provider.onStop();
-        } catch (RuntimeException e) {
-            log.warn("Plugin '{}' failed during stop: {}", plugin.id(), e.getMessage());
+        } catch (Throwable e) {
+            // Running out of memory too: the modules after this one are still to be stopped.
+            log.warn("Plugin '{}' failed during stop: {}", plugin.id(), e.toString());
         } finally {
             external.unregister(plugin.id());
         }

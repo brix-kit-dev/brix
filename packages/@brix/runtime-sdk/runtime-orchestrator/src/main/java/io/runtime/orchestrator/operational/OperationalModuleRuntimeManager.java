@@ -30,6 +30,7 @@ import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.EndpointRouteDeclaration;
 import io.runtime.orchestrator.endpoint.TypedEndpointRules;
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
+import io.runtime.orchestrator.invocation.FatalErrors;
 import io.runtime.orchestrator.task.TaskPolicies;
 import io.runtime.orchestrator.task.TaskProvider;
 import io.runtime.orchestrator.task.TaskProviders;
@@ -119,7 +120,7 @@ public final class OperationalModuleRuntimeManager {
         for (ManagedModule module : new ArrayList<>(modules.values())) {
             try {
                 prepareModule(module);
-            } catch (RuntimeException e) {
+            } catch (Throwable e) {
                 failModuleDuringStartup(module, e);
             }
         }
@@ -141,7 +142,7 @@ public final class OperationalModuleRuntimeManager {
         for (ManagedModule module : resolvedModules()) {
             try {
                 startModule(module);
-            } catch (RuntimeException e) {
+            } catch (Throwable e) {
                 failModuleDuringStartup(module, e);
             }
         }
@@ -196,7 +197,7 @@ public final class OperationalModuleRuntimeManager {
         }
         for (ManagedModule module : modules.values()) {
             if (module.state.lifecycleState() == PluginLifecycleState.STARTED) {
-                BrixHealth health = health(module);
+                BrixHealth health = healthOnceStarted(module);
                 module.state = state(module, true, health.isReadyStatus(), health, "operational.started");
             }
         }
@@ -322,7 +323,8 @@ public final class OperationalModuleRuntimeManager {
             "operational.started",
             PluginLifecycleState.STARTED);
         if (isRequired(module) && !health.isReadyStatus()) {
-            throw failure("operational.health.not_ready", "Required operational module is not healthy");
+            throw failure("operational.health.not_ready", "Required operational module '" + module.id()
+                + "' is not healthy: " + health.status() + " (" + health.message() + ")");
         }
     }
 
@@ -426,12 +428,15 @@ public final class OperationalModuleRuntimeManager {
                     sameArtifact.isEmpty()
                         ? "internal_contract.provider_missing"
                         : "internal_contract.provider_duplicate",
-                    "Providing operational artifact must publish exactly one InternalContractProvider");
+                    "Operational module '" + module.descriptor().identity().moduleId() + "' provides internal contracts, so "
+                        + "its artifact must publish exactly one InternalContractProvider, and it publishes "
+                        + sameArtifact.size());
             }
             if (!provides && !sameArtifact.isEmpty()) {
                 throw failure(
                     "internal_contract.provider_undeclared",
-                    "Non-providing operational artifact published an InternalContractProvider");
+                    "The artifact of operational module '" + module.descriptor().identity().moduleId()
+                        + "' publishes an InternalContractProvider, but its descriptor provides no internal contract");
             }
             if (provides) {
                 internalContracts.bind(
@@ -468,7 +473,9 @@ public final class OperationalModuleRuntimeManager {
         internalContracts.require(requirement, (Class) type);
     }
 
-    private void failModuleDuringStartup(ManagedModule module, RuntimeException cause) {
+    private void failModuleDuringStartup(ManagedModule module, Throwable cause) {
+        FatalErrors.rethrow(cause);
+        String reason = cause instanceof OperationalRuntimeException ? cause.getMessage() : cause.toString();
         boolean providerStarted = shouldStopProvider(module.state.lifecycleState());
         module.state = state(
             module,
@@ -491,11 +498,12 @@ public final class OperationalModuleRuntimeManager {
             module.state.diagnosticCode(),
             PluginLifecycleState.STOPPED);
         if (isRequired(module)) {
-            throw cause instanceof OperationalRuntimeException
-                ? cause
-                : failure("operational.start_failed", "Required operational module failed to start", cause);
+            throw cause instanceof OperationalRuntimeException refused
+                ? refused
+                : failure("operational.start_failed",
+                    "Required operational module '" + module.id() + "' failed to start: " + reason, cause);
         }
-        log.warn("event=module.not_loaded module={} reason={}", module.id(), cause.getMessage(), cause);
+        log.warn("event=module.not_loaded module={} reason={}", module.id(), reason, cause);
     }
 
     private void verifyRequiredProviders() {
@@ -511,16 +519,31 @@ public final class OperationalModuleRuntimeManager {
     private BrixHealth health(ManagedModule module) {
         BrixHealth health = module.provider.health();
         if (health == null) {
-            throw failure("operational.health.null", "Operational module returned null health");
+            throw failure("operational.health.null", "Operational module '" + module.id() + "' returned null health");
         }
         return health;
+    }
+
+    /**
+     * The health of a module whose entries are open. One that cannot say how it is, is not ready, which stops the host
+     * only when it requires the module.
+     */
+    private BrixHealth healthOnceStarted(ManagedModule module) {
+        try {
+            return health(module);
+        } catch (Throwable e) {
+            FatalErrors.rethrow(e);
+            log.warn("event=module.health_failed module={} reason={}", module.id(), e.toString(), e);
+            return BrixHealth.down(e.toString());
+        }
     }
 
     private void safeStop(ManagedModule module) {
         try {
             module.provider.onStop();
-        } catch (RuntimeException e) {
-            log.warn("Operational module '{}' failed during stop: {}", module.id(), e.getMessage(), e);
+        } catch (Throwable e) {
+            // Running out of memory too: the modules after this one are still to be stopped.
+            log.warn("Operational module '{}' failed during stop: {}", module.id(), e.toString(), e);
         }
     }
 
@@ -530,7 +553,7 @@ public final class OperationalModuleRuntimeManager {
             if (resource instanceof AutoCloseable closeable) {
                 try {
                     closeable.close();
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     log.warn(
                         "Operational module '{}' failed to close Runtime-managed resource: {}",
                         module.id(),

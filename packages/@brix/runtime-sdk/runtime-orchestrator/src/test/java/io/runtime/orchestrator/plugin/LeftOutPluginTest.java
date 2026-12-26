@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -21,6 +22,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,6 +42,7 @@ import io.runtime.orchestrator.command.CommandProviders;
 import io.runtime.orchestrator.command.CommandRecord;
 import io.runtime.orchestrator.command.CommandStatusReader;
 import io.runtime.orchestrator.event.conformance.TestStores;
+import io.runtime.orchestrator.invocation.Undeclared;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.query.QueryPolicies;
 import io.runtime.sdk.capability.EventBusCapability;
@@ -109,6 +112,81 @@ class LeftOutPluginTest {
         assertEquals(1, warnings.size(), warnings.toString());
         assertTrue(warnings.get(0).startsWith("event=module.not_loaded module=plugin-a reason=Plugin 'plugin-a' "
             + "supports runtime-sdk-api >=9.0.0 <10.0.0, but this host carries "), warnings.get(0));
+    }
+
+    @Test
+    @DisplayName("A plugin whose artifact lacks a class is left out like any other that cannot start")
+    void aPluginWhoseArtifactLacksAClassIsLeftOut() {
+        install(messaging("plugin-a", TestRanges.RUNTIME).build(), LeftOutPluginTest::lackAClass);
+        install(PluginRuntimeDescriptor.builder("plugin-b", "1.0.0", TestRanges.RUNTIME).build(), false);
+
+        PluginRuntimeManager manager = start(List.of("plugin-b"));
+
+        assertEquals(List.of(PluginLifecycleState.STOPPED, PluginLifecycleState.STARTED),
+            manager.states().stream().map(PluginRuntimeState::lifecycleState).toList());
+        assertEquals("java.lang.NoClassDefFoundError: io/acme/Gone", manager.states().get(0).health().message());
+        assertEquals(List.of(), manager.eventSubscribers());
+        assertEquals(List.of("plugin-a"), stopped, "what it began to start is stopped");
+    }
+
+    @Test
+    @DisplayName("When the host requires it, the host does not start, and says which plugin lacks which class")
+    void aRequiredPluginWhoseArtifactLacksAClassStopsTheHost() {
+        install(messaging("plugin-a", TestRanges.RUNTIME).build(), LeftOutPluginTest::lackAClass);
+
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, () -> start(List.of("plugin-a")));
+
+        assertEquals("Required plugin 'plugin-a' failed to start: java.lang.NoClassDefFoundError: io/acme/Gone",
+            refused.getMessage());
+    }
+
+    @Test
+    @DisplayName("A checked exception that a plugin throws without declaring it is its own failure too")
+    void aPluginThatThrowsACheckedExceptionIsLeftOut() {
+        Runnable fails = () -> Undeclared.raise(new IOException("no such file"));
+        PluginRuntimeDescriptor descriptor = messaging("plugin-a", TestRanges.RUNTIME).build();
+        installed.put(new TestPlugin(descriptor, fails, fails, BrixHealth::up), descriptor);
+        install(PluginRuntimeDescriptor.builder("plugin-b", "1.0.0", TestRanges.RUNTIME).build(), false);
+
+        PluginRuntimeManager manager = start(List.of("plugin-b"));
+
+        assertEquals(List.of(PluginLifecycleState.STOPPED, PluginLifecycleState.STARTED),
+            manager.states().stream().map(PluginRuntimeState::lifecycleState).toList());
+        assertEquals("java.io.IOException: no such file", manager.states().get(0).health().message());
+    }
+
+    @Test
+    @DisplayName("A plugin that cannot say how it is once it has started is not ready, and the host goes on without it")
+    void aPluginWhoseHealthFailsOnceItHasStartedIsNotReady() {
+        List<String> asked = new ArrayList<>();
+        PluginRuntimeDescriptor descriptor = messaging("plugin-a", TestRanges.RUNTIME).build();
+        installed.put(new TestPlugin(descriptor, () -> { }, () -> { }, () -> {
+            asked.add("health");
+            if (asked.size() > 1) {
+                lackAClass();
+            }
+            return BrixHealth.up();
+        }), descriptor);
+
+        PluginRuntimeState state = start(List.of()).states().get(0);
+
+        assertEquals(PluginLifecycleState.STARTED, state.lifecycleState());
+        assertFalse(state.ready());
+        assertEquals("java.lang.NoClassDefFoundError: io/acme/Gone", state.health().message());
+        asked.clear();
+        assertEquals("Required Runtime Shell modules did not reach readiness; not ready: "
+            + "plugin-a (java.lang.NoClassDefFoundError: io/acme/Gone)",
+            assertThrows(IllegalStateException.class, () -> start(List.of("plugin-a"))).getMessage());
+    }
+
+    @Test
+    @DisplayName("Running out of memory is the host's failure, whichever plugin was starting")
+    void runningOutOfMemoryIsNoFailureOfThePlugin() {
+        install(messaging("plugin-a", TestRanges.RUNTIME).build(), () -> {
+            throw new OutOfMemoryError("as a test");
+        });
+
+        assertThrows(OutOfMemoryError.class, () -> start(List.of()));
     }
 
     @Test
@@ -244,8 +322,21 @@ class LeftOutPluginTest {
     }
 
     private void install(PluginRuntimeDescriptor descriptor, boolean failsWhenItStarts) {
+        install(descriptor, () -> {
+            if (failsWhenItStarts) {
+                throw new IllegalStateException("it does not start");
+            }
+        });
+    }
+
+    private void install(PluginRuntimeDescriptor descriptor, Runnable whenStarted) {
         String pluginId = descriptor.identity().pluginId();
-        installed.put(new TestPlugin(descriptor, failsWhenItStarts, () -> stopped.add(pluginId)), descriptor);
+        installed.put(new TestPlugin(descriptor, whenStarted, () -> stopped.add(pluginId), BrixHealth::up), descriptor);
+    }
+
+    /** What the class loader throws where a plugin's code first uses a class its artifact lacks. */
+    private static void lackAClass() {
+        throw new NoClassDefFoundError("io/acme/Gone");
     }
 
     private PluginRuntimeManager start(List<String> required) {
@@ -262,8 +353,8 @@ class LeftOutPluginTest {
     }
 
     /** Binds a handler for each message its manifest declares. */
-    private record TestPlugin(PluginRuntimeDescriptor descriptor, boolean failsWhenItStarts, Runnable whenStopped)
-            implements BrixPlugin {
+    private record TestPlugin(PluginRuntimeDescriptor descriptor, Runnable whenStarted, Runnable whenStopped,
+            Supplier<BrixHealth> howItIs) implements BrixPlugin {
 
         @Override
         public void configure(PluginBootstrapContext bootstrap) {
@@ -275,9 +366,7 @@ class LeftOutPluginTest {
 
         @Override
         public void onStart(PluginContext context) {
-            if (failsWhenItStarts) {
-                throw new IllegalStateException("it does not start");
-            }
+            whenStarted.run();
         }
 
         @Override
@@ -287,7 +376,7 @@ class LeftOutPluginTest {
 
         @Override
         public BrixHealth health() {
-            return BrixHealth.up();
+            return howItIs.get();
         }
     }
 

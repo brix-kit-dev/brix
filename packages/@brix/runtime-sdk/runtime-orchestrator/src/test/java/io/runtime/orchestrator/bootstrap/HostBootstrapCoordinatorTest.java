@@ -14,10 +14,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -93,6 +96,29 @@ class HostBootstrapCoordinatorTest {
         assertTrue(fixture.dispatcher.routes().isEmpty());
         assertEquals(1, fatalActions.size());
         assertTrue(handle.fatalFuture().toCompletableFuture().isDone());
+    }
+
+    @Test
+    void theProcessEndsWhileItsShutdownHooksUseTheHost() throws Exception {
+        // System.exit waits for the shutdown hooks, and they stop the modules through the coordinator.
+        Fixture fixture = fixture();
+        List<Boolean> ready = new ArrayList<>();
+        RuntimeShellFatalAction endsTheProcess = reason ->
+            ready.add(CompletableFuture.supplyAsync(fixture.coordinator::ready)
+                .completeOnTimeout(null, 5, TimeUnit.SECONDS).join());
+        fixture.coordinator = new HostBootstrapCoordinator(
+            fixture.plugins,
+            fixture.operational,
+            fixture.dispatcher,
+            fixture.runtimeView,
+            endsTheProcess,
+            ModuleMetrics.NOOP);
+        // The owner of an embedded host may end the process where it learns of the failure.
+        fixture.coordinator.start().fatalFuture().thenAccept(endsTheProcess::onFatal);
+
+        fixture.coordinator.requiredModuleFailed("runtime.required_module_failed", "runtime-test-operational");
+
+        assertEquals(Collections.nCopies(2, false), ready, "null: the hook waited for the one that ends the process");
     }
 
     @Test

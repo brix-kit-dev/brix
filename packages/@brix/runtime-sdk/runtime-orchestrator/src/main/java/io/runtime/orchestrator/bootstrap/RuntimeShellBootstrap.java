@@ -36,7 +36,8 @@ import io.runtime.orchestrator.operational.OperationalModuleRuntimeState;
 public final class RuntimeShellBootstrap {
 
     private final HostBootstrapCoordinator coordinator;
-    private RuntimeShellBootstrapHandle handle;
+    /** Read by the shutdown hook, on a thread of its own. */
+    private volatile RuntimeShellBootstrapHandle handle;
 
     /**
      * Creates the bootstrap API of a Host.
@@ -52,17 +53,31 @@ public final class RuntimeShellBootstrap {
      *
      * <p>This helper keeps Host entry points ultra-thin: Host code passes the
      * freshly created application context, while bootstrap lookup, failure
-     * close, and exception propagation stay inside L2B Runtime.</p>
+     * close, and exception propagation stay inside L2B Runtime. When the start
+     * fails, whatever it fails with, the reason is in the log as one ERROR line,
+     * the context is closed and the Host's {@link RuntimeShellFatalAction} ends
+     * the process: a thread that a plugin left running does not keep it alive.
+     * Where the action does not end it, as in an embedded Host, the failure is
+     * thrown on.</p>
      *
      * @param applicationContext Spring application context
      * @return plugin runtime states after startup
      */
     public static RuntimeShellBootstrapHandle start(ConfigurableApplicationContext applicationContext) {
         Objects.requireNonNull(applicationContext, "applicationContext must not be null");
+        RuntimeShellBootstrap bootstrap = null;
         try {
-            return applicationContext.getBean(RuntimeShellBootstrap.class).start();
-        } catch (RuntimeException e) {
-            applicationContext.close();
+            bootstrap = applicationContext.getBean(RuntimeShellBootstrap.class);
+            return bootstrap.start();
+        } catch (Throwable e) {
+            try {
+                applicationContext.close();
+            } catch (Throwable notClosed) {
+                e.addSuppressed(notClosed);
+            }
+            if (bootstrap != null) {
+                bootstrap.coordinator.endAfterFailedStart();
+            }
             throw e;
         }
     }

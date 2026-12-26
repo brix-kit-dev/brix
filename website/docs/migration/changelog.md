@@ -2509,6 +2509,22 @@ All notable changes to Brix Framework are documented here.
   - Adapter authors: `EventSubscriptionTransport.prepare` takes only the event types no subscription of the host takes, and
     what `consume` starts prepares the broker for its subscription by itself. `Consumption.failure()` says what keeps it
     from being consumed. `EventTransportRefusedException` is gone.
+- **A plugin whose jar lacks a class no longer takes the whole host down** (root BRX-RS-BOOT-012, LIFE-007, LIFE-017;
+  review of 2026-12-25, finding 9; standard-link plan item 2 of 22, D398). Only exceptions counted as a module's failure
+  at the host's start, not Errors such as `NoClassDefFoundError`. The process stayed alive, was never ready and logged no
+  ERROR, whether the host required the plugin or not.
+  - Whatever a plugin or operational module throws at its start is its own failure now, also a checked exception that it
+    does not declare, as Kotlin and Lombok let it. The host leaves an optional one out, as described in
+    [A Plugin the Host Leaves Out](../guides/deployment.md#a-plugin-the-host-leaves-out). One whose `health()` fails
+    after its start is not ready, and stops only a host that requires it.
+  - A host whose plugins cannot start writes one ERROR line, `event=host.start_failed reason=...`, with the failure and
+    what it came from, closes its context and calls its `RuntimeShellFatalAction`. The process ends with
+    `brix.runtime-shell.fatal-exit-code` (70) instead of 1, also when a thread is still running. The code has to be from
+    1 to 255. A test that starts a `STANDALONE` or `LOCAL` host with `RuntimeShellBootstrap.start` and expects it to fail
+    needs an action that does not end the JVM.
+  - **To do:** have the startup probe in Kubernetes ask `/actuator/health/readiness`. The liveness address answers before
+    the plugins start, so a host whose plugin does not come back was never started again. See
+    [A Host That Does Not Start](../guides/deployment.md#a-host-that-does-not-start).
 
 ---
 

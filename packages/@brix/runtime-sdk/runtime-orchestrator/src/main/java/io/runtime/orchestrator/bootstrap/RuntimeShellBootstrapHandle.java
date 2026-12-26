@@ -20,10 +20,14 @@ import java.util.function.BooleanSupplier;
  */
 public final class RuntimeShellBootstrapHandle implements AutoCloseable {
 
+    /** The host did not start. */
+    static final FatalReason START_FAILED = new FatalReason("runtime.bootstrap_failed", "host-bootstrap");
+
     private final BooleanSupplier readiness;
     private final Runnable shutdown;
     private final CompletableFuture<Void> ready = new CompletableFuture<>();
     private final CompletableFuture<FatalReason> fatal = new CompletableFuture<>();
+    private final AtomicBoolean failed = new AtomicBoolean();
     private final AtomicBoolean closed = new AtomicBoolean();
 
     RuntimeShellBootstrapHandle(BooleanSupplier readiness, Runnable shutdown) {
@@ -37,7 +41,7 @@ public final class RuntimeShellBootstrapHandle implements AutoCloseable {
      * @return readiness
      */
     public boolean ready() {
-        return !fatal.isDone() && readiness.getAsBoolean();
+        return !failed.get() && readiness.getAsBoolean();
     }
 
     /**
@@ -78,11 +82,21 @@ public final class RuntimeShellBootstrapHandle implements AutoCloseable {
 
     void completeStartupFailure(Throwable cause) {
         ready.completeExceptionally(Objects.requireNonNull(cause, "cause must not be null"));
-        completeFatal(new FatalReason("runtime.bootstrap_failed", "host-bootstrap"));
+        completeFatal(START_FAILED);
     }
 
-    boolean completeFatal(FatalReason reason) {
-        return fatal.complete(Objects.requireNonNull(reason, "reason must not be null"));
+    /**
+     * Has the host not ready from now on, before its modules are stopped.
+     *
+     * @return {@code false} when it had failed before
+     */
+    boolean beginFatal() {
+        return failed.compareAndSet(false, true);
+    }
+
+    void completeFatal(FatalReason reason) {
+        failed.set(true);
+        fatal.complete(Objects.requireNonNull(reason, "reason must not be null"));
     }
 
     /**

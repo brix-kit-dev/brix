@@ -96,7 +96,8 @@ class QueryPublicationTest {
         IllegalStateException refused =
             assertThrows(IllegalStateException.class, () -> start(manager, dispatcher), "root BRX-RS-LIFE-002");
 
-        assertEquals("Required Runtime Shell modules did not reach readiness", refused.getMessage());
+        assertEquals("Required Runtime Shell modules did not reach readiness; not ready: " + PROVIDER
+            + " (no connection)", refused.getMessage());
     }
 
     @Test

@@ -380,8 +380,9 @@ public class RuntimeShellBootstrapAutoConfiguration {
             RuntimeShellBootstrapProperties properties,
             ObjectProvider<RuntimeShellFatalAction> fatalActionProvider,
             ObjectProvider<ModuleMetrics> metrics) {
-        if (properties.getFatalExitCode() <= 0) {
-            throw new IllegalStateException("brix.runtime-shell.fatal-exit-code must be positive");
+        // The operating system keeps the last 8 bits: whatever starts the process again would take 256 for a good end.
+        if (properties.getFatalExitCode() < 1 || properties.getFatalExitCode() > 255) {
+            throw new IllegalStateException("brix.runtime-shell.fatal-exit-code must be from 1 to 255");
         }
         RuntimeShellFatalAction fatalAction = fatalActionProvider.getIfAvailable();
         if (fatalAction == null

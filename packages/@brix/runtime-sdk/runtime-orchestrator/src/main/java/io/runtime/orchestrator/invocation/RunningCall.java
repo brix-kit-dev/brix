@@ -502,7 +502,7 @@ public final class RunningCall {
         boolean database;
         synchronized (thread) {
             if (late == null || !isOver() || commit == Commit.ANSWERED || failedInTime
-                    || failure instanceof VirtualMachineError && !(failure instanceof StackOverflowError)) {
+                    || FatalErrors.isFatal(failure)) {
                 if (failure instanceof Error error) {
                     throw error;
                 }

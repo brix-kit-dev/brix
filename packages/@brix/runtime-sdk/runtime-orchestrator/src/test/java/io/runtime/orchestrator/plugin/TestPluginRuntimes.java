@@ -26,6 +26,7 @@ import java.util.function.Supplier;
 import io.runtime.orchestrator.bootstrap.HostBootstrapCoordinator;
 import io.runtime.orchestrator.bootstrap.HostRuntimeOperationalView;
 import io.runtime.orchestrator.bootstrap.ModuleMetrics;
+import io.runtime.orchestrator.bootstrap.RuntimeShellFatalAction;
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
 import io.runtime.orchestrator.command.CommandProviders;
 import io.runtime.orchestrator.endpoint.PluginEndpointDispatcher;
@@ -138,11 +139,21 @@ public final class TestPluginRuntimes {
         return host(plugins, TestEndpointCalls.dispatcher(Duration.ofSeconds(5)));
     }
 
+    /** The coordinator of a host without operational modules whose process ends with {@code end}. */
+    public static HostBootstrapCoordinator host(PluginRuntimeManager plugins, RuntimeShellFatalAction end) {
+        return host(plugins, TestEndpointCalls.dispatcher(Duration.ofSeconds(5)), end);
+    }
+
     /** The coordinator of a host without operational modules. */
     public static HostBootstrapCoordinator host(PluginRuntimeManager plugins, PluginEndpointDispatcher dispatcher) {
+        return host(plugins, dispatcher, reason -> { });
+    }
+
+    private static HostBootstrapCoordinator host(PluginRuntimeManager plugins, PluginEndpointDispatcher dispatcher,
+            RuntimeShellFatalAction end) {
         HostRuntimeOperationalView view = new HostRuntimeOperationalView(List.of());
         return new HostBootstrapCoordinator(plugins, new OperationalModuleRuntimeManager(List::of, List::of,
             TestInternalContracts.binder(new DefaultCapabilityRegistry()), view, List.of()), dispatcher, view,
-            reason -> { }, ModuleMetrics.NOOP);
+            end, ModuleMetrics.NOOP);
     }
 }

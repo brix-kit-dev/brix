@@ -144,7 +144,7 @@ public class RuntimeShellBootstrapProperties {
     /**
      * Sets the Standalone/Local fatal exit code.
      *
-     * @param fatalExitCode non-zero exit code
+     * @param fatalExitCode exit code, from 1 to 255
      */
     public void setFatalExitCode(int fatalExitCode) {
         this.fatalExitCode = fatalExitCode;

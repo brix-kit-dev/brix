@@ -57,6 +57,7 @@ A host with everything it needs on one machine, to try it out:
 services:
   app:
     build: .
+    restart: on-failure # a host that cannot start ends its process
     ports:
       - "127.0.0.1:8080:8080" # for a proxy on this machine, see "Behind a Proxy"
     environment:
@@ -178,9 +179,9 @@ spec:
             limits:
               memory: "1Gi"
               cpu: "1000m"
-          startupProbe: # a host takes a minute or two to start
+          startupProbe: # a host takes a minute or two to start; one that is not ready after 5 is started again
             httpGet:
-              path: /actuator/health/liveness
+              path: /actuator/health/readiness
               port: management
             periodSeconds: 10
             failureThreshold: 30
@@ -511,8 +512,9 @@ scrape_configs:
 A host that names a plugin under `brix.runtime-shell.required-plugins` does not start without it. Any other plugin that
 cannot start is left out: it does not support the host's runtime, it declares
 [events or commands](../concepts/event-model.md#transports) on a host without a relay, a command it requires has no
-provider, or its own start fails. (A [migration](./backend-development.md#migrations) that fails stops the host,
-whichever plugin it belongs to.) The host then runs as if the plugin were not installed:
+provider, or its own start fails, for example because its jar lacks a class. (A
+[migration](./backend-development.md#migrations) that fails stops the host, whichever plugin it belongs to, and so does
+a plugin class that cannot be loaded or created at all.) The host then runs as if the plugin were not installed:
 
 - It serves none of the plugin's endpoints, queries, commands and tasks. A plugin that requires one of its queries or
   commands is left out too, or stops the host when the host requires it.
@@ -536,6 +538,25 @@ An optional platform operational module that fails is left out in the same way, 
 runtime stops the host. An operational module that requires an internal contract of a plugin that was left out fails too.
 The contracts of a plugin that fails only in its own start stay bound, though: name every plugin that provides internal
 contracts under `required-plugins`.
+
+### A Host That Does Not Start
+
+When a plugin that the host requires fails, or two plugins claim one path, the host writes one ERROR line with the
+reason, `event=host.start_failed reason=...`, stops what had started, and ends its process with the exit code
+`brix.runtime-shell.fatal-exit-code` (70 by default). What fails before the plugins start, such as the connection to the
+database, a migration or a setting, is Spring Boot's to log: its ERROR line is `Application run failed`, and the exit
+code is 1.
+
+The host does not try again by itself. Let whatever runs the process start it again, as `restart: on-failure` does in the
+Compose file above, and alert on both ERROR lines or on a host that Prometheus cannot reach.
+
+A plugin that does not come back while it starts, or while the host stops, makes no such line: the host stays up and is
+never ready. The startup probe under [Kubernetes](#kubernetes-deployment) has such a host started again after 5 minutes.
+Elsewhere, alert when `up{job="brix-app"} == 1 unless on (instance) brix_module_loaded` holds for 10 minutes: a host has
+that gauge once it has started.
+
+An embedded host (`brix.runtime-shell.host-mode: EMBEDDED`) does not end its process: `RuntimeShellBootstrap.start`
+throws the failure. Give it no `RuntimeShellFatalAction` that ends one.
 
 ### Grafana Dashboard
 

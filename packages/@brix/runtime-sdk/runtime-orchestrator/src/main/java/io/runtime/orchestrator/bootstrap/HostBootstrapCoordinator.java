@@ -11,6 +11,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.EndpointRouteDeclaration;
 import io.runtime.orchestrator.endpoint.EndpointRouteValidator;
@@ -29,6 +32,10 @@ import io.runtime.sdk.plugin.PluginLifecycleState;
  * @since 3.0.10
  */
 public final class HostBootstrapCoordinator {
+
+    private static final Logger log = LoggerFactory.getLogger(HostBootstrapCoordinator.class);
+    /** How deep a failure's causes are looked through. */
+    private static final int CAUSES = 32;
 
     private final PluginRuntimeManager plugins;
     private final OperationalModuleRuntimeManager operationalModules;
@@ -111,7 +118,8 @@ public final class HostBootstrapCoordinator {
             runtimeView.published();
             runtimeView.ready(ready());
             if (!ready()) {
-                throw new IllegalStateException("Required Runtime Shell modules did not reach readiness");
+                throw new IllegalStateException(
+                    "Required Runtime Shell modules did not reach readiness; not ready: " + notReady());
             }
             plugins.states().forEach(state -> metrics.hostStarted(
                 state.identity().pluginId(), state.lifecycleState() == PluginLifecycleState.STARTED));
@@ -119,7 +127,8 @@ public final class HostBootstrapCoordinator {
                 state.identity().moduleId(), state.lifecycleState() == PluginLifecycleState.STARTED));
             candidate.completeReady();
             return candidate;
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
+            log.error("event=host.start_failed reason={}", reason(e), e);
             endpointDispatcher.clear();
             runtimeView.ready(false);
             candidate.completeStartupFailure(e);
@@ -133,25 +142,37 @@ public final class HostBootstrapCoordinator {
      * Reports a required module terminal failure exactly once.
      *
      * <p>All new HTTP entry admission is closed before module drain and before
-     * the process-wrapper callback is invoked.</p>
+     * the fatal future completes and the process-wrapper callback is invoked.
+     * Both run without this coordinator's lock: whoever ends the process there
+     * waits for the shutdown hooks, and they stop the modules here.</p>
      *
      * @param errorCode stable fatal code
      * @param moduleId failed module id
      */
-    public synchronized void requiredModuleFailed(String errorCode, String moduleId) {
-        if (handle == null) {
-            throw new IllegalStateException("Host bootstrap has not started");
-        }
+    public void requiredModuleFailed(String errorCode, String moduleId) {
         RuntimeShellBootstrapHandle.FatalReason reason =
             new RuntimeShellBootstrapHandle.FatalReason(errorCode, moduleId);
-        if (!handle.completeFatal(reason)) {
-            return;
+        RuntimeShellBootstrapHandle running;
+        synchronized (this) {
+            if (handle == null) {
+                throw new IllegalStateException("Host bootstrap has not started");
+            }
+            if (!handle.beginFatal()) {
+                return;
+            }
+            running = handle;
+            stop();
         }
-        endpointDispatcher.clear();
-        runtimeView.ready(false);
-        operationalModules.stop();
-        plugins.stop();
+        running.completeFatal(reason);
         processFatalAction.onFatal(reason);
+    }
+
+    /**
+     * Ends the process of a host that did not start (root BRX-RS-LIFE-007, LIFE-017), unless it is embedded (LIFE-018).
+     * Runs without the lock, as above.
+     */
+    void endAfterFailedStart() {
+        processFatalAction.onFatal(RuntimeShellBootstrapHandle.START_FAILED);
     }
 
     /**
@@ -183,6 +204,29 @@ public final class HostBootstrapCoordinator {
 
     RuntimeShellBootstrapHandle currentHandle() {
         return handle;
+    }
+
+    /** Each module that is not ready, with what it says of itself. */
+    private String notReady() {
+        List<String> found = new ArrayList<>();
+        plugins.states().stream().filter(state -> !state.ready())
+            .forEach(state -> found.add(state.identity().pluginId() + " (" + state.health().message() + ")"));
+        operationalModules.states().stream().filter(state -> !state.ready())
+            .forEach(state -> found.add(state.identity().moduleId() + " (" + state.health().message() + ")"));
+        return String.join(", ", found);
+    }
+
+    /** What failed and what it came from, in one line: often only a cause names the plugin, and another what it lacks. */
+    private static String reason(Throwable failure) {
+        StringBuilder reason = new StringBuilder(failure.toString());
+        Throwable cause = failure.getCause();
+        for (int depth = 0; cause != null && depth < CAUSES; depth++) {
+            if (reason.indexOf(cause.toString()) < 0) {
+                reason.append("; caused by ").append(cause);
+            }
+            cause = cause.getCause();
+        }
+        return reason.toString();
     }
 
     private synchronized void stop() {

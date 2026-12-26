@@ -15,6 +15,7 @@ import java.util.Set;
 
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
 import io.runtime.orchestrator.endpoint.ContractWrites;
+import io.runtime.orchestrator.invocation.FatalErrors;
 import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
 import io.runtime.orchestrator.operational.OperationalRuntimeException;
@@ -227,7 +228,8 @@ public final class InternalContractBinder {
         Object instance;
         try {
             instance = binding.factory.create(context);
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
+            FatalErrors.rethrow(e);
             throw new OperationalRuntimeException(
                 "internal_contract.factory_failed",
                 "Internal contract factory failed: " + declaration.contractId(),

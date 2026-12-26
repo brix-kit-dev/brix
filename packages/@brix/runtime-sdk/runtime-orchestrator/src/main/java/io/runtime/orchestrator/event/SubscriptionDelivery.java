@@ -15,6 +15,7 @@ import java.util.function.IntFunction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.runtime.orchestrator.invocation.FatalErrors;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxRelayPolicy;
 
@@ -167,7 +168,7 @@ public final class SubscriptionDelivery {
             return failed(message, failure.errorCode(), failure.permanent(), attempt);
         } catch (RuntimeException | Error failure) {
             // An Error from a handler fails this delivery, not the thread it runs on (Kafka design §14 K10).
-            Failures.rethrowFatal(failure);
+            FatalErrors.rethrow(failure);
             log.warn("event=event.delivery_failed subscription={} type={} event_id={} code={} attempt={}",
                 subscription.name(), message.messageType(), message.eventId(), UNEXPECTED, attempt, failure);
             return failed(message, UNEXPECTED, false, attempt);

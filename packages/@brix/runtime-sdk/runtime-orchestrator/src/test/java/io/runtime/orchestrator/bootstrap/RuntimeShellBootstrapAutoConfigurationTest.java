@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -35,6 +36,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.apache.catalina.connector.Connector;
 import org.apache.coyote.http11.AbstractHttp11Protocol;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
@@ -42,6 +46,7 @@ import org.springframework.boot.context.properties.source.MapConfigurationProper
 import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.core.Ordered;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.DelegatingServletInputStream;
@@ -94,6 +99,22 @@ class RuntimeShellBootstrapAutoConfigurationTest {
                 .map(plugin -> plugin.identity().pluginId()).toList());
         }
         assertNull(ServiceLoadedTestPlugin.fromSpring());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {-1, 0, 256})
+    void aHostWhoseEndWouldLookLikeAGoodOneDoesNotStart(int exitCode) {
+        // The operating system keeps the last 8 bits of an exit code, so 256 reads as 0.
+        try (AnnotationConfigApplicationContext host = new AnnotationConfigApplicationContext()) {
+            host.setEnvironment(new MockEnvironment().withProperty("brix.runtime-shell.fatal-exit-code",
+                String.valueOf(exitCode)));
+            host.registerBean(CapabilityRegistry.class, () -> new DefaultCapabilityRegistry());
+            host.registerBean(RuntimeShellFatalAction.class, () -> failure -> { });
+            host.register(RuntimeShellBootstrapAutoConfiguration.class);
+
+            assertEquals("brix.runtime-shell.fatal-exit-code must be from 1 to 255", NestedExceptionUtils
+                .getMostSpecificCause(assertThrows(BeanCreationException.class, host::refresh)).getMessage());
+        }
     }
 
     @Test
