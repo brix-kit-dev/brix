@@ -2578,7 +2578,8 @@ All notable changes to Brix Framework are documented here.
   So does the hosted sign-in of the identity provider, with its session interface for the console (point 4b).
   No endpoint takes JSON of more than 100,000 tokens any more, and the servlet container takes forms of 64 KB at most
   where Spring Boot let them be 2 MB. A body over a limit is answered 413, as one longer than the host takes.
-  The host's JSON mapper no longer keeps the names it has read (point 4c).
+  The host's JSON mapper no longer keeps the names it has read (point 4c), and a management endpoint on the host's own
+  port takes 16 KiB too (point 4d).
   - To do: only for a host whose own controllers take longer forms, or that defines a `JsonMapper` of its own. Set
     `server.tomcat.max-http-form-post-size` for the one, and see
     [Host settings](../guides/endpoints.md#host-settings-and-meters) for the other.

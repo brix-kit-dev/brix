@@ -29,6 +29,9 @@ import org.springframework.boot.actuate.autoconfigure.endpoint.EndpointAutoConfi
 import org.springframework.boot.actuate.autoconfigure.endpoint.web.WebEndpointAutoConfiguration;
 import org.springframework.boot.actuate.autoconfigure.web.server.ManagementContextAutoConfiguration;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.health.autoconfigure.actuate.endpoint.HealthEndpointAutoConfiguration;
+import org.springframework.boot.health.autoconfigure.contributor.HealthContributorAutoConfiguration;
+import org.springframework.boot.health.autoconfigure.registry.HealthContributorRegistryAutoConfiguration;
 import org.springframework.boot.http.converter.autoconfigure.HttpMessageConvertersAutoConfiguration;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.servlet.autoconfigure.actuate.web.ServletManagementContextAutoConfiguration;
@@ -38,10 +41,12 @@ import org.springframework.boot.tomcat.autoconfigure.actuate.web.server.TomcatSe
 import org.springframework.boot.tomcat.autoconfigure.servlet.TomcatServletWebServerAutoConfiguration;
 import org.springframework.boot.webmvc.autoconfigure.DispatcherServletAutoConfiguration;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
+import org.springframework.boot.webmvc.autoconfigure.actuate.endpoint.web.WebMvcHealthEndpointExtensionAutoConfiguration;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import io.runtime.orchestrator.bootstrap.RequestBodyAutoConfiguration;
 import io.runtime.orchestrator.outbox.OutboxEndpoint;
 
 /**
@@ -93,6 +98,18 @@ class SampleManagementPortTest {
     }
 
     @Test
+    void theirBodiesAreShortOnThatPortToo() throws IOException {
+        // Point 4d of the 22: the second path is the one that a host with a management port gives its platform's probes.
+        String longest = "{\"a\":\"" + "x".repeat(16 * 1024 - 8) + "\"}";
+        try (Host host = new Host(true, ALICE)) {
+            for (String anybodys : new String[] {"GET /actuator/outbox", "GET /live"}) {
+                assertEquals("200", host.call(anybodys, null, longest.length(), longest), anybodys);
+                assertEquals("413", host.call(anybodys, null, longest.length() + 1, longest + " "), anybodys);
+            }
+        }
+    }
+
+    @Test
     void theLogNamesTheOperatorsWhenTheHostStarts(CapturedOutput output) {
         try (Host host = new Host(false, ALICE)) {
             assertEquals(1, output.getAll().split("event=management.operators names=\\[alice]", -1).length - 1);
@@ -113,7 +130,10 @@ class SampleManagementPortTest {
     @ImportAutoConfiguration({TomcatServletWebServerAutoConfiguration.class, DispatcherServletAutoConfiguration.class,
         WebMvcAutoConfiguration.class, JacksonAutoConfiguration.class, HttpMessageConvertersAutoConfiguration.class,
         EndpointAutoConfiguration.class, WebEndpointAutoConfiguration.class, ManagementContextAutoConfiguration.class,
-        ServletManagementContextAutoConfiguration.class, TomcatServletManagementContextAutoConfiguration.class})
+        ServletManagementContextAutoConfiguration.class, TomcatServletManagementContextAutoConfiguration.class,
+        HealthContributorAutoConfiguration.class, HealthContributorRegistryAutoConfiguration.class,
+        HealthEndpointAutoConfiguration.class, WebMvcHealthEndpointExtensionAutoConfiguration.class,
+        RequestBodyAutoConfiguration.class})
     static class Managed {
 
         @Bean
@@ -133,7 +153,10 @@ class SampleManagementPortTest {
             application.setRegisterShutdownHook(false);
             context = application.run("--server.port=0", "--server.shutdown=immediate",
                 onePort ? "--management.server.ssl.enabled=false" : "--management.server.port=0",
-                "--management.endpoints.web.exposure.include=outbox", "--management.endpoint.outbox.access=unrestricted",
+                "--management.endpoints.web.exposure.include=outbox,health",
+                "--management.endpoint.outbox.access=unrestricted",
+                "--management.endpoint.health.group.live.include=ping",
+                "--management.endpoint.health.group.live.additional-path=server:/live",
                 "--brix.runtime-shell.operators=" + operators, "--brix.runtime-shell.request-body-timeout=1s");
             port = context.getEnvironment().getProperty(onePort ? "local.server.port" : "local.management.port",
                 Integer.class);

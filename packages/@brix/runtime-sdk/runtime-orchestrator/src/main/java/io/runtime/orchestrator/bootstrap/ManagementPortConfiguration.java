@@ -40,7 +40,7 @@ public class ManagementPortConfiguration {
      * How long a body the port takes. An operation takes a few words, and one that only reads takes none; but Spring
      * Boot reads the JSON body of those too, for whoever calls.
      */
-    private static final DataSize LONGEST_BODY = DataSize.ofKilobytes(16);
+    static final DataSize LONGEST_BODY = DataSize.ofKilobytes(16);
 
     /**
      * Has the port take changes from the host's operators only.

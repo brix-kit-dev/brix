@@ -142,13 +142,14 @@
         </dependency>
 
         <!--
-          Spring MVC, tests only: MockMvc serves the endpoint bridge as a Host does. The bridge itself reads its
-          request bodies, after the dispatcher's access checks (standard-link plan queue item 10, Q10b, D130).
+          Spring MVC (optional): how long a body a management endpoint takes that the Host serves with it
+          (RequestBodyAutoConfiguration). The endpoint bridge itself reads its request bodies, after the dispatcher's
+          access checks (standard-link plan queue item 10, Q10b, D130); in its tests MockMvc serves it as a Host does.
         -->
         <dependency>
             <groupId>org.springframework</groupId>
             <artifactId>spring-webmvc</artifactId>
-            <scope>test</scope>
+            <optional>true</optional>
         </dependency>
 
         <!-- Spring transaction synchronization for durable command receipts. -->

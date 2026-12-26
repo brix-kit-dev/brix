@@ -583,7 +583,8 @@ what failed. When it is the host that cannot keep the parts, because its disk is
 and the log has the error.
 
 A management port of the host's own waits as long as this one, and takes 16 KiB at most. It answers a body that is too
-long 413 with the platform's handler and 400 without it, and one that is late 408.
+long 413 with the platform's handler and 400 without it, and one that is late 408. A management endpoint on the host's
+own port, such as a health group that has a path there for the platform's probes, takes 16 KiB too and answers 413.
 
 A gateway in front of the host has a limit of its own, 1 MiB in nginx: raise both together, and have it receive the
 whole body before it passes a request on, as [A Slow Caller](deployment.md#a-slow-caller) says.

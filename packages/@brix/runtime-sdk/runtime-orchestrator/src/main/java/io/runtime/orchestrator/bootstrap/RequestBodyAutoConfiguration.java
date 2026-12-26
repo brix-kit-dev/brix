@@ -57,4 +57,21 @@ public class RequestBodyAutoConfiguration {
             return RequestBodyAutoConfiguration::keepNoNames;
         }
     }
+
+    /** The management endpoints that the host serves with Spring MVC, on whichever port. */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = {"org.springframework.boot.webmvc.actuate.endpoint.web.WebMvcEndpointHandlerMapping",
+        "org.springframework.web.servlet.mvc.method.annotation.RequestBodyAdviceAdapter"})
+    static class ManagementEndpoints {
+
+        /**
+         * Has them take short bodies only (point 4d).
+         *
+         * @return the advice
+         */
+        @Bean
+        ManagementEndpointBodies runtimeShellManagementEndpointBodies() {
+            return new ManagementEndpointBodies();
+        }
+    }
 }
