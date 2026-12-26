@@ -31,7 +31,10 @@ import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
@@ -205,6 +208,24 @@ class ExternalHttpGatewayTest {
     }
 
     @Test
+    void aTrialCallThatSaysNothingAboutTheServiceLeavesItsPlaceToTheNext() {
+        // Point 2c of the 22: a half-open circuit lets three calls through. Those that the client did not even send kept
+        // their places, and every later one was refused until the host was started again.
+        ExternalHttpCapability.ExternalService keys =
+            runtime(limits(), Set.of(), "keys.example.test", PUBLIC).forModule("plugin-a").service("keys");
+        CircuitBreaker circuit = ((CircuitBreakerRegistry) ReflectionTestUtils.getField(gateway, "breakers"))
+            .circuitBreaker("plugin-a|keys");
+        circuit.transitionToOpenState();
+        circuit.transitionToHalfOpenState();
+        for (int i = 0; i < 3; i++) {
+            transport.refuse(new IllegalArgumentException("invalid header value: \"a\\nb\""));
+            assertThrows(IllegalArgumentException.class, () -> keys.send(ExternalHttpRequest.get("/x")));
+        }
+
+        assertEquals(200, keys.send(ExternalHttpRequest.get("/x")).status());
+    }
+
+    @Test
     void aPathTheUrlSyntaxRefusesFailsBeforeTheCallIsAdmitted() {
         ExternalHttpCapability calls = runtime(new ExternalHttpPolicies.Limits(Duration.ofSeconds(5), 1, 1,
             Duration.ZERO, 1024), Set.of(), "keys.example.test", PUBLIC).forModule("plugin-a");
@@ -225,9 +246,9 @@ class ExternalHttpGatewayTest {
             }
             throw new UnknownHostException(name);
         });
+        gateway = new ExternalHttpGateway(limits, transport, targets, ExternalHttpTracing.NOOP, metrics);
         ExternalHttpRuntime runtime = new ExternalHttpRuntime(
-            ExternalServiceDirectory.of(Map.of("keys", ADDRESS.toString()), true),
-            new ExternalHttpGateway(limits, transport, targets, ExternalHttpTracing.NOOP, metrics));
+            ExternalServiceDirectory.of(Map.of("keys", ADDRESS.toString()), true), gateway);
         if (resolved == PUBLIC) {
             runtime.register("plugin-a", List.of(declaration("keys", "keys", ExternalHttpPolicies.RETRY_IDEMPOTENT)));
         }
@@ -235,6 +256,7 @@ class ExternalHttpGatewayTest {
     }
 
     private InetAddress current;
+    private ExternalHttpGateway gateway;
 
     private void resolveAs(InetAddress address) {
         current = address;
@@ -280,6 +302,10 @@ class ExternalHttpGatewayTest {
             script.add(failure);
         }
 
+        synchronized void refuse(RuntimeException failure) {
+            script.add(failure);
+        }
+
         synchronized void block(CountDownLatch entered, CountDownLatch release) {
             this.entered = entered;
             this.release = release;
@@ -312,6 +338,9 @@ class ExternalHttpGatewayTest {
             }
             if (next instanceof IOException failure) {
                 throw failure;
+            }
+            if (next instanceof RuntimeException refused) {
+                throw refused;
             }
             return (ExternalHttpResponse) next;
         }

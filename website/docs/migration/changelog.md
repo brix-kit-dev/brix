@@ -2540,6 +2540,11 @@ All notable changes to Brix Framework are documented here.
   - An `InternalError`, with which the JDK says for example that a server has no fonts, fails the call or delivery of
     the handler that threw it, like any other failure. A message whose handler threw one was tried again for good, with
     all that came after it in its partition waiting. Only running out of memory still counts as the process's failure.
+- **A circuit that tries a provider or an external service again does not stay shut** (standard-link plan point 2c,
+  D398). After its wait it lets a few calls through and judges by them. One that ended without saying anything about the
+  other side, such as an external call whose header the HTTP client refuses, kept its place among them; when all were
+  gone, every later call was answered `query.circuit_open` or `external_http.circuit_open` until the host was restarted.
+  Such a call gives its place back now.
 
 ---
 

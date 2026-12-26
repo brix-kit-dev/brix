@@ -209,25 +209,30 @@ public final class QueryGateway {
         }
         long startNanos = System.nanoTime();
         metrics.inFlight(type.queryType(), 1);
+        boolean judged = false;
         try (QueryTracing.QuerySpan client = tracing.client(consumer.pluginId(), provider.pluginId(), type.queryType(),
                 parent.trace())) {
             try {
                 Object result = call(provider, request, parent, deadline, client);
                 R checked = check(type, result);
                 breaker.onSuccess(System.nanoTime() - startNanos, TimeUnit.NANOSECONDS);
+                judged = true;
                 metrics.circuit(consumer.pluginId(), type.queryType(), false);
                 return checked;
             } catch (BrixQueryException failure) {
                 if (countsAgainstCircuit(failure)) {
                     breaker.onError(System.nanoTime() - startNanos, TimeUnit.NANOSECONDS, failure);
-                } else {
-                    breaker.releasePermission();
+                    judged = true;
                 }
                 client.failed(failure.code().wireCode(), failure);
                 logFailure(consumer, provider, type, failure, client.traceparent());
                 throw failure;
             }
         } finally {
+            if (!judged) {
+                // However the call ended: a half-open circuit has few trial calls, and refuses every other without them.
+                breaker.releasePermission();
+            }
             metrics.inFlight(type.queryType(), -1);
             provider.concurrency().release();
         }

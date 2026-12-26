@@ -151,6 +151,7 @@ public final class ExternalHttpGateway {
                     throw failure(BrixExternalHttpException.Code.CIRCUIT_OPEN, service, null);
                 }
                 long attemptStarted = System.nanoTime();
+                boolean judged = false;
                 try {
                     ExternalHttpResponse response = attempt(pluginId, service, address, target, request, deadline);
                     long took = System.nanoTime() - attemptStarted;
@@ -159,6 +160,7 @@ public final class ExternalHttpGateway {
                     } else {
                         breaker.onSuccess(took, TimeUnit.NANOSECONDS);
                     }
+                    judged = true;
                     if (attempt < attempts && RETRIED_STATUSES.contains(response.status())
                             && waited(backoff, deadline)) {
                         backoff = backoff.multipliedBy(2);
@@ -167,16 +169,22 @@ public final class ExternalHttpGateway {
                     return response;
                 } catch (BrixExternalHttpException failure) {
                     if (failure.is(BrixExternalHttpException.Code.TARGET_FORBIDDEN)) {
-                        breaker.releasePermission();
                         throw failure;
                     }
                     breaker.onError(System.nanoTime() - attemptStarted, TimeUnit.NANOSECONDS, failure);
+                    judged = true;
                     if (failure.is(BrixExternalHttpException.Code.FAILED) && attempt < attempts
                             && waited(backoff, deadline)) {
                         backoff = backoff.multipliedBy(2);
                         continue;
                     }
                     throw failure;
+                } finally {
+                    if (!judged) {
+                        // However the attempt ended, such as with a header that the client refuses: a half-open circuit
+                        // has few trial calls, and refuses every other without them.
+                        breaker.releasePermission();
+                    }
                 }
             }
         } finally {

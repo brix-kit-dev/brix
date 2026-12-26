@@ -246,6 +246,26 @@ class QueryGatewayTest {
     }
 
     @Test
+    void aTrialCallThatSaysNothingAboutTheProviderLeavesItsPlaceToTheNext() throws InterruptedException {
+        // Point 2c of the 22: a half-open circuit lets this many calls through, one here. A call that ran out of memory
+        // kept its place, and every later one was refused until the host was started again.
+        handler.answer = invocation -> {
+            throw new IllegalStateException("broken");
+        };
+        assertCode(BrixQueryException.Code.PROVIDER_FAILED, "provider", () -> as(tenantActor(later(1000)), () -> call(false)));
+        assertCode(BrixQueryException.Code.PROVIDER_FAILED, "provider", () -> as(tenantActor(later(1000)), () -> call(false)));
+        Thread.sleep(250);
+        handler.answer = invocation -> {
+            throw new OutOfMemoryError("Cannot reserve 1048576 bytes of direct buffer memory");
+        };
+        assertThrows(OutOfMemoryError.class, () -> as(tenantActor(later(1000)), () -> call(false)));
+
+        handler.answer = invocation -> CompletableFuture.completedFuture(Optional.empty());
+
+        assertEquals(Optional.empty(), as(tenantActor(later(1000)), () -> call(false)));
+    }
+
+    @Test
     void refusedCallsDoNotOpenTheCircuit() {
         for (int i = 0; i < 5; i++) {
             assertCode(BrixQueryException.Code.ACCESS_DENIED, "no-principal",
