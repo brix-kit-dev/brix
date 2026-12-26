@@ -57,7 +57,7 @@ final class ServletRequestBody implements EndpointRequestBody {
 
     /** The charsets that Spring's JSON converter leaves Jackson to find in the bytes; it decodes any other first. */
     private static final Set<String> FOUND_IN_THE_BYTES = Set.of(
-        "UTF-8", "UTF-16", "UTF-16BE", "UTF-16LE", "UTF-32", "UTF-32BE", "UTF-32LE");
+        "US-ASCII", "UTF-8", "UTF-16", "UTF-16BE", "UTF-16LE", "UTF-32", "UTF-32BE", "UTF-32LE");
 
     /** The content types this body is read in: what Spring's JSON converter reads. */
     static final List<MediaType> JSON_TYPES = List.of(MediaType.APPLICATION_JSON, new MediaType("application", "*+json"));
@@ -149,8 +149,9 @@ final class ServletRequestBody implements EndpointRequestBody {
         }
     }
 
+    /** Fails at bytes that are not of the charset, instead of reading another character for them (point 4e of the 22). */
     private static Reader text(byte[] bytes, Charset charset) {
-        return new InputStreamReader(new ByteArrayInputStream(bytes), charset);
+        return new InputStreamReader(new ByteArrayInputStream(bytes), charset.newDecoder());
     }
 
     private byte[] bytes(int longest) {

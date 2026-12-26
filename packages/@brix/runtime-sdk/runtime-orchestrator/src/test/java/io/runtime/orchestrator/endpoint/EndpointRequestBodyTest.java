@@ -157,6 +157,22 @@ class EndpointRequestBodyTest {
     }
 
     @Test
+    void aBodyWithBytesThatAreNotOfTheCharsetItNamesIsAnInvalidRequest() throws Exception {
+        // Point 4e of the 22: a system that writes GBK and says GB2312, which has no such character.
+        byte[] body = "{\"amount\": 1, \"name\": \"朱镕基\"}".getBytes("GBK");
+        for (String path : List.of(TYPED, PLAIN)) {
+            assertInvalid(send(runtime(null), post(path).contentType("application/json;charset=GB2312").content(body)),
+                path);
+        }
+        assertEquals(0, handled.get());
+
+        // Jackson takes US-ASCII for the UTF-8 it is a part of, as it did for Spring's converter.
+        assertEquals(200, send(runtime(null), post(TYPED).contentType("application/json;charset=US-ASCII")
+            .content("{\"amount\": 1, \"name\": \"张三\"}".getBytes(StandardCharsets.UTF_8))).getStatus());
+        assertEquals(new Payment(BigDecimal.ONE, "张三"), typedBody.get());
+    }
+
+    @Test
     void aBodyOfAnotherContentTypeIsAnswered415AsSpringAnswersItAndYamlNoLongerReads() throws Exception {
         // D132: answered as Spring answers a content type it does not read; D130: JSON only.
         List<MockHttpServletRequestBuilder> refused = List.of(
