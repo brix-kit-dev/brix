@@ -24,6 +24,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+import io.runtime.orchestrator.invocation.Causes;
+
 /**
  * Limits the body of a request to the host's port: how long it may be (standard-link plan §11.1, hardening item 6,
  * D280) and how long the host waits for it (point 2a, D281). Without them a single caller, who need not have signed in,
@@ -67,9 +69,6 @@ public final class RequestBodyLimitFilter extends OncePerRequestFilter {
     public static final String TIMEOUT_LOGGED = RequestBodyLimitFilter.class.getName() + ".timeoutLogged";
 
     private static final Logger log = LoggerFactory.getLogger(RequestBodyLimitFilter.class);
-
-    /** How deep a failure's causes are looked through for the servlet container's own end of a wait. */
-    private static final int CAUSES = 32;
 
     private final long limit;
     private final Duration timeout;
@@ -308,14 +307,7 @@ public final class RequestBodyLimitFilter extends OncePerRequestFilter {
         }
 
         private static boolean endedWaiting(Throwable failed) {
-            Throwable cause = failed;
-            for (int depth = 0; cause != null && depth < CAUSES; depth++) {
-                if (cause instanceof SocketTimeoutException) {
-                    return true;
-                }
-                cause = cause.getCause();
-            }
-            return false;
+            return Causes.of(failed).anyMatch(SocketTimeoutException.class::isInstance);
         }
 
         /**

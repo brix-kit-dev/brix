@@ -241,7 +241,7 @@ public final class RunningCall {
             return handler.get();
         } catch (Throwable failure) {
             call.failedInTime = !call.isOver();
-            throw failure;
+            throw unchecked(failure);
         }
     }
 
@@ -497,27 +497,36 @@ public final class RunningCall {
 
     /**
      * What the caller gets for a call that failed: the failure itself, unless the call's time was up. Running out of
-     * memory is the host's failure and never the call's. A checked exception, which no handler declares but Kotlin and
-     * Lombok throw past the compiler, comes in an exception, as Spring's transactions have it: who called the handler
-     * catches nothing else, and the thread of a subscription would die of it, with its message still on its hands.
+     * memory is the host's failure and never the call's.
      */
     private RuntimeException judged(Throwable failure) {
+        boolean itself;
         boolean database;
         synchronized (thread) {
-            if (late == null || !isOver() || commit == Commit.ANSWERED || failedInTime
-                    || FatalErrors.isFatal(failure)) {
-                if (failure instanceof Error error) {
-                    throw error;
-                }
-                return failure instanceof RuntimeException exception ? exception : new UndeclaredThrowableException(
-                    failure, "The handler threw a checked exception that it does not declare: " + failure);
-            }
+            itself = late == null || !isOver() || commit == Commit.ANSWERED || failedInTime
+                || FatalErrors.isFatal(failure);
             database = step != Step.HANDLER || commit == Commit.CUT_OFF || isKeptByDatabase();
+        }
+        if (itself) {
+            return unchecked(failure);
         }
         RuntimeException answer = database ? unavailable(name, failure) : late.apply(failure);
         log.warn("event=call.late {} reason={} ended_with={}", name, database ? "database" : "handler",
             failure.getClass().getName());
         return answer;
+    }
+
+    /**
+     * The failure as who called the handler can catch it. A checked exception, which no handler declares but Kotlin and
+     * Lombok throw past the compiler, comes in an exception, as Spring's transactions have it: the thread of a
+     * subscription would die of it, with its message still on its hands.
+     */
+    private static RuntimeException unchecked(Throwable failure) {
+        if (failure instanceof Error error) {
+            throw error;
+        }
+        return failure instanceof RuntimeException exception ? exception : new UndeclaredThrowableException(failure,
+            "The handler threw a checked exception that it does not declare: " + failure);
     }
 
     private static RuntimeException unavailable(Name name, Throwable failure) {

@@ -2530,6 +2530,16 @@ All notable changes to Brix Framework are documented here.
   thread that delivered the message died of it: the message and those after it in its partition stood still until the
   host was restarted, and then again. A task's run was never recorded as ended. The runtime passes it on in an
   `UndeclaredThrowableException` now, so the message is tried again and then parked, and the run counts as failed.
+- **Exceptions that are each other's cause no longer hold a thread for good** (standard-link plan point 2b, D398). Java
+  lets a plugin or a library build them. Whoever followed such causes to their end never got there, and no deadline ended
+  the thread: the message was neither tried again nor parked, an endpoint's caller got no answer, and the thread kept a
+  processor busy until the host was restarted. The runtime and its adapters look at 32 causes at most now.
+  - An `Error` that an endpoint's handler throws is answered by the runtime, with the envelope of every other failure and
+    the code `platform.unknown`. Before, Spring MVC looked for its answer, in the host's own form, and with causes in a
+    loop until the host had no memory left.
+  - An `InternalError`, with which the JDK says for example that a server has no fonts, fails the call or delivery of
+    the handler that threw it, like any other failure. A message whose handler threw one was tried again for good, with
+    all that came after it in its partition waiting. Only running out of memory still counts as the process's failure.
 
 ---
 

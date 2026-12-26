@@ -166,8 +166,8 @@ public final class SubscriptionDelivery {
                     failure.getMessage());
             }
             return failed(message, failure.errorCode(), failure.permanent(), attempt);
-        } catch (RuntimeException | Error failure) {
-            // An Error from a handler fails this delivery, not the thread it runs on (Kafka design §14 K10).
+        } catch (Throwable failure) {
+            // Whatever a plugin's code throws fails this delivery, not the thread it runs on (Kafka design §14 K10).
             FatalErrors.rethrow(failure);
             log.warn("event=event.delivery_failed subscription={} type={} event_id={} code={} attempt={}",
                 subscription.name(), message.messageType(), message.eventId(), UNEXPECTED, attempt, failure);

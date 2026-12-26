@@ -31,6 +31,7 @@ import io.runtime.orchestrator.event.ConsumedSubscription;
 import io.runtime.orchestrator.event.DeliveryDeadline;
 import io.runtime.orchestrator.event.EventDeliveryException;
 import io.runtime.orchestrator.event.EventInboxStore;
+import io.runtime.orchestrator.invocation.FatalErrors;
 import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
@@ -329,7 +330,11 @@ public final class CommandDelivery {
                     message.messageType(), message.messageId(), handlerId, ownerId,
                     rejection.get().errorCode().wireCode());
             }
-        } catch (RuntimeException failure) {
+        } catch (RuntimeException | Error thrown) {
+            // An Error from a handler fails this delivery like an exception, as one from an event's does.
+            FatalErrors.rethrow(thrown);
+            RuntimeException failure = thrown instanceof RuntimeException exception ? exception
+                : new IllegalStateException(handlerId + " threw " + thrown, thrown);
             log.warn("event=command.delivery_failed type={} command_id={} handler={} owner={} attempt={}",
                 message.messageType(), message.messageId(), handlerId, ownerId, invocation.deliveryAttempt(), failure);
             throw EventDeliveryException.whileHandling(HANDLER_FAILED, HANDLER_TIMED_OUT,

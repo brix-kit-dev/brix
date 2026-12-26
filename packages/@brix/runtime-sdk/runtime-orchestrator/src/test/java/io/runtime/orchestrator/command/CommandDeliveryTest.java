@@ -189,7 +189,7 @@ class CommandDeliveryTest {
                 }
                 unitsOfWork.add("committed");
                 return result;
-            } catch (RuntimeException failure) {
+            } catch (RuntimeException | Error failure) {
                 // What the unit of work wrote goes with it.
                 inbox.retainAll(inboxBefore);
                 keys.retainAll(keysBefore);
@@ -550,6 +550,24 @@ class CommandDeliveryTest {
             () -> deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
 
         assertEquals(CommandDelivery.HANDLER_FAILED, failed.errorCode());
+    }
+
+    @Test
+    void anErrorOfTheHandlerIsAFailedHandlerAndRunningOutOfMemoryIsNot() {
+        // Point 2b of the 22: an operator who replays the command gets the failure too, and not Spring's answer.
+        handler.whileHandling = () -> {
+            throw new InternalError("java.lang.reflect.InvocationTargetException");
+        };
+
+        EventDeliveryException failed = assertThrows(EventDeliveryException.class,
+            () -> deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
+
+        assertEquals(CommandDelivery.HANDLER_FAILED, failed.errorCode());
+        handler.whileHandling = () -> {
+            throw new OutOfMemoryError("Java heap space");
+        };
+        assertThrows(OutOfMemoryError.class, () -> deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
+        assertEquals(List.of("began", "rolled back", "began", "rolled back"), unitsOfWork);
     }
 
     @Test

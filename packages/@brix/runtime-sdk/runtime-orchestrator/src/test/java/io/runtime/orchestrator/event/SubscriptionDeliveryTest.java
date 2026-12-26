@@ -185,7 +185,8 @@ class SubscriptionDeliveryTest {
     static Stream<Error> handlerErrors() {
         return Stream.of(new AssertionError("an invariant the handler checks"),
             new java.util.ServiceConfigurationError("a provider that cannot be instantiated"),
-            new StackOverflowError());
+            new StackOverflowError(),
+            new InternalError("java.lang.reflect.InvocationTargetException"));
     }
 
     @Test

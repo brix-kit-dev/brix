@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import jakarta.persistence.EntityNotFoundException;
 
@@ -42,6 +43,7 @@ import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.TransactionTimedOutException;
 
+import io.runtime.orchestrator.invocation.Causes;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
 import io.runtime.sdk.capability.PersistenceCapabilityException.Code;
 
@@ -159,18 +161,12 @@ final class PersistenceFailureTranslator {
         if (translated != null) {
             return translated.code();
         }
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof DataAccessException dataAccess) {
-                return classify(dataAccess, dataAccess, sqlState(dataAccess));
-            }
-            if (cause instanceof TransactionException transaction) {
-                return classify(transaction, null, sqlState(transaction));
-            }
-            if (cause.getCause() == cause) {
-                break;
-            }
-        }
-        return Code.FAILURE;
+        return Causes.of(failure)
+            .filter(cause -> cause instanceof DataAccessException || cause instanceof TransactionException)
+            .findFirst()
+            .map(cause -> classify((RuntimeException) cause,
+                cause instanceof DataAccessException dataAccess ? dataAccess : null, sqlState(cause)))
+            .orElse(Code.FAILURE);
     }
 
     /**
@@ -190,15 +186,7 @@ final class PersistenceFailureTranslator {
      * guard raises one from inside a flush, and its code must survive the wrapping.
      */
     private static PersistenceCapabilityException translatedCause(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof PersistenceCapabilityException translated) {
-                return translated;
-            }
-            if (cause.getCause() == cause) {
-                break;
-            }
-        }
-        return null;
+        return causes(failure, PersistenceCapabilityException.class).findFirst().orElse(null);
     }
 
     private PersistenceCapabilityException translate(
@@ -279,39 +267,21 @@ final class PersistenceFailureTranslator {
     }
 
     private static String sqlState(Throwable failure) {
-        for (Throwable current = failure; current != null; current = current.getCause()) {
-            if (current instanceof SQLException sqlException && sqlException.getSQLState() != null) {
-                return sqlException.getSQLState();
-            }
-            if (current.getCause() == current) {
-                break;
-            }
-        }
-        return null;
+        return causes(failure, SQLException.class).map(SQLException::getSQLState).filter(Objects::nonNull)
+            .findFirst().orElse(null);
     }
 
     private static Optional<String> constraintName(Throwable failure) {
-        for (Throwable current = failure; current != null; current = current.getCause()) {
-            if (current instanceof ConstraintViolationException violation
-                    && violation.getConstraintName() != null) {
-                return Optional.of(violation.getConstraintName());
-            }
-            if (current.getCause() == current) {
-                break;
-            }
-        }
-        return Optional.empty();
+        return causes(failure, ConstraintViolationException.class).map(ConstraintViolationException::getConstraintName)
+            .filter(Objects::nonNull).findFirst();
     }
 
     private static boolean hasCause(Throwable failure, Class<? extends Throwable> type) {
-        for (Throwable current = failure; current != null; current = current.getCause()) {
-            if (type.isInstance(current)) {
-                return true;
-            }
-            if (current.getCause() == current) {
-                break;
-            }
-        }
-        return false;
+        return causes(failure, type).findAny().isPresent();
+    }
+
+    /** The failure and its causes that are of this type. */
+    private static <T> Stream<T> causes(Throwable failure, Class<T> type) {
+        return Causes.of(failure).filter(type::isInstance).map(type::cast);
     }
 }

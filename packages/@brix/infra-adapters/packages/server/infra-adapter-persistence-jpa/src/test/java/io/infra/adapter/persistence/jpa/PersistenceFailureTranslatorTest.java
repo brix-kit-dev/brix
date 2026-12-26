@@ -17,11 +17,13 @@ package io.infra.adapter.persistence.jpa;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.ConnectException;
 import java.sql.SQLException;
 import java.sql.SQLTransientConnectionException;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -208,6 +210,23 @@ class PersistenceFailureTranslatorTest {
 
         assertSame(inTime, translator.translateUnitOfWorkFailure("owner-a", new JpaSystemException(inTime), passed()));
         assertSame(inTime, translator.translateRepositoryFailure("owner-a", new JpaSystemException(inTime), passed()));
+    }
+
+    @Test
+    void failuresThatAreEachOthersCauseAreJudgedLikeAnyOther() {
+        // Standard-link plan point 2b: the causes have no end, and following them held the handler's thread for good.
+        RuntimeException handlers = new IllegalStateException("not saved");
+        handlers.initCause(new IllegalArgumentException("not valid", handlers));
+        SQLException statement = new SQLException("the statement failed", "23505");
+        RuntimeException writes = new JpaSystemException(new RuntimeException(statement));
+        statement.initCause(writes);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+            assertSame(handlers, translator.translateUnitOfWorkFailure("owner-a", handlers, notYet()));
+            assertEquals(Code.FAILURE, PersistenceFailureTranslator.codeOf(handlers));
+            assertEquals(Code.UNIQUE_CONSTRAINT_VIOLATION, code(writes));
+            assertEquals(Code.UNIQUE_CONSTRAINT_VIOLATION, PersistenceFailureTranslator.codeOf(writes));
+        });
     }
 
     private Code code(RuntimeException failure) {

@@ -475,6 +475,17 @@ class RuntimeShellEndpointControllerTest {
     }
 
     @Test
+    void anErrorOfAHandlerIsAnsweredLikeAnyOtherFailureAndRunningOutOfMemoryIsNot() {
+        // Point 2b of the 22: Spring MVC collected the causes of an Error to find who answers it, and those of causes in
+        // a loop until the host had no memory left.
+        ResponseEntity<Object> failed = dispatchThrowing(new AssertionError("an invariant the handler checks"));
+
+        assertEquals(500, failed.getStatusCode().value());
+        assertEquals(Map.of("errorCode", "platform.unknown", "message", "platform.unknown"), failed.getBody());
+        assertThrows(OutOfMemoryError.class, () -> dispatchThrowing(new OutOfMemoryError("Java heap space")));
+    }
+
+    @Test
     void aFullEndpointAnswers503Rejected() throws Exception {
         // Standard-link plan L7.5, D60.
         ResponseEntity<Object> rejected = dispatchThrowing(new EndpointRejectedException("e"));
@@ -524,7 +535,7 @@ class RuntimeShellEndpointControllerTest {
         return request;
     }
 
-    private static ResponseEntity<Object> dispatchThrowing(RuntimeException failure) {
+    private static ResponseEntity<Object> dispatchThrowing(Throwable failure) {
         PluginEndpointDispatcher dispatcher = new PluginEndpointDispatcher() {
             @Override
             public void replaceSnapshot(Collection<EndpointRoute> routes, TenantGrantTable grants) {
@@ -534,7 +545,10 @@ class RuntimeShellEndpointControllerTest {
             public EndpointResponse invoke(String method, String path, EndpointRequestBody body,
                     Map<String, List<String>> queryParameters, Map<String, List<String>> headers,
                     Consumer<String> traceIds) {
-                throw failure;
+                if (failure instanceof Error error) {
+                    throw error;
+                }
+                throw (RuntimeException) failure;
             }
 
             @Override

@@ -6,6 +6,7 @@
  */
 package io.runtime.orchestrator.event;
 
+import io.runtime.orchestrator.invocation.Causes;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
 
 /**
@@ -24,14 +25,7 @@ final class Failures {
      * @return whether the failure carries it
      */
     static boolean carries(Throwable failure, PersistenceCapabilityException.Code code) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof PersistenceCapabilityException persistence && persistence.errorCode() == code) {
-                return true;
-            }
-            if (cause.getCause() == cause) {
-                break;
-            }
-        }
-        return false;
+        return Causes.of(failure).anyMatch(
+            cause -> cause instanceof PersistenceCapabilityException persistence && persistence.errorCode() == code);
     }
 }

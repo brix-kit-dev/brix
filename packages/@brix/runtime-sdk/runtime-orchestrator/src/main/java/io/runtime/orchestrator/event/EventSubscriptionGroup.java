@@ -20,8 +20,8 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.SmartLifecycle;
-import org.springframework.core.NestedExceptionUtils;
 
+import io.runtime.orchestrator.invocation.Causes;
 import io.runtime.orchestrator.outbox.OutboxRelayAutoConfiguration;
 import io.runtime.orchestrator.outbox.OutboxRelayPolicy;
 import io.runtime.orchestrator.outbox.OutboxRelayProperties;
@@ -243,8 +243,7 @@ public final class EventSubscriptionGroup implements SmartLifecycle {
             return PARKED_REFRESH;
         } catch (RuntimeException | Error failed) {
             if (!stopping) {
-                if (failure == null || NestedExceptionUtils.getMostSpecificCause(failure).getClass()
-                        != NestedExceptionUtils.getMostSpecificCause(failed).getClass()) {
+                if (failure == null || Causes.last(failure).getClass() != Causes.last(failed).getClass()) {
                     log.warn("event=event.subscriptions_incomplete consuming={}", consuming, failed);
                 } else {
                     log.warn("event=event.subscriptions_incomplete consuming={} again={}", consuming, reason(failed));
@@ -306,7 +305,7 @@ public final class EventSubscriptionGroup implements SmartLifecycle {
 
     /** What failed, and why in the end, such as a right the broker does not give. */
     private static String reason(Throwable failure) {
-        Throwable cause = NestedExceptionUtils.getMostSpecificCause(failure);
+        Throwable cause = Causes.last(failure);
         return cause == failure ? failure.toString() : failure.getMessage() + ": " + cause;
     }
 

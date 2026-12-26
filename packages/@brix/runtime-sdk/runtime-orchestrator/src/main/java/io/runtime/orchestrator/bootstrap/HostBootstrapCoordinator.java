@@ -19,6 +19,7 @@ import io.runtime.orchestrator.endpoint.EndpointRouteDeclaration;
 import io.runtime.orchestrator.endpoint.EndpointRouteValidator;
 import io.runtime.orchestrator.endpoint.PluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
+import io.runtime.orchestrator.invocation.Causes;
 import io.runtime.orchestrator.operational.OperationalModuleRuntimeManager;
 import io.runtime.orchestrator.operational.OperationalModuleRuntimeState;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
@@ -34,8 +35,6 @@ import io.runtime.sdk.plugin.PluginLifecycleState;
 public final class HostBootstrapCoordinator {
 
     private static final Logger log = LoggerFactory.getLogger(HostBootstrapCoordinator.class);
-    /** How deep a failure's causes are looked through. */
-    private static final int CAUSES = 32;
 
     private final PluginRuntimeManager plugins;
     private final OperationalModuleRuntimeManager operationalModules;
@@ -218,14 +217,9 @@ public final class HostBootstrapCoordinator {
 
     /** What failed and what it came from, in one line: often only a cause names the plugin, and another what it lacks. */
     private static String reason(Throwable failure) {
-        StringBuilder reason = new StringBuilder(failure.toString());
-        Throwable cause = failure.getCause();
-        for (int depth = 0; cause != null && depth < CAUSES; depth++) {
-            if (reason.indexOf(cause.toString()) < 0) {
-                reason.append("; caused by ").append(cause);
-            }
-            cause = cause.getCause();
-        }
+        StringBuilder reason = new StringBuilder();
+        Causes.of(failure).map(Throwable::toString).filter(said -> reason.indexOf(said) < 0)
+            .forEach(said -> reason.append(reason.isEmpty() ? "" : "; caused by ").append(said));
         return reason.toString();
     }
 

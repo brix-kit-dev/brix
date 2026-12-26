@@ -37,6 +37,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import tools.jackson.databind.ObjectMapper;
 
+import io.runtime.orchestrator.invocation.FatalErrors;
 import io.runtime.sdk.capability.AuthCapability;
 import io.runtime.sdk.capability.AuthenticatedPrincipal;
 import io.runtime.sdk.error.ErrorCategory;
@@ -153,7 +154,10 @@ public class RuntimeShellEndpointController {
         } catch (EndpointMediaTypeUnsupportedException e) {
             // Q10b, D132: answered as the host answers a body of a content type that it does not read.
             throw ServletRequestBody.unsupported(e);
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | Error e) {
+            // An Error of a handler is answered here too. Spring MVC collects all the causes of one that it is to find
+            // an answer for, and those of causes in a loop until the host has no memory left (point 2b of the 22).
+            FatalErrors.rethrow(e);
             EndpointFailures.Failure failure = EndpointFailures.of(e);
             if (failure.unexpected()) {
                 // Root BRX-RS-MANIFEST-022, ERROR-012: anything else is platform.unknown, with the cause in the log only.

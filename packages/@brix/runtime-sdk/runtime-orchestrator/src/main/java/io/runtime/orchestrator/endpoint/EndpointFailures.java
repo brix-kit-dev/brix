@@ -51,7 +51,7 @@ final class EndpointFailures {
      * @return the answer
      */
     @SuppressWarnings("removal")
-    static Failure of(RuntimeException failure) {
+    static Failure of(Throwable failure) {
         if (failure instanceof EndpointAccessDeniedException denied) {
             // Root BRX-RS-MANIFEST-022, ERROR-019 item 3: the Dispatcher's own refusal, 401 or 403, with its own code.
             return new Failure(denied.status(), denied.errorCode(), denied.getMessage(), List.of(), false);

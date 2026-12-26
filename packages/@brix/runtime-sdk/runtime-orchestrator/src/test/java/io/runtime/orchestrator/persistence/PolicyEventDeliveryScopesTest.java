@@ -25,8 +25,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import io.runtime.orchestrator.event.EventSubscribers;
 import io.runtime.orchestrator.event.InProcessEventTransport;
@@ -37,6 +40,9 @@ import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager.BoundEventHandler;
 import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
+import io.runtime.sdk.error.BrixException;
+import io.runtime.sdk.error.ErrorCategory;
+import io.runtime.sdk.error.ErrorCode;
 import io.runtime.sdk.error.PolicyAuditException;
 import io.runtime.sdk.event.identity.FirstOwnerInviteeSetupCompletedEvent;
 import io.runtime.sdk.plugin.EventHandler;
@@ -120,9 +126,30 @@ class PolicyEventDeliveryScopesTest {
         assertEquals(List.of(true), writer.insideUnitOfWork(), "one attempt, inside the unit of work");
     }
 
-    @Test
-    void aFailingResendLeavesAFailureRecordAfterTheRollback() {
-        IllegalStateException broken = new IllegalStateException("mail relay down");
+    static Stream<RuntimeException> failures() {
+        return Stream.of(new IllegalStateException("mail relay down"), new WithoutCode());
+    }
+
+    /** An error of a plugin's own whose code is not there. */
+    private static final class WithoutCode extends BrixException {
+        WithoutCode() {
+            super(new ErrorCode() {
+                @Override
+                public String wireCode() {
+                    return null;
+                }
+
+                @Override
+                public ErrorCategory category() {
+                    return ErrorCategory.INTERNAL;
+                }
+            }, Map.of(), null);
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("failures")
+    void aFailingResendLeavesAFailureRecordAfterTheRollback(RuntimeException broken) {
         subscribe("first-owner-invitee-setup-fanout", event -> {
             TenantScopes.reportBound(910001L);
             throw broken;

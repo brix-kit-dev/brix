@@ -129,6 +129,20 @@ class RunningCallTest {
             ended.getMessage());
     }
 
+    @Test
+    void whatIsAroundAHandlerGetsItsCheckedExceptionAsAnExceptionToo() {
+        // The unit of work and the spans within the call tell a failed handler by an exception, not by what it wraps.
+        IOException failure = new IOException("no such file");
+
+        UndeclaredThrowableException within = inCall(LONG, () -> assertThrows(UndeclaredThrowableException.class,
+            () -> RunningCall.handle(() -> {
+                Undeclared.raise(failure);
+                return null;
+            })));
+
+        assertSame(failure, within.getCause());
+    }
+
     /** Runs {@code work} as the runtime runs a task's attempt that has {@code left} to go. */
     private static <T> T inCall(Duration left, Supplier<T> work) {
         return RuntimeInvocations.within(new RuntimeInvocation(CallerIdentity.service("test-owner"),

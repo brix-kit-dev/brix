@@ -833,9 +833,28 @@ public abstract class EventTransportConformance {
 
     @Test
     void aHandlerThatThrowsACheckedExceptionFailsOnlyThatDelivery() {
-        // Review of item 2 of the 22: a handler declares none, but Kotlin and Lombok throw one past the compiler. The
+        // Standard-link plan point 2a: a handler declares none, but Kotlin and Lombok throw one past the compiler. The
         // thread that delivered the event died of it, and the event and all that came after it stood still.
         failsOnlyItsDelivery(new IOException("no such file"));
+    }
+
+    @Test
+    void aHandlerWhoseFailuresAreEachOthersCauseFailsOnlyThatDelivery() {
+        // Standard-link plan point 2b: whoever follows such causes to their end never gets there, and no deadline ends
+        // the thread. The event was neither tried again nor parked, and its thread was gone.
+        RuntimeException failure = new IllegalStateException("not saved");
+        failure.initCause(new IllegalArgumentException("not valid", failure));
+        failsOnlyItsDelivery(failure);
+    }
+
+    @Test
+    void aHandlerThatThrowsAnInternalErrorFailsOnlyThatDelivery() {
+        // Point 2b's review: the JDK throws one on a server without fonts. It counted as the process failing, so the
+        // consumer started again with the same event, as if for the first time, and never got past it; causes in a loop
+        // kept it from starting again at all.
+        InternalError failure = new InternalError("java.lang.reflect.InvocationTargetException");
+        failure.initCause(new IllegalStateException("no fonts", failure));
+        failsOnlyItsDelivery(failure);
     }
 
     private void failsOnlyItsDelivery(Throwable failure) {

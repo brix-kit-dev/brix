@@ -73,7 +73,9 @@ public final class RuntimeShellBootstrap {
             try {
                 applicationContext.close();
             } catch (Throwable notClosed) {
-                e.addSuppressed(notClosed);
+                if (notClosed != e) {
+                    e.addSuppressed(notClosed);
+                }
             }
             if (bootstrap != null) {
                 bootstrap.coordinator.endAfterFailedStart();

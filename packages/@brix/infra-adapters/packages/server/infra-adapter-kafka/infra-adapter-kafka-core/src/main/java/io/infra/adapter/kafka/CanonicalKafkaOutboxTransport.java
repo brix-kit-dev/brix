@@ -36,6 +36,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
+import io.runtime.orchestrator.invocation.Causes;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxTransport;
 import io.runtime.orchestrator.outbox.OutboxTransportException;
@@ -242,13 +243,8 @@ public final class CanonicalKafkaOutboxTransport implements OutboxTransport {
 
     /** KafkaTemplate wraps what the producer reports, so Kafka's own failure lies at the end of the causes. */
     private static Throwable kafkaCause(Throwable failure) {
-        Throwable found = failure;
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof org.apache.kafka.common.KafkaException) {
-                found = cause;
-            }
-        }
-        return found;
+        return Causes.of(failure).filter(org.apache.kafka.common.KafkaException.class::isInstance)
+            .reduce((outer, inner) -> inner).orElse(failure);
     }
 
     /**

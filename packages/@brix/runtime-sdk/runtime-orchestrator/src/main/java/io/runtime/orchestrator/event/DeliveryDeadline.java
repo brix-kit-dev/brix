@@ -87,6 +87,9 @@ public final class DeliveryDeadline {
             if (failure.getCause() instanceof RuntimeException cause) {
                 throw cause;
             }
+            if (failure.getCause() instanceof Error error) {
+                throw error;
+            }
             throw new CompletionException(failure.getCause());
         }
         if (clock.instant().isAfter(deadline)) {

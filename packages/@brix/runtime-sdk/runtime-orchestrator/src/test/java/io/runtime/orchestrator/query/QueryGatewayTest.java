@@ -36,9 +36,12 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import io.runtime.orchestrator.invocation.ConnectionQuotaException;
 import io.runtime.orchestrator.invocation.RunningCall;
@@ -337,13 +340,19 @@ class QueryGatewayTest {
         assertCode(BrixQueryException.Code.PROVIDER_FAILED, "provider", () -> as(tenantActor(later(1000)), () -> call(false)));
     }
 
-    @Test
-    void anErrorFromTheProviderFailsTheQueryLikeAnException() {
+    @ParameterizedTest
+    @MethodSource("providerErrors")
+    void anErrorFromTheProviderFailsTheQueryLikeAnException(Error error) {
         handler.answer = invocation -> {
-            throw new AssertionError("broken invariant");
+            throw error;
         };
 
         assertCode(BrixQueryException.Code.PROVIDER_FAILED, "provider", () -> as(tenantActor(later(1000)), () -> call(false)));
+    }
+
+    static Stream<Error> providerErrors() {
+        return Stream.of(new AssertionError("broken invariant"), new StackOverflowError(),
+            new InternalError("java.lang.reflect.InvocationTargetException"));
     }
 
     @Test

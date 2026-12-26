@@ -25,6 +25,7 @@ import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.runtime.orchestrator.invocation.ConnectionQuotaException;
+import io.runtime.orchestrator.invocation.FatalErrors;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
@@ -256,10 +257,9 @@ public final class QueryGateway {
             throw classify(thrown, provider, deadline);
         } catch (RuntimeException thrown) {
             throw failure(BrixQueryException.Code.PROVIDER_FAILED, provider.queryType(), "provider", thrown);
-        } catch (VirtualMachineError fatal) {
-            throw fatal;
         } catch (Error thrown) {
             // An Error from a provider, such as a class that cannot load, fails this query like an exception.
+            FatalErrors.rethrow(thrown);
             throw failure(BrixQueryException.Code.PROVIDER_FAILED, provider.queryType(), "provider", thrown);
         }
     }

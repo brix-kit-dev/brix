@@ -512,9 +512,10 @@ scrape_configs:
 A host that names a plugin under `brix.runtime-shell.required-plugins` does not start without it. Any other plugin that
 cannot start is left out: it does not support the host's runtime, it declares
 [events or commands](../concepts/event-model.md#transports) on a host without a relay, a command it requires has no
-provider, or its own start fails, for example because its jar lacks a class. (A
-[migration](./backend-development.md#migrations) that fails stops the host, whichever plugin it belongs to, and so does
-a plugin class that cannot be loaded or created at all.) The host then runs as if the plugin were not installed:
+provider, or its own start fails, for example because its jar lacks a class. (Some failures stop the host, whichever
+plugin they belong to: a [migration](./backend-development.md#migrations) that fails, a plugin class that cannot be
+loaded or created at all, a manifest that is missing or not valid, an internal contract provider that fails or does not
+match the manifest, and two plugins of one id.) The host then runs as if the plugin were not installed:
 
 - It serves none of the plugin's endpoints, queries, commands and tasks. A plugin that requires one of its queries or
   commands is left out too, or stops the host when the host requires it.
@@ -534,8 +535,10 @@ gone. So alert on the gauge `brix_module_loaded{module}`, which is 0 for a plugi
 module the host runs. That host's log gives the reason in `event=module.not_loaded`. A plugin you do not want on a host
 does not belong on its class path.
 
-An optional platform operational module that fails is left out in the same way, but one that does not support the host's
-runtime stops the host. An operational module that requires an internal contract of a plugin that was left out fails too.
+An optional platform operational module whose own start fails is left out in the same way, but these stop the host: one
+that does not support the host's runtime, whose class cannot be loaded or created, whose descriptor is missing or not
+valid, or whose internal contract provider fails or does not match it, two modules in one jar, and two of one id. An
+operational module that requires an internal contract of a plugin that was left out fails too.
 The contracts of a plugin that fails only in its own start stay bound, though: name every plugin that provides internal
 contracts under `required-plugins`.
 
@@ -544,14 +547,17 @@ contracts under `required-plugins`.
 When a plugin that the host requires fails, or two plugins claim one path, the host writes one ERROR line with the
 reason, `event=host.start_failed reason=...`, stops what had started, and ends its process with the exit code
 `brix.runtime-shell.fatal-exit-code` (70 by default). What fails before the plugins start, such as the connection to the
-database, a migration or a setting, is Spring Boot's to log: its ERROR line is `Application run failed`, and the exit
-code is 1.
+database, a migration, a manifest that is not valid or a setting, is Spring Boot's to log, and the exit code is 1. Its
+ERROR line is `Application run failed`. For what it can explain, such as a setting it cannot bind or a port in use, the
+ERROR line itself is empty, and `APPLICATION FAILED TO START` stands three lines below it.
 
 The host does not try again by itself. Let whatever runs the process start it again, as `restart: on-failure` does in the
-Compose file above, and alert on both ERROR lines or on a host that Prometheus cannot reach.
+Compose file above, and alert on these ERROR lines or on a host that Prometheus cannot reach.
 
-A plugin that does not come back while it starts, or while the host stops, makes no such line: the host stays up and is
-never ready. The startup probe under [Kubernetes](#kubernetes-deployment) has such a host started again after 5 minutes.
+A plugin that does not come back from its start makes no such line, nor does one whose start fails and that does not come
+back when the host then stops it; another that does not come back from its stop keeps the process alive. Each time the
+host stays up and is never ready. The startup probe under
+[Kubernetes](#kubernetes-deployment) has such a host started again after 5 minutes.
 Elsewhere, alert when `up{job="brix-app"} == 1 unless on (instance) brix_module_loaded` holds for 10 minutes: a host has
 that gauge once it has started.
 

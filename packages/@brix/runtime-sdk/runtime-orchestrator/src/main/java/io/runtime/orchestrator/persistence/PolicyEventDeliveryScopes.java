@@ -14,6 +14,7 @@ import org.slf4j.LoggerFactory;
 
 import io.runtime.orchestrator.event.EventDeliveryScope;
 import io.runtime.orchestrator.event.EventDeliveryScopes;
+import io.runtime.orchestrator.invocation.Causes;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager.BoundEventHandler;
@@ -104,21 +105,15 @@ public final class PolicyEventDeliveryScopes implements EventDeliveryScopes {
     }
 
     private static boolean isAuditWriteFailure(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof PolicyAuditException) {
-                return true;
-            }
-        }
-        return false;
+        return Causes.of(failure).anyMatch(PolicyAuditException.class::isInstance);
     }
 
     private static String errorCode(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof BrixException brix && brix.errorCode() != null) {
-                return brix.errorCode().wireCode();
-            }
-        }
-        return HANDLER_FAILED;
+        return Causes.of(failure)
+            .filter(cause -> cause instanceof BrixException brix && brix.errorCode() != null)
+            .findFirst()
+            .map(cause -> ((BrixException) cause).errorCode().wireCode())
+            .orElse(HANDLER_FAILED);
     }
 
     /** The resend after an invitee completed setup (P-3), keyed by that identity's e-mail. */

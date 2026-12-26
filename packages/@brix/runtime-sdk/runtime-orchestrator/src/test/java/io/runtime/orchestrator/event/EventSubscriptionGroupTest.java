@@ -9,6 +9,7 @@ package io.runtime.orchestrator.event;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -29,6 +30,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.Status;
@@ -60,7 +62,9 @@ class EventSubscriptionGroupTest {
             }
         });
 
+    /** On a thread of its own: a group whose lock is never given back fails its test and does not hold up the build. */
     @AfterEach
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void stopGroup() {
         group.stop();
     }
@@ -124,7 +128,7 @@ class EventSubscriptionGroupTest {
     @Test
     void anEventTypeTheBrokerDoesNotTakeHoldsBackNoSubscriptionAndShowsInTheHealthUntilItDoes() {
         // Standard-link plan point 5: topics with too few partitions under the production profile, which an operator raises.
-        broker.refusals.set(1);
+        broker.refusals.set(2);
 
         group.start();
 
@@ -135,7 +139,7 @@ class EventSubscriptionGroupTest {
             health().getDetails().get("failures"));
 
         await(() -> health().getStatus().equals(Status.UP));
-        assertEquals(2, broker.calls.stream().filter(PREPARED::equals).count());
+        assertEquals(3, broker.calls.stream().filter(PREPARED::equals).count());
         assertEquals(List.of(), group.state().failures());
     }
 
@@ -168,6 +172,19 @@ class EventSubscriptionGroupTest {
         assertEquals(2, health().getDetails().get("running"));
         broker.failures.clear();
         assertEquals(Status.UP, health().getStatus());
+    }
+
+    @Test
+    void whatKeepsASubscriptionFromItsPlaceIsToldAlsoWhenItsCausesAreALoop() {
+        // Point 2b of the 22: whoever asked for the health followed them for good, holding the lock that the host needs
+        // to start the others and to stop.
+        group.start();
+        await(group::isReady);
+        IllegalStateException failure = new IllegalStateException("The consumer group could not be placed");
+        failure.initCause(new IllegalArgumentException("Not authorized to access group", failure));
+        broker.failures.put(FANOUT, failure);
+
+        assertEquals(Status.DOWN, assertTimeoutPreemptively(Duration.ofSeconds(10), () -> health().getStatus()));
     }
 
     @Test
@@ -301,7 +318,10 @@ class EventSubscriptionGroupTest {
         public void prepare(Set<String> eventTypes) {
             calls.add("prepare " + eventTypes);
             if (refusals.getAndUpdate(left -> Math.max(0, left - 1)) > 0) {
-                throw new IllegalStateException("the broker refuses", new IllegalArgumentException("it has 3 partitions"));
+                // Each the other's cause (point 2b of the 22), which the group compares with what failed before.
+                IllegalStateException refused = new IllegalStateException("the broker refuses");
+                refused.initCause(new IllegalArgumentException("it has 3 partitions", refused));
+                throw refused;
             }
         }
 

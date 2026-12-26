@@ -45,11 +45,7 @@ public final class ConnectionQuotaException extends Exception {
      * @return {@code true} when this is among its causes
      */
     public static boolean caused(Throwable failure) {
-        Throwable cause = failure;
-        while (cause != null && !(cause instanceof ConnectionQuotaException)) {
-            cause = cause.getCause() == cause ? null : cause.getCause();
-        }
-        return cause != null;
+        return Causes.of(failure).anyMatch(ConnectionQuotaException.class::isInstance);
     }
 
     /**

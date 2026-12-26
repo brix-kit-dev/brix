@@ -105,6 +105,20 @@ class EventsEndpointTest {
     }
 
     @Test
+    void anErrorOfTheSubscriberIsAFailedReplayToo() {
+        // Point 2b of the 22: it went past the endpoint, so the operator got Spring's answer and the audit no failure.
+        world.failNextWith(new InternalError("java.lang.reflect.InvocationTargetException"));
+        broker.park(world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
+
+        WebEndpointResponse<EventsEndpoint.Outcome> replay = endpoint.replay(NAME, "event-1", "ops-alice", "why",
+            SecurityContext.NONE);
+
+        assertEquals(409, replay.getStatus());
+        assertEquals(EventDelivery.HANDLER_FAILED, replay.getBody().errorCode());
+        assertEquals(EventDelivery.HANDLER_FAILED, audit.recorded().get(1).errorCode());
+    }
+
+    @Test
     void aReplayTheSubscriberStillRefusesKeepsTheEventParkedAndIsRecordedAsFailed() {
         world.failing(true);
         broker.park(world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));

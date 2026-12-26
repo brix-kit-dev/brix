@@ -8,6 +8,7 @@ package io.runtime.orchestrator.event;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -34,6 +35,17 @@ import io.runtime.sdk.capability.PersistenceCapability;
  * left before its deadline, and a handler that finishes after the deadline fails the delivery before the commit.
  */
 class DeliveryDeadlineTest {
+
+    @Test
+    void whatAStageFailedWithIsWhatItsHandlerWouldHaveThrown() {
+        // Point 2b of the 22: the process running out of memory is not the handler's failure, wherever it shows.
+        for (Throwable failure : List.of(new IllegalStateException("not saved"), new AssertionError("an invariant"),
+                new OutOfMemoryError("Java heap space"))) {
+            assertSame(failure, assertThrows(Throwable.class, () -> DeliveryDeadline.await(
+                CompletableFuture.failedFuture(failure), Clock.systemUTC(), Instant.now().plusSeconds(10),
+                new AtomicBoolean(), "event.handler_timed_out")));
+        }
+    }
 
     private static final Instant NOW = Instant.parse("2026-11-02T08:00:00Z");
 

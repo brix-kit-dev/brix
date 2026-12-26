@@ -545,9 +545,22 @@ class KafkaSubscriptionConsumerTest {
             .doesNotContain("event=event.consumer_failed");
     }
 
+    @Test
+    void aConsumerStartsAgainAsOftenAsItFailsAlsoWhenTheCausesAreALoop() {
+        // Point 2b of the 22: what fails again is compared with what failed before.
+        IllegalStateException failure = new IllegalStateException("causes in a loop, which have no end to look for");
+        failure.initCause(new IllegalArgumentException("each the other's cause", failure));
+        subscriber.replies("evt-1", throwing(failure), throwing(failure));
+        topic.append(0, envelope("evt-1"));
+        start();
+
+        await("evt-1 committed after two restarts", () -> topic.committed(0).isPresent());
+
+        assertThat(subscriber.received()).extracting(Received::eventId).containsExactly("evt-1", "evt-1", "evt-1");
+    }
+
     static Stream<Throwable> failures() {
-        return Stream.of(
-            new IllegalStateException("the subscriber's unit of work could not begin"),
+        return Stream.of(new IllegalStateException("the subscriber's unit of work could not begin"),
             new AssertionError("an Error, which the delivery does not turn into a failed attempt"));
     }
 

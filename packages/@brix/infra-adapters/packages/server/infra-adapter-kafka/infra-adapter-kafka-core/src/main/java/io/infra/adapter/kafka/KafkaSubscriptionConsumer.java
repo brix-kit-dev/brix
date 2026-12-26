@@ -29,13 +29,13 @@ import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.RebalanceInProgressException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.core.NestedExceptionUtils;
 
 import io.runtime.orchestrator.event.ConsumedSubscription;
 import io.runtime.orchestrator.event.EventSubscriptionTransport;
 import io.runtime.orchestrator.event.ReceivedRecord;
 import io.runtime.orchestrator.event.SubscriptionDelivery;
 import io.runtime.orchestrator.event.SubscriptionWindow;
+import io.runtime.orchestrator.invocation.Causes;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 
 /**
@@ -197,13 +197,13 @@ final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Cons
                 // Whatever stops the loop, the subscription keeps consuming (Kafka design §14 K10): it starts again
                 // from its committed position. It is not consuming meanwhile, which its gauge and health show.
                 running = false;
-                Throwable cause = NestedExceptionUtils.getMostSpecificCause(failed);
+                Throwable cause = Causes.last(failed);
                 boolean failedBefore = failure != null;
                 if (isStopping()) {
                     // Nothing is lost: whoever has its partitions next goes on from the position kept.
                     log.warn("event=event.consumer_cut_short subscription={} reason={}", subscription.name(),
                         String.valueOf(cause));
-                } else if (!failedBefore || NestedExceptionUtils.getMostSpecificCause(failure).getClass() != cause.getClass()) {
+                } else if (!failedBefore || Causes.last(failure).getClass() != cause.getClass()) {
                     log.error("event=event.consumer_failed subscription={}", subscription.name(), failed);
                 } else {
                     log.error("event=event.consumer_failed subscription={} again={}", subscription.name(),
