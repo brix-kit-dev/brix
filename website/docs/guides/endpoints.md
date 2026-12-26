@@ -477,10 +477,9 @@ Before 3.3.0 these codes were written in capitals, such as `ENDPOINT_AUTHENTICAT
 A refused call gets one of these whatever its request, and its body has no `violations`: a caller without a token
 learns nothing about the fields an entry takes. A client signs in first; then it is told what its request breaks. An
 anonymous entry checks no caller, only the tenant context, so a request that breaks its schema gets
-`endpoint.invalid_request` as before. A body of another content type than JSON, YAML among them, is answered 415
-Unsupported Media Type by the host, once the call has passed the access checks too; multipart bodies, and forms sent
-with `PUT`, `PATCH` or `DELETE`, that are too long or cannot be read can be answered before them
-([Host settings](#host-settings-and-meters)).
+`endpoint.invalid_request` as before. A body of another content type than JSON, YAML, a form or an upload among them,
+is not read. Once the call has passed the access checks too, a `POST`, `PUT` or `PATCH` that brings one is answered 415
+Unsupported Media Type by the host; any other method goes on as if it had brought none.
 
 ## Traces
 
@@ -509,8 +508,9 @@ With the OpenTelemetry adapter, the server span is named after the method and th
 A deadline longer than the endpoint deadline stops the host.
 
 The limit on a body holds for whatever reads it as a stream on the host's port: the runtime for an endpoint, a Spring
-controller, and Spring's filter for forms sent with `PUT`, `PATCH` or `DELETE`. The host reads at most the limit and one
-byte more, and nothing at all when the request announces a longer body in its `Content-Length`.
+controller, and, on a host that turns it on, Spring's filter for forms sent with `PUT`, `PATCH` or `DELETE`. The host
+reads at most the limit and one byte more, and nothing at all when the request announces a longer body in its
+`Content-Length`.
 
 So does the time the host waits for a body, 30 s in all unless `brix.runtime-shell.request-body-timeout` says
 otherwise. Only the time its reads wait for the next bytes counts, not the time the host spends on what has come; over a
@@ -540,17 +540,26 @@ A Spring controller answers 413 with `PLATFORM-V-002` through the platform's `Gl
 starter adds to every web host, whether it takes the body with `@RequestBody` or reads the stream itself; without that
 handler Spring answers 400 for a body taken with `@RequestBody`, and 413 for one the controller reads itself.
 
-Two kinds of bodies are read before any access check, whether or not the call would be refused: Spring's filter reads
-forms sent with `PUT`, `PATCH` or `DELETE` and answers 413 or 408, without an error code, for one that is longer than
-the limit or late, and Spring's `DispatcherServlet` asks for the parts of every multipart body before it looks for a
-controller. The servlet container reads those parts itself, up to the `spring.servlet.multipart` limits. It reads a form
-sent with `POST` too, up to `server.tomcat.max-http-form-post-size`, but only once something asks for a parameter. The
-runtime does not ask a form for one, so an endpoint refuses a caller without waiting for the form it announced; a
-filter of your own that asks for a parameter takes that away. The host waits for those bodies no longer than for any
-other: once the time is up, Tomcat answers a multipart body 408 itself, through the host's error page, when it read it
-for the parts, and 400 when it read it for a parameter; it closes the connection of a form without an answer, as it
-does when its own wait for the next bytes ends. A controller that then asks for the parts or the parameters fails with
-the same end of the wait, which the platform's handler logs as a warning, not as an error. The host logs
+No form and no upload is read before an endpoint's access checks. The endpoints take JSON only, so the runtime turns
+two of Spring Boot's defaults off that read them for whoever calls:
+
+| Setting | Default | What `true` does |
+|---|---|---|
+| `spring.servlet.multipart.enabled` | `false` | Multipart bodies are taken, up to the `spring.servlet.multipart` limits, and parsed once a controller asks for the parts, or anything for a parameter. With `spring.servlet.multipart.resolve-lazily=false` they are parsed before a controller is looked for, whoever calls |
+| `spring.mvc.formcontent.filter.enabled` | `false` | Spring's filter parses every form sent with `PUT`, `PATCH` or `DELETE`, whoever calls, and answers 413 or 408, without an error code, for one that is longer than the limit or late |
+
+Turn one on only for a controller of the host's own that needs it, in the host's configuration files, its environment or
+its arguments. A controller that takes an upload fails without it, and the host answers its calls 500. The servlet
+container reads a form sent with `POST` itself, up to `server.tomcat.max-http-form-post-size`, once something asks for a
+parameter. The runtime asks for none: it takes an endpoint's query from the request's address. So an endpoint refuses a
+caller without waiting for the form it announced; a filter of your own that asks for a parameter takes that away. The
+identity provider's pages and protocol entries, on a host that has them, are no endpoints: clients send forms there, and
+the sign-in asks for parameters, so a form that anyone sends to them is read, and an upload too on a host that takes
+uploads. The host waits for those bodies no longer
+than for any other: once the time is up, Tomcat answers a multipart body 408 itself, through the host's error page,
+when it read it for the parts, and 400 when it read it for a parameter; it closes the connection of a form without an
+answer, as it does when its own wait for the next bytes ends. A controller that then asks for the parts or the
+parameters fails with the same end of the wait, which the platform's handler logs as a warning, not as an error. The host logs
 `event=request.body_timeout` once for each request whose body it stopped waiting for on the request's own thread; a
 call that went on asynchronously and reads its body late fails the same way, and only the platform's handler logs it,
 as a request not readable.

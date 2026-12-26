@@ -37,13 +37,12 @@ import io.runtime.orchestrator.invocation.Causes;
  * one in its {@code Content-Length}, and otherwise once the limit and one more byte have been read. The body fails with
  * {@link RequestBodyTimeoutException} once the reads have waited for it as long as the host waits in all, or when the
  * servlet container's own wait for the next bytes ends first. So the limits hold for whatever reads the body as a
- * stream: the runtime's endpoints, a Spring controller, and Spring's filter for forms sent with {@code PUT},
- * {@code PATCH} or {@code DELETE}. They count only when the body is read, so a call to an endpoint that fails its
- * access checks is answered 401 or 403 however long or slow its body is (root BRX-RS-MANIFEST-022), unless the body is
- * a form or multipart: those can be read before any access check, forms sent with {@code PUT}, {@code PATCH} or
- * {@code DELETE} by Spring's filter, where this filter answers 413 or 408 when one is too long or too slow, unless the
- * servlet container's own wait ended and it has answered 408 itself, and the others by the servlet container as soon as
- * a filter asks for a parameter or a part. How long one read waits is the servlet container's: once for the next bytes
+ * stream: the runtime's endpoints, a Spring controller, and, on a host that turns it on, Spring's filter for forms sent
+ * with {@code PUT}, {@code PATCH} or {@code DELETE}. They count only when the body is read, so a call to an endpoint
+ * that fails its access checks is answered 401 or 403 however long or slow its body is (root BRX-RS-MANIFEST-022;
+ * {@code RequestBodyDefaults} has nothing read a form or an upload before). Where a filter does read the body, this one
+ * answers 413 or 408 when it is too long or too slow, unless the servlet container's own wait ended and it has answered
+ * 408 itself. How long one read waits is the servlet container's: once for the next bytes
  * of a body with a {@code Content-Length}, and for a body sent in chunks once for each byte of a chunk's size line that
  * has not come, which the runtime's auto-configuration keeps to 15 on Tomcat.</p>
  *

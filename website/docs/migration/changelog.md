@@ -2564,6 +2564,15 @@ All notable changes to Brix Framework are documented here.
     one. The schema of these rows, `message-operation-record`, says so from version `1.0.1`.
   - Host authors: `MessageOperationAudit.MessageOperation` has no `principal` any more; `operator` is whom the management port
     authenticated.
+- **A host reads no form and no upload before it knows who sent it** (root BRX-RS-MANIFEST-022; standard-link plan item 4
+  of 22, D400). Spring Boot read every form sent with `PUT`, `PATCH` or `DELETE` and every multipart body in front of the
+  access checks. The runtime now turns both off by default, and an endpoint takes its query from the request's address
+  alone, never from a body. A refused caller gets its 401 or 403 from the head of its request. The query is read as
+  UTF-8, whatever `server.tomcat.uri-encoding` says, and as it was sent: what a filter of the host's makes of the
+  parameters does not reach an endpoint.
+  - To do: only for a host with controllers of its own that take them. Set `spring.servlet.multipart.enabled=true` for
+    uploads, and `spring.mvc.formcontent.filter.enabled=true` for forms sent with `PUT`, `PATCH` or `DELETE`. Endpoints
+    take neither and answer 415 as before. See [Host settings](../guides/endpoints.md#host-settings-and-meters).
 
 ---
 

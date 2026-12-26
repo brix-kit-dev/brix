@@ -106,6 +106,22 @@ class RuntimeShellEndpointControllerTest {
     }
 
     @Test
+    void theQueryIsWhatTheCallersAddressSaysAndNothingOfABody() throws Exception {
+        // Standard-link plan §11.1, item 4 of the 22, D400: the servlet container gives the fields of a form or an
+        // upload with the query's, and parses the body for that before the access checks.
+        CapturingDispatcher dispatcher = new CapturingDispatcher();
+        MockHttpServletRequest request = new MockHttpServletRequest("DELETE", "/api/platform/admins");
+        request.setContentType("multipart/form-data; boundary=part");
+        request.setParameter("field", "of the body");
+        request.setQueryString("page=2&name=%E5%BC%A0+%2B1&page=3&empty=&alone&a%20b=c%3Dd");
+
+        TestEndpointCalls.controller(dispatcher, () -> null, JSON).dispatch(request);
+
+        assertEquals(Map.of("page", List.of("2", "3"), "name", List.of("张 +1"), "empty", List.of(""),
+            "alone", List.of(""), "a b", List.of("c=d")), dispatcher.query);
+    }
+
+    @Test
     void aReplayedAnswerGoesOutWithItsStatusAndTheMarker() throws Exception {
         // Standard-link plan point 10a.
         CapturingDispatcher dispatcher = new CapturingDispatcher();
@@ -601,7 +617,6 @@ class RuntimeShellEndpointControllerTest {
         when(request.getMethod()).thenReturn("GET");
         when(request.getRequestURI()).thenReturn("/api/platform/admins");
         when(request.getContextPath()).thenReturn("");
-        when(request.getParameterMap()).thenReturn(Map.of("page", new String[] {"0"}));
         when(request.getHeaderNames()).thenReturn(Collections.enumeration(headers.keySet()));
         headers.forEach((name, values) ->
             when(request.getHeaders(name)).thenReturn(Collections.enumeration(values)));
@@ -611,6 +626,7 @@ class RuntimeShellEndpointControllerTest {
     private static final class CapturingDispatcher implements PluginEndpointDispatcher {
 
         private Map<String, List<String>> headers = Map.of();
+        private Map<String, List<String>> query = Map.of();
         private EndpointResponse answer = new EndpointResponse(200, JSON.valueToTree(Map.of("ok", true)));
 
         @Override
@@ -626,6 +642,7 @@ class RuntimeShellEndpointControllerTest {
                 Map<String, List<String>> headers,
                 Consumer<String> traceIds) {
             this.headers = headers;
+            this.query = queryParameters;
             return answer;
         }
 

@@ -75,7 +75,8 @@ public class GlobalExceptionHandler {
 
     /**
      * Handle a multipart body, or the parameters of a query or a form, that could not be read. Spring reads a multipart
-     * body before it looks for a controller, and Tomcat the parameters when a controller asks for the first one. The
+     * body when a controller asks for its parts, or before it looks for one where the host's settings have it do so, and
+     * Tomcat the parameters when a controller asks for the first one. The
      * caller is told 408 when the body did not arrive in time, 413 when it is too long and 400 when it is broken
      * (standard-link plan §11.1, point 45i). When it is the host that broke, the fallback answers.
      *

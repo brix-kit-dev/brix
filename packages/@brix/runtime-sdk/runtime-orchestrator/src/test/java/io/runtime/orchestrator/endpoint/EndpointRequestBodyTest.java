@@ -243,11 +243,9 @@ class EndpointRequestBodyTest {
             verify(request, never()).getInputStream();
             verify(request, never()).getReader();
             verify(request, never()).getParts();
-            if (!"application/json".equals(type) && !"text/plain".equals(type)) {
-                // Reading a form's parameters would parse its body.
-                verify(request, never()).getParameterMap();
-                verify(request, never()).getParameter(any());
-            }
+            // Asking for the parameters would have the servlet container parse a form or an upload.
+            verify(request, never()).getParameterMap();
+            verify(request, never()).getParameter(any());
         }
         // Nor a form's, once the call has passed its checks: its call ends in 415.
         HttpServletRequest form = servletPost(GUARDED, "application/x-www-form-urlencoded");
@@ -336,18 +334,14 @@ class EndpointRequestBodyTest {
 
     @Test
     void aQueryThatCannotBeReadIsAnInvalidRequestOnceTheCallPassedItsChecks() throws Exception {
-        // Standard-link plan §11.1, point 45i: the servlet container fails the first that asks for the parameters of
-        // such a request (Servlet 6.1). That was a filter of the host's; now that none asks for them it is the
-        // controller, which took it for a failure of the runtime's own: 500, whoever called.
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", GUARDED) {
-            @Override
-            public Map<String, String[]> getParameterMap() {
-                throw new IllegalStateException("the container cannot read the parameters");
-            }
-        };
+        // Standard-link plan §11.1, point 45i: a caller who may not call learns nothing of it.
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", GUARDED);
+        request.setQueryString("a=%zz");
 
         ResponseEntity<Object> refused = controller(null).dispatch(request);
         ResponseEntity<Object> invalid = controller(platformAdmin(Set.of(PERMISSION))).dispatch(request);
+        // A percent code that is one, of bytes that are no UTF-8.
+        request.setQueryString("a=%FF");
         request.setRequestURI(TYPED);
         ResponseEntity<Object> typed = controller(null).dispatch(request);
 
@@ -363,22 +357,6 @@ class EndpointRequestBodyTest {
             .getStatusCode().value());
         assertEquals(0, handled.get());
         assertEquals(List.of("denied", "invalid", "invalid"), outcomes);
-    }
-
-    @Test
-    void anyOtherFailureToReadTheQueryIsAnUnexpectedOneOfTheEndpoints() throws Exception {
-        // Standard-link plan §11.1, point 45i: Spring gives the form "a" of a DELETE a parameter without a value.
-        MockHttpServletRequest request = new MockHttpServletRequest("DELETE", TYPED) {
-            @Override
-            public Map<String, String[]> getParameterMap() {
-                return Map.of("a", new String[] {null});
-            }
-        };
-
-        ResponseEntity<Object> answer = controller(null).dispatch(request);
-
-        assertEquals(500, answer.getStatusCode().value());
-        assertEquals("platform.unknown", ((Map<?, ?>) answer.getBody()).get("errorCode"));
     }
 
     /** A request to {@code path} whose body fails every read, as Tomcat fails a body in chunks it refuses. */
@@ -580,7 +558,6 @@ class EndpointRequestBodyTest {
         when(request.getContentType()).thenReturn(contentType);
         when(request.getHeaderNames()).thenReturn(Collections.enumeration(List.of("content-type")));
         when(request.getHeaders("content-type")).thenReturn(Collections.enumeration(List.of(contentType)));
-        when(request.getParameterMap()).thenReturn(Map.of("amount", new String[] {"1"}));
         when(request.getInputStream()).thenThrow(new AssertionError("the body was read"));
         when(request.getReader()).thenThrow(new AssertionError("the body was read"));
         return request;

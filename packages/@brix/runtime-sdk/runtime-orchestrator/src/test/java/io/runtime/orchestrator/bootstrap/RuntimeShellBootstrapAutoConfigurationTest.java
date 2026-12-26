@@ -339,7 +339,6 @@ class RuntimeShellBootstrapAutoConfigurationTest {
         when(request.getMethod()).thenReturn("GET");
         when(request.getRequestURI()).thenReturn("/api/platform/admins");
         when(request.getContextPath()).thenReturn("");
-        when(request.getParameterMap()).thenReturn(Map.of());
         when(request.getHeaderNames()).thenReturn(Collections.emptyEnumeration());
         return request;
     }

@@ -30,8 +30,8 @@ import io.runtime.orchestrator.endpoint.RequestBodyLimitFilter;
 /**
  * Limits how long Tomcat's own reads of the body of a request wait in all (standard-link plan §11.1, point 2b, D282).
  * Tomcat reads a form sent with {@code POST} itself as soon as anything asks for a parameter of the request, such as
- * Spring Security or the identity provider's form endpoints, and a multipart body as soon as anything asks for a part,
- * as Spring's {@code DispatcherServlet} does before it looks for a controller. Those reads do not go through the
+ * Spring Security or the identity provider's form endpoints, and, on a host that takes uploads, a multipart body as soon
+ * as anything asks for a part or a parameter, as a controller that takes a file does. Those reads do not go through the
  * request that {@link RequestBodyLimitFilter} hands on, and each of them waited for the next bytes as long as Tomcat
  * waits once: a caller that sent such a body a byte at a time, who need not have signed in, kept one of the host's
  * request threads as long as it liked.

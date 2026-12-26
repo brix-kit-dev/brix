@@ -15,6 +15,10 @@
  */
 package io.runtime.orchestrator.endpoint;
 
+import java.net.URLDecoder;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.LinkedHashMap;
@@ -34,6 +38,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.util.UriComponentsBuilder;
 
 import tools.jackson.databind.ObjectMapper;
 
@@ -129,10 +134,10 @@ public class RuntimeShellEndpointController {
         try {
             Map<String, List<String>> query = Map.of();
             try {
-                query = queryParameters(request);
-            } catch (IllegalStateException unreadable) {
-                // Servlet 6.1: the container cannot read the parameters, such as those of "?a=%zz". The caller is told
-                // once the call has passed its access checks, as about a body (standard-link plan §11.1, point 45i).
+                query = queryParameters(request.getQueryString());
+            } catch (IllegalArgumentException | CharacterCodingException unreadable) {
+                // Such as "?a=%zz". The caller is told once the call has passed its access checks, as about a body
+                // (standard-link plan §11.1, point 45i).
                 log.debug("event=endpoint.query_unreadable method={} path={} cause={}", request.getMethod(),
                     requestPath(request), unreadable.getClass().getName());
                 body = UNREADABLE_QUERY;
@@ -300,17 +305,31 @@ public class RuntimeShellEndpointController {
         return uri == null || uri.isBlank() ? "/" : uri;
     }
 
-    private static Map<String, List<String>> queryParameters(HttpServletRequest request) {
-        // Root BRX-RS-MANIFEST-022: the parameters of a form come from its body, which the container would parse to
-        // read them, before the access checks. A form is no JSON: its call ends in 415 once it passed them (D132).
-        if (ServletRequestBody.carriesForm(request)) {
-            return Map.of();
-        }
+    /**
+     * The parameters of the query, and of nothing else: the servlet container gives those of a form or an upload with
+     * them, and would parse the body for that before the access checks (root BRX-RS-MANIFEST-022).
+     *
+     * @param query the query as it was sent, or {@code null}
+     * @return the values by name, in the order they were sent; a name alone has the empty value
+     * @throws IllegalArgumentException when a percent code is broken
+     * @throws CharacterCodingException when the bytes are not UTF-8
+     */
+    private static Map<String, List<String>> queryParameters(String query) throws CharacterCodingException {
         Map<String, List<String>> result = new LinkedHashMap<>();
-        for (Map.Entry<String, String[]> entry : request.getParameterMap().entrySet()) {
-            result.put(entry.getKey(), List.of(entry.getValue()));
+        for (Map.Entry<String, List<String>> sent : UriComponentsBuilder.newInstance().query(query).build()
+                .getQueryParams().entrySet()) {
+            List<String> values = result.computeIfAbsent(decoded(sent.getKey()), name -> new ArrayList<>());
+            for (String value : sent.getValue()) {
+                values.add(value == null ? "" : decoded(value));
+            }
         }
         return result;
+    }
+
+    /** Decodes a name or a value of the query, and fails where a decoder of the JDK or Spring would put a U+FFFD. */
+    private static String decoded(String sent) throws CharacterCodingException {
+        byte[] bytes = URLDecoder.decode(sent, StandardCharsets.ISO_8859_1).getBytes(StandardCharsets.ISO_8859_1);
+        return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
     }
 
     private static Map<String, List<String>> headers(HttpServletRequest request) {

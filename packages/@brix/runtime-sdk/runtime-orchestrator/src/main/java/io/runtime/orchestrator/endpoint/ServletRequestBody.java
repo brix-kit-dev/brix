@@ -151,23 +151,6 @@ final class ServletRequestBody implements EndpointRequestBody {
     }
 
     /**
-     * Returns whether a request carries a form, whose parameters the servlet container would read from its body. Its
-     * call ends in 415 once it has passed its access checks, so its parameters are never needed, and reading them would
-     * parse the body before those checks.
-     *
-     * @param request the request
-     * @return whether it is a {@code POST}, {@code PUT} or {@code PATCH} of a form
-     */
-    static boolean carriesForm(HttpServletRequest request) {
-        String header = request.getContentType();
-        if (header == null || !BODY_METHODS.contains(method(request))) {
-            return false;
-        }
-        String type = header.toLowerCase(Locale.ROOT);
-        return type.startsWith("application/x-www-form-urlencoded") || type.startsWith("multipart/");
-    }
-
-    /**
      * Returns the exception with which Spring refuses a content type it does not read, so that the host answers the
      * call as it answers that exception (D132).
      *

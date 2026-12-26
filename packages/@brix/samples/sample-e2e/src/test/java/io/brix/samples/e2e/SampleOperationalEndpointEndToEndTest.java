@@ -54,6 +54,10 @@ import org.springframework.core.Ordered;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import io.runtime.orchestrator.bootstrap.RuntimeShellBootstrap;
 import org.slf4j.LoggerFactory;
@@ -84,7 +88,9 @@ import tools.jackson.databind.JsonNode;
     "brix.infra.kafka.outbox.publish-timeout-ms=3000",
     "brix.query.max-deadline=5s",
     "brix.tasks.min-interval=1s",
-    "brix.runtime-shell.request-body-timeout=2s"
+    "brix.runtime-shell.request-body-timeout=2s",
+    "spring.servlet.multipart.enabled=true",
+    "spring.servlet.multipart.max-file-size=1KB"
 })
 @EnabledIfEnvironmentVariable(named = "BRIX_P0_POSTGRES_URL", matches = ".+",
     disabledReason = "needs a throwaway PostgreSQL in BRIX_P0_POSTGRES_URL, _USER and _PASSWORD")
@@ -405,18 +411,25 @@ class SampleOperationalEndpointEndToEndTest {
     }
 
     @Test
-    void aFormInChunksWithAChunkExtensionIsRefusedAsAnyOtherBody() throws Exception {
-        // Standard-link plan §11.1, point 2a, D281: Spring's filter for forms sent with PUT reads them, before any
-        // access check, through the JDK's InputStreamReader, which took the read Tomcat gives no bytes when it refuses
-        // a chunk extension for a failure of its own: a caller who need not have signed in got a 500, the host an
-        // ERROR.
-        byte[] form = "3;x\r\na=b\r\n0\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
+    void aFormOrAnUploadIsNotReadBeforeTheAccessChecks() throws Exception {
+        // Standard-link plan §11.1, item 4 of the 22, D400: Spring's DispatcherServlet read every multipart body for
+        // callers who need not have signed in. The bodies announced here never come: a host that reads one first
+        // answers 408. This host takes uploads, for a controller of its own; SampleFormsAndUploadsTest has one that
+        // does not, and the other methods, for which this sample has no endpoint.
+        String orderId = placedOrder();
+        for (String type : List.of("application/x-www-form-urlencoded", MULTIPART)) {
+            assertEquals(401, statusFromTheHead(type, orderId), type);
+        }
 
-        Raw refused = slowCall("PUT", "application/x-www-form-urlencoded", ANONYMOUS, "1", CHUNKED, form, form.length,
-            Duration.ZERO);
-
-        assertEquals(400, refused.status(), refused.toString());
-        assertTrue(refused.answeredMillis() < 3_000, refused.toString());
+        // One from a caller who may call the endpoint is refused unread: the endpoints take JSON only.
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        byte[] parts = "--b\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nb\r\n--b--\r\n"
+            .getBytes(StandardCharsets.US_ASCII);
+        Raw refused = slowCall("POST", MULTIPART, OPERATOR, orderId,
+            "Content-Length: " + parts.length + "\r\nConnection: close", parts, parts.length, Duration.ZERO);
+        assertEquals(415, refused.status(), refused.toString());
+        assertEquals(3, quantity(jdbc, orderId));
+        assertEquals(0, adjustments(jdbc, orderId));
     }
 
     @Test
@@ -444,41 +457,39 @@ class SampleOperationalEndpointEndToEndTest {
     }
 
     @Test
-    void aMultipartBodyComesNoSlowerThanTheHostWaitsForItEither() throws Exception {
-        // Standard-link plan §11.1, point 2b, D282: Spring's DispatcherServlet has Tomcat read a multipart body before
-        // it looks for a controller, so before an endpoint's access checks. The code before limited only each wait for
-        // the next bytes: this body, from a caller who has not signed in, a byte every 150 ms, was read for 9 s and
-        // only then refused.
-        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
-        String orderId = placedOrder();
-        byte[] parts = "--b\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nb\r\n--b--\r\n"
-            .getBytes(StandardCharsets.US_ASCII);
-        ListAppender<ILoggingEvent> logged = bodyTimeouts();
+    void anUploadComesNoSlowerThanTheHostWaitsForItEither() throws Exception {
+        // Standard-link plan §11.1, point 2b, D282: Tomcat reads an upload itself, when a controller asks for its parts
+        // or a filter for a parameter, and limited only each wait for the next bytes. The file of this one, a byte
+        // every 150 ms, would take 11 s. The headers of its part come at once: call() ends them like the request's.
+        byte[] file = ("x".repeat(64) + "\r\n--b--\r\n").getBytes(StandardCharsets.US_ASCII);
+        String part = "Content-Length: " + (PART.length() + 4 + file.length) + "\r\n\r\n" + PART;
+        // Tomcat refuses the filter's itself; the controller's fails with the end of the wait.
+        for (Map.Entry<String, Integer> target : Map.of(FORMS, 400, UPLOADS, 408).entrySet()) {
+            ListAppender<ILoggingEvent> logged = bodyTimeouts();
 
-        Raw slow = slowCall("POST", MULTIPART, ANONYMOUS, orderId, "Content-Length: " + parts.length, parts,
-            parts.length, Duration.ofMillis(150));
+            Raw slow = call("POST", target.getKey(), MULTIPART, part, file, file.length, Duration.ofMillis(150));
 
-        // Tomcat answers it itself, through the host's error page.
-        assertEquals(408, slow.status(), slow.toString());
-        assertTrue(slow.answeredMillis() >= 1_500 && slow.answeredMillis() < 6_000, slow.toString());
-        assertTrue(slow.closedMillis() >= 0 && slow.closedMillis() < 8_000, slow.toString());
-        assertEquals(1, bodyTimeouts(logged, path(SampleHost.TENANT, orderId)).size(), slow.toString());
+            assertEquals(target.getValue(), slow.status(), slow.toString());
+            assertTrue(slow.answeredMillis() >= 1_500 && slow.answeredMillis() < 6_000, slow.toString());
+            assertTrue(slow.closedMillis() >= 0 && slow.closedMillis() < 8_000, slow.toString());
+            assertEquals(1, bodyTimeouts(logged, target.getKey()).size(), slow.toString());
+        }
 
-        // One that a filter reads for the request's parameters first, Tomcat refuses 400 instead.
-        ListAppender<ILoggingEvent> again = bodyTimeouts();
-        Raw read = call("POST", FORMS, MULTIPART, "Content-Length: " + parts.length, parts, parts.length,
-            Duration.ofMillis(150));
-        assertEquals(400, read.status(), read.toString());
-        assertTrue(read.answeredMillis() >= 1_500 && read.answeredMillis() < 6_000, read.toString());
-        assertTrue(read.closedMillis() >= 0 && read.closedMillis() < 8_000, read.toString());
-        assertEquals(1, bodyTimeouts(again, FORMS).size(), read.toString());
+        // One that comes in time is taken, unless it is longer than the host's settings let it be.
+        String closing = "\r\nConnection: close";
+        byte[] upload = upload("abc");
+        Raw taken = call("POST", UPLOADS, MULTIPART, "Content-Length: " + upload.length + closing, upload,
+            upload.length, Duration.ZERO);
+        assertEquals(200, taken.status(), taken.toString());
+        assertEquals("3", taken.body(), taken.toString());
+        byte[] large = upload("x".repeat(2048));
+        Raw refused = call("POST", UPLOADS, MULTIPART, "Content-Length: " + large.length + closing, large, large.length,
+            Duration.ZERO);
+        assertEquals(413, refused.status(), refused.toString());
+    }
 
-        // A multipart body that comes in time is read as before, and refused: the endpoints take JSON only.
-        Raw taken = slowCall("POST", MULTIPART, OPERATOR, orderId,
-            "Content-Length: " + parts.length + "\r\nConnection: close", parts, parts.length, Duration.ZERO);
-        assertEquals(415, taken.status(), taken.toString());
-        assertEquals(3, quantity(jdbc, orderId));
-        assertEquals(0, adjustments(jdbc, orderId));
+    private static byte[] upload(String content) {
+        return (PART + "\r\n\r\n" + content + "\r\n--b--\r\n").getBytes(StandardCharsets.US_ASCII);
     }
 
     @Test
@@ -630,9 +641,14 @@ class SampleOperationalEndpointEndToEndTest {
     private static final String ANONYMOUS = SampleHost.ANONYMOUS_HEADER + ": yes";
     private static final String CHUNKED = "Transfer-Encoding: chunked";
     private static final String MULTIPART = "multipart/form-data; boundary=b";
+    /** The headers of an upload's only part, a file. */
+    private static final String PART = "--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f\"";
 
     /** Where {@link FormReader} answers. */
     private static final String FORMS = "/sample-forms/tenant";
+
+    /** Where {@link Uploads} answers. */
+    private static final String UPLOADS = "/sample-uploads";
 
     /** The size line of a chunk that goes on, with an extension: 15 s of it, a byte every 250 ms. */
     private static final byte[] ENDLESS_LINE = ("1;" + "a".repeat(58)).getBytes(StandardCharsets.US_ASCII);
@@ -717,6 +733,18 @@ class SampleOperationalEndpointEndToEndTest {
             int sent, Duration pause) throws Exception {
         return call(method, path(SampleHost.TENANT, orderId), type, framing + "\r\nIdempotency-Key: " + key() + "\r\n"
             + caller, body, sent, pause);
+    }
+
+    /** The status of the answer to a change by nobody signed in, whose head announces a body that never comes. */
+    private int statusFromTheHead(String type, String orderId) throws IOException {
+        try (Socket caller = new Socket("localhost", port)) {
+            caller.setSoTimeout(15_000);
+            caller.getOutputStream().write(("POST " + path(SampleHost.TENANT, orderId) + " HTTP/1.1\r\n"
+                + "Host: localhost\r\nContent-Type: " + type + "\r\nContent-Length: 100\r\n" + ANONYMOUS
+                + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            byte[] head = caller.getInputStream().readNBytes(12);
+            return Integer.parseInt(new String(head, StandardCharsets.US_ASCII).substring(9));
+        }
     }
 
     /** Sends a call as the ones above do, to the target, with these lines in its head after the type of its body. */
@@ -867,6 +895,21 @@ class SampleOperationalEndpointEndToEndTest {
             reader.addUrlPatterns("/sample-forms/*");
             reader.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
             return reader;
+        }
+
+        @Bean
+        Uploads sampleUploads() {
+            return new Uploads();
+        }
+    }
+
+    /** A controller of the host's own that takes an upload. */
+    @RestController
+    static class Uploads {
+
+        @PostMapping(UPLOADS)
+        String take(@RequestParam("file") MultipartFile file) {
+            return String.valueOf(file.getSize());
         }
     }
 }
