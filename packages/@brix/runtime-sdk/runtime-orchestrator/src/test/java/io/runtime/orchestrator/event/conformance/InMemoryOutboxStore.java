@@ -13,6 +13,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import io.runtime.orchestrator.command.SentCommand;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
@@ -45,6 +46,17 @@ public final class InMemoryOutboxStore implements OutboxMessageStore {
     @Override
     public synchronized List<CanonicalOutboxMessage> claimDue(
             String relayOwner, OffsetDateTime now, Duration leaseDuration, int batchSize, Set<String> leftOutTypes) {
+        return claim(relayOwner, now, leaseDuration, batchSize, type -> !leftOutTypes.contains(type));
+    }
+
+    @Override
+    public synchronized List<CanonicalOutboxMessage> claimDueOf(
+            String relayOwner, OffsetDateTime now, Duration leaseDuration, int batchSize, String messageType) {
+        return claim(relayOwner, now, leaseDuration, batchSize, messageType::equals);
+    }
+
+    private List<CanonicalOutboxMessage> claim(
+            String relayOwner, OffsetDateTime now, Duration leaseDuration, int batchSize, Predicate<String> types) {
         // As the JDBC store: the candidates come from the rows as they are before this claim.
         List<Row> candidates = new ArrayList<>();
         for (Row row : rows.stream().sorted(Comparator.comparing((Row row) -> row.availableAt)).toList()) {
@@ -53,7 +65,7 @@ public final class InMemoryOutboxStore implements OutboxMessageStore {
             }
             boolean due = row.status == Status.PENDING && !row.availableAt.isAfter(now);
             boolean expired = row.status == Status.IN_FLIGHT && row.claimUntil.isBefore(now);
-            if ((due || expired) && !leftOutTypes.contains(row.message.messageType()) && !waitsBehind(row, now)) {
+            if ((due || expired) && types.test(row.message.messageType()) && !waitsBehind(row, now)) {
                 candidates.add(row);
             }
         }

@@ -98,17 +98,38 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
             Duration leaseDuration,
             int batchSize,
             Set<String> leftOutTypes) {
+        Objects.requireNonNull(leftOutTypes, "leftOutTypes must not be null");
+        String types = String.join(", ", Collections.nCopies(leftOutTypes.size(), "?"));
+        return claim(relayOwner, now, leaseDuration, batchSize,
+            leftOutTypes.isEmpty() ? "" : "AND m.message_type NOT IN (" + types + ")", leftOutTypes);
+    }
+
+    @Override
+    public List<CanonicalOutboxMessage> claimDueOf(
+            String relayOwner,
+            OffsetDateTime now,
+            Duration leaseDuration,
+            int batchSize,
+            String messageType) {
+        requireText(messageType, "messageType");
+        return claim(relayOwner, now, leaseDuration, batchSize, "AND m.message_type = ?", Set.of(messageType));
+    }
+
+    private List<CanonicalOutboxMessage> claim(
+            String relayOwner,
+            OffsetDateTime now,
+            Duration leaseDuration,
+            int batchSize,
+            String ofTheseTypes,
+            Set<String> types) {
         requireRelayOwner(relayOwner);
         Objects.requireNonNull(now, "now must not be null");
         Objects.requireNonNull(leaseDuration, "leaseDuration must not be null");
-        Objects.requireNonNull(leftOutTypes, "leftOutTypes must not be null");
         if (batchSize <= 0) {
             throw new IllegalArgumentException("batchSize must be positive");
         }
-        String types = String.join(", ", Collections.nCopies(leftOutTypes.size(), "?"));
-        String leftOut = leftOutTypes.isEmpty() ? "" : "AND m.message_type NOT IN (" + types + ")";
         List<Object> arguments = new ArrayList<>(List.of(STATUS_IN_FLIGHT, STATUS_PENDING, STATUS_IN_FLIGHT));
-        arguments.addAll(leftOutTypes);
+        arguments.addAll(types);
         arguments.addAll(List.of(STATUS_PENDING, timestamp(now), STATUS_IN_FLIGHT, timestamp(now), timestamp(now),
             batchSize * CANDIDATES_PER_MESSAGE));
         return transactionTemplate.execute(status -> {
@@ -140,7 +161,7 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
                    AND (w.claimed_before IS NULL OR w.claimed_before < ?)
                  ORDER BY w.available_at, w.seq
                  LIMIT ?
-                """.formatted(tableName, leftOut),
+                """.formatted(tableName, ofTheseTypes),
                 (rs, rowNum) -> new Candidate(rs.getString(1), rs.getString(2), rs.getString(3), rs.getLong(4)),
                 arguments.toArray());
             List<CanonicalOutboxMessage> claimed = new ArrayList<>();

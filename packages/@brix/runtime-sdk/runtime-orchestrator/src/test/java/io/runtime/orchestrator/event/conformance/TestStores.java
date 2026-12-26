@@ -62,6 +62,12 @@ public final class TestStores {
         }
 
         @Override
+        default List<CanonicalOutboxMessage> claimDueOf(String relayOwner, OffsetDateTime now, Duration leaseDuration,
+                int batchSize, String messageType) {
+            throw unused();
+        }
+
+        @Override
         default void markPublished(String relayOwner, String messageId, OffsetDateTime publishedAt) {
             throw unused();
         }

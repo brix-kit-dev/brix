@@ -1076,9 +1076,13 @@ the host. After 24 hours the events are parked as without a pause.
 
 **Messages that wait.** A message the receiving side cannot take now spends no attempt and is not parked yet, so no
 parked alert fires: watch `brix_outbox_waits_total`. The messages leave by themselves once the cause is gone. The pauses
-between the tries of a message double from `retry-backoff-base`, with jitter, up to a minute, so it leaves within about a
-minute. When Kafka cannot take a message, its whole type waits: the relay tries one message of the type at a time and
-sends the other types, also those of the same key. `code` says why:
+between the tries double from `retry-backoff-base`, with jitter, up to a minute, so they leave within about a minute.
+
+When Kafka cannot take a message, its whole type waits until Kafka takes one of its messages again. The relay goes on with
+the other types, also those of the same key, and tries one refused type at a time after them. A try that Kafka does not
+answer holds the relay up for the publish timeout, so for the same time after it the other types have the relay for
+themselves. They keep leaving however many types wait, but later than usual, and with many waiting types it takes longer
+than a minute until the relay sees that Kafka takes one of them again. `code` says why a message waits:
 
 | Code | Cause |
 |---|---|

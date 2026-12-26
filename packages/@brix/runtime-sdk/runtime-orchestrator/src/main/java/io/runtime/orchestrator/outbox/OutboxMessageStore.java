@@ -20,7 +20,7 @@ import java.util.Set;
  * claim when finalizing, retrying, or parking a message.</p>
  *
  * <p>The {@code relayOwner} argument identifies one claim: the relay passes a token of its own for every
- * pass ({@code <relay>:<uuid>}), so a relay finalizes only what it claimed in that pass, and several relays
+ * claim ({@code <relay>:<uuid>}), so a relay finalizes only what it claimed with it, and several relays
  * may share one outbox.</p>
  *
  * @author Runtime SDK Team
@@ -41,7 +41,7 @@ public interface OutboxMessageStore {
      * <p>No order is promised across types, so a type that cannot be sent holds back no other, not even one of the same
      * key. Messages of a left-out type stay pending and take no place in the batch (standard-link plan §10.28).</p>
      *
-     * @param relayOwner the claim token of this pass
+     * @param relayOwner the claim token of this claim
      * @param now claim timestamp
      * @param leaseDuration lease duration
      * @param batchSize maximum number of messages
@@ -54,6 +54,24 @@ public interface OutboxMessageStore {
             Duration leaseDuration,
             int batchSize,
             Set<String> leftOutTypes);
+
+    /**
+     * Claims due messages of one type, by the rules of {@link #claimDue}: the relay tries a type that the transport
+     * refused by itself, or its backlog would take the places of the others (point 7a of the 22, §10.341).
+     *
+     * @param relayOwner the claim token of this claim
+     * @param now claim timestamp
+     * @param leaseDuration lease duration
+     * @param batchSize maximum number of messages
+     * @param messageType the only message type to claim
+     * @return claimed messages
+     */
+    List<CanonicalOutboxMessage> claimDueOf(
+            String relayOwner,
+            OffsetDateTime now,
+            Duration leaseDuration,
+            int batchSize,
+            String messageType);
 
     /**
      * Marks a claimed message as published.

@@ -238,6 +238,24 @@ class JdbcOutboxMessageStoreTest {
     }
 
     @Test
+    void theDueMessagesOfOneTypeAreClaimedInTheirOrderPastTheOthers() {
+        // The relay tries a type that Kafka refused by itself (point 7a of the 22).
+        insertTyped("other", "Other", "key-1", NOW.minusSeconds(50));
+        insertTyped("a-1", "Refused", "key-1", NOW.minusSeconds(40));
+        insertTyped("a-2", "Refused", "key-1", NOW.minusSeconds(30));
+        insertTyped("waits", "Refused", "key-2", NOW.minusSeconds(20));
+        jdbcTemplate.update("UPDATE " + table + " SET available_at = ? WHERE message_id = 'waits'",
+            timestamp(NOW.plusSeconds(5)));
+        insertTyped("behind", "Refused", "key-2", NOW.minusSeconds(10));
+
+        assertEquals(List.of("a-1"), store.claimDueOf("relay-a", NOW, Duration.ofSeconds(30), 1, "Refused").stream()
+            .map(CanonicalOutboxMessage::messageId).toList());
+        assertEquals(List.of(), store.claimDueOf("relay-b", NOW, Duration.ofSeconds(30), 10, "Refused"),
+            "one stays behind the message in flight, one behind the message that waits");
+        assertEquals("PENDING", queryString("status", "other"));
+    }
+
+    @Test
     void aParkedMessageHoldsNothingBackOfItsKeyAndLeavesAfterItsLaterMessagesWhenReplayed() {
         // The exception to the order that the events guide names: a parked message no longer holds back the later messages
         // of its type and key, and replayed, it leaves after them.

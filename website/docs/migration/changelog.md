@@ -2603,6 +2603,13 @@ All notable changes to Brix Framework are documented here.
     seconds for 100,000 messages of 200 keys in our measurement, now less than one. The database ends a relay's statement
     after 30 seconds, so nothing of a larger backlog would have left any more.
   - Authors of an `OutboxMessageStore` of their own: `claimDue` holds messages back by type and key.
+- **Types that Kafka does not take keep no other type from leaving** (standard-link plan point 7a, §10.341). While the
+  sends of two types of one outbox ran into their time limit, their waiting messages filled the relay's batches in turn: in
+  an hour of our simulation, no message of a third type left. A refused type now stays out of the batches until Kafka takes
+  one of its messages. After the others, one refused type per pass gets a batch of its own once its pause is over, and the
+  pause doubles with each refusal in a row. For as long as the refused send took, the others then have the relay for
+  themselves.
+  - Authors of an `OutboxMessageStore` of their own: implement `claimDueOf`, which claims due messages of one type.
 
 ---
 

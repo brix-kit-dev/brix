@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 
 import org.junit.jupiter.api.Test;
 
@@ -33,6 +34,7 @@ import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
+import io.runtime.orchestrator.event.conformance.InMemoryOutboxStore;
 import io.runtime.orchestrator.event.conformance.RecordingMessageTracing;
 import io.runtime.orchestrator.event.conformance.TestStores;
 import io.runtime.orchestrator.tracing.MessageTracing;
@@ -403,6 +405,137 @@ class OutboxRelayTest {
         relay.processDueBatch();
 
         assertEquals(List.of("m-1", "m-taken", "m-2"), tried, "when the wait ends the type's next message gets its try");
+    }
+
+    @Test
+    void typesWhoseSendsTimeOutDoNotKeepTheOthersFromTheirTurn() {
+        // Point 7a of the 22: while one of two such types was tried, the pause of the other one ended. The backlogs of the
+        // two filled every batch in turn, and a message of a healthy type left after more than an hour.
+        Duration waited = firstHealthyLeavesAfter(message -> true);
+
+        assertTrue(waited.toSeconds() <= 21, "after one try of each, but it took " + waited);
+    }
+
+    @Test
+    void typesThatKafkaTakesInPartDoNotKeepTheOthersFromTheirTurnEither() {
+        // One broker answers nothing: a third of the partitions of each topic. Each of the two types comes back with the
+        // first of its messages that leaves.
+        Duration waited = firstHealthyLeavesAfter(message -> message.partitionKey().hashCode() % 3 == 0);
+
+        assertTrue(waited.toSeconds() <= 60, "it took " + waited);
+    }
+
+    /** Two types with 200 older messages each, some or all of which run into a time limit of 10 seconds. */
+    private static Duration firstHealthyLeavesAfter(Predicate<CanonicalOutboxMessage> timesOut) {
+        InMemoryOutboxStore store = new InMemoryOutboxStore();
+        MovingClock clock = new MovingClock();
+        OffsetDateTime start = OffsetDateTime.now(clock);
+        for (int i = 0; i < 200; i++) {
+            store.append(typed("slow-a-" + i, "SlowA", "key-" + i, start.minusSeconds(600 - i)));
+            store.append(typed("slow-b-" + i, "SlowB", "key-" + i, start.minusSeconds(600 - i)));
+        }
+        store.append(typed("healthy", "Healthy", "key-1", start.minusSeconds(1)));
+        AtomicReference<Duration> left = new AtomicReference<>();
+        OutboxRelay relay = new OutboxRelay("relay-a", store, message -> {
+            if (message.messageType().equals("Healthy")) {
+                left.set(Duration.between(start, OffsetDateTime.now(clock)));
+            } else if (timesOut.test(message)) {
+                clock.forward(Duration.ofSeconds(10));
+                throw OutboxTransportException.typeUnavailable("KAFKA_SEND_TIMEOUT", "timeout", null);
+            }
+        }, POLICY, clock, ignored -> Duration.ZERO, OutboxRelayMetrics.NOOP, MessageTracing.NOOP);
+        for (int pass = 0; pass < 1_000 && left.get() == null; pass++) {
+            relay.processDueBatch();
+            clock.forward(Duration.ofSeconds(1));
+        }
+        return left.get();
+    }
+
+    @Test
+    void thePausesOfATypeGrowWithItsRefusalsAndNotWithThoseOfOneMessage() {
+        // Each try falls on another key, whose message has not been refused before.
+        InMemoryStore store = new InMemoryStore();
+        OffsetDateTime now = OffsetDateTime.now(CLOCK);
+        for (int i = 1; i <= 7; i++) {
+            store.append(typed("m-" + i, "Refused", "key-" + i, now.minusSeconds(10 - i)));
+        }
+        MovingClock clock = new MovingClock();
+        List<Long> triedAfter = new ArrayList<>();
+        OutboxRelay relay = relay(store, message -> {
+            triedAfter.add(Duration.between(now, OffsetDateTime.now(clock)).toSeconds());
+            throw OutboxTransportException.typeUnavailable("KAFKA_ACCESS_DENIED", "refused", null);
+        }, POLICY, clock);
+
+        for (int second = 0; second <= 200; second++) {
+            relay.processDueBatch();
+            clock.forward(Duration.ofSeconds(1));
+        }
+
+        assertEquals(List.of(0L, 5L, 15L, 35L, 75L, 135L, 195L), triedAfter);
+    }
+
+    @Test
+    void aRefusedTypeGoesWithTheOthersAgainOnceOneOfItsMessagesLeaves() {
+        InMemoryStore store = new InMemoryStore();
+        OffsetDateTime now = OffsetDateTime.now(CLOCK);
+        for (int i = 1; i <= 5; i++) {
+            store.append(typed("m-" + i, "Refused", "key-" + i, now.minusSeconds(10 - i)));
+        }
+        MovingClock clock = new MovingClock();
+        AtomicBoolean refusing = new AtomicBoolean(true);
+        List<String> left = new ArrayList<>();
+        OutboxRelay relay = relay(store, message -> {
+            if (refusing.get()) {
+                throw OutboxTransportException.typeUnavailable("KAFKA_ACCESS_DENIED", "refused", null);
+            }
+            left.add(message.messageId());
+        }, new OutboxRelayPolicy(2, 3, Duration.ofSeconds(30), Duration.ofSeconds(5), Duration.ZERO,
+            OutboxRelayPolicy.DEFAULT_RETRY_BACKOFF_MAX, OutboxRelayPolicy.DEFAULT_MAX_WAIT), clock);
+
+        relay.processDueBatch();
+        refusing.set(false);
+        clock.forward(Duration.ofSeconds(4));
+        relay.processDueBatch();
+        assertEquals(List.of(), left, "its pause is not over");
+
+        clock.forward(Duration.ofSeconds(1));
+        relay.processDueBatch();
+        assertEquals(List.of("m-2", "m-3"), left, "a batch of its own");
+
+        relay.processDueBatch();
+        relay.processDueBatch();
+        assertEquals(List.of("m-2", "m-3", "m-4", "m-5", "m-1"), left, "without a pause");
+    }
+
+    @Test
+    void aRefusedTypeIsNotTriedInAPassThatLostItsTransport() {
+        // Kafka design D21: once the broker is gone, a try would only run into its time limit.
+        InMemoryStore store = new InMemoryStore();
+        OffsetDateTime now = OffsetDateTime.now(CLOCK);
+        store.append(typed("m-refused", "Refused", "key-1", now.minusSeconds(3)));
+        MovingClock clock = new MovingClock();
+        AtomicBoolean ready = new AtomicBoolean(true);
+        List<String> tried = new ArrayList<>();
+        OutboxRelay relay = relay(store, new OutboxTransport() {
+            @Override
+            public void publish(CanonicalOutboxMessage message) {
+                tried.add(message.messageId());
+                ready.set(!message.messageType().equals("Last"));
+                throw OutboxTransportException.typeUnavailable("KAFKA_BROKER_UNAVAILABLE", "gone", null);
+            }
+
+            @Override
+            public boolean ready() {
+                return ready.get();
+            }
+        }, POLICY, clock);
+
+        relay.processDueBatch();
+        clock.forward(Duration.ofSeconds(5));
+        store.append(typed("m-last", "Last", "key-2", now));
+        relay.processDueBatch();
+
+        assertEquals(List.of("m-refused", "m-last"), tried);
     }
 
     @Test
@@ -983,8 +1116,19 @@ class OutboxRelayTest {
                 Duration leaseDuration,
                 int batchSize,
                 Set<String> leftOutTypes) {
+            return claim(relayOwner, now, leaseDuration, batchSize, type -> !leftOutTypes.contains(type));
+        }
+
+        @Override
+        public List<CanonicalOutboxMessage> claimDueOf(String relayOwner, OffsetDateTime now, Duration leaseDuration,
+                int batchSize, String messageType) {
+            return claim(relayOwner, now, leaseDuration, batchSize, messageType::equals);
+        }
+
+        private List<CanonicalOutboxMessage> claim(String relayOwner, OffsetDateTime now, Duration leaseDuration,
+                int batchSize, Predicate<String> types) {
             List<StoredMessage> due = records.values().stream()
-                .filter(record -> !leftOutTypes.contains(record.message.messageType()))
+                .filter(record -> types.test(record.message.messageType()))
                 .filter(record -> ("PENDING".equals(record.status) && !record.availableAt.isAfter(now))
                     || ("IN_FLIGHT".equals(record.status) && record.claimUntil.isBefore(now)))
                 .sorted(Comparator.comparing((StoredMessage record) -> record.availableAt)

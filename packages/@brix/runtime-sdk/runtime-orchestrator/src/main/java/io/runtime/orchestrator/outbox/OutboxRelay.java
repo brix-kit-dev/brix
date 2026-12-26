@@ -9,6 +9,7 @@ package io.runtime.orchestrator.outbox;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -30,17 +31,22 @@ import io.runtime.orchestrator.tracing.MessageTracing;
  * It does not inspect Owner business tables and does not expose an API to
  * plugins.</p>
  *
- * <p>Every pass claims under a token of its own ({@code <relayOwner>:<uuid>}), so relays on several
+ * <p>Every claim has a token of its own ({@code <relayOwner>:<uuid>}), so relays on several
  * hosts can share one outbox: a relay finalizes only the rows of its own claim, and the store hands out
  * a later message of a type and partition key only together with the earlier ones (root BRX-RS-MESSAGE-027).
  * When the transport stops answering in the middle of a pass, or the relay is being stopped, the rest
  * of the pass goes back untried and spends no attempt (Kafka design D21).</p>
  *
  * <p>A message the receiving side cannot take now through no fault of its own waits without spending an attempt. When
- * the transport says so of its whole type, such as for a topic the broker refuses, the relay claims no message of that
- * type until the wait ends: the type costs one try per wait, and its backlog neither fills the batches nor holds back
- * the other types. The store hands out what has been due longest, so the message that waited goes behind the others
- * and the next try falls on another key (standard-link plan §10.28, D87).</p>
+ * the transport says so of its whole type, such as for a topic the broker refuses, the type stays out of the batches until
+ * one of its messages leaves, so its backlog neither fills them nor holds back the other types. The store hands out what
+ * has been due longest, so the message that waited goes behind the others and the next try falls on another key
+ * (standard-link plan §10.28, D87).</p>
+ *
+ * <p>After the others, one refused type per pass gets a batch of its own, once its pause is over. The first refusal ends
+ * it, and the pause doubles with each refusal in a row. A send that times out takes many seconds, so for as long as the
+ * last refused one took, the others have the relay for themselves: they keep moving however many types are refused
+ * (§10.341).</p>
  *
  * <p>A wait has a budget like the attempts (root BRX-RS-RESILIENCE-002): the pauses grow, with jitter, and a message that
  * has waited {@link OutboxRelayPolicy#maxWait()} is parked with what it waited for. The later messages of its type and
@@ -67,10 +73,11 @@ public final class OutboxRelay implements AutoCloseable {
     private final OutboxRelayMetrics metrics;
     private final MessageTracing tracing;
     private final AtomicBoolean accepting = new AtomicBoolean(true);
-    private final Map<String, OffsetDateTime> waitingTypes = new HashMap<>();
+    private final Map<String, RefusedType> refusedTypes = new HashMap<>();
     private final MessageWaits waits;
     private boolean waiting;
     private OffsetDateTime waitingSince;
+    private OffsetDateTime othersUntil = OffsetDateTime.MIN;
 
     /**
      * Creates a relay with the policy's jitter that sends each message in its PRODUCER span (root BRX-RS-OTEL-002).
@@ -154,26 +161,52 @@ public final class OutboxRelay implements AutoCloseable {
             waits.leaveOut(Duration.between(waitingSince, now));
             log.info("event=outbox.relay_resumed pending={}", pending);
         }
-        waitingTypes.values().removeIf(until -> !until.isAfter(now));
-        String claim = relayOwner + ":" + UUID.randomUUID();
-        List<CanonicalOutboxMessage> messages = store.claimDue(
+        String claim = newClaim();
+        OutboxRelayRunResult others = send(claim, store.claimDue(
             claim,
             now,
             policy.leaseDuration(),
             policy.batchSize(),
-            Set.copyOf(waitingTypes.keySet()));
+            Set.copyOf(refusedTypes.keySet())));
+        OutboxRelayRunResult refused = tryARefusedType();
+        return new OutboxRelayRunResult(others.claimed() + refused.claimed(), others.published() + refused.published(),
+            others.retried() + refused.retried(), others.parked() + refused.parked());
+    }
+
+    /** Gives the refused type that has waited longest for it a batch of its own, if its pause is over. */
+    private OutboxRelayRunResult tryARefusedType() {
+        OffsetDateTime now = now();
+        String type = refusedTypes.entrySet().stream()
+            .filter(refused -> !refused.getValue().tryAgainAt().isAfter(now))
+            .min(Comparator.comparing(refused -> refused.getValue().tryAgainAt()))
+            .map(Map.Entry::getKey)
+            .orElse(null);
+        if (type == null || now.isBefore(othersUntil) || waiting || !accepting.get()
+                || Thread.currentThread().isInterrupted()) {
+            return new OutboxRelayRunResult(0, 0, 0, 0);
+        }
+        // Where none of its messages leaves or is refused now, such as when none is due, it waits as long as before.
+        int times = refusedTypes.get(type).times();
+        refusedTypes.put(type, new RefusedType(times, nextWaitAt(times)));
+        String claim = newClaim();
+        return send(claim, store.claimDueOf(claim, now, policy.leaseDuration(), policy.batchSize(), type));
+    }
+
+    /** Sends the messages of one claim. */
+    private OutboxRelayRunResult send(String claim, List<CanonicalOutboxMessage> messages) {
         metrics.recordClaimed(messages.size());
         int published = 0;
         int retried = 0;
         int parked = 0;
-        // The types and keys whose earlier message failed in this pass: their later messages wait for it, untried.
+        // The types and keys whose earlier message failed, and the types refused: their later messages wait, untried.
         Set<Line> heldBack = new HashSet<>();
+        Set<String> refused = new HashSet<>();
         boolean stopped = false;
         for (CanonicalOutboxMessage message : messages) {
             // A full batch whose sends all run into their time limit takes many minutes, and is no relay that hangs.
             metrics.recordProgress(clock.instant());
             Line line = new Line(message.messageType(), message.partitionKey());
-            if (stopped || heldBack.contains(line) || waitingTypes.containsKey(message.messageType())) {
+            if (stopped || heldBack.contains(line) || refused.contains(message.messageType())) {
                 handBack(claim, message);
                 continue;
             }
@@ -183,6 +216,7 @@ public final class OutboxRelay implements AutoCloseable {
                 continue;
             }
             OutboxTransportException failure = null;
+            OffsetDateTime began = now();
             try {
                 send(message);
             } catch (OutboxTransportException ex) {
@@ -204,9 +238,12 @@ public final class OutboxRelay implements AutoCloseable {
                     // (Kafka design §14 K11, D21). So do the later ones of its type and key, and all of its type if the
                     // transport says so.
                     MessageWaits.Wait wait = waits.refused(message.messageId(), now());
-                    OffsetDateTime tryAgainAt = nextWaitAt(wait.times());
                     if (failure.wholeType()) {
-                        waitingTypes.put(message.messageType(), tryAgainAt);
+                        refused.add(message.messageType());
+                        RefusedType before = refusedTypes.get(message.messageType());
+                        int times = before == null ? 1 : before.times() + 1;
+                        refusedTypes.put(message.messageType(), new RefusedType(times, nextWaitAt(times)));
+                        othersUntil = now().plus(Duration.between(began, now()));
                     }
                     Duration waited = Duration.between(wait.since(), now());
                     if (waited.compareTo(policy.maxWait()) >= 0) {
@@ -216,7 +253,7 @@ public final class OutboxRelay implements AutoCloseable {
                         parked++;
                         continue;
                     }
-                    store.releaseWaiting(claim, message.messageId(), tryAgainAt, failure.errorCode());
+                    store.releaseWaiting(claim, message.messageId(), nextWaitAt(wait.times()), failure.errorCode());
                     metrics.recordWait(message.messageType(), failure.errorCode());
                     heldBack.add(line);
                     log.info("event=outbox.delivery_waiting type={} message_id={} code={}", message.messageType(),
@@ -226,6 +263,7 @@ public final class OutboxRelay implements AutoCloseable {
                     store.markPublished(claim, message.messageId(), now());
                     metrics.recordPublished(message.messageType());
                     waits.forget(message.messageId());
+                    refusedTypes.remove(message.messageType());
                     published++;
                 } else if (shouldPark(message, failure)) {
                     park(claim, message, failure);
@@ -246,8 +284,21 @@ public final class OutboxRelay implements AutoCloseable {
         return new OutboxRelayRunResult(messages.size(), published, retried, parked);
     }
 
+    private String newClaim() {
+        return relayOwner + ":" + UUID.randomUUID();
+    }
+
     /** What leaves in its order: the messages of one type with the same partition key. */
     private record Line(String messageType, String partitionKey) {
+    }
+
+    /**
+     * A type the transport refused.
+     *
+     * @param times how often in a row
+     * @param tryAgainAt when its pause is over
+     */
+    private record RefusedType(int times, OffsetDateTime tryAgainAt) {
     }
 
     /**
