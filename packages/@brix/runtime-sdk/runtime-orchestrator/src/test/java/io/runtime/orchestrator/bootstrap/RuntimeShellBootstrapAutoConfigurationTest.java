@@ -8,6 +8,7 @@ package io.runtime.orchestrator.bootstrap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -16,6 +17,7 @@ import static org.mockito.Mockito.when;
 
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.time.Duration;
 import java.time.Instant;
@@ -39,6 +41,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
@@ -83,6 +86,18 @@ class RuntimeShellBootstrapAutoConfigurationTest {
         controller.dispatch(request());
 
         assertEquals(List.of("1001"), dispatcher.headers.get("x-actor-id"));
+    }
+
+    @Test
+    void aHostWithoutAMapperReadsAsCarefullyAsOneWithSpringBoots() throws Exception {
+        // Point 4c of the 22: it keeps no name that a caller sent, and takes no text in another charset for UTF-8.
+        tools.jackson.databind.ObjectMapper own = RuntimeShellBootstrapAutoConfiguration.mapper(
+            new StaticListableBeanFactory().getBeanProvider(tools.jackson.databind.ObjectMapper.class));
+        byte[] named = "{\"named\":0}".getBytes(StandardCharsets.UTF_8);
+        assertNotSame(own.readTree(named).propertyNames().iterator().next(),
+            own.readTree(named).propertyNames().iterator().next());
+        byte[] gbk = "\"张三\"".getBytes("GBK");
+        assertThrows(tools.jackson.core.JacksonException.class, () -> own.readTree(gbk));
     }
 
     @Test

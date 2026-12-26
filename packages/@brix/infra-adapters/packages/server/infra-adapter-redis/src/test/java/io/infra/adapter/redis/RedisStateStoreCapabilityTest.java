@@ -16,6 +16,7 @@
 package io.infra.adapter.redis;
 
 import java.time.Duration;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
@@ -38,6 +39,9 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
 import tools.jackson.databind.ObjectMapper;
+
+import io.infra.adapter.redis.config.RedisAutoConfiguration;
+import io.infra.adapter.redis.config.RedisCapabilityProperties;
 
 /**
  * Unit tests for {@link RedisStateStoreCapability}
@@ -87,6 +91,18 @@ class RedisStateStoreCapabilityTest {
             assertThat(result).isPresent();
             assertThat(result.get().name).isEqualTo("Alice");
             assertThat(result.get().age).isEqualTo(30);
+        }
+
+        @Test
+        @DisplayName("Should keep no name it has read, which a caller may have chosen")
+        void get_shouldKeepNoNames() {
+            when(valueOperations.get(PREFIX + "chosen")).thenReturn("{\"named\":0}");
+            RedisStateStoreCapability hosts = new RedisAutoConfiguration()
+                .redisStateStoreCapability(redisTemplate, new RedisCapabilityProperties());
+
+            // From the table of the names it has read, Jackson would give the same String again.
+            assertThat(hosts.get("chosen", Map.class).orElseThrow().keySet().iterator().next())
+                .isNotSameAs(hosts.get("chosen", Map.class).orElseThrow().keySet().iterator().next());
         }
 
         @Test

@@ -24,6 +24,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
+import tools.jackson.core.TokenStreamFactory;
+import tools.jackson.core.json.JsonFactory;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.cfg.DateTimeFeature;
@@ -83,7 +85,9 @@ public class RedisAutoConfiguration {
      * @return ObjectMapper instance
      */
     private static ObjectMapper createStateStoreObjectMapper() {
-        return JsonMapper.builder()
+        // It keeps no names it has read: a stored value may hold some that a caller chose
+        return JsonMapper.builder(JsonFactory.builder()
+                        .disable(TokenStreamFactory.Feature.CANONICALIZE_PROPERTY_NAMES).build())
                 // Keep the Jackson 2 defaults existing state entries were written with
                 // (Java time types are supported natively by Jackson 3)
                 .configureForJackson2()

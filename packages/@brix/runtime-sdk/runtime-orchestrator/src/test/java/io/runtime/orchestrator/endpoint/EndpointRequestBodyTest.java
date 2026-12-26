@@ -23,6 +23,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -38,8 +39,13 @@ import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.http.converter.HttpMessageConverters;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
@@ -56,6 +62,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+import io.runtime.orchestrator.bootstrap.RequestBodyAutoConfiguration;
 import io.runtime.sdk.capability.AuthCapability;
 import io.runtime.sdk.capability.AuthenticatedPrincipal;
 import io.runtime.sdk.plugin.EndpointHandler;
@@ -71,7 +78,8 @@ import io.runtime.sdk.plugin.TraceContext;
  */
 class EndpointRequestBodyTest {
 
-    private static final JsonMapper JSON = JsonMapper.builder().build();
+    /** A host's mapper, as Spring Boot and the runtime set it up. */
+    private static final JsonMapper JSON = hostsMapper();
     private static final String TYPED = "/api/test/typed";
     private static final String PLAIN = "/api/test/plain";
     private static final String GUARDED = "/api/platform/guarded";
@@ -79,6 +87,13 @@ class EndpointRequestBodyTest {
     private static final List<Map<String, String>> NOT_JSON = List.of(Map.of("path", "$", "rule", "json"));
 
     record Payment(BigDecimal amount, String name) {
+    }
+
+    private static JsonMapper hostsMapper() {
+        try (var host = new AnnotationConfigApplicationContext(JacksonAutoConfiguration.class,
+                RequestBodyAutoConfiguration.class)) {
+            return host.getBean(JsonMapper.class);
+        }
     }
 
     private final AtomicReference<Object> typedBody = new AtomicReference<>();
@@ -124,6 +139,21 @@ class EndpointRequestBodyTest {
             }
         }
         assertEquals(0, handled.get());
+    }
+
+    @Test
+    void aBodyInAnotherCharsetThanItSaysIsAnInvalidRequest() throws Exception {
+        // Read as UTF-8, some of its characters would be lost, and what took their place stored.
+        byte[] body = "{\"amount\": 1, \"name\": \"张三\"}".getBytes("GBK");
+        for (String path : List.of(TYPED, PLAIN)) {
+            assertEquals(400, springStatus(post(path).contentType(MediaType.APPLICATION_JSON).content(body)), path);
+            assertInvalid(send(runtime(null), post(path).contentType(MediaType.APPLICATION_JSON).content(body)), path);
+        }
+        assertEquals(0, handled.get());
+
+        assertEquals(200, send(runtime(null), post(TYPED).contentType("application/json;charset=GBK").content(body))
+            .getStatus());
+        assertEquals(new Payment(BigDecimal.ONE, "张三"), typedBody.get());
     }
 
     @Test
@@ -311,6 +341,18 @@ class EndpointRequestBodyTest {
         when(announced.getContentLengthLong()).thenReturn(16L * 1024 + 1);
         assertEquals(413, controller(null).dispatch(announced).getStatusCode().value());
         verify(announced, never()).getInputStream();
+
+        // One that announces no length, as a body sent in chunks does not, is read one byte further than it may go.
+        MockHttpServletRequest inChunks = new MockHttpServletRequest("POST", TYPED) {
+            @Override
+            public long getContentLengthLong() {
+                return -1;
+            }
+        };
+        inChunks.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        inChunks.setContent((longest + "  ").getBytes(StandardCharsets.UTF_8));
+        assertEquals(413, controller(null).dispatch(inChunks).getStatusCode().value());
+        assertEquals(1, inChunks.getInputStream().available());
     }
 
     @Test
@@ -531,8 +573,12 @@ class EndpointRequestBodyTest {
     }
 
     private static int springStatus(MockHttpServletRequestBuilder request) throws Exception {
-        return MockMvcBuilders.standaloneSetup(new SpringReading()).build().perform(request).andReturn().getResponse()
-            .getStatus();
+        List<HttpMessageConverter<?>> converters = new ArrayList<>();
+        HttpMessageConverters.forServer().registerDefaults()
+            .withJsonConverter(new JacksonJsonHttpMessageConverter(JSON)).build().forEach(converters::add);
+        return MockMvcBuilders.standaloneSetup(new SpringReading())
+            .setMessageConverters(converters.toArray(HttpMessageConverter<?>[]::new)).build()
+            .perform(request).andReturn().getResponse().getStatus();
     }
 
     /** The old controller's way: Spring reads the body before the method runs. */

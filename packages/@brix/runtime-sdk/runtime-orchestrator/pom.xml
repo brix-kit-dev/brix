@@ -123,6 +123,13 @@
             <optional>true</optional>
         </dependency>
 
+        <!-- Spring Boot's set-up of the Host's Jackson (optional), for RequestBodyAutoConfiguration. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-jackson</artifactId>
+            <optional>true</optional>
+        </dependency>
+
         <!--
           Spring Boot's Tomcat (optional; active only when the Host runs on Tomcat, as spring-boot-starter-web has it):
           Tomcat reads and drops nothing of a body after a call and waits for the next bytes of one no longer than the

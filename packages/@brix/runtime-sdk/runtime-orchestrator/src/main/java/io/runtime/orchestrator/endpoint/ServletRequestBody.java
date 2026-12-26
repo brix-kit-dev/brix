@@ -113,17 +113,8 @@ final class ServletRequestBody implements EndpointRequestBody {
             Charset charset = type.getCharset() != null ? type.getCharset() : StandardCharsets.UTF_8;
             boolean found = FOUND_IN_THE_BYTES.contains(charset.name());
             JsonNode body;
-            try (JsonParser tokens = found ? exact.createParser(bytes) : exact.createParser(text(bytes, charset))) {
-                // Up to the end of the body's value: what comes after it is the reader's to judge, by the host's settings.
-                int count = 0;
-                while (tokens.nextToken() != null) {
-                    if (++count > MOST_TOKENS) {
-                        throw new EndpointRequestTooLargeException();
-                    }
-                    if (tokens.streamReadContext().inRoot()) {
-                        break;
-                    }
-                }
+            try {
+                refuseTooManyTokens(found ? exact.createParser(bytes) : exact.createParser(text(bytes, charset)));
                 body = found ? exact.readTree(bytes) : exact.readTree(text(bytes, charset));
             } catch (JacksonException notJson) {
                 throw new EndpointRequestInvalidException(NOT_JSON);
@@ -141,6 +132,21 @@ final class ServletRequestBody implements EndpointRequestBody {
             return null;
         }
         throw new EndpointMediaTypeUnsupportedException(header, method, null);
+    }
+
+    /** Reads up to the end of the body's value: what comes after it is the tree's reader's to judge, by the host's settings. */
+    private static void refuseTooManyTokens(JsonParser body) {
+        try (body) {
+            int count = 0;
+            while (body.nextToken() != null) {
+                if (++count > MOST_TOKENS) {
+                    throw new EndpointRequestTooLargeException();
+                }
+                if (body.streamReadContext().inRoot()) {
+                    return;
+                }
+            }
+        }
     }
 
     private static Reader text(byte[] bytes, Charset charset) {

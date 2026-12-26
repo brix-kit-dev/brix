@@ -137,7 +137,7 @@ public class RuntimeShellBootstrapAutoConfiguration {
         return new DefaultPluginEndpointDispatcher(
             properties.endpointLimits(),
             new OwnerUnitOfWorkEndpointBoundary(ownerPersistence.getIfAvailable(OwnerPersistenceProvider::none)),
-            json.getIfAvailable(() -> tools.jackson.databind.json.JsonMapper.builder().build()),
+            mapper(json),
             tracing.getIfAvailable(() -> EndpointTracing.NOOP),
             metrics.getIfAvailable(() -> EndpointMetrics.NOOP),
             idempotency::getIfAvailable);
@@ -321,8 +321,14 @@ public class RuntimeShellBootstrapAutoConfiguration {
             capabilityRegistry,
             Thread.currentThread().getContextClassLoader(),
             ownerPersistence.getIfAvailable(OwnerPersistenceProvider::none),
-            new ContractWrites(idempotency::getIfAvailable,
-                json.getIfAvailable(() -> tools.jackson.databind.json.JsonMapper.builder().build())));
+            new ContractWrites(idempotency::getIfAvailable, mapper(json)));
+    }
+
+    /** The host's mapper, or, on a host without one, one of the runtime's own that reads as carefully. */
+    static tools.jackson.databind.ObjectMapper mapper(
+            ObjectProvider<tools.jackson.databind.ObjectMapper> json) {
+        return json.getIfAvailable(() -> tools.jackson.databind.json.JsonMapper.builder(
+            RequestBodyAutoConfiguration.keepNoNames(tools.jackson.core.json.JsonFactory.builder()).build()).build());
     }
 
     /**
@@ -471,8 +477,7 @@ public class RuntimeShellBootstrapAutoConfiguration {
                 PluginEndpointDispatcher dispatcher,
                 ObjectProvider<AuthCapability> authCapabilityProvider,
                 ObjectProvider<tools.jackson.databind.ObjectMapper> json) {
-            return new RuntimeShellEndpointController(dispatcher, authCapabilityProvider,
-                json.getIfAvailable(() -> tools.jackson.databind.json.JsonMapper.builder().build()));
+            return new RuntimeShellEndpointController(dispatcher, authCapabilityProvider, mapper(json));
         }
 
         /**

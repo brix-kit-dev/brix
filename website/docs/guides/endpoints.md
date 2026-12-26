@@ -518,6 +518,10 @@ short fields. And no endpoint takes JSON of more than 100,000 tokens; each name,
 each object and array is one. Such a body is answered 413 with `endpoint.request_too_large`. The hosted sign-in of the
 identity provider takes 16 KiB of JSON too.
 
+The host's mapper makes the names in a text anew each time, where Jackson keeps those it has read for the next time:
+they are the callers' to choose. A `JsonMapper` that the host defines itself takes the place of Spring Boot's; make it
+from the `JsonMapper.Builder` that Spring Boot has as a bean, so that it does the same.
+
 The time the host waits for a body has a limit too, 30 s in all unless `brix.runtime-shell.request-body-timeout` says
 otherwise. Only the time its reads wait for the next bytes counts, not the time the host spends on what has come; over a
 slow link that waiting is most of the time a body takes, so set it longer if your clients send large bodies over slow

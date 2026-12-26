@@ -7,6 +7,7 @@
 package io.brix.samples.e2e;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -19,6 +20,7 @@ import jakarta.servlet.Filter;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.servlet.autoconfigure.MultipartAutoConfiguration;
 import org.springframework.boot.tomcat.autoconfigure.servlet.TomcatServletWebServerAutoConfiguration;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
@@ -32,6 +34,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+
+import io.runtime.orchestrator.bootstrap.RequestBodyAutoConfiguration;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * A host reads no form and no upload before it knows who sent it (root BRX-RS-MANIFEST-022; standard-link plan §11.1,
@@ -69,10 +74,24 @@ class SampleFormsAndUploadsTest {
         }
     }
 
+    @Test
+    void theHostsMapperKeepsNoNameThatACallerSent() {
+        // Point 4c of the 22: from the table of the names it has read, Jackson would give the same String again.
+        try (Host host = new Host()) {
+            ObjectMapper json = host.context.getBean(ObjectMapper.class);
+            assertNotSame(nameIn(json), nameIn(json));
+        }
+    }
+
+    private static String nameIn(ObjectMapper json) {
+        return json.readTree("{\"named\":0}".getBytes(StandardCharsets.UTF_8)).propertyNames().iterator().next();
+    }
+
     /** What stands in front of a host's own code, and that code. */
     @Configuration(proxyBeanMethods = false)
     @ImportAutoConfiguration({TomcatServletWebServerAutoConfiguration.class, DispatcherServletAutoConfiguration.class,
-        WebMvcAutoConfiguration.class, MultipartAutoConfiguration.class})
+        WebMvcAutoConfiguration.class, MultipartAutoConfiguration.class, JacksonAutoConfiguration.class,
+        RequestBodyAutoConfiguration.class})
     @Import(Entries.class)
     static class Assembled {
 

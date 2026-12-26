@@ -8,6 +8,7 @@ package io.runtime.orchestrator.event;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -173,5 +174,12 @@ class MessagePayloadsTest {
         assertThrows(JacksonException.class, () -> MessagePayloads.read("{\"orderId\":", Tracked.class));
         JsonNode tree = MessagePayloads.tree("{\"amount\":\"ten\"}");
         assertThrows(JacksonException.class, () -> MessagePayloads.read(tree, Amount.class));
+    }
+
+    @Test
+    void itKeepsNoNameItHasRead() {
+        // A payload may hold names that a caller chose; from the table of its names Jackson would give the same String.
+        assertNotSame(MessagePayloads.tree("{\"named\":0}").propertyNames().iterator().next(),
+            MessagePayloads.tree("{\"named\":0}").propertyNames().iterator().next());
     }
 }

@@ -8,6 +8,8 @@ package io.runtime.orchestrator.event;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import tools.jackson.core.StreamWriteFeature;
+import tools.jackson.core.TokenStreamFactory;
+import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.json.JsonWriteFeature;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
@@ -50,7 +52,9 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public final class MessagePayloads {
 
-    private static final JsonMapper JSON = JsonMapper.builder()
+    // It keeps no names it has read: a payload may hold some that a caller chose (point 4c of the 22).
+    private static final JsonMapper JSON = JsonMapper.builder(JsonFactory.builder()
+            .disable(TokenStreamFactory.Feature.CANONICALIZE_PROPERTY_NAMES).build())
         .configureForJackson2()
         // What the platform's starter sets for its hosts' mapper, which wrote every payload before this codec.
         .enable(MapperFeature.DETECT_PARAMETER_NAMES)
