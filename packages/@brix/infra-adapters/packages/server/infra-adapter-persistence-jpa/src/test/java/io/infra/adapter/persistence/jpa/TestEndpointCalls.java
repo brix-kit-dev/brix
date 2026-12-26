@@ -25,7 +25,7 @@ import io.runtime.sdk.plugin.EndpointInvocation;
 final class TestEndpointCalls {
 
     /** The body {@code {}}. */
-    static final EndpointRequestBody EMPTY_OBJECT = () -> JsonNodeFactory.instance.objectNode();
+    static final EndpointRequestBody EMPTY_OBJECT = longest -> JsonNodeFactory.instance.objectNode();
 
     /** Takes the call's trace id and keeps nothing. */
     static final Consumer<String> NO_TRACE = traceId -> { };

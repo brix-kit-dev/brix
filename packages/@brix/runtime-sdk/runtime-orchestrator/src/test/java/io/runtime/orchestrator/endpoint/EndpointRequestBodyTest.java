@@ -112,7 +112,8 @@ class EndpointRequestBodyTest {
     @Test
     void aBodyThatIsNotJsonTextIsAnInvalidRequestWhereSpringFailedBeforeTheDispatcher() throws Exception {
         // D131: the call's own envelope, one violation for the whole body, nothing of what it held.
-        for (String text : List.of("{\"amount\": ", "{\"amount\": 1} {", "   ", "{\"amount\": tru}", "{'amount': 1}")) {
+        for (String text : List.of("{\"amount\": ", "{\"amount\": 1} {", "{\"amount\": 1} {}", "   ",
+                "{\"amount\": tru}", "{'amount': 1}")) {
             for (String path : List.of(TYPED, PLAIN)) {
                 assertEquals(400, springStatus(post(path).contentType(MediaType.APPLICATION_JSON).content(text)), text);
                 MockHttpServletResponse answer = send(runtime(null),
@@ -288,6 +289,54 @@ class EndpointRequestBodyTest {
             "401 " + EndpointAccessDeniedException.AUTHENTICATION_REQUIRED, unsupported, unsupported), spans);
         assertEquals(List.of("ok", "invalid", "invalid", "invalid", "invalid", "denied", "invalid", "invalid"),
             outcomes);
+    }
+
+    @Test
+    void anEndpointThatAnyoneMayCallTakesAShortBodyOnly() throws Exception {
+        // Standard-link plan §11.1, point 4a of the 22, D400.
+        String longest = "{\"amount\": 1}" + " ".repeat(16 * 1024 - 13);
+        MockMvc granted = runtime(platformAdmin(Set.of(PERMISSION)));
+
+        for (String path : List.of(TYPED, PLAIN)) {
+            assertEquals(200, send(granted, post(path).contentType(MediaType.APPLICATION_JSON).content(longest))
+                .getStatus(), path);
+            assertDenied(send(granted, post(path).contentType(MediaType.APPLICATION_JSON).content(longest + " ")), 413,
+                EndpointRequestTooLargeException.CODE);
+        }
+        assertEquals(200, send(granted, post(GUARDED).contentType(MediaType.APPLICATION_JSON).content(longest + " "))
+            .getStatus());
+
+        // Nothing is read of one that is announced longer.
+        HttpServletRequest announced = servletPost(TYPED, "application/json");
+        when(announced.getContentLengthLong()).thenReturn(16L * 1024 + 1);
+        assertEquals(413, controller(null).dispatch(announced).getStatusCode().value());
+        verify(announced, never()).getInputStream();
+    }
+
+    @Test
+    void aBodyOfMoreJsonThanTheRuntimeTakesIsTooLargeHoweverShortItsTextIs() throws Exception {
+        // Standard-link plan §11.1, point 4a of the 22, D400: 100,000 tokens in 150 KB of text.
+        String most = "{\"a\":[" + "{},".repeat(49_997) + "1";
+        MockMvc granted = runtime(platformAdmin(Set.of(PERMISSION)));
+
+        assertEquals(200, send(granted, post(GUARDED).contentType(MediaType.APPLICATION_JSON).content(most + "]}"))
+            .getStatus());
+        assertDenied(send(granted, post(GUARDED).contentType(MediaType.APPLICATION_JSON).content(most + ",1]}")), 413,
+            EndpointRequestTooLargeException.CODE);
+        assertEquals(1, handled.get());
+    }
+
+    @Test
+    void whatTheHostsMapperIgnoresAfterTheBodyIsStillIgnored() {
+        // A host's mapper that reads as Jackson 2 did, as the platform's starter sets it up, ends with the body's value.
+        JsonMapper asJackson2 = JsonMapper.builder().configureForJackson2().build();
+        for (String text : List.of("{\"amount\": 1}}", "{\"amount\": 1}\0", "{\"amount\": 1} {\"amount\": 2}")) {
+            MockHttpServletRequest request = new MockHttpServletRequest("POST", PLAIN);
+            request.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            request.setContent(text.getBytes(StandardCharsets.UTF_8));
+
+            assertEquals(1, new ServletRequestBody(request, asJackson2).read(1024).get("amount").intValue(), text);
+        }
     }
 
     @Test

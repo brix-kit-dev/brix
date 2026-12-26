@@ -16,9 +16,9 @@ import tools.jackson.databind.JsonNode;
  *
  * <p>A body is JSON: {@code application/json} or {@code application/*+json}. A body that is not JSON text fails with
  * {@link EndpointRequestInvalidException} (D131); one of another content type fails with
- * {@link EndpointMediaTypeUnsupportedException} (D132), one longer than the host takes with
- * {@link EndpointRequestTooLargeException} (D280), and one that does not arrive in the time the host waits for it with
- * {@link EndpointRequestTimeoutException} (D281).</p>
+ * {@link EndpointMediaTypeUnsupportedException} (D132), one longer than the host or the endpoint takes, or of more JSON
+ * than the runtime builds a tree of, with {@link EndpointRequestTooLargeException} (D280, D400), and one that does not
+ * arrive in the time the host waits for it with {@link EndpointRequestTimeoutException} (D281).</p>
  *
  * <p>It is read once, into the tree the handler's request is built from, which keeps every decimal digit the client
  * wrote (queue item 7, D123). The dispatcher takes no body read already (convergence list point 45k-2b-2).</p>
@@ -34,11 +34,13 @@ public interface EndpointRequestBody {
      * <p>A dispatcher asks for it once for every call that passed its access checks, also for a {@code GET}: a query
      * that the host cannot read is reported here (standard-link plan §11.1, point 45i).</p>
      *
+     * @param longest how many bytes the endpoint takes at most; the host's own limit holds besides
      * @return the body; {@code null} when the request has none
      * @throws EndpointRequestInvalidException when the body is not JSON text, or the request's query cannot be read
      * @throws EndpointMediaTypeUnsupportedException when its content type is not JSON
-     * @throws EndpointRequestTooLargeException when it is longer than the host takes
+     * @throws EndpointRequestTooLargeException when it is longer than the host or the endpoint takes, or has more JSON
+     *     than the runtime builds a tree of
      * @throws EndpointRequestTimeoutException when it does not arrive in the time the host waits for it
      */
-    JsonNode read();
+    JsonNode read(int longest);
 }

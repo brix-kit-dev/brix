@@ -10,6 +10,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.Reader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -25,6 +26,7 @@ import org.springframework.http.MediaType;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.JsonParser;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.ObjectReader;
@@ -60,6 +62,12 @@ final class ServletRequestBody implements EndpointRequestBody {
     /** The content types this body is read in: what Spring's JSON converter reads. */
     static final List<MediaType> JSON_TYPES = List.of(MediaType.APPLICATION_JSON, new MediaType("application", "*+json"));
 
+    /**
+     * How many tokens a body has at most: its names, its values, and the start and the end of each object and array. The
+     * host's limit counts the bytes of the text only.
+     */
+    private static final int MOST_TOKENS = 100_000;
+
     /** A body that is not JSON text (D131): the whole body, without anything of what it held. */
     private static final List<Map<String, String>> NOT_JSON = List.of(Map.of("path", "$", "rule", "json"));
 
@@ -80,15 +88,15 @@ final class ServletRequestBody implements EndpointRequestBody {
     }
 
     @Override
-    public JsonNode read() {
+    public JsonNode read(int longest) {
         if (!read) {
-            tree = readTree();
+            tree = readTree(longest);
             read = true;
         }
         return tree;
     }
 
-    private JsonNode readTree() {
+    private JsonNode readTree(int longest) {
         String method = method(request);
         String header = request.getContentType();
         MediaType type;
@@ -98,15 +106,25 @@ final class ServletRequestBody implements EndpointRequestBody {
             throw new EndpointMediaTypeUnsupportedException(header, method, unparsed);
         }
         if (type != null && JSON_TYPES.stream().anyMatch(json -> json.includes(type))) {
-            byte[] bytes = bytes();
+            byte[] bytes = bytes(longest);
             if (bytes.length == 0) {
                 return null;
             }
             Charset charset = type.getCharset() != null ? type.getCharset() : StandardCharsets.UTF_8;
+            boolean found = FOUND_IN_THE_BYTES.contains(charset.name());
             JsonNode body;
-            try {
-                body = FOUND_IN_THE_BYTES.contains(charset.name()) ? exact.readTree(bytes)
-                    : exact.readTree(new InputStreamReader(new ByteArrayInputStream(bytes), charset));
+            try (JsonParser tokens = found ? exact.createParser(bytes) : exact.createParser(text(bytes, charset))) {
+                // Up to the end of the body's value: what comes after it is the reader's to judge, by the host's settings.
+                int count = 0;
+                while (tokens.nextToken() != null) {
+                    if (++count > MOST_TOKENS) {
+                        throw new EndpointRequestTooLargeException();
+                    }
+                    if (tokens.streamReadContext().inRoot()) {
+                        break;
+                    }
+                }
+                body = found ? exact.readTree(bytes) : exact.readTree(text(bytes, charset));
             } catch (JacksonException notJson) {
                 throw new EndpointRequestInvalidException(NOT_JSON);
             }
@@ -125,9 +143,21 @@ final class ServletRequestBody implements EndpointRequestBody {
         throw new EndpointMediaTypeUnsupportedException(header, method, null);
     }
 
-    private byte[] bytes() {
+    private static Reader text(byte[] bytes, Charset charset) {
+        return new InputStreamReader(new ByteArrayInputStream(bytes), charset);
+    }
+
+    private byte[] bytes(int longest) {
+        if (request.getContentLengthLong() > longest) {
+            throw new EndpointRequestTooLargeException();
+        }
         try (InputStream body = request.getInputStream()) {
-            return body == null ? new byte[0] : body.readAllBytes();
+            byte[] bytes = body == null ? new byte[0]
+                : body.readNBytes((int) Math.min(longest + 1L, Integer.MAX_VALUE));
+            if (bytes.length > longest) {
+                throw new EndpointRequestTooLargeException();
+            }
+            return bytes;
         } catch (RequestBodyTooLargeException tooLarge) {
             throw new EndpointRequestTooLargeException();
         } catch (RequestBodyTimeoutException late) {

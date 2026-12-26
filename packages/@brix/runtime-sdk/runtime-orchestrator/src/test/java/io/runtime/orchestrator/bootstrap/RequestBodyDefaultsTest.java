@@ -26,25 +26,26 @@ class RequestBodyDefaultsTest {
 
     @Test
     void aHostReadsNeitherFormsNorUploadsUnlessItSaysSo() {
-        assertEquals("false false true", settings());
-        assertEquals("true false true", settings("--spring.mvc.formcontent.filter.enabled=true"));
-        assertEquals("false true false", settings("--spring.servlet.multipart.enabled=true",
+        assertEquals("false false true 64KB", settings());
+        assertEquals("true false true 1MB", settings("--spring.mvc.formcontent.filter.enabled=true",
+            "--server.tomcat.max-http-form-post-size=1MB"));
+        assertEquals("false true false 64KB", settings("--spring.servlet.multipart.enabled=true",
             "--spring.servlet.multipart.resolve-lazily=false"));
     }
 
     @Test
     void whateverTheHostSaysComesFirstWhereverItSaysIt(@TempDir Path folder) throws Exception {
         Path file = Files.writeString(folder.resolve("host.yml"), "spring.servlet.multipart.enabled: true\n");
-        assertEquals("false true true", settings("--spring.config.location=" + file.toUri()));
+        assertEquals("false true true 64KB", settings("--spring.config.location=" + file.toUri()));
 
         SpringApplication application = new SpringApplication(RequestBodyDefaultsTest.class);
         application.setDefaultProperties(Map.of("spring.servlet.multipart.enabled", "true", "other", "kept"));
-        assertEquals("false true true", settings(application));
+        assertEquals("false true true 64KB", settings(application));
     }
 
     @Test
     void anApplicationWithoutTheRuntimeShellIsLeftAlone() {
-        assertEquals("null null null", settings("--brix.runtime-shell.enabled=false"));
+        assertEquals("null null null null", settings("--brix.runtime-shell.enabled=false"));
     }
 
     private static String settings(String... ofTheHost) {
@@ -57,7 +58,8 @@ class RequestBodyDefaultsTest {
         try (ConfigurableApplicationContext host = application.run(ofTheHost)) {
             return host.getEnvironment().getProperty("spring.mvc.formcontent.filter.enabled") + " "
                 + host.getEnvironment().getProperty("spring.servlet.multipart.enabled") + " "
-                + host.getEnvironment().getProperty("spring.servlet.multipart.resolve-lazily");
+                + host.getEnvironment().getProperty("spring.servlet.multipart.resolve-lazily") + " "
+                + host.getEnvironment().getProperty("server.tomcat.max-http-form-post-size");
         }
     }
 }

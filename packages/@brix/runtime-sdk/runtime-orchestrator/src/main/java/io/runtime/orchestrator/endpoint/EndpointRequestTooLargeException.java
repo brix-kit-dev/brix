@@ -7,9 +7,10 @@
 package io.runtime.orchestrator.endpoint;
 
 /**
- * A request's body is longer than the host takes (standard-link plan §11.1, hardening item 6, D280): the call is
- * answered {@value #STATUS} {@value #CODE}. The dispatcher finds out only once the call has passed its access checks,
- * because it reads the body only then (root BRX-RS-MANIFEST-022). {@link RequestBodyLimitFilter} has the limit.
+ * A request's body is longer than the host or the endpoint takes, or has more JSON than the runtime builds a tree of
+ * (standard-link plan §11.1, hardening item 6, D280; point 4a of the 22, D400): the call is answered {@value #STATUS}
+ * {@value #CODE}. The dispatcher finds out only once the call has passed its access checks, because it reads the body
+ * only then (root BRX-RS-MANIFEST-022). {@link RequestBodyLimitFilter} has the host's limit.
  *
  * @author Runtime SDK Team
  * @since 3.4.0

@@ -73,6 +73,12 @@ import io.runtime.sdk.plugin.TraceContext;
  */
 public final class DefaultPluginEndpointDispatcher implements PluginEndpointDispatcher {
 
+    /**
+     * How many bytes the body may have of a call to an endpoint that takes callers nobody has verified (standard-link
+     * plan §11.1, point 4a of the 22, D400): those entries, a sign-in's and a setup's, take a few short fields.
+     */
+    private static final int OPEN_BODY_BYTES = 16 * 1024;
+
     private static final String TENANT_HEADER = "x-tenant-id";
     private static final String ACTOR_HEADER = "x-actor-id";
     private static final String IDENTITY_EMAIL_HEADER = "x-auth-identity-email";
@@ -239,7 +245,8 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
         // a body that is not JSON text is an invalid request (D131), one of another content type is not read (D132).
         // It is read once, keeping every decimal digit (D123; convergence list point 45k-2b-2). The request is then
         // checked against its schema.
-        JsonNode sent = body.read();
+        JsonNode sent = body.read(route.accessPolicy().requiresVerifiedPrincipal() ? Integer.MAX_VALUE
+            : OPEN_BODY_BYTES);
         TypedEndpoints.Input input = typed.input(route, route.handler(), method, sent, queryParameters,
             match.pathVariables());
         Object request = input.value();

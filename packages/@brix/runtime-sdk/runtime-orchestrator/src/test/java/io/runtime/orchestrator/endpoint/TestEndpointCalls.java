@@ -27,7 +27,7 @@ import io.runtime.sdk.plugin.EndpointInvocation;
 public final class TestEndpointCalls {
 
     /** The body of a request that has none. */
-    public static final EndpointRequestBody NO_BODY = () -> null;
+    public static final EndpointRequestBody NO_BODY = longest -> null;
 
     /** Takes the call's trace id and keeps nothing. */
     public static final Consumer<String> NO_TRACE = traceId -> { };
@@ -57,7 +57,7 @@ public final class TestEndpointCalls {
      * @return the body, not read yet
      */
     public static EndpointRequestBody bodyText(String text) {
-        return () -> EndpointNumbers.exactReader(JSON).readTree(text);
+        return longest -> EndpointNumbers.exactReader(JSON).readTree(text);
     }
 
     /**

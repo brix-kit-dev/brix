@@ -28,7 +28,7 @@ import io.runtime.orchestrator.persistence.OwnerUnitOfWorkEndpointBoundary;
 final class TestEndpointCalls {
 
     /** The body of a request that has none. */
-    static final EndpointRequestBody NO_BODY = () -> null;
+    static final EndpointRequestBody NO_BODY = longest -> null;
 
     /** Takes the call's trace id and keeps nothing. */
     static final Consumer<String> NO_TRACE = traceId -> { };
@@ -49,7 +49,7 @@ final class TestEndpointCalls {
             return NO_BODY;
         }
         String text = JSON.writeValueAsString(value);
-        return () -> JSON.reader().with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readTree(text);
+        return longest -> JSON.reader().with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readTree(text);
     }
 
     /**

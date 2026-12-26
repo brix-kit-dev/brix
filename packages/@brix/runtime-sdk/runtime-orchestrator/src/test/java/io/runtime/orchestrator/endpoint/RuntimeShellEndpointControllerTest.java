@@ -524,7 +524,7 @@ class RuntimeShellEndpointControllerTest {
             public EndpointResponse invoke(String method, String path, EndpointRequestBody body,
                     Map<String, List<String>> queryParameters, Map<String, List<String>> headers,
                     Consumer<String> traceIds) {
-                received.set(body.read());
+                received.set(body.read(1024));
                 return new EndpointResponse(200, JSON.valueToTree(Map.of("ok", true)));
             }
 

@@ -456,7 +456,7 @@ The runtime's own answers:
 | Code | Status | When |
 |---|---|---|
 | `endpoint.invalid_request` | 400 | The request breaks its schema, has a number too long written out or text PostgreSQL cannot store, its body is not JSON text, or its query cannot be read, such as `?a=%zz`. The body lists `violations`, each a `path` and a `rule`, never a value, and each once. A `path` names only what the schema declares: a member name it does not declare, such as a map's key, is written `*`. A body that is not JSON text has one violation, path `$`, rule `json`, and a query that cannot be read one, path `$`, rule `query`. |
-| `endpoint.request_too_large` | 413 | The body is longer than the host takes, 1 MiB unless it sets another limit. Keep large content in `FileStorageCapability` and send its path. |
+| `endpoint.request_too_large` | 413 | The body is longer than the host takes, 1 MiB unless it sets another limit, or than the endpoint does, see [Host settings](#host-settings-and-meters). Keep large content in `FileStorageCapability` and send its path. |
 | `endpoint.request_timeout` | 408 | The body did not arrive in the time the host waits for it, 30 s in all unless it sets another time. The handler did not run; the call may be sent again. |
 | `endpoint.rejected` | 503 | The endpoint already runs as many calls as the host allows |
 | `endpoint.deadline_exceeded` | 504 | The handler did not answer before the deadline, or answered after it; its unit of work rolls back |
@@ -512,7 +512,12 @@ controller, and, on a host that turns it on, Spring's filter for forms sent with
 reads at most the limit and one byte more, and nothing at all when the request announces a longer body in its
 `Content-Length`.
 
-So does the time the host waits for a body, 30 s in all unless `brix.runtime-shell.request-body-timeout` says
+An endpoint has two limits of its own. One that serves callers nobody has verified, whose `authentication.mode` is
+`anonymous` or `setup-token` as the sign-in of the platform's administrators is, takes 16 KiB: its requests are a few
+short fields. And no endpoint takes JSON of more than 100,000 tokens; each name, each value, and the start and the end of
+each object and array is one. Such a body is answered 413 with `endpoint.request_too_large`.
+
+The time the host waits for a body has a limit too, 30 s in all unless `brix.runtime-shell.request-body-timeout` says
 otherwise. Only the time its reads wait for the next bytes counts, not the time the host spends on what has come; over a
 slow link that waiting is most of the time a body takes, so set it longer if your clients send large bodies over slow
 links. A time too long to count in nanoseconds, some 292 years, is no limit. Once the reads have waited that long and
@@ -548,18 +553,18 @@ two of Spring Boot's defaults off that read them for whoever calls:
 | `spring.servlet.multipart.enabled` | `false` | Multipart bodies are taken, up to the `spring.servlet.multipart` limits, and parsed once a controller asks for the parts, or anything for a parameter. With `spring.servlet.multipart.resolve-lazily=false` they are parsed before a controller is looked for, whoever calls |
 | `spring.mvc.formcontent.filter.enabled` | `false` | Spring's filter parses every form sent with `PUT`, `PATCH` or `DELETE`, whoever calls, and answers 413 or 408, without an error code, for one that is longer than the limit or late |
 
-Turn one on only for a controller of the host's own that needs it, in the host's configuration files, its environment or
-its arguments. A controller that takes an upload fails without it, and the host answers its calls 500. The servlet
-container reads a form sent with `POST` itself, up to `server.tomcat.max-http-form-post-size`, once something asks for a
-parameter. The runtime asks for none: it takes an endpoint's query from the request's address. So an endpoint refuses a
-caller without waiting for the form it announced; a filter of your own that asks for a parameter takes that away. The
-identity provider's pages and protocol entries, on a host that has them, are no endpoints: clients send forms there, and
-the sign-in asks for parameters, so a form that anyone sends to them is read, and an upload too on a host that takes
-uploads. The host waits for those bodies no longer
-than for any other: once the time is up, Tomcat answers a multipart body 408 itself, through the host's error page,
-when it read it for the parts, and 400 when it read it for a parameter; it closes the connection of a form without an
-answer, as it does when its own wait for the next bytes ends. A controller that then asks for the parts or the
-parameters fails with the same end of the wait, which the platform's handler logs as a warning, not as an error. The host logs
+Turn one on only for a controller of the host's own that needs it, in the host's configuration files, its environment
+or its arguments. A controller that takes an upload fails without it, and the host answers its calls 500. The servlet
+container reads a form sent with `POST` itself, up to `server.tomcat.max-http-form-post-size`, `64KB` unless the host
+sets another, once something asks for a parameter. The runtime asks for none: it takes an endpoint's query from the
+request's address. So an endpoint refuses a caller without waiting for the form it announced; a filter of your own that
+asks for a parameter takes that away. The identity provider's pages and protocol entries, on a host that has them, are
+no endpoints: clients send forms there, and the sign-in asks for parameters, so a form that anyone sends to them is
+read, and an upload too on a host that takes uploads. The host waits for those bodies no longer than for any other:
+once the time is up, Tomcat answers a multipart body 408 itself, through the host's error page, when it read it for the
+parts, and 400 when it read it for a parameter; it closes the connection of a form without an answer, as it does when
+its own wait for the next bytes ends. A controller that then asks for the parts or the parameters fails with the same
+end of the wait, which the platform's handler logs as a warning, not as an error. The host logs
 `event=request.body_timeout` once for each request whose body it stopped waiting for on the request's own thread; a
 call that went on asynchronously and reads its body late fails the same way, and only the platform's handler logs it,
 as a request not readable.

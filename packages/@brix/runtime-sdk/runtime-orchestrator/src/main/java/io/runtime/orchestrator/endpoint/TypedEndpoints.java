@@ -87,7 +87,7 @@ final class TypedEndpoints {
      * @param route the route
      * @param handler its handler
      * @param method the request's method
-     * @param body the request body as {@link EndpointRequestBody#read()} reads it, with every decimal digit;
+     * @param body the request body as {@link EndpointRequestBody#read} reads it, with every decimal digit;
      *     {@code null} when the request has none
      * @param query the query parameters
      * @param pathVariables the path variables

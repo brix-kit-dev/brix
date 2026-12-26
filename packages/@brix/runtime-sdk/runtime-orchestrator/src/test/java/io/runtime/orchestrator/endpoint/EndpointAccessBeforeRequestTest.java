@@ -331,7 +331,7 @@ class EndpointAccessBeforeRequestTest {
 
         EndpointResponse send(DefaultPluginEndpointDispatcher dispatcher, String method, String path,
                 Map<String, List<String>> headers) {
-            EndpointRequestBody counted = () -> {
+            EndpointRequestBody counted = longest -> {
                 reads.incrementAndGet();
                 return body;
             };

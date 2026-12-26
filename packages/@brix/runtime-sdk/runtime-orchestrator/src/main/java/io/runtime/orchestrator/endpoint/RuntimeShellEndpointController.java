@@ -85,7 +85,7 @@ public class RuntimeShellEndpointController {
     private static final String COOKIE_HEADER = "cookie";
 
     /** The body of a call whose query cannot be read: it fails as a body that is not JSON text does. */
-    private static final EndpointRequestBody UNREADABLE_QUERY = () -> {
+    private static final EndpointRequestBody UNREADABLE_QUERY = longest -> {
         throw new EndpointRequestInvalidException(List.of(Map.of("path", "$", "rule", "query")));
     };
 
