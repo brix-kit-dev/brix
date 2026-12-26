@@ -105,6 +105,8 @@ public final class ConformanceWorld {
     public static final String IDENTITY_PUBLISHER = "conformance-identity";
     /** Its handler of {@link #SETUP_EVENT}. */
     public static final String SETUP_HANDLER = "invitee-setup-fanout.v1";
+    /** An event type the publisher declares and no subscription here takes. */
+    public static final String UNHEARD_EVENT = "MemberGreeted";
     /** The e-mail the identity source gives every invitee: the key of the policy scope. */
     public static final String INVITEE_EMAIL = "invitee@conformance.test";
     /** The tenants the fan-out reaches, as the persistence adapter would report them. */
@@ -779,7 +781,7 @@ public final class ConformanceWorld {
 
             @Override
             public Set<String> publishedEventTypes() {
-                return new java.util.TreeSet<>(List.of(EVENT, SETUP_EVENT));
+                return new java.util.TreeSet<>(List.of(EVENT, SETUP_EVENT, UNHEARD_EVENT));
             }
         };
     }

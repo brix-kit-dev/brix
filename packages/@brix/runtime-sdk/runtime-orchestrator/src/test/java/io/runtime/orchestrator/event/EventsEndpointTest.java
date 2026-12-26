@@ -18,6 +18,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 import java.time.Duration;
@@ -189,6 +190,26 @@ class EventsEndpointTest {
 
         assertTrue(broker.parked.containsKey("event-1"));
         assertEquals(List.of(), audit.recorded(), "nothing happened, so there is nothing to record");
+    }
+
+    @Test
+    void aHostThatConsumesNothingHasParkedNothing() {
+        broker.notKnown = true;
+        EventDelivery without = mock(EventDelivery.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(without.ready()).thenReturn(true);
+
+        WebEndpointResponse<EventsEndpoint.ParkedEvents> listed =
+            new EventsEndpoint(() -> broker, () -> without, () -> audit).parked();
+
+        assertEquals(200, listed.getStatus());
+        assertEquals(new EventsEndpoint.ParkedEvents(Map.of(), List.of()), listed.getBody());
+    }
+
+    @Test
+    void aHostWhosePluginsHaveNotStartedDoesNotKnowWhatIsParked() {
+        EventDelivery starting = mock(EventDelivery.class, withSettings().mockMaker(MockMakers.INLINE));
+
+        assertEquals(503, new EventsEndpoint(() -> broker, () -> starting, () -> audit).parked().getStatus());
     }
 
     @Test
@@ -544,7 +565,7 @@ class EventsEndpointTest {
         }
 
         @Override
-        public void prepare(Set<String> eventTypes, List<ConsumedSubscription> subscriptions) {
+        public void prepare(Set<String> eventTypes) {
         }
 
         @Override

@@ -109,7 +109,7 @@ public final class PluginRuntimeManager {
     private final Map<String, ManagedPlugin> plugins = new LinkedHashMap<>();
     private boolean prepared;
     private boolean started;
-    private boolean entriesPublished;
+    private volatile boolean entriesPublished;
 
     /**
      * Creates the host's plugin manager.
@@ -326,14 +326,15 @@ public final class PluginRuntimeManager {
     }
 
     /**
-     * Returns runtime readiness.
+     * Returns runtime readiness. Who asks before the host's entries are published does not wait for the plugins to start.
      *
      * @return true once the host's entries are published and every required plugin is ready
      */
-    public synchronized boolean ready() {
-        if (!entriesPublished) {
-            return false;
-        }
+    public boolean ready() {
+        return entriesPublished && requiredPluginsReady();
+    }
+
+    private synchronized boolean requiredPluginsReady() {
         for (String requiredPluginId : requiredPluginIds) {
             ManagedPlugin plugin = plugins.get(requiredPluginId);
             if (plugin == null || !plugin.state.ready()) {
@@ -344,7 +345,8 @@ public final class PluginRuntimeManager {
                 return false;
             }
         }
-        return true;
+        // With the lock this time: the host may have begun to stop since.
+        return entriesPublished;
     }
 
     /**

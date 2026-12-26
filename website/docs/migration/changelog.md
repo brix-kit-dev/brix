@@ -2489,6 +2489,26 @@ All notable changes to Brix Framework are documented here.
   `join()`, and `get()`, `await()`, `acquire()`, `take()`, `put(element)`, `lock()` and `wait()` without a limit. Return
   the `CompletionStage`, or wait with a limit, as in `get(timeout, unit)`. No plugin of brix had such a wait. See
   [Standard Architecture Rules](../guides/testing.md#standard-architecture-rules).
+- **A subscription Kafka does not take holds back no other** (root BRX-RS-MANIFEST-029; review of 2026-12-25, finding 6;
+  standard-link plan item 1 of 22, point 45c-2, D397). Until now one topic or consumer group that Kafka refused, such as
+  one the host has no right to, kept the host from consuming any subscription, while its health was UP and no alert fired.
+  Now each subscription prepares its own topic, group and parking topic, and tries again every 5 seconds. See
+  [Operating](../guides/events-and-commands.md#operating).
+  - The host's health is DOWN meanwhile and names the subscription and the reason under `failures`, which takes the place
+    of `refused`. `brix.event.subscription.consumer.running` is 0 for it from the start. After a failure, both change back
+    once the subscription has gone on for 30 seconds without another one; before, a subscription that failed again and again
+    looked well in between, and no alert fired.
+  - A new subscription that Kafka refuses at first starts, as before, with what was sent since the host started that Kafka
+    lets in first. With several hosts, or after a restart, it skips what was sent before that: say where it starts before
+    you remove the cause; the guide has the command.
+  - A host that has no right to see a subscription's parking topic no longer takes the subscription for a new one, which
+    could skip what waited for it: it is DOWN until it has the right.
+  - `GET /actuator/events` answers `503` until the plugins have started.
+  - A host that stops tells all its subscriptions at once, and waits `brix.outbox.relay.lease-duration` for them together.
+    `EventSubscriptionTransport.Consumption` has a new method `beginStop()` for it.
+  - Adapter authors: `EventSubscriptionTransport.prepare` takes only the event types no subscription of the host takes, and
+    what `consume` starts prepares the broker for its subscription by itself. `Consumption.failure()` says what keeps it
+    from being consumed. `EventTransportRefusedException` is gone.
 
 ---
 

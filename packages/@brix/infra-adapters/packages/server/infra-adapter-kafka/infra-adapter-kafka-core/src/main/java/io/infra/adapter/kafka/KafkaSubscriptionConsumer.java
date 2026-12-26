@@ -8,6 +8,7 @@ package io.infra.adapter.kafka;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -28,6 +29,7 @@ import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.RebalanceInProgressException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedExceptionUtils;
 
 import io.runtime.orchestrator.event.ConsumedSubscription;
 import io.runtime.orchestrator.event.EventSubscriptionTransport;
@@ -59,6 +61,12 @@ final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Cons
     static final Duration STANDSTILL = SESSION_TIMEOUT.minus(HEARTBEAT);
     /** How long to wait before consuming again after the consumer failed. */
     static final Duration RESTART_DELAY = Duration.ofSeconds(5);
+    /**
+     * How long the consumer has to go on after a failure before it counts as consuming again. What the broker refuses only
+     * when records are asked of it, such as to read the topic, comes back some seconds after every start: the subscription
+     * must not look well in between, or no alert ever fires. Joining a group takes seconds too, so this is longer.
+     */
+    static final Duration STEADY = Duration.ofSeconds(30);
     /** How long what is being handled has to end when its partition goes to another host. */
     private static final Duration HAND_OVER = Duration.ofSeconds(5);
     /** The positions are committed this often at most: in between, a crash costs the inbox some records more to skip. */
@@ -76,6 +84,7 @@ final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Cons
     private final CanonicalEnvelopeCodec envelopes;
     private final String topic;
     private final Duration pollTimeout;
+    private final Clock clock;
     private final SubscriptionWindow window;
     private final Thread thread;
     private final CountDownLatch stopping = new CountDownLatch(1);
@@ -84,6 +93,7 @@ final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Cons
     private long committedAt = System.nanoTime() - COMMIT_EVERY.toNanos();
     private volatile boolean running;
     private volatile boolean away;
+    private volatile Throwable failure;
 
     KafkaSubscriptionConsumer(
             ConsumedSubscription subscription,
@@ -101,6 +111,7 @@ final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Cons
         this.envelopes = Objects.requireNonNull(envelopes, "envelopes must not be null");
         this.topic = Objects.requireNonNull(topic, "topic must not be null");
         this.pollTimeout = Objects.requireNonNull(pollTimeout, "pollTimeout must not be null");
+        this.clock = Objects.requireNonNull(clock, "clock must not be null");
         this.window = delivery.window(STANDSTILL, clock);
         this.thread = new Thread(this::run, "brix-event-" + subscription.name());
         this.thread.setDaemon(true);
@@ -108,7 +119,13 @@ final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Cons
 
     void start() {
         delivery.metrics().watch(this::handlingFor, this::running);
-        thread.start();
+        try {
+            thread.start();
+        } catch (RuntimeException | Error notStarted) {
+            // Another consumer takes its place later, with a window of its own.
+            window.close();
+            throw notStarted;
+        }
     }
 
     /** What the subscription is at on this host. */
@@ -127,14 +144,24 @@ final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Cons
     }
 
     @Override
+    public Throwable failure() {
+        return failure;
+    }
+
+    @Override
     public boolean away() {
         return away;
     }
 
     @Override
-    public void stop(Duration timeout) {
+    public void beginStop() {
         stopping.countDown();
         window.stop();
+    }
+
+    @Override
+    public void stop(Duration timeout) {
+        beginStop();
         try {
             thread.join(timeout.plus(pollTimeout).toMillis());
         } catch (InterruptedException interrupted) {
@@ -151,10 +178,14 @@ final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Cons
                 window.begin();
                 looking.clear();
                 consumer.subscribe(List.of(topic), new Rebalance(consumer));
-                running = true;
                 away = false;
+                Instant steady = clock.instant().plus(STEADY);
                 log.info("event=event.consumer_started subscription={} topic={}", subscription.name(), topic);
                 while (!isStopping() && !window.isToLeave()) {
+                    if (!running && (failure == null || !clock.instant().isBefore(steady))) {
+                        running = true;
+                        failure = null;
+                    }
                     steer(consumer);
                     read(consumer, window.isFull() || !looking.isEmpty() ? SOON : pollTimeout);
                     startKnown();
@@ -162,12 +193,30 @@ final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Cons
                     report(consumer);
                 }
                 finish(consumer);
-            } catch (RuntimeException | Error failure) {
+            } catch (RuntimeException | Error failed) {
                 // Whatever stops the loop, the subscription keeps consuming (Kafka design §14 K10): it starts again
                 // from its committed position. It is not consuming meanwhile, which its gauge and health show.
                 running = false;
-                log.error("event=event.consumer_failed subscription={}", subscription.name(), failure);
+                Throwable cause = NestedExceptionUtils.getMostSpecificCause(failed);
+                boolean failedBefore = failure != null;
+                if (isStopping()) {
+                    // Nothing is lost: whoever has its partitions next goes on from the position kept.
+                    log.warn("event=event.consumer_cut_short subscription={} reason={}", subscription.name(),
+                        String.valueOf(cause));
+                } else if (!failedBefore || NestedExceptionUtils.getMostSpecificCause(failure).getClass() != cause.getClass()) {
+                    log.error("event=event.consumer_failed subscription={}", subscription.name(), failed);
+                } else {
+                    log.error("event=event.consumer_failed subscription={} again={}", subscription.name(),
+                        String.valueOf(cause));
+                }
+                failure = failed;
                 window.begin();
+                looking.clear();
+                if (failedBefore) {
+                    // It is not back in seconds: what waits in its partitions is another host's to say, or nobody's.
+                    delivery.metrics().recordLag(0);
+                }
+                report(window.state());
                 pause(RESTART_DELAY);
             } finally {
                 away = !isStopping() && !window.mayJoin();
@@ -283,6 +332,8 @@ final class KafkaSubscriptionConsumer implements EventSubscriptionTransport.Cons
         log.error("event=event.subscription_left subscription={} times_stuck={} reason=its handler does not come back: "
             + "repair the plugin and restart the host; until then other hosts consume the subscription, if there are any",
             subscription.name(), window.state().timesStuck());
+        // Nothing is wrong with this host, whatever its consumer met as it closed.
+        failure = null;
         // What waits is not this host's to say any more.
         delivery.metrics().recordLag(0);
         while (!isStopping() && !window.mayJoin()) {

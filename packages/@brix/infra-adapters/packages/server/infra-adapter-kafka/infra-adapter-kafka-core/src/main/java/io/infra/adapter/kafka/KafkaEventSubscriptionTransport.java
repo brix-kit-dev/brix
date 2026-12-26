@@ -32,9 +32,10 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 
 /**
  * Consumes the declared subscriptions from Kafka for the runtime (Kafka design §4.2, §11.2).
- * <p>Preparing creates the event topics, gives each subscription's consumer group its start, creates the
- * subscriptions' compacted parking topics and starts reading them. Each subscription is consumed by its own consumer
- * group from its event type's topic. Plugins never see any of it.</p>
+ * <p>Each subscription is consumed by its own consumer group from its event type's topic, on a thread of its own. Before
+ * that, this thread makes sure that the topic exists, gives the consumer group its start, creates the subscription's
+ * compacted parking topic and has it read. What Kafka refuses of one subscription therefore holds back no other
+ * (Kafka design §14 K15). Plugins never see any of it.</p>
  */
 public final class KafkaEventSubscriptionTransport implements EventSubscriptionTransport, AutoCloseable {
 
@@ -87,23 +88,31 @@ public final class KafkaEventSubscriptionTransport implements EventSubscriptionT
     }
 
     @Override
-    public void prepare(Set<String> eventTypes, List<ConsumedSubscription> subscriptions) {
+    public void prepare(Set<String> eventTypes) {
         broker.ensureEventTopics(eventTypes);
-        broker.ensureCommandTopics(subscriptions.stream().filter(ConsumedSubscription::command)
-            .map(ConsumedSubscription::eventType).toList());
-        // The groups first: a parking topic says that its subscription was registered before.
-        broker.startGroups(subscriptions, registeredAt.get());
-        broker.ensureParkingTopics(subscriptions);
-        parking.watch(subscriptions);
     }
 
     @Override
     public Consumption consume(ConsumedSubscription subscription, SubscriptionDelivery delivery) {
-        KafkaSubscriptionConsumer consumer = new KafkaSubscriptionConsumer(subscription, delivery,
-            () -> new KafkaConsumer<>(consumerConfigs(subscription)), parking, envelopes,
-            topics.topicOf(subscription), settings.pollTimeout(), clock);
+        KafkaSubscriptionConsumer consumer = new KafkaSubscriptionConsumer(subscription, delivery, () -> {
+            prepare(subscription);
+            return new KafkaConsumer<>(consumerConfigs(subscription));
+        }, parking, envelopes, topics.topicOf(subscription), settings.pollTimeout(), clock);
         consumer.start();
         return consumer;
+    }
+
+    /** Makes sure Kafka holds what the subscription needs. What is there already stays as it is. */
+    void prepare(ConsumedSubscription subscription) {
+        if (subscription.command()) {
+            broker.ensureCommandTopics(List.of(subscription.eventType()));
+        } else {
+            broker.ensureEventTopics(List.of(subscription.eventType()));
+        }
+        // The group first: a parking topic says that its subscription was registered before.
+        broker.startGroups(List.of(subscription), registeredAt.get());
+        broker.ensureParkingTopics(List.of(subscription));
+        parking.watch(subscription);
     }
 
     @Override

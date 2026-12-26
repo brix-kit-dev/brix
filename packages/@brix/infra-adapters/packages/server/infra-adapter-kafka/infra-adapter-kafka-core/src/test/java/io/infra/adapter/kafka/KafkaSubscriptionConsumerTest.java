@@ -50,11 +50,15 @@ import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.RebalanceInProgressException;
 import org.apache.kafka.common.errors.TimeoutException;
+import org.apache.kafka.common.errors.TopicAuthorizationException;
 import org.apache.kafka.common.header.Header;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.json.JsonMapper;
@@ -105,7 +109,7 @@ class KafkaSubscriptionConsumerTest {
     private final KafkaParkingLot parking = parkingLot();
 
     {
-        parking.watch(List.of(SUBSCRIPTION));
+        parking.watch(SUBSCRIPTION);
     }
 
     private final RecordingMetrics metrics = new RecordingMetrics();
@@ -443,7 +447,8 @@ class KafkaSubscriptionConsumerTest {
         assertThat(topic.members()).hasSize(2);
         assertThat(topic.members().get(0).closed()).isTrue();
         assertThat(topic.members().get(1).closed()).isFalse();
-        assertThat(consumer.running()).isTrue();
+        clock.advance(KafkaSubscriptionConsumer.STEADY);
+        await("running again", consumer::running);
     }
 
     @Test
@@ -461,9 +466,83 @@ class KafkaSubscriptionConsumerTest {
         assertThat(Duration.ofNanos(System.nanoTime() - closed))
             .as("down well before the restart").isLessThan(KafkaSubscriptionConsumer.RESTART_DELAY.dividedBy(2));
         assertThat(metrics.running.getAsBoolean()).as("the gauge reads the same").isFalse();
+        await("the host's health says why", () -> consumer.failure() != null);
+        assertThat(consumer.failure()).hasMessage("the broker refused the consumer");
+        await("nothing waits on this host any more", () -> metrics.window == 0);
         assertThat(topic.members()).hasSize(1);
-        await("running again after the restart", () -> consumer.running() && topic.members().size() == 2);
+        await("evt-1 committed after the restart", () -> topic.committed(0).isPresent());
+        clock.advance(KafkaSubscriptionConsumer.STEADY);
+        await("running again", consumer::running);
+        assertThat(consumer.failure()).isNull();
+    }
+
+    @Test
+    void aConsumerThatFailsAgainAfterEveryStartDoesNotLookWellInBetween() {
+        // Standard-link plan §11.1, item 1 of the 22: one that may no longer read its topic joins its group each time and
+        // fails seconds later. Its alert wants five minutes without a sample in which it runs.
+        topic.append(0, envelope("evt-1"));
+        start();
         await("evt-1 committed", () -> topic.committed(0).isPresent());
+        topic.unreadable = new TopicAuthorizationException(Set.of(TOPIC));
+        await("the first failure", () -> consumer.failure() != null);
+
+        await("two more starts", () -> {
+            assertThat(consumer.running()).isFalse();
+            assertThat(consumer.failure()).isInstanceOf(TopicAuthorizationException.class);
+            return topic.members().size() == 3;
+        });
+
+        topic.unreadable = null;
+        topic.append(0, envelope("evt-2"));
+        await("evt-2 committed", () -> topic.committed(0).equals(Optional.of(2L)));
+        assertThat(consumer.running()).as("it may fail again").isFalse();
+        clock.advance(KafkaSubscriptionConsumer.STEADY);
+        await("running again", consumer::running);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void aConsumerThatKeepsFailingTellsNothingOldAndWhereEachKindOfFailureComesFrom(CapturedOutput log) {
+        subscriber.replies("evt-1", retryAfter(Duration.ofMinutes(5)), retryAfter(Duration.ofMinutes(5)),
+            retryAfter(Duration.ofMinutes(5)));
+        topic.append(0, envelope("evt-1"));
+        start();
+        await("evt-1 has failed", () -> subscriber.received().size() == 1 && isIdle());
+        clock.advance(Duration.ofSeconds(29));
+        await("it counts", () -> metrics.stalled.equals(Duration.ofSeconds(29)) && metrics.lag == 1);
+
+        topic.unreadable = new TopicAuthorizationException(Set.of(TOPIC));
+
+        await("no event is failing on this host any more", () -> metrics.stalled.isZero());
+        assertThat(metrics.lag).as("it may read again in seconds").isEqualTo(1);
+
+        topic.unreadable = new IllegalStateException("a mistake and no refusal");
+
+        await("what waits is another host's to say, or nobody's", () -> metrics.lag == 0);
+        assertThat(log.getOut()).as("with its stack")
+            .contains("java.lang.IllegalStateException: a mistake and no refusal" + System.lineSeparator() + "\tat ");
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void whatFailsBecauseTheHostStopsIsNoFailureOfTheSubscription(CapturedOutput log) throws InterruptedException {
+        CountDownLatch asked = new CountDownLatch(1);
+        CountDownLatch givenUp = new CountDownLatch(1);
+        consumer = new KafkaSubscriptionConsumer(SUBSCRIPTION, subscriber.delivery(), () -> {
+            asked.countDown();
+            await("the broker has not answered in time", () -> givenUp.getCount() == 0);
+            throw new IllegalStateException("the broker does not answer");
+        }, parking, envelopes, TOPIC, POLL, clock);
+        consumer.start();
+        assertThat(asked.await(10, TimeUnit.SECONDS)).isTrue();
+
+        consumer.beginStop();
+        givenUp.countDown();
+        consumer.stop(Duration.ofSeconds(10));
+
+        assertThat(log.getOut())
+            .contains("event=event.consumer_cut_short subscription=" + SUBSCRIPTION.name())
+            .doesNotContain("event=event.consumer_failed");
     }
 
     static Stream<Throwable> failures() {
@@ -503,9 +582,8 @@ class KafkaSubscriptionConsumerTest {
         start();
         await("evt-1 in the handler", handler::entered);
 
-        topic.moves = false;
         topic.given = List.of(partition(1));
-        await("the partition going", () -> topic.moves);
+        await("the partition going", KafkaSubscriptionConsumerTest::isHandingOver);
         handler.release();
         await("the partition gone", () -> topic.members().get(0).assignment().equals(Set.of(partition(1))));
 
@@ -590,15 +668,19 @@ class KafkaSubscriptionConsumerTest {
     void aSubscriptionWhoseHandlerDoesNotComeBackLeavesItsGroupUntilItsThreadsAreBack() {
         // Waits and connections design §3.2: one after the other, each thread given up five seconds after its deadline.
         List<Hold> handlers = Stream.of("evt-1", "evt-2", "evt-3", "evt-4").map(subscriber::holdPastItsDeadline).toList();
-        Stream.of("evt-1", "evt-2", "evt-3", "evt-4").forEach(id -> topic.append(0, "order-1", envelope(id)));
+        topic.unreadable = new TopicAuthorizationException(Set.of(TOPIC));
         start();
+        await("a failure shortly before", () -> consumer.failure() != null);
+        topic.unreadable = null;
+        Stream.of("evt-1", "evt-2", "evt-3", "evt-4").forEach(id -> topic.append(0, "order-1", envelope(id)));
 
         await("this host out of the group", consumer::away);
         await("the gauge", () -> metrics.lag == 0);
         topic.append(0, envelope("evt-5"));
 
         assertThat(consumer.running()).isFalse();
-        assertThat(topic.members()).singleElement().satisfies(member -> assertThat(member.closed()).isTrue());
+        await("the plugin is broken, not the host", () -> consumer.failure() == null);
+        assertThat(topic.members()).allSatisfy(member -> assertThat(member.closed()).isTrue());
         assertThat(topic.committed(0)).as("the next one is another host's").contains(4L);
         assertThat(parked()).extracting(ConsumerRecord::key)
             .containsExactlyInAnyOrder("evt-1", "evt-2", "evt-3", "evt-4");
@@ -706,6 +788,14 @@ class KafkaSubscriptionConsumerTest {
     /** Whether nothing is in a handler, though something is not done. */
     private boolean isIdle() {
         return consumer.state().handling() == 0 && consumer.state().unfinished() > 0;
+    }
+
+    /** Whether the consumer waits for what is in a handler before a partition goes; nothing more of it starts then. */
+    private static boolean isHandingOver() {
+        return Thread.getAllStackTraces().entrySet().stream()
+            .filter(each -> each.getKey().getName().equals("brix-event-" + SUBSCRIPTION.name()))
+            .filter(each -> Stream.of(each.getValue()).anyMatch(frame -> frame.getMethodName().equals("handOver")))
+            .anyMatch(each -> each.getKey().getState() == Thread.State.TIMED_WAITING);
     }
 
     /** Waits until the consumer has polled this many more times, so it has passed its loop at least once since. */
@@ -896,6 +986,7 @@ class KafkaSubscriptionConsumerTest {
     private static final class RecordingMetrics implements EventSubscriptionMetrics {
 
         private volatile long lag = -1;
+        private volatile int window = -1;
         private volatile Duration stalled = Duration.ZERO;
         private volatile Duration parkingUnread = Duration.ZERO;
         private volatile int timesStuck;
@@ -906,6 +997,11 @@ class KafkaSubscriptionConsumerTest {
         @Override
         public void recordLag(long records) {
             lag = records;
+        }
+
+        @Override
+        public void recordWindow(int handling, int unfinished) {
+            window = unfinished;
         }
 
         @Override
@@ -951,6 +1047,8 @@ class KafkaSubscriptionConsumerTest {
         /** Why the broker takes no positions, or {@code null} while it does, and how many it did not take. */
         private volatile RuntimeException refusing;
         private final AtomicLong refused = new AtomicLong();
+        /** Why the broker gives no records to a member that has its partitions, or {@code null} while it does. */
+        private volatile RuntimeException unreadable;
         /** The partitions the group gives its member, and whether some have begun to move. */
         private volatile List<TopicPartition> given;
         private volatile boolean moves;
@@ -1049,6 +1147,10 @@ class KafkaSubscriptionConsumerTest {
             Map<TopicPartition, List<ConsumerRecord<String, String>>> fetched = new HashMap<>();
             synchronized (this) {
                 Set<TopicPartition> had = Set.copyOf(assignment());
+                RuntimeException unreadable = topic.unreadable;
+                if (unreadable != null && !had.isEmpty()) {
+                    throw unreadable;
+                }
                 List<TopicPartition> given = topic.given;
                 if (!had.equals(Set.copyOf(given)) && subscription().contains(topic.name)) {
                     topic.moves = true;

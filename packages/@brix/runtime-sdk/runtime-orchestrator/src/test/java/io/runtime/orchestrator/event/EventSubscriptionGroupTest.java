@@ -8,12 +8,12 @@ package io.runtime.orchestrator.event;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -44,11 +44,21 @@ import io.runtime.orchestrator.outbox.OutboxRelayProperties;
 class EventSubscriptionGroupTest {
 
     private static final String SUBSCRIPTION = ConformanceWorld.SUBSCRIBER + "." + ConformanceWorld.HANDLER;
+    private static final String FANOUT = ConformanceWorld.SETUP_SUBSCRIBER + "." + ConformanceWorld.SETUP_HANDLER;
+    /** Kafka design §14 K22: the provided command is consumed like a subscription. */
+    private static final String COMMAND = ConformanceWorld.SUBSCRIBER + ".command." + ConformanceWorld.COMMAND_HANDLER;
+    private static final String PREPARED = "prepare [" + ConformanceWorld.UNHEARD_EVENT + "]";
 
     private final ConformanceWorld world = new ConformanceWorld();
     private final RecordingBroker broker = new RecordingBroker();
+    private final Map<String, Integer> parkedNow = new ConcurrentHashMap<>();
     private final EventSubscriptionGroup group = new EventSubscriptionGroup(properties(), world.policy(), world::newDelivery,
-        () -> broker, EventSubscriptionMetricsFactory.NOOP);
+        () -> broker, subscription -> new EventSubscriptionMetrics() {
+            @Override
+            public void recordParkedNow(int count) {
+                parkedNow.put(subscription, count);
+            }
+        });
 
     @AfterEach
     void stopGroup() {
@@ -66,23 +76,30 @@ class EventSubscriptionGroupTest {
         world.pluginsStarted(true);
         pause(Duration.ofMillis(300));
         assertEquals(List.of(), broker.calls, "the broker does not answer yet");
-        assertEquals(Status.UP, new EventSubscriptionsHealthIndicator(group).health().getStatus(),
-            "waiting for the broker is not a failure (Kafka design D21)");
+        assertEquals(Status.UP, health().getStatus(), "waiting for the broker is not a failure (Kafka design D21)");
         broker.reachable = true;
 
+        await(() -> group.isReady() && broker.calls.contains(PREPARED));
+        assertEquals(List.of("consume " + SUBSCRIPTION, "consume " + FANOUT, "consume " + COMMAND, PREPARED), broker.calls);
+
+        broker.calls.clear();
+        group.stop();
+        assertEquals(List.of("tell " + SUBSCRIPTION, "tell " + FANOUT, "tell " + COMMAND, "stop " + SUBSCRIPTION,
+            "stop " + FANOUT, "stop " + COMMAND), broker.calls, "none is waited for before all know that they have to stop");
+        assertFalse(group.isRunning());
+    }
+
+    @Test
+    void allSubscriptionsTogetherHaveTheLeaseToStopNotEachOfThem() {
+        group.start();
         await(group::isReady);
-        // Kafka design §14 K22: the provided command is consumed like a subscription.
-        String command = ConformanceWorld.SUBSCRIBER + ".command." + ConformanceWorld.COMMAND_HANDLER;
-        String fanout = ConformanceWorld.SETUP_SUBSCRIBER + "." + ConformanceWorld.SETUP_HANDLER;
-        assertEquals(List.of("prepare [" + ConformanceWorld.SETUP_EVENT + ", " + ConformanceWorld.EVENT + "] ["
-                + SUBSCRIPTION + ", " + fanout + ", " + command + "]",
-            "consume " + SUBSCRIPTION, "consume " + fanout, "consume " + command), broker.calls);
+        broker.stopTakes = Duration.ofMillis(400);
 
         group.stop();
-        assertTrue(broker.calls.contains("stop " + SUBSCRIPTION));
-        assertTrue(broker.calls.contains("stop " + command));
-        assertTrue(broker.calls.contains("stop " + fanout));
-        assertFalse(group.isRunning());
+
+        assertEquals(3, broker.timesToStop.size());
+        assertTrue(broker.timesToStop.get(2).compareTo(properties().getLeaseDuration().minusMillis(800)) <= 0,
+            broker.timesToStop.toString());
     }
 
     @Test
@@ -105,34 +122,72 @@ class EventSubscriptionGroupTest {
     }
 
     @Test
-    void aBrokerThatCannotBePreparedIsAskedAgain() {
+    void anEventTypeTheBrokerDoesNotTakeHoldsBackNoSubscriptionAndShowsInTheHealthUntilItDoes() {
+        // Standard-link plan point 5: topics with too few partitions under the production profile, which an operator raises.
         broker.refusals.set(1);
 
         group.start();
 
-        await(group::isReady);
-        assertEquals(2, broker.calls.stream().filter(call -> call.startsWith("prepare")).count());
-        assertTrue(broker.calls.contains("consume " + SUBSCRIPTION));
+        await(() -> !group.state().failures().isEmpty());
+        assertTrue(group.isReady());
+        assertEquals(Status.DOWN, health().getStatus());
+        assertEquals(List.of("the broker refuses: java.lang.IllegalArgumentException: it has 3 partitions"),
+            health().getDetails().get("failures"));
+
+        await(() -> health().getStatus().equals(Status.UP));
+        assertEquals(2, broker.calls.stream().filter(PREPARED::equals).count());
+        assertEquals(List.of(), group.state().failures());
     }
 
     @Test
-    void aBrokerThatRefusesItsConfigurationShowsInTheHealthUntilItIsFixed() {
-        // Standard-link plan point 5: topics with too few partitions under the production profile. Unlike an outage,
-        // the refusal makes the host's health DOWN; once the operator has fixed it, the next preparation succeeds.
-        broker.configurationRefusals.set(1);
+    void whatTheBrokerDidNotTakeIsNotForgottenWhileItCannotBeReached() {
+        broker.refusals.set(1);
+        group.start();
+        await(() -> !group.state().failures().isEmpty());
+
+        broker.reachable = false;
+        pause(EventSubscriptionGroup.RETRY.plusSeconds(1));
+
+        assertEquals(1, group.state().failures().size());
+        broker.reachable = true;
+        await(() -> health().getStatus().equals(Status.UP));
+    }
+
+    @Test
+    void aSubscriptionThatIsNotConsumedIsListedWithWhatKeepsItFromIt() {
+        // Kafka design §14 K15: one the broker does not take holds back no other, and the host does not say that it is well.
+        group.start();
+        await(group::isReady);
+
+        broker.failures.put(FANOUT, new IllegalStateException("The consumer group could not be placed",
+            new IllegalArgumentException("Not authorized to access group")));
+
+        assertEquals(Status.DOWN, health().getStatus());
+        assertEquals(List.of(FANOUT + ": The consumer group could not be placed: java.lang.IllegalArgumentException: "
+            + "Not authorized to access group"), health().getDetails().get("failures"));
+        assertEquals(2, health().getDetails().get("running"));
+        broker.failures.clear();
+        assertEquals(Status.UP, health().getStatus());
+    }
+
+    @Test
+    void aSubscriptionThatCannotBeStartedNowHoldsBackNoOtherAndNoneIsStartedTwice() {
+        broker.unstartable.add(FANOUT);
+        broker.parked = Map.of(SUBSCRIPTION, List.of(new ParkedEvent(SUBSCRIPTION, "event-1", ConformanceWorld.EVENT,
+            EventDelivery.HANDLER_FAILED, 3, OffsetDateTime.now(), "test", null, null)));
 
         group.start();
 
-        await(() -> group.state().refusal() != null);
-        Health refused = new EventSubscriptionsHealthIndicator(group).health();
-        assertEquals(Status.DOWN, refused.getStatus());
-        assertTrue(String.valueOf(refused.getDetails().get("refused")).contains("3 partitions"), refused.toString());
-        assertFalse(group.isReady());
-
-        await(group::isReady);
-        assertNull(group.state().refusal());
-        assertEquals(Status.UP, new EventSubscriptionsHealthIndicator(group).health().getStatus());
-        assertTrue(broker.calls.contains("consume " + SUBSCRIPTION));
+        await(() -> !group.state().failures().isEmpty());
+        assertEquals(Status.DOWN, health().getStatus());
+        assertEquals(List.of("These subscriptions could not be started: [" + FANOUT + "]: java.lang.OutOfMemoryError: "
+            + "unable to create native thread"), group.state().failures());
+        assertEquals(List.of("consume " + SUBSCRIPTION, "consume " + COMMAND), broker.calls);
+        assertEquals(Map.of(SUBSCRIPTION, 1), parkedNow, "what the others park is counted, or its alert does not fire");
+        broker.unstartable.clear();
+        await(() -> group.isReady() && broker.calls.contains(PREPARED));
+        assertEquals(List.of("consume " + SUBSCRIPTION, "consume " + COMMAND, "consume " + FANOUT, PREPARED), broker.calls);
+        assertEquals(Status.UP, health().getStatus());
     }
 
     @Test
@@ -140,15 +195,14 @@ class EventSubscriptionGroupTest {
         // Waits and connections design §3.2: the plugin is broken, not the host, and other hosts go on with it.
         group.start();
         await(group::isReady);
-        EventSubscriptionsHealthIndicator health = new EventSubscriptionsHealthIndicator(group);
-        assertEquals(List.of(), health.health().getDetails().get("left"));
+        assertEquals(List.of(), health().getDetails().get("left"));
 
         broker.left.add(SUBSCRIPTION);
-        assertEquals(Status.UP, health.health().getStatus());
-        assertEquals(List.of(SUBSCRIPTION), health.health().getDetails().get("left"));
+        assertEquals(Status.UP, health().getStatus());
+        assertEquals(List.of(SUBSCRIPTION), health().getDetails().get("left"));
 
-        broker.dead.add(ConformanceWorld.SETUP_SUBSCRIBER + "." + ConformanceWorld.SETUP_HANDLER);
-        assertEquals(Status.DOWN, health.health().getStatus(), "a consumer that stopped by itself still counts");
+        broker.dead.add(FANOUT);
+        assertEquals(Status.DOWN, health().getStatus(), "a consumer that stopped by itself still counts");
     }
 
     @Test
@@ -179,6 +233,10 @@ class EventSubscriptionGroupTest {
         assertTrue(warnings.get(0).contains("names=[app-gone.handler.v1]"), warnings.get(0));
         assertTrue(logged.list.stream().map(ILoggingEvent::getFormattedMessage)
             .anyMatch(line -> line.endsWith(" without_pause=[" + SUBSCRIPTION + "]")), "so an operator sees who is on it");
+    }
+
+    private Health health() {
+        return new EventSubscriptionsHealthIndicator(group).health();
     }
 
     private static OutboxRelayProperties properties() {
@@ -214,13 +272,20 @@ class EventSubscriptionGroupTest {
 
         private final List<String> calls = new CopyOnWriteArrayList<>();
         private final AtomicInteger refusals = new AtomicInteger();
-        private final AtomicInteger configurationRefusals = new AtomicInteger();
+        /** The subscriptions whose consumer cannot be started now. */
+        private final Set<String> unstartable = ConcurrentHashMap.newKeySet();
+        /** What keeps a subscription that was started from being consumed. */
+        private final Map<String, Throwable> failures = new ConcurrentHashMap<>();
         private final Set<String> left = ConcurrentHashMap.newKeySet();
         private final Set<String> dead = ConcurrentHashMap.newKeySet();
         /** The subscriptions that go on however many of their messages are not done. */
         private final Set<String> withoutPause = ConcurrentHashMap.newKeySet();
         private volatile boolean reachable = true;
         private volatile Duration retention = Duration.ZERO;
+        private volatile Map<String, List<ParkedEvent>> parked = Map.of();
+        /** How long each consumption takes to stop, and how long the group gives it. */
+        private volatile Duration stopTakes = Duration.ZERO;
+        private final List<Duration> timesToStop = new CopyOnWriteArrayList<>();
 
         @Override
         public boolean ready() {
@@ -233,18 +298,18 @@ class EventSubscriptionGroupTest {
         }
 
         @Override
-        public void prepare(Set<String> eventTypes, List<ConsumedSubscription> subscriptions) {
-            calls.add("prepare " + eventTypes + " " + subscriptions.stream().map(ConsumedSubscription::name).toList());
+        public void prepare(Set<String> eventTypes) {
+            calls.add("prepare " + eventTypes);
             if (refusals.getAndUpdate(left -> Math.max(0, left - 1)) > 0) {
-                throw new IllegalStateException("the broker refuses for now");
-            }
-            if (configurationRefusals.getAndUpdate(left -> Math.max(0, left - 1)) > 0) {
-                throw new EventTransportRefusedException("brix.event." + ConformanceWorld.EVENT + " has 3 partitions");
+                throw new IllegalStateException("the broker refuses", new IllegalArgumentException("it has 3 partitions"));
             }
         }
 
         @Override
         public Consumption consume(ConsumedSubscription subscription, SubscriptionDelivery delivery) {
+            if (unstartable.contains(subscription.name())) {
+                throw new OutOfMemoryError("unable to create native thread");
+            }
             calls.add("consume " + subscription.name());
             if (!delivery.pauses()) {
                 withoutPause.add(subscription.name());
@@ -254,7 +319,12 @@ class EventSubscriptionGroupTest {
 
                 @Override
                 public boolean running() {
-                    return running && !away() && !dead.contains(subscription.name());
+                    return running && !away() && !dead.contains(subscription.name()) && failure() == null;
+                }
+
+                @Override
+                public Throwable failure() {
+                    return failures.get(subscription.name());
                 }
 
                 @Override
@@ -263,16 +333,23 @@ class EventSubscriptionGroupTest {
                 }
 
                 @Override
+                public void beginStop() {
+                    calls.add("tell " + subscription.name());
+                }
+
+                @Override
                 public void stop(Duration timeout) {
                     running = false;
                     calls.add("stop " + subscription.name());
+                    timesToStop.add(timeout);
+                    pause(stopTakes);
                 }
             };
         }
 
         @Override
         public Map<String, List<ParkedEvent>> parked(int limit) {
-            return Map.of();
+            return parked;
         }
 
         @Override

@@ -7,6 +7,7 @@
 package io.runtime.orchestrator.event;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +20,7 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.SmartLifecycle;
+import org.springframework.core.NestedExceptionUtils;
 
 import io.runtime.orchestrator.outbox.OutboxRelayAutoConfiguration;
 import io.runtime.orchestrator.outbox.OutboxRelayPolicy;
@@ -28,19 +30,19 @@ import io.runtime.orchestrator.outbox.OutboxRelayProperties;
  * Consumes every declared subscription from the broker the relay sends to (Kafka design §4.2, §11.1).
  * <p>The group starts with the host and waits on its own thread until the plugins have started and the
  * broker can be reached: no subscription takes an event before every required module started (root
- * BRX-RS-A-5). It then prepares the broker for the declared event types and subscriptions and starts one
- * consumption per subscription (root BRX-RS-MANIFEST-029). Stopping stops the waiting, gives running
- * handlers their cancellation signal, and lets each consumption finish the record in hand within the
- * relay's lease. With the in-process test double of automated tests (standard-link plan D250) the relay delivers
- * every event itself, so the group does nothing. A broker transport without an adapter that consumes from it stops the host: its events would
- * be sent and never received.</p>
+ * BRX-RS-A-5). It then starts one consumption per subscription (root BRX-RS-MANIFEST-029), each of which prepares the
+ * broker for itself, so that one the broker does not take holds back no other (Kafka design §14 K15). Stopping stops the
+ * waiting, gives running handlers their cancellation signal, and lets each consumption finish the record in hand within
+ * the relay's lease. With the in-process test double of automated tests (standard-link plan D250) the relay delivers
+ * every event itself, so the group does nothing. A broker transport without an adapter that consumes from it stops the
+ * host: its events would be sent and never received.</p>
  */
 public final class EventSubscriptionGroup implements SmartLifecycle {
 
     /** How often the parked events of each subscription are counted again. */
     static final Duration PARKED_REFRESH = Duration.ofSeconds(15);
-    /** How long to wait before preparing a broker that refused again. */
-    static final Duration PREPARE_RETRY = Duration.ofSeconds(5);
+    /** How long to wait before the group does again what has failed. */
+    static final Duration RETRY = Duration.ofSeconds(5);
     /** Parked events counted per subscription at most. */
     static final int PARKED_COUNT_LIMIT = 10_000;
 
@@ -60,7 +62,10 @@ public final class EventSubscriptionGroup implements SmartLifecycle {
     private volatile boolean stopping;
     private volatile boolean consuming;
     private volatile boolean running;
-    private volatile String refusal;
+    /** Whether the broker holds what sending the events no subscription here takes needs. The supervisor's. */
+    private boolean prepared;
+    /** Why the group itself has not done all yet, or {@code null}. */
+    private volatile Throwable failure;
 
     /**
      * Creates the group.
@@ -105,6 +110,8 @@ public final class EventSubscriptionGroup implements SmartLifecycle {
                 + " inboxes and the providers' command records");
         }
         stopping = false;
+        prepared = false;
+        failure = null;
         supervisor = new Thread(this::supervise, "brix-event-subscriptions");
         supervisor.start();
         running = true;
@@ -129,9 +136,12 @@ public final class EventSubscriptionGroup implements SmartLifecycle {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         }
-        // Handlers still running see their cancellation signal before the consumptions wait for them.
+        // Handlers still running see their cancellation signal before the consumptions wait for them. All of these have the
+        // same time: one that waits for the broker keeps no other from hearing that it has to stop.
         delivery.stop();
-        started.forEach(consumption -> consumption.stop(properties.getLeaseDuration()));
+        started.forEach(EventSubscriptionTransport.Consumption::beginStop);
+        long until = System.nanoTime() + properties.getLeaseDuration().toNanos();
+        started.forEach(consumption -> consumption.stop(Duration.ofNanos(Math.max(0, until - System.nanoTime()))));
         consuming = false;
         running = false;
         log.info("event=event.subscriptions_stopped subscriptions={}", started.size());
@@ -164,7 +174,18 @@ public final class EventSubscriptionGroup implements SmartLifecycle {
             .map(EventSubscriptionTransport.Consumption::handlingFor)
             .max(Duration::compareTo)
             .orElse(Duration.ZERO);
-        return new SubscriptionsState(consuming, consumptions.size(), running, left, longest, refusal);
+        List<String> failures = new ArrayList<>();
+        consumptions.forEach((name, consumption) -> {
+            Throwable failed = consumption.failure();
+            if (failed != null) {
+                failures.add(name + ": " + reason(failed));
+            }
+        });
+        Throwable failed = failure;
+        if (failed != null) {
+            failures.add(reason(failed));
+        }
+        return new SubscriptionsState(consuming, consumptions.size(), running, left, longest, failures);
     }
 
     /**
@@ -175,72 +196,102 @@ public final class EventSubscriptionGroup implements SmartLifecycle {
      * @param running how many of them are consuming
      * @param left the subscriptions this host has left to the others, since their handlers do not come back
      * @param longestHandling how long the longest-running record has been in its handler
-     * @param refusal why the broker refuses to carry the subscriptions until an operator fixes its configuration
-     *     ({@link EventTransportRefusedException}); {@code null} while it does not
+     * @param failures what keeps a subscription from being consumed now, by its name, or the group from preparing the
+     *     topics of the event types no subscription here takes; all of it is tried again
      */
     public record SubscriptionsState(boolean consuming, int consumers, int running, List<String> left,
-            Duration longestHandling, String refusal) {
+            Duration longestHandling, List<String> failures) {
     }
 
     private void supervise() {
         try {
-            while (!delivery.ready() || !broker.ready()) {
-                pause(properties.getPollDelay());
-            }
-            List<ConsumedSubscription> subscriptions = new java.util.ArrayList<>(delivery.subscriptions().stream()
-                .map(declared -> new ConsumedSubscription(declared.pluginId(), declared.subscription().handlerId(),
-                    declared.subscription().eventType(), ConsumedSubscription.EVENT))
-                .toList());
-            Set<String> eventTypes = new TreeSet<>(delivery.publishedEventTypes());
-            subscriptions.forEach(subscription -> eventTypes.add(subscription.eventType()));
-            // Kafka design §14 K22: each provided command is consumed like a subscription, from its command's topic.
-            subscriptions.addAll(delivery.commandProvisions());
-            prepare(eventTypes, subscriptions);
-            consume(subscriptions);
             while (true) {
-                countParked();
-                pause(PARKED_REFRESH);
+                pause(goOn());
             }
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
         }
     }
 
-    private void prepare(Set<String> eventTypes, List<ConsumedSubscription> subscriptions) throws InterruptedException {
-        while (true) {
-            try {
-                broker.prepare(eventTypes, subscriptions);
-                refusal = null;
-                return;
-            } catch (EventTransportRefusedException refused) {
-                // A configuration the operator fixes, not an outage: the host's health shows it until then.
-                refusal = refused.getMessage();
-                log.warn("event=event.subscriptions_waiting reason=refused event_types={} subscriptions={}",
-                    eventTypes, subscriptions.size(), refused);
-                pause(PREPARE_RETRY);
-            } catch (RuntimeException failure) {
-                refusal = null;
-                log.warn("event=event.subscriptions_waiting reason=prepare_failed event_types={} subscriptions={}",
-                    eventTypes, subscriptions.size(), failure);
-                pause(PREPARE_RETRY);
+    /** Does what is left to do and says how long to wait then. No failure ends the thread: no other would go on. */
+    private Duration goOn() {
+        try {
+            if (!consuming) {
+                if (!delivery.ready() || !broker.ready()) {
+                    return properties.getPollDelay();
+                }
+                try {
+                    consume(subscriptions());
+                } finally {
+                    // Also while one cannot be started: what the others park counts.
+                    countParked();
+                }
+            } else {
+                countParked();
             }
+            if (!prepared) {
+                if (!broker.ready()) {
+                    // What has failed before has not been tried again.
+                    return RETRY;
+                }
+                Set<String> eventTypes = new TreeSet<>(delivery.publishedEventTypes());
+                delivery.subscriptions().forEach(declared -> eventTypes.remove(declared.subscription().eventType()));
+                broker.prepare(eventTypes);
+                prepared = true;
+            }
+            failure = null;
+            return PARKED_REFRESH;
+        } catch (RuntimeException | Error failed) {
+            if (!stopping) {
+                if (failure == null || NestedExceptionUtils.getMostSpecificCause(failure).getClass()
+                        != NestedExceptionUtils.getMostSpecificCause(failed).getClass()) {
+                    log.warn("event=event.subscriptions_incomplete consuming={}", consuming, failed);
+                } else {
+                    log.warn("event=event.subscriptions_incomplete consuming={} again={}", consuming, reason(failed));
+                }
+                failure = failed;
+            }
+            return RETRY;
         }
     }
 
+    private List<ConsumedSubscription> subscriptions() {
+        List<ConsumedSubscription> subscriptions = new ArrayList<>(delivery.subscriptions().stream()
+            .map(declared -> new ConsumedSubscription(declared.pluginId(), declared.subscription().handlerId(),
+                declared.subscription().eventType(), ConsumedSubscription.EVENT))
+            .toList());
+        // Kafka design §14 K22: each provided command is consumed like a subscription, from its command's topic.
+        subscriptions.addAll(delivery.commandProvisions());
+        return subscriptions;
+    }
+
+    /** Starts the subscriptions that are not consumed yet. One that cannot be started holds back no other. */
     private synchronized void consume(List<ConsumedSubscription> subscriptions) {
         if (stopping) {
             return;
         }
         List<String> names = subscriptions.stream().map(ConsumedSubscription::name).toList();
         Set<String> withoutPause = new TreeSet<>(properties.getSubscriptionsWithoutPause());
+        Map<String, Throwable> unstarted = new LinkedHashMap<>();
         for (ConsumedSubscription subscription : subscriptions) {
-            EventSubscriptionMetrics meters = metrics.forSubscription(subscription.name());
-            subscriptionMetrics.put(subscription.name(), meters);
-            SubscriptionDelivery deliveries = new SubscriptionDelivery(subscription, delivery, policy, meters);
-            if (withoutPause.contains(subscription.name())) {
-                deliveries = deliveries.withoutPause();
+            if (consumptions.containsKey(subscription.name())) {
+                continue;
             }
-            consumptions.put(subscription.name(), broker.consume(subscription, deliveries));
+            try {
+                EventSubscriptionMetrics meters = metrics.forSubscription(subscription.name());
+                subscriptionMetrics.put(subscription.name(), meters);
+                SubscriptionDelivery deliveries = new SubscriptionDelivery(subscription, delivery, policy, meters);
+                if (withoutPause.contains(subscription.name())) {
+                    deliveries = deliveries.withoutPause();
+                }
+                consumptions.put(subscription.name(), broker.consume(subscription, deliveries));
+            } catch (RuntimeException | Error failed) {
+                unstarted.put(subscription.name(), failed);
+            }
+        }
+        if (!unstarted.isEmpty()) {
+            throw new IllegalStateException("These subscriptions could not be started: " + unstarted.keySet(),
+                unstarted.values().iterator().next());
         }
         List<String> unknown = withoutPause.stream().filter(name -> !name.isBlank() && !names.contains(name)).toList();
         if (!unknown.isEmpty()) {
@@ -251,6 +302,12 @@ public final class EventSubscriptionGroup implements SmartLifecycle {
         consuming = true;
         log.info("event=event.subscriptions_started subscriptions={} without_pause={}", names,
             names.stream().filter(withoutPause::contains).toList());
+    }
+
+    /** What failed, and why in the end, such as a right the broker does not give. */
+    private static String reason(Throwable failure) {
+        Throwable cause = NestedExceptionUtils.getMostSpecificCause(failure);
+        return cause == failure ? failure.toString() : failure.getMessage() + ": " + cause;
     }
 
     private void countParked() {

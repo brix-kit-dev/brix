@@ -22,6 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
 
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.CreateTopicsOptions;
@@ -36,10 +37,13 @@ import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.clients.admin.TopicDescription;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.KafkaException;
+import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.TopicPartitionInfo;
 import org.apache.kafka.common.config.TopicConfig;
 import org.apache.kafka.common.errors.TopicExistsException;
+import org.apache.kafka.common.errors.UnknownMemberIdException;
+import org.apache.kafka.common.errors.UnknownTopicOrPartitionException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -62,6 +66,8 @@ public final class KafkaEventBroker implements AutoCloseable {
 
     /** How long a reachability probe may take. */
     static final Duration PROBE_TIMEOUT = Duration.ofSeconds(3);
+    /** How long to wait before asking again for a topic that a broker does not know yet. */
+    private static final Duration ASK_AGAIN = Duration.ofMillis(100);
 
     private static final Logger log = LoggerFactory.getLogger(KafkaEventBroker.class);
 
@@ -185,7 +191,7 @@ public final class KafkaEventBroker implements AutoCloseable {
 
     /**
      * Gives every consumer group that has no committed position its start (Kafka design D32, §14 K15); a group with a
-     * position keeps it. Each group must have no members yet.
+     * position keeps it.
      * <p>A subscription registered for the first time, or renamed, receives what is published from
      * {@code registeredAt} on, not the history the topic still retains. One that was registered before goes on with the
      * oldest record the topic retains, and its inbox skips what it has handled and what an operator discarded: the
@@ -195,22 +201,24 @@ public final class KafkaEventBroker implements AutoCloseable {
      *
      * @param subscriptions the subscriptions, whose parking topics exist only if they were registered before
      * @param registeredAt when the new ones were registered
+     * @throws IllegalStateException when the broker does not give one its start now, or does not say whether it was
+     *     registered before
      */
     public void startGroups(Collection<ConsumedSubscription> subscriptions, Instant registeredAt) {
         long timeout = settings.readyCacheTtl().plusSeconds(10).toMillis();
         try {
-            Set<String> existing = topicNames(timeout);
             for (ConsumedSubscription subscription : subscriptions) {
                 String group = topics.consumerGroup(subscription);
                 String name = topics.topicOf(subscription);
+                // Before the position: whoever has created the parking topic had given the group its start by then.
+                boolean registeredBefore = parkingTopicExists(topics.parkingTopic(subscription), timeout);
                 Map<TopicPartition, OffsetAndMetadata> committed = admin.listConsumerGroupOffsets(group)
                     .partitionsToOffsetAndMetadata().get(timeout, TimeUnit.MILLISECONDS);
                 if (committed.values().stream().anyMatch(Objects::nonNull)) {
                     continue;
                 }
-                boolean registeredBefore = existing.contains(topics.parkingTopic(subscription));
-                TopicDescription topic = admin.describeTopics(List.of(name)).allTopicNames()
-                    .get(timeout, TimeUnit.MILLISECONDS).get(name);
+                TopicDescription topic = onceKnown(timeout, () -> admin.describeTopics(List.of(name)).allTopicNames())
+                    .get(name);
                 Map<TopicPartition, OffsetSpec> wanted = new HashMap<>();
                 Map<TopicPartition, OffsetSpec> latest = new HashMap<>();
                 for (TopicPartitionInfo partition : topic.partitions()) {
@@ -229,7 +237,15 @@ public final class KafkaEventBroker implements AutoCloseable {
                 found.forEach((partition, info) -> start.put(partition, new OffsetAndMetadata(info.offset() >= 0
                     ? Math.min(info.offset(), ends.get(partition).offset())
                     : ends.get(partition).offset())));
-                admin.alterConsumerGroupOffsets(group, start).all().get(timeout, TimeUnit.MILLISECONDS);
+                try {
+                    onceKnown(timeout, () -> admin.alterConsumerGroupOffsets(group, start).all());
+                } catch (ExecutionException failure) {
+                    if (failure.getCause() instanceof UnknownMemberIdException) {
+                        // The group has members by now: another host was quicker, and gave it its start before it joined.
+                        continue;
+                    }
+                    throw failure;
+                }
                 List<Long> offsets = start.values().stream().map(OffsetAndMetadata::offset).toList();
                 if (registeredBefore) {
                     log.warn("event=kafka.group_position_lost group={} topic={} offsets={}", group, name, offsets);
@@ -242,7 +258,9 @@ public final class KafkaEventBroker implements AutoCloseable {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted while placing the new consumer groups", interrupted);
         } catch (ExecutionException | TimeoutException | KafkaException failure) {
-            throw new IllegalStateException("The new consumer groups could not be placed", failure);
+            throw new IllegalStateException("The consumer groups " + subscriptions.stream()
+                .map(subscription -> topics.consumerGroup(subscription) + " of " + topics.topicOf(subscription)).toList()
+                + " could not be placed", failure);
         }
     }
 
@@ -283,6 +301,42 @@ public final class KafkaEventBroker implements AutoCloseable {
         admin.close(Duration.ofSeconds(5));
     }
 
+    /**
+     * Asks for what needs a topic that exists, and asks again while a broker does not know the topic yet: after one is
+     * created it can take seconds until all of them do ({@link Admin#createTopics(Collection)}).
+     */
+    private static <T> T onceKnown(long timeout, Supplier<KafkaFuture<T>> question)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeout);
+        while (true) {
+            try {
+                return question.get().get(timeout, TimeUnit.MILLISECONDS);
+            } catch (ExecutionException failure) {
+                if (!(failure.getCause() instanceof UnknownTopicOrPartitionException) || System.nanoTime() >= until) {
+                    throw failure;
+                }
+                Thread.sleep(ASK_AGAIN.toMillis());
+            }
+        }
+    }
+
+    /**
+     * Whether a parking topic exists. One the host may not see fails here, where a listing leaves it out without a word, and
+     * is named: Kafka does not say which topic it refuses.
+     */
+    private boolean parkingTopicExists(String topic, long timeout) throws InterruptedException {
+        try {
+            admin.describeTopics(List.of(topic)).allTopicNames().get(timeout, TimeUnit.MILLISECONDS);
+            return true;
+        } catch (ExecutionException | TimeoutException failure) {
+            if (failure.getCause() instanceof UnknownTopicOrPartitionException) {
+                return false;
+            }
+            throw new IllegalStateException("Kafka does not say whether the parking topic " + topic + " exists, and so whether"
+                + " its subscription is new", failure);
+        }
+    }
+
     private Set<String> topicNames(long timeout) throws InterruptedException, ExecutionException, TimeoutException {
         return admin.listTopics(new ListTopicsOptions().timeoutMs((int) timeout)).names()
             .get(timeout, TimeUnit.MILLISECONDS);
@@ -307,7 +361,8 @@ public final class KafkaEventBroker implements AutoCloseable {
                         created.values().get(topic.name()).get(timeout, TimeUnit.MILLISECONDS);
                     } catch (ExecutionException failure) {
                         if (!(failure.getCause() instanceof TopicExistsException)) {
-                            throw failure;
+                            throw new IllegalStateException("Kafka topic " + topic.name() + " could not be created",
+                                failure.getCause());
                         }
                     }
                 }
@@ -333,8 +388,7 @@ public final class KafkaEventBroker implements AutoCloseable {
         if (names.isEmpty()) {
             return;
         }
-        Map<String, TopicDescription> described = admin.describeTopics(names).allTopicNames()
-            .get(timeout, TimeUnit.MILLISECONDS);
+        Map<String, TopicDescription> described = onceKnown(timeout, () -> admin.describeTopics(names).allTopicNames());
         List<String> tooFew = new ArrayList<>();
         for (String name : names) {
             int partitions = described.get(name).partitions().size();

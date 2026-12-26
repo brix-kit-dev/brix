@@ -8,7 +8,6 @@ package io.infra.adapter.kafka;
 
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,6 +17,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
@@ -36,13 +36,14 @@ import org.slf4j.LoggerFactory;
 /**
  * Reads the parking topics of this host's subscriptions, each for itself, on one thread and one consumer (waits and
  * connections design §3.2). A topic that cannot be read is left out and tried again a little later, from its beginning,
- * and the others are read on. Where a topic ends is asked without waiting for the answer.
+ * and the others are read on. Where a topic ends is asked without waiting for the answer. A topic can be added at any
+ * time, which changes nothing for those that are read.
  */
 final class KafkaParkingReader implements AutoCloseable {
 
     private static final Logger log = LoggerFactory.getLogger(KafkaParkingReader.class);
 
-    private final Collection<ParkingTopic> topics;
+    private final List<ParkingTopic> topics = new CopyOnWriteArrayList<>();
     private final Supplier<Consumer<String, String>> consumers;
     private final Function<String, CompletionStage<Map<TopicPartition, Long>>> ends;
     private final BiConsumer<ParkingTopic, ConsumerRecord<String, String>> read;
@@ -57,16 +58,14 @@ final class KafkaParkingReader implements AutoCloseable {
     /**
      * Creates the reader.
      *
-     * @param topics the parking topics, which exist
      * @param consumers opens a consumer without a group
      * @param ends asks where the partitions of a topic end now
      * @param read takes a record of a topic
      * @param pollTimeout how long one poll waits
      */
-    KafkaParkingReader(Collection<ParkingTopic> topics, Supplier<Consumer<String, String>> consumers,
+    KafkaParkingReader(Supplier<Consumer<String, String>> consumers,
             Function<String, CompletionStage<Map<TopicPartition, Long>>> ends,
             BiConsumer<ParkingTopic, ConsumerRecord<String, String>> read, Duration pollTimeout) {
-        this.topics = List.copyOf(topics);
         this.consumers = Objects.requireNonNull(consumers, "consumers must not be null");
         this.ends = Objects.requireNonNull(ends, "ends must not be null");
         this.read = Objects.requireNonNull(read, "read must not be null");
@@ -75,8 +74,16 @@ final class KafkaParkingReader implements AutoCloseable {
         this.thread.setDaemon(true);
     }
 
-    void start() {
-        thread.start();
+    /**
+     * Reads one more topic, from its beginning. The first one starts the thread.
+     *
+     * @param topic the parking topic, which exists
+     */
+    synchronized void add(ParkingTopic topic) {
+        topics.add(topic);
+        if (thread.getState() == Thread.State.NEW) {
+            thread.start();
+        }
     }
 
     /**
@@ -101,8 +108,10 @@ final class KafkaParkingReader implements AutoCloseable {
         while (!isStopping()) {
             try (Consumer<String, String> consumer = consumers.get()) {
                 assigned.clear();
-                topics.forEach(topic -> waiting.put(topic, new Ends(topic)));
+                waiting.clear();
                 while (!isStopping()) {
+                    topics.stream().filter(topic -> !waiting.containsKey(topic) && !assigned.containsValue(topic))
+                        .forEach(topic -> waiting.put(topic, new Ends(topic)));
                     begin(consumer);
                     poll(consumer);
                 }

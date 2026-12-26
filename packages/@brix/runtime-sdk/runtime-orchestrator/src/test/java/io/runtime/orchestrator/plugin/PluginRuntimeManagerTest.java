@@ -35,6 +35,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 
@@ -113,6 +114,23 @@ class PluginRuntimeManagerTest {
         assertTrue(manager.ready());
         manager.stop();
         assertFalse(manager.ready());
+    }
+
+    @Test
+    void whoAsksWhetherThePluginsAreReadyDoesNotWaitWhileTheyStart() {
+        // The relay, the consumers and the management port ask, and a plugin may take long to start.
+        RecordingPlugin plugin = new RecordingPlugin();
+        PluginRuntimeManager manager = manager(
+            List.of(plugin), Map.of(plugin, subscriber()), new DefaultCapabilityRegistry(), List.of("plugin-a"));
+        plugin.eventHandlers.put("projection.v1", context -> new AcceptedHandler());
+        List<Boolean> answers = new ArrayList<>();
+        plugin.whileStarting = () ->
+            answers.add(CompletableFuture.supplyAsync(manager::ready).orTimeout(5, TimeUnit.SECONDS).join());
+
+        start(manager);
+
+        assertEquals(List.of(false), answers);
+        assertTrue(manager.ready());
     }
 
     @Test
@@ -1654,6 +1672,7 @@ class PluginRuntimeManagerTest {
         private boolean configured;
         private boolean stopped;
         private boolean failOnStart;
+        private Runnable whileStarting = () -> { };
         private BrixHealth health = BrixHealth.up();
         private String endpointId;
         private EndpointHandler<?, ?> endpointHandler =
@@ -1679,6 +1698,7 @@ class PluginRuntimeManagerTest {
             if (failOnStart) {
                 throw new IllegalStateException("start failed");
             }
+            whileStarting.run();
             started = true;
         }
 

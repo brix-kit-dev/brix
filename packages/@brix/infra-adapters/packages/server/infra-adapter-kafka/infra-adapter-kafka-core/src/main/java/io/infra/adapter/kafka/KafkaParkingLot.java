@@ -20,6 +20,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -79,9 +80,9 @@ final class KafkaParkingLot implements AutoCloseable {
     private final KafkaEventSettings settings;
     private final Clock clock;
     private final Semaphore reads = new Semaphore(READS_AT_ONCE);
-    /** By the subscriptions' names; {@code null} until {@link #watch}. */
-    private volatile Map<String, ParkingTopic> watched;
-    private volatile KafkaParkingReader reader;
+    /** By the subscriptions' names. */
+    private final Map<String, ParkingTopic> watched = new ConcurrentHashMap<>();
+    private final KafkaParkingReader reader;
 
     KafkaParkingLot(
             KafkaTemplate<String, String> producer,
@@ -98,25 +99,20 @@ final class KafkaParkingLot implements AutoCloseable {
         this.envelopes = Objects.requireNonNull(envelopes, "envelopes must not be null");
         this.settings = Objects.requireNonNull(settings, "settings must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
+        this.reader = new KafkaParkingReader(readers, ends, this::apply, settings.pollTimeout());
     }
 
     /**
-     * Starts reading the parking topics of these subscriptions from the beginning; later calls do nothing.
+     * Starts reading the parking topic of a subscription from the beginning; later calls for the same one do nothing.
      *
-     * @param subscriptions the subscriptions, whose parking topics exist
+     * @param subscription the subscription, whose parking topic exists
      */
-    synchronized void watch(List<ConsumedSubscription> subscriptions) {
-        if (watched != null) {
-            return;
-        }
-        Map<String, ParkingTopic> all = new TreeMap<>();
-        subscriptions.forEach(subscription ->
-            all.put(subscription.name(), new ParkingTopic(subscription, topics.parkingTopic(subscription))));
-        reader = new KafkaParkingReader(all.values(), readers, ends, this::apply, settings.pollTimeout());
-        watched = all;
-        if (!all.isEmpty()) {
-            reader.start();
-        }
+    void watch(ConsumedSubscription subscription) {
+        watched.computeIfAbsent(subscription.name(), name -> {
+            ParkingTopic topic = new ParkingTopic(subscription, topics.parkingTopic(subscription));
+            reader.add(topic);
+            return topic;
+        });
     }
 
     /**
@@ -144,11 +140,12 @@ final class KafkaParkingLot implements AutoCloseable {
     /**
      * How long this host has not been able to follow a subscription's parking topic.
      *
-     * @param subscription the subscription, which is watched
-     * @return the time, zero while it follows it
+     * @param subscription the subscription
+     * @return the time, zero while it follows it and before it is watched
      */
     Duration unreadFor(ConsumedSubscription subscription) {
-        return watched.get(subscription.name()).unreadFor();
+        ParkingTopic parked = watched.get(subscription.name());
+        return parked == null ? Duration.ZERO : parked.unreadFor();
     }
 
     /**
@@ -206,16 +203,13 @@ final class KafkaParkingLot implements AutoCloseable {
      * @throws IllegalStateException while this host has read none of the topics
      */
     Map<String, List<ParkedEvent>> list(int limit) {
-        Map<String, ParkingTopic> all = watched;
         Map<String, List<ParkedEvent>> listed = new TreeMap<>();
-        if (all != null) {
-            all.forEach((subscription, topic) -> topic.all().ifPresent(events -> listed.put(subscription, events.stream()
-                .map(Parked::event)
-                .sorted(Comparator.comparing(ParkedEvent::parkedAt))
-                .limit(limit)
-                .toList())));
-        }
-        if (all == null || listed.isEmpty() && !all.isEmpty()) {
+        watched.forEach((subscription, topic) -> topic.all().ifPresent(events -> listed.put(subscription, events.stream()
+            .map(Parked::event)
+            .sorted(Comparator.comparing(ParkedEvent::parkedAt))
+            .limit(limit)
+            .toList())));
+        if (listed.isEmpty()) {
             throw new IllegalStateException("This host has not read the parking topics yet");
         }
         return listed;
@@ -247,15 +241,11 @@ final class KafkaParkingLot implements AutoCloseable {
 
     @Override
     public void close() {
-        KafkaParkingReader reading = reader;
-        if (reading != null) {
-            reading.close();
-        }
+        reader.close();
     }
 
     private Optional<ParkingTopic> topic(ConsumedSubscription subscription) {
-        Map<String, ParkingTopic> all = watched;
-        return all == null ? Optional.empty() : Optional.ofNullable(all.get(subscription.name()));
+        return Optional.ofNullable(watched.get(subscription.name()));
     }
 
     private Optional<Parked> parked(ConsumedSubscription subscription, String eventId) {

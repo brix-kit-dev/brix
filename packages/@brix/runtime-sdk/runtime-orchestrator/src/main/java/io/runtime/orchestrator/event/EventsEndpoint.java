@@ -120,7 +120,13 @@ public final class EventsEndpoint {
     public WebEndpointResponse<ParkedEvents> parked() {
         EventSubscriptionTransport broker = brokers.get();
         EventDelivery delivery = deliveries.get();
-        if (broker == null) {
+        if (delivery != null && !delivery.ready()) {
+            // Before the plugins have started the host does not know its subscriptions, which is not the same as none.
+            return new WebEndpointResponse<>(STATUS_UNAVAILABLE);
+        }
+        List<String> names = delivery == null ? List.of()
+            : consumed(delivery).stream().map(ConsumedSubscription::name).sorted().toList();
+        if (broker == null || names.isEmpty()) {
             return new WebEndpointResponse<>(new ParkedEvents(Map.of(), List.of()));
         }
         Map<String, List<ParkedEvent>> parked;
@@ -130,8 +136,7 @@ public final class EventsEndpoint {
             log.warn("event=event.parked_unreadable code={}", PARKED_UNREADABLE, notKnown);
             return new WebEndpointResponse<>(STATUS_UNAVAILABLE);
         }
-        List<String> unread = delivery == null ? List.of() : consumed(delivery).stream().map(ConsumedSubscription::name)
-            .filter(name -> !parked.containsKey(name)).sorted().toList();
+        List<String> unread = names.stream().filter(name -> !parked.containsKey(name)).toList();
         parked.values().removeIf(List::isEmpty);
         return new WebEndpointResponse<>(new ParkedEvents(parked, unread));
     }

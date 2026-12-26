@@ -24,6 +24,7 @@ import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -141,7 +142,7 @@ class KafkaParkingLotTest {
         String parkedAs = parkedHere.park(INVOICES, received, null, SubscriptionDelivery.ENVELOPE_INVALID, 1);
         KafkaParkingLot anotherHost = lot();
 
-        anotherHost.watch(List.of(INVOICES));
+        anotherHost.watch(INVOICES);
 
         assertThat(kafka.records(INVOICES_PARKED)).singleElement()
             .satisfies(parked -> assertThat(parked.value()).isEmpty());
@@ -163,7 +164,8 @@ class KafkaParkingLotTest {
         parkedHere.park(RECEIPTS, received(envelopes.write(second)), second, EventDelivery.SCHEMA_UNSUPPORTED, 1);
         KafkaParkingLot anotherHost = lot();
 
-        anotherHost.watch(List.of(INVOICES, RECEIPTS));
+        anotherHost.watch(INVOICES);
+        anotherHost.watch(RECEIPTS);
 
         await("the parked events read back", () -> anotherHost.list(10).equals(parkedHere.list(10)));
         assertThat(anotherHost.list(10).get(INVOICES.name())).extracting(ParkedEvent::eventId)
@@ -185,7 +187,7 @@ class KafkaParkingLotTest {
         clock.advance(Duration.ofMinutes(1));
         park(lot, INVOICES, "evt-2");
         KafkaParkingLot anotherHost = lot();
-        anotherHost.watch(List.of(INVOICES));
+        anotherHost.watch(INVOICES);
         await("both parked events read back", () -> anotherHost.find(INVOICES, "evt-2").isPresent());
 
         lot.release(INVOICES, "evt-1");
@@ -256,7 +258,7 @@ class KafkaParkingLotTest {
         clock.set(Instant.parse("2026-10-30T09:00:00Z"));
         KafkaParkingLot lot = lot();
 
-        lot.watch(List.of(INVOICES));
+        lot.watch(INVOICES);
 
         await("both parked events read back", () -> lot.find(INVOICES, "evt-2").isPresent());
         OffsetDateTime appended = OffsetDateTime.parse("2026-10-30T08:00:00Z");
@@ -296,7 +298,7 @@ class KafkaParkingLotTest {
         park(lot(), INVOICES, "evt-2");
         KafkaParkingLot anotherHost = lot();
 
-        anotherHost.watch(List.of(INVOICES));
+        anotherHost.watch(INVOICES);
 
         await("both read back", () -> anotherHost.find(INVOICES, "evt-2").isPresent());
         assertThat(anotherHost.message(INVOICES, "evt-2")).contains(message("evt-2"));
@@ -324,7 +326,7 @@ class KafkaParkingLotTest {
         parkedHere.park(INVOICES, received(envelopes.write(tenantEvent)), tenantEvent, EventDelivery.HANDLER_FAILED, 6);
         KafkaParkingLot anotherHost = lot();
 
-        anotherHost.watch(List.of(INVOICES));
+        anotherHost.watch(INVOICES);
 
         await("the parked event read back", () -> anotherHost.find(INVOICES, "evt-1").isPresent());
         assertThat(parkedHere.find(INVOICES, "evt-1")).hasValueSatisfying(parked -> {
@@ -406,7 +408,7 @@ class KafkaParkingLotTest {
         KafkaParkingLot starting = lot(() -> slow);
 
         assertNotKnown(starting);
-        starting.watch(List.of(INVOICES));
+        starting.watch(INVOICES);
         sleep(Duration.ofMillis(100));
         assertNotKnown(starting);
 
@@ -416,12 +418,29 @@ class KafkaParkingLotTest {
     }
 
     @Test
-    void aHostWithoutSubscriptionsHasNothingToRead() {
+    void aTopicThatIsAddedLaterIsReadAndTheOnesBeforeAreNotReadAgain() {
+        // Kafka design §14 K15: each subscription is prepared for itself, some of them long after the others.
+        park(lot(), INVOICES, "evt-1");
+        park(lot(), RECEIPTS, "evt-2");
+        List<String> read = new CopyOnWriteArrayList<>();
+        ends = topic -> {
+            read.add(topic);
+            return kafka.ends(topic);
+        };
         KafkaParkingLot lot = lot();
+        lot.watch(INVOICES);
+        await("the first topic is read", () -> lot.find(INVOICES, "evt-1").isPresent());
+        assertThat(lot.list(10)).as("the other one is left out, and does not read as nothing")
+            .containsOnlyKeys(INVOICES.name());
+        assertThatThrownBy(() -> lot.find(RECEIPTS, "evt-2")).isInstanceOf(IllegalStateException.class);
 
-        lot.watch(List.of());
+        lot.watch(RECEIPTS);
+        lot.watch(INVOICES);
 
-        assertThat(lot.list(10)).isEmpty();
+        await("the second topic is read", () -> lot.find(RECEIPTS, "evt-2").isPresent());
+        park(lot(), INVOICES, "evt-3");
+        await("the first one is read on", () -> lot.find(INVOICES, "evt-3").isPresent());
+        assertThat(read).containsExactly(INVOICES_PARKED, RECEIPTS_PARKED);
     }
 
     @Test
@@ -433,7 +452,7 @@ class KafkaParkingLotTest {
         second.holdBack(true);
         Queue<ParkingTopics.Reader> readers = new ConcurrentLinkedQueue<>(List.of(first, second));
         KafkaParkingLot lot = lot(readers::remove);
-        lot.watch(List.of(INVOICES));
+        lot.watch(INVOICES);
         await("both read", () -> lot.list(10).get(INVOICES.name()).size() == 2);
         // Released while the reader was away, for longer than the broker keeps a tombstone: nothing says so any more.
         kafka.compactAway(INVOICES_PARKED, 0);
@@ -498,7 +517,7 @@ class KafkaParkingLotTest {
             ? CompletableFuture.failedStage(new UnknownTopicOrPartitionException("not yet")) : kafka.ends(topic);
         KafkaParkingLot anotherHost = lot(readers::remove);
 
-        anotherHost.watch(List.of(INVOICES));
+        anotherHost.watch(INVOICES);
 
         await("the parked event read back", () -> anotherHost.find(INVOICES, "evt-1").isPresent());
         assertThat(asked).hasValueGreaterThanOrEqualTo(3);
@@ -539,7 +558,8 @@ class KafkaParkingLotTest {
         ConsumedSubscription invoice =
             new ConsumedSubscription("billing", "invoice", "OrderPlaced", ConsumedSubscription.EVENT);
         KafkaParkingLot lot = lot();
-        lot.watch(List.of(invoice, INVOICES));
+        lot.watch(invoice);
+        lot.watch(INVOICES);
         await("the host read the parking topics", () -> knows(lot) && lot.unreadFor(invoice).isZero());
 
         kafka.damaged(INVOICES_PARKED);
@@ -558,7 +578,8 @@ class KafkaParkingLotTest {
         kafka.unreadable(INVOICES_PARKED, true);
         KafkaParkingLot starting = lot();
 
-        starting.watch(List.of(INVOICES, RECEIPTS));
+        starting.watch(INVOICES);
+        starting.watch(RECEIPTS);
 
         await("the other topic is read", () -> starting.find(RECEIPTS, "evt-2").isPresent());
         assertThat(starting.list(10)).containsOnlyKeys(RECEIPTS.name());
@@ -605,7 +626,8 @@ class KafkaParkingLotTest {
     }
 
     private KafkaParkingLot read(KafkaParkingLot lot) {
-        lot.watch(List.of(INVOICES, RECEIPTS));
+        lot.watch(INVOICES);
+        lot.watch(RECEIPTS);
         await("the host read the parking topics", () -> knows(lot));
         return lot;
     }

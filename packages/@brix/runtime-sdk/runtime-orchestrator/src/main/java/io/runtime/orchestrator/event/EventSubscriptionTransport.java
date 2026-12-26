@@ -17,10 +17,10 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 /**
  * L2B boundary to a broker that delivers events per subscription (Kafka design §4.2, §11.1).
  * <p>The runtime creates every subscription (root BRX-RS-MANIFEST-029): once the plugins have started it
- * asks the adapter to prepare the broker for the declared event types and subscriptions, then to consume
- * each subscription: the adapter reads, and puts every record into the subscription's {@link SubscriptionWindow},
- * which delivers them in order per partition key. The adapter keeps an event a subscription could not deliver in that
- * subscription's parking place until an operator replays it. Plugins never see a consumer, a topic or an offset.</p>
+ * asks the adapter to consume each of them. The adapter reads, and puts every record into the subscription's
+ * {@link SubscriptionWindow}, which delivers them in order per partition key. It keeps an event a subscription could not
+ * deliver in that subscription's parking place until an operator replays it. Plugins never see a consumer, a topic or an
+ * offset.</p>
  */
 public interface EventSubscriptionTransport {
 
@@ -32,17 +32,17 @@ public interface EventSubscriptionTransport {
     boolean ready();
 
     /**
-     * Makes sure the broker holds what the declared events need, such as a topic per event type and a
-     * parking place per subscription.
+     * Makes sure the broker holds what sending these events needs, such as a topic per event type.
      *
-     * @param eventTypes every event type the plugins publish or subscribe to
-     * @param subscriptions every declared subscription
+     * @param eventTypes event types the plugins publish and no subscription of this host takes
      * @throws RuntimeException when the broker cannot be prepared now; the runtime tries again
      */
-    void prepare(Set<String> eventTypes, List<ConsumedSubscription> subscriptions);
+    void prepare(Set<String> eventTypes);
 
     /**
-     * Starts consuming a subscription.
+     * Starts consuming a subscription. The consumption makes sure by itself that the broker holds what the subscription
+     * needs, such as its topic and its parking place. Whatever fails, it tries again until it is stopped (Kafka design §14
+     * K10, K15), so what the broker does not take of one subscription holds back no other.
      *
      * @param subscription the subscription
      * @param delivery delivers each record and decides what happens to it; the adapter hands it to the subscription's
@@ -105,11 +105,21 @@ public interface EventSubscriptionTransport {
     interface Consumption {
 
         /**
-         * Whether the subscription is being consumed.
+         * Whether the subscription is being consumed. After a failure it is only once it has gone on for a while: what
+         * fails again at every try must not look well in between.
          *
          * @return whether it runs
          */
         boolean running();
+
+        /**
+         * What keeps the subscription from being consumed, such as a right the broker does not give it. It is tried again.
+         *
+         * @return the last failure, or {@code null} while the subscription is being consumed
+         */
+        default Throwable failure() {
+            return null;
+        }
 
         /**
          * Whether this host has left the subscription to the others, since too many of its handler's threads do not come
@@ -129,6 +139,12 @@ public interface EventSubscriptionTransport {
         default Duration handlingFor() {
             return Duration.ZERO;
         }
+
+        /**
+         * Tells the consumption to stop, and returns at once. The runtime tells all of a host's before it waits for the
+         * first, so that a slow one does not keep the others going.
+         */
+        void beginStop();
 
         /**
          * Stops fetching, lets the records in hand finish, keeps the position reached and closes.

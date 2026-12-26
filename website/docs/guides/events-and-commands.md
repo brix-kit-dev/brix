@@ -63,7 +63,7 @@ flowchart LR
 |---|---|
 | Delivery | CRITICAL and STANDARD events are delivered **at least once** after the publisher commits, and never if it rolls back. With a persistent inbox, each handler applies an event **once**. |
 | Order | A subscriber sees the events of **one event type with the same partition key** (the event's routing key) in publish order, one at a time. While an event is retried, the later events of its key wait for it, and no others, unless the subscription [pauses](#when-one-event-after-another-fails): a host handles events of different keys at the same time (see [What runs at the same time](#what-runs-at-the-same-time)). **A parked event is the exception:** parked in the publisher's outbox or at a subscription, it holds nothing back. The later events of its key go on, and a replayed one arrives after them, possibly at the same time as the next one of its key. There is no order across event types or keys. `BEST_EFFORT` events keep their order only among those one host publishes. To order events of different types for one aggregate, or to ignore a replayed event that is older than what you have, put the aggregate's version in the payloads and compare it in the subscriber. |
-| New subscriptions | A subscription starts at the moment it is first registered. It does not receive older events; a renamed `handlerId` is a new subscription. For history, an operator republishes events that are still in the outbox (see [Operating](#operating)). |
+| New subscriptions | A subscription starts at the moment it is first registered. It does not receive older events; a renamed `handlerId` is a new subscription. One that Kafka does not take at first can miss what was sent before Kafka took it, unless you set where it starts (see [Operating](#operating), a subscription Kafka does not take). For history, an operator republishes events that are still in the outbox (see [Operating](#operating)). |
 | Returning subscriptions | A subscription that no host ran for a while goes on where it stopped, with what its topic still holds (7 days by default). Kafka may have forgotten its position by then: it starts with the oldest event of the topic, which can be older than the subscription, and its inbox skips what it has applied and what an operator discarded. What is parked stays parked until an operator acts. |
 | Failures | A handler that throws is retried with exponential backoff and jitter. After the last attempt the event is **parked** for an operator, and the later events of its key go on. A handler that does not finish by its deadline counts as a failed attempt, even one that did its work and returned late: its writes and the inbox receipt roll back. So does a handler that cannot reach a service it calls. One that does not come back at all is parked at once, and the other events go on (see [A handler that does not come back](#a-handler-that-does-not-come-back)). When ten different events in a row are not done, the subscription pauses until one is, for 24 hours at most (see [When one event after another fails](#when-one-event-after-another-fails)). A command's handler can instead reject the command, which ends it without a retry (see [Providing a command](#providing-a-command)). |
 | Outages | If the subscriber's database is down or does not answer, or its plugin has not started yet, the events wait. If the brokers refuse writes (too few replicas, no leader, an ACL), the events of that type wait in the outbox and the other types go on. Attempts are not used up, and the event is delivered once the cause is gone. A wait has a limit, 24 hours by default: an event that has waited that long is parked, and the later events of its key go on. While Kafka cannot be reached at all, the relay pauses: nothing is tried, so nothing is parked. |
@@ -1039,6 +1039,34 @@ Subscription readiness is part of the host's health. A subscription that the hos
 back, is listed there under `left`, and the host stays UP: other hosts go on, and nothing is wrong with this one. Repair the
 plugin, then restart the host.
 
+**A subscription Kafka does not take** holds back no other. The host may have no right to its topic, to its parking topic or
+to its consumer group, or its topic may have too few partitions. The host is DOWN then: its health names the subscription
+and the reason under `failures`, and the log has them in `event=event.consumer_failed`.
+`brix_event_subscription_consumer_running` is 0, so the alert on a consumer that stopped fires too. The host tries again
+every 5 seconds: remove the cause, and no restart is needed. The subscription counts as consumed again once it has gone on
+for 30 seconds without a failure. Two event types that differ only in `.` and `_` are one name for Kafka, which takes the
+first: rename the other one.
+
+**If that subscription is new**, say where it starts before you remove the cause. Otherwise the host that Kafka lets in first
+decides, and skips what was sent before that host started. This command of Kafka sets the position; run it with an
+administrator's rights and the time at which the first host with the subscription started. The hosts may keep running: they
+leave a position that is there alone. While the topic does not exist, or has too few partitions, there is nothing to set:
+nobody can send to it, and the events wait in the outbox.
+
+```bash
+kafka-consumer-groups --bootstrap-server <broker> --command-config <file with the connection settings> \
+  --group brix.subscription.<pluginId>.<handlerId> --topic brix.event.<eventType> \
+  --reset-offsets --to-datetime 2026-12-26T09:00:00.000+09:00 --execute
+```
+
+For a command the group is `brix.subscription.<pluginId>.command.<handlerId>` and the topic `brix.command.<commandType>`.
+Put `brix.infra.kafka.topic-prefix`, if you set it, before both names.
+
+If the subscription has started already and skipped some, stop all hosts that consume it, run the same command and start them
+again. Kafka refuses the command while the group has members, and a host that was killed stays one for 45 seconds. What the
+subscription has handled since that time it reads again, and its inbox skips it; one without an inbox handles it twice. The
+events you get back come after later ones of their key.
+
 **A subscription that pauses** ([When one event after another fails](#when-one-event-after-another-fails)) goes on by
 itself once the cause is gone. The log says when it began, with the code of the last failure
 (`event=event.subscription_paused`), and when it ended (`event=event.subscription_resumed`). Look for the cause in this
@@ -1133,6 +1161,11 @@ POST bodies are `{"operator": "...", "reason": "..."}`. Event ids never change, 
 an event skip it through their inbox. A replayed message arrives after the messages of its key that went on while it
 was parked.
 
+The inbox remembers an event for 30 days. Look at your data before you send or replay a message that was parked longer
+ago: it may have been applied before it was parked, and would be applied a second time. That happens when a handler
+committed and then did not come back, when Kafka took a message without confirming it, and when a replay ended well but
+the message could not be taken off the list.
+
 A discard cannot be undone: an event discarded by mistake does not come back when it is republished, so its publisher
 has to publish the change anew. A discarded message that its subscription still cannot take, such as one of a version it
 refuses, is parked again when it arrives again. A subscription without an inbox remembers neither a discard nor a replay:
@@ -1165,11 +1198,11 @@ messages stay until an operator acts.
 
 The partitions of a topic decide which partition each key goes to, so a topic keeps the partitions it was created
 with. In production an event or command topic that already exists with fewer than 12 is refused once the broker is
-reached: the host's health is DOWN, with the refusal under `eventSubscriptions`, the subscriptions do not consume,
-and the outbox keeps the topic's messages without spending attempts. Raise the partitions only while nothing of the topic is waiting: let the subscriptions
-consume what it holds, for example with the hosts of the previous version, then run
-`kafka-topics --alter --topic <topic> --partitions 12`. The hosts go on by themselves. Outside production such a topic
-is only reported, with `event=kafka.topic_partitions_below_setting`.
+reached: the host's health is DOWN, with the refusal under `eventSubscriptions`, the subscriptions to this topic do not
+consume, and the outbox keeps the topic's messages without spending attempts. The other topics go on. Raise the partitions
+only while nothing of the topic is waiting: let the subscriptions consume what it holds, for example with the hosts of the
+previous version, then run `kafka-topics --alter --topic <topic> --partitions 12`. The hosts go on by themselves. Outside
+production such a topic is only reported, with `event=kafka.topic_partitions_below_setting`.
 
 ## Do and don't
 

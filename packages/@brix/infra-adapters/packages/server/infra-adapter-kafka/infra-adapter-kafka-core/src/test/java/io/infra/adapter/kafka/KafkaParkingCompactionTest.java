@@ -191,7 +191,7 @@ class KafkaParkingCompactionTest {
     }
 
     private KafkaParkingLot read(KafkaParkingLot lot) {
-        lot.watch(List.of(INVOICES));
+        lot.watch(INVOICES);
         await("the host read the parking topic", () -> lot.list(1) != null);
         return lot;
     }

@@ -379,7 +379,7 @@ class OutboxRelayAutoConfigurationTest {
         }
 
         @Override
-        public void prepare(Set<String> eventTypes, List<ConsumedSubscription> subscriptions) {
+        public void prepare(Set<String> eventTypes) {
             throw new IllegalStateException("unreachable");
         }
 

@@ -231,7 +231,7 @@ class CommandStatusReaderTest {
         }
 
         @Override
-        public void prepare(Set<String> eventTypes, List<ConsumedSubscription> subscriptions) {
+        public void prepare(Set<String> eventTypes) {
         }
 
         @Override

@@ -7,6 +7,13 @@
 package io.infra.adapter.kafka;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -28,6 +35,14 @@ import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.acl.AccessControlEntry;
+import org.apache.kafka.common.acl.AclBinding;
+import org.apache.kafka.common.acl.AclOperation;
+import org.apache.kafka.common.acl.AclPermissionType;
+import org.apache.kafka.common.errors.TopicAuthorizationException;
+import org.apache.kafka.common.resource.PatternType;
+import org.apache.kafka.common.resource.ResourcePattern;
+import org.apache.kafka.common.resource.ResourceType;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.AfterAll;
@@ -62,7 +77,9 @@ class KafkaNewSubscriptionStartTest {
 
     @BeforeAll
     static void startKafka() {
-        kafka = new EmbeddedKafkaKraftBroker(1, 3).brokerProperties(Map.of("auto.create.topics.enable", "false"));
+        kafka = new EmbeddedKafkaKraftBroker(1, 3).brokerProperties(Map.of("auto.create.topics.enable", "false",
+            "authorizer.class.name", "org.apache.kafka.metadata.authorizer.StandardAuthorizer",
+            "allow.everyone.if.no.acl.found", "true"));
         kafka.afterPropertiesSet();
     }
 
@@ -95,6 +112,28 @@ class KafkaNewSubscriptionStartTest {
 
             assertThat(read(topics.consumerGroup(ORDERS), topic, client)).containsExactly("after");
             assertThat(read(topics.consumerGroup(existing), topic, client)).containsExactly("before", "after");
+        }
+    }
+
+    /** After a topic is created it takes a moment until every broker knows it, longer when there are several. */
+    @Test
+    void aNewGroupStartsAlsoWhereABrokerDoesNotKnowItsTopicYet() throws Exception {
+        Map<String, Object> client = Map.of(CommonClientConfigs.BOOTSTRAP_SERVERS_CONFIG, kafka.getBrokersAsString());
+        KafkaEventTopics topics = new KafkaEventTopics("unknown-");
+        try (Admin admin = Admin.create(client)) {
+            Admin behind = mock(Admin.class, delegatesTo(admin));
+            // It is asked for the parking topic first, which does not exist.
+            doAnswer(delegatesTo(admin)).doAnswer(call -> admin.describeTopics(List.of("unknown")))
+                .doAnswer(delegatesTo(admin)).when(behind).describeTopics(anyCollection());
+            doAnswer(call -> admin.alterConsumerGroupOffsets(call.getArgument(0),
+                    Map.of(new TopicPartition("unknown", 0), new OffsetAndMetadata(0)))).doAnswer(delegatesTo(admin))
+                .when(behind).alterConsumerGroupOffsets(anyString(), any());
+            KafkaEventBroker broker = new KafkaEventBroker(behind, topics, SETTINGS, Clock.systemUTC());
+            broker.ensureEventTopics(Set.of("OrderPlaced"));
+
+            broker.startGroups(List.of(ORDERS), Instant.now());
+
+            assertThat(position(admin, topics, ORDERS)).isZero();
         }
     }
 
@@ -142,6 +181,60 @@ class KafkaNewSubscriptionStartTest {
         }
     }
 
+    /**
+     * A host without the right to see the parking topic cannot tell whether the subscription was registered before. Taken
+     * for a new one, it would skip all that waits for it.
+     */
+    @Test
+    void aSubscriptionWhoseParkingTopicTheHostMayNotSeeIsNotTakenForANewOne() throws Exception {
+        Map<String, Object> client = Map.of(CommonClientConfigs.BOOTSTRAP_SERVERS_CONFIG, kafka.getBrokersAsString());
+        KafkaEventTopics topics = new KafkaEventTopics("unseen-");
+        AclBinding anothers = new AclBinding(
+            new ResourcePattern(ResourceType.TOPIC, topics.parkingTopic(ORDERS), PatternType.LITERAL),
+            new AccessControlEntry("User:another", "*", AclOperation.ALL, AclPermissionType.ALLOW));
+        try (Admin admin = Admin.create(client); KafkaProducer<String, String> producer = producer(client)) {
+            aHostThatRuns(topics, client, ORDERS);
+            admin.deleteConsumerGroups(List.of(topics.consumerGroup(ORDERS))).all().get();
+            producer.send(new ProducerRecord<>(topics.topicOf(ORDERS), 0,
+                Instant.now().minus(Duration.ofHours(2)).toEpochMilli(), "order-1", "waiting")).get();
+            admin.createAcls(List.of(anothers)).all().get();
+
+            assertThatThrownBy(() -> aHostThatRuns(topics, client, ORDERS)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("parking topic " + topics.parkingTopic(ORDERS))
+                .hasRootCauseInstanceOf(TopicAuthorizationException.class);
+
+            assertThat(admin.listConsumerGroupOffsets(topics.consumerGroup(ORDERS)).partitionsToOffsetAndMetadata().get())
+                .isEmpty();
+            admin.deleteAcls(List.of(anothers.toFilter())).all().get();
+            aHostThatRuns(topics, client, ORDERS);
+            assertThat(position(admin, topics, ORDERS)).isZero();
+        }
+    }
+
+    /** Of two hosts that bring a new subscription at the same time, the quicker one gives its group the start. */
+    @Test
+    void aGroupThatAnotherHostHasJoinedMeanwhileIsLeftToIt() throws Exception {
+        Map<String, Object> client = Map.of(CommonClientConfigs.BOOTSTRAP_SERVERS_CONFIG, kafka.getBrokersAsString());
+        KafkaEventTopics topics = new KafkaEventTopics("joined-");
+        String topic = topics.topicOf(ORDERS);
+        try (KafkaEventBroker broker = new KafkaEventBroker(Admin.create(client), topics, SETTINGS, Clock.systemUTC());
+                Admin admin = Admin.create(client);
+                KafkaConsumer<String, String> another = consumer(topics.consumerGroup(ORDERS), client)) {
+            broker.ensureEventTopics(Set.of("OrderPlaced"));
+            another.subscribe(List.of(topic));
+            long until = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+            while (another.assignment().isEmpty() && System.nanoTime() < until) {
+                another.poll(Duration.ofMillis(100));
+            }
+            assertThat(another.assignment()).hasSize(1);
+
+            broker.startGroups(List.of(ORDERS), Instant.now());
+
+            assertThat(admin.listConsumerGroupOffsets(topics.consumerGroup(ORDERS)).partitionsToOffsetAndMetadata().get())
+                .as("its position is what its members make it").isEmpty();
+        }
+    }
+
     /** Prepares the subscriptions as a host that starts does. */
     private static void aHostThatRuns(KafkaEventTopics topics, Map<String, Object> client,
             ConsumedSubscription... subscriptions) {
@@ -150,7 +243,7 @@ class KafkaNewSubscriptionStartTest {
         try (KafkaEventBroker broker = new KafkaEventBroker(Admin.create(client), topics, SETTINGS, Clock.systemUTC());
                 KafkaEventSubscriptionTransport host = new KafkaEventSubscriptionTransport(broker, topics, SETTINGS,
                     client, new KafkaTemplate<>(producers), new ObjectMapper(), Clock.systemUTC())) {
-            host.prepare(Set.of(), List.of(subscriptions));
+            List.of(subscriptions).forEach(host::prepare);
         } finally {
             producers.destroy();
         }
@@ -169,15 +262,19 @@ class KafkaNewSubscriptionStartTest {
         return new KafkaProducer<>(configs);
     }
 
-    private static List<String> read(String group, String topic, Map<String, Object> client) {
+    private static KafkaConsumer<String, String> consumer(String group, Map<String, Object> client) {
         Map<String, Object> configs = new HashMap<>(client);
         configs.put(ConsumerConfig.GROUP_ID_CONFIG, group);
         configs.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
         configs.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
         configs.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
         configs.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
+        return new KafkaConsumer<>(configs);
+    }
+
+    private static List<String> read(String group, String topic, Map<String, Object> client) {
         List<String> values = new ArrayList<>();
-        try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(configs)) {
+        try (KafkaConsumer<String, String> consumer = consumer(group, client)) {
             consumer.subscribe(List.of(topic));
             long until = System.currentTimeMillis() + 10_000;
             while (System.currentTimeMillis() < until && values.size() < 2) {
