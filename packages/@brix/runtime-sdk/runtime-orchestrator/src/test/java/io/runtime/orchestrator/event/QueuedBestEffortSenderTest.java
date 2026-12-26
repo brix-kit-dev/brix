@@ -24,7 +24,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.LockSupport;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.stream.IntStream;
 
@@ -37,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxTransport;
@@ -248,7 +251,6 @@ class QueuedBestEffortSenderTest {
 
     @Test
     void aHostThatStartsAgainSendsAgain() {
-        // Red in CI on 2026-12-27: the first start's thread had not run since stop() and took the second one's signal.
         send("event-1");
         await("sent", () -> broker.taken().size() == 1);
         broker.answer("event-1");
@@ -260,6 +262,33 @@ class QueuedBestEffortSenderTest {
 
         await("sent by the second start", () -> broker.taken().equals(List.of("event-1", "event-2")));
         assertEquals(Map.of("BEST_EFFORT_HOST_STOPPING", 1), dropped());
+    }
+
+    @Test
+    void aThreadOfTheFirstStartTakesNoSignalOfTheSecond() {
+        // CI ran into it once: the first start's thread had not run since stop(), still stood in the wait and took the
+        // signal of the next event. This one stands in for it: stop() does not interrupt it.
+        ReentrantLock lock = (ReentrantLock) ReflectionTestUtils.getField(sender, "lock");
+        Condition arrived = (Condition) ReflectionTestUtils.getField(sender, "arrived");
+        Thread late = new Thread(() -> {
+            lock.lock();
+            try {
+                arrived.awaitUninterruptibly();
+            } finally {
+                lock.unlock();
+            }
+        }, "late");
+        late.setDaemon(true);
+        late.start();
+        await("it waits", () -> LockSupport.getBlocker(late) == arrived);
+
+        sender.stop();
+        sender.start();
+        Thread second = (Thread) ReflectionTestUtils.getField(sender, "thread");
+        await("the second start's thread waits", () -> LockSupport.getBlocker(second) == arrived);
+        send("event-1");
+
+        await("sent", () -> broker.taken().equals(List.of("event-1")));
     }
 
     @Test
