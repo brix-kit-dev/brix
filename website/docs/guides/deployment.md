@@ -447,13 +447,34 @@ below, or the host sets `brix.runtime-shell.request-body-timeout` longer.
 These limits keep one slow caller from keeping a thread for long, not many slow callers from keeping all of them.
 
 So have the proxy in front of the host receive the whole body of a request before it passes the request on, with a
-limit on its size and on the time it takes to come. A proxy that handles many connections on a few threads, as nginx,
-Caddy and HAProxy do, holds a slow caller at little cost, and the host gets the body at once:
+limit on its size and on the time it takes to come, and let nobody reach the host past the proxy. A proxy that handles
+many connections on a few threads, as nginx, Caddy and HAProxy do, holds a slow caller at little cost, and the host gets
+the body at once:
 
 - nginx does so by default (`proxy_request_buffering on`); `client_max_body_size`, 1 MiB by default, limits the size,
-  and `client_body_timeout` each wait for the next bytes.
-- Caddy: `request_buffers` in `reverse_proxy`, at least as large as the host's limit, and `read_body` in the server's
-  `timeouts`.
+  and `client_body_timeout` each wait for the next bytes. It puts larger bodies on disk.
+- Caddy passes a body on as it comes, unless you set `request_buffers`, at least as large as the host's limit. It keeps
+  the bodies in memory: give it room for as many as may come at once.
+
+  ```caddyfile
+  {
+      servers {
+          timeouts {
+              read_body 30s
+          }
+      }
+  }
+
+  app.example.com {
+      request_body {
+          max_size 1MiB
+      }
+      reverse_proxy 127.0.0.1:8080 {
+          request_buffers 1MiB
+      }
+  }
+  ```
+
 - HAProxy: `option http-buffer-request` with `timeout http-request`; it waits for a body only until its buffer,
   `tune.bufsize`, is full.
 
@@ -668,7 +689,8 @@ caller.
 ## Security Checklist
 
 - [ ] **HTTPS only** - Configure TLS termination
-- [ ] **Whole requests** - The proxy receives a body before it passes the request on ([A Slow Caller](#a-slow-caller))
+- [ ] **Whole requests** - The proxy receives a body before it passes the request on, and nobody reaches the host past it
+      ([A Slow Caller](#a-slow-caller))
 - [ ] **Callers' addresses** - The host names its proxies, and only they reach its port ([Behind a Proxy](#behind-a-proxy))
 - [ ] **Operators' keys** - Each operator has a key of their own ([Who May Change Something](#who-may-change-something))
 - [ ] **Secrets management** - Use Kubernetes Secrets or Vault
