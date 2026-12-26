@@ -515,7 +515,8 @@ reads at most the limit and one byte more, and nothing at all when the request a
 An endpoint has two limits of its own. One that serves callers nobody has verified, whose `authentication.mode` is
 `anonymous` or `setup-token` as the sign-in of the platform's administrators is, takes 16 KiB: its requests are a few
 short fields. And no endpoint takes JSON of more than 100,000 tokens; each name, each value, and the start and the end of
-each object and array is one. Such a body is answered 413 with `endpoint.request_too_large`.
+each object and array is one. Such a body is answered 413 with `endpoint.request_too_large`. The hosted sign-in of the
+identity provider takes 16 KiB of JSON too.
 
 The time the host waits for a body has a limit too, 30 s in all unless `brix.runtime-shell.request-body-timeout` says
 otherwise. Only the time its reads wait for the next bytes counts, not the time the host spends on what has come; over a

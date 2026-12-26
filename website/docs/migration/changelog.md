@@ -2575,6 +2575,7 @@ All notable changes to Brix Framework are documented here.
     take neither and answer 415 as before. See [Host settings](../guides/endpoints.md#host-settings-and-meters).
 - **A sign-in takes a body of 16 KiB at most** (root BRX-RS-MANIFEST-022; standard-link plan point 4a of 22, D400). So
   does every endpoint whose `authentication.mode` is `anonymous` or `setup-token`: their requests are a few short fields.
+  So does the hosted sign-in of the identity provider, with its session interface for the console (point 4b).
   No endpoint takes JSON of more than 100,000 tokens any more, and the servlet container takes forms of 64 KB at most
   where Spring Boot let them be 2 MB. A body over a limit is answered 413, as one longer than the host takes.
   - To do: only for a host whose own controllers take longer forms. Set `server.tomcat.max-http-form-post-size`.

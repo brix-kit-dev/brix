@@ -376,6 +376,11 @@ public class IdentityProviderAutoConfiguration {
     }
 
     @Bean
+    ShortBodies identityProviderShortBodies() {
+        return new ShortBodies();
+    }
+
+    @Bean
     BffSessionStore identityProviderBffSessions(EncryptedStateStore store, IdentityProviderProperties properties) {
         return new BffSessionStore(store, properties.getSession().getIdleTimeout(), CLOCK);
     }
