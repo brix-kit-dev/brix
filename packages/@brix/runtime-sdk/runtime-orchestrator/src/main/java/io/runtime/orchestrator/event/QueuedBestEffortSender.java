@@ -188,6 +188,9 @@ public final class QueuedBestEffortSender implements BestEffortEventSender, Smar
             heldBytes = 0;
             sending = thread;
             thread = null;
+            // It stops waiting here and not when it next runs: until then it would take the signal of the first event
+            // that comes after another start, and the new thread would sleep on.
+            arrived.signalAll();
         } finally {
             lock.unlock();
         }

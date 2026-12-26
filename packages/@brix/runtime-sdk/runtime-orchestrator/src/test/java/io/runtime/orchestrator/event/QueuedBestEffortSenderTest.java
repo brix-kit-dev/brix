@@ -248,6 +248,7 @@ class QueuedBestEffortSenderTest {
 
     @Test
     void aHostThatStartsAgainSendsAgain() {
+        // Red in CI on 2026-12-27: the first start's thread had not run since stop() and took the second one's signal.
         send("event-1");
         await("sent", () -> broker.taken().size() == 1);
         broker.answer("event-1");
