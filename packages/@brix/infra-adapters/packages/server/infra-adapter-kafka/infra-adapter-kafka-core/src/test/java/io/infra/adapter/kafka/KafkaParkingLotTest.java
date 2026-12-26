@@ -628,7 +628,7 @@ class KafkaParkingLotTest {
     private KafkaParkingLot read(KafkaParkingLot lot) {
         lot.watch(INVOICES);
         lot.watch(RECEIPTS);
-        await("the host read the parking topics", () -> knows(lot));
+        await("the host read both parking topics", () -> knows(lot) && lot.unreadFor(RECEIPTS).isZero());
         return lot;
     }
 
