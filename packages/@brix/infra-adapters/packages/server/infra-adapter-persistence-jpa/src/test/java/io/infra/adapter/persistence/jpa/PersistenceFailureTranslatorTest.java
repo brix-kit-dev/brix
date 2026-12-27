@@ -185,6 +185,7 @@ class PersistenceFailureTranslatorTest {
         specific.put(sql("23505"), Code.UNIQUE_CONSTRAINT_VIOLATION);
         specific.put(sql("23502"), Code.DATA_INTEGRITY_VIOLATION);
         specific.put(sql("55P03"), Code.LOCK_TIMEOUT);
+        specific.put(sql("40P01"), Code.LOCK_TIMEOUT);
         specific.put(sql("25006"), Code.READ_ONLY_VIOLATION);
         specific.put(sql("57014"), Code.TIMEOUT);
         specific.put(new OptimisticLockingFailureException("stale"), Code.OPTIMISTIC_LOCK_CONFLICT);

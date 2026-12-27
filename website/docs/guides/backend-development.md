@@ -608,6 +608,11 @@ nothing done after it can commit, and a delivery waits for a database that is go
 A write reaches the database when the unit of work flushes, at its commit unless you flush first. To answer a caller
 with a code of your own, check first, for instance that a referenced entity exists, rather than wait for a constraint.
 
+One flush writes the rows you changed in an order of its own, not in the order you changed them. So when one row gives
+up a unique value that another one takes, such as the mark of the default address, write the first with `saveAndFlush`
+before you change the second. Otherwise the second may come first, and then the call fails with
+`persistence.unique_constraint_violation` however often it is tried.
+
 ### Row locks
 
 A row that a unit of work updates, deletes or reads with `@Lock(LockModeType.PESSIMISTIC_WRITE)` stays locked until the
@@ -627,13 +632,17 @@ call fails with `persistence.lock_timeout`, which may be tried again. These habi
 
   To learn the ids, select only the ids. A row that you read before without a lock keeps what it had then: your change
   fails with `persistence.optimistic_lock_conflict`, or, without `@Version`, overwrites the other call's. Then change
-  the rows as you like, one by one or with a `@Modifying` query on the same ids. To sort only the changes does not help:
-  the updates leave in the order in which you read the rows, and `findAllById` promises none. A `@Modifying` query
-  alone locks its rows in the order the database happens to find them.
+  the rows as you like, one by one or with a `@Modifying` query on the same ids. A call that locks its rows so is safe
+  from the others that do so too, not from one that changes the same rows without it.
+
+  Without such locks, only the rows that one flush updates are locked in one order: by the full name of their entity
+  class, then by id, whatever the order you read them in. Rows you delete, and rows an earlier flush wrote, are locked
+  in the order of your calls, and a `@Modifying` query alone locks its rows in the order the database happens to find
+  them. Your query's `ORDER BY` and a flush put numbers in the same order; a `UUID` or a text they may not.
 - **Take tables in one order, too.** When a call changes rows of several tables, lock them with such queries table by
-  table, in the same order in every call, such as the order before its items. Reading a row does not lock it, and a
-  change you make to it is written only when the unit of work flushes: after the rows your queries have locked and
-  after any `@Modifying` query, even when your code changed it first.
+  table, in the same order in every call, such as the order before its items, and before you change any of them. Reading
+  a row does not lock it, and changing it does not either: the unit of work locks it when it writes the change, which is
+  at its end, with `saveAndFlush`, before a query on a table you have changed, and before one with `flushAutomatically`.
 - **Add new rows in the order of their unique key.** A new row whose key another call is adding waits for that call.
   Hibernate inserts in the order of your `save` calls, before it writes any change.
 - **Do not wait for what comes after you.** PostgreSQL cannot see such a wait, so it does not end it. When the runtime

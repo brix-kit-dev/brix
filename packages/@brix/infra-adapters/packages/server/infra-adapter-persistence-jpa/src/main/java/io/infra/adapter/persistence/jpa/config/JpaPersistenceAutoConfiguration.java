@@ -306,4 +306,23 @@ public class JpaPersistenceAutoConfiguration {
             return properties -> properties.put(AvailableSettings.JAKARTA_NON_JTA_DATASOURCE, lazy);
         }
     }
+
+    /**
+     * A flush writes the rows that were changed by the full name of their entity class and then by id, whatever the
+     * order they were read in, so two units of work that change some of the same rows, each in one flush, lock them in
+     * one order and do not deadlock (standard-link plan item 10 of 22). Only the updates of one flush are ordered: what
+     * an owner deletes, writes in an earlier flush or changes with a bulk statement keeps the order of its own calls.
+     *
+     * <p>A Host that sets {@code spring.jpa.properties.hibernate.order_updates} itself keeps its value. An environment
+     * variable cannot set it: Spring Boot makes {@code hibernate.order.updates} of its name.</p>
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(HibernatePropertiesCustomizer.class)
+    static class FlushOrderConfiguration {
+
+        @Bean
+        HibernatePropertiesCustomizer changedRowsInTheOrderOfTheirIds() {
+            return properties -> properties.putIfAbsent(AvailableSettings.ORDER_UPDATES, true);
+        }
+    }
 }

@@ -429,10 +429,10 @@ A persistence failure answers at the status of its code's category:
 | Code | Status | When |
 |---|---|---|
 | `persistence.unique_constraint_violation` | 409 | A unique constraint refused the write: a duplicate |
-| `persistence.optimistic_lock_conflict`, `persistence.lock_timeout` | 409 | Another write to the same row came first, or held its lock too long: try again |
+| `persistence.optimistic_lock_conflict`, `persistence.lock_timeout` | 409 | Another write to the same row came first, or two calls waited for each other's rows and the database ended this one: try again |
 | `persistence.entity_not_found` | 404 | An entity the call names does not exist |
 | `persistence.unavailable` | 503 | The database cannot be reached, gave no connection or did not answer in time. If it was the commit that got no answer, the writes may be there |
-| `persistence.timeout` | 504 | A statement or a unit of work ran past a limit of its own before the call's deadline. From that on the answer is `endpoint.deadline_exceeded` |
+| `persistence.timeout` | 504 | A statement or a unit of work ran past a limit of its own before the call's deadline. From that on the answer is `endpoint.deadline_exceeded`, also when the call waited for a row that another one had locked |
 | `persistence.data_integrity_violation` | 500 | Another constraint refused the write: a foreign key, a not-null or a check. The platform cannot tell a caller's mistake from a handler that did not check its input: check first and throw a code of your own |
 | `persistence.unit_of_work_missing`, `persistence.read_only_violation`, `persistence.tenant_scope_required`, `persistence.tenant_scope_violation`, `persistence.repository_rejected`, `persistence.failure` | 500 | A defect of the plugin or the platform |
 

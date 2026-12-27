@@ -2632,6 +2632,14 @@ All notable changes to Brix Framework are documented here.
     [Rights at the Brokers](../guides/deployment.md#rights-at-the-brokers).
   - `JdbcOutboxMessageStore` takes the id of the plugin the outbox belongs to. `KafkaClientSettings.production()` replaces
     `minimumPartitions()`, and `KafkaEventBroker` takes it in place of the number.
+- **The rows a unit of work changed are written in the order of their ids** (standard-link plan item 10 of 22).
+  Hibernate wrote them in the order they had been read in. Two units of work that changed the same two rows after they
+  had read them the other way round could each lock one and wait for the other, and PostgreSQL ended one of them with
+  `persistence.lock_timeout`. The platform now turns `hibernate.order_updates` on, so one waits for the other and both
+  succeed. Rows that are deleted, locked by a query or written before the commit keep the order of the calls: see
+  [Row locks](../guides/backend-development.md#row-locks). A host that sets
+  `spring.jpa.properties.hibernate.order_updates` itself keeps its value. To do: a unit of work in which one row gives
+  up a unique value and another takes it writes the first with `saveAndFlush` before it changes the second.
 
 ---
 
