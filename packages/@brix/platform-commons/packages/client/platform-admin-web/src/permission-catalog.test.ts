@@ -2,14 +2,15 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { PLATFORM_ADMIN_PERMISSIONS, PLATFORM_ROLE_CODE } from './constants';
+import { PLATFORM_ADMIN_PERMISSIONS, PLATFORM_AUDIT_ACTIONS, PLATFORM_ROLE_CODE } from './constants';
 import { PLATFORM_ADMIN_UI_MANIFEST, type PlatformAdminMenuDeclaration } from './ui-manifest';
 
 /*
  * The platform permission and role IDs are defined once, in the versioned contract platform-auth-api
  * (io.brix.platform.auth.api.PermissionCode and RoleCode; super-admin BRX-SA-AUTH-006). This console mirrors them in
  * constants.ts, so this test reads the Java sources and compares (standard-link plan queue item 18, D160). CI runs it
- * in Architecture Check's "Platform console architecture test" job.
+ * in Architecture Check's "Platform console architecture test" job. The audit actions are mirrored the same way, from
+ * platform-audit-api's PlatformAuditActions.
  */
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const packageDir = dirname(srcDir);
@@ -17,6 +18,9 @@ const serverDir = join(packageDir, '..', '..', 'server');
 const contractDir = join(serverDir, 'platform-auth-api', 'src', 'main', 'java', 'io', 'brix', 'platform', 'auth', 'api');
 const platformPermissionsSource = join(
   serverDir, 'platform-auth', 'src', 'main', 'java', 'io', 'brix', 'platform', 'auth', 'PlatformPermissions.java');
+const auditActionsSource = join(
+  serverDir, 'platform-audit', 'platform-audit-api', 'src', 'main', 'java', 'io', 'brix', 'platform', 'audit', 'api',
+  'PlatformAuditActions.java');
 
 /** A Java class's `public static final String NAME = "value";` constants, by name. */
 function javaConstants(file: string): Record<string, string> {
@@ -87,5 +91,13 @@ describe('platform permission catalog', () => {
         .filter(({ line }) => /['"`]platform:[a-z-]+:[a-z-]+/.test(line))
         .map(({ at }) => at));
     expect(bare).toEqual([]);
+  });
+});
+
+describe('platform audit action catalog', () => {
+  it('mirrors PlatformAuditActions constant for constant', () => {
+    const actions = javaConstants(auditActionsSource);
+    expect(Object.keys(actions).length).toBeGreaterThan(0);
+    expect(PLATFORM_AUDIT_ACTIONS).toEqual(actions);
   });
 });

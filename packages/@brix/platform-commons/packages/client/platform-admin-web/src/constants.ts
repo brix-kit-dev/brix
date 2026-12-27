@@ -9,16 +9,15 @@
  * Mirrors the backend Java constants:
  *   - `io.brix.platform.auth.api.PermissionCode`
  *   - `io.brix.platform.auth.api.RoleCode`
- *   - `io.brix.platform.auth.AuditAction`
+ *   - `io.brix.platform.audit.api.PlatformAuditActions`
  *
  * Architectural rule (SSOT §11 R-3):
  *   Pages/Hooks MUST reference these constants — never bare strings.
  *   This file is the single front-end source of truth for those values.
- *   The permission and role IDs are checked against the Java catalog:
- *   `permission-catalog.test.ts` reads `PermissionCode` and `RoleCode`,
- *   compares them constant for constant and finds permission IDs written
- *   as bare strings; CI runs it in Architecture Check's console job. The
- *   audit actions are not checked yet.
+ *   The permission and role IDs and the audit actions are checked against
+ *   the Java catalogs: `permission-catalog.test.ts` reads the three classes
+ *   above, compares them constant for constant and finds permission IDs
+ *   written as bare strings; CI runs it in Architecture Check's console job.
  *
  * @module @brix-sdk/platform-admin-web/constants
  */
@@ -73,7 +72,7 @@ export type PlatformRoleCode =
   (typeof PLATFORM_ROLE_CODE)[keyof typeof PLATFORM_ROLE_CODE];
 
 /* ======================================================================== *
- * Audit Action Codes (must match `io.brix.platform.auth.AuditAction`)
+ * Audit Action Codes (must match `io.brix.platform.audit.api.PlatformAuditActions`)
  * ======================================================================== */
 
 export const PLATFORM_AUDIT_ACTIONS = Object.freeze({
