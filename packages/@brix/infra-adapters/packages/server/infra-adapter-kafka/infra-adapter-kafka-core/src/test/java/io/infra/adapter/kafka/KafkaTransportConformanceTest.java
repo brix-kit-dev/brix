@@ -505,6 +505,13 @@ class KafkaTransportConformanceTest extends EventTransportConformance {
         }
 
         @Override
+        public OutboxTransport delivering() {
+            // A new subscription takes what is sent once it has fixed where it starts.
+            await("the subscriptions are consumed", group::isReady);
+            return gated;
+        }
+
+        @Override
         public void sendAtOnce(CanonicalOutboxMessage message, int copies) {
             atOnce(copies, () -> sender.publish(message));
         }

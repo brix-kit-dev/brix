@@ -16,6 +16,7 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxRelay;
 import io.runtime.orchestrator.outbox.OutboxRelayManagedResource;
 import io.runtime.orchestrator.outbox.OutboxRelayMetrics;
+import io.runtime.orchestrator.outbox.OutboxTransport;
 
 /**
  * The in-process transport passes the transport conformance suite (Kafka design §4.6): the relay hands each
@@ -91,8 +92,13 @@ class InProcessTransportConformanceTest extends EventTransportConformance {
             }
 
             @Override
+            public OutboxTransport delivering() {
+                return new InProcessEventTransport(world.newDelivery());
+            }
+
+            @Override
             public void sendAtOnce(CanonicalOutboxMessage message, int copies) {
-                InProcessEventTransport transport = new InProcessEventTransport(world.newDelivery());
+                OutboxTransport transport = delivering();
                 atOnce(copies, () -> transport.publish(message));
             }
 

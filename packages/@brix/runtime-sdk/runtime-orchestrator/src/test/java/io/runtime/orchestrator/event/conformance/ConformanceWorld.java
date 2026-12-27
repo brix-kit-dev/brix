@@ -284,7 +284,8 @@ public final class ConformanceWorld {
 
     /**
      * Returns a world whose event type is BEST_EFFORT and whose subscription keeps no inbox (root
-     * BRX-RS-MANIFEST-025). The subscriber owns no persistence, so its handler runs outside any unit of work.
+     * BRX-RS-MANIFEST-025). The subscriber owns no persistence, so its handler runs outside any unit of work. Its
+     * events have no outbox either: a test hands what {@link #message} returns to the host's sender.
      *
      * @return the world
      */

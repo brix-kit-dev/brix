@@ -431,7 +431,7 @@ class EventsEndpointTest {
     void aSubscriptionWithoutAnInboxOnlyReleasesWhatIsDiscarded() {
         // Root BRX-RS-MANIFEST-025: it recognises no event, so one that arrives again is handled.
         ConformanceWorld repeatable = ConformanceWorld.withoutInbox();
-        broker.park(repeatable.publish("event-1", "member-1", ConformanceWorld.TENANT, 1));
+        broker.park(repeatable.message("event-1", "member-1", ConformanceWorld.TENANT, 1));
 
         WebEndpointResponse<EventsEndpoint.Outcome> discard = new EventsEndpoint(() -> broker, repeatable::newDelivery,
             () -> audit).discard(NAME, "event-1", "superseded by event-2", ALICE);

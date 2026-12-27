@@ -34,14 +34,17 @@ import org.springframework.boot.actuate.endpoint.SecurityContext;
 
 import io.runtime.orchestrator.command.CommandDelivery;
 import io.runtime.orchestrator.command.CommandMessages;
+import io.runtime.orchestrator.event.BestEffortEventMetrics;
 import io.runtime.orchestrator.event.EventDelivery;
 import io.runtime.orchestrator.event.EventSubscriptionTransport;
 import io.runtime.orchestrator.event.MessagePayloads;
 import io.runtime.orchestrator.event.PayloadLimit;
+import io.runtime.orchestrator.event.QueuedBestEffortSender;
 import io.runtime.orchestrator.event.SubscriptionDelivery;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.MessageOperators;
 import io.runtime.orchestrator.outbox.OutboxEndpoint;
+import io.runtime.orchestrator.outbox.OutboxTransport;
 import io.runtime.orchestrator.persistence.PolicyUseRecord;
 import io.runtime.orchestrator.persistence.TenantAccessPolicy;
 import io.runtime.orchestrator.persistence.TenantScope;
@@ -118,6 +121,12 @@ public abstract class EventTransportConformance {
 
         /** The world the harness delivers. */
         ConformanceWorld world();
+
+        /**
+         * The transport of the harness, which has been started, once what it is given reaches the world's subscription:
+         * the relay sends through it, and so does the host's queue of BEST_EFFORT events, which have no outbox.
+         */
+        OutboxTransport delivering();
 
         /**
          * The broker transport whose parked commands a command's status counts, or {@code null} when the transport
@@ -1057,17 +1066,25 @@ public abstract class EventTransportConformance {
         // Root BRX-RS-MANIFEST-025: a BEST_EFFORT subscription may keep no inbox, and then nothing skips an event
         // delivered again (MESSAGE-020 promises BEST_EFFORT no more than that).
         useWorld(ConformanceWorld.withoutInbox());
-        world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1);
-        world.publish("event-1", "member-1", ConformanceWorld.TENANT, 1);
-
         harness.start();
+        OutboxTransport transport = harness.delivering();
+        QueuedBestEffortSender sender = new QueuedBestEffortSender(() -> transport, BestEffortEventMetrics.NOOP);
+        sender.start();
+        try {
+            CanonicalOutboxMessage event = world.message("event-1", "member-1", ConformanceWorld.TENANT, 1);
+            sender.send(event);
+            sender.send(event);
 
-        await("both deliveries are handled", () -> world.handledIds().size() == 2);
-        settle();
+            await("both deliveries are handled", () -> world.handledIds().size() == 2);
+            settle();
+        } finally {
+            sender.stop();
+        }
         assertEquals(List.of("event-1", "event-1"), world.handledIds());
         assertEquals(0, world.duplicates());
         assertEquals(TenantScope.tenant(ConformanceWorld.TENANT), world.handled().get(0).scope());
         assertTrue(harness.parked().isEmpty());
+        assertTrue(world.outbox().isEmpty(), "a BEST_EFFORT event goes to its sender without an outbox");
     }
 
     @Test

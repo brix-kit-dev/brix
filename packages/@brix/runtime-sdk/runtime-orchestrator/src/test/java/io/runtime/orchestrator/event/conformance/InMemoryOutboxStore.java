@@ -21,6 +21,7 @@ import io.runtime.orchestrator.outbox.OutboxBacklogSnapshot;
 import io.runtime.orchestrator.outbox.OutboxMessageState;
 import io.runtime.orchestrator.outbox.OutboxMessageStore;
 import io.runtime.orchestrator.outbox.ParkedOutboxMessage;
+import io.runtime.sdk.event.EventReliability;
 
 /**
  * An owner outbox in memory, with the claim, lease, retry and park rules of the JDBC store: what has been due longest
@@ -35,12 +36,21 @@ public final class InMemoryOutboxStore implements OutboxMessageStore {
     private final List<Row> rows = new ArrayList<>();
 
     /**
-     * Holds a message, as the owner's bus writes it in the owner's unit of work.
+     * Holds a message, as the owner's bus writes it in the owner's unit of work. A BEST_EFFORT event has no row: the
+     * owner's bus hands it to its sender (root BRX-RS-MESSAGE-033, item 1), and PostgreSQL refuses one.
      *
      * @param message the message
      */
     public synchronized void append(CanonicalOutboxMessage message) {
+        if (EventReliability.BEST_EFFORT.name().equals(message.reliability())) {
+            throw new IllegalArgumentException("a BEST_EFFORT event goes to its sender without an outbox");
+        }
         rows.add(new Row(message));
+    }
+
+    /** Whether no message was ever written here. */
+    public synchronized boolean isEmpty() {
+        return rows.isEmpty();
     }
 
     @Override
