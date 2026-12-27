@@ -85,14 +85,9 @@
             <artifactId>jjwt-impl</artifactId>
             <scope>runtime</scope>
         </dependency>
-        <dependency>
-            <groupId>io.jsonwebtoken</groupId>
-            <artifactId>jjwt-jackson</artifactId>
-            <scope>runtime</scope>
-        </dependency>
 
-        <!-- Jackson Databind: required by JwtIssuerCapability impl
-             (safe JSON serialization to prevent claim injection). -->
+        <!-- Jackson Databind: writes a token's claims (safe JSON serialization to prevent claim injection) and reads
+             them for JJWT, which so needs no JSON module of its own (jjwt-jackson, Jackson 2). -->
         <dependency>
             <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>

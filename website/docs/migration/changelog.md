@@ -2703,6 +2703,11 @@ All notable changes to Brix Framework are documented here.
 - **A unit of work fails when a read-only section inside it refused a write, also when your code caught the refusal** (plan
   item 17 of 22, D413): `persistence.read_only_violation`. It rolled everything back before, too, and told its caller that
   the work was done.
+- **A token is read with the platform's JSON library** (standard-link plan point 20a). The library that checks tokens
+  brought a reader of its own, with other settings than the host's. A token with anything after its JSON is malformed
+  now, as one that names a member twice was. The log names the kind of error of a refused token, no longer the library's
+  message. `platform-auth` does not bring `jjwt-jackson` any more: a host that signs or reads tokens with JJWT itself
+  names it in its own `pom.xml`.
 
 ---
 

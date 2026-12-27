@@ -3,6 +3,7 @@ package io.brix.platform.auth.jwt;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -26,10 +27,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import io.brix.platform.auth.PlatformPermissions;
 import io.brix.platform.auth.context.AuthenticatedUser;
@@ -47,6 +54,8 @@ import io.runtime.sdk.capability.JwtIssuerCapability.PlatformAdminTokenRequest;
 import io.runtime.sdk.capability.TenantAccessCapability;
 
 class JwtIssuerCapabilityImplTest {
+
+    private static final String RS256 = "{\"alg\":\"RS256\",\"typ\":\"JWT\"}";
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -504,6 +513,91 @@ class JwtIssuerCapabilityImplTest {
     }
 
     @Test
+    void aTokenIsReadAsARequestIs(@TempDir Path tempDir) throws Exception {
+        // Standard-link plan §11.1, point 20a: the host's reader keeps no name for the next time, and takes none twice.
+        JwtProperties properties = new JwtProperties();
+        TestKeys keys = writeKeys(tempDir);
+        properties.setPublicKeyPath(keys.publicKeyPath().toUri().toString());
+        JwtValidator validator = host(properties);
+        Map<String, Object> claims = platformClaims(properties);
+        claims.put("permissions", List.of(Map.of("a name of the caller's", true)));
+
+        // Of all the names in a token only those within a claim come back out: a reader that keeps them gives the same one.
+        assertNotSame(nameInAPermission(validator.validate(signed(keys, claims))),
+            nameInAPermission(validator.validate(signed(keys, claims))));
+
+        String twice = "{\"alg\":\"RS256\",\"typ\":\"JWT\",\"typ\":\"JWT\"}";
+        assertRefused(validator, signed(keys, twice, platformClaims(properties)), Reason.MALFORMED, twice);
+        assertRefused(validator, signed(keys, "[]", platformClaims(properties)), Reason.MALFORMED, "no object");
+        assertRefused(validator, signed(keys, "null", platformClaims(properties)), Reason.MALFORMED, "null");
+        String more = "{\"alg\":\"RS256\"} x";
+        assertRefused(validator, signed(keys, more, platformClaims(properties)), Reason.MALFORMED, more);
+        String subTwice = "{\"sub\":\"41\"," + objectMapper.writeValueAsString(platformClaims(properties)).substring(1);
+        assertRefused(validator, signed(keys, RS256, subTwice), Reason.UNSUPPORTED, subTwice);
+    }
+
+    @Test
+    void aForgedOrExpiredTokenIsRefused(@TempDir Path tempDir) throws Exception {
+        // Standard-link plan §11.1, point 20a: what the reader reads decides which key, whose token and until when.
+        JwtProperties properties = new JwtProperties();
+        TestKeys keys = writeKeys(tempDir);
+        properties.setPublicKeyPath(keys.publicKeyPath().toUri().toString());
+        JwtValidator validator = host(properties);
+        Map<String, Object> claims = platformClaims(properties);
+        String[] good = signed(keys, claims).split("\\.");
+        assertEquals("42", validator.validate(String.join(".", good)).getUserId());
+
+        claims.put("exp", Instant.now().getEpochSecond() - properties.getClockSkewSeconds() - 5);
+        assertRefused(validator, signed(keys, claims), Reason.EXPIRED, "expired");
+        claims = platformClaims(properties);
+        claims.put("iss", "https://login.example.invalid");
+        assertRefused(validator, signed(keys, claims), Reason.INVALID, "another issuer");
+        claims = platformClaims(properties);
+        claims.put("sub", "43");
+        String changed = signed(keys, claims).split("\\.")[1];
+        assertRefused(validator, good[0] + "." + changed + "." + good[2], Reason.INVALID_SIGNATURE, "changed");
+        assertRefused(validator, encoded("{\"alg\":\"none\"}") + "." + good[1] + ".", Reason.UNSUPPORTED, "unsigned");
+        // The public key, which everybody may have, used as a shared secret.
+        String input = encoded("{\"alg\":\"HS256\"}") + "." + good[1];
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(Files.readAllBytes(keys.publicKeyPath()), "HmacSHA256"));
+        assertRefused(validator, input + "." + encoded(mac.doFinal(input.getBytes(StandardCharsets.US_ASCII))),
+            Reason.UNSUPPORTED, "signed with the public key");
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void whatACallerWritesIntoATokenStaysOutOfTheLog(@TempDir Path tempDir, CapturedOutput log) throws Exception {
+        // Standard-link plan §11.1, point 20a: the library's messages repeat the token's header.
+        JwtProperties properties = new JwtProperties();
+        properties.setPublicKeyPath(writeKeys(tempDir).publicKeyPath().toUri().toString());
+        JwtValidator validator = host(properties);
+
+        for (String header : List.of("{\"alg\":\"none\",\"x\":\"\\na line of the caller\"}",
+                "{\"alg\":\"a line of the caller\"}", "{\"a line of the caller\":1,\"a line of the caller\":2}",
+                "a line of the caller")) {
+            assertThrows(JwtValidator.JwtValidationException.class,
+                () -> validator.validate(encoded(header) + "." + encoded("{}") + "."), header);
+        }
+
+        assertTrue(log.getOut().contains("Unsupported token"), log.getOut());
+        assertFalse(log.getOut().contains("a line of the caller"), log.getOut());
+    }
+
+    @Test
+    void aPrefixAloneIsNoToken(@TempDir Path tempDir) throws Exception {
+        JwtProperties properties = new JwtProperties();
+        properties.setPublicKeyPath(writeKeys(tempDir).publicKeyPath().toUri().toString());
+
+        assertRefused(host(properties), "Bearer  ", Reason.EMPTY, "blank");
+    }
+
+    private static Object nameInAPermission(AuthenticatedUser user) {
+        List<?> permissions = user.getPermissions();
+        return ((Map<?, ?>) permissions.get(0)).keySet().iterator().next();
+    }
+
+    @Test
     void aHostVerifiesTokensOnlyWithItsIdentityAndTenantModules(@TempDir Path tempDir) throws Exception {
         // Convergence list point 45m-2 (finding N12 of 45i's review): without either module the host skipped, without a
         // word, the checks that end a token before it expires: a password change, a member or a principal disabled.
@@ -714,6 +808,22 @@ class JwtIssuerCapabilityImplTest {
     }
 
     private String signed(TestKeys keys, Map<String, Object> claims) throws Exception {
+        return signed(keys, RS256, claims);
+    }
+
+    private String signed(TestKeys keys, String header, Map<String, Object> claims) throws Exception {
+        return signed(keys, header, objectMapper.writeValueAsString(claims));
+    }
+
+    private static String encoded(String text) {
+        return encoded(text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String encoded(byte[] bytes) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    private static String signed(TestKeys keys, String header, String payload) throws Exception {
         String pem = Files.readString(keys.privateKeyPath(), StandardCharsets.US_ASCII)
                 // Strips the PEM header from a key the test generated.
                 .replace("-----BEGIN PRIVATE KEY-----", "") // gitleaks:allow
@@ -721,13 +831,11 @@ class JwtIssuerCapabilityImplTest {
                 .replaceAll("\\s", "");
         java.security.PrivateKey key = KeyFactory.getInstance("RSA")
                 .generatePrivate(new PKCS8EncodedKeySpec(Base64.getDecoder().decode(pem)));
-        Base64.Encoder url = Base64.getUrlEncoder().withoutPadding();
-        String input = url.encodeToString("{\"alg\":\"RS256\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8))
-                + "." + url.encodeToString(objectMapper.writeValueAsBytes(claims));
+        String input = encoded(header) + "." + encoded(payload);
         Signature signature = Signature.getInstance("SHA256withRSA");
         signature.initSign(key);
         signature.update(input.getBytes(StandardCharsets.US_ASCII));
-        return input + "." + url.encodeToString(signature.sign());
+        return input + "." + encoded(signature.sign());
     }
 
     private Map<String, Object> decodePart(String token, int index) throws Exception {

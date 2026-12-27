@@ -17,6 +17,7 @@ package io.brix.platform.auth.jwt;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyFactory;
 import java.security.NoSuchAlgorithmException;
@@ -26,6 +27,7 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -45,10 +47,17 @@ import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.MalformedJwtException;
 import io.jsonwebtoken.UnsupportedJwtException;
+import io.jsonwebtoken.io.AbstractDeserializer;
 import io.jsonwebtoken.security.SignatureException;
 import io.runtime.sdk.capability.IdentityAccountCapability;
 import io.runtime.sdk.capability.JwtIssuerCapability;
 import io.runtime.sdk.capability.TenantAccessCapability;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.core.TokenStreamFactory;
+import tools.jackson.core.json.JsonFactory;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectReader;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * JWT Validator
@@ -99,17 +108,17 @@ public class JwtValidator {
      * @throws JwtValidationException Thrown when validation fails
      */
     public AuthenticatedUser validate(String token) throws JwtValidationException {
+        // Remove Bearer prefix
+        if (token != null && token.startsWith("Bearer ")) {
+            token = token.substring(7);
+        }
         if (token == null || token.isBlank()) {
             throw new JwtValidationException("Token is empty", JwtValidationException.Reason.EMPTY);
         }
 
-        // Remove Bearer prefix
-        if (token.startsWith("Bearer ")) {
-            token = token.substring(7);
-        }
-
         try {
             Claims claims = Jwts.parser()
+                    .json(new TokenJson())
                     .verifyWith(publicKey)
                     .requireIssuer(properties.getIssuer())
                     .clockSkewSeconds(properties.getClockSkewSeconds())
@@ -123,18 +132,37 @@ public class JwtValidator {
             logger.debug("Token expired: {}", e.getMessage());
             throw new JwtValidationException("Token has expired", JwtValidationException.Reason.EXPIRED);
         } catch (SignatureException e) {
-            logger.warn("Invalid token signature: {}", e.getMessage());
+            // Only the kind of error, here and below: the library's messages repeat what the caller wrote.
+            logger.warn("Invalid token signature: {}", e.getClass().getSimpleName());
             throw new JwtValidationException("Invalid token signature", JwtValidationException.Reason.INVALID_SIGNATURE);
         } catch (MalformedJwtException e) {
-            logger.warn("Malformed token: {}", e.getMessage());
+            logger.warn("Malformed token: {}", e.getClass().getSimpleName());
             throw new JwtValidationException("Malformed token", JwtValidationException.Reason.MALFORMED);
         } catch (UnsupportedJwtException e) {
-            logger.warn("Unsupported token: {}", e.getMessage());
+            logger.warn("Unsupported token: {}", e.getClass().getSimpleName());
             throw new JwtValidationException("Unsupported token", JwtValidationException.Reason.UNSUPPORTED);
         } catch (JwtException e) {
-            logger.warn("Token validation failed: {}", e.getMessage());
-            throw new JwtValidationException("Token validation failed: " + e.getMessage(), 
-                    JwtValidationException.Reason.INVALID);
+            logger.warn("Token validation failed: {}", e.getClass().getSimpleName());
+            throw new JwtValidationException("Token validation failed", JwtValidationException.Reason.INVALID);
+        }
+    }
+
+    /**
+     * Reads a token's JSON, its header before the signature is checked, as the host reads a request's: the platform's
+     * JSON library, and no name kept for the next time. A name written twice makes it no token, nor is it one with
+     * more after its JSON.
+     */
+    private static final class TokenJson extends AbstractDeserializer<Map<String, ?>> {
+
+        private static final ObjectReader JSON = JsonMapper.builder(JsonFactory.builder()
+                .disable(TokenStreamFactory.Feature.CANONICALIZE_PROPERTY_NAMES)
+                .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build())
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .build().readerForMapOf(Object.class);
+
+        @Override
+        protected Map<String, ?> doDeserialize(Reader json) {
+            return JSON.readValue(json);
         }
     }
 
