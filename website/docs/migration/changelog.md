@@ -323,6 +323,10 @@ All notable changes to Brix Framework are documented here.
   as it does a bootstrap session: 401 where a caller must sign in, and the log warns. An endpoint with `policyRef: platform-token` must declare
   `tenantContext.mode: forbidden`; with `optional` the host does not start. The platform signs no such token, and none
   of its endpoints declared `optional`.
+- **The build refuses `@ManyToMany` and `@JoinTable`** (root 3.7.0, BRX-RS-DATA-024 item 1; standard-link plan point
+  22a). Their table has no `tenant_id`, so the persistence adapter refused such an entity when the plugin started. The
+  plugin profile says so in the build now. Map a link as an entity with its `tenant_id`. No module of either repository
+  used one of the two.
 - **An endpoint handler reads its caller, tenant and trace as a query handler does** (root §5.4, BRX-RS-MANIFEST-021;
   standard-link plan item 18 of 22, D414). `EndpointInvocation` has `caller()` (`CallerIdentity`), `scope()`
   (`InvocationScope`) and `trace()` (`TraceContext`), the types of `QueryInvocation`. The loose values they replace are

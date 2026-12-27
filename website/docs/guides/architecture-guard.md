@@ -172,10 +172,11 @@ The plugin profile refuses everything else, in every class of a module: JDBC; ot
 migration engines; native SQL and database functions; a schema in a mapping; Spring's transaction API and JTA;
 repositories, entities or components the container builds, registers or scans (`@EnableJpaRepositories`,
 `@EntityScan`, `@Repository`, `@ComponentScan`); the persistence API outside the whitelist, such as
-`EntityManager`, Hibernate's sessions, `@GeneratedValue`, `@Lob` and the ORM's exception types; and DDL written into a
-mapping (`columnDefinition`, `options`, `comment`, `foreignKeyDefinition`): the migrations hold the column types, the
-dialect derives them from the Java type and `length`, and a long text is `length = Integer.MAX_VALUE`. An annotation
-counts with the values a class sets on it, not with its members' defaults. The Persistence row of
+`EntityManager`, Hibernate's sessions, `@GeneratedValue`, `@Lob`, `@ManyToMany`, `@JoinTable` and the ORM's exception
+types; and DDL written into a mapping (`columnDefinition`, `options`, `comment`, `foreignKeyDefinition`): the migrations
+hold the column types, the dialect derives them from the Java type and `length`, and a long text is
+`length = Integer.MAX_VALUE`. An annotation counts with the values a class sets on it, not with its members' defaults.
+The Persistence row of
 [Standard Architecture Rules](./testing.md#standard-architecture-rules) has the full list, and the lists a module
 keeps for the classes that already did more while they move to `PersistenceCapability`.
 

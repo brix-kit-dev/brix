@@ -116,12 +116,12 @@ public final class PersistenceBoundaryRule {
         "jakarta.persistence.PrePersist", "jakarta.persistence.PreUpdate", "jakarta.persistence.PreRemove",
         "jakarta.persistence.PostPersist", "jakarta.persistence.PostUpdate", "jakarta.persistence.PostRemove",
         "jakarta.persistence.PostLoad", "jakarta.persistence.LockModeType",
-        // DATA-024 item 1: associations between the owner's entities, "等" as D186 reads it
+        // DATA-024 item 1: associations between the owner's entities, "等" as D186 reads it. No table of links: it has no
+        // tenant_id, and root 3.7.0 took @ManyToMany and @JoinTable off the list.
         "jakarta.persistence.ManyToOne", "jakarta.persistence.OneToMany", "jakarta.persistence.OneToOne",
-        "jakarta.persistence.JoinColumn", "jakarta.persistence.ManyToMany", "jakarta.persistence.JoinColumns",
-        "jakarta.persistence.JoinTable", "jakarta.persistence.MapsId", "jakarta.persistence.OrderBy",
-        "jakarta.persistence.OrderColumn", "jakarta.persistence.ForeignKey", "jakarta.persistence.FetchType",
-        "jakarta.persistence.CascadeType", "jakarta.persistence.ConstraintMode",
+        "jakarta.persistence.JoinColumn", "jakarta.persistence.JoinColumns", "jakarta.persistence.MapsId",
+        "jakarta.persistence.OrderBy", "jakarta.persistence.OrderColumn", "jakarta.persistence.ForeignKey",
+        "jakarta.persistence.FetchType", "jakarta.persistence.CascadeType", "jakarta.persistence.ConstraintMode",
         // DATA-024 item 2
         "org.hibernate.annotations.JdbcTypeCode", "org.hibernate.type.SqlTypes",
         // DATA-024 item 3

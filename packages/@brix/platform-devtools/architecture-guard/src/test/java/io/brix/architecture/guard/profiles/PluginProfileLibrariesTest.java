@@ -290,6 +290,7 @@ class PluginProfileLibrariesTest {
     void persistenceAnnotationsOutsideWhitelistAreRefused(@TempDir Path directory) throws IOException {
         for (String annotation : List.of("jakarta.persistence.GeneratedValue", "jakarta.persistence.Lob",
                 "jakarta.persistence.ElementCollection", "jakarta.persistence.CollectionTable",
+                "jakarta.persistence.ManyToMany", "jakarta.persistence.JoinTable",
                 "jakarta.persistence.SequenceGenerator", "jakarta.persistence.EntityListeners",
                 "jakarta.persistence.NamedQuery", "jakarta.persistence.PrimaryKeyJoinColumn", "javax.persistence.Entity",
                 "org.hibernate.annotations.CreationTimestamp", "org.hibernate.annotations.Filter",
@@ -311,7 +312,7 @@ class PluginProfileLibrariesTest {
         for (String annotation : List.of("Entity", "Table", "Index", "UniqueConstraint", "MappedSuperclass", "Id",
                 "EmbeddedId", "Column", "Embeddable", "Embedded", "Enumerated", "Version", "Convert", "Converts", "Converter",
                 "Transient", "PrePersist", "PreUpdate", "PreRemove", "PostPersist", "PostUpdate", "PostRemove", "PostLoad",
-                "ManyToOne", "OneToMany", "OneToOne", "JoinColumn", "ManyToMany", "JoinColumns", "JoinTable", "MapsId",
+                "ManyToOne", "OneToMany", "OneToOne", "JoinColumn", "JoinColumns", "MapsId",
                 "OrderBy", "OrderColumn", "ForeignKey", "metamodel.StaticMetamodel")) {
             String name = "jakarta.persistence." + annotation;
             JavaClasses module = CompiledModule.annotatedWith(Files.createTempDirectory(directory, "module"), MODULE_CLASS,
