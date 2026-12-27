@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.lang.reflect.Proxy;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,7 +34,10 @@ import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.orchestrator.query.QuerySideEffects;
 import io.runtime.sdk.capability.EventBusCapability;
+import io.runtime.sdk.capability.FileStorageCapability;
+import io.runtime.sdk.capability.LockCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
+import io.runtime.sdk.capability.StateStoreCapability;
 import io.runtime.sdk.event.EventScope;
 import io.runtime.sdk.event.IntegrationEvent;
 import io.runtime.sdk.internalcontract.InternalContractProvider;
@@ -181,6 +185,34 @@ class InternalContractBinderTest {
         assertEquals("internal_contract.factory_failed", failure.diagnosticCode());
         assertEquals("internal_contract.owner_capability_undeclared",
             ((OperationalRuntimeException) failure.getCause()).diagnosticCode());
+    }
+
+    @Test
+    void aProviderGetsNoStoreOfATenantsNamesAlsoWhenItsManifestNamesOne() {
+        for (Class<?> store : List.of(StateStoreCapability.class, LockCapability.class, FileStorageCapability.class)) {
+            InternalContractBinder binder = TestInternalContracts.binder(holding(store));
+
+            binder.bindPlugin(pluginDescriptor(), bootstrap -> bootstrap.bind(
+                "test.contract",
+                Runnable.class,
+                context -> {
+                    context.requireOwnerCapability(store);
+                    return () -> { };
+                }), Set.of(store));
+
+            OperationalRuntimeException failure =
+                assertThrows(OperationalRuntimeException.class, binder::activateAndFreeze, store.getName());
+            assertEquals("internal_contract.factory_failed", failure.diagnosticCode());
+            assertEquals("internal_contract.owner_capability_refused",
+                ((OperationalRuntimeException) failure.getCause()).diagnosticCode());
+        }
+    }
+
+    private static <C> DefaultCapabilityRegistry holding(Class<C> capability) {
+        DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
+        registry.register(capability, capability.cast(Proxy.newProxyInstance(capability.getClassLoader(),
+            new Class<?>[] {capability}, (proxy, method, arguments) -> null)));
+        return registry;
     }
 
     @Test

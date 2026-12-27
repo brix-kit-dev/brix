@@ -965,7 +965,8 @@ Run the TODO plugin the same way:
    - The relay takes `TodoCompleted` from `todo_outbox` and publishes it to Kafka.
    - The platform creates `todo_outbox` from its own migrations, which are written for PostgreSQL.
 4. Give the host an identity provider. The endpoints require a signed-in tenant member (`tenant-actor`).
-   `SampleHost` stands in for one with a single `AuthCapability` bean.
+   `SampleHost` stands in for one with a single `AuthCapability` bean. A tenant is a number there, such as `"42"`: the
+   runtime refuses a caller of any other.
 5. Start the host, then the frontend:
 
    ```bash

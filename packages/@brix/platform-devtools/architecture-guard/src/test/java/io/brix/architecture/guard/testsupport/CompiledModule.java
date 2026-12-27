@@ -100,6 +100,24 @@ public final class CompiledModule {
     }
 
     /**
+     * A module of one class that carries an annotation of a library and uses a class of another.
+     *
+     * @param directory an empty directory for the sources and classes
+     * @param moduleClass the module class's full name
+     * @param annotation the annotation's full, real name
+     * @param libraryClass the used class's full, real name
+     * @return the module's classes
+     */
+    public static JavaClasses annotatedAndUsing(Path directory, String moduleClass, String annotation,
+            String libraryClass) {
+        return compile(directory, moduleClass, annotation(annotation),
+            new Source(libraryClass, "package %s;%npublic class %s {%n}%n"
+                .formatted(packageOf(libraryClass), simpleNameOf(libraryClass))),
+            new Source(moduleClass, "package %s;%n@%s%npublic class %s {%n    public Object used = new %s();%n}%n"
+                .formatted(packageOf(moduleClass), annotation, simpleNameOf(moduleClass), libraryClass)));
+    }
+
+    /**
      * A module of one class with a method that carries an annotation of a library.
      *
      * @param directory an empty directory for the sources and classes
@@ -111,6 +129,27 @@ public final class CompiledModule {
         return compile(directory, moduleClass, annotation(annotation),
             new Source(moduleClass, "package %s;%npublic class %s {%n    @%s%n    public void run() {%n    }%n}%n"
                 .formatted(packageOf(moduleClass), simpleNameOf(moduleClass), annotation)));
+    }
+
+    /**
+     * A module of one class with a Spring {@code @Bean} method that takes a library's type, which the container injects.
+     *
+     * @param directory an empty directory for the sources and classes
+     * @param moduleClass the module class's full name
+     * @param injected the library type's full, real name
+     * @param lazily whether the method takes an {@code ObjectProvider} of the type instead of the type itself
+     * @return the module's classes
+     */
+    public static JavaClasses withBeanTaking(Path directory, String moduleClass, String injected, boolean lazily) {
+        String provider = "org.springframework.beans.factory.ObjectProvider";
+        String bean = "org.springframework.context.annotation.Bean";
+        return compile(directory, moduleClass, annotation(bean),
+            new Source(provider, "package %s;%npublic interface ObjectProvider<T> {%n}%n".formatted(packageOf(provider))),
+            new Source(injected, "package %s;%npublic interface %s {%n}%n"
+                .formatted(packageOf(injected), simpleNameOf(injected))),
+            new Source(moduleClass, ("package %s;%npublic class %s {%n    @%s%n    public Object made(%s from) {%n"
+                + "        return \"made\";%n    }%n}%n").formatted(packageOf(moduleClass), simpleNameOf(moduleClass), bean,
+                lazily ? provider + "<" + injected + ">" : injected)));
     }
 
     /**

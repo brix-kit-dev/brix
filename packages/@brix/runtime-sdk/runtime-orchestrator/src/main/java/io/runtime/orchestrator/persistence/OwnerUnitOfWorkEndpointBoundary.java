@@ -39,7 +39,8 @@ import io.runtime.sdk.plugin.EndpointInvocation;
  * entry with a verified tenant reaches that tenant only; an entry whose
  * {@code tenantContext.sourcePolicyRef} names a registered cross-tenant policy gets that policy;
  * any other entry reaches no tenant data. Routes whose module has no owner persistence, such as
- * platform-operational modules, are invoked directly.</p>
+ * platform-operational modules, run without a unit of work; their tenant is known all the same, for the keys and
+ * files of a plugin without tables.</p>
  *
  * @author Runtime SDK Team
  * @since 3.3.0
@@ -62,9 +63,10 @@ public final class OwnerUnitOfWorkEndpointBoundary implements EndpointInvocation
     @Override
     public EndpointResponse invoke(EndpointRoute route, EndpointInvocation<?> invocation,
             Supplier<EndpointResponse> handlerCall) {
+        TenantScope scope = scopeOf(route.accessPolicy(), invocation);
         Optional<PersistenceCapability> persistence = ownerPersistence.forOwner(route.pluginId());
         if (persistence.isEmpty()) {
-            return handlerCall.get();
+            return TenantScopes.within(scope, handlerCall);
         }
         boolean readOnly = READ_ONLY_METHODS.contains(route.method());
         // Standard-link plan L7.5: the transaction lasts no longer than the time left before the endpoint's deadline.
@@ -72,7 +74,7 @@ public final class OwnerUnitOfWorkEndpointBoundary implements EndpointInvocation
         if (left.isZero() || left.isNegative()) {
             throw new EndpointDeadlineExceededException(route.endpointId());
         }
-        return TenantScopes.within(scopeOf(route.accessPolicy(), invocation), () -> readOnly
+        return TenantScopes.within(scope, () -> readOnly
             ? ownerPersistence.readOnly(route.pluginId(), left, handlerCall)
             : ownerPersistence.readWrite(route.pluginId(), left, handlerCall));
     }
@@ -96,11 +98,7 @@ public final class OwnerUnitOfWorkEndpointBoundary implements EndpointInvocation
     static TenantScope scopeOf(EndpointAccessPolicy policy, EndpointInvocation<?> invocation) {
         Optional<String> tenant = invocation.scope().tenantId();
         if (policy.tenantContext() != EndpointAccessPolicy.TenantContextMode.FORBIDDEN && tenant.isPresent()) {
-            try {
-                return TenantScope.tenant(Long.valueOf(tenant.get()));
-            } catch (NumberFormatException e) {
-                return TenantScope.none();
-            }
+            return TenantScope.tenant(Long.valueOf(tenant.get()));
         }
         return policy.tenantSourcePolicy()
             .map(source -> TenantScope.policy(source, null))

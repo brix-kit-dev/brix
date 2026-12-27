@@ -24,6 +24,9 @@ import java.util.Set;
  * <p>Provides dynamic registration and retrieval of runtime capabilities,
  * serving as the core abstraction of the Runtime Shell.
  * Through the registry pattern, capabilities are declaratively assembled, avoiding hardcoded dependencies.</p>
+ *
+ * <p>For the Host and the Runtime. A plugin takes its capabilities from its {@code PluginContext}, which holds the names
+ * in a store that all tenants share to the tenant of each call (root A-2, multi-tenant T-14).</p>
  * 
  * <h3>Design Principles</h3>
  * <ul>

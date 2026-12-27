@@ -86,6 +86,12 @@ final class EndpointAccessGuard {
             throw deny(route, 403, EndpointAccessDeniedException.TENANT_CONTEXT_REQUIRED,
                 "This endpoint requires a tenant context");
         }
+        if (caller.tenantId().isPresent() && !isNumber(caller.tenantId().get())) {
+            // A call is held to its tenant by the tenant's number. One without would run as a call for no tenant and
+            // share that one's keys and files with every other such tenant (multi-tenant T-14).
+            throw deny(route, 403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED,
+                "The caller's tenant is not a tenant's number");
+        }
         if (caller.isTenantUser()) {
             Map<String, AccessScope> effective = grants.effectivePermissions(
                 caller.tokenRole().orElseThrow(),
@@ -104,6 +110,15 @@ final class EndpointAccessGuard {
         Set<String> held = new LinkedHashSet<>(policy.permissions());
         held.retainAll(caller.permissions());
         return new AccessDecision(held, Map.of(), Optional.empty(), Optional.empty(), Map.of());
+    }
+
+    private static boolean isNumber(String tenantId) {
+        try {
+            Long.parseLong(tenantId);
+            return true;
+        } catch (NumberFormatException notANumber) {
+            return false;
+        }
     }
 
     private static void requirePermissions(EndpointRoute route, EndpointAccessPolicy policy, Set<String> granted) {

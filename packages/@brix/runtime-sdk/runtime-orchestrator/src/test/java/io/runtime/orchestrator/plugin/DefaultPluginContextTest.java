@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -34,9 +35,12 @@ import io.runtime.orchestrator.command.CommandSender;
 import io.runtime.orchestrator.command.OutgoingCommand;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.RecordingPersistence;
+import io.runtime.orchestrator.persistence.TenantScope;
+import io.runtime.orchestrator.persistence.TenantScopes;
 import io.runtime.sdk.capability.CommandCapability;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
+import io.runtime.sdk.capability.StateStoreCapability;
 import io.runtime.sdk.capability.registry.CapabilityDescriptor;
 import io.runtime.sdk.command.CommandType;
 import io.runtime.sdk.event.IntegrationEvent;
@@ -112,6 +116,28 @@ class DefaultPluginContextTest {
             owner -> "plugin-a".equals(owner) ? Optional.of(persistence) : Optional.empty());
 
         assertSame(persistence, context.require(PersistenceCapability.class));
+    }
+
+    @Test
+    void theKeysOfAPluginAreWithinTheTenantOfTheCall() {
+        // Multi-tenant T-14: the platform adds the tenant, the plugin cannot leave it out (D417).
+        StateStoreCapability host = mock(StateStoreCapability.class);
+        DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry();
+        registry.register(StateStoreCapability.class, host);
+        DefaultPluginContext required = TestPluginRuntimes.context(
+            PluginRuntimeDescriptor.builder("plugin-a", "1.0.0", TestRanges.RUNTIME)
+                .requiredCapabilities(List.of(StateStoreCapability.class.getName())).build(), registry);
+        DefaultPluginContext optional = TestPluginRuntimes.context(
+            PluginRuntimeDescriptor.builder("plugin-b", "1.0.0", TestRanges.RUNTIME)
+                .optionalCapabilities(List.of(StateStoreCapability.class.getName())).build(), registry);
+
+        TenantScopes.within(TenantScope.tenant(7L), () -> required.require(StateStoreCapability.class).exists("draft"));
+        TenantScopes.within(TenantScope.tenant(8L), () -> optional.find(StateStoreCapability.class).orElseThrow()
+            .exists("draft"));
+
+        verify(host).exists("7:plugin-a:draft");
+        verify(host).exists("8:plugin-b:draft");
+        verifyNoMoreInteractions(host);
     }
 
     @Test

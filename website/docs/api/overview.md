@@ -40,9 +40,9 @@ A plugin's manifest names each capability it uses, and its handler factories tak
 | `QueryCapability` | Reading another plugin's data | [Queries](../guides/queries.md) |
 | `ExternalHttpCapability` | Calling the external services the plugin declares, and no other address | [External Services](../guides/external-services.md) |
 | `AuthCapability` | The caller of the current request | [Endpoints](../guides/endpoints.md) |
-| `StateStoreCapability` | Values under a key, with a time to live, shared by every instance of the host | [StateStoreCapability](../concepts/capability-contract.md#statestorecapability) |
-| `LockCapability` | One holder of a key at a time, across the instances of the host | |
-| `FileStorageCapability` | Files: upload, download, and signed links for a browser | |
+| `StateStoreCapability` | Values under a key of your plugin and the call's tenant, with a time to live, shared by every instance of the host | [StateStoreCapability](../concepts/capability-contract.md#statestorecapability) |
+| `LockCapability` | One holder of a key of your plugin and the call's tenant at a time, across the instances of the host | |
+| `FileStorageCapability` | The files of the call's tenant: upload, download, and signed links for a browser | |
 | `IdGeneratorCapability` | Ids that are unique across the instances of the host | |
 | `NotificationCapability` | Emails made from the platform's templates | [Notifications](../guides/backend-development.md#notifications) |
 | `ObservabilityCapability` | Log lines, measurements and attributes of the current span | [ObservabilityCapability](../concepts/capability-contract.md#observabilitycapability) |

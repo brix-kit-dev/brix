@@ -299,6 +299,25 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **The platform puts the tenant before a plugin's keys, locks and file paths** (multi-tenant §10, T-14; standard-link
+  plan item 21 of 22, D417). `StateStoreCapability`, `LockCapability` and `FileStorageCapability` took a name as it was,
+  and the SDK's own examples left the tenant out: a plugin that did the same showed one tenant another's value. What a
+  plugin gets from its context now works within the tenant of the call, the one its tables are held to. A key or a lock
+  is `{tenant}:{plugin}:{key}`; a file is `{tenant}/{path}`, the same for every plugin of the tenant, so an event can
+  carry a path.
+  - To do in a plugin: take the tenant and your plugin's id out of your keys, and start each path with your plugin's id.
+    Values under the old keys are not found any more; no plugin of either repository kept one.
+  - A plugin uploads, copies to and deletes only the files below its own id (root BRX-RS-DATA-002), and reads any file of
+    the tenant. A path with an empty name, `.`, `..` or a backslash is refused.
+  - A call for no tenant, such as a task's, has names of its own under `platform`. Every operation fails outside a call,
+    such as in `onStart`, `health()` or a thread of the plugin's own, and in a call under a cross-tenant policy.
+  - To do in a host with an `AuthCapability` of its own: a tenant is a number. An endpoint refuses a caller whose tenant
+    is not one, with 403 `endpoint.token_not_accepted`; until now the call ran as one for no tenant.
+  - The host's own put no tenant before a name, so the plugin profile refuses the ways to them: a class that names one of
+    the three and has `@Bean` methods or an annotation of Spring's, or is registered with Spring Boot
+    (`noSharedStoreFromTheContainer`), and `CapabilityRegistry` (`noCapabilityRegistry`). An internal contract's provider
+    gets none of the three either: the host does not start, with `internal_contract.owner_capability_refused`.
+  - The host's own use of the state store, for sign-in, is as before.
 - **A platform administrator's token is for no tenant** (super-admin BRX-SA-AUTH-001, BRX-SA-TENANT-002; standard-link
   plan item 20 of 22, D416). The host refuses one that names a tenant (`tid`), a member (`mid`) or a principal (`pid`),
   as it does a bootstrap session: 401 where a caller must sign in, and the log warns. An endpoint with `policyRef: platform-token` must declare

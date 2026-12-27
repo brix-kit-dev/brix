@@ -18,6 +18,7 @@ package io.runtime.orchestrator.plugin;
 import java.util.Objects;
 import java.util.Optional;
 
+import io.runtime.orchestrator.capability.TenantNamespace;
 import io.runtime.orchestrator.command.CommandProviders;
 import io.runtime.orchestrator.command.PluginCommandCapability;
 import io.runtime.orchestrator.external.ExternalHttpRuntime;
@@ -49,6 +50,9 @@ import io.runtime.sdk.plugin.PluginIdentity;
  * events go to its outbox in its own transaction (root BRX-RS-MESSAGE-017,
  * MESSAGE-022). The Host has no event bus of its own, so a plugin without
  * one is never handed another (standard-link plan D249, D259).</p>
+ *
+ * <p>The state store, the locks and the file storage are the host's, within the tenant of each call
+ * ({@link TenantNamespace}).</p>
  *
  * @author Runtime SDK Team
  * @since 3.0.10
@@ -120,7 +124,8 @@ public final class DefaultPluginContext implements PluginContext {
         if (capabilityType == ExternalHttpCapability.class) {
             return capabilityType.cast(external.forModule(descriptor.identity().pluginId()));
         }
-        return QuerySideEffects.guard(capabilityType, capabilityRegistry.getRequired(capabilityType));
+        return QuerySideEffects.guard(capabilityType, TenantNamespace.of(descriptor.identity().pluginId(), capabilityType,
+            capabilityRegistry.getRequired(capabilityType)));
     }
 
     /**
@@ -149,7 +154,8 @@ public final class DefaultPluginContext implements PluginContext {
         if (capabilityType == ExternalHttpCapability.class) {
             return Optional.of(capabilityType.cast(external.forModule(descriptor.identity().pluginId())));
         }
-        return capabilityRegistry.get(capabilityType).map(capability -> QuerySideEffects.guard(capabilityType, capability));
+        return capabilityRegistry.get(capabilityType).map(capability -> QuerySideEffects.guard(capabilityType,
+            TenantNamespace.of(descriptor.identity().pluginId(), capabilityType, capability)));
     }
 
     /**

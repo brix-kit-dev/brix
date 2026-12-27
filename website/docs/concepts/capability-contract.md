@@ -128,11 +128,21 @@ public interface StateStoreCapability {
 ```java
 StateStoreCapability state = context.require(StateStoreCapability.class);
 
-// All plugins and tenants share one store, so the key names the plugin and the tenant.
-String key = "my-plugin:draft:" + tenantId + ":" + userId;
+String key = "draft:" + userId;
 state.put(key, draft, Duration.ofMinutes(30));
 Optional<Draft> kept = state.get(key, Draft.class);
 ```
+
+A key is your plugin's own, within the tenant of the call: the runtime puts the tenant and the plugin before it
+(multi-tenant T-14). So a value is never another tenant's or another plugin's, and the key names neither. A call for no
+tenant, such as a task's or an anonymous caller's, has keys of its own: what it keeps for a tenant, it keeps under a
+key that names the tenant. At the plugin's start, in `health()` or in a thread of its own there is no call, and every
+operation fails.
+
+The same holds for the names of locks (`LockCapability`): none holds for all tenants, and a task's lock is another than a
+tenant's under the same key. It holds for the paths of files (`FileStorageCapability`) too, with one difference: a path is
+the same for every plugin of the tenant, so that an event can carry it. It starts with your plugin's ID, as in
+`my-plugin/reports/7.pdf`: your plugin writes and deletes only there, and reads the files of others.
 
 **Implementation:** `infra-adapter-redis`, which keeps the values as JSON in Redis. There `putIfAbsent` and
 `getAndRemove` are one step each: of several callers at once, one succeeds.

@@ -186,6 +186,21 @@ public class PluginProfile {
     @ArchTest
     static final ArchRule noSpringRegistration = NoContainerAssemblyRule.noRegistration();
 
+    /**
+     * No class with {@code @Bean} methods or an annotation of Spring's, and none registered with Spring Boot, names the
+     * state store, the locks or the file storage: it would get the host's, whose names carry no tenant; the PluginContext
+     * gives a plugin those of the call's tenant (multi-tenant T-14)
+     */
+    @ArchTest
+    static final ArchRule noSharedStoreFromTheContainer = NoContainerAssemblyRule.noSharedStoreFromTheContainer();
+
+    /**
+     * No {@code CapabilityRegistry}: it holds the host's own capabilities, past the plugin's manifest and the tenant of
+     * the call (root A-2, MANIFEST-016)
+     */
+    @ArchTest
+    static final ArchRule noCapabilityRegistry = NoContainerAssemblyRule.noCapabilityRegistry();
+
     // ==================== Rule 6: Config via Capability ====================
 
     /** No standard stream access (System.out/err/in) */

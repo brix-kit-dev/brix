@@ -42,8 +42,7 @@ import io.runtime.sdk.annotation.Since;
  * 
  * <h3>Usage Example</h3>
  * <pre>{@code
- * @Inject
- * private LockCapability lockCapability;
+ * private final LockCapability lockCapability; // from the handler factory: context.require(LockCapability.class)
  * 
  * // Method 1: try-with-resources (recommended)
  * public void processOrder(String orderId) {
@@ -72,6 +71,9 @@ import io.runtime.sdk.annotation.Since;
  * 
  * <h3>Notes</h3>
  * <ul>
+ *   <li>A lock is the plugin's own, within the tenant of the call: the runtime puts both before the key. No lock holds
+ *       for all tenants: one that a call for no tenant takes, such as a task's, is another than a tenant's under the
+ *       same key</li>
  *   <li>Lock keys should have business meaning, avoid being too broad</li>
  *   <li>Set reasonable timeout to prevent deadlocks</li>
  *   <li>Ensure locks are released in finally blocks</li>

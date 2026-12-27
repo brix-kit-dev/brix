@@ -168,6 +168,25 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
     }
 
     @Test
+    void aCallerWhoseTenantIsNoNumberIsRefused() {
+        // A host with an AuthCapability of its own may name tenants by text. Such a call cannot be held to its tenant:
+        // it would share the keys and files of calls for no tenant (multi-tenant T-14, D417).
+        List<EndpointAccessPolicy> policies = List.of(
+            tenantEndpoint("tenant-actor", ORDER_READ),
+            EndpointAccessPolicy.fromDeclaration(
+                Map.of("mode", "anonymous", "policyRef", "approved-anonymous"),
+                Map.of("resourcePolicyRef", "public-data"),
+                Map.of("mode", "optional", "sourcePolicyRef", "authenticated-tenant")));
+        for (EndpointAccessPolicy policy : policies) {
+            publish(policy, grants());
+            for (String tenant : List.of("acme", "42x", "99999999999999999999")) {
+                assertDenied(403, EndpointAccessDeniedException.TOKEN_NOT_ACCEPTED,
+                    tenantCaller(tenant, "actor", "MEMBER", "77"));
+            }
+        }
+    }
+
+    @Test
     void invocationBoundaryReceivesTheVerifiedInvocation() {
         List<Optional<String>> boundaryTenants = new ArrayList<>();
         DefaultPluginEndpointDispatcher bounded = TestEndpointCalls.dispatcher(Duration.ofSeconds(5),

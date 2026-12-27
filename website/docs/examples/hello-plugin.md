@@ -89,6 +89,9 @@ import io.runtime.sdk.capability.StateStoreCapability;
  */
 public final class GreetingService {
 
+    /** The runtime keeps a value under this key for each tenant, so tenants never see each other's count. */
+    private static final String GREETINGS = "greetings";
+
     private static final Duration COUNT_TTL = Duration.ofHours(1);
 
     private final StateStoreCapability state;
@@ -98,17 +101,14 @@ public final class GreetingService {
     }
 
     /**
-     * Returns a greeting and the tenant's greeting count, this one included.
+     * Returns a greeting and the greeting count of the caller's tenant, this one included.
      *
-     * @param tenantId the tenant the runtime verified for the caller
      * @param name the name to greet
      * @return the greeting
      */
-    public Greeting greet(String tenantId, String name) {
-        // The key names the plugin and the tenant, so tenants never see each other's count.
-        String key = "hello:greetings:" + tenantId;
-        int count = state.get(key, Integer.class).orElse(0) + 1;
-        state.put(key, count, COUNT_TTL);
+    public Greeting greet(String name) {
+        int count = state.get(GREETINGS, Integer.class).orElse(0) + 1;
+        state.put(GREETINGS, count, COUNT_TTL);
         return new Greeting(String.format("Hello, %s! (Greeting #%d)", name, count), count);
     }
 }
@@ -154,7 +154,7 @@ final class GreetHandler implements EndpointHandler<GreetRequest, Greeting> {
         if (name.length() > 100) {
             throw new HelloException(HelloException.Code.NAME_TOO_LONG);
         }
-        return CompletableFuture.completedFuture(greetings.greet(request.scope().tenantId().orElseThrow(), name));
+        return CompletableFuture.completedFuture(greetings.greet(name));
     }
 }
 ```
@@ -521,25 +521,27 @@ import io.runtime.sdk.capability.StateStoreCapability;
 
 class GreetingServiceTest {
 
+    private static final String GREETINGS = "greetings";
+
     private final StateStoreCapability state = mock(StateStoreCapability.class);
     private final GreetingService service = new GreetingService(state);
 
     @Test
     void countsTheTenantsGreetings() {
-        when(state.get("hello:greetings:42", Integer.class)).thenReturn(Optional.of(5));
+        when(state.get(GREETINGS, Integer.class)).thenReturn(Optional.of(5));
 
-        Greeting greeting = service.greet("42", "Alice");
+        Greeting greeting = service.greet("Alice");
 
         assertThat(greeting.message()).isEqualTo("Hello, Alice! (Greeting #6)");
         assertThat(greeting.totalCount()).isEqualTo(6);
-        verify(state).put(eq("hello:greetings:42"), eq(6), any());
+        verify(state).put(eq(GREETINGS), eq(6), any());
     }
 
     @Test
     void startsCountingAtOne() {
-        when(state.get("hello:greetings:42", Integer.class)).thenReturn(Optional.empty());
+        when(state.get(GREETINGS, Integer.class)).thenReturn(Optional.empty());
 
-        assertThat(service.greet("42", "Bob").message()).isEqualTo("Hello, Bob! (Greeting #1)");
+        assertThat(service.greet("Bob").message()).isEqualTo("Hello, Bob! (Greeting #1)");
     }
 }
 ```

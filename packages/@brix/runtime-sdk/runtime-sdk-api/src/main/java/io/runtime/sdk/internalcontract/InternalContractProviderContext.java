@@ -33,7 +33,12 @@ public interface InternalContractProviderContext {
      * <p>A plugin whose manifest declares {@code EventBusCapability} gets the same event bus its
      * {@code PluginContext} gives its handlers: CRITICAL and STANDARD events go to the plugin's own
      * {@code data.outbox} in the contract call's unit of work, so they commit or roll back with the call's
-     * writes, and BEST_EFFORT events leave after the commit.</p>
+     * writes, and BEST_EFFORT events leave after the commit. A provider also gets the {@code PersistenceCapability}
+     * its manifest declares, and the Host's implementation of a contract type that the manifest provides.</p>
+     *
+     * <p>No provider gets {@code StateStoreCapability}, {@code LockCapability} or {@code FileStorageCapability}: their
+     * names belong to the tenant of a handler's call, and a contract is also called for another tenant or for
+     * none.</p>
      *
      * @param capabilityType capability contract type
      * @param <C> capability type

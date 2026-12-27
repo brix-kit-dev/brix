@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
+import io.runtime.orchestrator.capability.TenantNamespace;
 import io.runtime.orchestrator.endpoint.ContractWrites;
 import io.runtime.orchestrator.invocation.FatalErrors;
 import io.runtime.orchestrator.invocation.RunningCall;
@@ -402,6 +403,13 @@ public final class InternalContractBinder {
 
         @Override
         public <C> C requireOwnerCapability(Class<C> capabilityType) {
+            // Also when the manifest names one as a contract's type: the host's own puts no tenant before a name.
+            if (TenantNamespace.holdsNames(capabilityType)) {
+                throw new OperationalRuntimeException(
+                    "internal_contract.owner_capability_refused",
+                    capabilityType.getSimpleName() + " belongs to the tenant of a handler's call: a contract's provider "
+                        + "gets none. Keep the value in the owner's tables");
+            }
             if (!allowedTypes.contains(capabilityType)) {
                 throw new OperationalRuntimeException(
                     "internal_contract.owner_capability_undeclared",

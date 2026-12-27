@@ -8,6 +8,7 @@ package io.runtime.orchestrator.persistence;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -60,8 +61,16 @@ public final class TenantScopes {
      * @return the requested scope, or {@link TenantScope#none()} outside a request
      */
     public static TenantScope requested() {
-        TenantScope scope = REQUESTED.get();
-        return scope == null ? TenantScope.none() : scope;
+        return current().orElseGet(TenantScope::none);
+    }
+
+    /**
+     * Returns the scope of the call this thread runs.
+     *
+     * @return the requested scope, or empty outside a request
+     */
+    public static Optional<TenantScope> current() {
+        return Optional.ofNullable(REQUESTED.get());
     }
 
     /**

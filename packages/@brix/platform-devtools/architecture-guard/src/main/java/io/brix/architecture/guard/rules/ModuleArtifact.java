@@ -25,7 +25,9 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.URLConnection;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashSet;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 
@@ -44,12 +46,17 @@ record ModuleArtifact(String root) {
                 Set<ModuleArtifact> artifacts = new LinkedHashSet<>();
                 for (JavaClass type : classes) {
                     if (filter.test(type)) {
-                        type.getSource().ifPresent(source -> artifacts.add(of(type, source.getUri())));
+                        of(type).ifPresent(artifacts::add);
                     }
                 }
                 return artifacts;
             }
         };
+    }
+
+    /** The artifact a class comes from; nothing for a class without a file. */
+    static Optional<ModuleArtifact> of(JavaClass type) {
+        return type.getSource().map(source -> of(type, source.getUri()));
     }
 
     private static ModuleArtifact of(JavaClass type, URI classFile) {
@@ -61,14 +68,19 @@ record ModuleArtifact(String root) {
     }
 
     boolean holds(String resource) {
+        return text(resource).isPresent();
+    }
+
+    /** What a resource says; nothing when the artifact holds none of that name. */
+    Optional<String> text(String resource) {
         try {
             URLConnection connection = URI.create(root + resource).toURL().openConnection();
             connection.setUseCaches(false);
             try (InputStream content = connection.getInputStream()) {
-                return content != null;
+                return Optional.of(new String(content.readAllBytes(), StandardCharsets.UTF_8));
             }
         } catch (FileNotFoundException absent) {
-            return false;
+            return Optional.empty();
         } catch (IOException unreadable) {
             throw new UncheckedIOException("cannot read " + root + resource, unreadable);
         }

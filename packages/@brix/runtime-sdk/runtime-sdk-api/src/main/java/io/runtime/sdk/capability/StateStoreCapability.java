@@ -41,13 +41,18 @@ import io.runtime.sdk.annotation.Since;
  *   <li>Cross-request context passing</li>
  * </ul>
  * 
- * <h3>Key Naming Convention</h3>
- * <p>Recommended colon-separated namespaces: {module}:{type}:{identifier}</p>
+ * <h3>Keys</h3>
+ * <p>A key is the plugin's own, within the tenant of the call: the runtime puts the tenant and the plugin before it, so
+ * neither another tenant nor another plugin sees the value. Name neither in the key. A call for no tenant, such as a
+ * task's or an anonymous caller's, has keys of its own, apart from every tenant's: what it keeps for a tenant, it
+ * keeps under a key that names the tenant. Outside a call, such as at the plugin's start or in {@code health()}, an
+ * operation fails, and so it does in a call under a cross-tenant policy.</p>
+ *
  * <pre>{@code
  * // Examples
- * "booking:session:user123"
- * "identity:captcha:phone-13800138000"
- * "contract:cache:contract-456"
+ * "session:user123"
+ * "captcha:phone-13800138000"
+ * "cache:contract-456"
  * }</pre>
  * 
  * <h3>Serialization Notes</h3>
@@ -59,16 +64,15 @@ import io.runtime.sdk.annotation.Since;
  * 
  * <h3>Usage Example</h3>
  * <pre>{@code
- * @Inject
- * private StateStoreCapability stateStore;
+ * private final StateStoreCapability stateStore; // from the handler factory: context.require(StateStoreCapability.class)
  * 
  * public void cacheUser(User user) {
  *     // Cache user info, expires in 30 minutes
- *     stateStore.put("user:cache:" + user.getId(), user, Duration.ofMinutes(30));
+ *     stateStore.put("cache:" + user.getId(), user, Duration.ofMinutes(30));
  * }
  * 
  * public Optional<User> getUser(String userId) {
- *     return stateStore.get("user:cache:" + userId, User.class);
+ *     return stateStore.get("cache:" + userId, User.class);
  * }
  * }</pre>
  * 

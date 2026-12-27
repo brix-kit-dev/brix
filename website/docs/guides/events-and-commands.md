@@ -268,7 +268,9 @@ bytes, never a value.
   `event.payload_invalid` (`payload_unreadable`), a command with `command.invalid`.
 - Keep a large content, such as a file, an image or the text of a report, out of the payload: store it with
   `FileStorageCapability` and carry its path (a claim check). Each subscriber reads the content when it needs it,
-  and each delivery, retry and replay carries a few bytes instead of the content.
+  and each delivery, retry and replay carries a few bytes instead of the content. The path names the same file for
+  every plugin of the event's tenant. An event for the platform has no tenant, so its subscribers do not find a file
+  that a call of a tenant stored.
 
 #### How the runtime checks a payload
 

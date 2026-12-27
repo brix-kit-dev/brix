@@ -157,22 +157,63 @@ class PluginProfileContainerTest {
     }
 
     @Test
-    @DisplayName("An artifact that registers with Spring Boot fails, whichever file it uses; the platform's own pass")
-    void refusesARegistrationWithSpringBoot() throws IOException {
-        for (String registration : REGISTRATIONS) {
-            Set<String> refusing = refusing(registering(MODULE_CLASS, registration));
-            assertEquals(Set.of("noSpringRegistration"), refusing, registration);
-            assertEquals(Set.of(), refusing(registering(PLATFORM_CLASS, registration)), registration);
+    @DisplayName("The container gives no plugin of the platform's a store that all tenants share, only other capabilities")
+    void refusesAStoreThatAllTenantsShareFromTheContainer() throws IOException {
+        for (boolean lazily : List.of(false, true)) {
+            for (String store : List.of("StateStoreCapability", "LockCapability", "FileStorageCapability")) {
+                assertEquals(Set.of("noSharedStoreFromTheContainer"), refusing(CompiledModule.withBeanTaking(module(),
+                    PLATFORM_CLASS, "io.runtime.sdk.capability." + store, lazily)), store + ", lazily: " + lazily);
+            }
+            assertEquals(Set.of(), refusing(CompiledModule.withBeanTaking(module(), PLATFORM_CLASS,
+                "io.runtime.sdk.capability.IdGeneratorCapability", lazily)));
         }
     }
 
-    /** A module of one class that uses a plain library, with the file next to it. */
-    private JavaClasses registering(String moduleClass, String file) throws IOException {
+    @Test
+    @DisplayName("Nor to a class that the module registers, or that carries an annotation of Spring's; it needs no @Bean")
+    void refusesASharedStoreInAClassTheContainerMakes() throws IOException {
+        String store = "io.runtime.sdk.capability.StateStoreCapability";
+        assertEquals(Set.of(), refusing(CompiledModule.using(module(), PLATFORM_CLASS, store)), "made by the plugin");
+        for (String registration : REGISTRATIONS) {
+            assertEquals(Set.of("noSharedStoreFromTheContainer"),
+                refusing(registering(PLATFORM_CLASS, registration, store)), registration);
+        }
+        for (String annotation : List.of("org.springframework.boot.autoconfigure.AutoConfiguration",
+                "org.springframework.boot.context.properties.EnableConfigurationProperties")) {
+            // Nested in a registered class it is made with that one, and no registration names it.
+            assertEquals(Set.of("noSharedStoreFromTheContainer"), refusing(
+                CompiledModule.annotatedAndUsing(module(), PLATFORM_CLASS, annotation, store)), "@" + annotation);
+        }
+    }
+
+    @Test
+    @DisplayName("No plugin names the host's registry of capabilities, the platform's own included")
+    void refusesTheHostsCapabilityRegistry() throws IOException {
+        String registry = "io.runtime.sdk.capability.registry.CapabilityRegistry";
+        for (String module : List.of(MODULE_CLASS, PLATFORM_CLASS)) {
+            assertEquals(Set.of("noCapabilityRegistry"), refusing(CompiledModule.using(module(), module, registry)), module);
+        }
+        assertEquals(Set.of("noCapabilityRegistry"),
+            refusing(CompiledModule.withBeanTaking(module(), PLATFORM_CLASS, registry, true)));
+    }
+
+    @Test
+    @DisplayName("An artifact that registers with Spring Boot fails, whichever file it uses; the platform's own pass")
+    void refusesARegistrationWithSpringBoot() throws IOException {
+        for (String registration : REGISTRATIONS) {
+            Set<String> refusing = refusing(registering(MODULE_CLASS, registration, LIBRARIES.get(0)));
+            assertEquals(Set.of("noSpringRegistration"), refusing, registration);
+            assertEquals(Set.of(), refusing(registering(PLATFORM_CLASS, registration, LIBRARIES.get(0))), registration);
+        }
+    }
+
+    /** A module of one class that uses another, with the file next to it that names the class. */
+    private JavaClasses registering(String moduleClass, String file, String used) throws IOException {
         Path module = module();
-        JavaClasses classes = CompiledModule.using(module, moduleClass, LIBRARIES.get(0));
+        JavaClasses classes = CompiledModule.using(module, moduleClass, used);
         Path registration = module.resolve("classes").resolve(file);
         Files.createDirectories(registration.getParent());
-        Files.writeString(registration, "io.brix.samples.fixtureplugin.server.UsesContainer\n");
+        Files.writeString(registration, moduleClass + "\n");
         return classes;
     }
 

@@ -34,7 +34,7 @@ public final class EndpointAccessDeniedException extends RuntimeException {
 
     /** No Runtime-verified principal for an endpoint that requires one. */
     public static final String AUTHENTICATION_REQUIRED = "endpoint.authentication_required";
-    /** The verified token class is not accepted by the endpoint. */
+    /** The verified token class is not accepted by the endpoint, or its tenant is not a tenant's number. */
     public static final String TOKEN_NOT_ACCEPTED = "endpoint.token_not_accepted";
     /** The endpoint forbids a tenant context but the principal carries one. */
     public static final String TENANT_CONTEXT_FORBIDDEN = "endpoint.tenant_context_forbidden";

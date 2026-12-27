@@ -30,7 +30,8 @@ public interface AuthenticatedPrincipal extends Principal {
     String getUserId();
 
     /**
-     * Returns the verified tenant of a tenant token.
+     * Returns the verified tenant of a tenant token. It is the tenant's number, such as {@code "42"}: the runtime holds
+     * a call to its tenant by it, and refuses a caller of a tenant that has none.
      *
      * @return tenant ID, or {@code null} for a caller outside a tenant
      */

@@ -38,7 +38,13 @@ import io.runtime.sdk.annotation.Since;
  * <h3>Design Constraints</h3>
  * <ul>
  *   <li><b>Plugin Transparency</b>: No MinIO / S3 SDK infrastructure dependencies in plugin code</li>
- *   <li><b>Unified Paths</b>: Storage path format defined by plugins, adapter maps to specific storage</li>
+ *   <li><b>Paths</b>: names between slashes, the first of them the ID of the plugin that owns the file, such as
+ *       {@code my-plugin/reports/7.pdf}. Only that plugin uploads, copies to and deletes it. {@code .}, {@code ..} and an
+ *       empty name are refused</li>
+ *   <li><b>Tenant</b>: the runtime puts the tenant of the call before the path, so another tenant's files cannot be read
+ *       or signed. The path is the same for every plugin of the tenant, so an event for the tenant may carry it. A call
+ *       for no tenant has files of its own: a subscriber of an event for the platform does not find a tenant's file.
+ *       Outside a call, or in one under a cross-tenant policy, an operation fails</li>
  *   <li><b>Secure Access</b>: Signed URLs support custom expiration periods</li>
  * </ul>
  * 
@@ -48,11 +54,10 @@ import io.runtime.sdk.annotation.Since;
  * 
  * <h3>Usage Example</h3>
  * <pre>{@code
- * @Inject
- * private FileStorageCapability fileStorage;
+ * private final FileStorageCapability fileStorage; // from the handler factory: context.require(FileStorageCapability.class)
  * 
  * public String uploadAvatar(InputStream input, String contentType, long size) {
- *     String path = "avatars/" + userId + "/avatar.jpg";
+ *     String path = "my-plugin/avatars/" + userId + ".jpg";
  *     return fileStorage.upload(path, input, contentType, size);
  * }
  * 
@@ -77,11 +82,11 @@ public interface FileStorageCapability {
     /**
      * Uploads a file
      * 
-     * @param storagePath the storage path (relative path), e.g., {@code "avatars/user123/photo.jpg"}
+     * @param storagePath the storage path (relative path), e.g., {@code "my-plugin/avatars/user123.jpg"}
      * @param inputStream the file input stream
      * @param contentType the MIME type, e.g., {@code "image/jpeg"}
      * @param fileSize    the file size in bytes
-     * @return the complete storage path after upload
+     * @return the path under which the file is found again: {@code storagePath}
      * @throws IllegalArgumentException if parameters are invalid
      */
     String upload(String storagePath, InputStream inputStream, String contentType, long fileSize);

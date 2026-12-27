@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -69,6 +70,22 @@ class OwnerUnitOfWorkEndpointBoundaryTest {
     }
 
     @Test
+    void aPluginWithoutTablesRunsInItsCallersTenantToo() {
+        // Its keys and files are the tenant's (multi-tenant T-14; standard-link plan §11.1, item 21 of the 22, D417).
+        OwnerUnitOfWorkEndpointBoundary boundary =
+            new OwnerUnitOfWorkEndpointBoundary(OwnerPersistenceProvider.none());
+        List<TenantScope> scopes = new ArrayList<>();
+
+        boundary.invoke(route("GET"), invocation("7"), () -> {
+            scopes.add(TenantScopes.requested());
+            return ANSWER;
+        });
+
+        assertEquals(List.of(TenantScope.tenant(7L)), scopes);
+        assertEquals(TenantScope.none(), TenantScopes.requested(), "the scope must not outlive the call");
+    }
+
+    @Test
     void ownerIsResolvedFromTheRouteModule() {
         RecordingPersistence persistence = new RecordingPersistence();
         OwnerUnitOfWorkEndpointBoundary boundary = new OwnerUnitOfWorkEndpointBoundary(
@@ -99,10 +116,21 @@ class OwnerUnitOfWorkEndpointBoundaryTest {
             new OwnerUnitOfWorkEndpointBoundary(owner -> Optional.of(persistence));
 
         boundary.invoke(route("GET"), invocation(null), () -> null);
-        boundary.invoke(route("GET"), invocation("not-a-tenant"), () -> null);
         boundary.invoke(route("POST", TestEndpointAccessPolicies.anonymous()), invocation("7"), () -> null);
 
-        assertEquals(List.of(TenantScope.none(), TenantScope.none(), TenantScope.none()), persistence.scopes());
+        assertEquals(List.of(TenantScope.none(), TenantScope.none()), persistence.scopes());
+    }
+
+    @Test
+    void aTenantThatIsNoNumberNeverRunsAsACallForNoTenant() {
+        // The access guard refuses it first; should it get here, the call fails (item 21 of the 22, D417).
+        RecordingPersistence persistence = new RecordingPersistence();
+        OwnerUnitOfWorkEndpointBoundary boundary =
+            new OwnerUnitOfWorkEndpointBoundary(owner -> Optional.of(persistence));
+
+        assertThrows(NumberFormatException.class,
+            () -> boundary.invoke(route("GET"), invocation("acme"), () -> null));
+        assertEquals(List.of(), persistence.scopes());
     }
 
     @Test

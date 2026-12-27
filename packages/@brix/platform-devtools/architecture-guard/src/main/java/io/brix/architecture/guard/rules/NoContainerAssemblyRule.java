@@ -17,9 +17,11 @@ package io.brix.architecture.guard.rules;
 
 import static com.tngtech.archunit.lang.SimpleConditionEvent.violated;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.all;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.PackageMatcher;
 import com.tngtech.archunit.core.domain.PackageMatchers;
@@ -28,6 +30,7 @@ import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
 import io.brix.architecture.guard.ArchitectureLayers;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -41,7 +44,8 @@ import java.util.Set;
  * imports none (standard-link plan, convergence list, point 45x-1, D368). Spring Boot still puts the platform's own
  * plugins together, the modules under {@value ArchitectureLayers#PLATFORM_ROOT} (exemption EX-2026-009). For every
  * other plugin {@link #noSpringAssembly()} refuses the types it does that with, and {@link #noRegistration()} the files
- * through which it finds them (point 45x-10, D377).</p>
+ * through which it finds them (point 45x-10, D377). {@link #noSharedStoreFromTheContainer()} keeps the platform's own
+ * plugins from the three beans of the host whose names belong to a tenant (item 21 of the 22, D417).</p>
  *
  * @author Brix Architecture Team
  * @since 3.3.0
@@ -78,6 +82,14 @@ public final class NoContainerAssemblyRule {
             "org.springframework.context.annotation.Bean",
             "org.springframework.beans.factory.ObjectProvider",
             "org.springframework.beans.factory.annotation.Qualifier");
+
+    private static final String BEAN = "org.springframework.context.annotation.Bean";
+
+    /** What the host's tenants share. {@code TenantNamespace} in the runtime puts the tenant before the names of these. */
+    private static final Set<String> SHARED_STORES = Set.of(
+            "io.runtime.sdk.capability.StateStoreCapability",
+            "io.runtime.sdk.capability.LockCapability",
+            "io.runtime.sdk.capability.FileStorageCapability");
 
     /** Judged by {@link ConfigViaCapabilityRule#noSpringValue()}, which has a list of its own. */
     private static final String VALUE = "org.springframework.beans.factory.annotation.Value";
@@ -144,6 +156,35 @@ public final class NoContainerAssemblyRule {
     }
 
     /**
+     * Refuses a class that names the state store, the locks or the file storage and that the container may make or call:
+     * one with {@code @Bean} methods or an annotation of Spring's, or one that the module registers with Spring Boot. The
+     * container injects the host's own, whose names carry no tenant: one tenant would read and overwrite what another
+     * keeps under the same name. The {@code PluginContext} gives a plugin the ones held to the tenant of each call.
+     *
+     * @return ArchUnit rule instance
+     */
+    public static ArchRule noSharedStoreFromTheContainer() {
+        return classes()
+                .should(takeNoSharedStoreFromTheContainer())
+                .because("multi-tenant T-14: a key, a lock or a file belongs to the tenant of a call. Take the capability "
+                        + "in a handler factory, from the PluginContext, which puts the tenant before each name");
+    }
+
+    /**
+     * Refuses the {@code CapabilityRegistry} in a plugin, the platform's own included: it holds the host's own
+     * capabilities, whose names carry no tenant, and any type the plugin's manifest does not declare.
+     *
+     * @return ArchUnit rule instance
+     */
+    public static ArchRule noCapabilityRegistry() {
+        return noClasses()
+                .should().dependOnClassesThat()
+                .haveFullyQualifiedName("io.runtime.sdk.capability.registry.CapabilityRegistry")
+                .because("root A-2 and BRX-RS-MANIFEST-016: a plugin takes the capabilities its manifest declares from "
+                        + "PluginContext.require() or find()");
+    }
+
+    /**
      * Refuses the artifact of a business plugin that registers classes with Spring Boot: the host's container would
      * make them and give them its beans, past the plugin's manifest.
      *
@@ -155,6 +196,33 @@ public final class NoContainerAssemblyRule {
                 .because("root BRX-RS-MANIFEST-016: the runtime finds a plugin by its BrixPlugin provider and its "
                         + "manifest, and nothing of a plugin is a bean of the host")
                 .allowEmptyShould(true);
+    }
+
+    private static ArchCondition<JavaClass> takeNoSharedStoreFromTheContainer() {
+        return new ArchCondition<>("take no store that all tenants share from the host's container") {
+            @Override
+            public void check(JavaClass type, ConditionEvents events) {
+                List<Dependency> shared = type.getDirectDependenciesFromSelf().stream()
+                        .filter(dependency -> KnownViolations.listed(
+                                dependency.getTargetClass().getBaseComponentType().getName(), SHARED_STORES))
+                        .toList();
+                if (!shared.isEmpty() && takesFromTheContainer(type)) {
+                    shared.forEach(dependency -> events.add(violated(dependency, dependency.getDescription())));
+                }
+            }
+        };
+    }
+
+    /**
+     * Spring Boot makes a class that a registration names, whether it carries an annotation or not, and with it the
+     * annotated ones that are nested in it.
+     */
+    private static boolean takesFromTheContainer(JavaClass type) {
+        return type.getAnnotations().stream().anyMatch(carried -> platformAssembly(carried.getRawType()))
+                || type.getMethods().stream().anyMatch(method -> method.isAnnotatedWith(BEAN))
+                || ModuleArtifact.of(type).stream()
+                        .flatMap(artifact -> REGISTRATIONS.stream().map(artifact::text).flatMap(Optional::stream))
+                        .anyMatch(text -> List.of(text.split("[^\\w.$]+")).contains(type.getName()));
     }
 
     private static ArchCondition<ModuleArtifact> registerNothingWithSpring() {
