@@ -16,6 +16,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.net.ConnectException;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -120,10 +121,18 @@ class CommandDeliveryTest {
         private static final long serialVersionUID = 1L;
 
         StockException(ErrorCategory category) {
-            this("stock.out_of_stock", category);
+            this(category, null);
+        }
+
+        StockException(ErrorCategory category, Throwable cause) {
+            this("stock.out_of_stock", category, cause);
         }
 
         StockException(String code, ErrorCategory category) {
+            this(code, category, null);
+        }
+
+        private StockException(String code, ErrorCategory category, Throwable cause) {
             super(new ErrorCode() {
                 @Override
                 public String wireCode() {
@@ -134,7 +143,7 @@ class CommandDeliveryTest {
                 public ErrorCategory category() {
                     return category;
                 }
-            }, Map.of(), null);
+            }, Map.of(), cause);
         }
     }
 
@@ -692,6 +701,43 @@ class CommandDeliveryTest {
         assertTrue(inbox.isEmpty());
     }
 
+    @ParameterizedTest
+    @EnumSource(value = PersistenceCapabilityException.Code.class,
+        names = {"UNIQUE_CONSTRAINT_VIOLATION", "ENTITY_NOT_FOUND"})
+    void anErrorTheHandlerMakesOfADuplicateOrAMissingEntityRejectsTheCommand(PersistenceCapabilityException.Code code) {
+        // Standard-link plan §11.1, item 17 of the 22, D413: the handler may make an error of its own of a persistence
+        // failure and keep that as the cause. The sender reads the handler's code. Behind the persistence failure is
+        // how the database said it.
+        handler.failure = new StockException(ErrorCategory.CONFLICT, new PersistenceCapabilityException(code,
+            Map.of("owner", "app-stock"), new SQLException("duplicate key", "23505")));
+
+        deliver(command("c-1", "order-7", "app-orders", "1.0.0"));
+
+        assertEquals(CommandStatus.State.REJECTED, outcomes.get(0).state());
+        assertEquals("stock.out_of_stock", outcomes.get(0).errorCode());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PersistenceCapabilityException.Code.class,
+        names = {"UNIQUE_CONSTRAINT_VIOLATION", "ENTITY_NOT_FOUND"}, mode = EnumSource.Mode.EXCLUDE)
+    void anErrorTheHandlerMakesOfAnyOtherPersistenceFailureIsNoAnswer(PersistenceCapabilityException.Code code) {
+        // D413: a database out of reach, a lost race for a row, a deadlock, a statement out of time or a defect says
+        // nothing of the command. A handler that calls each a conflict would end commands that succeed when tried again.
+        PersistenceCapabilityException database = new PersistenceCapabilityException(code, Map.of("owner", "app-stock"));
+        for (Throwable cause : List.of(database, new CommandSubmitException(
+                CommandSubmitException.Code.OUTBOX_APPEND_FAILED, Map.of("commandType", "stock.hold"), database))) {
+            handler.failure = new StockException(ErrorCategory.CONFLICT, cause);
+
+            EventDeliveryException failed = assertThrows(EventDeliveryException.class,
+                () -> deliver(command("c-1", "order-7", "app-orders", "1.0.0")));
+
+            assertEquals(code == PersistenceCapabilityException.Code.UNAVAILABLE
+                ? SubscriptionDelivery.OWNER_UNAVAILABLE : CommandDelivery.HANDLER_FAILED, failed.errorCode());
+            assertTrue(outcomes.isEmpty());
+            assertTrue(inbox.isEmpty());
+        }
+    }
+
     static Stream<BrixException> deniedAccess() {
         return Stream.of(
             new CommandSubmitException(CommandSubmitException.Code.ACCESS_DENIED,
@@ -715,6 +761,11 @@ class CommandDeliveryTest {
             "order-7", 42L, denial.errorCode().wireCode(), null, OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC))),
             outcomes);
         assertTrue(keys.isEmpty(), "a rejected command holds no key");
+
+        // An error that the handler makes of it rejects too, with the handler's code (item 17 of the 22, D413).
+        handler.failure = new StockException(ErrorCategory.CONFLICT, denial);
+        deliver(command("c-2", "order-8", "app-orders", "1.0.0", 42L, null));
+        assertEquals("stock.out_of_stock", outcomes.get(1).errorCode());
     }
 
     static Stream<BrixException> otherCommandQueryEventNotificationAndAuditFailures() {

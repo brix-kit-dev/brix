@@ -24,6 +24,7 @@ import org.slf4j.LoggerFactory;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
+import io.runtime.orchestrator.event.Failures;
 import io.runtime.orchestrator.invocation.ConnectionQuotaException;
 import io.runtime.orchestrator.invocation.FatalErrors;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
@@ -258,10 +259,10 @@ public final class QueryGateway {
             throw failure(BrixQueryException.Code.DEADLINE_EXCEEDED, provider.queryType(), "provider", late);
         } catch (BrixQueryException thrown) {
             throw classify(thrown, provider, deadline);
-        } catch (PersistenceCapabilityException thrown) {
-            throw classify(thrown, provider, deadline);
         } catch (RuntimeException thrown) {
-            throw failure(BrixQueryException.Code.PROVIDER_FAILED, provider.queryType(), "provider", thrown);
+            // The provider may have thrown an error of its own for what the database did.
+            throw Failures.persistence(thrown).map(persistence -> classify(thrown, persistence, provider, deadline))
+                .orElseGet(() -> failure(BrixQueryException.Code.PROVIDER_FAILED, provider.queryType(), "provider", thrown));
         } catch (Error thrown) {
             // An Error from a provider, such as a class that cannot load, fails this query like an exception.
             FatalErrors.rethrow(thrown);
@@ -291,11 +292,15 @@ public final class QueryGateway {
 
     /**
      * A provider may say the request is invalid; any other query failure it throws, such as one of a query it calls
-     * itself, is its own failure, unless the deadline has passed.
+     * itself, is its own failure, unless the deadline has passed. What the database did to that query, it did to this one.
      */
     private BrixQueryException classify(BrixQueryException thrown, PublishedQuery provider, Instant deadline) {
         if (thrown.is(BrixQueryException.Code.INVALID_REQUEST)) {
             return thrown;
+        }
+        Optional<PersistenceCapabilityException> persistence = Failures.persistence(thrown);
+        if (persistence.isPresent()) {
+            return classify(thrown, persistence.get(), provider, deadline);
         }
         if (ConnectionQuotaException.caused(thrown)) {
             return noConnection(provider, thrown);
@@ -307,12 +312,12 @@ public final class QueryGateway {
     }
 
     /** A statement or transaction that timed out means the deadline passed; an unreachable database is transient. */
-    private BrixQueryException classify(PersistenceCapabilityException thrown, PublishedQuery provider,
-            Instant deadline) {
+    private BrixQueryException classify(RuntimeException thrown, PersistenceCapabilityException persistence,
+            PublishedQuery provider, Instant deadline) {
         if (ConnectionQuotaException.caused(thrown)) {
             return noConnection(provider, thrown);
         }
-        PersistenceCapabilityException.Code code = thrown.code();
+        PersistenceCapabilityException.Code code = persistence.code();
         if (code == PersistenceCapabilityException.Code.TIMEOUT || !clock.instant().isBefore(deadline)) {
             return failure(BrixQueryException.Code.DEADLINE_EXCEEDED, provider.queryType(), "provider", thrown);
         }

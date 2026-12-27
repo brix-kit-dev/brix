@@ -437,7 +437,7 @@ A persistence failure answers at the status of its code's category:
 | `persistence.entity_not_found` | 404 | An entity the call names does not exist |
 | `persistence.unavailable` | 503 | The database cannot be reached, gave no connection or did not answer in time. If it was the commit that got no answer, the writes may be there |
 | `persistence.timeout` | 504 | A statement or a unit of work ran past a limit of its own before the call's deadline. From that on the answer is `endpoint.deadline_exceeded`, also when the call waited for a row that another one had locked |
-| `persistence.data_integrity_violation` | 500 | Another constraint refused the write: a foreign key, a not-null or a check. The platform cannot tell a caller's mistake from a handler that did not check its input: check first and throw a code of your own |
+| `persistence.data_integrity_violation` | 500 | Another constraint refused the write: a foreign key, a not-null or a check; or a row that the platform writes for you is there already, as when you publish one event twice. The platform cannot tell a caller's mistake from a handler that did not check its input: check first and throw a code of your own |
 | `persistence.unit_of_work_missing`, `persistence.read_only_violation`, `persistence.tenant_scope_required`, `persistence.tenant_scope_violation`, `persistence.repository_rejected`, `persistence.failure` | 500 | A defect of the plugin or the platform |
 
 A call's writes reach the database when its unit of work commits, after the handler returned, so a constraint that

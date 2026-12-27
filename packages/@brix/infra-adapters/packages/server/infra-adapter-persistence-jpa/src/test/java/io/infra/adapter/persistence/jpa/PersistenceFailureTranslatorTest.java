@@ -44,6 +44,9 @@ import org.springframework.transaction.TransactionTimedOutException;
 
 import io.runtime.sdk.capability.PersistenceCapabilityException;
 import io.runtime.sdk.capability.PersistenceCapabilityException.Code;
+import io.runtime.sdk.error.BrixException;
+import io.runtime.sdk.error.ErrorCategory;
+import io.runtime.sdk.error.ErrorCode;
 
 /**
  * What the persistence adapter calls the database being out of reach: a delivery waits for that and spends no attempt,
@@ -230,6 +233,56 @@ class PersistenceFailureTranslatorTest {
         });
     }
 
+    @Test
+    void aRollbacksErrorThatCarriesItselfIsJudgedLikeAnyOther() {
+        TransactionSystemException itself = new TransactionSystemException("Could not roll back JPA transaction",
+            new SQLException("Connection is closed"));
+        itself.initApplicationException(itself);
+        TransactionSystemException one = new TransactionSystemException("one");
+        TransactionSystemException other = new TransactionSystemException("other");
+        one.initApplicationException(other);
+        other.initApplicationException(one);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+            for (TransactionSystemException failure : List.of(itself, one)) {
+                assertEquals(Code.FAILURE, code(failure));
+                assertEquals(Code.FAILURE, PersistenceFailureTranslator.codeOf(failure));
+            }
+        });
+    }
+
+    @Test
+    void anErrorOfTheOwnersOwnKeepsItsCodeWhateverCausedIt() {
+        // Standard-link plan §11.1, item 17 of the 22, D413: the persistence failure behind it took its place, so the
+        // caller got the platform's code, and a plugin could only keep its own by leaving the cause out.
+        RuntimeException own = new NoteTaken(new PersistenceCapabilityException(Code.UNIQUE_CONSTRAINT_VIOLATION,
+            Map.of("owner", "owner-a"), sql("23505")));
+        TransactionSystemException rollback = new TransactionSystemException("Could not roll back JPA transaction",
+            new SQLException("Connection is closed"));
+        rollback.initApplicationException(own);
+
+        for (long deadline : List.of(notYet(), passed())) {
+            assertSame(own, translator.translateUnitOfWorkFailure("owner-a", own, deadline));
+            assertSame(own, translator.translateRepositoryFailure("owner-a", own, deadline));
+            // Before a rollback that failed too.
+            assertSame(own, translator.translateUnitOfWorkFailure("owner-a", rollback, deadline));
+        }
+    }
+
+    @Test
+    void anErrorOfTheOwnersOwnInsideAnotherFailureIsNotTakenOutOfIt() {
+        // D413: the owner answered with the outer one, which has no code. The caller is told no more than that, and the
+        // host logs it with its causes (root BRX-RS-MANIFEST-022, ERROR-012).
+        RuntimeException unexpected = new IllegalStateException("cannot write the answer", new NoteTaken(null));
+
+        assertSame(unexpected, translator.translateUnitOfWorkFailure("owner-a", unexpected, notYet()));
+        // With a translated failure behind it, it is that one, as before.
+        RuntimeException own = new NoteTaken(new PersistenceCapabilityException(Code.UNIQUE_CONSTRAINT_VIOLATION,
+            Map.of("owner", "owner-a"), sql("23505")));
+        assertEquals(Code.UNIQUE_CONSTRAINT_VIOLATION, code(new IllegalStateException(own)));
+        assertEquals(Code.UNIQUE_CONSTRAINT_VIOLATION, repositoryCode(new JpaSystemException(own), notYet()));
+    }
+
     private Code code(RuntimeException failure) {
         return code(failure, notYet());
     }
@@ -240,7 +293,25 @@ class PersistenceFailureTranslatorTest {
     }
 
     private Code repositoryCode(RuntimeException failure, long deadline) {
-        return translator.translateRepositoryFailure("owner-a", failure, deadline).code();
+        return ((PersistenceCapabilityException) translator.translateRepositoryFailure("owner-a", failure, deadline))
+            .code();
+    }
+
+    /** An error of the owner's own. */
+    private static final class NoteTaken extends BrixException {
+        NoteTaken(Throwable cause) {
+            super(new ErrorCode() {
+                @Override
+                public String wireCode() {
+                    return "owner-a.note_taken";
+                }
+
+                @Override
+                public ErrorCategory category() {
+                    return ErrorCategory.CONFLICT;
+                }
+            }, Map.of(), cause);
+        }
     }
 
     private static UncategorizedSQLException sql(String state) {

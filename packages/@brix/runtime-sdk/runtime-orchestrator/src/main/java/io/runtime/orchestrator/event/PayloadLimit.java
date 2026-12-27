@@ -10,7 +10,7 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * The size limit of an event's or a command's payload: at most 262,144 UTF-8 bytes (256 KiB), the same on every host
- * and transport and not configurable (root BRX-RS-CAP-005; standard-link plan D242; RFC-019 draft MESSAGE-034).
+ * and transport and not configurable (root BRX-RS-CAP-005; standard-link plan D242; root MESSAGE-034).
  *
  * <p>A payload is measured as the platform's codec writes it ({@link MessagePayloads#write(Object)}) and, when that
  * is within the limit, as the transports carry it: the codec's tree of it, written again, which is what the Kafka

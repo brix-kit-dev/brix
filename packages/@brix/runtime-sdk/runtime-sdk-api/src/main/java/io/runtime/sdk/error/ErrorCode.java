@@ -16,9 +16,9 @@ public interface ErrorCode {
     String wireCode();
 
     /**
-     * Returns what kind of failure this is, which the runtime answers with its protocol's status (standard-link plan
-     * L7.3). A code that does not say is {@link ErrorCategory#INTERNAL}: declare the category of every code a caller
-     * can cause.
+     * Returns what kind of failure this is, which the runtime answers with its protocol's status (root
+     * BRX-RS-ERROR-018, BRX-RS-ERROR-019). A code that does not say is {@link ErrorCategory#INTERNAL}: declare the
+     * category of every code a caller can cause.
      *
      * @return the category
      * @since 3.3.0

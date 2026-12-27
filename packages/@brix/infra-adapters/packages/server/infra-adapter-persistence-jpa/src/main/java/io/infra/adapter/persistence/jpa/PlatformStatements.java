@@ -16,21 +16,17 @@
 package io.infra.adapter.persistence.jpa;
 
 import java.time.Duration;
-import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 
 import javax.sql.DataSource;
 
-import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.TransactionTimedOutException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import io.runtime.orchestrator.invocation.RunningCall;
-import io.runtime.sdk.capability.PersistenceCapabilityException;
 
 /**
  * Runs the platform's own statements in a short transaction of their own: an audit record always, and a command or a
@@ -93,9 +89,8 @@ final class PlatformStatements {
     <T> T read(String ownerId, Supplier<T> statements) {
         try {
             return joined(true, statements);
-        } catch (DataAccessException | TransactionException failure) {
-            throw new PersistenceCapabilityException(PersistenceFailureTranslator.codeOf(failure),
-                Map.of("owner", ownerId), failure);
+        } catch (RuntimeException failure) {
+            throw PersistenceFailureTranslator.ofStatement(ownerId, failure);
         }
     }
 

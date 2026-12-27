@@ -107,7 +107,8 @@ final class JdbcPolicyAuditWriter implements PolicyAuditWriter {
             long id = numericId(registration().ids());
             RunningCall.audit(() -> statements.alone(() -> jdbc.update(insert(), parameters(id, record))));
         } catch (RuntimeException failure) {
-            throw failed(record, WriteFailureReasons.of(failure), failure);
+            throw failed(record, WriteFailureReasons.of(failure),
+                PersistenceFailureTranslator.ofStatement(CUSTODIAN, failure));
         }
     }
 

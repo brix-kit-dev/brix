@@ -452,7 +452,7 @@ class OwnerCommandBusTest {
 
     @Test
     void aCommandOverTheLimitIsRefusedWithItsSizeAndTheLimitAndNothingIsWritten() {
-        // Standard-link plan D241, D242; RFC-019 draft MESSAGE-034 items 1 and 2: 262,144 UTF-8 bytes at most.
+        // Standard-link plan D241, D242; root MESSAGE-034 items 1 and 2: 262,144 UTF-8 bytes at most.
         Reserve oneByteMore = new Reserve(ConformanceWorld.textOfBytes(PayloadLimit.MAX_BYTES + 1 - 10));
         CommandSubmitException refused = assertThrows(CommandSubmitException.class, () -> inUnitOfWork(
             TenantScope.none(),

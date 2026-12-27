@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 import jakarta.persistence.EntityManager;
 
@@ -98,6 +99,32 @@ class OwnerUnitOfWorkTest {
 
         assertEquals(PersistenceCapabilityException.Code.READ_ONLY_VIOLATION, failure.code());
         assertEquals("draft", unitOfWork.readOnly(() -> notes.findByCode("n-1").orElseThrow().getText()));
+    }
+
+    @Test
+    void theRefusalOfAReadOnlySectionFailsTheWorkThatCatchesIt() {
+        // Standard-link plan §11.1, item 17 of the 22: the transaction rolled back, and the caller was told that it wrote.
+        unitOfWork.required(() -> notes.save(new OwnedNote(1L, "n-1", "draft")));
+        AtomicReference<RuntimeException> refusal = new AtomicReference<>();
+
+        PersistenceCapabilityException failure = assertThrows(PersistenceCapabilityException.class,
+            () -> unitOfWork.required(() -> {
+                notes.save(new OwnedNote(2L, "n-2", "written"));
+                try {
+                    unitOfWork.readOnly(() -> {
+                        notes.findByCode("n-1").orElseThrow().setText("changed");
+                        return null;
+                    });
+                } catch (PersistenceCapabilityException refused) {
+                    refusal.set(refused);
+                    return "went on";
+                }
+                return "wrote nothing in it";
+            }));
+
+        assertEquals(PersistenceCapabilityException.Code.READ_ONLY_VIOLATION, failure.code());
+        assertSame(refusal.get(), failure, "its stack names the section that wrote");
+        assertEquals(1L, environment.count(OwnedNote.class));
     }
 
     @Test

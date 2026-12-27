@@ -2669,6 +2669,22 @@ All notable changes to Brix Framework are documented here.
     type is another class with a primitive that its constructor does not take. No plugin of either repository had one
     to change.
   - While hosts of two versions run, replay no message with one of these codes: the earlier version reads it as `0` again.
+- **An error of a plugin's own keeps its code when a persistence failure caused it** (root BRX-RS-MANIFEST-022;
+  standard-link plan item 17 of 22, D413). A unit of work answered with the `persistence.*` code it found among the causes
+  instead, so a plugin kept its own code only by leaving the cause out. The platform's own errors were replaced in the
+  same way, such as `query.provider_failed` for a provider whose database was out of reach. A command whose handler throws
+  such an error is rejected with that error's code when the category of the failure behind it rejects too, as a
+  duplicate's does. Otherwise, as behind a foreign key that refused a write, it is tried again, or waits for the
+  database, as before.
+  - To do: nothing. Put a cause back that you left out for this. A caller that was answered `persistence.*` where the plugin
+    throws an error of its own is answered with that error's code and status now.
+- **`publishIntegration` throws a `PersistenceCapabilityException` when the database does not take the event's row** (plan
+  item 17 of 22, D413), where Spring's own exception reached the plugin. `command.outbox_append_failed` and
+  `audit.policy_use_write_failed` carry it as their cause, so an event or a command whose handler ran into one of them
+  waits for a database that is out of reach.
+- **A unit of work fails when a read-only section inside it refused a write, also when your code caught the refusal** (plan
+  item 17 of 22, D413): `persistence.read_only_violation`. It rolled everything back before, too, and told its caller that
+  the work was done.
 
 ---
 

@@ -767,6 +767,8 @@ final class CancelOrderHandler implements CommandHandler<CancelOrder> {
   - The sender reads `REJECTED` with the code. The command is not retried or parked.
   - It takes no business key, so a later command with the same key runs.
   - Reject only when trying again cannot help: a rejection is final for that command.
+  - An error that you throw for a persistence failure of another category does not reject, whatever its code: keep that
+    failure as the cause ([Backend Development](./backend-development.md#units-of-work)).
 - Any other failure rolls back too, and the command is retried and then parked like an event. That covers an
   exception without a code and a code of another category (`ABORTED`, `UNAVAILABLE`, `DEADLINE_EXCEEDED`,
   `INTERNAL`). `ABORTED` means a concurrent change got in the way, such as another write to the same row first: the
@@ -777,7 +779,8 @@ final class CancelOrderHandler implements CommandHandler<CancelOrder> {
   database when your unit of work flushes, at its commit unless you flush first. A duplicate found at the commit,
   after your handler returned, is not your handler's rejection: the command is retried and in the end parked. To
   reject a duplicate or a missing entity, flush in the handler (`saveAndFlush`) or check first, and let the failure
-  out of the handler, or throw a code of your own.
+  out of the handler, or throw a code of your own with the failure as its cause
+  ([Backend Development](./backend-development.md#persistence)).
 - So does a failure of a command your handler sends, a query it calls or an email it sends: `command.access_denied`
   and `query.access_denied` (`DENIED`: the user the command acts for lacks the permission) reject the command, the
   others are retried ([Failures](./endpoints.md#failures) lists them with their statuses).

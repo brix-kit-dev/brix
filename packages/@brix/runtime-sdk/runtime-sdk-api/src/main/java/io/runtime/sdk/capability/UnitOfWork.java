@@ -32,9 +32,10 @@ import io.runtime.sdk.annotation.Since;
  * that must commit independently of the current transaction (an audit trail entry, a notification)
  * goes through the outbox, an integration event or the contract of the data owner concerned.</p>
  *
- * <p>A transaction started by this unit of work is rolled back when the work throws, and committed
- * otherwise. It lasts no longer than the call it runs in has left: once the call's time is up, none
- * begins and none that wrote commits, which fails with
+ * <p>A transaction started by this unit of work is rolled back when the work throws, and when a
+ * read-only scope inside the work refused a write, also when the work caught that refusal.
+ * Otherwise it is committed. It lasts no longer than the call it runs in has left: once the call's
+ * time is up, none begins and none that wrote commits, which fails with
  * {@link PersistenceCapabilityException.Code#TIMEOUT}.</p>
  *
  * @author Runtime SDK Team
@@ -52,7 +53,8 @@ public interface UnitOfWork {
      * @return the result of {@code work}
      * @throws PersistenceCapabilityException with code
      *         {@link PersistenceCapabilityException.Code#READ_ONLY_VIOLATION} when called inside a
-     *         read-only scope of the same owner
+     *         read-only scope of the same owner, or when a read-only scope inside {@code work} refused
+     *         a write
      */
     <T> T required(Supplier<T> work);
 

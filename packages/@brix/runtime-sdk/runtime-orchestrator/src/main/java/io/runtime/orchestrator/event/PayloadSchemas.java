@@ -46,7 +46,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * The platform's payload validator: it checks an event's payload, as {@link MessagePayloads} writes it, against the
- * JSON Schema the publisher's manifest declares for the event type (standard-link plan D239, D240; RFC-019 draft
+ * JSON Schema the publisher's manifest declares for the event type (standard-link plan D239, D240; root
  * MESSAGE-033). The publish path and the build-time contract of the conformance test jar use it alike, so a payload
  * the contract accepts is one a host accepts (D243).
  *

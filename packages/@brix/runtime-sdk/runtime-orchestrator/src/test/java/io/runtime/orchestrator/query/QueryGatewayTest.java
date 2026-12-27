@@ -52,6 +52,9 @@ import io.runtime.orchestrator.persistence.TenantScope;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
+import io.runtime.sdk.error.BrixException;
+import io.runtime.sdk.error.ErrorCategory;
+import io.runtime.sdk.error.ErrorCode;
 import io.runtime.sdk.event.IntegrationEvent;
 import io.runtime.sdk.plugin.AccessDecision;
 import io.runtime.sdk.plugin.CallerIdentity;
@@ -321,6 +324,16 @@ class QueryGatewayTest {
     }
 
     @Test
+    void anErrorOfTheProvidersOwnForAFailureOfTheDatabaseIsJudgedByThatFailure() {
+        // Standard-link plan §11.1, item 17 of the 22, D413: the provider keeps what the database did as the cause.
+        owners.failures.add(new ProviderRefused(new PersistenceCapabilityException(
+            PersistenceCapabilityException.Code.UNAVAILABLE, Map.of("owner", PROVIDER))));
+
+        assertTrue(as(tenantActor(later(1000)), () -> call(true)).isPresent());
+        assertEquals(2, owners.readOnly.size(), "a transient failure, tried again");
+    }
+
+    @Test
     void aPermanentFailureIsNeverRetried() {
         owners.failures.add(new PersistenceCapabilityException(PersistenceCapabilityException.Code.READ_ONLY_VIOLATION,
             Map.of("owner", PROVIDER)));
@@ -358,6 +371,16 @@ class QueryGatewayTest {
         };
 
         assertCode(BrixQueryException.Code.PROVIDER_FAILED, "provider", () -> as(tenantActor(later(1000)), () -> call(false)));
+    }
+
+    @Test
+    void aFailureOfAQueryTheProviderCallsIsTransientWhenTheDatabaseWasOutOfReach() {
+        // Item 17 of the 22, D413: the unit of work hands on the query's failure, and no longer the one behind it.
+        owners.failures.add(new BrixQueryException(BrixQueryException.Code.PROVIDER_FAILED, Map.of(),
+            new PersistenceCapabilityException(PersistenceCapabilityException.Code.UNAVAILABLE, Map.of("owner", "other"))));
+
+        assertTrue(as(tenantActor(later(1000)), () -> call(true)).isPresent());
+        assertEquals(2, owners.readOnly.size(), "a transient failure, tried again");
     }
 
     @ParameterizedTest
@@ -496,6 +519,23 @@ class QueryGatewayTest {
                 throw failure;
             }
             return work.get();
+        }
+    }
+
+    /** An error of the provider's own. */
+    private static final class ProviderRefused extends BrixException {
+        ProviderRefused(Throwable cause) {
+            super(new ErrorCode() {
+                @Override
+                public String wireCode() {
+                    return "provider.refused";
+                }
+
+                @Override
+                public ErrorCategory category() {
+                    return ErrorCategory.CONFLICT;
+                }
+            }, Map.of(), cause);
         }
     }
 

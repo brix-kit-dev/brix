@@ -19,7 +19,9 @@ import static io.infra.adapter.persistence.jpa.TestEndpointCalls.EMPTY_OBJECT;
 import static io.infra.adapter.persistence.jpa.TestEndpointCalls.NO_TRACE;
 import static io.infra.adapter.persistence.jpa.TestEndpointCalls.typed;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -33,6 +35,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
@@ -71,6 +74,7 @@ import io.runtime.orchestrator.endpoint.EndpointPolicies;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.EndpointTracing;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
+import io.runtime.orchestrator.event.Failures;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.persistence.OwnerUnitOfWorkEndpointBoundary;
 import io.runtime.orchestrator.persistence.PolicyUseRecord;
@@ -78,10 +82,13 @@ import io.runtime.orchestrator.persistence.TenantAccessPolicy;
 import io.runtime.sdk.capability.CommandSubmitException;
 import io.runtime.sdk.capability.IdGeneratorCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
+import io.runtime.sdk.capability.PersistenceCapabilityException;
 import io.runtime.sdk.capability.UnitOfWork;
 import io.runtime.sdk.command.CommandType;
 import io.runtime.sdk.error.BrixException;
 import io.runtime.sdk.error.PolicyAuditException;
+import io.runtime.sdk.event.EventScope;
+import io.runtime.sdk.event.IntegrationEvent;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.TraceContext;
@@ -120,10 +127,33 @@ class PlatformWriteOutOfReachTest {
     private EntityManagerFactory entityManagerFactory;
     private OwnerUnitOfWork unitOfWork;
     private OwnerCommandBus commands;
+    private OwnerOutboxEventBus events;
     private JdbcPolicyAuditWriter audit;
 
     /** A stock unit. */
     record Reserve(String sku) {
+    }
+
+    /** An event test-owner's manifest declares. */
+    static final class StockHeld extends IntegrationEvent {
+        StockHeld() {
+            super(EventScope.PLATFORM);
+        }
+
+        @Override
+        public String eventTypeId() {
+            return "MemberAccepted";
+        }
+
+        @Override
+        public String getRoutingKey() {
+            return "member-7";
+        }
+
+        @Override
+        public Object payload() {
+            return Map.of("memberId", 7);
+        }
     }
 
     @BeforeAll
@@ -157,10 +187,15 @@ class PlatformWriteOutOfReachTest {
             JpaTestEnvironment.TRANSACTION_TIMEOUT, new PersistenceFailureTranslator(new HibernateJpaDialect()),
             OwnerTenantTables.none(OWNER));
         commands = new OwnerCommandBus(OWNER, OUTBOX, pool, transactions, AMPLE, Clock.systemUTC());
+        ClassLoader classes = getClass().getClassLoader();
+        events = new OwnerOutboxEventBus(OWNER, OUTBOX, new PluginManifestLoader()
+            .loadActiveFromClasspath(PlatformWriteOutOfReachTest.class).getEvents().getPublishes(), classes, pool,
+            Clock.systemUTC(), () -> null);
         audit = new JdbcPolicyAuditWriter(new OwnerDirectory(getClass().getClassLoader(), new PluginManifestLoader()),
             entityManagerFactory, transactions, pool, this::numericIds);
-        // Both writers read the database's product once, on their first write.
+        // The writers read the database's product once, on their first write.
         unitOfWork.required(this::sendACommand);
+        unitOfWork.required(this::publishAnEvent);
         recordAPolicyUse();
     }
 
@@ -219,6 +254,40 @@ class PlatformWriteOutOfReachTest {
     }
 
     @Test
+    void anEventPublishedWhileThePoolHasNoConnectionToGive() throws Exception {
+        // Standard-link plan §11.1, item 17 of the 22, D413: a handler that caught it caught a JDBC exception.
+        whileThePoolIsExhausted(() -> {
+            AtomicReference<RuntimeException> caught = new AtomicReference<>();
+            PersistenceCapabilityException refused = assertThrows(PersistenceCapabilityException.class,
+                () -> unitOfWork.requiredWithin(DEADLINE, () -> {
+                    try {
+                        return publishAnEvent();
+                    } catch (RuntimeException failure) {
+                        caught.set(failure);
+                        throw failure;
+                    }
+                }));
+            assertSame(caught.get(), refused);
+            assertEquals(PersistenceCapabilityException.Code.UNAVAILABLE, refused.code());
+        });
+        assertWrittenOnlyNow();
+    }
+
+    @Test
+    void anEventPublishedTwiceIsNoDuplicateAmongThePluginsData() {
+        // The outbox has a row with its id already. A handler of a command that lets this out does not reject it (D413).
+        StockHeld event = new StockHeld();
+        PersistenceCapabilityException refused = assertThrows(PersistenceCapabilityException.class,
+            () -> unitOfWork.required(() -> {
+                events.publishIntegration(event);
+                events.publishIntegration(event);
+                return null;
+            }));
+
+        assertEquals(PersistenceCapabilityException.Code.DATA_INTEGRITY_VIOLATION, refused.code());
+    }
+
+    @Test
     void anEndpointWhoseHandlerSendsACommandThenIsAnswered503() throws Exception {
         List<String> answered = new ArrayList<>();
         DefaultPluginEndpointDispatcher dispatcher = dispatcher(answered, invocation -> {
@@ -238,6 +307,11 @@ class PlatformWriteOutOfReachTest {
     private Object sendACommand() {
         return commands.send(new OutgoingCommand(CommandType.of("stock.hold", "1.1.0", Reserve.class),
             new Reserve("sku-1"), UUID.randomUUID().toString(), null, null, null));
+    }
+
+    private Object publishAnEvent() {
+        events.publishIntegration(new StockHeld());
+        return null;
     }
 
     private Object recordAPolicyUse() {
@@ -282,6 +356,8 @@ class PlatformWriteOutOfReachTest {
             refused.errorCode());
         assertEquals("unavailable", refused.safeParameters().get("reason"),
             () -> refused + " <- " + refused.getCause());
+        // What the deliveries of events and commands go by: they wait for the database then (D413).
+        assertTrue(Failures.carries(refused, PersistenceCapabilityException.Code.UNAVAILABLE));
     }
 
     /** The refused writes left nothing behind, and both are written once the database is there again. */

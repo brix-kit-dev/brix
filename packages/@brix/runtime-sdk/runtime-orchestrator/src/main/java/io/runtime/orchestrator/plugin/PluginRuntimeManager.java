@@ -1143,7 +1143,7 @@ public final class PluginRuntimeManager {
      * to a schema file the plugin ships, names itself by that reference, is the schema of the declared version and
      * compiles under the platform's payload rules (Kafka design D24, §14 K20; standard-link plan D239, D240). The event
      * bus checks every payload of the type against it, so a plugin whose schema is missing or does not compile does
-     * not start (root BRX-RS-BOOT-005; RFC-019 draft MESSAGE-033 item 5).
+     * not start (root BRX-RS-BOOT-005; root MESSAGE-033 item 5).
      */
     private static void validatePublicationContracts(ManagedPlugin plugin) {
         for (PluginRuntimeDescriptor.EventPublication publication : plugin.descriptor.eventPublications().values()) {

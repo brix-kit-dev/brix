@@ -588,7 +588,8 @@ Within a handler, and in the domain services it calls, `persistence.unitOfWork()
 
 There is no nested independent transaction. A write from a `GET` handler fails with a read-only violation.
 
-Persistence failures reach your code as `PersistenceCapabilityException`, never as ORM or JDBC exceptions. Its
+Failures of a repository and of the unit of work reach your code as `PersistenceCapabilityException`, never as ORM or
+JDBC exceptions. (A row met outside a repository call, as when a lazy association loads, fails with Hibernate's own.) Its
 `code()` is stable, and its category decides what a caller is answered
 ([Failures](./endpoints.md#failures)) and whether a command is rejected:
 - `persistence.unique_constraint_violation` (`CONFLICT`, 409): a duplicate;
@@ -607,11 +608,40 @@ nothing done after it can commit, and a delivery waits for a database that is go
 
 A write reaches the database when the unit of work flushes, at its commit unless you flush first. To answer a caller
 with a code of your own, check first, for instance that a referenced entity exists, rather than wait for a constraint.
+In a command's handler a foreign key that refuses a write rejects nothing, not even through an error of your own: the
+command spends all its attempts and is parked, and ten such commands in a row
+[pause the subscription](./events-and-commands.md#when-one-event-after-another-fails) on that host.
 
 One flush writes the rows you changed in an order of its own, not in the order you changed them. So when one row gives
 up a unique value that another one takes, such as the mark of the default address, write the first with `saveAndFlush`
 before you change the second. Otherwise the second may come first, and then the call fails with
 `persistence.unique_constraint_violation` however often it is tried.
+
+Where a check cannot settle it, such as two calls that change the same row, flush the write inside a `try`, catch the
+codes you mean, throw an error of your own with the failure as its cause, and let every other failure out. The caller
+then gets your code:
+
+```java
+try {
+    orders.saveAndFlush(order);
+} catch (PersistenceCapabilityException refused) {
+    if (refused.code() == PersistenceCapabilityException.Code.OPTIMISTIC_LOCK_CONFLICT) {
+        throw new OrderException(OrderException.Code.CHANGED_MEANWHILE, refused);
+    }
+    throw refused;
+}
+```
+
+Without the flush the write waits for the commit, after your `catch`, and the caller gets the platform's code. Always
+name the failure as the cause: the platform looks there for what the database did.
+
+A command whose handler throws such an error is rejected when your code's category rejects
+([Providing a command](./events-and-commands.md#providing-a-command)) and the category of the failure behind it does too:
+a duplicate or a missing row. Any other persistence failure says nothing of the command, such as a row that another write
+changed first, a deadlock or a database out of reach, so the command is tried again or waits for the database, whatever
+code you gave it. Any other cause tells the platform nothing, no more than a cause that you leave out: then your code
+alone decides, and the command is rejected for good. So let a failure out that may be gone the next time and that no
+database caused, such as a query that got no answer.
 
 ### Row locks
 

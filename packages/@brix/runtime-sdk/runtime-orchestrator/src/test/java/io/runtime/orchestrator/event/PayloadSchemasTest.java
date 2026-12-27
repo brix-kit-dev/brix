@@ -24,7 +24,7 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Each rule of the platform's payload validator (standard-link plan D240; RFC-019 draft MESSAGE-033 item 2).
+ * Each rule of the platform's payload validator (standard-link plan D240; root MESSAGE-033 item 2).
  */
 class PayloadSchemasTest {
 

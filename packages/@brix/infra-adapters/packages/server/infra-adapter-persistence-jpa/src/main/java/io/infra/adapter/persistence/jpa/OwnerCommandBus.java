@@ -55,7 +55,7 @@ import io.runtime.sdk.plugin.TraceContext;
  * contract version of the generated type the client was made for.</p>
  *
  * <p>A command whose payload takes more than 262,144 UTF-8 bytes, as the platform's codec writes it or as the
- * transports carry it, is refused before anything is written (standard-link plan D242; RFC-019 draft MESSAGE-034).</p>
+ * transports carry it, is refused before anything is written (standard-link plan D242; root MESSAGE-034).</p>
  *
  * <p>The Owner's typed clients read their commands' status from here too, until the provider has a record of them
  * (standard-link plan point 7).</p>
@@ -153,9 +153,11 @@ final class OwnerCommandBus implements CommandSender {
                 Timestamp.from(now)));
         } catch (RuntimeException failure) {
             // Why the row was not written, so an endpoint can tell a database out of reach (503) or out of time (504)
-            // from a defect (500); a command's handler is retried either way (standard-link plan item 38, D229).
+            // from a defect (500; standard-link plan item 38, D229). A delivery finds a database out of reach among the
+            // causes and waits for it.
             throw new CommandSubmitException(CommandSubmitException.Code.OUTBOX_APPEND_FAILED,
-                Map.of("commandType", command.commandType(), "reason", WriteFailureReasons.of(failure)), failure);
+                Map.of("commandType", command.commandType(), "reason", WriteFailureReasons.of(failure)),
+                PersistenceFailureTranslator.ofStatement(ownerId, failure));
         }
         CommandReceipt receipt =
             new CommandReceipt(commandId, command.commandType(), now, CommandReceipt.Status.QUEUED);

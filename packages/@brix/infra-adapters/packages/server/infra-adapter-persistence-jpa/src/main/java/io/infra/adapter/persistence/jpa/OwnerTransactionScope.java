@@ -49,6 +49,7 @@ final class OwnerTransactionScope implements TransactionSynchronization {
     private final Runnable flush;
     private final RunningCall.Borrower borrower = RunningCall.borrower();
     private int readOnlySections;
+    private RuntimeException refusal;
     private boolean completing;
 
     private OwnerTransactionScope(String ownerId, boolean transactionReadOnly, TransactionStatus status,
@@ -134,10 +135,21 @@ final class OwnerTransactionScope implements TransactionSynchronization {
     }
 
     /**
-     * Guarantees that the owner transaction rolls back even if the caller swallows the failure.
+     * Guarantees that the owner transaction rolls back even if the caller swallows the refusal.
      */
-    void markRollbackOnly() {
+    void rollBackFor(RuntimeException refused) {
+        if (refusal == null) {
+            refusal = refused;
+        }
         status.setRollbackOnly();
+    }
+
+    /**
+     * What the owner transaction was first made to roll back for, which Spring does at the commit without a word;
+     * {@code null} when it was not.
+     */
+    RuntimeException refusal() {
+        return refusal;
     }
 
     /** Writes the owner's pending changes to the database when a synchronization asks before the commit. */

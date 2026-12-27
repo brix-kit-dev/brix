@@ -55,7 +55,8 @@ public class PersistenceCapabilityException extends BrixException {
         /** A unique constraint rejected the write: a duplicate, refused again until the state changes. */
         UNIQUE_CONSTRAINT_VIOLATION("persistence.unique_constraint_violation", ErrorCategory.CONFLICT),
         /**
-         * A foreign key, check or not-null constraint rejected the write. The platform cannot tell a caller's mistake
+         * A foreign key, check or not-null constraint rejected the write, or a row that the platform writes for the
+         * plugin was there already, such as an event published twice. The platform cannot tell a caller's mistake
          * from a plugin's that did not check its input, so it is {@link ErrorCategory#INTERNAL}: a plugin that wants
          * to tell its caller checks first and throws a code of its own (D222).
          */

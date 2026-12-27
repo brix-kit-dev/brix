@@ -63,7 +63,7 @@ import io.runtime.sdk.plugin.TraceContext;
  *
  * <p>Every payload is measured, as the platform's codec writes it and as the transports carry it, and then checked
  * against the schema the manifest declares for its event type, before a CRITICAL or STANDARD event is written to the
- * outbox and before a BEST_EFFORT one is handed to its sender (standard-link plan D239, D240, D242; RFC-019 draft
+ * outbox and before a BEST_EFFORT one is handed to its sender (standard-link plan D239, D240, D242; root
  * MESSAGE-033, MESSAGE-034). A payload over 262,144 UTF-8 bytes is refused before its schema is checked. The schemas
  * compile when the bus is made, so a publication without a schema, or with one that does not compile, never makes a
  * bus.</p>
@@ -155,30 +155,34 @@ final class OwnerOutboxEventBus implements EventBusCapability {
         String payload = checkedPayload(event);
         TraceContext trace = MessageTrace.current();
         Instant now = clock.instant();
-        jdbc.update("INSERT INTO " + outbox + " (message_id, event_id, message_kind, message_type, event_type,"
-                + " schema_version, reliability, producer_plugin_id, scope, tenant_id, partition_key, occurred_at,"
-                + " correlation_id, causation_id, traceparent, tracestate, payload, status, available_at,"
-                + " attempt_count, created_at)"
-                + " VALUES (?, ?, 'EVENT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " + payloadPlaceholder()
-                + ", 'PENDING', ?, 0, ?)",
-            event.getEventId(),
-            event.getEventId(),
-            eventType,
-            eventType,
-            publication.getVersion(),
-            reliability.name(),
-            ownerId,
-            scope.name(),
-            tenantId,
-            partitionKey,
-            Timestamp.from(event.getTimestamp()),
-            event.getEventId(),
-            null,
-            trace.traceparent(),
-            trace.tracestate(),
-            payload,
-            Timestamp.from(now),
-            Timestamp.from(now));
+        try {
+            jdbc.update("INSERT INTO " + outbox + " (message_id, event_id, message_kind, message_type, event_type,"
+                    + " schema_version, reliability, producer_plugin_id, scope, tenant_id, partition_key, occurred_at,"
+                    + " correlation_id, causation_id, traceparent, tracestate, payload, status, available_at,"
+                    + " attempt_count, created_at)"
+                    + " VALUES (?, ?, 'EVENT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " + payloadPlaceholder()
+                    + ", 'PENDING', ?, 0, ?)",
+                event.getEventId(),
+                event.getEventId(),
+                eventType,
+                eventType,
+                publication.getVersion(),
+                reliability.name(),
+                ownerId,
+                scope.name(),
+                tenantId,
+                partitionKey,
+                Timestamp.from(event.getTimestamp()),
+                event.getEventId(),
+                null,
+                trace.traceparent(),
+                trace.tracestate(),
+                payload,
+                Timestamp.from(now),
+                Timestamp.from(now));
+        } catch (RuntimeException failure) {
+            throw PersistenceFailureTranslator.ofStatement(ownerId, failure);
+        }
     }
 
     /**

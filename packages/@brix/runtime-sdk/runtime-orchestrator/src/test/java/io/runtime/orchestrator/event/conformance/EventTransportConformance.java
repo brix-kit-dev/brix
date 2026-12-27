@@ -588,7 +588,7 @@ public abstract class EventTransportConformance {
 
     @Test
     void anEventAtTheSizeLimitReachesItsSubscriberWhole() {
-        // Standard-link plan D242 (RFC-019 draft MESSAGE-034 item 4): a transport carries an event whose payload takes
+        // Standard-link plan D242 (root MESSAGE-034 item 4): a transport carries an event whose payload takes
         // exactly the limit, 262,144 UTF-8 bytes as written and as carried, with its envelope and headers.
         CanonicalOutboxMessage committed = world.publishAtLimit("event-1");
         assertAtTheLimit(committed.payload());

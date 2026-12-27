@@ -31,6 +31,7 @@ import io.runtime.orchestrator.event.ConsumedSubscription;
 import io.runtime.orchestrator.event.DeliveryDeadline;
 import io.runtime.orchestrator.event.EventDeliveryException;
 import io.runtime.orchestrator.event.EventInboxStore;
+import io.runtime.orchestrator.event.Failures;
 import io.runtime.orchestrator.invocation.FatalErrors;
 import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
@@ -72,11 +73,11 @@ import io.runtime.sdk.plugin.TraceContext;
  * back.</p>
  *
  * <p>A handler that throws a {@link BrixException} of a business category ({@code INVALID}, {@code DENIED},
- * {@code NOT_FOUND}, {@code CONFLICT}) rejects the command (standard-link plan point 9; idempotency design D65): its
- * unit of work rolls back, and a second one, begun after the first ended and bounded by the same deadline, records
- * the inbox record and the rejection with the code. A rejected command holds no key, so a later command with the key
- * runs; it is neither retried nor parked. Other failures carry the stable codes below, permanent ones parked at
- * once.</p>
+ * {@code NOT_FOUND}, {@code CONFLICT}), with no persistence failure of another category behind it (D413), rejects the
+ * command (standard-link plan point 9; idempotency design D65): its unit of work rolls back, and a second one, begun
+ * after the first ended and bounded by the same deadline, records the inbox record and the rejection with the code. A
+ * rejected command holds no key, so a later command with the key runs; it is neither retried nor parked. Other
+ * failures carry the stable codes below, permanent ones parked at once.</p>
  *
  * @author Runtime SDK Team
  * @since 3.3.0
@@ -380,11 +381,16 @@ public final class CommandDelivery {
 
     /**
      * Tells whether a handler's failure rejects its command: a stable code of a business category (design D65).
-     * Without a code there is nothing to record, so the failure is tried again like any other.
+     * Without a code there is nothing to record, so the failure is tried again like any other. So is one that the handler
+     * made of a persistence failure of another category, such as a database out of reach or a row that another write
+     * changed first: that says nothing of the command, whatever the handler calls it (standard-link plan §11.1, item 17
+     * of the 22, D413).
      */
     private static boolean rejects(BrixException failure) {
         String code = failure.errorCode().wireCode();
-        return code != null && !code.isBlank() && REJECTIONS.contains(failure.errorCode().category());
+        return code != null && !code.isBlank() && REJECTIONS.contains(failure.errorCode().category())
+            && Failures.persistence(failure).map(database -> REJECTIONS.contains(database.errorCode().category()))
+                .orElse(true);
     }
 
     /**

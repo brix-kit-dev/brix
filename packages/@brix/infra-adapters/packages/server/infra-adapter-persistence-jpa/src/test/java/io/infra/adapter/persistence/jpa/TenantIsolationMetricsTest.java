@@ -8,11 +8,13 @@ package io.infra.adapter.persistence.jpa;
 
 import static io.infra.adapter.persistence.jpa.TenantTestEnvironment.tenants;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.sql.SQLException;
 import java.sql.SQLTransientConnectionException;
 import java.util.List;
+import java.util.Map;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -32,6 +34,7 @@ import io.runtime.orchestrator.invocation.ConnectionQuotaException;
 import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.persistence.TenantAccessPolicy;
 import io.runtime.orchestrator.persistence.TenantScope;
+import io.runtime.sdk.capability.CommandSubmitException;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
 
 /**
@@ -146,6 +149,22 @@ class TenantIsolationMetricsTest {
         assertEquals(1.0, registry.get(TenantIsolationMetrics.OWNER_FAILURES)
             .tags("owner", TenantTestEnvironment.OWNER, "code", "persistence.unique_constraint_violation")
             .counter().count());
+    }
+
+    @Test
+    void aFailureOfTheDatabaseIsCountedAlsoWhenAnotherErrorIsThrownForIt() {
+        // Standard-link plan §11.1, item 17 of the 22, D413: the caller gets that error, the meter the database's code.
+        PersistenceCapabilityException refused = new PersistenceCapabilityException(
+            PersistenceCapabilityException.Code.LOCK_TIMEOUT, Map.of("owner", TenantTestEnvironment.OWNER));
+        CommandSubmitException own = new CommandSubmitException(CommandSubmitException.Code.OUTBOX_APPEND_FAILED,
+            Map.of(), refused);
+
+        assertSame(own, assertThrows(CommandSubmitException.class, () -> environment.write(tenants(T1), () -> {
+            throw own;
+        })));
+
+        assertEquals(1.0, registry.get(TenantIsolationMetrics.OWNER_FAILURES)
+            .tags("owner", TenantTestEnvironment.OWNER, "code", "persistence.lock_timeout").counter().count());
     }
 
     @Test

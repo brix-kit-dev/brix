@@ -9,13 +9,14 @@ package io.runtime.sdk.error;
 import io.runtime.sdk.annotation.Since;
 
 /**
- * What kind of failure an {@link ErrorCode} is, independent of any transport (root BRX-RS-MANIFEST-022; standard-link
- * plan L7.3). The runtime answers each with its protocol's status; over HTTP:
+ * What kind of failure an {@link ErrorCode} is, independent of any transport (root BRX-RS-ERROR-018). The runtime
+ * answers each with its protocol's status (root BRX-RS-ERROR-019); over HTTP:
  * {@link #INVALID} 400, {@link #DENIED} 403, {@link #NOT_FOUND} 404, {@link #CONFLICT} and {@link #ABORTED} 409,
  * {@link #UNAVAILABLE} 503, {@link #DEADLINE_EXCEEDED} 504 and {@link #INTERNAL} 500. A command handler that fails with
  * a code of {@link #INVALID}, {@link #DENIED}, {@link #NOT_FOUND} or {@link #CONFLICT} rejects the command; with a code
- * of any other category, the command is tried again (root BRX-RS-MESSAGE-030). A later minor version may add
- * categories.
+ * of any other category the command is tried again (root BRX-RS-MESSAGE-030), and so it is when a persistence failure of
+ * such a category is the cause of the error (standard-link plan §11.1, item 17 of the 22, D413). A later minor version
+ * may add categories.
  *
  * @since 3.3.0
  */

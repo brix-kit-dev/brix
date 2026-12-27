@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.core.JacksonException;
 
 /**
- * The size limit of an event's or a command's payload (standard-link plan D242; RFC-019 draft MESSAGE-034 items 1 and
+ * The size limit of an event's or a command's payload (standard-link plan D242; root MESSAGE-034 items 1 and
  * 4).
  */
 class PayloadLimitTest {

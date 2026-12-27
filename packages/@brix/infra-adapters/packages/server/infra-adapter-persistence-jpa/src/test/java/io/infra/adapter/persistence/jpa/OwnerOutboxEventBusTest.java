@@ -561,7 +561,7 @@ class OwnerOutboxEventBusTest {
 
     @Test
     void aPayloadThatBreaksItsSchemaIsRefusedBeforeTheOutboxAndTheLogNamesTheRuleNotTheValue() {
-        // Standard-link plan D239, D240; RFC-019 draft MESSAGE-033 items 1, 3 and 4.
+        // Standard-link plan D239, D240; root MESSAGE-033 items 1, 3 and 4.
         IntegrationEvent longRole = memberAccepted(Map.of("memberId", 7, "role", "SECRET-ROLE"));
         Refusal refusal = refusal(() -> inUnitOfWork(OWNER, false, TenantScope.tenant(910001L),
             status -> bus.publishIntegration(longRole)), "a role longer than its schema allows");
@@ -636,7 +636,7 @@ class OwnerOutboxEventBusTest {
 
     @Test
     void aPayloadOverTheLimitIsRefusedBeforeTheOutboxWithItsSizeAndTheLimit() {
-        // Standard-link plan D241, D242; RFC-019 draft MESSAGE-034 items 1 and 2: 262,144 UTF-8 bytes at most.
+        // Standard-link plan D241, D242; root MESSAGE-034 items 1 and 2: 262,144 UTF-8 bytes at most.
         IntegrationEvent oneByteMore = charge("ChargeRecorded", chargeOf(PayloadLimit.MAX_BYTES + 1));
         Refusal refusal = refusal(() -> inUnitOfWork(OWNER, false, TenantScope.none(),
             status -> bus.publishIntegration(oneByteMore)), "one byte over the limit");

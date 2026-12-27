@@ -25,7 +25,8 @@ import java.util.concurrent.CompletionStage;
  * throw a {@link io.runtime.sdk.error.BrixException} whose code's category is {@code INVALID}, {@code DENIED},
  * {@code NOT_FOUND} or {@code CONFLICT}: the unit of work rolls back, the sender reads {@code REJECTED} with the code,
  * the command is neither retried nor parked, and the key stays free, so a later command with it runs (standard-link
- * plan point 9). Any other failure rolls back too, and the command is retried, then parked.</p>
+ * plan point 9). Any other failure rolls back too, and the command is retried, then parked. So is an error of your own
+ * that you throw for a persistence failure of another category: keep that failure as its cause.</p>
  *
  * <p>Commands with the same partition key, their business key unless the sender names another, come one after another.
  * Those of different keys come at the same time, to this one object: keep nothing in its fields, and guard a row that two

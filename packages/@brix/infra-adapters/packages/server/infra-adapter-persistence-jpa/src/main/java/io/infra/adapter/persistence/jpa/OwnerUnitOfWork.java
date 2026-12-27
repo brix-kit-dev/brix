@@ -194,6 +194,10 @@ final class OwnerUnitOfWork implements UnitOfWork {
                 tenancy.syncFilters(session());
                 if (!readOnly) {
                     T written = work.get();
+                    if (scope.refusal() != null) {
+                        // The work caught what a read-only section inside it threw, and would be told that it wrote.
+                        throw scope.refusal();
+                    }
                     if (RunningCall.over()) {
                         // Neither Spring nor Hibernate looks at the time when it commits.
                         throw timeIsUp();
@@ -210,9 +214,10 @@ final class OwnerUnitOfWork implements UnitOfWork {
             return result;
         } catch (RuntimeException failure) {
             RuntimeException translated = failureTranslator.translateUnitOfWorkFailure(ownerId, failure, deadline);
-            // A connection that the caller's quota refused is counted there: the owner's database was not asked.
-            if (translated instanceof PersistenceCapabilityException persistence
-                    && !ConnectionQuotaException.caused(persistence)) {
+            // Counted too when the owner made an error of its own of it. A connection that the caller's quota refused is
+            // counted there: the owner's database was not asked.
+            PersistenceCapabilityException persistence = PersistenceFailureTranslator.persistenceFailure(translated);
+            if (persistence != null && !ConnectionQuotaException.caused(persistence)) {
                 TenantIsolationMetrics.ownerFailure(ownerId, persistence.code().wireCode());
             }
             throw translated;
@@ -276,8 +281,9 @@ final class OwnerUnitOfWork implements UnitOfWork {
 
     private void assertNoPendingWrites(OwnerTransactionScope scope, SessionImplementor session) {
         if (session.getActionQueue().hasAnyQueuedActions() || session.isDirty()) {
-            scope.markRollbackOnly();
-            throw readOnlyViolation();
+            PersistenceCapabilityException refusal = readOnlyViolation();
+            scope.rollBackFor(refusal);
+            throw refusal;
         }
     }
 

@@ -46,6 +46,7 @@ import org.springframework.transaction.TransactionTimedOutException;
 import io.runtime.orchestrator.invocation.Causes;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
 import io.runtime.sdk.capability.PersistenceCapabilityException.Code;
+import io.runtime.sdk.error.BrixException;
 
 /**
  * Translates ORM, transaction and database failures into stable persistence error codes
@@ -61,6 +62,10 @@ import io.runtime.sdk.capability.PersistenceCapabilityException.Code;
  * query, Spring Data wraps that refusal for a derived query as if its JPQL were wrong, Hibernate refuses to prepare a
  * statement or to flush at the commit. Only the first three say it is a timeout, so the deadline decides, not the
  * failure's type or message (standard-link plan queue item 41, D272).</p>
+ *
+ * <p>A failure that is itself an error with a stable code keeps it, whatever its cause: an owner that catches a
+ * persistence failure and throws an error of its own for it is answered with that error (root BRX-RS-MANIFEST-022;
+ * standard-link plan §11.1, item 17 of the 22, D413). Anything else that carries a translated failure is that failure.</p>
  */
 final class PersistenceFailureTranslator {
 
@@ -73,6 +78,8 @@ final class PersistenceFailureTranslator {
     private static final String CONNECTION_EXCEPTION_CLASS = "08";
     /** The server is shutting down, crashed, or is not accepting connections yet. */
     private static final Set<String> SERVER_GOING = Set.of("57P01", "57P02", "57P03");
+    /** More than there are units of work in each other: each may fail to roll back. */
+    private static final int MOST_ROLLBACKS = 8;
 
     private final PersistenceExceptionTranslator jpaTranslator;
 
@@ -84,18 +91,19 @@ final class PersistenceFailureTranslator {
      * Translates a failure raised by repository code.
      *
      * <p>Every failure coming out of a repository is a persistence failure, including JPA usage
-     * errors, so anything that is not already translated becomes {@link Code#FAILURE}, or {@link Code#TIMEOUT} once
-     * {@code deadline} has passed.</p>
+     * errors, so anything that has no stable code yet becomes {@link Code#FAILURE}, or {@link Code#TIMEOUT} once
+     * {@code deadline} has passed. An error of the owner's own, which a default method of its repository throws, has
+     * one.</p>
      *
      * @param deadline when the unit of work's time is up, as a {@link System#nanoTime()} value
      */
-    PersistenceCapabilityException translateRepositoryFailure(String ownerId, RuntimeException failure, long deadline) {
-        PersistenceCapabilityException translated = translatedCause(failure);
-        if (translated != null) {
-            return translated;
+    RuntimeException translateRepositoryFailure(String ownerId, RuntimeException failure, long deadline) {
+        BrixException known = known(failure);
+        if (known != null) {
+            return known;
         }
-        DataAccessException dataAccess = failure instanceof DataAccessException known
-            ? known
+        DataAccessException dataAccess = failure instanceof DataAccessException spring
+            ? spring
             : jpaTranslator.translateExceptionIfPossible(failure);
         return translate(ownerId, failure, dataAccess, deadline);
     }
@@ -118,20 +126,24 @@ final class PersistenceFailureTranslator {
     /**
      * Translates a failure raised while beginning or completing a unit of work.
      *
-     * <p>Failures of the work itself, such as business exceptions, are returned unchanged.</p>
+     * <p>Failures of the work itself, such as business exceptions, are returned unchanged, also when a persistence
+     * failure caused them.</p>
      *
      * @param deadline when the unit of work's time is up, as a {@link System#nanoTime()} value
      */
     RuntimeException translateUnitOfWorkFailure(String ownerId, RuntimeException failure, long deadline) {
-        Optional<RuntimeException> work = workBehind(failure);
-        if (work.isPresent()) {
-            RuntimeException translated = translateUnitOfWorkFailure(ownerId, work.get(), deadline);
+        RuntimeException work = workBehind(failure);
+        RuntimeException translated = translateWorksFailure(ownerId, work, deadline);
+        if (work != failure && translated != failure) {
             translated.addSuppressed(failure);
-            return translated;
         }
-        PersistenceCapabilityException translated = translatedCause(failure);
-        if (translated != null) {
-            return translated;
+        return translated;
+    }
+
+    private RuntimeException translateWorksFailure(String ownerId, RuntimeException failure, long deadline) {
+        BrixException known = known(failure);
+        if (known != null) {
+            return known;
         }
         if (failure instanceof DataAccessException dataAccess) {
             return translate(ownerId, failure, dataAccess, deadline);
@@ -140,6 +152,24 @@ final class PersistenceFailureTranslator {
             return translate(ownerId, failure, null, deadline);
         }
         return failure;
+    }
+
+    /**
+     * A failed statement of the platform's own as the persistence failure it is. The plugin whose call ran it gets no ORM
+     * or JDBC exception, and an error of the platform's carries this as its cause, so that whoever asks what the database
+     * did finds it there (standard-link plan §11.1, item 17 of the 22, D413). A row that is there already, such as that
+     * of an event published twice, breaks a constraint of the platform's: it is no duplicate among the plugin's data,
+     * which would reject a command.
+     *
+     * @param failure what the statement threw; anything but a failure of the database or its transaction stays as it is
+     */
+    static RuntimeException ofStatement(String ownerId, RuntimeException failure) {
+        if (!(failure instanceof DataAccessException || failure instanceof TransactionException)) {
+            return failure;
+        }
+        Code code = codeOf(failure);
+        return new PersistenceCapabilityException(
+            code == Code.UNIQUE_CONSTRAINT_VIOLATION ? Code.DATA_INTEGRITY_VIOLATION : code, Map.of("owner", ownerId), failure);
     }
 
     /**
@@ -153,15 +183,12 @@ final class PersistenceFailureTranslator {
      * @param failure what the write threw; the first Spring persistence failure among its causes decides
      */
     static Code codeOf(RuntimeException failure) {
-        Optional<RuntimeException> work = workBehind(failure);
-        if (work.isPresent()) {
-            return codeOf(work.get());
-        }
-        PersistenceCapabilityException translated = translatedCause(failure);
+        RuntimeException work = workBehind(failure);
+        PersistenceCapabilityException translated = persistenceFailure(work);
         if (translated != null) {
             return translated.code();
         }
-        return Causes.of(failure)
+        return Causes.of(work)
             .filter(cause -> cause instanceof DataAccessException || cause instanceof TransactionException)
             .findFirst()
             .map(cause -> classify((RuntimeException) cause,
@@ -170,22 +197,33 @@ final class PersistenceFailureTranslator {
     }
 
     /**
-     * The work that failed before its rollback failed too, as on a connection that broke, when the rollback's error
-     * names no SQL state of a lost connection: what ended the work says why.
+     * What ended the work, when its rollback failed too, as on a connection that broke, and the rollback's error names no
+     * SQL state of a lost connection: that says why. Otherwise the failure itself.
      */
-    private static Optional<RuntimeException> workBehind(RuntimeException failure) {
-        return failure instanceof TransactionSystemException rollback
-                && rollback.getApplicationException() instanceof RuntimeException work
-                && !connectionLost(sqlState(rollback))
-            ? Optional.of(work)
-            : Optional.empty();
+    private static RuntimeException workBehind(RuntimeException failure) {
+        RuntimeException work = failure;
+        // An exception can be built that carries itself, so this ends too.
+        for (int rollbacks = 0; rollbacks < MOST_ROLLBACKS; rollbacks++) {
+            if (!(work instanceof TransactionSystemException rollback
+                    && rollback.getApplicationException() instanceof RuntimeException behind
+                    && !connectionLost(sqlState(rollback)))) {
+                return work;
+            }
+            work = behind;
+        }
+        return work;
     }
 
     /**
-     * Finds an already translated failure, also when Hibernate or Spring wrapped it: the tenant
-     * guard raises one from inside a flush, and its code must survive the wrapping.
+     * The failure itself when it has a stable code, otherwise the translated one it carries: Hibernate and Spring wrap what
+     * is thrown inside a flush, such as the tenant guard's refusal, and its code must survive the wrapping.
      */
-    private static PersistenceCapabilityException translatedCause(Throwable failure) {
+    private static BrixException known(RuntimeException failure) {
+        return failure instanceof BrixException coded ? coded : persistenceFailure(failure);
+    }
+
+    /** The persistence failure that {@code failure} is or came from, already translated, or {@code null}. */
+    static PersistenceCapabilityException persistenceFailure(Throwable failure) {
         return causes(failure, PersistenceCapabilityException.class).findFirst().orElse(null);
     }
 

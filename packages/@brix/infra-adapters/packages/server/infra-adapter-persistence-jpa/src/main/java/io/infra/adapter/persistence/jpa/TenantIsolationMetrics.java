@@ -56,8 +56,9 @@ public final class TenantIsolationMetrics {
 
     /**
      * Counter of owner transactions that failed in the database or the transaction manager, labelled
-     * {@code owner} and the stable {@code persistence.*} code. Business failures the owner raises
-     * itself are not counted. An alert on a single owner, such as the platform audit, starts here.
+     * {@code owner} and the stable {@code persistence.*} code, also where the owner answers with an error of its own that
+     * names such a failure as its cause. A business failure without one is not counted. An alert on a single owner, such
+     * as the platform audit, starts here.
      */
     public static final String OWNER_FAILURES = "brix.persistence.owner.failures";
 
