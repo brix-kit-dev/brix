@@ -863,7 +863,8 @@ The samples list every section, with empty lists where they have nothing to decl
   `">=3.2.0 <4.0.0"`; see [Versions and version ranges](./plugin-development.md#versions-and-version-ranges).
 - A plugin starts only on a host whose runtime version is in `runtime.supportedRange`.
 - `storageId` is lower case with underscores, unique across plugins, and never changes. It names the messaging
-  tables, so `outbox` and `inbox` must be exactly `<storageId>_outbox` and `<storageId>_inbox`.
+  tables, so `outbox` and `inbox` must be exactly `<storageId>_outbox` and `<storageId>_inbox`. A host with two plugins
+  of one `storageId` does not start.
 - The runtime checks every manifest against its JSON Schema when it loads it, in every host:
   `plugin-manifest.schema.json`, the file in `packages/@brix/platform-devtools/schemas` that your editor can use. A
   field the schema does not allow fails at startup instead of being ignored, and the error names each field:

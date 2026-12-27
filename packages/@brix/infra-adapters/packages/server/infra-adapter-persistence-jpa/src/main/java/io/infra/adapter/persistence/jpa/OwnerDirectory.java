@@ -22,6 +22,7 @@ import java.security.CodeSource;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -315,6 +316,7 @@ final class OwnerDirectory {
 
     private Scan scanManifests() {
         Map<String, OwnerDeclaration> owners = new LinkedHashMap<>();
+        Map<String, String> storages = new HashMap<>();
         List<PluginManifest> manifests = new ArrayList<>();
         for (URL resource : manifestResources()) {
             PluginManifest manifest;
@@ -326,6 +328,12 @@ final class OwnerDirectory {
             OwnerDeclaration owner = OwnerDeclaration.of(manifest);
             if (owners.putIfAbsent(owner.ownerId(), owner) != null) {
                 throw new ManifestLoadException("Duplicate plugin id in active manifests: " + owner.ownerId());
+            }
+            // The tables of both would have the same names (root BRX-RS-MESSAGE-023).
+            String other = owner.storageId() == null ? null : storages.putIfAbsent(owner.storageId(), owner.ownerId());
+            if (other != null) {
+                throw new ManifestLoadException("The data.storageId '" + owner.storageId() + "' is declared by both '"
+                    + other + "' and '" + owner.ownerId() + "'");
             }
             manifests.add(manifest);
         }

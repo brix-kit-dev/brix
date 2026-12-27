@@ -106,6 +106,16 @@ class FlywayModuleMigrationRunnerTest {
         }
     }
 
+    @Test
+    void twoOwnersWithOneStorageIdStopTheRun() throws IOException {
+        // Root BRX-RS-MESSAGE-023; standard-link plan item 11 of 22: the second Owner's migrations met the first one's
+        // history, and both would have sent and received through the same tables.
+        assertEquals("The data.storageId 'shop' is declared by both 'app-billing' and 'app-orders': their tables would"
+                + " have the same names. Give the plugin that has no data yet another storage id",
+            refused(manifest("app-orders", "shop", "db/migration/app-orders"),
+                manifest("app-billing", "shop", "db/migration/app-billing")));
+    }
+
     private static String refused(URL... manifests) throws IOException {
         try (URLClassLoader loader = new URLClassLoader(manifests, null)) {
             return assertThrows(FlywayModuleMigrationException.class,

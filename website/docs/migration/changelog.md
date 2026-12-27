@@ -2640,6 +2640,10 @@ All notable changes to Brix Framework are documented here.
   [Row locks](../guides/backend-development.md#row-locks). A host that sets
   `spring.jpa.properties.hibernate.order_updates` itself keeps its value. To do: a unit of work in which one row gives
   up a unique value and another takes it writes the first with `saveAndFlush` before it changes the second.
+- **A host with two plugins of one `storageId` does not start** (root BRX-RS-MESSAGE-023; standard-link plan item 11 of
+  22, D407). It started, and both plugins shared one outbox, one inbox and one history of migrations. The error names both
+  plugins. To do: nothing, unless two of your plugins have one `data.storageId`. Then give the one that has no data yet
+  another, or move its tables first.
 
 ---
 

@@ -315,7 +315,8 @@ public class FlywayModuleMigrationRunner {
      *
      * @param classLoader where to look for manifests
      * @return the migrations, by plugin id
-     * @throws FlywayModuleMigrationException when an Owner's location takes in scripts that are not its own
+     * @throws FlywayModuleMigrationException when two Owners have one storage id, or an Owner's location takes in
+     *     scripts that are not its own
      */
     static List<Migration> ownerMigrations(ClassLoader classLoader) {
         PluginManifestLoader loader = new PluginManifestLoader();
@@ -342,15 +343,22 @@ public class FlywayModuleMigrationRunner {
     }
 
     /**
-     * Refuses an Owner whose location takes in scripts that are not its own. Flyway reads every directory below a
-     * location, and each script belongs to one schema history: {@code db/migration} would take in every module's
-     * scripts, and {@code /} the platform's as well.
+     * Refuses two Owners with one {@code data.storageId}, whose tables and schema history would be the same ones (root
+     * BRX-RS-MESSAGE-023), and an Owner whose location takes in scripts that are not its own. Flyway reads every
+     * directory below a location, and each script belongs to one schema history: {@code db/migration} would take in
+     * every module's scripts, and {@code /} the platform's as well.
      */
     private static void requireApart(Collection<Migration> owners) {
         List<Migration> all = new ArrayList<>(owners);
         all.add(new Migration("the platform", "classpath:" + CanonicalMessagingTables.MIGRATIONS, ""));
         for (Migration owner : owners) {
             for (Migration other : all) {
+                if (other != owner && other.table().equals(owner.table())) {
+                    throw new FlywayModuleMigrationException("The data.storageId '"
+                        + owner.table().substring(HISTORY_PREFIX.length()) + "' is declared by both '" + owner.module()
+                        + "' and '" + other.module() + "': their tables would have the same names. Give the plugin that"
+                        + " has no data yet another storage id", null);
+                }
                 if (other != owner && directory(other.location()).startsWith(directory(owner.location()))) {
                     throw new FlywayModuleMigrationException("The data.migrationLocation of '" + owner.module() + "', "
                         + owner.location() + ", takes in the scripts of '" + other.module() + "' in " + other.location()
