@@ -478,7 +478,7 @@ final class TaskEndpoints {
 
         @Override
         public CompletionStage<TaskView> handle(EndpointInvocation<CreateTaskCommand> request) {
-            long tenantId = Long.parseLong(request.tenantId().orElseThrow());
+            long tenantId = Long.parseLong(request.scope().tenantId().orElseThrow());
             return CompletableFuture.completedFuture(view(tasks.create(tenantId, request.body())));
         }
     }

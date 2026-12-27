@@ -37,7 +37,7 @@ public final class OpenBootstrapSessionHandler
 
     @Override
     public CompletionStage<BootstrapSessionResponse> handle(EndpointInvocation<BootstrapSessionRequest> invocation) {
-        if (invocation.tenantId().isPresent()) {
+        if (invocation.scope().tenantId().isPresent()) {
             throw new IllegalStateException("The runtime handed a bootstrap entry a tenant context, which it forbids");
         }
         var session = bootstrapAdministration.openSession(new BootstrapSessionCommand(invocation.body().setupCode()));

@@ -27,8 +27,11 @@ import io.brix.platform.tenant.internal.TenantAdministration;
 import io.brix.platform.tenant.internal.TenantAdministrationException;
 import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.plugin.AccessDecision;
+import io.runtime.sdk.plugin.CallerIdentity;
 import io.runtime.sdk.plugin.CancellationSignal;
 import io.runtime.sdk.plugin.EndpointInvocation;
+import io.runtime.sdk.plugin.InvocationScope;
+import io.runtime.sdk.plugin.TraceContext;
 
 class AcceptFirstOwnerInvitationHandlerTest {
 
@@ -120,8 +123,9 @@ class AcceptFirstOwnerInvitationHandlerTest {
             Optional<String> actorId,
             Optional<String> tenantId,
             Set<String> allowedActions) {
-        return new EndpointInvocation<>(body, tenantId, actorId, Optional.empty(), Optional.empty(), Optional.empty(),
-            allowedActions, Optional.of("trace-1"), Instant.now().plusSeconds(30), AccessDecision.none(),
-            CancellationSignal.none(), Optional.empty(), Optional.empty());
+        return new EndpointInvocation<>(body, new CallerIdentity("platform-tenant", actorId, Optional.empty()),
+            new InvocationScope(tenantId), AccessDecision.none(),
+            new TraceContext("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", null),
+            Instant.now().plusSeconds(30), CancellationSignal.none(), Optional.empty(), allowedActions, Optional.empty());
     }
 }

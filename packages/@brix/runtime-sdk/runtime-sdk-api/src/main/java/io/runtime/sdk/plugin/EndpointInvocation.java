@@ -30,21 +30,19 @@ import java.util.Set;
  *
  * @param body the request, checked against the endpoint's request schema; {@code null} for a handler whose request type
  *        is {@code Void}
- * @param tenantId resolved tenant context, when the route policy requires one
- * @param actorId authenticated actor, when available
- * @param identityEmail authenticated identity email, when available
- * @param tokenRole authenticated token role, when available
- * @param tokenType authenticated token type, when available
- * @param allowedActions restricted actions allowed by the authenticated token
- * @param traceId request trace identifier, when available
- * @param deadline absolute invocation deadline
+ * @param caller the user who calls, as the runtime verified it, and the plugin the endpoint belongs to; without a user
+ *        when the endpoint lets anybody in. The queries the handler makes see the same caller
+ * @param scope the tenant the call runs in, or the platform when it is in none
  * @param access authorization result of the Dispatcher; {@link AccessDecision#none()}
  *        when the endpoint declares no permission and has no verified tenant caller
  *        (since 3.2.0)
+ * @param trace the trace context of this call: the runtime's own trace, never the caller's
+ * @param deadline absolute invocation deadline
  * @param cancellation set when the deadline passes; long work checks it (root BRX-RS-MANIFEST-022; since 3.3.0). A caller
  *        that goes away before does not set it: the host does not learn of that while the handler runs
  * @param idempotency the key of this call, on an endpoint whose results the runtime replays (root BRX-RS-MANIFEST-022;
  *        standard-link plan point 10a; since 3.3.0)
+ * @param allowedActions what an identity token allows its holder to do; empty for every other caller
  * @param callerAddress the IP address the call came from, as the host judged it: the one that a proxy the host trusts
  *        named, or else the address that connected. No header of the call is asked for it otherwise. It is personal
  *        data: a handler that records it masks it in logs (since 3.4.0)
@@ -54,34 +52,28 @@ import java.util.Set;
  */
 public record EndpointInvocation<I>(
         I body,
-        Optional<String> tenantId,
-        Optional<String> actorId,
-        Optional<String> identityEmail,
-        Optional<String> tokenRole,
-        Optional<String> tokenType,
-        Set<String> allowedActions,
-        Optional<String> traceId,
-        Instant deadline,
+        CallerIdentity caller,
+        InvocationScope scope,
         AccessDecision access,
+        TraceContext trace,
+        Instant deadline,
         CancellationSignal cancellation,
         Optional<IdempotencyContext> idempotency,
+        Set<String> allowedActions,
         Optional<String> callerAddress) {
 
     /**
      * Creates the invocation; the runtime builds it.
      */
     public EndpointInvocation {
-        Objects.requireNonNull(tenantId, "tenantId must not be null");
-        Objects.requireNonNull(actorId, "actorId must not be null");
-        Objects.requireNonNull(identityEmail, "identityEmail must not be null");
-        Objects.requireNonNull(tokenRole, "tokenRole must not be null");
-        Objects.requireNonNull(tokenType, "tokenType must not be null");
-        allowedActions = Set.copyOf(Objects.requireNonNull(allowedActions, "allowedActions must not be null"));
-        Objects.requireNonNull(traceId, "traceId must not be null");
-        Objects.requireNonNull(deadline, "deadline must not be null");
+        Objects.requireNonNull(caller, "caller must not be null");
+        Objects.requireNonNull(scope, "scope must not be null");
         Objects.requireNonNull(access, "access must not be null");
+        Objects.requireNonNull(trace, "trace must not be null");
+        Objects.requireNonNull(deadline, "deadline must not be null");
         Objects.requireNonNull(cancellation, "cancellation must not be null");
         Objects.requireNonNull(idempotency, "idempotency must not be null");
+        allowedActions = Set.copyOf(Objects.requireNonNull(allowedActions, "allowedActions must not be null"));
         Objects.requireNonNull(callerAddress, "callerAddress must not be null");
     }
 }

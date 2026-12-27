@@ -68,7 +68,7 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
 
         assertEquals("handled", invoke(platformToken(TENANT_READ, TENANT_CREATE)));
         assertEquals(1, handler.invocations.size());
-        assertEquals(Optional.of("1001"), handler.invocations.get(0).actorId());
+        assertEquals(Optional.of("1001"), handler.invocations.get(0).caller().principalId());
     }
 
     @Test
@@ -172,7 +172,7 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
                 @Override
                 public EndpointResponse invoke(EndpointRoute route, EndpointInvocation<?> invocation,
                         Supplier<EndpointResponse> handlerCall) {
-                    boundaryTenants.add(invocation.tenantId());
+                    boundaryTenants.add(invocation.scope().tenantId());
                     return handlerCall.get();
                 }
             });
@@ -300,7 +300,7 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
             caller("session-jti", "42", "bootstrap", "BOOTSTRAP_SETUP", "BOOTSTRAP", BOOTSTRAP_CREATE));
 
         assertEquals("handled", invoke(bootstrapSession()));
-        assertEquals(Optional.of("session-jti"), handler.invocations.get(0).actorId());
+        assertEquals(Optional.of("session-jti"), handler.invocations.get(0).caller().principalId());
     }
 
     @Test
@@ -319,7 +319,7 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
             tenantCaller("42", "subject", "CUSTOMER", "9"));
 
         assertEquals("handled", invoke(caller("1001", null, null, "identity", "identity")));
-        assertEquals(Optional.of("1001"), handler.invocations.get(0).actorId());
+        assertEquals(Optional.of("1001"), handler.invocations.get(0).caller().principalId());
     }
 
     private static Map<String, List<String>> bootstrapSession() {

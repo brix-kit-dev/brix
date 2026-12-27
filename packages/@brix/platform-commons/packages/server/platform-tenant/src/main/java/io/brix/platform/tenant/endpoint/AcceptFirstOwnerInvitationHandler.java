@@ -71,10 +71,10 @@ public final class AcceptFirstOwnerInvitationHandler
      * token, whose subject is the identity id.
      */
     private static long verifiedIdentity(EndpointInvocation<?> invocation) {
-        if (invocation.tenantId().isPresent()) {
+        if (invocation.scope().tenantId().isPresent()) {
             throw new IllegalStateException("The runtime handed the acceptance a tenant context, which it forbids");
         }
-        String actorId = invocation.actorId().orElseThrow(() -> new IllegalStateException(
+        String actorId = invocation.caller().principalId().orElseThrow(() -> new IllegalStateException(
             "The runtime handed the acceptance no verified actor, which it requires"));
         if (!allowedActions(invocation).contains(FIRST_OWNER_ACCEPT_ACTION)) {
             throw new PlatformTenantEndpointException(

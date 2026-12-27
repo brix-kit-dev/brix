@@ -32,4 +32,15 @@ public record TraceContext(String traceparent, String tracestate) {
             throw new IllegalArgumentException("traceparent must not be blank");
         }
     }
+
+    /**
+     * Returns the trace id, which log lines and error answers name and an audit record may keep.
+     *
+     * @return the second field of {@code traceparent}: 32 hex digits
+     * @since 3.4.0
+     */
+    public String traceId() {
+        String[] fields = traceparent.split("-");
+        return fields.length > 1 ? fields[1] : traceparent;
+    }
 }

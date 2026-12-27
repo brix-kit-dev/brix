@@ -38,7 +38,7 @@ public final class ValidatePlatformSetupHandler
     @Override
     public CompletionStage<PlatformSetupValidateResponse> handle(
             EndpointInvocation<PlatformSetupValidateRequest> invocation) {
-        if (invocation.tenantId().isPresent()) {
+        if (invocation.scope().tenantId().isPresent()) {
             throw new IllegalStateException("The runtime handed a setup entry a tenant context, which it forbids");
         }
         try {

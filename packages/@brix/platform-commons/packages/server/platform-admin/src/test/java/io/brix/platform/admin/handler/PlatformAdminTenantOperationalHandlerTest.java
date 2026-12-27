@@ -616,7 +616,7 @@ class PlatformAdminTenantOperationalHandlerTest {
         assertEquals(true, record.success());
         assertEquals("platform-operation", record.reasonCode());
         assertEquals(null, record.errorCode());
-        org.junit.jupiter.api.Assertions.assertNotNull(record.traceId(), "a short trace id is replaced by a correlation id");
+        assertEquals(TestInvocations.TRACE_ID, record.traceId());
     }
 
     @Test

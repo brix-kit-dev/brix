@@ -32,7 +32,7 @@ public final class GetBootstrapStatusHandler implements EndpointHandler<Void, Bo
 
     @Override
     public CompletionStage<BootstrapStatusResponse> handle(EndpointInvocation<Void> invocation) {
-        if (invocation.tenantId().isPresent()) {
+        if (invocation.scope().tenantId().isPresent()) {
             throw new IllegalStateException("The runtime handed a bootstrap entry a tenant context, which it forbids");
         }
         var status = bootstrapAdministration.status();

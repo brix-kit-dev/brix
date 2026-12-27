@@ -12,14 +12,15 @@ import java.util.Optional;
 import io.runtime.sdk.annotation.Since;
 
 /**
- * Who calls a query: the calling plugin and, when that plugin is handling a user's request, the user
- * (root BRX-RS-MANIFEST-028, ERROR-006).
+ * Who an endpoint or a query is called by: the user, when there is one, and the plugin (root BRX-RS-MANIFEST-021,
+ * MANIFEST-028, ERROR-006). A query is called by another plugin, which may be handling a user's request. An endpoint is
+ * called from outside, so there the plugin is the endpoint's own.
  *
  * <p>The runtime fills it in from the call it admitted; a plugin cannot name itself or a user. Calls made while
  * handling an event, a command or a task have no user.</p>
  *
- * @param pluginId the calling plugin
- * @param principalId the verified user the caller acts for, if any
+ * @param pluginId the calling plugin; in an endpoint, the plugin it belongs to
+ * @param principalId the verified user, if any
  * @param principalRole that user's token role (actor, subject, platform-admin or bootstrap); none for an identity token
  * @author Runtime SDK Team
  * @since 3.3.0

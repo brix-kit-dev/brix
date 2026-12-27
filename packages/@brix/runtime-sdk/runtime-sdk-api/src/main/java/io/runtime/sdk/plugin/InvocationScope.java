@@ -12,10 +12,11 @@ import java.util.Optional;
 import io.runtime.sdk.annotation.Since;
 
 /**
- * The scope a query runs in: the caller's tenant, or the platform when the caller is in no tenant
+ * The scope a call runs in: the caller's tenant, or the platform when the caller is in no tenant
  * (root BRX-RS-MANIFEST-028; multi-tenant §11.1, CONTRACT-003, §11.5 item 1).
  *
- * <p>The runtime takes it from the call the caller is handling. A query never accepts a tenant from its request.</p>
+ * <p>The runtime takes it from what it verified: of the user who calls an endpoint, and of the call that a query is made
+ * in. Neither accepts a tenant from its request.</p>
  *
  * @param tenantId the caller's tenant, empty for the platform scope
  * @author Runtime SDK Team

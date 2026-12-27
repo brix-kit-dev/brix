@@ -45,7 +45,7 @@ final class PlaceOrder implements EndpointHandler<PlaceOrderRequest, PlacedOrder
 
     @Override
     public CompletionStage<PlacedOrder> handle(EndpointInvocation<PlaceOrderRequest> request) {
-        long tenantId = Long.parseLong(request.tenantId().orElseThrow());
+        long tenantId = Long.parseLong(request.scope().tenantId().orElseThrow());
         try {
             SampleOrder order = orders.place(tenantId, request.body());
             return CompletableFuture.completedFuture(new PlacedOrder(String.valueOf(order.getId()), order.version()));

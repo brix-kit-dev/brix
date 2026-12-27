@@ -311,7 +311,7 @@ public final class CreateReservationHandler
         if (!body.checkOut().isAfter(body.checkIn())) {
             throw new ReservationException(ReservationException.Code.INVALID);
         }
-        long tenantId = Long.parseLong(request.tenantId().orElseThrow());
+        long tenantId = Long.parseLong(request.scope().tenantId().orElseThrow());
         Reservation reservation = reservations.create(tenantId, body.customerId(), body.roomId(), body.checkIn(),
             body.checkOut());
         return CompletableFuture.completedFuture(ReservationMapper.toResponse(reservation));

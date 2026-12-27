@@ -175,7 +175,7 @@ The handler only adapts HTTP to the domain service, and the runtime answers `201
 ```java title="sample-orders-server: PlaceOrder.java"
 @Override
 public CompletionStage<PlacedOrder> handle(EndpointInvocation<PlaceOrderRequest> request) {
-    long tenantId = Long.parseLong(request.tenantId().orElseThrow());
+    long tenantId = Long.parseLong(request.scope().tenantId().orElseThrow());
     try {
         SampleOrder order = orders.place(tenantId, request.body());
         return CompletableFuture.completedFuture(new PlacedOrder(String.valueOf(order.getId()), order.version()));
@@ -287,7 +287,7 @@ requires the `sample-shipping:shipment:read` permission, and its answer is `Ship
 ```java title="sample-shipping-server: FindShipment.java"
 @Override
 public CompletionStage<Shipment> handle(EndpointInvocation<FindShipmentRequest> request) {
-    long tenantId = Long.parseLong(request.tenantId().orElseThrow());
+    long tenantId = Long.parseLong(request.scope().tenantId().orElseThrow());
     return CompletableFuture.completedFuture(shipments.find(tenantId, request.body().orderId())
         .orElseThrow(() -> new SampleShippingException(SampleShippingException.Code.SHIPMENT_NOT_FOUND)));
 }

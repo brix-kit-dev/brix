@@ -377,7 +377,7 @@ final class TodoEndpoints {
             if (title.isBlank()) {
                 throw new TodoException(TodoException.Code.INVALID);
             }
-            long tenantId = Long.parseLong(request.tenantId().orElseThrow());
+            long tenantId = Long.parseLong(request.scope().tenantId().orElseThrow());
             return CompletableFuture.completedFuture(view(todos.create(tenantId, title)));
         }
     }

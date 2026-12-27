@@ -36,7 +36,7 @@ final class FindShipment implements EndpointHandler<FindShipmentRequest, Shipmen
 
     @Override
     public CompletionStage<Shipment> handle(EndpointInvocation<FindShipmentRequest> request) {
-        long tenantId = Long.parseLong(request.tenantId().orElseThrow());
+        long tenantId = Long.parseLong(request.scope().tenantId().orElseThrow());
         return CompletableFuture.completedFuture(shipments.find(tenantId, request.body().orderId())
             .orElseThrow(() -> new SampleShippingException(SampleShippingException.Code.SHIPMENT_NOT_FOUND)));
     }

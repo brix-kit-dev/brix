@@ -24,10 +24,10 @@ final class PlatformOperationalInvocationSupport {
      * @return the administrator's identity id
      */
     static Long requirePlatformActorId(EndpointInvocation<?> invocation) {
-        if (invocation.tenantId().isPresent()) {
+        if (invocation.scope().tenantId().isPresent()) {
             throw new IllegalStateException("The runtime handed a platform entry a tenant context, which it forbids");
         }
-        String value = invocation.actorId().orElseThrow(() -> new IllegalStateException(
+        String value = invocation.caller().principalId().orElseThrow(() -> new IllegalStateException(
             "The runtime handed a platform entry no verified actor, which it requires"));
         long parsed;
         try {

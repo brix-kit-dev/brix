@@ -27,8 +27,11 @@ import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.TestEndpointAccessPolicies;
 import io.runtime.orchestrator.endpoint.TestEndpointContracts;
 import io.runtime.sdk.plugin.AccessDecision;
+import io.runtime.sdk.plugin.CallerIdentity;
 import io.runtime.sdk.plugin.CancellationSignal;
 import io.runtime.sdk.plugin.EndpointInvocation;
+import io.runtime.sdk.plugin.InvocationScope;
+import io.runtime.sdk.plugin.TraceContext;
 
 class OwnerUnitOfWorkEndpointBoundaryTest {
 
@@ -169,9 +172,10 @@ class OwnerUnitOfWorkEndpointBoundaryTest {
     }
 
     private static EndpointInvocation<Object> invocation(String tenantId, Instant deadline) {
-        return new EndpointInvocation<>(null, Optional.ofNullable(tenantId), Optional.empty(), Optional.empty(),
-            Optional.empty(), Optional.empty(), Set.of(), Optional.empty(), deadline, AccessDecision.none(),
-            CancellationSignal.none(), Optional.empty(), Optional.empty());
+        return new EndpointInvocation<>(null, CallerIdentity.service("owner-plugin"),
+            new InvocationScope(Optional.ofNullable(tenantId)), AccessDecision.none(),
+            new TraceContext("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", null), deadline,
+            CancellationSignal.none(), Optional.empty(), Set.of(), Optional.empty());
     }
 
     private static EndpointRoute route(String method) {

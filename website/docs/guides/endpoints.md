@@ -262,7 +262,7 @@ tenantContext:
 ```
 
 - The host verifies the session's token before the handler and names the session by its `jti`: that is the handler's
-  `actorId()`. The handler hands it to the data owner that opened the session, which checks that it is the session it
+  `caller().principalId()`. The handler hands it to the data owner that opened the session, which checks that it is the session it
   opened last, unused and unexpired.
 - `bootstrap-setup` accepts the bootstrap session only, and every other policy refuses it. An operational module may
   declare it under `/api/platform/bootstrap/` with `tenantContext.mode: forbidden`; a host with a plugin that declares
@@ -345,7 +345,7 @@ final class PlaceOrder implements EndpointHandler<PlaceOrderRequest, PlacedOrder
 
     @Override
     public CompletionStage<PlacedOrder> handle(EndpointInvocation<PlaceOrderRequest> request) {
-        long tenantId = Long.parseLong(request.tenantId().orElseThrow());
+        long tenantId = Long.parseLong(request.scope().tenantId().orElseThrow());
         try {
             SampleOrder order = orders.place(tenantId, request.body());
             return CompletableFuture.completedFuture(new PlacedOrder(String.valueOf(order.getId()), order.version()));
@@ -382,19 +382,19 @@ final class PlaceOrder implements EndpointHandler<PlaceOrderRequest, PlacedOrder
   the runtime reads the request into it. Name `Void` for a request without parameters, and `JsonNode` or `ObjectNode`
   to take the checked request object itself. A lambda or a method reference names no `I`, and neither does `Object`:
   the runtime does not start such a handler.
-- The tenant and the caller are the ones the runtime verified: `tenantId()`, `actorId()`, `access()`. Never take them
-  from the request.
+- The tenant and the caller are the ones the runtime verified: `scope()`, `caller()`, `access()`. Never take them from
+  the request.
 - Do the work synchronously and return a completed stage, or return a stage that completes later. The runtime commits
   your unit of work when it completes in time, and rolls back when it completes exceptionally or after the deadline.
 - Long work checks `request.cancellation().isCancelled()`: the runtime sets it at the deadline, and interrupts the
   thread. When you catch an `InterruptedException`, end the work.
 - You read the request through `body()` alone. The path, the query and the headers as they were sent are not there: the
-  runtime hands you what it checked and verified instead, typed. The caller is in `actorId()`, the tenant in
-  `tenantId()`, what the token allows in `allowedActions()`, the caller's address in `callerAddress()` and the trace id
-  in `traceId()`. The query parameters of a `POST`, `PUT` or `PATCH` are not part of its request, and you do not see
-  them: put what you need in the body or the path. A `setup-token` entry, the platform's old
-  setup that the hosted setup page replaces, takes its one-time token as a field of its request, from the query string
-  or the body, and hands it to the token's data owner to verify and spend.
+  runtime hands you what it checked and verified instead, typed. The user is in `caller()`, the tenant in `scope()`,
+  the trace in `trace()` and the caller's address in `callerAddress()`; `allowedActions()` says what an identity token
+  allows. A query's invocation names its caller, tenant and trace in the same way. The query parameters of a `POST`,
+  `PUT` or `PATCH` are not part of its request, and you do not see them: put what you need in the body or the path. A
+  `setup-token` entry, the platform's old setup that the hosted setup page replaces, takes its one-time token as a field
+  of its request, from the query string or the body, and hands it to the token's data owner to verify and spend.
 
 ### Failures
 

@@ -13,8 +13,11 @@ import org.junit.jupiter.api.Test;
 
 import io.runtime.sdk.plugin.AccessDecision;
 import io.runtime.sdk.plugin.AccessScope;
+import io.runtime.sdk.plugin.CallerIdentity;
 import io.runtime.sdk.plugin.CancellationSignal;
 import io.runtime.sdk.plugin.EndpointInvocation;
+import io.runtime.sdk.plugin.InvocationScope;
+import io.runtime.sdk.plugin.TraceContext;
 
 class TenantSessionHandlerTest {
 
@@ -50,8 +53,10 @@ class TenantSessionHandlerTest {
     }
 
     private static EndpointInvocation<Void> invocation(Optional<String> tenantId, AccessDecision access) {
-        return new EndpointInvocation<>(null, tenantId, Optional.of("21"), Optional.empty(), Optional.of("actor"),
-                Optional.of("access"), Set.of(), Optional.empty(), Instant.now().plusSeconds(30), access,
-                CancellationSignal.none(), Optional.empty(), Optional.empty());
+        return new EndpointInvocation<>(null,
+                new CallerIdentity("platform-tenant", Optional.of("21"), Optional.of("actor")),
+                new InvocationScope(tenantId), access,
+                new TraceContext("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", null),
+                Instant.now().plusSeconds(30), CancellationSignal.none(), Optional.empty(), Set.of(), Optional.empty());
     }
 }

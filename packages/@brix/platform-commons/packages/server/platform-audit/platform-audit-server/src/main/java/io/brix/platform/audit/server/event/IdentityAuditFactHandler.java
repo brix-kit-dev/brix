@@ -56,18 +56,9 @@ public final class IdentityAuditFactHandler implements EventHandler<IdentityAudi
             fact.success(),
             fact.reasonCode(),
             fact.errorCode(),
-            fact.traceId() != null ? fact.traceId() : traceIdOf(invocation.trace().traceparent()),
+            fact.traceId() != null ? fact.traceId() : invocation.trace().traceId(),
             fact.sourceIp(),
             null), event.occurredAt());
         return CompletableFuture.completedFuture(null);
-    }
-
-    /**
-     * The trace id of a W3C {@code traceparent} ({@code 00-<trace-id>-<parent-id>-<flags>}): the trace the
-     * runtime delivers the event in, which continues the publisher's when the publisher had one.
-     */
-    static String traceIdOf(String traceparent) {
-        String[] parts = traceparent.split("-");
-        return parts.length == 4 ? parts[1] : null;
     }
 }

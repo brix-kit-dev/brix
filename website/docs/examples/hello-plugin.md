@@ -154,7 +154,7 @@ final class GreetHandler implements EndpointHandler<GreetRequest, Greeting> {
         if (name.length() > 100) {
             throw new HelloException(HelloException.Code.NAME_TOO_LONG);
         }
-        return CompletableFuture.completedFuture(greetings.greet(request.tenantId().orElseThrow(), name));
+        return CompletableFuture.completedFuture(greetings.greet(request.scope().tenantId().orElseThrow(), name));
     }
 }
 ```

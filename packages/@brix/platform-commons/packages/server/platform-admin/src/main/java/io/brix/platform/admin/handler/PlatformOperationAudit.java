@@ -18,10 +18,8 @@ package io.brix.platform.admin.handler;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,7 +50,6 @@ final class PlatformOperationAudit {
     static final String REASON = "platform-operation";
 
     private static final String OPERATION_FAILED = "platform.operation_failed";
-    private static final Pattern TRACE_ID = Pattern.compile("[A-Za-z0-9-]{8,64}");
     private static final Logger log = LoggerFactory.getLogger(PlatformOperationAudit.class);
 
     private final PlatformAuditAdministration audit;
@@ -94,7 +91,7 @@ final class PlatformOperationAudit {
             Target before,
             Function<? super T, Target> after,
             Supplier<T> operation) {
-        String traceId = traceId(invocation);
+        String traceId = invocation.trace().traceId();
         T result;
         try {
             result = operation.get();
@@ -134,13 +131,6 @@ final class PlatformOperationAudit {
             traceId,
             null,
             null);
-    }
-
-    /** The request's trace id, or a correlation id made for this record (root ERROR-013). */
-    private static String traceId(EndpointInvocation<?> invocation) {
-        return invocation.traceId()
-            .filter(id -> TRACE_ID.matcher(id).matches())
-            .orElseGet(() -> UUID.randomUUID().toString());
     }
 
     /**

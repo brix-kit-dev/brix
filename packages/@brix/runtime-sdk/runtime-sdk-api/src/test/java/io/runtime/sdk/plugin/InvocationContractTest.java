@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.lang.reflect.RecordComponent;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -40,9 +41,26 @@ class InvocationContractTest {
 
     @Test
     void anEndpointsHoldsItsRequestAndWhatTheRuntimeVerified() {
-        assertEquals(List.of("body", "tenantId", "actorId", "identityEmail", "tokenRole", "tokenType", "allowedActions",
-                "traceId", "deadline", "access", "cancellation", "idempotency", "callerAddress"),
+        assertEquals(List.of("body", "caller", "scope", "access", "trace", "deadline", "cancellation", "idempotency",
+                "allowedActions", "callerAddress"),
             Arrays.stream(EndpointInvocation.class.getRecordComponents()).map(RecordComponent::getName).toList());
+    }
+
+    @Test
+    void anEndpointAndAQueryNameWhatTheyShareAlike() {
+        // Root §5.4, BRX-RS-MANIFEST-021 and MANIFEST-028: a plugin reads its caller, tenant and trace in one way.
+        Map<String, Class<?>> query = new LinkedHashMap<>();
+        for (RecordComponent part : QueryInvocation.class.getRecordComponents()) {
+            query.put(part.getName(), part.getType());
+        }
+        query.remove("request");
+        Map<String, Class<?>> endpoint = new LinkedHashMap<>();
+        for (RecordComponent part : EndpointInvocation.class.getRecordComponents()) {
+            endpoint.put(part.getName(), part.getType());
+        }
+        endpoint.keySet().retainAll(query.keySet());
+
+        assertEquals(query, endpoint);
     }
 
     @Test

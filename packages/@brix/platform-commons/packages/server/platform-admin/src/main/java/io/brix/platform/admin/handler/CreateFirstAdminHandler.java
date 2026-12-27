@@ -43,10 +43,10 @@ public final class CreateFirstAdminHandler
 
     @Override
     public CompletionStage<CreatePlatformAdminResponse> handle(EndpointInvocation<CreateFirstAdminRequest> invocation) {
-        if (invocation.tenantId().isPresent()) {
+        if (invocation.scope().tenantId().isPresent()) {
             throw new IllegalStateException("The runtime handed a bootstrap entry a tenant context, which it forbids");
         }
-        String session = invocation.actorId().orElseThrow(() -> new IllegalStateException(
+        String session = invocation.caller().principalId().orElseThrow(() -> new IllegalStateException(
                 "The runtime handed the first administrator's creation no verified bootstrap session, which it "
                         + "requires"));
         CreateFirstAdminRequest request = invocation.body();

@@ -420,7 +420,7 @@ final class PlaceOrder implements EndpointHandler<PlaceOrderRequest, PlacedOrder
 
     @Override
     public CompletionStage<PlacedOrder> handle(EndpointInvocation<PlaceOrderRequest> request) {
-        long tenantId = Long.parseLong(request.tenantId().orElseThrow());
+        long tenantId = Long.parseLong(request.scope().tenantId().orElseThrow());
         try {
             SampleOrder order = orders.place(tenantId, request.body());
             return CompletableFuture.completedFuture(new PlacedOrder(String.valueOf(order.getId()), order.version()));
@@ -443,10 +443,15 @@ What the handler receives on `EndpointInvocation`:
 | Accessor | Content |
 |---|---|
 | `body()` | The request as `I`, with its path variables, and the query parameters of a `GET` or `DELETE`. Nothing else holds the call as it was sent: no header, no raw query |
-| `tenantId()`, `actorId()` | The tenant and the caller the runtime verified |
+| `caller()` | Who calls, as the runtime verified it: `principalId()` is the user's ID, `principalRole()` the role of their token |
+| `scope()` | The tenant the call runs in: `tenantId()` is empty for a call of the platform's own |
 | `access()` | The authorization result, such as the caller's tenant role and effective permissions |
+| `trace()` | The call's trace context; `trace().traceId()` is the ID that log lines and error answers name |
+| `deadline()`, `cancellation()` | The call's absolute deadline, and the signal the runtime sets at it |
+| `idempotency()` | The key of the call, on an endpoint that declares one |
 | `callerAddress()` | The IP address the call came from, as the host judged it. Mask it in logs |
-| `traceId()`, `deadline()`, `cancellation()` | The request's trace ID, its absolute deadline, and the signal the runtime sets at it |
+
+A query's `QueryInvocation` names its caller, scope, access decision, trace and deadline in the same way.
 
 [Endpoints](./endpoints.md) covers the rest: query parameters, lists and paging, failures and the runtime's own
 codes, and what an endpoint needs to start.
@@ -568,7 +573,7 @@ public interface SampleShipmentRepository extends JpaRepository<SampleShipment, 
   uses native SQL. A host does not start while a repository of a plugin's is a bean in its container.
 - Do not add tenant conditions for isolation. The adapter keeps every read and write inside the unit of work's
   tenant. Never take a tenant ID from a request body: the tenant that reaches `findByTenantIdAndOrderId` is the one
-  the runtime verified (`request.tenantId()` in `FindShipment`).
+  the runtime verified (`request.scope().tenantId()` in `FindShipment`).
 
 ### Units of work
 
@@ -1010,8 +1015,11 @@ import io.runtime.sdk.capability.IdGeneratorCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.plugin.AccessDecision;
+import io.runtime.sdk.plugin.CallerIdentity;
 import io.runtime.sdk.plugin.CancellationSignal;
 import io.runtime.sdk.plugin.EndpointInvocation;
+import io.runtime.sdk.plugin.InvocationScope;
+import io.runtime.sdk.plugin.TraceContext;
 
 class PlaceOrderTest {
 
@@ -1031,9 +1039,10 @@ class PlaceOrderTest {
 
     private static EndpointInvocation<PlaceOrderRequest> invocation(PlaceOrderRequest body) {
         // The tenant and the caller the runtime verified; this handler reads no more of its call.
-        return new EndpointInvocation<>(body, Optional.of("42"), Optional.of("2001"), Optional.empty(),
-            Optional.of("actor"), Optional.of("access"), Set.of(), Optional.empty(), Instant.now().plusSeconds(5),
-            AccessDecision.none(), CancellationSignal.none(), Optional.empty(), Optional.empty());
+        return new EndpointInvocation<>(body,
+            new CallerIdentity("sample-orders", Optional.of("2001"), Optional.of("actor")), InvocationScope.tenant("42"),
+            AccessDecision.none(), new TraceContext("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", null),
+            Instant.now().plusSeconds(5), CancellationSignal.none(), Optional.empty(), Set.of(), Optional.empty());
     }
 }
 ```

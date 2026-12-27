@@ -299,6 +299,15 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **An endpoint handler reads its caller, tenant and trace as a query handler does** (root §5.4, BRX-RS-MANIFEST-021;
+  standard-link plan item 18 of 22, D414). `EndpointInvocation` has `caller()` (`CallerIdentity`), `scope()`
+  (`InvocationScope`) and `trace()` (`TraceContext`), the types of `QueryInvocation`. The loose values they replace are
+  gone, and so are `identityEmail()` and `tokenType()`, which no handler read. The trace was only an id before, so a
+  handler could not hand it on as the root asks.
+  - To do in a handler: `tenantId()` becomes `scope().tenantId()`, `actorId()` becomes `caller().principalId()`,
+    `tokenRole()` becomes `caller().principalRole()`, and `traceId()` becomes `trace().traceId()`, which is always there.
+    A test that makes an `EndpointInvocation` names the parts in their new order.
+  - `TraceContext.traceId()` is new. An audit record of a platform operation always holds the id of the call's trace.
 - **The pages on hosts give the settings the code reads** (standard-link plan §11.1, point 45x-11). The deployment guide
   and Host Assembly set Kafka, Redis, files and plugins with 29 names that nothing reads, left out the relay, and
   showed a main class that never starts the runtime: a host made after them carried no message and ran no plugin. They
@@ -532,18 +541,17 @@ All notable changes to Brix Framework are documented here.
   verified caller: a token without `token_type`, with a type or a role the host does not know, or without `role` when
   it is no identity token, and an identity token that names a role. For an identity token,
   `AuthenticatedPrincipal.getTokenRole()` is `null` and `CallerIdentity.principalRole()` empty, where both said
-  `actor`, and a handler's `tokenRole()` is empty; platform-auth's `TokenType.fromValue` and `TokenRole.fromValue` no
+  `actor`; platform-auth's `TokenType.fromValue` and `TokenRole.fromValue` no
   longer read `null` as `ACCESS` and `ACTOR`. The access, MFA-challenge and bootstrap tokens the platform issues name
   both, and the identity token its type, as before; the OIDC ID token, which is no bearer token, names neither and is
   refused, as before.
 - **A handler gets no request header** (standard-link plan §11.1, points 45l and 45u-6). `EndpointInvocation.headers()`
   held every header of the call but credentials and trace headers: among them `x-forwarded-for` and `x-real-ip`, which
   the caller or a proxy writes, and the runtime's own `x-auth-*`; a `setup-token` entry got `Authorization` as well. It
-  is gone. What a handler may know of the call comes typed, as the runtime verified it: `actorId()`,
-  `tenantId()`, `tokenRole()`, `tokenType()`, `allowedActions()`, `callerAddress()` and `traceId()`. A handler that
-  read a header reads the typed value instead: platform-tenant's acceptance of a first owner's invitation reads
-  `allowedActions()`. The platform's setup entries take their one-time token as a field of the request, from the query
-  string or the body, as they did before.
+  is gone. What a handler may know of the call comes typed, as the runtime verified it: `caller()`, `scope()`,
+  `access()`, `trace()`, `allowedActions()` and `callerAddress()`. A handler that read a header reads the typed value
+  instead: platform-tenant's acceptance of a first owner's invitation reads `allowedActions()`. The platform's setup
+  entries take their one-time token as a field of the request, from the query string or the body, as they did before.
 - **A schema's `\s` is ECMA-262's white space, as JSON Schema says** (standard-link plan §11.1, point 45k-4c). In a
   `pattern`, `\s` matched only the six ASCII white-space characters, as Java reads it, so `"pattern": "\\S"` let a
   value of full-width spaces (U+3000) through: the platform's login took such a `loginId` and answered 401
@@ -1230,7 +1238,7 @@ All notable changes to Brix Framework are documented here.
   arrive decoded. A plugin route under `/api/platform/**`, or any route under `/oauth2/**`, `/.well-known/**`,
   `/auth/**` or `/bff/**`, stops the host.
 - **Handlers no longer see `Authorization`, `Proxy-Authorization`, `traceparent`, `tracestate`, `baggage` or
-  `x-trace-id`.** `EndpointInvocation.traceId()` is the runtime's trace id, never the caller's `x-trace-id`. A
+  `x-trace-id`.** `EndpointInvocation.trace()` is the runtime's trace, never the caller's `x-trace-id`. A
   `setup-token` entry still sees `Authorization`: its handler hands the token to the token's data owner, which verifies
   and spends it.
 - **The first platform administrator is created for a session the runtime verified** (super-admin 4.0.1 §6,
@@ -1239,7 +1247,7 @@ All notable changes to Brix Framework are documented here.
   - The host verifies the BOOTSTRAP_SETUP token before the handler: signature, issuer, audience, expiry, type, role,
     scope and `jti`. The session is the caller, named by its `jti`; no identity stands behind it, so the token-version
     check does not apply to it.
-  - The handler gets the session as `actorId()` and never the token. The identity owner checks that it is the session
+  - The handler gets the session as `caller().principalId()` and never the token. The identity owner checks that it is the session
     it opened last, unused and unexpired, and spends it in the same transaction.
   - A call without a session, or with an expired one, answers 401 `endpoint.authentication_required` before the
     handler, where it answered 400 `PLATFORM_BOOTSTRAP_INVALID_REQUEST`.
@@ -1719,7 +1727,7 @@ All notable changes to Brix Framework are documented here.
     aspect of its own declares it itself.
 - **The tenant and user a request names itself, and the headers for outbound calls** (root BRX-RS-MANIFEST-022,
   SECURITY-006). Nothing used them but a method of the older password login, which is gone, too. A handler reads the
-  tenant and the caller the runtime verified from its invocation, such as `request.tenantId()`.
+  tenant and the caller the runtime verified from its invocation, such as `request.scope().tenantId()`.
   - In `platform-common-starter` the package `io.brix.platform.starter.header` (`TenantHeaderFilter`,
     `TenantContextHolder`, `PlatformHeaders`, `TraceHeaderInterceptor`, `ApiKeyAuthInterceptor`,
     `PlatformHeadersInterceptor`), `WebMvcAutoConfiguration` with its beans `tenantHeaderFilter`,

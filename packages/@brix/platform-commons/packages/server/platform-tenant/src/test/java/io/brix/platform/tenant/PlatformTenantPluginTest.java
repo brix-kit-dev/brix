@@ -47,12 +47,15 @@ import io.runtime.orchestrator.query.QueryTracing;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.event.identity.FirstOwnerInviteeSetupCompletedEvent;
 import io.runtime.sdk.plugin.AccessDecision;
+import io.runtime.sdk.plugin.CallerIdentity;
 import io.runtime.sdk.plugin.CancellationSignal;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.EventHandler;
+import io.runtime.sdk.plugin.InvocationScope;
 import io.runtime.sdk.plugin.PluginContext;
 import io.runtime.sdk.plugin.QueryHandler;
+import io.runtime.sdk.plugin.TraceContext;
 
 /**
  * The plugin binds a handler factory for each event subscription its manifest declares (root
@@ -127,9 +130,10 @@ class PlatformTenantPluginTest {
             (EndpointHandler<AcceptFirstOwnerInvitationRequest, ?>) configured()
                 .endpointHandlerFactories().get(PlatformTenantPlugin.ENDPOINT_FIRST_OWNER_ACCEPT).create(context);
         EndpointInvocation<AcceptFirstOwnerInvitationRequest> invitee = new EndpointInvocation<>(
-            new AcceptFirstOwnerInvitationRequest("raw-invite-token"), Optional.empty(), Optional.of("900"),
-            Optional.empty(), Optional.empty(), Optional.empty(), Set.of("first_owner_accept"), Optional.of("trace-1"),
-            Instant.now().plusSeconds(30), AccessDecision.none(), CancellationSignal.none(), Optional.empty(),
+            new AcceptFirstOwnerInvitationRequest("raw-invite-token"),
+            new CallerIdentity("platform-tenant", Optional.of("900"), Optional.empty()), InvocationScope.platform(),
+            AccessDecision.none(), new TraceContext("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", null),
+            Instant.now().plusSeconds(30), CancellationSignal.none(), Optional.empty(), Set.of("first_owner_accept"),
             Optional.empty());
 
         IllegalStateException unbound = assertThrows(IllegalStateException.class, () -> handler.handle(invitee));

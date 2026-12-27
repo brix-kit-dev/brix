@@ -45,7 +45,7 @@ final class RefuseShipment implements EndpointHandler<RefuseShipmentRequest, Ref
 
     @Override
     public CompletionStage<RefusedShipment> handle(EndpointInvocation<RefuseShipmentRequest> request) {
-        long tenantId = Long.parseLong(request.tenantId().orElseThrow());
+        long tenantId = Long.parseLong(request.scope().tenantId().orElseThrow());
         String orderId = request.body().orderId();
         if (shipments.find(tenantId, orderId).isEmpty()) {
             throw new SampleShippingException(SampleShippingException.Code.SHIPMENT_NOT_FOUND);

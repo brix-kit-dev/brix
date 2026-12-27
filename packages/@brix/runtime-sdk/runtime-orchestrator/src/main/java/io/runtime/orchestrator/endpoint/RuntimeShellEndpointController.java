@@ -73,7 +73,6 @@ public class RuntimeShellEndpointController {
 
     private static final String ACTOR_HEADER = "x-actor-id";
     private static final String TENANT_HEADER = "x-tenant-id";
-    private static final String IDENTITY_EMAIL_HEADER = "x-auth-identity-email";
     private static final String TOKEN_ROLE_HEADER = "x-auth-token-role";
     private static final String TOKEN_TYPE_HEADER = "x-auth-token-type";
     private static final String TOKEN_SCOPE_HEADER = "x-auth-token-scope";
@@ -213,7 +212,6 @@ public class RuntimeShellEndpointController {
         Map<String, List<String>> result = new LinkedHashMap<>(requestHeaders);
         result.remove(ACTOR_HEADER);
         result.remove(TENANT_HEADER);
-        result.remove(IDENTITY_EMAIL_HEADER);
         result.remove(TOKEN_ROLE_HEADER);
         result.remove(TOKEN_TYPE_HEADER);
         result.remove(TOKEN_SCOPE_HEADER);
@@ -231,8 +229,6 @@ public class RuntimeShellEndpointController {
         authenticatedActorId(auth).ifPresent(actorId -> result.put(ACTOR_HEADER, List.of(actorId)));
         authenticatedTenantId(auth).ifPresent(tenantId -> result.put(TENANT_HEADER, List.of(tenantId)));
         Optional<AuthenticatedPrincipal> principal = authenticatedPrincipal(auth);
-        principal.flatMap(RuntimeShellEndpointController::authenticatedEmail)
-            .ifPresent(email -> result.put(IDENTITY_EMAIL_HEADER, List.of(email)));
         principal.flatMap(RuntimeShellEndpointController::authenticatedTokenRole)
             .ifPresent(role -> result.put(TOKEN_ROLE_HEADER, List.of(role)));
         principal.flatMap(RuntimeShellEndpointController::authenticatedTokenType)
@@ -273,11 +269,6 @@ public class RuntimeShellEndpointController {
             return Optional.empty();
         }
         return Optional.of(principal);
-    }
-
-    private static Optional<String> authenticatedEmail(AuthenticatedPrincipal principal) {
-        String email = principal.getEmail();
-        return email == null || email.isBlank() ? Optional.empty() : Optional.of(email.trim());
     }
 
     private static Optional<String> authenticatedTokenRole(AuthenticatedPrincipal principal) {

@@ -105,24 +105,18 @@ public record RuntimeInvocation(
     /**
      * Returns the call of an HTTP endpoint handler.
      *
-     * @param pluginId the module that owns the endpoint
      * @param invocation the verified endpoint invocation
      * @param platformPermissions the verified permissions of a platform user, empty for a tenant user
-     * @param trace the W3C trace context of the request, when it carried one
      * @return the call
      */
-    public static RuntimeInvocation forEndpoint(String pluginId, EndpointInvocation<?> invocation,
-            Set<String> platformPermissions, Optional<TraceContext> trace) {
-        Optional<String> principal = invocation.actorId().filter(id -> !id.isBlank());
-        Optional<String> role = principal.isPresent() ? invocation.tokenRole() : Optional.empty();
+    public static RuntimeInvocation forEndpoint(EndpointInvocation<?> invocation, Set<String> platformPermissions) {
         return new RuntimeInvocation(
-            new CallerIdentity(pluginId, principal, role),
+            invocation.caller(),
             Kind.HTTP,
-            principal.isPresent() ? platformPermissions : Set.of(),
-            invocation.tenantId().filter(id -> !id.isBlank()).map(InvocationScope::tenant)
-                .orElse(InvocationScope.platform()),
+            invocation.caller().hasPrincipal() ? platformPermissions : Set.of(),
+            invocation.scope(),
             invocation.access(),
-            trace,
+            Optional.of(invocation.trace()),
             invocation.deadline(),
             invocation.cancellation(),
             0);

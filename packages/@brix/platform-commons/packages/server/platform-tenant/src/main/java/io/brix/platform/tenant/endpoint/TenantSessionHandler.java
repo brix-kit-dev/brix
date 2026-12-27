@@ -28,7 +28,7 @@ public final class TenantSessionHandler implements EndpointHandler<Void, TenantS
 
     @Override
     public CompletionStage<TenantSessionDto> handle(EndpointInvocation<Void> invocation) {
-        String tenantId = invocation.tenantId().orElseThrow(() -> new IllegalStateException(
+        String tenantId = invocation.scope().tenantId().orElseThrow(() -> new IllegalStateException(
                 "The runtime handed the tenant session no tenant context, which the endpoint requires"));
         String memberType = invocation.access().tenantRoleType().orElseThrow(() -> new IllegalStateException(
                 "The runtime handed the tenant session no tenant role, without which its permission is not granted"));

@@ -57,16 +57,6 @@ public interface EndpointTracing {
     }
 
     /**
-     * Returns the trace id of a trace context.
-     *
-     * @param trace a trace context whose {@code traceparent} is well formed
-     * @return its 32 hex digits
-     */
-    static String traceId(TraceContext trace) {
-        return trace.traceparent().substring(3, 35);
-    }
-
-    /**
      * A started server span.
      */
     interface EndpointSpan extends AutoCloseable {

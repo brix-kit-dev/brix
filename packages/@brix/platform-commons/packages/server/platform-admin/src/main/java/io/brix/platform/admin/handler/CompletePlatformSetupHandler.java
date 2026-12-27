@@ -39,7 +39,7 @@ public final class CompletePlatformSetupHandler
     @Override
     public CompletionStage<PlatformSetupCompleteResponse> handle(
             EndpointInvocation<PlatformSetupCompleteRequest> invocation) {
-        if (invocation.tenantId().isPresent()) {
+        if (invocation.scope().tenantId().isPresent()) {
             throw new IllegalStateException("The runtime handed a setup entry a tenant context, which it forbids");
         }
         PlatformSetupCompleteRequest request = invocation.body();

@@ -94,7 +94,7 @@ final class CompleteTodo implements EndpointHandler<CompleteTodoRequest, Complet
         return CompletableFuture.completedFuture(persistence.unitOfWork().required(() -> {
             // Business logic here, then publish the event the manifest declares under events.publishes;
             // it commits together with the change.
-            events.publishIntegration(new TodoCompleted(todoId, request.tenantId().orElseThrow()));
+            events.publishIntegration(new TodoCompleted(todoId, request.scope().tenantId().orElseThrow()));
             return new CompletedTodo(todoId, "COMPLETED");
         }));
     }

@@ -40,9 +40,11 @@ import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.orchestrator.invocation.RuntimeInvocation;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.sdk.plugin.AccessDecision;
+import io.runtime.sdk.plugin.CallerIdentity;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 import io.runtime.sdk.plugin.IdempotencyContext;
+import io.runtime.sdk.plugin.InvocationScope;
 import io.runtime.sdk.plugin.TraceContext;
 
 /**
@@ -82,7 +84,6 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
 
     private static final String TENANT_HEADER = "x-tenant-id";
     private static final String ACTOR_HEADER = "x-actor-id";
-    private static final String IDENTITY_EMAIL_HEADER = "x-auth-identity-email";
     private static final String TOKEN_ROLE_HEADER = "x-auth-token-role";
     private static final String TOKEN_TYPE_HEADER = "x-auth-token-type";
     private static final String TOKEN_SCOPE_HEADER = "x-auth-token-scope";
@@ -188,7 +189,7 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
         EndpointTracing.EndpointSpan span = tracing.server(route,
             EndpointTracing.caller(firstHeader(normalizedHeaders, TRACEPARENT_HEADER).orElse(null)));
         TraceContext trace = span.trace();
-        String traceId = EndpointTracing.traceId(trace);
+        String traceId = trace.traceId();
         String outerTraceparent = MDC.get(MDC_TRACEPARENT);
         String outerTraceId = MDC.get(MDC_TRACE_ID);
         MDC.put(MDC_TRACEPARENT, trace.traceparent());
@@ -199,7 +200,7 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
         try {
             traceIds.accept(traceId);
             EndpointResponse answer = dispatch(current, match, normalizedMethod, body,
-                queryParameters != null ? queryParameters : Map.of(), normalizedHeaders, deadline, trace, traceId);
+                queryParameters != null ? queryParameters : Map.of(), normalizedHeaders, deadline, trace);
             status = answer.status();
             replayed = answer.replayed();
             code = null;
@@ -233,7 +234,7 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
 
     private EndpointResponse dispatch(Snapshot current, RouteMatch match, String method, EndpointRequestBody body,
             Map<String, List<String>> queryParameters, Map<String, List<String>> headers,
-            Instant deadline, TraceContext trace, String traceId) {
+            Instant deadline, TraceContext trace) {
         EndpointRoute route = match.published().route();
         // Root BRX-RS-MANIFEST-022 (3.4.0, RFC-010): the authentication, tenant context and permission checks come
         // first, on the caller's verified attributes alone. A call they refuse gets 401 or 403, whatever its request,
@@ -284,33 +285,31 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
             // refuses never reaches the unit of work.
             EndpointReplay.Call replay = route.contract().replay() == null ? null : replays.admit(route,
                 firstHeader(headers, EndpointReplay.KEY_HEADER), requestTree, firstHeader(headers, TENANT_HEADER),
-                firstHeader(headers, ACTOR_HEADER), traceId);
+                firstHeader(headers, ACTOR_HEADER), trace.traceId());
             // Root BRX-RS-RESILIENCE-001; waits and connections design §3.1: the handler, and the queries it makes, are
             // told at the deadline itself, not once the handler has returned.
             AtomicBoolean cancelled = new AtomicBoolean();
+            Optional<String> user = firstHeader(headers, ACTOR_HEADER);
+            Optional<String> role = user.isPresent() ? firstHeader(headers, TOKEN_ROLE_HEADER) : Optional.empty();
             EndpointInvocation<Object> invocation = new EndpointInvocation<>(
                 // The request alone, and nothing of the call as it was sent: what the handler may know of it comes
                 // typed (convergence list points 45l and 45u-6).
                 request,
-                firstHeader(headers, TENANT_HEADER),
-                firstHeader(headers, ACTOR_HEADER),
-                firstHeader(headers, IDENTITY_EMAIL_HEADER),
-                firstHeader(headers, TOKEN_ROLE_HEADER),
-                firstHeader(headers, TOKEN_TYPE_HEADER),
-                headerValues(headers, ALLOWED_ACTION_HEADER),
-                Optional.of(traceId),
-                deadline,
+                new CallerIdentity(route.pluginId(), user, role),
+                firstHeader(headers, TENANT_HEADER).map(InvocationScope::tenant).orElse(InvocationScope.platform()),
                 access,
+                trace,
+                deadline,
                 () -> cancelled.get() || !Instant.now().isBefore(deadline),
                 replay == null ? Optional.empty()
                     : Optional.of(new IdempotencyContext(replay.key().scope(), replay.key().key())),
+                headerValues(headers, ALLOWED_ACTION_HEADER),
                 firstHeader(headers, CALLER_ADDRESS_HEADER));
             // Typed queries the handler makes take their caller, user, tenant and deadline from this call (root
             // BRX-RS-MANIFEST-028). A tenant user's permissions come only from the grant table, so none are forwarded.
-            boolean tenantUser = firstHeader(headers, TOKEN_ROLE_HEADER)
-                .filter(role -> "actor".equals(role) || "subject".equals(role)).isPresent();
-            RuntimeInvocation call = RuntimeInvocation.forEndpoint(route.pluginId(), invocation,
-                tenantUser ? Set.of() : headerValues(headers, PERMISSION_HEADER), Optional.of(trace));
+            boolean tenantUser = role.filter(is -> "actor".equals(is) || "subject".equals(is)).isPresent();
+            RuntimeInvocation call = RuntimeInvocation.forEndpoint(invocation,
+                tenantUser ? Set.of() : headerValues(headers, PERMISSION_HEADER));
             // From the deadline on the runtime gets the thread and its connections back, and says whose doing it was that
             // the call did not end in time (waits and connections design §2, D386).
             return RuntimeInvocations.watched(call, route.endpointId(), Duration.between(Instant.now(), deadline),

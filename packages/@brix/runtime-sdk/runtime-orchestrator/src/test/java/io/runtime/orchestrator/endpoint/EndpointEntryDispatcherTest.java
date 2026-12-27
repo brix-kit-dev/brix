@@ -213,7 +213,7 @@ class EndpointEntryDispatcherTest {
                     "granted-scope"), Map.of("mode", "forbidden")),
             TestEndpointHandlers.typed(invocation -> {
                 seen.add(invocation.toString());
-                callers.add(invocation.actorId());
+                callers.add(invocation.caller().principalId());
                 return "ok";
             }), TestEndpointContracts.any())), TenantGrantTable.empty());
 
@@ -239,7 +239,7 @@ class EndpointEntryDispatcherTest {
         List<String> inside = new CopyOnWriteArrayList<>();
         dispatcher.replaceSnapshot(List.of(
             route("traced", "GET", "/api/x/traced", EndpointPolicies.TIMEOUT_DEFAULT, invocation -> {
-                inside.add(invocation.traceId().orElseThrow());
+                inside.add(invocation.trace().traceId());
                 inside.add(MDC.get("traceparent"));
                 inside.add(RuntimeInvocations.current().orElseThrow().trace().orElseThrow().traceparent());
                 return "ok";
@@ -251,8 +251,8 @@ class EndpointEntryDispatcherTest {
 
         TraceContext own = tracing.spans.get(0).trace();
         assertEquals(Optional.of(new TraceContext(CALLER_TRACEPARENT, null)), tracing.callers.get(0));
-        assertEquals(List.of(EndpointTracing.traceId(own), own.traceparent(), own.traceparent()), inside);
-        assertEquals(EndpointTracing.traceId(own), reported.get());
+        assertEquals(List.of(own.traceId(), own.traceparent(), own.traceparent()), inside);
+        assertEquals(own.traceId(), reported.get());
         assertFalse(own.traceparent().contains("0af7651916cd43dd8448eb211c80319c"), "a new trace, not the caller's");
         assertEquals(List.of("200:null"), tracing.spans.get(0).finished);
         assertTrue(tracing.spans.get(0).closed);

@@ -94,7 +94,7 @@ public final class OwnerUnitOfWorkEndpointBoundary implements EndpointInvocation
      * @return the scope the owner unit of work binds
      */
     static TenantScope scopeOf(EndpointAccessPolicy policy, EndpointInvocation<?> invocation) {
-        Optional<String> tenant = invocation.tenantId();
+        Optional<String> tenant = invocation.scope().tenantId();
         if (policy.tenantContext() != EndpointAccessPolicy.TenantContextMode.FORBIDDEN && tenant.isPresent()) {
             try {
                 return TenantScope.tenant(Long.valueOf(tenant.get()));

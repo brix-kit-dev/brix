@@ -39,7 +39,7 @@ public final class PlatformTotpLoginHandler
 
     @Override
     public CompletionStage<PlatformLoginResponse> handle(EndpointInvocation<PlatformTotpLoginRequest> invocation) {
-        if (invocation.tenantId().isPresent()) {
+        if (invocation.scope().tenantId().isPresent()) {
             throw new IllegalStateException("The runtime handed a platform login a tenant context, which it forbids");
         }
         PlatformTotpLoginRequest request = invocation.body();
