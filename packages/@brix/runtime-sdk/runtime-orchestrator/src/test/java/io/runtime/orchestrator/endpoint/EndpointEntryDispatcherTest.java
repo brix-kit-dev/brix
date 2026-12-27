@@ -260,6 +260,26 @@ class EndpointEntryDispatcherTest {
     }
 
     @Test
+    void aMalformedTraceOfTheHostsOwnTracingIsNotUsed() {
+        // Point 18a of the 22: an audit record refuses such a trace id, after the operation it is about was done.
+        DefaultPluginEndpointDispatcher dispatcher = dispatcher(EndpointPolicies.Limits.defaults(Duration.ofSeconds(5)),
+            (route, caller) -> () -> new TraceContext("garbage", null), EndpointMetrics.NOOP);
+        List<String> inside = new CopyOnWriteArrayList<>();
+        dispatcher.replaceSnapshot(List.of(
+            route("traced", "GET", "/api/x/traced", EndpointPolicies.TIMEOUT_DEFAULT, invocation -> {
+                inside.add(invocation.trace().traceId());
+                inside.add(MDC.get("traceId"));
+                return "ok";
+            })), TenantGrantTable.empty());
+        AtomicReference<String> reported = new AtomicReference<>();
+
+        dispatcher.invoke("GET", "/api/x/traced", NO_BODY, Map.of(), Map.of(), reported::set);
+
+        assertTrue(reported.get().matches("[0-9a-f]{32}"), reported.get());
+        assertEquals(List.of(reported.get(), reported.get()), inside);
+    }
+
+    @Test
     void aMalformedCallerTraceparentIsNotUsed() {
         for (String malformed : List.of("00-0AF7651916CD43DD8448EB211C80319C-B7AD6B7169203331-01",
                 "00-00000000000000000000000000000000-b7ad6b7169203331-01",

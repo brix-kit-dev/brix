@@ -307,7 +307,8 @@ All notable changes to Brix Framework are documented here.
   - To do in a handler: `tenantId()` becomes `scope().tenantId()`, `actorId()` becomes `caller().principalId()`,
     `tokenRole()` becomes `caller().principalRole()`, and `traceId()` becomes `trace().traceId()`, which is always there.
     A test that makes an `EndpointInvocation` names the parts in their new order.
-  - `TraceContext.traceId()` is new. An audit record of a platform operation always holds the id of the call's trace.
+  - `TraceContext.traceId()` is new. An audit record of a platform operation always holds the id of the call's trace. A
+    trace that a host's own `EndpointTracing` names in another form is not used: the call gets a new one.
 - **The pages on hosts give the settings the code reads** (standard-link plan §11.1, point 45x-11). The deployment guide
   and Host Assembly set Kafka, Redis, files and plugins with 29 names that nothing reads, left out the relay, and
   showed a main class that never starts the runtime: a host made after them carried no message and ran no plugin. They

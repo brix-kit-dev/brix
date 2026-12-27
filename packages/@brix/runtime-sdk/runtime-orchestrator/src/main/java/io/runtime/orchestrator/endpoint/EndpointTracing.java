@@ -62,7 +62,8 @@ public interface EndpointTracing {
     interface EndpointSpan extends AutoCloseable {
 
         /**
-         * Returns the call's own trace context, which the handler's queries, commands and events carry.
+         * Returns the call's own trace context, which the handler's queries, commands and events carry. When it is
+         * not well formed, the call gets a new one in its place.
          *
          * @return the trace context of the server span
          */

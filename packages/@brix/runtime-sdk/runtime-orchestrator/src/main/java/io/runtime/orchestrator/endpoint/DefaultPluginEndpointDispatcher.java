@@ -188,7 +188,10 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
         // is checked and at most linked.
         EndpointTracing.EndpointSpan span = tracing.server(route,
             EndpointTracing.caller(firstHeader(normalizedHeaders, TRACEPARENT_HEADER).orElse(null)));
-        TraceContext trace = span.trace();
+        // A host may bring its own tracing. What it names goes into log lines, answers and audit records, which refuse
+        // a trace id of another form, so a trace that is not well formed is not used.
+        TraceContext trace = EndpointTracing.caller(span.trace().traceparent()).isPresent() ? span.trace()
+            : EndpointTracing.Traceparents.random();
         String traceId = trace.traceId();
         String outerTraceparent = MDC.get(MDC_TRACEPARENT);
         String outerTraceId = MDC.get(MDC_TRACE_ID);

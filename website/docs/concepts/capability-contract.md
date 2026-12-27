@@ -171,10 +171,11 @@ const users = await http.get<User[]>('/api/users');
 
 ### AuthCapability
 
-The caller of the current request, as the host verified it: who calls, not what the caller may do. The runtime checks the
-permissions an endpoint names under `authorization.permissions` before your handler runs (see
-[Endpoints](../guides/endpoints.md)) and hands the handler the result with the invocation. Authorization checks a
-permission code, never a role name (super-admin BRX-SA-AUTH-006, multi-tenant T-29).
+The caller of the current request, as the host verified it: ask it who calls, not what the caller may do. The permissions
+and the role that an `AuthenticatedPrincipal` holds are those of the token, and the token of a tenant's user names no
+permission. The runtime checks the permissions an endpoint names under `authorization.permissions` before your handler
+runs (see [Endpoints](../guides/endpoints.md)) and hands the handler the result with the invocation. Authorization checks
+a permission code, never a role name (super-admin BRX-SA-AUTH-006, multi-tenant T-29).
 
 ```java
 public interface AuthCapability {

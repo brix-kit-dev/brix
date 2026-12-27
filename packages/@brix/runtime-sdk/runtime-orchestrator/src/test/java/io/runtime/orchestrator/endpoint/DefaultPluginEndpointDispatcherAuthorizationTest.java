@@ -33,6 +33,7 @@ import tools.jackson.databind.JsonNode;
 
 import io.runtime.sdk.plugin.AccessDecision;
 import io.runtime.sdk.plugin.AccessScope;
+import io.runtime.sdk.plugin.CallerIdentity;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 
@@ -68,7 +69,9 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
 
         assertEquals("handled", invoke(platformToken(TENANT_READ, TENANT_CREATE)));
         assertEquals(1, handler.invocations.size());
-        assertEquals(Optional.of("1001"), handler.invocations.get(0).caller().principalId());
+        assertEquals(new CallerIdentity("platform-admin", Optional.of("1001"), Optional.of("platform-admin")),
+            handler.invocations.get(0).caller());
+        assertEquals(Optional.empty(), handler.invocations.get(0).scope().tenantId());
     }
 
     @Test
@@ -264,6 +267,8 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
         publish(TestEndpointAccessPolicies.anonymous());
 
         assertEquals("handled", invoke(Map.of()));
+        assertEquals(CallerIdentity.service("platform-admin"), handler.invocations.get(0).caller());
+        assertEquals(Optional.empty(), handler.invocations.get(0).scope().tenantId());
         assertDenied(403, EndpointAccessDeniedException.TENANT_CONTEXT_FORBIDDEN,
             caller("2001", "42", "actor", "access", "actor"));
     }

@@ -443,10 +443,10 @@ What the handler receives on `EndpointInvocation`:
 | Accessor | Content |
 |---|---|
 | `body()` | The request as `I`, with its path variables, and the query parameters of a `GET` or `DELETE`. Nothing else holds the call as it was sent: no header, no raw query |
-| `caller()` | Who calls, as the runtime verified it: `principalId()` is the user's ID, `principalRole()` the role of their token |
-| `scope()` | The tenant the call runs in: `tenantId()` is empty for a call of the platform's own |
+| `caller()` | Who calls, as the runtime verified it: `principalId()` is the user's ID, `principalRole()` the role of their token. Both are empty when nobody is signed in, and an identity token, from before the choice of a tenant, has no role |
+| `scope()` | The tenant the call runs in: `tenantId()` is empty for a call without a tenant, such as a platform administrator's, one from before the choice of a tenant, or one without a sign-in |
 | `access()` | The authorization result, such as the caller's tenant role and effective permissions |
-| `trace()` | The call's trace context; `trace().traceId()` is the ID that log lines and error answers name |
+| `trace()` | The call's trace context; `trace().traceId()` is the ID that error answers name and that the logging context holds as `traceId` |
 | `deadline()`, `cancellation()` | The call's absolute deadline, and the signal the runtime sets at it |
 | `idempotency()` | The key of the call, on an endpoint that declares one |
 | `callerAddress()` | The IP address the call came from, as the host judged it. Mask it in logs |
