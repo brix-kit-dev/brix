@@ -35,10 +35,7 @@ const quota: InstallationQuotaDto = {
   quota: 3,
   used: 2,
   licenseStatus: 'OPEN_CORE_ACTIVE',
-  expiresAt: null,
   canCreateTenant: true,
-  refusalReason: null,
-  updatedAt: null,
 };
 
 describe('useInstallationQuota', () => {

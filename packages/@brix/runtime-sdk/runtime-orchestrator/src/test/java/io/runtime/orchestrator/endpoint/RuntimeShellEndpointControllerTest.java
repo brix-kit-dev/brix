@@ -134,7 +134,7 @@ class RuntimeShellEndpointControllerTest {
 
         assertEquals(201, response.getStatusCode().value());
         assertEquals("true", response.getHeaders().getFirst("Idempotent-Replayed"));
-        assertEquals(dispatcher.answer.body(), response.getBody());
+        assertEquals("{\"id\":\"t-1\"}", new String((byte[]) response.getBody(), StandardCharsets.UTF_8));
     }
 
     @Test

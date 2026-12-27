@@ -34,7 +34,11 @@ For each request, in this order (root BRX-RS-MANIFEST-022):
 9. Calls your handler and waits for its answer, no longer than the deadline.
 10. Checks the answer against the response schema and the deadline once more, commits, and answers with the status
     the manifest declares. The answer is JSON whatever the caller's `Accept` says, as every refusal and failure is: by
-    now your handler's writes have committed. An answer without a body, a `204`, has no content type.
+    now your handler's writes have committed. An answer without a body, a `204`, has no content type. The runtime writes
+    it as it writes [the payload of an event or a command](./events-and-commands.md#the-payload-on-the-wire), whatever
+    the host's JSON settings say: a member whose value is `null` is left out, a `BigDecimal` keeps its digits, an
+    `Instant` is RFC 3339 text. So a response schema gives an optional member its plain type and does not list it under
+    `required`, and a client asks whether the member is there.
 
 ## Declaring an endpoint
 

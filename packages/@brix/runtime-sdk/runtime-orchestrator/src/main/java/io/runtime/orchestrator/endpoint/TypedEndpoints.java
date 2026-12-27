@@ -33,6 +33,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.type.TypeFactory;
 
+import io.runtime.orchestrator.event.MessagePayloads;
 import io.runtime.orchestrator.event.SchemaTimeoutException;
 import io.runtime.orchestrator.invocation.RunningCall;
 import io.runtime.sdk.plugin.EndpointHandler;
@@ -50,8 +51,9 @@ import io.runtime.sdk.plugin.EndpointHandler;
  *   names, in its {@code implements} clause or through a superclass or an interface. {@code Void} names a request
  *   without parameters, {@code JsonNode} or {@code ObjectNode} the object itself. The runtime starts no handler whose
  *   class names none, such as a lambda, and none that names {@code Object} (convergence list point 45k-2b-3).</li>
- *   <li>The response: the handler's {@code O}, checked against the response schema, with the declared status; a
- *   {@code 204} has no body.</li>
+ *   <li>The response: the handler's {@code O}, written as a message's payload is, whatever the host's JSON settings
+ *   say, and so without a member that has no value (root BRX-RS-MANIFEST-034), checked against the response schema, with
+ *   the declared status; a {@code 204} has no body.</li>
  * </ul>
  *
  * <p>Both schemas are there: the runtime starts no endpoint without them (convergence list point 45k-2b-1), and a call
@@ -195,7 +197,7 @@ final class TypedEndpoints {
         if (contract.status() == 204) {
             return new EndpointResponse(204, null);
         }
-        JsonNode tree = json.valueToTree(result);
+        JsonNode tree = MessagePayloads.treeOf(result);
         List<EndpointSchemas.Violation> violations = violations(route, schemas.schema(contract.responseSchemaRef()),
             tree);
         if (!violations.isEmpty()) {

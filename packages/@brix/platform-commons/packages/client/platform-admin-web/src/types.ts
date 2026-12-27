@@ -169,8 +169,8 @@ export interface PlatformSetupCompleteResponse {
 
 export interface PlatformBootstrapStatusResponse {
   open: boolean;
-  setupCodeExpiresAt?: string | null;
-  completedAt?: string | null;
+  setupCodeExpiresAt?: string;
+  completedAt?: string;
   message?: string;
 }
 
@@ -237,15 +237,16 @@ export interface AuditLogQuery extends Omit<PageRequest, 'sort'> {
  * License / Quota — GET /api/platform/license/quota
  * ======================================================================== */
 
+/** A member that has no value is not there (root BRX-RS-MANIFEST-034). */
 export interface InstallationQuotaDto {
   installationId: string;
   quota: number;
   used: number;
   licenseStatus: string;
-  expiresAt: string | null;
+  expiresAt?: string;
   canCreateTenant: boolean;
-  refusalReason: string | null;
-  updatedAt: string | null;
+  refusalReason?: string;
+  updatedAt?: string;
 }
 
 /* ======================================================================== *

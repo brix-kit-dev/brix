@@ -19,7 +19,6 @@ describe('createPlatformBootstrapRepository', () => {
     vi.mocked(http.get).mockResolvedValueOnce({
       open: true,
       setupCodeExpiresAt: '2026-05-21T08:58:15.200589Z',
-      completedAt: null,
     });
 
     const repository = createPlatformBootstrapRepository(http);
@@ -28,7 +27,6 @@ describe('createPlatformBootstrapRepository', () => {
     expect(result).toEqual({
       open: true,
       setupCodeExpiresAt: '2026-05-21T08:58:15.200589Z',
-      completedAt: null,
     });
     expect(http.get).toHaveBeenCalledWith('/platform/bootstrap/status');
   });

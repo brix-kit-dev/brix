@@ -9,8 +9,8 @@ package io.brix.platform.admin.handler;
 import static io.brix.platform.admin.TestEndpointCalls.NO_BODY;
 import static io.brix.platform.admin.TestEndpointCalls.NO_TRACE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -149,7 +149,7 @@ class PlatformAdminReadOperationalHandlerTest {
         JsonNode admin = admins.body().get("content").get(0);
         assertEquals("10", admin.get("adminId").asString());
         assertEquals("admin@example.invalid", admin.get("email").asString());
-        assertTrue(admin.get("notes").isNull());
+        assertFalse(admin.has("notes"), "a member without a value is not there");
         assertEquals(new io.brix.platform.tenant.internal.PlatformPageRequest(0, 20, "createdAt", true, "ACTIVE",
             "acme"), tenantRequests().get(0));
         assertEquals(new PlatformPageRequest(0, 20, "createdAt", true, null, null), adminRequests().get(0));

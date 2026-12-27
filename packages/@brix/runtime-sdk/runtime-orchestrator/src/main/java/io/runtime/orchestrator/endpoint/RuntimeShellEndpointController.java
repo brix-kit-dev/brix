@@ -42,6 +42,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import tools.jackson.databind.ObjectMapper;
 
+import io.runtime.orchestrator.event.MessagePayloads;
 import io.runtime.orchestrator.invocation.FatalErrors;
 import io.runtime.sdk.capability.AuthCapability;
 import io.runtime.sdk.capability.AuthenticatedPrincipal;
@@ -153,7 +154,9 @@ public class RuntimeShellEndpointController {
             if (answer.replayed()) {
                 response.header(EndpointReplay.REPLAYED_HEADER, "true");
             }
-            return json(response, answer.body());
+            // Root BRX-RS-MANIFEST-034: the text the runtime wrote, which the host's JSON settings do not change.
+            return json(response, answer.body() == null ? null
+                : MessagePayloads.write(answer.body()).getBytes(StandardCharsets.UTF_8));
         } catch (EndpointDispatchException e) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, e.getMessage(), e);
         } catch (EndpointMediaTypeUnsupportedException e) {

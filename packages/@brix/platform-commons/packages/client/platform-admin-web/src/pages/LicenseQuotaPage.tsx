@@ -16,7 +16,7 @@ import {
 import { useInstallationQuota } from '../hooks/useInstallationQuota';
 import { I18N_KEYS, I18N_NAMESPACE, makeT } from '../i18n';
 
-function formatTime(value: string | null): string {
+function formatTime(value: string | undefined): string {
   return value ? new Date(value).toLocaleString() : '—';
 }
 

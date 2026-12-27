@@ -19,10 +19,7 @@ describe('PlatformTenantListPage quota summary', () => {
       quota: 3,
       used: 2,
       licenseStatus: 'OPEN_CORE_ACTIVE',
-      expiresAt: null,
       canCreateTenant: true,
-      refusalReason: null,
-      updatedAt: null,
     };
 
     expect(formatInstallationQuotaUsage(quota)).toBe('2 / 3');
@@ -35,10 +32,8 @@ describe('PlatformTenantListPage quota summary', () => {
       quota: 3,
       used: 3,
       licenseStatus: 'OPEN_CORE_ACTIVE',
-      expiresAt: null,
       canCreateTenant: false,
       refusalReason: 'TENANT_QUOTA_EXCEEDED',
-      updatedAt: null,
     };
 
     expect(formatInstallationQuotaUsage(quota)).toBe('3 / 3');

@@ -115,7 +115,7 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
      *
      * @param limits the host's deadlines and per-endpoint concurrency
      * @param invocationBoundary runtime policy applied around every handler invocation
-     * @param json the host's mapper, which also writes the responses
+     * @param json the host's mapper, which reads the requests
      * @param tracing starts each call's server span
      * @param metrics records each call
      * @param idempotency supplies the owners' kept answers; may supply {@code null} on a host without them
@@ -128,7 +128,7 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
         ClassLoader classes = Thread.currentThread().getContextClassLoader();
         this.typed = new TypedEndpoints(Objects.requireNonNull(json, "json must not be null"),
             classes != null ? classes : DefaultPluginEndpointDispatcher.class.getClassLoader());
-        this.replays = new EndpointReplay(idempotency, json);
+        this.replays = new EndpointReplay(idempotency);
         this.tracing = Objects.requireNonNull(tracing, "tracing must not be null");
         this.metrics = Objects.requireNonNull(metrics, "metrics must not be null");
     }

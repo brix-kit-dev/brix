@@ -58,7 +58,7 @@ endpoints:
       request:
         schemaRef: brix://schemas/platform-admin/bootstrap-status-request/1.0.0
       response:
-        schemaRef: brix://schemas/platform-admin/bootstrap-status/1.0.0
+        schemaRef: brix://schemas/platform-admin/bootstrap-status/2.0.0
       handlerId: platform.bootstrap.status
       # The runtime serves an endpoint without a verified caller only when the platform has approved it (root
       # BRX-RS-SECURITY-001): its ApprovedOpenEndpoints lists this one and the six below that are not `required`.
@@ -292,7 +292,7 @@ endpoints:
       request:
         schemaRef: brix://schemas/platform-admin/installation-quota-request/1.0.0
       response:
-        schemaRef: brix://schemas/platform-admin/installation-quota/1.0.0
+        schemaRef: brix://schemas/platform-admin/installation-quota/2.0.0
       handlerId: platform.license.quota
       authentication:
         mode: required

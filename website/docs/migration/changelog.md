@@ -2648,6 +2648,15 @@ All notable changes to Brix Framework are documented here.
   The host could not create the table in which it keeps the history of such a plugin's command outcomes, or of its
   replayed endpoint results: PostgreSQL cuts names after 63 characters. These tables have shorter names now, and those
   that are there keep theirs. To do: nothing.
+- **An endpoint's answer leaves out a member that has no value, as a message does** (root BRX-RS-MANIFEST-034;
+  standard-link plan item 15 of 22, D411). The runtime writes every answer by the rules of an event's payload, and the
+  host's JSON settings no longer reach it. A member that is `null` was sent as `null` before; now it is not there. An
+  answer kept for a repeated call is written the same way.
+  - To do in a plugin: a response schema that lists a member under `required` and lets it be `null` gets a new major
+    version, in which the member is optional and has its plain type. Until then the host answers such a call 500 and
+    logs `event=endpoint.response_invalid`.
+  - To do in a client: read a missing member as "no value". `platform-admin/bootstrap-status` and
+    `platform-admin/installation-quota` are at 2.0.0 for this.
 
 ---
 

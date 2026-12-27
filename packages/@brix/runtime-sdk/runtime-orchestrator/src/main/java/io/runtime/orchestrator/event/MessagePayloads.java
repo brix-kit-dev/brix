@@ -146,6 +146,18 @@ public final class MessagePayloads {
     }
 
     /**
+     * Writes a value as the tree of the JSON {@link #write(Object)} writes, for an endpoint's answer (root
+     * BRX-RS-MANIFEST-034).
+     *
+     * @param value the value
+     * @return the tree, without a member that has no value
+     * @throws tools.jackson.core.JacksonException when it cannot be written as JSON
+     */
+    public static JsonNode treeOf(Object value) {
+        return JSON.valueToTree(value);
+    }
+
+    /**
      * Reads JSON as a tree whose numbers are exact: a decimal keeps every digit and its scale.
      *
      * @param json the JSON

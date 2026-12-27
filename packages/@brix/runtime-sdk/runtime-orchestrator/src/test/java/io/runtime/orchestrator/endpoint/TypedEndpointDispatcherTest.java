@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -46,11 +47,18 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
 
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.PropertyNamingStrategies;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
 
+import io.runtime.orchestrator.event.conformance.PayloadVectors;
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.sdk.page.PageRequest;
 import io.runtime.sdk.plugin.EndpointHandler;
@@ -557,6 +565,26 @@ class TypedEndpointDispatcherTest {
     }
 
     @Test
+    void anAnswerIsWrittenAsAMessagesPayloadIsWhateverTheHostsJsonSettingsSay() throws Exception {
+        // Root BRX-RS-MANIFEST-034 (standard-link plan §11.1, item 15 of the 22): the vector every payload is written as.
+        JsonMapper host = JsonMapper.builder()
+            .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+            .enable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+            .changeDefaultPropertyInclusion(included -> JsonInclude.Value.construct(JsonInclude.Include.ALWAYS,
+                JsonInclude.Include.ALWAYS))
+            .build();
+        DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher(Duration.ofSeconds(5), boundary, host);
+        dispatcher.replaceSnapshot(List.of(route("GET", "/api/test/charge",
+            new Handling<>(invocation -> CompletableFuture.completedFuture(PayloadVectors.CHARGE)),
+            new EndpointContract(NO_REQUEST, ANY_ANSWER, 200))), TenantGrantTable.empty());
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/test/charge");
+
+        ResponseEntity<Object> answer = TestEndpointCalls.controller(dispatcher, () -> null, host).dispatch(request);
+
+        assertEquals(PayloadVectors.CHARGE_JSON, new String((byte[]) answer.getBody(), StandardCharsets.UTF_8));
+    }
+
+    @Test
     void aHandlerThatNamesTheJsonObjectGetsItAndA204HasNoBody() {
         EndpointHandler<JsonNode, Void> remove = new Handling<>(invocation -> {
             received.set(invocation);
@@ -702,6 +730,7 @@ class TypedEndpointDispatcherTest {
     private static final String LIST = "brix://schemas/test-endpoints/list-things-request/1.0.0";
     private static final String LABELLED = "brix://schemas/test-endpoints/labelled-request/1.0.0";
     private static final String NAMED = "brix://schemas/test-endpoints/named-request/1.0.0";
+    private static final String ANY_ANSWER = "brix://schemas/test-endpoints/any-answer/1.0.0";
     private static final String ABSENT = "brix://schemas/test-endpoints/absent/1.0.0";
     private static final String NO_REQUEST = "brix://schemas/test-endpoints/no-request/1.0.0";
     private static final String BY_ID = "brix://schemas/test-endpoints/thing-by-id-request/1.0.0";

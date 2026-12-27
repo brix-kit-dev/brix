@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/installation-quota/2.0.0",
+  "title": "The installation's tenant quota",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "installationId",
+    "quota",
+    "used",
+    "licenseStatus",
+    "canCreateTenant"
+  ],
+  "properties": {
+    "installationId": { "type": "string", "minLength": 1 },
+    "quota": { "type": "integer", "minimum": 0 },
+    "used": { "type": "integer", "minimum": 0 },
+    "licenseStatus": { "type": "string", "minLength": 1 },
+    "expiresAt": { "type": "string", "format": "date-time" },
+    "canCreateTenant": { "type": "boolean" },
+    "refusalReason": { "type": "string" },
+    "updatedAt": { "type": "string", "format": "date-time" }
+  }
+}

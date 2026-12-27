@@ -1,6 +1,7 @@
 schema platform-admin/bootstrap-session-request 1.0.0 sha256:aae5f834578a1dfc89a22c33afe91f778a9966d1674dabca7ada919848e94155
 schema platform-admin/bootstrap-session-response 1.0.0 sha256:b35fa18334962b4c71dc0b2e3b6c39d1d6e8622e960013e9f88571c3d542d50e
 schema platform-admin/bootstrap-status 1.0.0 sha256:a1289d4e41efec9d5422c3f9fd7d1b3ca1af60b67fc59de6e89c77b1308994de
+schema platform-admin/bootstrap-status 2.0.0 sha256:f0298deb2e6c74dfe4f5bb0a34603887957642351e7a21cc240caed11654c479
 schema platform-admin/bootstrap-status-request 1.0.0 sha256:b9ec134059464120717eb078fdabab8829f07ea89c3b129128a4270899e2e5f3
 schema platform-admin/create-first-admin-request 1.0.0 sha256:5dac0bac6674adfa2fd245f3ecd38a77cee3534c36e07d325e1e0f7c144ebd69
 schema platform-admin/create-first-owner-invitation-request 1.0.0 sha256:7f2b6f845b62335d30593ea06763900373bcde89d61bac5d74c6c5636d848ca1
@@ -10,6 +11,7 @@ schema platform-admin/current-first-owner-invitation 1.0.0 sha256:06cf64493ef735
 schema platform-admin/current-first-owner-invitation-request 1.0.0 sha256:8b12cb563564dfbaef9ac61d41549eaa4d23d5b926af3ba2966a42b1ed1d0cc9
 schema platform-admin/first-owner-invitation 1.0.0 sha256:f1151eaae4bf17425cc4872d2d1ddc690c5f98c2e3b05a071640fbd6b189d4ec
 schema platform-admin/installation-quota 1.0.0 sha256:7118646cae1a16a6055ced35f3704560e2a4d1c44427f5ea70cf2cb09e7bcfd1
+schema platform-admin/installation-quota 2.0.0 sha256:43324cb700501cfa1f46ff941fe47ff0032f4b97e8ee8760bdce1c8e1b8bcbca
 schema platform-admin/installation-quota-request 1.0.0 sha256:e200ad905266466d1ffd40c204712fba865122afff5c4768284b869e6e9c26e3
 schema platform-admin/no-content 1.0.0 sha256:c35179ad3f93e0fe22b5994b44a8c7b78c84bdea4905e86d7078b5be3ce5684c
 schema platform-admin/platform-admin 1.0.0 sha256:c9a438bab686d553df92985f3a52f394b29e76413ca69c881dd4058f23aefbbf

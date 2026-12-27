@@ -17,9 +17,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.ObjectReader;
 
+import io.runtime.orchestrator.event.MessagePayloads;
 import io.runtime.orchestrator.idempotency.IdempotencyScopes;
 import io.runtime.orchestrator.idempotency.RequestFingerprint;
 
@@ -52,13 +51,9 @@ final class EndpointReplay {
     private static final Pattern KEY = Pattern.compile("[\\x21-\\x7E]{1,128}");
 
     private final Supplier<OwnerEndpointIdempotency> records;
-    private final ObjectMapper json;
-    private final ObjectReader exact;
 
-    EndpointReplay(Supplier<OwnerEndpointIdempotency> records, ObjectMapper json) {
+    EndpointReplay(Supplier<OwnerEndpointIdempotency> records) {
         this.records = Objects.requireNonNull(records, "records must not be null");
-        this.json = Objects.requireNonNull(json, "json must not be null");
-        this.exact = EndpointNumbers.exactReader(json);
     }
 
     /**
@@ -180,7 +175,7 @@ final class EndpointReplay {
     private void keepAnswer(Call call, EndpointInvocationBoundary boundary, Instant deadline,
             OwnerEndpointIdempotency store, EndpointResponse answer) {
         String ownerId = call.route().contract().replay().writeOwner();
-        String body = answer.body() == null ? null : json.writeValueAsString(answer.body());
+        String body = answer.body() == null ? null : MessagePayloads.write(answer.body());
         if (tooLarge(body)) {
             log.error("event=endpoint.idempotency_answer_too_large plugin={} endpoint={} limit={}",
                 call.route().pluginId(), call.route().endpointId(), MAX_BODY_BYTES);
@@ -208,11 +203,11 @@ final class EndpointReplay {
         log.info("event=endpoint.idempotency_replayed plugin={} endpoint={} trace_id={} first_trace_id={}",
             call.route().pluginId(), call.route().endpointId(), call.traceId(), held.traceId());
         // Standard-link plan queue item 7, D123: every decimal digit of the first answer, not its nearest double.
-        return new EndpointResponse(held.status(), held.body() == null ? null : exact.readTree(held.body()), true);
+        return new EndpointResponse(held.status(), held.body() == null ? null : MessagePayloads.tree(held.body()), true);
     }
 
     private void keep(Call call, OwnerEndpointIdempotency store, EndpointResponse answer) {
-        String body = answer.body() == null ? null : json.writeValueAsString(answer.body());
+        String body = answer.body() == null ? null : MessagePayloads.write(answer.body());
         if (tooLarge(body)) {
             // Design D76: a defect of the endpoint. Its business write rolls back, so nothing happened without an answer
             // to replay.

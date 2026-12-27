@@ -148,8 +148,8 @@ class PlatformAdminTypedEntriesTest {
 
         assertTrue(answer.get("open").asBoolean());
         assertEquals("2026-12-21T06:00:30Z", answer.get("setupCodeExpiresAt").asString());
-        assertTrue(answer.get("completedAt").isNull());
-        assertEquals(3, answer.size());
+        assertFalse(answer.has("completedAt"), "a member without a value is not there");
+        assertEquals(2, answer.size());
         verify(bootstrap, times(1)).status();
     }
 
@@ -325,8 +325,8 @@ class PlatformAdminTypedEntriesTest {
         assertEquals(3, answer.get("used").asInt());
         assertFalse(answer.get("canCreateTenant").asBoolean());
         assertEquals("TENANT_QUOTA_EXCEEDED", answer.get("refusalReason").asString());
-        assertTrue(answer.get("expiresAt").isNull());
-        assertEquals(8, answer.size());
+        assertFalse(answer.has("expiresAt"), "a member without a value is not there");
+        assertEquals(7, answer.size());
         verify(tenants, times(1)).installationQuota();
     }
 
