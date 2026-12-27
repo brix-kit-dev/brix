@@ -185,6 +185,51 @@ class FlywayModuleMigrationRunnerTest {
     }
 
     @Test
+    void aHistoryTableLeavesRoomForTheNamesFlywayMakesOfIt() {
+        // Standard-link plan item 12 of 22. Root BRX-RS-MESSAGE-023 lets a storage id have 31 characters.
+        for (int length = 1; length <= 31; length++) {
+            String storageId = "s".repeat(length);
+            for (CanonicalMessagingTables.Kind kind : CanonicalMessagingTables.Kind.values()) {
+                String history = history(storageId, kind);
+
+                assertTrue(history.length() <= 61, history);
+            }
+        }
+        // The names of the tables that are there stay: another one would start their history anew.
+        assertEquals("brix_msg_history_" + "s".repeat(28) + "_command_outcome",
+            history("s".repeat(28), CanonicalMessagingTables.Kind.COMMAND_OUTCOME));
+        assertEquals("brix_msg_history_" + "s".repeat(30) + "_endpoint_keys",
+            history("s".repeat(30), CanonicalMessagingTables.Kind.ENDPOINT_IDEMPOTENCY));
+    }
+
+    private static String history(String storageId, CanonicalMessagingTables.Kind kind) {
+        return new FlywayModuleMigrationRunner.MessagingMigration("app-orders", storageId, kind).history();
+    }
+
+    @Test
+    void onPostgresqlTheLongestStorageIdGetsItsTablesToo() throws Exception {
+        assumeTrue(POSTGRES != null && !POSTGRES.isBlank(), "needs a throwaway PostgreSQL");
+        JdbcTemplate admin = new JdbcTemplate(postgres(null));
+        String schema = "i12of22" + Long.toHexString(System.nanoTime() & 0xffffffL);
+        admin.execute("CREATE SCHEMA " + schema);
+        try {
+            URL[] owners = {messagingManifest("shop", "shop_" + "s".repeat(26), true),
+                replayingManifest("tickets", "tickets_" + "t".repeat(23), "required")};
+
+            List<FlywayModuleMigrationRunner.ModuleMigrationResult> first = migrate(postgres(schema), owners);
+            List<FlywayModuleMigrationRunner.ModuleMigrationResult> second = migrate(postgres(schema), owners);
+
+            assertEquals(List.of("shop:outbox", "shop:inbox", "shop:command-idempotency", "shop:command-outcome",
+                    "tickets:endpoint-idempotency"),
+                first.stream().filter(result -> result.migrationsApplied() > 0)
+                    .map(FlywayModuleMigrationRunner.ModuleMigrationResult::module).toList());
+            assertTrue(second.stream().allMatch(result -> result.migrationsApplied() == 0), second.toString());
+        } finally {
+            admin.execute("DROP SCHEMA " + schema + " CASCADE");
+        }
+    }
+
+    @Test
     void onPostgresqlThePlatformCreatesTheMessagingTablesOnce() throws Exception {
         String url = System.getenv("BRIX_P0_POSTGRES_URL");
         assumeTrue(url != null && !url.isBlank(), "needs a throwaway PostgreSQL");

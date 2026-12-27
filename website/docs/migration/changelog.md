@@ -2644,6 +2644,10 @@ All notable changes to Brix Framework are documented here.
   22, D407). It started, and both plugins shared one outbox, one inbox and one history of migrations. The error names both
   plugins. To do: nothing, unless two of your plugins have one `data.storageId`. Then give the one that has no data yet
   another, or move its tables first.
+- **A plugin whose `storageId` has 29 to 31 characters starts on PostgreSQL** (standard-link plan item 12 of 22, D408).
+  The host could not create the table in which it keeps the history of such a plugin's command outcomes, or of its
+  replayed endpoint results: PostgreSQL cuts names after 63 characters. These tables have shorter names now, and those
+  that are there keep theirs. To do: nothing.
 
 ---
 

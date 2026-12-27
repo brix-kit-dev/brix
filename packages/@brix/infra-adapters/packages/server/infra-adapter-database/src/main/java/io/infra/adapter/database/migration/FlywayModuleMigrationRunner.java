@@ -129,7 +129,8 @@ public class FlywayModuleMigrationRunner {
      * {@code data.outbox}, an inbox for {@code data.inbox}, a command idempotency table and a command outcome table for
      * a provided command (root BRX-RS-MESSAGE-023, MESSAGE-026; Kafka design §14 K19; standard-link plan point 7), a
      * task-run table for a provided task (standard-link plan L6.4). Each has its own schema history table,
-     * {@code brix_msg_history_<storageId>_<outbox|inbox|idempotency|command_outcome|task_run>}.
+     * {@code brix_msg_history_<storageId>_<outbox|inbox|idempotency|command_outcome|task_run|endpoint_keys>}, two of
+     * them shortened for a long storage id ({@link MessagingMigration#history()}).
      *
      * @param classLoader where to look for manifests
      * @return the messaging migrations, by plugin id and table
@@ -202,16 +203,24 @@ public class FlywayModuleMigrationRunner {
 
         /** The schema history table of the table's migrations. */
         String history() {
-            String suffix = switch (kind) {
-                case OUTBOX -> "outbox";
-                case INBOX -> "inbox";
-                case COMMAND_IDEMPOTENCY -> "idempotency";
-                case COMMAND_OUTCOME -> "command_outcome";
-                case TASK_RUN -> "task_run";
-                // Short enough for PostgreSQL's 63 characters with the longest storage id.
-                case ENDPOINT_IDEMPOTENCY -> "endpoint_keys";
+            String name = "brix_msg_history_" + storageId + "_";
+            return switch (kind) {
+                case OUTBOX -> name + "outbox";
+                case INBOX -> name + "inbox";
+                case COMMAND_IDEMPOTENCY -> name + "idempotency";
+                case COMMAND_OUTCOME -> fitting(name + "command_outcome", name + "cmd_outcome");
+                case TASK_RUN -> name + "task_run";
+                case ENDPOINT_IDEMPOTENCY -> fitting(name + "endpoint_keys", name + "endpt_keys");
             };
-            return "brix_msg_history_" + storageId + "_" + suffix;
+        }
+
+        /**
+         * The name, or the short one when it is too long. Flyway calls the table's key {@code <name>_pk} and its index
+         * {@code <name>_s_idx}, and PostgreSQL cuts a name after 63 characters: beyond 61 both would be the same, and
+         * the table could not be created. A table that is there keeps its name, which would otherwise start it anew.
+         */
+        private static String fitting(String name, String shortName) {
+            return name.length() <= 61 ? name : shortName;
         }
     }
 
