@@ -54,7 +54,7 @@ public enum TokenRole {
      *
      * <p>对应 {@code sys_platform_admin} 表。Token 不含租户上下文，
     * 包含 {@code admin_id} 与 {@code admin_role}（PLATFORM_SUPER_ADMIN），
-     * 跨租户操作由 {@code @CrossTenantAccess} 显式声明并由 Aspect/Interceptor 桥接。
+     * 跨租户操作只走内部契约，由请求写明目标租户（{@code TenantTarget}）。
      *
      * <p>Issuer 端见 {@link io.brix.platform.auth.jwt.JwtIssuerCapabilityImpl}
      * 的 {@code ROLE_PLATFORM_ADMIN = "platform-admin"} 常量。

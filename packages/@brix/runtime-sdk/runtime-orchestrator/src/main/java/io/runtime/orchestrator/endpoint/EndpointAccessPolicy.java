@@ -109,9 +109,10 @@ public record EndpointAccessPolicy(
                 + "authentication.policyRef '" + tokenPolicy.value()
                 + "': its tokens always carry a tenant, so the endpoint would refuse every call");
         }
-        if ((tokenPolicy == TokenPolicy.BOOTSTRAP_SETUP || tokenPolicy == TokenPolicy.IDENTITY_TOKEN)
-                && tenantContext != TenantContextMode.FORBIDDEN) {
-            // super-admin BRX-SA-BOOT-004, multi-tenant BRX-TENANT-ENTRY-005: neither caller has a tenant context.
+        if (Set.of(TokenPolicy.PLATFORM_TOKEN, TokenPolicy.IDENTITY_TOKEN, TokenPolicy.BOOTSTRAP_SETUP)
+                .contains(tokenPolicy) && tenantContext != TenantContextMode.FORBIDDEN) {
+            // super-admin BRX-SA-AUTH-001 and BRX-SA-BOOT-004, multi-tenant BRX-TENANT-ENTRY-005: no such caller has a
+            // tenant context.
             throw new IllegalArgumentException("authentication.policyRef '" + tokenPolicy.value()
                 + "' requires tenantContext.mode=forbidden");
         }

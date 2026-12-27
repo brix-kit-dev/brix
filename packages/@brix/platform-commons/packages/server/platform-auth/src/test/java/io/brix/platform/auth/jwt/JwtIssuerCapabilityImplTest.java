@@ -484,6 +484,26 @@ class JwtIssuerCapabilityImplTest {
     }
 
     @Test
+    void aPlatformAdministratorsTokenThatNamesATenantIsRefused(@TempDir Path tempDir) throws Exception {
+        // Super-admin BRX-SA-AUTH-001, BRX-SA-TENANT-002.
+        JwtProperties properties = new JwtProperties();
+        TestKeys keys = writeKeys(tempDir);
+        properties.setPublicKeyPath(keys.publicKeyPath().toUri().toString());
+        JwtValidator validator = host(properties);
+
+        assertEquals("42", validator.validate(signed(keys, platformClaims(properties))).getUserId());
+        for (String claim : List.of("tid", "mid", "pid")) {
+            for (Object value : List.of("7", 7, "", false, List.of())) {
+                Map<String, Object> claims = platformClaims(properties);
+                claims.put(claim, value);
+                assertInvalid(validator, signed(keys, claims), claim + "=" + value);
+                claims.put("token_type", "mfa_challenge");
+                assertInvalid(validator, signed(keys, claims), "one-time code, " + claim + "=" + value);
+            }
+        }
+    }
+
+    @Test
     void aHostVerifiesTokensOnlyWithItsIdentityAndTenantModules(@TempDir Path tempDir) throws Exception {
         // Convergence list point 45m-2 (finding N12 of 45i's review): without either module the host skipped, without a
         // word, the checks that end a token before it expires: a password change, a member or a principal disabled.
@@ -662,6 +682,17 @@ class JwtIssuerCapabilityImplTest {
         claims.put("nbf", now);
         claims.put("exp", now + 300);
         return signed(keys, claims);
+    }
+
+    private static Map<String, Object> platformClaims(JwtProperties properties) {
+        Map<String, Object> claims = bootstrapClaims(properties);
+        claims.put("sub", "42");
+        claims.put("jti", "platform-jti");
+        claims.put("token_type", "access");
+        claims.put("role", "platform-admin");
+        claims.put("scope", "PLATFORM");
+        claims.put("permissions", List.of("platform:audit:read"));
+        return claims;
     }
 
     private static Map<String, Object> bootstrapClaims(JwtProperties properties) {

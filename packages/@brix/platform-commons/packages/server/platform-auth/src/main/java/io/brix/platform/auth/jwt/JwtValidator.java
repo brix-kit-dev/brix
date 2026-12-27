@@ -173,6 +173,13 @@ public class JwtValidator {
         boolean bootstrapSession = user.getTokenType() == TokenType.BOOTSTRAP_SETUP;
         if (bootstrapSession) {
             nameTheBootstrapSession(claims, user);
+        } else if (user.getTokenRole() == TokenRole.PLATFORM_ADMIN && namesATenant(claims)) {
+            // Who administers the platform and also works for a tenant signs in there (super-admin BRX-SA-AUTH-001). The
+            // platform signs no such token, so its key was used elsewhere, or the issuer has a defect.
+            logger.warn("A platform administrator's token names a tenant, a member or a principal, sub={}",
+                    claims.getSubject());
+            throw new JwtValidationException("A platform administrator's token names no tenant, member or principal",
+                    JwtValidationException.Reason.INVALID);
         }
 
         // Actor claims (mid/mtype)
@@ -291,11 +298,15 @@ public class JwtValidator {
         if (user.getTokenRole() != TokenRole.BOOTSTRAP
                 || !"BOOTSTRAP".equals(claims.get("scope", String.class))
                 || session == null || session.isBlank()
-                || claims.get("tid") != null || claims.get("mid") != null || claims.get("pid") != null) {
+                || namesATenant(claims)) {
             throw new JwtValidationException("Bootstrap setup token is not a bootstrap session",
                     JwtValidationException.Reason.INVALID);
         }
         user.setUserId(session);
+    }
+
+    private static boolean namesATenant(Claims claims) {
+        return claims.get("tid") != null || claims.get("mid") != null || claims.get("pid") != null;
     }
 
     private void validateAudience(Claims claims, TokenType tokenType, TokenRole tokenRole)

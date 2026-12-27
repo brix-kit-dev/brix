@@ -253,11 +253,12 @@ class EndpointAccessPolicyTest {
 
     @Test
     void aCallerWithoutATenantGetsNoneFromTheEndpoint() {
-        // Super-admin BRX-SA-BOOT-004, multi-tenant BRX-TENANT-ENTRY-005.
+        // Super-admin BRX-SA-AUTH-001 and BRX-SA-BOOT-004, multi-tenant BRX-TENANT-ENTRY-005.
         Map<String, Object> optional = Map.of("mode", "optional", "sourcePolicyRef", "authenticated-tenant");
 
-        assertRefused("'bootstrap-setup' requires tenantContext.mode=forbidden", required("bootstrap-setup"),
-            PERMISSION, optional);
+        for (String token : List.of("platform-token", "bootstrap-setup")) {
+            assertRefused("'" + token + "' requires tenantContext.mode=forbidden", required(token), PERMISSION, optional);
+        }
         assertRefused("'identity-token' requires tenantContext.mode=forbidden", required("identity-token"),
             Map.of("resourcePolicyRef", "request-credential"), optional);
     }

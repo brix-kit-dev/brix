@@ -299,6 +299,11 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A platform administrator's token is for no tenant** (super-admin BRX-SA-AUTH-001, BRX-SA-TENANT-002; standard-link
+  plan item 20 of 22, D416). The host refuses one that names a tenant (`tid`), a member (`mid`) or a principal (`pid`),
+  as it does a bootstrap session: 401 where a caller must sign in, and the log warns. An endpoint with `policyRef: platform-token` must declare
+  `tenantContext.mode: forbidden`; with `optional` the host does not start. The platform signs no such token, and none
+  of its endpoints declared `optional`.
 - **An endpoint handler reads its caller, tenant and trace as a query handler does** (root §5.4, BRX-RS-MANIFEST-021;
   standard-link plan item 18 of 22, D414). `EndpointInvocation` has `caller()` (`CallerIdentity`), `scope()`
   (`InvocationScope`) and `trace()` (`TraceContext`), the types of `QueryInvocation`. The loose values they replace are

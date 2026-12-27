@@ -118,7 +118,7 @@ never fills one in (root BRX-RS-MANIFEST-017, MANIFEST-018).
 | `mode` | `sourcePolicyRef` | Goes with the `policyRef` |
 |---|---|---|
 | `required` | `authenticated-tenant` | `tenant-actor` or `tenant-subject`. A call without a tenant is refused. |
-| `optional` | `authenticated-tenant` | Any but `identity-token` and `bootstrap-setup`, whose callers have no tenant |
+| `optional` | `authenticated-tenant` | Any but `platform-token`, `identity-token` and `bootstrap-setup`, whose callers have no tenant |
 | `forbidden` | None | Any but `tenant-actor` and `tenant-subject`, whose tokens always carry a tenant. A call with a tenant is refused. |
 
 There is one exception: an entry whose request resolves its tenant through a cross-tenant access the platform has
