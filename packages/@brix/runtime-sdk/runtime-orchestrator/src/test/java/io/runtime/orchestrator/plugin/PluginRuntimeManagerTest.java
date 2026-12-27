@@ -1414,7 +1414,7 @@ class PluginRuntimeManagerTest {
                     new io.runtime.orchestrator.external.JdkExternalHttpTransport(),
                     new io.runtime.orchestrator.external.ExternalTargetPolicy(List.of()),
                     io.runtime.orchestrator.external.ExternalHttpTracing.NOOP,
-                    io.runtime.orchestrator.external.ExternalHttpMetrics.NOOP));
+                    io.runtime.orchestrator.external.ExternalHttpMetrics.NOOP), () -> false);
         ExternalPlugin billing = new ExternalPlugin("billing");
 
         PluginRuntimeManager started = externalManager(billing, external);

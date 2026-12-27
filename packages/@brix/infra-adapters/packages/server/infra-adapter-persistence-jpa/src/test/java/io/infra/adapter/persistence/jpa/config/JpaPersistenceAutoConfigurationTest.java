@@ -18,6 +18,7 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -35,6 +36,8 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import io.infra.adapter.persistence.jpa.config.foreign.MailOutboxRow;
 import io.infra.adapter.persistence.jpa.config.outbox.OutboxRow;
@@ -48,6 +51,7 @@ import io.runtime.orchestrator.persistence.TenantScopes;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
+import io.runtime.sdk.capability.UnitOfWork;
 
 class JpaPersistenceAutoConfigurationTest {
 
@@ -91,6 +95,52 @@ class JpaPersistenceAutoConfigurationTest {
                 .readOnly(() -> records.findByLabel("stored").orElseThrow().getLabel())));
             assertFalse(TenantScopes.within(TenantScope.tenant(8L), () -> persistence.unitOfWork()
                 .readOnly(() -> records.findByLabel("stored").isPresent())));
+        });
+    }
+
+    @Test
+    void itSaysWhetherTheThreadIsInsideAUnitOfWork() {
+        // Item 22 of the 22, D418: the runtime sends no call to an external service while one is open, reading or not.
+        contextRunner.run(context -> {
+            OwnerPersistenceProvider owners = context.getBean(OwnerPersistenceProvider.class);
+            UnitOfWork unitOfWork = owners.forOwner("test-owner").orElseThrow().unitOfWork();
+
+            assertFalse(owners.inUnitOfWork());
+            assertTrue(unitOfWork.required(owners::inUnitOfWork), "before its first statement, too");
+            assertTrue(unitOfWork.readOnly(owners::inUnitOfWork));
+            assertFalse(owners.inUnitOfWork());
+        });
+    }
+
+    @Test
+    void aCommitCallbackIsStillInsideItsUnitOfWork() {
+        // The connection goes back after the callbacks, also when one of them had a unit of work of its own meanwhile.
+        contextRunner.run(context -> {
+            OwnerPersistenceProvider owners = context.getBean(OwnerPersistenceProvider.class);
+            UnitOfWork unitOfWork = owners.forOwner("test-owner").orElseThrow().unitOfWork();
+            List<Boolean> inside = new ArrayList<>();
+
+            unitOfWork.required(() -> {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        inside.add(owners.inUnitOfWork());
+                        unitOfWork.readOnly(() -> null);
+                        inside.add(owners.inUnitOfWork());
+                    }
+
+                    @Override
+                    public void afterCompletion(int status) {
+                        inside.add(owners.inUnitOfWork());
+                        unitOfWork.readOnly(() -> null);
+                        inside.add(owners.inUnitOfWork());
+                    }
+                });
+                return null;
+            });
+
+            assertEquals(List.of(true, true, true, true), inside);
+            assertFalse(owners.inUnitOfWork());
         });
     }
 

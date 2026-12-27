@@ -188,7 +188,7 @@ Idempotency-Key: 6f1c2a3e-order-1
 | `endpoint.idempotency_in_progress` | 409 | Another call with the key has not finished. The runtime does not wait for it. Try again shortly. |
 | `endpoint.idempotency_conflict` | 422 | An earlier call used the key with other content. Send new content with a new key. |
 
-Your handler reads its key from `request.idempotency()`, for example to name the same key to another system.
+Your handler reads its key from `request.idempotency()`.
 
 The endpoint must meet these rules. A manifest that breaks one stops the host; a response with a
 secret field stops the plugin:

@@ -31,15 +31,26 @@ public final class BrixExternalHttpException extends BrixException {
     public enum Code implements ErrorCode {
         /** The plugin does not declare the service under {@code externalServices}, or the host has no address for it. */
         UNDECLARED_SERVICE("external_http.undeclared_service", ErrorCategory.INTERNAL),
+        /** The call was made inside a unit of work, which would hold its database connection until the service answers. */
+        IN_UNIT_OF_WORK("external_http.in_unit_of_work", ErrorCategory.INTERNAL),
         /** The service's address resolves to this host, or to an address no plugin may call. */
         TARGET_FORBIDDEN("external_http.target_forbidden", ErrorCategory.INTERNAL),
-        /** No answer came before the deadline: the call's own, or the one of the call the plugin is handling. */
+        /**
+         * No answer came before the deadline: the call's own, or the one of the call the plugin is handling. The service
+         * may have done what it was asked.
+         */
         DEADLINE_EXCEEDED("external_http.deadline_exceeded", ErrorCategory.DEADLINE_EXCEEDED),
-        /** Calls to the service have failed so often that the runtime does not try for a while. */
+        /**
+         * Calls to the service have failed so often that the runtime does not try for a while. When that stopped a
+         * retry, an earlier attempt may have done what the service was asked.
+         */
         CIRCUIT_OPEN("external_http.circuit_open", ErrorCategory.UNAVAILABLE),
         /** The plugin already makes as many calls to the service as the host allows. */
         REJECTED("external_http.rejected", ErrorCategory.UNAVAILABLE),
-        /** The connection or the exchange failed, or the answer was larger than the host allows. */
+        /**
+         * The connection or the exchange failed, or the answer was larger than the host allows. The service may have done
+         * what it was asked.
+         */
         FAILED("external_http.failed", ErrorCategory.UNAVAILABLE);
 
         private final String wireCode;

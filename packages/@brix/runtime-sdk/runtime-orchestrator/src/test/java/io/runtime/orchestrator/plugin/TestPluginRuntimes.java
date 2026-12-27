@@ -101,7 +101,7 @@ public final class TestPluginRuntimes {
     public static ExternalHttpRuntime noExternalServices() {
         return new ExternalHttpRuntime(ExternalServiceDirectory.of(Map.of(), false),
             new ExternalHttpGateway(new ExternalHttpProperties().limits(), new JdkExternalHttpTransport(),
-                new ExternalTargetPolicy(List.of()), ExternalHttpTracing.NOOP, ExternalHttpMetrics.NOOP));
+                new ExternalTargetPolicy(List.of()), ExternalHttpTracing.NOOP, ExternalHttpMetrics.NOOP), () -> false);
     }
 
     /** The context of a plugin without a database on a host whose plugins provide no command. */

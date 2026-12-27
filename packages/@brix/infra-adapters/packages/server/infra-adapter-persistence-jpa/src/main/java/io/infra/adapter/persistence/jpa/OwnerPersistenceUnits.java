@@ -43,6 +43,7 @@ import org.springframework.orm.jpa.EntityManagerFactoryInfo;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
 import org.springframework.orm.jpa.vendor.HibernateJpaDialect;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import io.infra.adapter.persistence.jpa.OwnerDirectory.OwnerDeclaration;
 import io.runtime.manifest.loader.PluginManifestLoader;
@@ -442,6 +443,19 @@ public final class OwnerPersistenceUnits implements OwnerPersistenceProvider, Au
      */
     public ConnectionPoolBudget.Demand connectionDemand() {
         return owners.connectionDemand();
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>A commit callback still holds the connection of the unit of work it follows. Spring reports no transaction there
+     * once another unit of work of the same callback has ended, but the entity manager stays bound until the connection
+     * goes back.</p>
+     */
+    @Override
+    public boolean inUnitOfWork() {
+        return TransactionSynchronizationManager.isActualTransactionActive()
+            || TransactionSynchronizationManager.hasResource(entityManagerFactory);
     }
 
     @Override

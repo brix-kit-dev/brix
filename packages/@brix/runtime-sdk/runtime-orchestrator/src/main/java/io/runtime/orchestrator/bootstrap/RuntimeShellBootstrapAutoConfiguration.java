@@ -219,6 +219,7 @@ public class RuntimeShellBootstrapAutoConfiguration {
      * @param transport sends each attempt
      * @param tracing starts each attempt's client span; without one the call only carries the current trace
      * @param metrics records each call; without them nothing is recorded
+     * @param ownerPersistence tells whether a unit of work is open, in which no call goes out
      * @return the external calls
      */
     @Bean
@@ -229,13 +230,15 @@ public class RuntimeShellBootstrapAutoConfiguration {
             org.springframework.core.env.Environment environment,
             ExternalHttpTransport transport,
             ObjectProvider<ExternalHttpTracing> tracing,
-            ObjectProvider<ExternalHttpMetrics> metrics) {
+            ObjectProvider<ExternalHttpMetrics> metrics,
+            ObjectProvider<OwnerPersistenceProvider> ownerPersistence) {
         return new ExternalHttpRuntime(
             ExternalServiceDirectory.of(directory.baseUrls(), environment.matchesProfiles("prod", "production")),
             new ExternalHttpGateway(properties.limits(), transport,
                 new ExternalTargetPolicy(properties.getSelfAddresses()),
                 tracing.getIfAvailable(() -> ExternalHttpTracing.NOOP),
-                metrics.getIfAvailable(() -> ExternalHttpMetrics.NOOP)));
+                metrics.getIfAvailable(() -> ExternalHttpMetrics.NOOP)),
+            () -> ownerPersistence.getIfAvailable(OwnerPersistenceProvider::none).inUnitOfWork());
     }
 
     /**

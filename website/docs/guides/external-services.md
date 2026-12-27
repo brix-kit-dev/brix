@@ -53,6 +53,28 @@ externalServices:
 A service names all its policies: with another name or a missing one the host does not start. An address that resolves
 to this host stops the plugin.
 
+## Where a plugin may call
+
+A handler of a plugin that has tables runs in a unit of work: an endpoint's, a query's, a command's and an event's. A
+call from there is refused with `external_http.in_unit_of_work` before anything is sent (root BRX-RS-DATA-048), for two
+reasons. The unit of work holds a database connection, and a slow service would hold it for as long as it takes. And what
+the call changed outside stays when the unit of work is rolled back.
+
+- To ask a service something, such as today's exchange rates, declare a [task](./tasks.md) with `transaction: none`. It
+  calls out, and keeps the answer in a unit of work of its own (`persistence.unitOfWork().required(...)`), where your
+  handlers read it.
+- To change something outside, such as a payment, first record it in the handler's unit of work and submit a command with
+  it. The command's step that calls out before its own unit of work opens comes with the first plugin that needs it: say
+  so before you write that plugin.
+- A plugin without tables has no unit of work of its own, so its handlers may ask a service themselves. A query that
+  another plugin's handler makes still runs inside that one's unit of work, and there the call is refused.
+
+Until that step of a command is there, no plugin changes anything outside, neither from a task nor from a handler of a
+plugin without tables. A call only asks when the service does nothing more if the same call comes again. The method does
+not tell, for many services take a `POST` for a question, so the runtime cannot refuse the others. Such a call may have
+done its work although no answer came, or the host may stop before the answer is kept. Then nobody knows of it, and
+whoever makes it again pays twice.
+
 ## Making a call
 
 ```java
@@ -75,12 +97,13 @@ A call that gets no answer throws `BrixExternalHttpException`:
 
 | Code | When |
 |---|---|
+| `external_http.in_unit_of_work` | The call was made inside a unit of work (see above); nothing was sent |
 | `external_http.undeclared_service` | Your manifest does not declare the service, or the host's directory has no address for it |
 | `external_http.target_forbidden` | The address resolves to this host, a loopback, link-local or multicast address, or a name the host lists as its own |
-| `external_http.deadline_exceeded` | No answer before the deadline |
-| `external_http.circuit_open` | Calls to the service failed so often that the runtime does not try for 30 seconds |
+| `external_http.deadline_exceeded` | No answer before the deadline. The service may have done what you asked |
+| `external_http.circuit_open` | Calls to the service failed so often that the runtime does not try for 30 seconds. When that stopped a retry, an earlier attempt may have done what you asked |
 | `external_http.rejected` | Your plugin already makes as many calls to the service as the host allows |
-| `external_http.failed` | The connection or the exchange failed, or the answer was larger than the host allows |
+| `external_http.failed` | The connection or the exchange failed, or the answer was larger than the host allows. The service may have done what you asked |
 
 ## Host settings and meters
 

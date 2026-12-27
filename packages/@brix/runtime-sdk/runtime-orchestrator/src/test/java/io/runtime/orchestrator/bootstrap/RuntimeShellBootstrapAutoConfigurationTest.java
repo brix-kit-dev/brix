@@ -25,6 +25,9 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -65,11 +68,21 @@ import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.orchestrator.endpoint.RequestAdmissionFilter;
 import io.runtime.orchestrator.endpoint.RequestBodyLimitFilter;
 import io.runtime.orchestrator.endpoint.RuntimeShellEndpointController;
+import io.runtime.orchestrator.external.ExternalHttpPolicies;
+import io.runtime.orchestrator.external.ExternalHttpRuntime;
+import io.runtime.orchestrator.external.ExternalHttpTransport;
+import io.runtime.orchestrator.external.ExternalServiceDeclaration;
 import io.runtime.orchestrator.invocation.MicrometerCallMetrics;
 import io.runtime.orchestrator.invocation.RunningCall;
+import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
 import io.runtime.orchestrator.plugin.ServiceLoadedTestPlugin;
 import io.runtime.sdk.capability.AuthCapability;
+import io.runtime.sdk.capability.BrixExternalHttpException;
+import io.runtime.sdk.capability.ExternalHttpCapability;
+import io.runtime.sdk.capability.ExternalHttpRequest;
+import io.runtime.sdk.capability.ExternalHttpResponse;
+import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.registry.CapabilityRegistry;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -128,6 +141,50 @@ class RuntimeShellBootstrapAutoConfigurationTest {
 
             assertEquals("brix.runtime-shell.fatal-exit-code must be from 1 to 255", NestedExceptionUtils
                 .getMostSpecificCause(assertThrows(BeanCreationException.class, host::refresh)).getMessage());
+        }
+    }
+
+    @Test
+    void noCallToAnExternalServiceLeavesTheHostInsideAUnitOfWork() {
+        // Item 22 of the 22, D418, root BRX-RS-DATA-048: the host's persistence says whether one is open.
+        AtomicBoolean open = new AtomicBoolean(true);
+        AtomicInteger sent = new AtomicInteger();
+        try (AnnotationConfigApplicationContext host = new AnnotationConfigApplicationContext()) {
+            host.setEnvironment(new MockEnvironment()
+                .withProperty("brix.external-services.rates.base-url", "https://203.0.113.10"));
+            host.registerBean(CapabilityRegistry.class, () -> new DefaultCapabilityRegistry());
+            host.registerBean(RuntimeShellFatalAction.class, () -> failure -> { });
+            host.registerBean(OwnerPersistenceProvider.class, () -> new UnitsOfWork(open));
+            host.registerBean(ExternalHttpTransport.class, () -> (method, target, headers, body, timeout, longest) -> {
+                sent.incrementAndGet();
+                return new ExternalHttpResponse(200, Map.of(), new byte[0]);
+            });
+            host.register(RuntimeShellBootstrapAutoConfiguration.class);
+            host.refresh();
+            ExternalHttpRuntime external = host.getBean(ExternalHttpRuntime.class);
+            external.register("plugin-a", List.of(new ExternalServiceDeclaration("rates", "rates",
+                ExternalHttpPolicies.AUTH_NONE, ExternalHttpPolicies.TIMEOUT_DEFAULT, ExternalHttpPolicies.RETRY_NONE,
+                ExternalHttpPolicies.CONCURRENCY_STANDARD)));
+            ExternalHttpCapability.ExternalService rates = external.forModule("plugin-a").service("rates");
+
+            BrixExternalHttpException refused = assertThrows(BrixExternalHttpException.class,
+                () -> rates.send(ExternalHttpRequest.get("/today")));
+            assertEquals("external_http.in_unit_of_work", refused.code().wireCode());
+            assertEquals(0, sent.get());
+
+            open.set(false);
+            assertEquals(200, rates.send(ExternalHttpRequest.get("/today")).status());
+        }
+    }
+
+    private record UnitsOfWork(AtomicBoolean open) implements OwnerPersistenceProvider {
+        @Override
+        public Optional<PersistenceCapability> forOwner(String ownerModuleId) {
+            return Optional.empty();
+        }
+
+        public boolean inUnitOfWork() {
+            return open.get();
         }
     }
 

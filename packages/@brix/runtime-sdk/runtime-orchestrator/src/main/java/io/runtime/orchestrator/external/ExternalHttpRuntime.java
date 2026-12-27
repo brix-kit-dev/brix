@@ -14,6 +14,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import io.runtime.orchestrator.invocation.RuntimeInvocations;
 import io.runtime.sdk.capability.BrixExternalHttpException;
@@ -35,10 +39,13 @@ import io.runtime.sdk.query.BrixQueryException;
  */
 public final class ExternalHttpRuntime {
 
+    private static final Logger log = LoggerFactory.getLogger(ExternalHttpRuntime.class);
+
     private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD");
 
     private final ExternalServiceDirectory directory;
     private final ExternalHttpGateway gateway;
+    private final BooleanSupplier inUnitOfWork;
     private final Map<String, Map<String, ExternalServiceDeclaration>> modules = new ConcurrentHashMap<>();
 
     /**
@@ -46,10 +53,13 @@ public final class ExternalHttpRuntime {
      *
      * @param directory the host's directory
      * @param gateway runs the calls
+     * @param inUnitOfWork whether a unit of work is open on this thread, in which no call goes out
      */
-    public ExternalHttpRuntime(ExternalServiceDirectory directory, ExternalHttpGateway gateway) {
+    public ExternalHttpRuntime(ExternalServiceDirectory directory, ExternalHttpGateway gateway,
+            BooleanSupplier inUnitOfWork) {
         this.directory = Objects.requireNonNull(directory, "directory must not be null");
         this.gateway = Objects.requireNonNull(gateway, "gateway must not be null");
+        this.inUnitOfWork = Objects.requireNonNull(inUnitOfWork, "inUnitOfWork must not be null");
     }
 
     /**
@@ -114,6 +124,12 @@ public final class ExternalHttpRuntime {
                 if (RuntimeInvocations.inQuery() && !SAFE_METHODS.contains(request.method())) {
                     throw new BrixQueryException(BrixQueryException.Code.PROVIDER_FAILED,
                         Map.of("reason", "side-effect-in-query", "capability", "ExternalHttpCapability"), null);
+                }
+                // Root BRX-RS-DATA-048: a slow service would hold the unit of work's database connection. Refused whether
+                // the unit of work has taken its connection yet or not: a query added before the call takes it.
+                if (inUnitOfWork.getAsBoolean()) {
+                    log.warn("event=external_http.refused module={} service={} reason=in_unit_of_work", moduleId, serviceId);
+                    throw new BrixExternalHttpException(BrixExternalHttpException.Code.IN_UNIT_OF_WORK, serviceId, null);
                 }
                 return gateway.send(moduleId, declared, address, request);
             }

@@ -17,6 +17,14 @@ import io.runtime.sdk.annotation.Since;
  * to that address, so a plugin cannot reach any other host. The runtime refuses an address that resolves to this
  * host: other plugins are reached by typed queries, commands and events, never over HTTP.</p>
  *
+ * <p>No call goes out inside a unit of work (root BRX-RS-DATA-048): it would hold a database connection for as long as
+ * the service takes, and what it changed outside would stay when the unit of work is rolled back. A task that declares
+ * {@code transaction: none} asks a service something and then keeps the answer in a unit of work of its own.</p>
+ *
+ * <p>Only ask from there. A call that changes something outside, such as a payment, may have done so although no answer
+ * came, or the host may stop before the answer is kept: whoever makes it again pays twice. The guide External Services
+ * says how a plugin changes something outside.</p>
+ *
  * <p>The runtime gives each call its deadline (the earlier of the service's timeout policy and the deadline of the
  * call the plugin is handling), limits how many calls a plugin makes to a service at once, opens a circuit for a
  * service that keeps failing, retries idempotent methods as the retry policy allows, caps the size of the answer and
@@ -63,8 +71,8 @@ public interface ExternalHttpCapability {
          *
          * @param request the request
          * @return the answer, whatever its status
-         * @throws BrixExternalHttpException {@code target_forbidden}, {@code deadline_exceeded}, {@code circuit_open},
-         *     {@code rejected} or {@code failed} when the call gets no answer
+         * @throws BrixExternalHttpException {@code in_unit_of_work}, {@code target_forbidden}, {@code deadline_exceeded},
+         *     {@code circuit_open}, {@code rejected} or {@code failed} when the call gets no answer
          */
         ExternalHttpResponse send(ExternalHttpRequest request);
     }

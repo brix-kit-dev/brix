@@ -95,6 +95,16 @@ public interface OwnerPersistenceProvider {
     }
 
     /**
+     * Whether a unit of work is open on this thread, whoever's it is. While one is, the runtime sends no call to an
+     * external service (root BRX-RS-DATA-048). The default, for a host without persistence, is that none is.
+     *
+     * @return whether the thread is inside a unit of work
+     */
+    default boolean inUnitOfWork() {
+        return false;
+    }
+
+    /**
      * Runs a query provider's work in a read-only unit of work of the owner whose transaction lasts at most
      * {@code timeout}: the transaction of another owner on the thread is suspended, and the owner's statements stop
      * when the query's deadline passes (root BRX-RS-MESSAGE-008, DATA-028; query design §5.2). An owner without

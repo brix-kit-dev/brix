@@ -203,8 +203,9 @@ events:
       idempotencyPolicyRef: persistent-inbox   # the runtime's inbox makes each event apply once
 ```
 
-Keep everything the handler does inside its own unit of work. A side effect outside your data, such as a call to
-another system, is repeated when the handler is retried. See [Events and Commands](./events-and-commands.md).
+Keep everything the handler does inside its own unit of work, which rolls it back before the handler is tried again (see
+[Events and Commands](./events-and-commands.md)). A call to another system cannot be rolled back, and is refused there
+(see [External services](./external-services.md#where-a-plugin-may-call)).
 
 ---
 

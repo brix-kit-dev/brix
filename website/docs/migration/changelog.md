@@ -2727,6 +2727,15 @@ All notable changes to Brix Framework are documented here.
   now, as one that names a member twice was. The log names the kind of error of a refused token, no longer the library's
   message. `platform-auth` does not bring `jjwt-jackson` any more: a host that signs or reads tokens with JJWT itself
   names it in its own `pom.xml`.
+- **No call to an external service goes out inside a unit of work** (root BRX-RS-DATA-048; standard-link plan item 22 of
+  22, D418). `ExternalHttpCapability` refuses it with `external_http.in_unit_of_work` before anything is sent: a slow
+  service held the unit of work's database connection for as long as it took, and what it changed outside stayed when the
+  unit of work was rolled back. No plugin in this repository or in the samples made such a call.
+  - To do: call from a task that declares `transaction: none` and keep the answer in a unit of work of its own; see
+    [External services](../guides/external-services.md#where-a-plugin-may-call). A plugin without tables calls as before,
+    unless another plugin's handler asked it. Change nothing outside from either place, such as a payment.
+  - A host that makes an `ExternalHttpRuntime` itself says whether a unit of work is open
+    (`OwnerPersistenceProvider.inUnitOfWork()`, new).
 
 ---
 

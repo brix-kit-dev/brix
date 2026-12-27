@@ -24,8 +24,8 @@ import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
  *   host's minimum interval;</li>
  *   <li>timeout {@value #TIMEOUT_STANDARD}: the host's task deadline; at the deadline the run is cancelled and counts as
  *   failed;</li>
- *   <li>concurrency {@value #CONCURRENCY_NO_OVERLAP}: a trigger due while the previous run is still running is
- *   skipped and counted;</li>
+ *   <li>concurrency {@value #CONCURRENCY_NO_OVERLAP}: a trigger due while the previous run is still running on the same
+ *   host is skipped and counted;</li>
  *   <li>retry {@value #RETRY_NONE}, or {@value #RETRY_TRANSIENT}: a failed run is tried again for the same trigger, up
  *   to the host's attempts, after a backoff that doubles;</li>
  *   <li>idempotency {@value #IDEMPOTENCY_TRIGGER}: one host runs each trigger, the one that claims
@@ -44,7 +44,7 @@ public final class TaskPolicies {
     /** The host's task deadline. */
     public static final String TIMEOUT_STANDARD = "task-standard";
 
-    /** A trigger due while the previous run is running is skipped. */
+    /** A trigger due while the previous run is running on the same host is skipped. */
     public static final String CONCURRENCY_NO_OVERLAP = "task-no-overlap";
 
     /** A failed run is not tried again. */

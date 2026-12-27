@@ -237,6 +237,22 @@ class ExternalHttpGatewayTest {
             "the refused request took no permit");
     }
 
+    @Test
+    void noCallGoesOutInsideAUnitOfWork() {
+        // Item 22 of the 22, D418: a slow service would hold the unit of work's database connection.
+        ExternalHttpCapability calls = runtime(limits(), Set.of(), "keys.example.test", PUBLIC).forModule("plugin-a");
+        transport.answer(200, "");
+        inUnitOfWork = true;
+
+        assertCode(BrixExternalHttpException.Code.IN_UNIT_OF_WORK,
+            () -> calls.service("keys").send(ExternalHttpRequest.get("/a")));
+        assertEquals(List.of(), transport.targets);
+
+        inUnitOfWork = false;
+        assertEquals(200, calls.service("keys").send(ExternalHttpRequest.get("/a")).status(),
+            "the plugin calls before its unit of work, or after it");
+    }
+
     private ExternalHttpRuntime runtime(ExternalHttpPolicies.Limits limits, Set<InetAddress> local, String host,
             InetAddress resolved) {
         resolveAs(resolved);
@@ -248,7 +264,7 @@ class ExternalHttpGatewayTest {
         });
         gateway = new ExternalHttpGateway(limits, transport, targets, ExternalHttpTracing.NOOP, metrics);
         ExternalHttpRuntime runtime = new ExternalHttpRuntime(
-            ExternalServiceDirectory.of(Map.of("keys", ADDRESS.toString()), true), gateway);
+            ExternalServiceDirectory.of(Map.of("keys", ADDRESS.toString()), true), gateway, () -> inUnitOfWork);
         if (resolved == PUBLIC) {
             runtime.register("plugin-a", List.of(declaration("keys", "keys", ExternalHttpPolicies.RETRY_IDEMPOTENT)));
         }
@@ -256,6 +272,7 @@ class ExternalHttpGatewayTest {
     }
 
     private InetAddress current;
+    private boolean inUnitOfWork;
     private ExternalHttpGateway gateway;
 
     private void resolveAs(InetAddress address) {

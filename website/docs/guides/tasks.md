@@ -93,7 +93,7 @@ tenants.
 | `triggerPolicyRef` | `every:<ISO-8601 duration>` | At every multiple of the duration since 1970-01-01T00:00Z, in whole seconds |
 | | `cron:<second minute hour day month weekday>` | When the expression matches, in UTC |
 | `timeoutPolicyRef` | `task-standard` | The host's task deadline, `brix.tasks.timeout` (see [The deadline of a run](#the-deadline-of-a-run)) |
-| `concurrencyPolicyRef` | `task-no-overlap` | A trigger due while the previous run is running is skipped |
+| `concurrencyPolicyRef` | `task-no-overlap` | A trigger due while the previous run is running on the same host is skipped. Another host may take it, so a run that lasts longer than its interval can run beside the next one |
 | `retryPolicyRef` | `task-no-retry` | A failed run is not tried again |
 | | `task-transient-retry` | A failed run is tried again for the same trigger, up to `brix.tasks.attempts` |
 | `idempotencyPolicyRef` | `task-trigger` | One host runs each trigger |
