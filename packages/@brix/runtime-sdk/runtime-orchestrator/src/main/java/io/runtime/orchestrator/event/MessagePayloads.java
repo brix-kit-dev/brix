@@ -6,19 +6,35 @@
  */
 package io.runtime.orchestrator.event;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.HashSet;
+import java.util.Set;
+
 import com.fasterxml.jackson.annotation.JsonInclude;
+import tools.jackson.core.JacksonException;
 import tools.jackson.core.StreamWriteFeature;
 import tools.jackson.core.TokenStreamFactory;
 import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.json.JsonWriteFeature;
+import tools.jackson.databind.BeanDescription;
+import tools.jackson.databind.DeserializationConfig;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.cfg.CoercionAction;
+import tools.jackson.databind.cfg.CoercionInputShape;
 import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.cfg.EnumFeature;
 import tools.jackson.databind.cfg.JsonNodeFeature;
+import tools.jackson.databind.deser.BeanDeserializerBuilder;
+import tools.jackson.databind.deser.CreatorProperty;
+import tools.jackson.databind.deser.ValueDeserializerModifier;
+import tools.jackson.databind.exc.InvalidDefinitionException;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.module.SimpleModule;
+import tools.jackson.databind.type.LogicalType;
 
 /**
  * The platform's payload codec: it writes and reads the payload of every event and command, whatever the host
@@ -38,10 +54,11 @@ import tools.jackson.databind.json.JsonMapper;
  * </ul>
  * <p>A payload is read into the handler's type: a member the type does not know is ignored (root
  * BRX-RS-CAP-020); an enum value the type does not know reads as null, so an optional property is empty and a
- * type that requires the property refuses the payload (CAP-021); a missing member reads as null, or as a
- * primitive's default; a number reads exactly, into a {@code BigDecimal} with its scale. The order of members,
- * white space and escapes are not part of the format: PostgreSQL stores the outbox's payload as JSONB, which
- * reorders and spaces it.</p>
+ * type that requires the property refuses the payload (CAP-021); a missing member reads as null, and a type that has a
+ * primitive for it refuses the payload (MESSAGE-032 item 4); a number reads exactly, into a {@code BigDecimal} with its
+ * scale, and one with a decimal point never into an integer; a date-time does not read into a date, nor a number into
+ * an enum or a boolean. The order of members, white space and escapes are not part of the format: PostgreSQL stores the
+ * outbox's payload as JSONB, which reorders and spaces it.</p>
  * <p>The mapper is built here and is not a bean: no {@code spring.jackson.*} property, customizer, module or other
  * mapper of the host or a plugin reaches it. It starts from Jackson 2's defaults, as the platform's hosts have
  * written payloads since 3.3.0, and names every setting the rules depend on, even where it is the default, so
@@ -76,11 +93,22 @@ public final class MessagePayloads {
         .disable(JsonWriteFeature.WRITE_NUMBERS_AS_STRINGS)
         .enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
         .disable(JsonWriteFeature.ESCAPE_NON_ASCII)
-        // D231: numbers read exactly, and a tree keeps a decimal's scale.
+        // D231: numbers read exactly, and a tree keeps a decimal's scale. An integer type would keep the 10 of 10.50.
         .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+        .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
         .disable(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES)
-        // D231: a missing member reads as null, or as a primitive's default.
-        .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+        // A value of another kind is refused and not made to fit, which gave a value nobody sent: the date of a
+        // date-time, the days since 1970, the constant at an index, true for every number but 0. A date-time keeps its
+        // offset (D412).
+        .defaultLeniency(false)
+        .enable(EnumFeature.FAIL_ON_NUMBERS_FOR_ENUMS)
+        .withCoercionConfig(LogicalType.Boolean,
+            booleans -> booleans.setCoercion(CoercionInputShape.Integer, CoercionAction.Fail))
+        .disable(DateTimeFeature.ADJUST_DATES_TO_CONTEXT_TIME_ZONE)
+        // D231: a missing member reads as null. A primitive cannot hold that, so the payload does not decode, where it
+        // used to read as 0 or false, a value nobody sent (root BRX-RS-MESSAGE-032 item 4; D412).
+        .enable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+        .addModule(new SimpleModule("io.runtime.payloads").setDeserializerModifier(new PrimitivesByConstructor()))
         // D232: a member whose value is null or an empty Optional is left out, of a record, a map or a tree. A map's
         // values are typed Object, which NON_ABSENT does not see as an Optional, so a filter leaves them out (D243).
         .changeDefaultPropertyInclusion(inclusion -> JsonInclude.Value.construct(JsonInclude.Include.NON_ABSENT,
@@ -105,6 +133,64 @@ public final class MessagePayloads {
         @Override
         public int hashCode() {
             return 0;
+        }
+    }
+
+    /**
+     * Refuses a type with a primitive that its constructor does not take, which a record never has. Jackson makes the
+     * object first and then sets the members that came, so such a primitive stays 0 or false without a word when its
+     * member did not come (root BRX-RS-MESSAGE-032 item 4; D412). It is one that a setter takes, or a field: its setter
+     * may take a {@code Boolean}, or there may be none.
+     */
+    private static final class PrimitivesByConstructor extends ValueDeserializerModifier {
+
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public BeanDeserializerBuilder updateBuilder(DeserializationConfig config, BeanDescription.Supplier type,
+                BeanDeserializerBuilder builder) {
+            Set<String> taken = new HashSet<>();
+            builder.getProperties().forEachRemaining(member -> {
+                if (member instanceof CreatorProperty) {
+                    taken.add(member.getName());
+                } else if (member.getType().isPrimitive()) {
+                    throw unread(member.getName(), type.getBeanClass());
+                }
+            });
+            for (Class<?> owner = type.getBeanClass(); owner != null && !owner.isRecord();
+                    owner = owner.getSuperclass()) {
+                for (Field field : owner.getDeclaredFields()) {
+                    if (field.getType().isPrimitive() && !taken.contains(field.getName())
+                            && !Modifier.isStatic(field.getModifiers())
+                            && !Modifier.isTransient(field.getModifiers())) {
+                        throw unread(field.getName(), owner);
+                    }
+                }
+            }
+            return builder;
+        }
+
+        private static IllegalArgumentException unread(String member, Class<?> owner) {
+            return new IllegalArgumentException("'" + member + "' of " + owner.getName() + " is a primitive that its "
+                + "constructor does not take, so it would be 0 or false when it is missing: make the type a record");
+        }
+    }
+
+    /**
+     * Refuses a type that no payload decodes to, when its plugin starts: each message would be parked, from the first
+     * on.
+     *
+     * @param type a handler's payload type
+     * @throws IllegalArgumentException when nothing decodes to {@code type}
+     */
+    public static void requireReadable(Class<?> type) {
+        try {
+            JSON.readerFor(type).readValue("{}");
+        } catch (InvalidDefinitionException unreadable) {
+            throw new IllegalArgumentException(
+                "no payload decodes to " + type.getName() + ": " + unreadable.getOriginalMessage(), unreadable);
+        } catch (JacksonException missing) {
+            // A payload can decode to it; this one lacks the members it needs.
         }
     }
 

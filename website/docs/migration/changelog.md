@@ -2657,6 +2657,18 @@ All notable changes to Brix Framework are documented here.
     logs `event=endpoint.response_invalid`.
   - To do in a client: read a missing member as "no value". `platform-admin/bootstrap-status` and
     `platform-admin/installation-quota` are at 2.0.0 for this.
+- **A message without a value that its handler's type needs is parked** (root BRX-RS-MESSAGE-032 item 4; standard-link
+  plan item 16 of 22, D412). A member that was missing from an event or a command, and that the handler's type declares
+  as a primitive, read as `0` or `false`: an amount nobody sent. The payload does not decode now, and is parked as
+  `EVENT_PAYLOAD_INVALID`, or the command as `COMMAND_PAYLOAD_INVALID`.
+  - Nor is a value made to fit another type any more. A `long` kept the 10 of `10.50`, a `LocalDate` the day of a
+    date-time, an enum took the constant at a number's index, a `boolean` was `true` for a 5, and an `OffsetDateTime`
+    lost the offset it was sent with. The first four do not decode now; the offset stays.
+  - To do in a plugin: declare a member that the contract does not require as `Integer`, `Long` or `Boolean`, and say in
+    the handler what its absence means. Make a payload type a record: a plugin does not start when a handler's payload
+    type is another class with a primitive that its constructor does not take. No plugin of either repository had one
+    to change.
+  - While hosts of two versions run, replay no message with one of these codes: the earlier version reads it as `0` again.
 
 ---
 

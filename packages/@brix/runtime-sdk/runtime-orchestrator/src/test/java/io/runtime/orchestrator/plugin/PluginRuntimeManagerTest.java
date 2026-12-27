@@ -871,6 +871,49 @@ class PluginRuntimeManagerTest {
     }
 
     @Test
+    void aHandlerWhosePayloadTypeNoPayloadDecodesToStopsThePlugin() {
+        // Item 16 of the 22 (D412): every one of its messages would be parked, from the first on.
+        RecordingPlugin plugin = new RecordingPlugin();
+        plugin.eventHandlers.put("projection.v1", context -> new CountedHandler());
+        PluginRuntimeManager manager = manager(
+            List.of(plugin), Map.of(plugin, subscriber()), new DefaultCapabilityRegistry(), List.of("plugin-a"));
+
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, () -> start(manager));
+
+        assertTrue(refused.getMessage().startsWith("Event handler 'projection.v1' of plugin 'plugin-a'")
+            && refused.getMessage().contains(CountedHandler.Counted.class.getName()), refused.getMessage());
+        assertFalse(manager.ready());
+    }
+
+    @Test
+    void aHandlerWhosePayloadTypeOnlyLacksMembersStartsWithItsPlugin() {
+        // The check at the start reads an empty payload; what is missing in it says nothing about the type.
+        for (EventHandler<?> handler : List.of(new NumberedHandler(), new CheckedHandler())) {
+            RecordingPlugin plugin = new RecordingPlugin();
+            plugin.eventHandlers.put("projection.v1", context -> handler);
+            PluginRuntimeManager manager = manager(
+                List.of(plugin), Map.of(plugin, subscriber()), new DefaultCapabilityRegistry(), List.of("plugin-a"));
+
+            start(manager);
+
+            assertTrue(manager.ready(), handler.getClass().getName());
+        }
+    }
+
+    @Test
+    void aCommandHandlerWhosePayloadTypeNoPayloadDecodesToStopsThePlugin() {
+        RecordingPlugin provider = new RecordingPlugin();
+        provider.commandHandlers.put("reserve-stock.v1", context -> new ReserveUnreadHandler());
+        PluginRuntimeManager manager = managerDeclaring(provider, "brix://schemas/plugin-a/reserve-stock/1.0.0");
+
+        PluginRuntimeException refused = assertThrows(PluginRuntimeException.class, () -> start(manager));
+
+        assertTrue(refused.getMessage().startsWith("Command handler 'reserve-stock.v1' of plugin 'plugin-a'"),
+            refused.getMessage());
+        assertFalse(manager.ready());
+    }
+
+    @Test
     void aSubscriptionWithoutAHandlerFactoryStopsThePluginBeforeItStarts() {
         RecordingPlugin plugin = new RecordingPlugin();
         PluginRuntimeManager manager = manager(
@@ -1621,6 +1664,57 @@ class PluginRuntimeManagerTest {
     static final class AcceptedHandler implements EventHandler<Accepted> {
         @Override
         public CompletionStage<Void> handle(EventInvocation<Accepted> invocation) {
+            return CompletableFuture.completedFuture(null);
+        }
+    }
+
+    /** Its payload type is set member by member: a count that did not come would stay 0. */
+    static final class CountedHandler implements EventHandler<CountedHandler.Counted> {
+        static final class Counted {
+            public int count;
+        }
+
+        @Override
+        public CompletionStage<Void> handle(EventInvocation<Counted> invocation) {
+            return CompletableFuture.completedFuture(null);
+        }
+    }
+
+    /** Without its number there is no payload. */
+    static final class NumberedHandler implements EventHandler<NumberedHandler.Numbered> {
+        record Numbered(long tenantId, boolean accepted) {
+        }
+
+        @Override
+        public CompletionStage<Void> handle(EventInvocation<Numbered> invocation) {
+            return CompletableFuture.completedFuture(null);
+        }
+    }
+
+    /** Its payload type checks its members itself. */
+    static final class CheckedHandler implements EventHandler<CheckedHandler.Checked> {
+        record Checked(String orderId) {
+            Checked {
+                if (orderId == null) {
+                    throw new IllegalArgumentException("orderId is required");
+                }
+            }
+        }
+
+        @Override
+        public CompletionStage<Void> handle(EventInvocation<Checked> invocation) {
+            return CompletableFuture.completedFuture(null);
+        }
+    }
+
+    static final class ReserveUnreadHandler implements CommandHandler<ReserveUnreadHandler.Reserve> {
+        @ContractSchema("brix://schemas/plugin-a/reserve-stock/1.0.0")
+        static final class Reserve {
+            public int count;
+        }
+
+        @Override
+        public CompletionStage<Void> handle(CommandInvocation<Reserve> invocation) {
             return CompletableFuture.completedFuture(null);
         }
     }

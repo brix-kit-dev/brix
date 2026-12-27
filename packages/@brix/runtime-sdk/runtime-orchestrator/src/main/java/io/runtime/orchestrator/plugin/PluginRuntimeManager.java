@@ -48,6 +48,7 @@ import io.runtime.orchestrator.command.CommandPolicies;
 import io.runtime.orchestrator.command.CommandProviders;
 import io.runtime.orchestrator.command.CommandStatuses;
 import io.runtime.orchestrator.event.EventPolicies;
+import io.runtime.orchestrator.event.MessagePayloads;
 import io.runtime.orchestrator.event.PayloadSchemas;
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
 import io.runtime.orchestrator.invocation.FatalErrors;
@@ -501,9 +502,19 @@ public final class PluginRuntimeManager {
                 throw new PluginRuntimeException("Event handler '" + factory.getKey() + "' of plugin '" + pluginId
                     + "' must be a class that names its payload type, EventHandler<PayloadType>");
             }
+            requireReadable("Event handler '" + factory.getKey() + "' of plugin '" + pluginId + "'", payloadType);
             created.put(factory.getKey(), new CreatedEventHandler(handler, payloadType));
         }
         return Map.copyOf(created);
+    }
+
+    /** A payload type that no payload decodes to stops the plugin (standard-link plan §11.1, item 16 of the 22, D412). */
+    private static void requireReadable(String handler, Class<?> payloadType) {
+        try {
+            MessagePayloads.requireReadable(payloadType);
+        } catch (IllegalArgumentException unreadable) {
+            throw new PluginRuntimeException(handler + " reads no message: " + unreadable.getMessage(), unreadable);
+        }
     }
 
     private record CreatedEventHandler(EventHandler<?> handler, Class<?> payloadType) {
@@ -526,6 +537,7 @@ public final class PluginRuntimeManager {
                 throw new PluginRuntimeException("Command handler '" + handlerId + "' of plugin '" + pluginId
                     + "' must be a class that names its payload type, CommandHandler<PayloadType>");
             }
+            requireReadable("Command handler '" + handlerId + "' of plugin '" + pluginId + "'", payloadType);
             requireRequestSchema(pluginId, descriptor, handlerId, payloadType);
             typed.put(handlerId, new CreatedCommandHandler(handler, payloadType));
         });

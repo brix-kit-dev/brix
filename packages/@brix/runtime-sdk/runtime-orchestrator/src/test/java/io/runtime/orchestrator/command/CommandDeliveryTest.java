@@ -507,6 +507,18 @@ class CommandDeliveryTest {
         assertEquals(List.of(), handler.handled);
     }
 
+    @Test
+    void aCommandWithoutAValueItsHandlersTypeNeedsIsParkedAtOnce() {
+        // Item 16 of the 22 (D412): its quantity read as 0, which nobody had sent.
+        EventDeliveryException refused = assertThrows(EventDeliveryException.class,
+            () -> deliver(command("c-1", "order-7", "app-orders", "1.0.0", null, null, Map.of("sku", "sku-1"))));
+
+        assertEquals(CommandDelivery.PAYLOAD_INVALID, refused.errorCode());
+        assertTrue(refused.permanent());
+        assertEquals(0, handler.calls);
+        assertTrue(unitsOfWork.isEmpty(), "nothing is recorded, so a replay handles it once the handler is mended");
+    }
+
     /** The provider takes the releases of its own major: no other major, no prerelease, no text that is no version. */
     @ParameterizedTest
     @ValueSource(strings = {"2.0.0", "1.1.0-rc.1", "1.0", "latest"})
@@ -988,7 +1000,7 @@ class CommandDeliveryTest {
     }
 
     private static CanonicalOutboxMessage command(String commandId, String key, String producer, String version,
-            Long tenantId, String actorId, Reserve payload) {
+            Long tenantId, String actorId, Object payload) {
         return new CanonicalOutboxMessage(commandId, commandId, "COMMAND", "ReserveStock", version, "STANDARD", producer,
             tenantId == null ? "PLATFORM" : "TENANT", tenantId, key, OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC),
             commandId, null, null, null, CommandMessages.encode(payload, key, actorId), 1);

@@ -210,15 +210,15 @@ another system, is repeated when the handler is retried. See [Events and Command
 
 ### Rule 7: Shared Types Are Primitives
 
-Integration event payloads use only primitive types.
+Integration event payloads use only simple types: strings, numbers, booleans and dates, no types of the domain.
 
 ```java
-// ✅ CORRECT: Primitives and strings
+// ✅ CORRECT: Strings, numbers and dates
 public record OrderCompletedIntegrationEvent(
     String orderId,
     String customerId,
-    String totalAmount,     // String, not BigDecimal
-    String completedAt      // String, not Instant
+    BigDecimal totalAmount,
+    Instant completedAt
 ) {}
 
 // ❌ WRONG: Complex domain types

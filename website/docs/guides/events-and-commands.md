@@ -229,9 +229,18 @@ digits, and counts so against the [size limit](#how-large-a-payload-may-be).
   the payload as PostgreSQL JSONB, which reorders and spaces it.
 - An optional property is left out, not sent as `null`. Give it its plain type in the schema, as the contract subset
   does.
-- The runtime reads the payload into the handler's type. It ignores a member the type does not know, reads an enum
-  value the type does not know as null, and reads a missing member as null, or a primitive's default. A number is
-  read exactly. A payload that does not decode to the type is parked as `EVENT_PAYLOAD_INVALID`.
+- The runtime reads the payload into the handler's type. It ignores a member the type does not know, and reads an enum
+  value the type does not know, and a member that is missing, as null. A number is read exactly, so one with a decimal
+  point, such as `10.50`, does not decode to an integer type. A date-time does not decode to a `LocalDate`, nor a number
+  to an enum or a `boolean`. A payload that does not decode to the type is parked as `EVENT_PAYLOAD_INVALID`, or the
+  command as `COMMAND_PAYLOAD_INVALID`.
+- Give each member the type that the table names for the contract's: some others take the value and change what it means.
+  An integer decodes to an `Instant`, as seconds since 1970.
+- So give a member the contract does not require a type that can be null, `Integer`, not `int`, and `Boolean`, not
+  `boolean`, and say in your handler what its absence means. A primitive has no value for "not there": the runtime does
+  not make it 0 or `false`, and parks the message.
+- Write the payload type as a record. Another class with a primitive that its constructor does not take, in a field or a
+  setter, cannot tell whether that member came: a plugin whose handler names such a type does not start.
 - Both transports hand the payload over as it was committed. The Kafka transport carries it in its envelope as
   these rules write it, also when an operator replays a parked event, so `10.50` arrives as `10.50` with every digit,
   and a command's provider takes its key with the same fingerprint as in process. A record that was on a topic before
@@ -614,7 +623,7 @@ A handler that is broken fails for every event, and each of them would soon have
 when ten different events of a subscription in a row are not done, the subscription pauses on that host:
 
 - Not done is an event that is to be tried again, whatever the reason: the handler threw or took too long, or the
-  database is away. One that fails again and again counts once. An event that is parked at once does not count. One that
+  database is away. One that fails again and again counts once. An event that is parked at once begins no pause. One that
   is done begins the row anew, and so does a command that its handler [rejects](#providing-a-command).
 - About five seconds later one event is tried. When it is not done either, the next one is tried after twice the time,
   and so on, up to about a minute. Nothing else of the subscription starts meanwhile. The plugin's other subscriptions

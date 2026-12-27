@@ -13,13 +13,19 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.JacksonException;
@@ -51,8 +57,89 @@ class MessagePayloadsTest {
         }
     }
 
-    /** What a subscriber of an earlier minor version declares: fewer members, and a primitive it requires. */
+    /** What a subscriber of an earlier minor version declares: fewer members, and primitives, which it requires. */
     record Seen(long tenantId, String orderId, BigDecimal amount, boolean refunded, Status status) {
+    }
+
+    record Paid(Status status) {
+    }
+
+    record Counted(int attempts, Long total) {
+    }
+
+    /** Not a record: Jackson makes the object first, and then sets the members that came. */
+    static class Refund {
+        public String orderId;
+        private boolean refunded;
+
+        public void setRefunded(boolean refunded) {
+            this.refunded = refunded;
+        }
+    }
+
+    record Refunds(List<Refund> refunds) {
+    }
+
+    /** Its setter can say that the member did not come; its field cannot. */
+    static class RefundBySetter {
+        private boolean refunded;
+
+        public void setRefunded(Boolean refunded) {
+            this.refunded = refunded;
+        }
+    }
+
+    /** Nothing sets its field, so the member that came is lost, too. */
+    static class RefundUnset {
+        public String orderId;
+        boolean refunded;
+    }
+
+    /** It inherits such a field. */
+    static class RefundOfALine extends RefundUnset {
+        public String line;
+    }
+
+    /** What is transient is no member, except when there is a setter for it, whatever the field is called. */
+    static class RefundTransient {
+        private transient boolean isRefunded;
+
+        public void setRefunded(boolean refunded) {
+            this.isRefunded = refunded;
+        }
+    }
+
+    /** It has no primitive field, and yet its count is 0 when none came. */
+    static class RefundCounted {
+        private final AtomicInteger count = new AtomicInteger();
+
+        public void setCount(int count) {
+            this.count.set(count);
+        }
+    }
+
+    /** Not a record, but its constructor takes the primitive: without the member there is no object. */
+    static class Attempt {
+        static final int LIMIT = 6;
+        private final int number;
+        private transient int hash;
+
+        @JsonCreator
+        Attempt(@JsonProperty("number") int number) {
+            this.number = number;
+        }
+    }
+
+    record Due(LocalDate day, LocalDateTime at, Status status, Boolean refunded) {
+    }
+
+    record Sent(OffsetDateTime at) {
+    }
+
+    /** Such a class too, whose members can say that they did not come. */
+    static class RefundNote {
+        public String orderId;
+        public Boolean refunded;
     }
 
     record Amount(BigDecimal amount) {
@@ -126,8 +213,70 @@ class MessagePayloadsTest {
     }
 
     @Test
-    void aMemberLeftOutReadsAsNullAndAMissingPrimitiveAsItsDefault() {
-        assertEquals(new Seen(0L, "o-1", null, false, null), MessagePayloads.read("{\"orderId\":\"o-1\"}", Seen.class));
+    void aMemberLeftOutReadsAsNullAndNeverAsAPrimitivesDefault() {
+        // Root BRX-RS-MESSAGE-032 item 4 (standard-link plan §11.1, item 16 of the 22).
+        assertEquals(new Seen(7L, "o-1", null, false, null),
+            MessagePayloads.read("{\"tenantId\":7,\"orderId\":\"o-1\",\"refunded\":false}", Seen.class));
+        for (String without : List.of("{\"orderId\":\"o-1\",\"refunded\":false}", "{\"tenantId\":7,\"orderId\":\"o-1\"}",
+                "{\"tenantId\":null,\"orderId\":\"o-1\",\"refunded\":false}")) {
+            assertThrows(JacksonException.class, () -> MessagePayloads.read(without, Seen.class), without);
+            assertThrows(JacksonException.class,
+                () -> MessagePayloads.read(MessagePayloads.tree(without), Seen.class), without + " as a tree");
+        }
+    }
+
+    @Test
+    void aClassThatIsFilledMemberByMemberTakesNoPrimitive() {
+        // What did not come would stay 0 or false in it (item 16 of the 22, D412). The first message says so.
+        for (String json : List.of("{\"orderId\":\"o-1\"}", "{\"orderId\":\"o-1\",\"refunded\":true}")) {
+            assertThrows(JacksonException.class, () -> MessagePayloads.read(json, Refund.class), json);
+            assertThrows(JacksonException.class,
+                () -> MessagePayloads.read(MessagePayloads.tree(json), Refund.class), json + " as a tree");
+        }
+        assertThrows(JacksonException.class,
+            () -> MessagePayloads.read("{\"refunds\":[{\"orderId\":\"o-1\"}]}", Refunds.class), "inside a record");
+        assertNull(MessagePayloads.read("{\"orderId\":\"o-1\"}", RefundNote.class).refunded);
+        for (Class<?> type : List.of(RefundBySetter.class, RefundUnset.class, RefundOfALine.class,
+                RefundTransient.class, RefundCounted.class)) {
+            assertThrows(JacksonException.class, () -> MessagePayloads.read("{\"orderId\":\"o-1\"}", type), type.getName());
+        }
+        assertEquals(3, MessagePayloads.read("{\"number\":3}", Attempt.class).number);
+        assertThrows(JacksonException.class, () -> MessagePayloads.read("{}", Attempt.class));
+    }
+
+    @Test
+    void aValueOfAnotherKindIsRefusedAndNotMadeToFit() {
+        // Each read as a value that nobody sent (item 16 of the 22, D412): a date without its time, the days since 1970,
+        // the constant at that place, true.
+        for (String member : List.of("\"day\":\"2026-12-08T23:30:00Z\"", "\"at\":\"2026-12-08T23:30:00Z\"", "\"day\":20000",
+                "\"status\":1", "\"refunded\":5")) {
+            assertThrows(JacksonException.class, () -> MessagePayloads.read("{" + member + "}", Due.class), member);
+            assertThrows(JacksonException.class,
+                () -> MessagePayloads.read(MessagePayloads.tree("{" + member + "}"), Due.class), member + " as a tree");
+        }
+        assertEquals(new Due(LocalDate.of(2026, 12, 8), LocalDateTime.of(2026, 12, 8, 23, 30), Status.PARTLY_PAID, true),
+            MessagePayloads.read("{\"day\":\"2026-12-08\",\"at\":\"2026-12-08T23:30:00\",\"status\":\"PARTLY_PAID\","
+                + "\"refunded\":true}", Due.class));
+        assertNull(MessagePayloads.read("{\"status\":\"1\"}", Due.class).status(), "a name the enum does not know");
+    }
+
+    @Test
+    void aDateTimeKeepsTheOffsetItWasSentWith() {
+        // In UTC it is the day before (item 16 of the 22, D412).
+        Sent sent = new Sent(OffsetDateTime.parse("2026-12-09T08:00:00+09:00"));
+
+        assertEquals(sent, MessagePayloads.read(MessagePayloads.write(sent), Sent.class));
+    }
+
+    @Test
+    void aNumberWithADecimalPointIsNoInteger() {
+        // An integer type kept the 10 of 10.50 (item 16 of the 22, D412).
+        assertEquals(new Counted(3, 7L), MessagePayloads.read("{\"attempts\":3,\"total\":7}", Counted.class));
+        for (String json : List.of("{\"attempts\":10.50,\"total\":7}", "{\"attempts\":3,\"total\":10.50}")) {
+            assertThrows(JacksonException.class, () -> MessagePayloads.read(json, Counted.class), json);
+            assertThrows(JacksonException.class,
+                () -> MessagePayloads.read(MessagePayloads.tree(json), Counted.class), json + " as a tree");
+        }
     }
 
     @Test
@@ -142,7 +291,7 @@ class MessagePayloadsTest {
     void anEnumIsWrittenAndReadByItsNameNeverItsToString() {
         assertFalse(Status.PARTLY_PAID.name().equals(Status.PARTLY_PAID.toString()));
         assertEquals("[\"PARTLY_PAID\"]", MessagePayloads.write(List.of(Status.PARTLY_PAID)));
-        assertNull(MessagePayloads.read("{\"status\":\"partly_paid\"}", Seen.class).status());
+        assertNull(MessagePayloads.read("{\"status\":\"partly_paid\"}", Paid.class).status());
     }
 
     @Test
