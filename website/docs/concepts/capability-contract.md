@@ -171,23 +171,16 @@ const users = await http.get<User[]>('/api/users');
 
 ### AuthCapability
 
-The caller of the current request, as the host verified it. The runtime checks the permissions an endpoint names under
-`authorization.permissions` before your handler runs (see [Endpoints](../guides/endpoints.md)) and hands the handler the
-result with the invocation. Authorization checks a permission code, never a role name (super-admin BRX-SA-AUTH-006,
-multi-tenant T-29).
+The caller of the current request, as the host verified it: who calls, not what the caller may do. The runtime checks the
+permissions an endpoint names under `authorization.permissions` before your handler runs (see
+[Endpoints](../guides/endpoints.md)) and hands the handler the result with the invocation. Authorization checks a
+permission code, never a role name (super-admin BRX-SA-AUTH-006, multi-tenant T-29).
 
 ```java
 public interface AuthCapability {
 
     /** The caller, or null when the request is not authenticated. */
     Principal getCurrentPrincipal();
-
-    /** Whether the caller's token names the permission. A tenant caller's token names none. */
-    boolean hasPermission(String permission);
-
-    default boolean hasAnyPermission(String... permissions) { ... }
-
-    default boolean hasAllPermissions(String... permissions) { ... }
 
     default boolean isAuthenticated() { ... }
 
@@ -198,8 +191,8 @@ public interface AuthCapability {
 
 **Usage:**
 
-In a handler, ask the invocation, which knows a tenant caller's permissions too. An endpoint that lets a caller in with
-any of two permissions finds out which one the caller holds:
+What the caller may do, ask the invocation. An endpoint that lets a caller in with any of two permissions finds out which
+one the caller holds:
 
 ```java
 // Shows the order's history only to a caller who may read orders, one of the permissions this endpoint declares.

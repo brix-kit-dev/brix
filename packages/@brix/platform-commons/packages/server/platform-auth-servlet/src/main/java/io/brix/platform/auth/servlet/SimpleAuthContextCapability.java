@@ -76,16 +76,6 @@ public class SimpleAuthContextCapability implements AuthCapability {
     }
 
     @Override
-    public boolean hasPermission(String permission) {
-        if (permission == null || permission.isEmpty()) {
-            throw new IllegalArgumentException("permission must not be null or empty");
-        }
-        return securityContextHolder.getCurrentUser()
-                .map(u -> u.getPermissions() != null && u.getPermissions().contains(permission))
-                .orElse(false);
-    }
-
-    @Override
     public String getTenantId() {
         return securityContextHolder.getCurrentUser()
                 .map(AuthenticatedUser::getTenantId)

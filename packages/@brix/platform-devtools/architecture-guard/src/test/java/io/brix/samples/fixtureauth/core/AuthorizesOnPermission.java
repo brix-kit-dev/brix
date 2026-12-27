@@ -3,18 +3,18 @@
  */
 package io.brix.samples.fixtureauth.core;
 
-import io.runtime.sdk.capability.AuthCapability;
+import io.runtime.sdk.plugin.AccessDecision;
 
-/** A plugin that lets a caller approve on a permission code through the SDK: allowed. */
+/** A plugin that lets a caller approve on a permission code that the runtime checked: allowed. */
 public final class AuthorizesOnPermission {
 
-    private final AuthCapability auth;
+    private final AccessDecision access;
 
-    public AuthorizesOnPermission(AuthCapability auth) {
-        this.auth = auth;
+    public AuthorizesOnPermission(AccessDecision access) {
+        this.access = access;
     }
 
     public boolean mayApprove() {
-        return auth.hasPermission("fixture:order:approve");
+        return access.permissions().contains("fixture:order:approve");
     }
 }

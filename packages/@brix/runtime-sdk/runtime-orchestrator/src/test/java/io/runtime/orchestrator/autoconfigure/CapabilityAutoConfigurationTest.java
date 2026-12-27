@@ -186,11 +186,6 @@ class CapabilityAutoConfigurationTest {
         public Principal getCurrentPrincipal() {
             return null;
         }
-
-        @Override
-        public boolean hasPermission(String permission) {
-            return false;
-        }
     }
 
     private static final class NoEventBus implements EventBusCapability {

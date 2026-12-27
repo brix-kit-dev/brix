@@ -22,17 +22,17 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /**
- * The capability has one name and answers for permissions only: no older contract behind it, no check of a role name
- * and no data scopes of its own (super-admin BRX-SA-AUTH-006, multi-tenant T-29 and BRX-TENANT-CONTRACT-007;
- * convergence list point 45v-8).
+ * The capability has one name and says who calls: no older contract behind it, no check of a role name (super-admin
+ * BRX-SA-AUTH-006, multi-tenant T-29; convergence list point 45v-8), and no question about permissions, which the
+ * invocation's access() answers for every caller (multi-tenant T-30, BRX-TENANT-CONTRACT-007; item 19 of the 22).
  */
 class AuthCapabilityContractTest {
 
     @Test
     void itHasTheseMethodsAndNoContractBehindIt() {
         assertEquals(List.of(), Arrays.asList(AuthCapability.class.getInterfaces()));
-        assertEquals(Set.of("getCurrentPrincipal", "hasPermission", "hasAllPermissions", "hasAnyPermission",
-            "isAuthenticated", "getTenantId"), Arrays.stream(AuthCapability.class.getDeclaredMethods())
+        assertEquals(Set.of("getCurrentPrincipal", "isAuthenticated", "getTenantId"),
+            Arrays.stream(AuthCapability.class.getDeclaredMethods())
                 .filter(method -> !method.isSynthetic()).map(Method::getName).collect(Collectors.toSet()));
         assertEquals(List.of(Principal.class), Arrays.asList(AuthenticatedPrincipal.class.getInterfaces()));
     }
@@ -46,17 +46,7 @@ class AuthCapabilityContractTest {
     }
 
     private static AuthCapability callerIs(Principal caller) {
-        return new AuthCapability() {
-            @Override
-            public Principal getCurrentPrincipal() {
-                return caller;
-            }
-
-            @Override
-            public boolean hasPermission(String permission) {
-                return false;
-            }
-        };
+        return () -> caller;
     }
 
     private record Caller(String getUserId, String getTenantId) implements AuthenticatedPrincipal {

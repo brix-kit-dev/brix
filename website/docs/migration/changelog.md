@@ -1311,6 +1311,11 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **`AuthCapability.hasPermission`, `hasAllPermissions` and `hasAnyPermission`** (multi-tenant T-30 and
+  BRX-TENANT-CONTRACT-007; standard-link plan item 19 of 22, D415). They read the caller's token, and a tenant caller's
+  token names no permission, so a plugin that asked was told no whatever the caller may do. No plugin asked. In a
+  handler ask the invocation: `access().permissions()` has those of the endpoint's declared permissions that the caller
+  holds, whoever calls. Browser code keeps `useAuth().hasPermission`, which reads the session.
 - **The lookup of a first owner's invitation without its tenant** (standard-link plan §11.1, point 45x-14). The internal
   contract `TenantAdministration` is 3.0.0, and platform-admin requires `>=3.0.0 <4.0.0`.
   `latestFirstOwnerInvitation(Long)`, deprecated since 1.1.0, is gone: a bare id names no target tenant, so the runtime
@@ -1484,8 +1489,7 @@ All notable changes to Brix Framework are documented here.
   empty. With them go `DataScope` and `TenantAwarePrincipal`: `getUserId()` and `getTenantId()` are
   `AuthenticatedPrincipal`'s own. A host that names the older type under `brix.capability.required` does not start:
   name `AuthCapability`. Authorize on a permission code. In a handler the invocation's `access()` says which of the
-  endpoint's declared permissions the caller holds and, for a tenant caller, the data scope of each;
-  `AuthCapability.hasPermission` reads the token, and a tenant caller's token names none.
+  endpoint's declared permissions the caller holds and, for a tenant caller, the data scope of each.
   `platform-auth`'s `AuthenticatedUser` has no `getRoles()` and `setRoles(...)` any more: nothing read the role names.
   `infra-adapter-simple` loses `DelegatedAuthContextCapability`, the package `io.infra.adapter.simple.auth`, the
   settings below `brix.infra.simple.delegated-auth` and `infra.adapter.simple.delegated-auth.enabled`: nothing ever

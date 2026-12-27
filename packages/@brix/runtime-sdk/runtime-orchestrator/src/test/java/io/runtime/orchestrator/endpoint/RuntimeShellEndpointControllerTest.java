@@ -683,11 +683,6 @@ class RuntimeShellEndpointControllerTest {
         }
 
         @Override
-        public boolean hasPermission(String permission) {
-            return false;
-        }
-
-        @Override
         public String getTenantId() {
             return tenantId;
         }
@@ -703,11 +698,6 @@ class RuntimeShellEndpointControllerTest {
         @Override
         public Principal getCurrentPrincipal() {
             return new TenantPrincipal(actorId, tenantId, tokenRole, tenantRoleType, tenantRefId);
-        }
-
-        @Override
-        public boolean hasPermission(String permission) {
-            return false;
         }
 
         @Override

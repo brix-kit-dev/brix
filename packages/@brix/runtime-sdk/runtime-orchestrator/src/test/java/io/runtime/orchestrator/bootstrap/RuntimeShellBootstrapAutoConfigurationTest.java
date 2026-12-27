@@ -407,10 +407,5 @@ class RuntimeShellBootstrapAutoConfigurationTest {
         public Principal getCurrentPrincipal() {
             return () -> actorId;
         }
-
-        @Override
-        public boolean hasPermission(String permission) {
-            return false;
-        }
     }
 }

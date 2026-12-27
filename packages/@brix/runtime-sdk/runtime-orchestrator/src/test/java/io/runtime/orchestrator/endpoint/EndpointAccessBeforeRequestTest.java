@@ -394,11 +394,6 @@ class EndpointAccessBeforeRequestTest {
         }
 
         @Override
-        public boolean hasPermission(String permission) {
-            return false;
-        }
-
-        @Override
         public String getTenantId() {
             return null;
         }
