@@ -1042,6 +1042,7 @@ properties, and it depends on the two server artifacts, which bring their core a
 The properties show what the host needs:
 
 ```java title="sample-e2e: SamplePluginsEndToEndTest.java"
+@DirtiesContext
 @SpringBootTest(classes = SampleHost.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "spring.jpa.open-in-view=false",
     "brix.capability.required[0]=io.runtime.sdk.capability.IdGeneratorCapability",
@@ -1059,6 +1060,11 @@ class SamplePluginsEndToEndTest {
     // ...
 }
 ```
+
+Take the schema and the broker away only after the host has stopped. The relays and consumers of a host that still runs
+hold rows of the schema you drop, which PostgreSQL can end as a deadlock. `@DirtiesContext` has Spring close the host
+when the class is done. The test's infrastructure, a JUnit extension, stops after that: it stores its `stop()` in the
+class's `ExtensionContext`, which JUnit closes last (`SampleInfrastructure`).
 
 `SampleHost` replaces the identity provider with one bean: every request comes from member 2001 of tenant 42. To
 run the test, see [Running it end to end](../examples/event-driven-plugin.md#running-it-end-to-end). Use the same

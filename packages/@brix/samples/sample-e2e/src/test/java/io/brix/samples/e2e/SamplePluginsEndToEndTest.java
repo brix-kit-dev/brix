@@ -16,7 +16,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.http.HttpResponse;
 import java.sql.Connection;
-import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Clock;
 import java.time.Duration;
@@ -33,14 +32,14 @@ import javax.sql.DataSource;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -70,6 +69,7 @@ import io.runtime.orchestrator.task.TaskRunClaims;
  * <p>The host is the auto-configurations and the properties below; the plugins bring only their manifests, their
  * code and their business tables. Each run gets its own PostgreSQL schema and topic prefix, so nothing is shared.</p>
  */
+@DirtiesContext
 @SpringBootTest(classes = SampleHost.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "spring.jpa.open-in-view=false",
     "brix.capability.required[0]=io.runtime.sdk.capability.IdGeneratorCapability",
@@ -94,6 +94,7 @@ import io.runtime.orchestrator.task.TaskRunClaims;
     disabledReason = "needs a throwaway PostgreSQL in BRIX_P0_POSTGRES_URL, _USER and _PASSWORD")
 class SamplePluginsEndToEndTest {
 
+    @RegisterExtension
     private static final SampleInfrastructure INFRASTRUCTURE = new SampleInfrastructure();
     private static final String SCHEMA = INFRASTRUCTURE.schema();
 
@@ -120,16 +121,6 @@ class SamplePluginsEndToEndTest {
 
     @Autowired
     private MeterRegistry meters;
-
-    @BeforeAll
-    static void startInfrastructure() throws SQLException {
-        INFRASTRUCTURE.start();
-    }
-
-    @AfterAll
-    static void stopInfrastructure() throws SQLException {
-        INFRASTRUCTURE.stop();
-    }
 
     @DynamicPropertySource
     static void connections(DynamicPropertyRegistry registry) {
@@ -159,6 +150,7 @@ class SamplePluginsEndToEndTest {
                 + " AND table_name LIKE 'sample%' OR table_schema = ? AND table_name LIKE 'brix_msg%'"
                 + " ORDER BY table_name", String.class, SCHEMA, SCHEMA));
 
+        INFRASTRUCTURE.awaitWritable(INFRASTRUCTURE.topic("brix.event.SampleOrderActivity"));
         HttpResponse<String> placed = SampleInfrastructure.place(port, Map.of("sku", "sku-1", "quantity", 2));
         assertEquals(201, placed.statusCode(), placed.body());
         String orderId = JSON.readTree(placed.body()).get("orderId").asString();

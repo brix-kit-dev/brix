@@ -12,7 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.http.HttpResponse;
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -23,13 +22,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -50,6 +49,7 @@ import io.runtime.orchestrator.bootstrap.RuntimeShellBootstrap;
  * calls which have begun get what they still need, however many begin, is what {@code ConnectionReserveTest} of the
  * persistence adapter is about: here the endpoint's four never use the pool up.</p>
  */
+@DirtiesContext
 @SpringBootTest(classes = SampleHost.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "spring.jpa.open-in-view=false",
     "spring.datasource.hikari.maximum-pool-size=20",
@@ -70,6 +70,7 @@ import io.runtime.orchestrator.bootstrap.RuntimeShellBootstrap;
     disabledReason = "needs a throwaway PostgreSQL in BRIX_P0_POSTGRES_URL, _USER and _PASSWORD")
 class SampleConnectionPoolEndToEndTest {
 
+    @RegisterExtension
     private static final SampleInfrastructure INFRASTRUCTURE = new SampleInfrastructure();
     private static final int CALLERS = 30;
     private static final int READS_OF_EACH = 40;
@@ -79,16 +80,6 @@ class SampleConnectionPoolEndToEndTest {
 
     @Autowired
     private RuntimeShellBootstrap runtime;
-
-    @BeforeAll
-    static void startInfrastructure() throws SQLException {
-        INFRASTRUCTURE.start();
-    }
-
-    @AfterAll
-    static void stopInfrastructure() throws SQLException {
-        INFRASTRUCTURE.stop();
-    }
 
     @DynamicPropertySource
     static void connections(DynamicPropertyRegistry registry) {

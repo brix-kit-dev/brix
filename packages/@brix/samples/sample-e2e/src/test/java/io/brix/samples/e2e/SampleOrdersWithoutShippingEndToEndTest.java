@@ -11,18 +11,17 @@ import static io.brix.samples.e2e.SampleInfrastructure.WAIT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.net.http.HttpResponse;
-import java.sql.SQLException;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -38,6 +37,7 @@ import io.runtime.orchestrator.bootstrap.RuntimeShellBootstrap;
  * <p>The build runs this class in an execution of its own, without sample-shipping's server and core artifacts on the
  * class path; sample-orders keeps sample-shipping-api, the contract it was compiled against.</p>
  */
+@DirtiesContext
 @SpringBootTest(classes = SampleHost.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "spring.jpa.open-in-view=false",
     "brix.capability.required[0]=io.runtime.sdk.capability.IdGeneratorCapability",
@@ -56,6 +56,7 @@ import io.runtime.orchestrator.bootstrap.RuntimeShellBootstrap;
 @EnabledIf(value = "withoutShipping", disabledReason = "runs only where sample-shipping is not on the class path")
 class SampleOrdersWithoutShippingEndToEndTest {
 
+    @RegisterExtension
     private static final SampleInfrastructure INFRASTRUCTURE = new SampleInfrastructure();
 
     @LocalServerPort
@@ -72,16 +73,6 @@ class SampleOrdersWithoutShippingEndToEndTest {
         } catch (ClassNotFoundException absent) {
             return true;
         }
-    }
-
-    @BeforeAll
-    static void startInfrastructure() throws SQLException {
-        INFRASTRUCTURE.start();
-    }
-
-    @AfterAll
-    static void stopInfrastructure() throws SQLException {
-        INFRASTRUCTURE.stop();
     }
 
     @DynamicPropertySource

@@ -32,13 +32,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.micrometer.core.instrument.MeterRegistry;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -53,6 +53,7 @@ import io.runtime.orchestrator.bootstrap.RuntimeShellBootstrap;
  * <p>Before, the reads had all connections that new work may have, and whoever asked for a shipment got none until the
  * deadline.</p>
  */
+@DirtiesContext
 @SpringBootTest(classes = SampleHost.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "spring.jpa.open-in-view=false",
     "spring.datasource.hikari.maximum-pool-size=20",
@@ -73,6 +74,7 @@ import io.runtime.orchestrator.bootstrap.RuntimeShellBootstrap;
     disabledReason = "needs a throwaway PostgreSQL in BRIX_P0_POSTGRES_URL, _USER and _PASSWORD")
 class SampleSlowEndpointEndToEndTest {
 
+    @RegisterExtension
     private static final SampleInfrastructure INFRASTRUCTURE = new SampleInfrastructure();
     private static final int CALLERS = 40;
     /** What one endpoint may have of the 17 connections that a pool of 20 has for new work. */
@@ -86,16 +88,6 @@ class SampleSlowEndpointEndToEndTest {
 
     @Autowired
     private MeterRegistry meters;
-
-    @BeforeAll
-    static void startInfrastructure() throws SQLException {
-        INFRASTRUCTURE.start();
-    }
-
-    @AfterAll
-    static void stopInfrastructure() throws SQLException {
-        INFRASTRUCTURE.stop();
-    }
 
     @DynamicPropertySource
     static void connections(DynamicPropertyRegistry registry) {

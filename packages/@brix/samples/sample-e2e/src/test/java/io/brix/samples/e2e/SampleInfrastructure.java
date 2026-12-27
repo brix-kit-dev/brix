@@ -17,6 +17,7 @@ import java.net.http.HttpResponse;
 import java.security.Principal;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
@@ -25,17 +26,25 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
 
+import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.AdminClientConfig;
+import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
+import org.junit.jupiter.api.extension.BeforeAllCallback;
+import org.junit.jupiter.api.extension.ExtensionContext;
 import org.springframework.boot.actuate.endpoint.SecurityContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.test.EmbeddedKafkaBroker;
@@ -52,8 +61,13 @@ import io.runtime.orchestrator.outbox.MessageOperators;
  * What one end-to-end test class runs against: its own PostgreSQL schema in the throwaway database of
  * {@code BRIX_P0_POSTGRES_URL}, an embedded Kafka broker with its own topic prefix, and the HTTP calls of a member.
  * Nothing is shared between runs.
+ *
+ * <p>A test class registers it as an extension and has {@code @DirtiesContext}: the host then starts after it and Spring
+ * closes the host before it stops. A host that ran on had its relays and consumers hold rows and tables while the schema
+ * was dropped, which PostgreSQL ended now and then as a deadlock, and logged some two hundred errors a run (standard-link
+ * plan item 9 of 22).</p>
  */
-final class SampleInfrastructure {
+final class SampleInfrastructure implements BeforeAllCallback {
 
     static final Duration WAIT = Duration.ofSeconds(60);
     static final ObjectMapper JSON = JsonMapper.builder().build();
@@ -78,7 +92,15 @@ final class SampleInfrastructure {
         return topics + name;
     }
 
-    void start() throws SQLException {
+    @Override
+    public void beforeAll(ExtensionContext test) throws SQLException {
+        // JUnit closes what a class has stored when all its extensions are done with it, Spring's included.
+        test.getStore(ExtensionContext.Namespace.create(SampleInfrastructure.class))
+            .put(schema, (AutoCloseable) this::stop);
+        start();
+    }
+
+    private void start() throws SQLException {
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
             statement.execute("CREATE SCHEMA " + schema);
         }
@@ -88,18 +110,32 @@ final class SampleInfrastructure {
         kafka.afterPropertiesSet();
     }
 
-    void stop() throws SQLException {
-        if (kafka != null) {
-            kafka.destroy();
-        }
+    private void stop() throws Exception {
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
+            await("the host has closed its database connections (does the test class have @DirtiesContext?)",
+                Duration.ofSeconds(10), () -> hostsConnections(statement) == 0);
             statement.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+        } finally {
+            if (kafka != null) {
+                kafka.destroy();
+            }
+        }
+    }
+
+    private int hostsConnections(Statement statement) {
+        try (ResultSet connections = statement.executeQuery(
+                "SELECT count(*) FROM pg_stat_activity WHERE application_name = '" + schema + "'")) {
+            connections.next();
+            return connections.getInt(1);
+        } catch (SQLException failure) {
+            throw new IllegalStateException(failure);
         }
     }
 
     void register(DynamicPropertyRegistry registry) {
         String url = System.getenv("BRIX_P0_POSTGRES_URL");
-        registry.add("spring.datasource.url", () -> url + (url.contains("?") ? "&" : "?") + "currentSchema=" + schema);
+        registry.add("spring.datasource.url", () -> url + (url.contains("?") ? "&" : "?") + "currentSchema=" + schema
+            + "&ApplicationName=" + schema);
         registry.add("spring.datasource.username", () -> System.getenv("BRIX_P0_POSTGRES_USER"));
         registry.add("spring.datasource.password", () -> System.getenv("BRIX_P0_POSTGRES_PASSWORD"));
         registry.add("brix.infra.kafka.bootstrap-servers", () -> kafka.getBrokersAsString());
@@ -239,6 +275,29 @@ final class SampleInfrastructure {
                 producer.send(new ProducerRecord<>(topic, each.getKey(), each.getValue()))
                     .get(WAIT.toSeconds(), TimeUnit.SECONDS);
             }
+        }
+    }
+
+    /**
+     * Waits until each partition of a topic takes records. The host has just created it, and a busy broker needs seconds
+     * until a partition is ready, although its metadata names a leader at once. A BEST_EFFORT event has about one second,
+     * and is then given up, as promised.
+     */
+    void awaitWritable(String topic) throws InterruptedException {
+        try (Admin admin = Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBrokersAsString()))) {
+            await("each partition of " + topic + " takes records", () -> {
+                try {
+                    Map<TopicPartition, OffsetSpec> ends = new HashMap<>();
+                    admin.describeTopics(List.of(topic)).allTopicNames().get(10, TimeUnit.SECONDS).get(topic).partitions()
+                        .forEach(each -> ends.put(new TopicPartition(topic, each.partition()), OffsetSpec.latest()));
+                    admin.listOffsets(ends).all().get(10, TimeUnit.SECONDS);
+                    return true;
+                } catch (ExecutionException | TimeoutException notYet) {
+                    return false;
+                } catch (InterruptedException interrupted) {
+                    throw new IllegalStateException(interrupted);
+                }
+            });
         }
     }
 

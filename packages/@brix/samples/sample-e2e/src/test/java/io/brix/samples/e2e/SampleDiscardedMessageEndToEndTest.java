@@ -16,7 +16,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Base64;
@@ -32,11 +31,10 @@ import javax.sql.DataSource;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -44,6 +42,7 @@ import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -60,6 +59,7 @@ import io.runtime.orchestrator.outbox.MessageOperationAudit;
  * discard is in the subscriber's inbox, and a command's outcome with it, so the handler does not get the message when
  * its publisher's outbox sends it again, even though it could take it by then.
  */
+@DirtiesContext
 @SpringBootTest(classes = {SampleHost.class, SampleDiscardedMessageEndToEndTest.Audit.class},
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "spring.jpa.open-in-view=false",
@@ -95,6 +95,7 @@ class SampleDiscardedMessageEndToEndTest {
     private static final String CANCELLATIONS = new ConsumedSubscription("sample-orders",
         "sample-orders.cancel-order.v1", CANCEL_ORDER, ConsumedSubscription.COMMAND).name();
 
+    @RegisterExtension
     private static final SampleInfrastructure INFRASTRUCTURE = new SampleInfrastructure();
     private static final AtomicBoolean STARTED = new AtomicBoolean();
     private static final String ALICE = "Basic "
@@ -129,16 +130,6 @@ class SampleDiscardedMessageEndToEndTest {
         MessageOperationAudit messageOperationAudit() {
             return operation -> AUDITED.add(operation.operator() + " " + operation.action());
         }
-    }
-
-    @BeforeAll
-    static void startInfrastructure() throws SQLException {
-        INFRASTRUCTURE.start();
-    }
-
-    @AfterAll
-    static void stopInfrastructure() throws SQLException {
-        INFRASTRUCTURE.stop();
     }
 
     @DynamicPropertySource

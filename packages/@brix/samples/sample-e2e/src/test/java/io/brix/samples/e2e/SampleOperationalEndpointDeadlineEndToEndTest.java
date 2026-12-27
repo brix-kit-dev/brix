@@ -11,7 +11,6 @@ import static io.brix.samples.e2e.SampleInfrastructure.WAIT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.net.http.HttpResponse;
-import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
@@ -22,12 +21,11 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import javax.sql.DataSource;
 
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -35,6 +33,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -50,6 +49,7 @@ import io.runtime.orchestrator.bootstrap.RuntimeShellBootstrap;
  * <p>And a call that first reaches the database after its deadline: 504 too, with nothing written (standard-link plan
  * queue item 41, D272).</p>
  */
+@DirtiesContext
 @SpringBootTest(classes = {SampleHost.class, SampleOperationalEndpointDeadlineEndToEndTest.SlowBeforeItsStatement.class},
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "spring.jpa.open-in-view=false",
@@ -73,6 +73,7 @@ import io.runtime.orchestrator.bootstrap.RuntimeShellBootstrap;
     disabledReason = "needs a throwaway PostgreSQL in BRIX_P0_POSTGRES_URL, _USER and _PASSWORD")
 class SampleOperationalEndpointDeadlineEndToEndTest {
 
+    @RegisterExtension
     private static final SampleInfrastructure INFRASTRUCTURE = new SampleInfrastructure();
     private static final AtomicBoolean STARTED = new AtomicBoolean();
     private static final Duration PAST_THE_DEADLINE = Duration.ofSeconds(5);
@@ -87,16 +88,6 @@ class SampleOperationalEndpointDeadlineEndToEndTest {
 
     @Autowired
     private DataSource dataSource;
-
-    @BeforeAll
-    static void startInfrastructure() throws SQLException {
-        INFRASTRUCTURE.start();
-    }
-
-    @AfterAll
-    static void stopInfrastructure() throws SQLException {
-        INFRASTRUCTURE.stop();
-    }
 
     @DynamicPropertySource
     static void connections(DynamicPropertyRegistry registry) {
