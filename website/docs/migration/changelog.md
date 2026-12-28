@@ -407,6 +407,24 @@ All notable changes to Brix Framework are documented here.
     nothing when it is not one of the account's any more. The mails are the templates
     `platform.admin.notice.passkey-added`, `platform.admin.notice.passkey-removed` and
     `platform.admin.notice.recovery-codes-replaced`.
+- **An operator can have a setup link sent to a platform administrator** (identity-auth BRX-IA-RECOVERY-001), for one
+  who has neither a passkey nor a recovery code left, or never finished their setup. `POST /actuator/platformsetup` on
+  the management port takes the operator's own key, the administrator's registered mail address, a reason, and how the
+  operator made sure of the person. The link goes to the administrator by mail, and the operator never sees it. See the
+  runbook `docs/ops/platform-administrators.md`.
+  - It is closed unless a host opens it: `platformsetup` in `management.endpoints.web.exposure.include`, and
+    `management.endpoint.platformsetup.access: unrestricted`. A host that opens all its endpoints by default, with
+    `management.endpoints.access.default`, opens this one, too. With more than one host, open it when all of them have
+    this version: one of before records the request without the operator.
+  - The operator's name, the reason and the confirmation are in the platform audit, in the column `context`, also when
+    the request was refused. When they cannot be recorded, no link is sent and the answer is 503. Two requests are
+    served at a time, and one more is answered 429.
+  - The link works for 12 hours, once, and takes the place of the ones of before. The passkeys of before work until the
+    new setup is completed.
+  - `IdentityAccountCapability` has `sendPlatformSetupLink(OperatorSetupRequest)`. The event `IdentityAuditFactRecorded`
+    has version 1.1.0 with two optional members: `operatorRequest`, and `targetName`, the name that a person gave their
+    passkey. The mail that tells of a removed passkey names it now, and so does the audit. The operator's mail is the
+    template `platform.admin.setup.operator`.
 
 ### 🔄 Changed
 

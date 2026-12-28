@@ -62,18 +62,20 @@ class ManagedTemplatesTest {
     void theNoticesTakeWhatTheirSenderKnows() {
         assertEquals(Set.of("setupUrl", "hours", "time", "source"),
                 variables(NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_RECOVERY, "zh-CN"));
+        assertEquals(Set.of("setupUrl", "hours", "time", "operator"),
+                variables(NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_OPERATOR, "zh-CN"));
         assertEquals(Set.of("time", "source", "passkey"),
                 variables(NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SIGNED_IN, "zh-CN"));
         assertEquals(Set.of("time"),
                 variables(NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SESSION_ENDED, "zh-CN"));
         assertEquals(Set.of("time", "source"),
                 variables(NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SETUP_COMPLETED, "zh-CN"));
-        assertEquals(Set.of("time", "source", "passkey"),
-                variables(NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_PASSKEY_ADDED, "zh-CN"));
-        for (String change : List.of(NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_PASSKEY_REMOVED,
-                NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_RECOVERY_CODES_REPLACED)) {
-            assertEquals(Set.of("time", "source"), variables(change, "zh-CN"));
+        for (String change : List.of(NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_PASSKEY_ADDED,
+                NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_PASSKEY_REMOVED)) {
+            assertEquals(Set.of("time", "source", "passkey"), variables(change, "zh-CN"));
         }
+        assertEquals(Set.of("time", "source"),
+                variables(NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_RECOVERY_CODES_REPLACED, "zh-CN"));
     }
 
     private Set<String> variables(String key, String locale) {

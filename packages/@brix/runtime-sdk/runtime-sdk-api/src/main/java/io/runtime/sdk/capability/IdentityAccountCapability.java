@@ -8,6 +8,7 @@ package io.runtime.sdk.capability;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 import io.runtime.sdk.annotation.Since;
 
@@ -275,6 +276,25 @@ public interface IdentityAccountCapability {
     }
 
     /**
+     * Sends a platform administrator the link to a new setup, because an operator of the host asks for it (identity-auth
+     * {@code BRX-IA-RECOVERY-001}): for somebody who has neither a passkey nor a recovery code, or never had one. The
+     * setup links of before are used up. What the administrator signs in with works until the new setup is completed.
+     *
+     * <p>The link goes to the registered mailbox and nowhere else: the operator never sees it. The start is in the
+     * platform audit with who asked, why, and how they made sure of the person, and the mail is handed over, or this
+     * throws and there is no new link. A refusal is in the platform audit as well, or this throws.</p>
+     *
+     * @param request what the operator asks for
+     * @return whether a link was sent; {@code false} when nobody with this address may set up as a platform
+     *         administrator, and the audit and the log say why
+     * @throws UnsupportedOperationException when this identity Owner keeps no passkeys
+     * @since 3.4.0
+     */
+    default boolean sendPlatformSetupLink(OperatorSetupRequest request) {
+        throw new UnsupportedOperationException("This identity Owner sends no setup links for operators");
+    }
+
+    /**
      * Opens the setup of a platform administrator with the token of a setup link (identity-auth
      * {@code BRX-IA-ONBOARD-001} and {@code BRX-IA-RECOVERY-001}). Opening a link does not use it up.
      *
@@ -508,6 +528,58 @@ public interface IdentityAccountCapability {
      * @since 3.4.0
      */
     record PlatformPasskeyUse(String credentialId, long signatureCount, boolean backedUp, String clientIp) {
+    }
+
+    /**
+     * What an operator of the host asks for when a platform administrator has to be set up again. All but the mail
+     * address goes into the platform audit, which holds no mail addresses and no links; so neither do the two texts.
+     *
+     * @param email the administrator's registered mail address
+     * @param operator who asks: the name under which the management port knows them
+     * @param reason why
+     * @param confirmation how the operator made sure, by another way than that mailbox, that this is what the
+     *        administrator wants and that the mailbox is still theirs
+     * @since 3.4.0
+     */
+    record OperatorSetupRequest(String email, String operator, String reason, String confirmation) {
+
+        private static final int LONGEST_ADDRESS = 255;
+        private static final int LONGEST_TEXT = 200;
+        /** What nobody sees or what breaks the line, by which a text could pass for another one. */
+        private static final Pattern UNSEEN = Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Zl}\\p{Zp}]");
+
+        /**
+         * Takes the texts without the spaces around them.
+         *
+         * @throws IllegalArgumentException when one is missing or cannot be recorded; the message says which
+         */
+        public OperatorSetupRequest {
+            email = email == null ? "" : email.strip();
+            if (email.isEmpty() || email.length() > LONGEST_ADDRESS) {
+                throw new IllegalArgumentException("email has to be the administrator's registered mail address");
+            }
+            operator = line("operator", operator);
+            reason = text("reason", reason);
+            confirmation = text("confirmation", confirmation);
+        }
+
+        private static String line(String name, String value) {
+            String line = value == null ? "" : value.strip();
+            if (line.isEmpty() || line.length() > LONGEST_TEXT || UNSEEN.matcher(line).find()) {
+                throw new IllegalArgumentException(name + " has to be one line of at most " + LONGEST_TEXT
+                        + " characters, without hidden ones");
+            }
+            return line;
+        }
+
+        private static String text(String name, String value) {
+            String text = line(name, value);
+            if (text.indexOf('@') >= 0 || text.contains("://")) {
+                throw new IllegalArgumentException(name + " goes into the audit, so it must not hold a mail address "
+                        + "or a link");
+            }
+            return text;
+        }
     }
 
     /**

@@ -2,6 +2,7 @@ package io.brix.platform.audit.server.event;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -55,6 +56,8 @@ import io.runtime.orchestrator.plugin.PluginRuntimeManager.BoundEventHandler;
 import io.runtime.sdk.capability.IdGeneratorCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.UnitOfWork;
+
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The identity audit fact chain into platform-audit (P4 design §4.2, §5 P4c): an outbox row as
@@ -140,6 +143,47 @@ class PlatformAuditIdentityFactInboxE2ETest {
         assertEquals(OCCURRED_AT.toInstant(), row.createdAt(), "the record keeps the time of the fact");
     }
 
+    /** Super-admin §5: an operator is no identity of the platform, so the record has their name, and why and how. */
+    @Test
+    void whatAnOperatorAskedForIsRecordedWithTheirNameAndWhy() {
+        transport().publish(message(UUID.randomUUID().toString(), "1.1.0", MessagePayloads.write(Map.of(
+            "action", PlatformAuditActions.SETUP_TOKEN_ISSUED,
+            "executionIdentity", "platform-identity",
+            "targetType", "IDENTITY",
+            "targetId", "7",
+            "affectedTenants", List.of(),
+            "success", true,
+            "reasonCode", "operator-reset",
+            "operatorRequest", Map.of("operator", "alice", "reason", "lost the \"blue\" key",
+                "confirmation", "本人在场")))));
+
+        assertNull(records.findAll().get(0).toView().actorIdentityId());
+        assertEquals(Map.of("operator", "alice", "reason", "lost the \"blue\" key", "confirmation", "本人在场"), context());
+    }
+
+    /** Once a passkey is removed, nothing else says any more which one it was. */
+    @Test
+    void theNameOfARemovedPasskeyIsKept() {
+        transport().publish(message(UUID.randomUUID().toString(), "1.1.0", MessagePayloads.write(Map.of(
+            "action", PlatformAuditActions.PASSKEY_REMOVED,
+            "actorIdentityId", 7L,
+            "executionIdentity", "platform-identity",
+            "targetType", "PASSKEY",
+            "targetId", "42",
+            "targetName", "办公室的安全密钥",
+            "affectedTenants", List.of(),
+            "success", true,
+            "reasonCode", "platform-account"))));
+
+        assertEquals(Map.of("targetName", "办公室的安全密钥"), context());
+    }
+
+    /** The column {@code context} of the only record. */
+    private Map<?, ?> context() {
+        return JsonMapper.shared().readValue(jdbc.queryForObject("SELECT context FROM sys_platform_audit_log",
+            byte[].class), Map.class);
+    }
+
     @Test
     void aRedeliveredFactIsRecordedOnce() {
         CanonicalOutboxMessage message = identityFact(PlatformAuditActions.TOTP_BOUND);
@@ -195,7 +239,11 @@ class PlatformAuditIdentityFactInboxE2ETest {
     }
 
     private static CanonicalOutboxMessage message(String eventId, String payload) {
-        return new CanonicalOutboxMessage(eventId, eventId, "EVENT", EVENT_TYPE, "1.0.0", "CRITICAL", PUBLISHER,
+        return message(eventId, "1.0.0", payload);
+    }
+
+    private static CanonicalOutboxMessage message(String eventId, String version, String payload) {
+        return new CanonicalOutboxMessage(eventId, eventId, "EVENT", EVENT_TYPE, version, "CRITICAL", PUBLISHER,
             "PLATFORM", null, "IDENTITY:7", OCCURRED_AT, eventId, null,
             "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", null, payload, 1);
     }

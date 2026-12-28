@@ -18,6 +18,7 @@ package io.brix.platform.audit.core.entity;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
@@ -41,9 +42,9 @@ import io.brix.platform.audit.internal.PlatformAuditEntryView;
  * (super-admin §1.3a, §5). Rows are append-only: every column is insert-only.
  *
  * <p>Ids are assigned by the application from {@code IdGeneratorCapability} (root BRX-RS-DATA-024), the
- * same source the runtime custodian uses for its rows. The free-text {@code description} and the
- * custodial {@code context} columns are not mapped: the owner writes neither and does not expose
- * them.</p>
+ * same source the runtime custodian uses for its rows. The free-text {@code description} column is not
+ * mapped: the owner does not write it. The {@code context} column, which the runtime custodians fill as well,
+ * is not exposed.</p>
  *
  * @since 3.2.0
  */
@@ -92,6 +93,10 @@ public class PlatformAuditLog implements Persistable<Long> {
     @Column(name = "user_agent", length = 256, updatable = false)
     private String userAgent;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "context", updatable = false)
+    private Map<String, String> context;
+
     @Column(name = "writer", nullable = false, length = 64, updatable = false)
     private String writer;
 
@@ -121,6 +126,7 @@ public class PlatformAuditLog implements Persistable<Long> {
             String traceId,
             String sourceIp,
             String userAgent,
+            Map<String, String> context,
             String writer) {
         PlatformAuditLog row = new PlatformAuditLog();
         row.id = id;
@@ -136,6 +142,7 @@ public class PlatformAuditLog implements Persistable<Long> {
         row.traceId = traceId;
         row.sourceIp = sourceIp;
         row.userAgent = userAgent;
+        row.context = context;
         row.writer = Objects.requireNonNull(writer, "writer must not be null");
         return row;
     }

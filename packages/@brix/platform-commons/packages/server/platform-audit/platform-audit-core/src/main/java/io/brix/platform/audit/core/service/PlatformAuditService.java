@@ -18,6 +18,7 @@ package io.brix.platform.audit.core.service;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -46,9 +47,10 @@ import io.runtime.sdk.security.RequestMetadataMasking;
  * The platform audit owner's write rules and restricted query (super-admin §5, AUDIT-001).
  *
  * <p>Every field is checked against a closed pattern, so free text, credentials, full e-mail
- * addresses and URLs cannot get in. The client address keeps its network prefix only. A refused
- * record fails with a stable code; nothing is swallowed. The runtime calls this inside the owner's
- * own unit of work, after suspending the caller's transaction.</p>
+ * addresses and URLs cannot get in. The exception is what an operator of the host wrote when they asked
+ * the identity owner for something, which has kept addresses and links out of it. The client address
+ * keeps its network prefix only. A refused record fails with a stable code; nothing is swallowed. The
+ * runtime calls this inside the owner's own unit of work, after suspending the caller's transaction.</p>
  *
  * <p>Ids come from {@link IdGeneratorCapability} (root BRX-RS-DATA-024). The table's id is a BIGINT,
  * so the Host's generator must produce numeric ids.</p>
@@ -103,7 +105,7 @@ public final class PlatformAuditService implements PlatformAuditAdministration {
             throw new PlatformAuditRejectedException(PlatformAuditRejectedException.ACTION_REFUSED,
                 "The platform audit owner does not record action " + command.action());
         }
-        return append(command, null);
+        return append(command, null, null);
     }
 
     /**
@@ -111,22 +113,26 @@ public final class PlatformAuditService implements PlatformAuditAdministration {
      * The runtime calls this in the owner's unit of work, together with the inbox receipt of the event.
      *
      * @param fact typed record fields of the fact; the address arrives as its masked network prefix
+     * @param context what the record says beyond its other columns: the name of the target, or which operator of the
+     *     host asked for it, why, and how they made sure of the person (super-admin §5); {@code null} when nothing
      * @param occurredAt server time of the fact, from the event envelope
      * @return the record id
      * @throws PlatformAuditRejectedException when the action is not an identity fact or a field breaks the
      *     owner's rules
      */
-    public PlatformAuditRecordId recordIdentityFact(RecordPlatformAuditCommand fact, Instant occurredAt) {
+    public PlatformAuditRecordId recordIdentityFact(RecordPlatformAuditCommand fact, Map<String, String> context,
+            Instant occurredAt) {
         Objects.requireNonNull(fact, "fact must not be null");
         Objects.requireNonNull(occurredAt, "occurredAt must not be null");
         if (fact.action() == null || !IDENTITY_FACTS.contains(fact.action())) {
             throw new PlatformAuditRejectedException(PlatformAuditRejectedException.ACTION_REFUSED,
                 "platform-identity does not record action " + fact.action());
         }
-        return append(fact, occurredAt);
+        return append(fact, context, occurredAt);
     }
 
-    private PlatformAuditRecordId append(RecordPlatformAuditCommand command, Instant occurredAt) {
+    private PlatformAuditRecordId append(RecordPlatformAuditCommand command, Map<String, String> context,
+            Instant occurredAt) {
         required(EXECUTION_IDENTITY, command.executionIdentity(), "executionIdentity");
         required(RESOURCE_TYPE, command.targetType(), "targetType");
         optional(RESOURCE_ID, command.targetId(), "targetId");
@@ -150,6 +156,7 @@ public final class PlatformAuditService implements PlatformAuditAdministration {
             command.traceId(),
             maskedAddress(command.sourceIp()),
             RequestMetadataMasking.truncateUserAgent(command.userAgent()),
+            context,
             PlatformAuditWriters.OWNER);
         if (occurredAt != null) {
             row.occurredAt(occurredAt);

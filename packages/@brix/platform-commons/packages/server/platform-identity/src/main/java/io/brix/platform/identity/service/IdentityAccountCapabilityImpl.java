@@ -173,6 +173,13 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
     }
 
     @Override
+    public boolean sendPlatformSetupLink(OperatorSetupRequest request) {
+        return platformSetup == null
+                ? IdentityAccountCapability.super.sendPlatformSetupLink(request)
+                : unitOfWork.required(() -> platformSetup.sendLink(request));
+    }
+
+    @Override
     public Optional<PlatformSetupRecord> openPlatformSetup(String setupToken, String recoveryCode, String clientIp) {
         return platformSetup == null
                 ? Optional.empty()

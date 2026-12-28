@@ -20,6 +20,12 @@ public final class NotificationTemplateKeys {
      */
     public static final String PLATFORM_ADMIN_SETUP_RECOVERY = "platform.admin.setup.recovery";
 
+    /**
+     * Setup link that an operator of the host had sent to a platform administrator; variables {@code setupUrl},
+     * {@code hours}, {@code time} and {@code operator}.
+     */
+    public static final String PLATFORM_ADMIN_SETUP_OPERATOR = "platform.admin.setup.operator";
+
     /** Tells a platform administrator of a login; variables {@code time}, {@code source} and {@code passkey}. */
     public static final String PLATFORM_ADMIN_NOTICE_SIGNED_IN = "platform.admin.notice.signed-in";
 

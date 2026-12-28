@@ -20,21 +20,23 @@ import java.util.Objects;
 
 /**
  * Payload of {@link IdentityAuditFactRecordedEvent}, schema
- * {@code brix://schemas/platform-identity/identity-audit-fact/1.0.0} (P4 design §4.2, D14): the typed
- * fields of one platform audit record, nothing else. There is no description, e-mail address or token
- * (super-admin BRX-SA-AUDIT-001); the client address is its masked network prefix.
+ * {@code brix://schemas/platform-identity/identity-audit-fact/1.1.0} (P4 design §4.2, D14): the typed
+ * fields of one platform audit record, nothing else. There is no e-mail address or token (super-admin
+ * BRX-SA-AUDIT-001); the client address is its masked network prefix.
  *
  * @param action audit action id, one of platform-audit-api's {@code PlatformAuditActions}
  * @param actorIdentityId authenticated actor, or {@code null} for an anonymous bootstrap request
  * @param executionIdentity identity the change ran as
  * @param targetType type of the affected resource
  * @param targetId id of the affected resource, or {@code null}
+ * @param targetName the name that a person gave the resource, such as the passkey that they removed, or {@code null}
  * @param affectedTenants tenants the change touched; empty when none
  * @param success whether the change succeeded
  * @param reasonCode stable reason
  * @param errorCode stable error code of a failed change, or {@code null}
  * @param traceId trace id of the invocation that made the change, or {@code null} when it had none
  * @param sourceIp masked network prefix of the client address, or {@code null}
+ * @param operatorRequest what an operator of the host asked for, or {@code null} when it was nobody of them
  * @since 3.2.0
  */
 public record IdentityAuditFact(
@@ -43,12 +45,26 @@ public record IdentityAuditFact(
         String executionIdentity,
         String targetType,
         String targetId,
+        String targetName,
         List<Long> affectedTenants,
         boolean success,
         String reasonCode,
         String errorCode,
         String traceId,
-        String sourceIp) {
+        String sourceIp,
+        OperatorRequest operatorRequest) {
+
+    /**
+     * An operator is no identity of the platform, so the record has their name instead of an actor, and why and how
+     * they made sure of the person (super-admin §5).
+     *
+     * @param operator name under which the management port knows them
+     * @param reason why
+     * @param confirmation how they made sure of the person
+     * @since 3.4.0
+     */
+    public record OperatorRequest(String operator, String reason, String confirmation) {
+    }
 
     public IdentityAuditFact {
         Objects.requireNonNull(action, "action must not be null");

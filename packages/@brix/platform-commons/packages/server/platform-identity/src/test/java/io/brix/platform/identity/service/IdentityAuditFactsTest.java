@@ -50,15 +50,18 @@ class IdentityAuditFactsTest {
         assertNull(event.getTenantId(), "an identity audit fact belongs to no tenant");
         assertEquals("IDENTITY:7", event.getRoutingKey());
         assertEquals(new IdentityAuditFact(PlatformAuditActions.IDENTITY_ACTIVATED, 7L, IdentityAuditFacts.EXECUTION_IDENTITY,
-                "IDENTITY", "7", List.of(), true, "initial-setup", null, null, null), event.payload());
+                "IDENTITY", "7", null, List.of(), true, "initial-setup", null, null, null, null), event.payload());
     }
 
     @Test
-    void thePayloadHasExactlyTheFieldsOfSchemaOnePointZero() {
-        // brix://schemas/platform-identity/identity-audit-fact/1.0.0; platform-audit decodes the same names.
+    void thePayloadHasExactlyTheFieldsOfSchemaOnePointOne() {
+        // brix://schemas/platform-identity/identity-audit-fact/1.1.0; platform-audit decodes the same names.
         assertEquals(List.of("action", "actorIdentityId", "executionIdentity", "targetType", "targetId",
-                "affectedTenants", "success", "reasonCode", "errorCode", "traceId", "sourceIp"),
+                "targetName", "affectedTenants", "success", "reasonCode", "errorCode", "traceId", "sourceIp",
+                "operatorRequest"),
             Arrays.stream(IdentityAuditFact.class.getRecordComponents()).map(RecordComponent::getName).toList());
+        assertEquals(List.of("operator", "reason", "confirmation"), Arrays.stream(
+            IdentityAuditFact.OperatorRequest.class.getRecordComponents()).map(RecordComponent::getName).toList());
     }
 
     @Test
@@ -113,8 +116,8 @@ class IdentityAuditFactsTest {
         assertEquals(61, facts.size());
         assertTrue(facts.subList(0, 60).stream().allMatch(fact -> "passkey-unknown".equals(fact.errorCode())));
         assertEquals(new IdentityAuditFact(PlatformAuditActions.SUPER_ADMIN_LOGIN_FAILED, null,
-            IdentityAuditFacts.EXECUTION_IDENTITY, "IDENTITY", null, List.of(), false,
-            IdentityAuditFacts.REASON_PASSKEY, "further-refusals", null, "203.0.113.0/24"), facts.get(60));
+            IdentityAuditFacts.EXECUTION_IDENTITY, "IDENTITY", null, null, List.of(), false,
+            IdentityAuditFacts.REASON_PASSKEY, "further-refusals", null, "203.0.113.0/24", null), facts.get(60));
 
         for (int i = 0; i < 100; i++) {
             refuse.accept("7");

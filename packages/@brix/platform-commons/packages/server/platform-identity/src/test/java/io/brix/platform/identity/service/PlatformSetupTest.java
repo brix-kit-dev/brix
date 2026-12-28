@@ -62,6 +62,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import io.brix.platform.identity.core.SnowflakeIdGenerator;
 import io.brix.platform.identity.event.IdentityAuditFact;
+import io.brix.platform.identity.event.IdentityAuditFact.OperatorRequest;
 import io.brix.platform.identity.repository.BootstrapStateRepository;
 import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformAdminRepository;
@@ -70,6 +71,7 @@ import io.brix.platform.identity.repository.PlatformRecoveryCodeRepository;
 import io.brix.platform.identity.repository.SetupTokenRepository;
 import io.brix.platform.identity.security.SecretHashing;
 import io.runtime.sdk.capability.IdentityAccountCapability.NewPlatformPasskey;
+import io.runtime.sdk.capability.IdentityAccountCapability.OperatorSetupRequest;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformPasskeyUse;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSetupCompletion;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSetupOutcome;
@@ -596,6 +598,107 @@ class PlatformSetupTest {
         assertEquals(1, mails.size());
     }
 
+    /** RECOVERY-001: an operator starts it, only the mailbox has the link, and nothing ends before the setup is done. */
+    @Test
+    void anOperatorHasALinkSentAndSeesNothingOfIt(CapturedOutput output) throws SQLException {
+        long administrator = administrator("ACTIVE");
+        DATABASE.execute("UPDATE sys_identity SET password_hash = 'hash', mfa_enabled = TRUE, token_version = 3,"
+            + " mfa_secret_encrypted = 'secret' WHERE id = " + administrator);
+        List<String> codes = setUp(administrator, "laptop");
+        assertTrue(send(administrator, codes.get(0)));
+
+        assertTrue(owner.sendPlatformSetupLink(new OperatorSetupRequest(
+            " Admin-" + administrator + "@EXAMPLE.invalid ", "alice", "lost the phone, ticket 4711", "met in person")));
+
+        assertEquals(List.of("SETUP_TOKEN_ISSUED null " + administrator + " true operator-reset null null"),
+            audited(1));
+        IdentityAuditFact recorded = audit.facts().get(audit.facts().size() - 1);
+        assertEquals(new OperatorRequest("alice", "lost the phone, ticket 4711", "met in person"),
+            recorded.operatorRequest());
+        assertEquals("admin-" + administrator + "@example.invalid", mails.get(1).recipientEmail());
+        assertEquals("platform.admin.setup.operator", mails.get(1).templateKey());
+        Map<String, String> told = mails.get(1).variables();
+        assertEquals(Set.of("setupUrl", "hours", "time", "operator"), told.keySet());
+        assertEquals("12 alice", told.get("hours") + " " + told.get("operator"));
+        String token = token(1);
+        assertEquals(List.of("used", "open"), List.of(link(token(0)), link(token)));
+        assertEquals("t", DATABASE.query("SELECT expires_at BETWEEN now() + INTERVAL '719 minutes' AND now()"
+            + " + INTERVAL '12 hours' FROM sys_setup_token WHERE token_hash = '" + hash(token) + "'"));
+        assertTrue(signIn("laptop"), "what the administrator has works until the setup is completed");
+        assertTrue(use(administrator, codes.get(1)));
+
+        assertFalse(owner.openPlatformSetup(token, null, ADDRESS).orElseThrow().recoveryCodeNeeded());
+        assertEquals(PlatformSetupOutcome.COMPLETED, complete(token, owner.newPlatformRecoveryCodes(), "key"));
+        assertEquals("ACTIVE, hash secret TRUE, version 3, closed", state(administrator));
+        assertEquals(List.of(false, true, false),
+            List.of(signIn("laptop"), signIn("key"), use(administrator, codes.get(2))));
+        for (String kept : List.of(audit.facts().toString(), output.getAll())) {
+            assertFalse(kept.contains(token));
+        }
+    }
+
+    @Test
+    void anOperatorsLinkAlsoFinishesAFirstSetup() throws SQLException {
+        long administrator = administrator("PENDING_SETUP");
+
+        assertTrue(owner.sendPlatformSetupLink(ofAnOperator(administrator)));
+
+        assertTrue(owner.openPlatformSetup(token(0), null, ADDRESS).orElseThrow().firstSetup());
+        assertEquals(PlatformSetupOutcome.COMPLETED, complete(token(0), owner.newPlatformRecoveryCodes(), "key"));
+        assertEquals("ACTIVE, no password, version 1, closed", state(administrator));
+    }
+
+    @Test
+    void noOperatorHasALinkSentToWhoMayNotSetUp(CapturedOutput output) throws SQLException {
+        long administrator = administrator("ACTIVE");
+        long staff = identity("ACTIVE");
+        assertTrue(owner.sendPlatformSetupLink(ofAnOperator(administrator)));
+
+        assertFalse(owner.sendPlatformSetupLink(ofAnOperator(IDS.incrementAndGet())));
+        assertFalse(owner.sendPlatformSetupLink(ofAnOperator(staff)));
+        for (String status : List.of("LOCKED", "DISABLED")) {
+            DATABASE.execute("UPDATE sys_identity SET status = '" + status + "' WHERE id = " + administrator);
+            assertFalse(owner.sendPlatformSetupLink(ofAnOperator(administrator)), status);
+        }
+        DATABASE.execute("UPDATE sys_identity SET status = 'ACTIVE' WHERE id = " + administrator);
+        DATABASE.execute("UPDATE sys_platform_admin SET status = 'REVOKED' WHERE identity_id = " + administrator);
+        assertFalse(owner.sendPlatformSetupLink(ofAnOperator(administrator)));
+
+        assertEquals(1, mails.size());
+        assertEquals("open", link(token(0)), "the link of before is as it was");
+        assertEquals(List.of("SETUP_TOKEN_ISSUED null null false operator-reset identity-unknown null",
+            "SETUP_TOKEN_ISSUED null " + staff + " false operator-reset grant-not-active null",
+            "SETUP_TOKEN_ISSUED null " + administrator + " false operator-reset identity-not-active null",
+            "SETUP_TOKEN_ISSUED null " + administrator + " false operator-reset identity-not-active null",
+            "SETUP_TOKEN_ISSUED null " + administrator + " false operator-reset grant-not-active null"), audited(5));
+        List<IdentityAuditFact> facts = audit.facts();
+        assertTrue(facts.subList(facts.size() - 5, facts.size()).stream().allMatch(fact -> fact.operatorRequest()
+            .equals(new OperatorRequest("alice", "lost the phone, ticket 4711", "met in person"))), "who tried it");
+        for (String why : List.of("identity=null reason=identity-unknown", "identity=" + staff + " reason=grant-not-active",
+                "identity=" + administrator + " reason=identity-not-active",
+                "identity=" + administrator + " reason=grant-not-active")) {
+            assertTrue(output.getAll().contains("setup link refused: operator=alice " + why), why);
+        }
+    }
+
+    /** RECOVERY-001: no link goes out that the platform audit does not have. */
+    @Test
+    void anOperatorsLinkIsRecordedAndSentOrDoesNotExist() throws SQLException {
+        long administrator = administrator("ACTIVE");
+        assertTrue(owner.sendPlatformSetupLink(ofAnOperator(administrator)));
+
+        audit.failing = true;
+        assertThrows(IllegalStateException.class, () -> owner.sendPlatformSetupLink(ofAnOperator(administrator)));
+        OperatorSetupRequest forNobody = ofAnOperator(IDS.incrementAndGet());
+        assertThrows(IllegalStateException.class, () -> owner.sendPlatformSetupLink(forNobody), "a refusal, too");
+        audit.failing = false;
+        mailServerDown = true;
+        assertThrows(IllegalStateException.class, () -> owner.sendPlatformSetupLink(ofAnOperator(administrator)));
+
+        assertEquals(1, mails.size());
+        assertEquals("open 1", link(token(0)) + " " + count("sys_setup_token WHERE identity_id = " + administrator));
+    }
+
     @Test
     void onlyTheLastLinkOfAnAdministratorWorks() throws Exception {
         long administrator = administrator("ACTIVE");
@@ -614,6 +717,13 @@ class PlatformSetupTest {
             + " AND used_at IS NULL"));
         assertEquals(List.of(true, false), DATABASE.together(administrator,
             List.of(() -> send(administrator, codes.get(4)), () -> send(administrator, codes.get(4)))));
+
+        assertEquals(List.of(true, true), DATABASE.together(administrator,
+            List.of(() -> owner.sendPlatformSetupLink(ofAnOperator(administrator)),
+                () -> owner.sendPlatformSetupLink(ofAnOperator(administrator)))));
+        assertEquals("OPERATOR_RESET", DATABASE.query("SELECT string_agg(purpose, ', ') FROM sys_setup_token"
+            + " WHERE identity_id = " + administrator + " AND used_at IS NULL"
+            + " AND purpose <> 'TENANT_FIRST_OWNER_SETUP'"));
     }
 
     /** Both use up the links of this person: they take their turns, and the first one decides. */
@@ -661,6 +771,7 @@ class PlatformSetupTest {
             without.completePlatformSetup(completion("link", null, List.of(), "laptop")));
         assertThrows(UnsupportedOperationException.class, without::newPlatformRecoveryCodes);
         assertFalse(without.sendPlatformSetupLink("admin@example.invalid", "ABCDE-FGHJK-MNPQR-STVWX-YZ005", ADDRESS));
+        assertThrows(UnsupportedOperationException.class, () -> without.sendPlatformSetupLink(ofAnOperator(1)));
     }
 
     /** Neither opens nor completes, and each time the audit says why. */
@@ -701,6 +812,10 @@ class PlatformSetupTest {
 
     private boolean send(long administrator, String code) {
         return owner.sendPlatformSetupLink(email(administrator), code, ADDRESS);
+    }
+
+    private static OperatorSetupRequest ofAnOperator(long administrator) {
+        return new OperatorSetupRequest(email(administrator), "alice", "lost the phone, ticket 4711", "met in person");
     }
 
     private static String email(long identity) {

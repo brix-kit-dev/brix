@@ -178,8 +178,8 @@ public class PlatformCredentials {
         passkeys.save(used);
         identity.get().recordPasskeyLogin(use.clientIp());
         identities.save(identity.get());
-        auditFacts.record(PlatformAuditActions.SUPER_ADMIN_LOGIN_SUCCESS, identityId, "PASSKEY",
-                String.valueOf(used.getId()), IdentityAuditFacts.REASON_PASSKEY, use.clientIp());
+        auditFacts.recordPasskey(PlatformAuditActions.SUPER_ADMIN_LOGIN_SUCCESS, used,
+                IdentityAuditFacts.REASON_PASSKEY, use.clientIp());
         return true;
     }
 
@@ -240,8 +240,7 @@ public class PlatformCredentials {
         PlatformPasskey registered = passkeys.save(new PlatformPasskey(ids.nextId(), identityId, passkey.credentialId(),
                 passkey.attestationObject(), passkey.transports(), passkey.signatureCount(), passkey.backupEligible(),
                 passkey.backedUp(), passkey.label(), OffsetDateTime.now()));
-        auditFacts.record(PlatformAuditActions.PASSKEY_REGISTERED, identityId, "PASSKEY",
-                String.valueOf(registered.getId()), reason, clientIp);
+        auditFacts.recordPasskey(PlatformAuditActions.PASSKEY_REGISTERED, registered, reason, clientIp);
         return true;
     }
 
@@ -303,8 +302,7 @@ public class PlatformCredentials {
 
     private void remove(PlatformPasskey passkey, String reason, String clientIp) {
         passkeys.delete(passkey);
-        auditFacts.record(PlatformAuditActions.PASSKEY_REMOVED, passkey.getIdentityId(), "PASSKEY",
-                String.valueOf(passkey.getId()), reason, clientIp);
+        auditFacts.recordPasskey(PlatformAuditActions.PASSKEY_REMOVED, passkey, reason, clientIp);
     }
 
     int countPasskeys(long identityId) {
@@ -417,7 +415,7 @@ public class PlatformCredentials {
     }
 
     /** Locks the identity's row and says what keeps it from new credentials, if anything; a first setup does not. */
-    private Optional<String> lockedObstacle(long identityId) {
+    Optional<String> lockedObstacle(long identityId) {
         if (identities.findByIdForUpdate(identityId).filter(PlatformCredentials::maySetUp).isEmpty()) {
             return Optional.of(IDENTITY_NOT_ACTIVE);
         }

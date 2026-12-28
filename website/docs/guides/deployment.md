@@ -287,12 +287,14 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,metrics,prometheus,outbox,events
+        include: health,metrics,prometheus,outbox,events,platformsetup
   endpoint:
     outbox:
       access: unrestricted     # operators may replay and discard; by default the endpoint only lists what is parked
     events:
       access: unrestricted
+    platformsetup:
+      access: unrestricted     # operators may have a setup link sent to a platform administrator
     health:
       probes:
         enabled: true
@@ -355,8 +357,9 @@ kafka-configs --bootstrap-server kafka-1:9093 --command-config admin.properties 
 
 A change through the management port, such as replaying or discarding a parked message, needs the key of an operator.
 Reading needs none, so health checks and Prometheus come without one. The default names nobody, and nobody can change
-anything. The audit names the operator who replayed or discarded a message or sent it again. It has no record of other
-changes, such as one of a log level.
+anything. The audit names the operator who replayed or discarded a message or sent it again, or who had a setup link
+sent to a platform administrator. It keeps the name for good, so give no operator a mail address as a name. It has no
+record of other changes, such as one of a log level.
 
 Give each operator a key of their own, made at random:
 
@@ -391,9 +394,9 @@ brix:
   ```
 
 - This is for a management port of its own, on Tomcat. A host that serves its management endpoints on the port that its
-  callers reach takes no change at `/actuator/outbox` and `/actuator/events`, but does at others, such as
-  `/actuator/loggers`: do not expose those there. If a filter chain of Spring Security of your own covers `/actuator/**`,
-  these two answer `401` whatever the key: they see whom that chain knows, not the operator.
+  callers reach takes no change at `/actuator/outbox`, `/actuator/events` and `/actuator/platformsetup`, but does at
+  others, such as `/actuator/loggers`: do not expose those there. If a filter chain of Spring Security of your own covers
+  `/actuator/**`, these three answer `401` whatever the key: they see whom that chain knows, not the operator.
 
 ### More Than One Host
 
@@ -656,6 +659,12 @@ Nobody gets back in with the mailbox alone, nor with a code alone.
 
 A mail whose acceptance takes longer than `brix.infra.email.smtp.read-timeout` (10 seconds) counts as not sent, but may
 arrive all the same, with a link that does not work. For a mail server that is as slow as that, set a longer time.
+
+For one who has no recovery code either, an operator has a setup link sent, with their own key on the
+[management port](#who-may-change-something). The runbook `docs/ops/platform-administrators.md` has the call, how to
+make sure of the person first, and what to do when the mailbox is lost as well. With this, whoever holds an operator's
+key and can read an administrator's mailbox can become that administrator. So keep the two apart: the mailbox of an
+administrator is no place for an operator's key, and an operator does not read an administrator's mail.
 
 ### Environment Variables
 

@@ -15,7 +15,6 @@
  */
 package io.brix.platform.identity.service;
 
-import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Objects;
 import java.util.Optional;
@@ -32,10 +31,10 @@ import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformAdminRepository;
 import io.brix.platform.identity.repository.SetupTokenRepository;
 import io.brix.platform.identity.security.SecretHashing;
+import io.runtime.sdk.capability.IdentityAccountCapability.OperatorSetupRequest;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSetupCompletion;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSetupOutcome;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSetupRecord;
-import io.runtime.sdk.capability.NotificationTemplateKeys;
 
 /**
  * The setup of platform administrators with a setup link, for the first time or again (identity-auth
@@ -47,8 +46,6 @@ import io.runtime.sdk.capability.NotificationTemplateKeys;
  */
 public class PlatformSetup {
 
-    /** The person who asks with a recovery code waits for the mail. */
-    private static final Duration RECOVERY_LINK_LIFETIME = Duration.ofHours(1);
     private static final Logger log = LoggerFactory.getLogger(PlatformSetup.class);
 
     private final SetupTokenRepository links;
@@ -91,10 +88,26 @@ public class PlatformSetup {
     boolean sendLink(String email, String recoveryCode, String clientIp) {
         Optional<Identity> person =
                 credentials.useRecoveryCode(email, recoveryCode, clientIp).flatMap(identities::findById);
-        person.ifPresent(administrator -> mail.send(administrator, SetupTokenPurposes.RECOVERY_CODE,
-                PlatformCredentials.hashOf(recoveryCode).orElseThrow(), RECOVERY_LINK_LIFETIME,
-                NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_RECOVERY, clientIp));
+        person.ifPresent(administrator -> mail.sendForRecoveryCode(administrator,
+                PlatformCredentials.hashOf(recoveryCode).orElseThrow(), clientIp));
         return person.isPresent();
+    }
+
+    /** Sends the administrator with this mail address the link that an operator asks for; a refusal is audited. */
+    boolean sendLink(OperatorSetupRequest request) {
+        Optional<Long> person = identities.findIdByEmail(request.email());
+        Optional<String> obstacle = person.isEmpty()
+                ? Optional.of("identity-unknown") : credentials.lockedObstacle(person.get());
+        if (obstacle.isPresent()) {
+            log.warn("[PlatformIdentity] setup link refused: operator={} identity={} reason={}", request.operator(),
+                    person.orElse(null), obstacle.get());
+            auditFacts.recordForOperator(PlatformAuditActions.SETUP_TOKEN_ISSUED, "IDENTITY",
+                    person.map(String::valueOf).orElse(null),
+                    IdentityAuditFacts.setupReason(SetupTokenPurposes.OPERATOR_RESET), obstacle.get(), request);
+            return false;
+        }
+        mail.sendForOperator(identities.findById(person.get()).orElseThrow(), request);
+        return true;
     }
 
     /** Opens the setup of a link, which is not used up by that; a refusal is audited, and so is a wrong code. */

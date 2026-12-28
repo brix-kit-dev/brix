@@ -23,7 +23,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -35,9 +34,7 @@ import org.springframework.core.ResolvableType;
 
 import io.brix.platform.identity.PlatformIdentityPlugin;
 import io.brix.platform.identity.entity.Identity;
-import io.brix.platform.identity.entity.PlatformPasskey;
 import io.brix.platform.identity.repository.IdentityRepository;
-import io.brix.platform.identity.repository.PlatformPasskeyRepository;
 import io.runtime.orchestrator.plugin.ClasspathPluginRuntimeDescriptorResolver;
 import io.runtime.orchestrator.plugin.DefaultPluginBootstrapContext;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
@@ -66,10 +63,9 @@ class SecurityNoticeHandlerTest {
     private static final String TRACEPARENT = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
 
     private final IdentityRepository identities = mock(IdentityRepository.class);
-    private final PlatformPasskeyRepository passkeys = mock(PlatformPasskeyRepository.class);
     private final List<NotificationRequest> mails = new ArrayList<>();
     private RuntimeException mailServer;
-    private final SecurityNoticeHandler handler = new SecurityNoticeHandler(identities, passkeys, () -> request -> {
+    private final SecurityNoticeHandler handler = new SecurityNoticeHandler(identities, () -> request -> {
         if (mailServer != null) {
             throw mailServer;
         }
@@ -82,8 +78,6 @@ class SecurityNoticeHandlerTest {
         identity.setId(ADMINISTRATOR);
         identity.setEmail("admin@example.test");
         when(identities.findById(ADMINISTRATOR)).thenReturn(Optional.of(identity));
-        when(passkeys.findById(PASSKEY)).thenReturn(Optional.of(new PlatformPasskey(PASSKEY, ADMINISTRATOR,
-            "credential", "attestation", List.of(), 0, true, true, "办公室的安全密钥", OffsetDateTime.now())));
     }
 
     @Test
@@ -96,10 +90,9 @@ class SecurityNoticeHandlerTest {
     }
 
     @Test
-    void aLoginFromNowhereWithAPasskeyThatIsGoneIsToldToo() {
-        when(passkeys.findById(PASSKEY)).thenReturn(Optional.empty());
-
-        handle("SUPER_ADMIN_LOGIN_SUCCESS", "passkey", null, null);
+    void aLoginFromNowhereWithAPasskeyThatTheFactDoesNotNameIsToldToo() {
+        handler.handle(invocation("SUPER_ADMIN_LOGIN_SUCCESS", "passkey", null, null, null)).toCompletableFuture()
+            .join();
 
         assertEquals("2026-12-28 06:07 UTC - -", String.join(" ", mails.get(0).variables().get("time"),
             mails.get(0).variables().get("source"), mails.get(0).variables().get("passkey")));
@@ -137,7 +130,7 @@ class SecurityNoticeHandlerTest {
             new NotificationRequest(null, "admin@example.test", "platform.admin.notice.passkey-added", null,
                 Map.of("time", "2026-12-28 06:07 UTC", "source", "203.0.113.0/24", "passkey", "办公室的安全密钥")),
             new NotificationRequest(null, "admin@example.test", "platform.admin.notice.passkey-removed", null,
-                Map.of("time", "2026-12-28 06:07 UTC", "source", "203.0.113.0/24")),
+                Map.of("time", "2026-12-28 06:07 UTC", "source", "203.0.113.0/24", "passkey", "办公室的安全密钥")),
             new NotificationRequest(null, "admin@example.test", "platform.admin.notice.recovery-codes-replaced", null,
                 Map.of("time", "2026-12-28 06:07 UTC", "source", "203.0.113.0/24"))), mails);
     }
@@ -183,7 +176,6 @@ class SecurityNoticeHandlerTest {
         assertTrue(descriptor.isOptionalCapability(NotificationCapability.class));
         PersistenceCapability persistence = mock(PersistenceCapability.class);
         when(persistence.repository(IdentityRepository.class)).thenReturn(identities);
-        when(persistence.repository(PlatformPasskeyRepository.class)).thenReturn(passkeys);
         PluginContext context = mock(PluginContext.class);
         when(context.require(PersistenceCapability.class)).thenReturn(persistence);
         when(context.find(NotificationCapability.class)).thenReturn(Optional.empty(), Optional.of(mails::add));
@@ -193,28 +185,29 @@ class SecurityNoticeHandlerTest {
             ResolvableType.forClass(bound.getClass()).as(EventHandler.class).getGeneric(0).resolve());
 
         SecurityNoticeHandler notices = (SecurityNoticeHandler) bound;
-        EventInvocation<IdentityAuditFact> login = invocation("SUPER_ADMIN_LOGIN_SUCCESS", "passkey", null, null);
+        EventInvocation<IdentityAuditFact> login =
+            invocation("SUPER_ADMIN_LOGIN_SUCCESS", "passkey", null, null, null);
         assertThrows(IllegalStateException.class, () -> notices.handle(login), "a Host without mail");
         notices.handle(login).toCompletableFuture().join();
         assertEquals(1, mails.size());
     }
 
     private void handle(String action, String reason, String error, String source) {
-        handler.handle(invocation(action, reason, error, source)).toCompletableFuture().join();
+        handler.handle(invocation(action, reason, error, source, "办公室的安全密钥")).toCompletableFuture().join();
     }
 
     private static EventInvocation<IdentityAuditFact> invocation(String action, String reason, String error,
-                                                                 String source) {
+                                                                 String source, String name) {
         // As the owner records them: a login or a change of a passkey names the passkey, everything else the identity.
         boolean passkey = error == null
             && (action.startsWith("PASSKEY_") || "SUPER_ADMIN_LOGIN_SUCCESS".equals(action));
         String target = String.valueOf(passkey ? PASSKEY : ADMINISTRATOR);
         EventEnvelope<IdentityAuditFact> envelope = new EventEnvelope<>("1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed",
-            IdentityAuditFactRecordedEvent.EVENT_TYPE, "1.0.0", AT, "platform-identity", EventScope.PLATFORM, null,
+            IdentityAuditFactRecordedEvent.EVENT_TYPE, "1.1.0", AT, "platform-identity", EventScope.PLATFORM, null,
             "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed", null, TRACEPARENT, (passkey ? "PASSKEY:" : "IDENTITY:") + target,
             new IdentityAuditFact(action, error == null && !"refresh-token-replayed".equals(reason) ? ADMINISTRATOR
-                : null, "platform-identity", passkey ? "PASSKEY" : "IDENTITY", target, List.of(), error == null, reason,
-                error, null, source),
+                : null, "platform-identity", passkey ? "PASSKEY" : "IDENTITY", target,
+                passkey ? name : null, List.of(), error == null, reason, error, null, source, null),
             EventReliability.CRITICAL);
         return new EventInvocation<>(envelope, new PublisherDecision("platform-identity", "platform-identity-owner"),
             new TraceContext(TRACEPARENT, null), AT.plusSeconds(15), CancellationSignal.none(), 1);

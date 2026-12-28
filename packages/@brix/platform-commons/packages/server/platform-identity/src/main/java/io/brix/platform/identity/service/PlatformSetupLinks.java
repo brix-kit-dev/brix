@@ -26,8 +26,10 @@ import io.brix.platform.identity.entity.SetupToken;
 import io.brix.platform.identity.event.SecurityNoticeHandler;
 import io.brix.platform.identity.repository.SetupTokenRepository;
 import io.brix.platform.identity.security.SecretHashing;
+import io.runtime.sdk.capability.IdentityAccountCapability.OperatorSetupRequest;
 import io.runtime.sdk.capability.NotificationCapability;
 import io.runtime.sdk.capability.NotificationRequest;
+import io.runtime.sdk.capability.NotificationTemplateKeys;
 import io.runtime.sdk.security.RequestMetadataMasking;
 
 /**
@@ -47,6 +49,10 @@ public class PlatformSetupLinks {
             + "brix.identity.platform-admin-setup.setup-base-url is not the issuer and /auth/platform/setup";
     private static final Logger log = LoggerFactory.getLogger(PlatformSetupLinks.class);
     private static final SecureRandom RANDOM = new SecureRandom();
+    /** The person who asks with a recovery code waits for the mail. */
+    private static final Duration FOR_A_RECOVERY_CODE = Duration.ofHours(1);
+    /** The person that an operator helps may read the mail later; Keycloak gives such links as long. */
+    private static final Duration FROM_AN_OPERATOR = Duration.ofHours(12);
 
     private final SetupTokenRepository links;
     private final IdGenerator ids;
@@ -78,17 +84,37 @@ public class PlatformSetupLinks {
     }
 
     /**
-     * Sends an administrator a link, which takes the place of all that they were sent before.
+     * Sends an administrator the link that they asked for with a recovery code.
      *
      * @param person           whose link it is; the caller has locked the row, so of two links one is the last
-     * @param purpose          one of {@link SetupTokenPurposes#PLATFORM}
-     * @param recoveryCodeHash hash of the recovery code that the setup has to ask for, or {@code null}
-     * @param lifetime         how long the link works, in whole hours
-     * @param template         the mail's template
-     * @param clientIp         where the link was asked for from; the mail and the audit have only the network
+     * @param recoveryCodeHash hash of the code, which the setup asks for again
+     * @param clientIp         where they asked from; the mail and the audit have only the network
      */
-    void send(Identity person, String purpose, String recoveryCodeHash, Duration lifetime, String template,
-              String clientIp) {
+    void sendForRecoveryCode(Identity person, String recoveryCodeHash, String clientIp) {
+        auditFacts.record(PlatformAuditActions.SETUP_TOKEN_ISSUED, null, "IDENTITY", String.valueOf(person.getId()),
+                IdentityAuditFacts.REASON_RECOVERY_CODE, clientIp);
+        send(person, SetupTokenPurposes.RECOVERY_CODE, recoveryCodeHash, FOR_A_RECOVERY_CODE,
+                NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_RECOVERY, "source",
+                Objects.requireNonNullElse(RequestMetadataMasking.maskAddress(clientIp), "-"));
+    }
+
+    /**
+     * Sends an administrator the link that an operator asks for.
+     *
+     * @param person  whose link it is; the caller has locked the row, so of two links one is the last
+     * @param request what the operator asks for
+     */
+    void sendForOperator(Identity person, OperatorSetupRequest request) {
+        auditFacts.recordForOperator(PlatformAuditActions.SETUP_TOKEN_ISSUED, "IDENTITY",
+                String.valueOf(person.getId()), IdentityAuditFacts.setupReason(SetupTokenPurposes.OPERATOR_RESET),
+                null, request);
+        send(person, SetupTokenPurposes.OPERATOR_RESET, null, FROM_AN_OPERATOR,
+                NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_OPERATOR, "operator", request.operator());
+    }
+
+    /** Makes a link, which takes the place of all that the person was sent before, and mails it. */
+    private void send(Identity person, String purpose, String recoveryCodeHash, Duration lifetime, String template,
+                      String asker, String askedBy) {
         if (!PAGE.matcher(page).matches()) {
             throw new IllegalStateException(NO_PAGE);
         }
@@ -105,14 +131,12 @@ public class PlatformSetupLinks {
         link.setRecoveryCodeHash(recoveryCodeHash);
         link.setExpiresAt(now.plus(lifetime));
         links.save(link);
-        auditFacts.record(PlatformAuditActions.SETUP_TOKEN_ISSUED, null, "IDENTITY", String.valueOf(person.getId()),
-                IdentityAuditFacts.setupReason(purpose), clientIp);
         notifications.get().send(new NotificationRequest(null, person.getEmail(), template, null, Map.of(
                 // In the fragment: a browser sends that to no server and names it in no referrer (BRX-IA-ONBOARD-003).
                 "setupUrl", UriComponentsBuilder.fromUriString(page).fragment("token=" + token).build(true)
                         .toUriString(),
                 "hours", String.valueOf(lifetime.toHours()),
                 "time", SecurityNoticeHandler.timeOf(now.toInstant()),
-                "source", Objects.requireNonNullElse(RequestMetadataMasking.maskAddress(clientIp), "-"))));
+                asker, askedBy)));
     }
 }

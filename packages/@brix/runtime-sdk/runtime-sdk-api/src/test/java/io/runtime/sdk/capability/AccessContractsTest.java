@@ -24,6 +24,7 @@ import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 
+import io.runtime.sdk.capability.IdentityAccountCapability.OperatorSetupRequest;
 import io.runtime.sdk.capability.JwtIssuerCapability.ActorTokenRequest;
 import io.runtime.sdk.capability.JwtIssuerCapability.AuthenticationContext;
 import io.runtime.sdk.capability.JwtIssuerCapability.BootstrapSetupTokenRequest;
@@ -74,7 +75,8 @@ class AccessContractsTest {
             "recordPlatformLoginRefusal(String, PlatformLoginRefusal, String)",
             "recordPlatformSessionEnd(Long, PlatformSessionEnd, String)",
             "rejectNewPassword(Long, String)", "removePlatformPasskey(String, String, String)",
-            "replacePlatformRecoveryCodes(String, List, String)", "sendPlatformSetupLink(String, String, String)",
+            "replacePlatformRecoveryCodes(String, List, String)", "sendPlatformSetupLink(OperatorSetupRequest)",
+            "sendPlatformSetupLink(String, String, String)",
             "verifyTotp(Long, String)"),
             signatures(IdentityAccountCapability.class));
     }
@@ -92,6 +94,34 @@ class AccessContractsTest {
         assertEquals(List.of("issuePlatformAccessToken"), Arrays.stream(JwtIssuerCapability.class.getMethods())
             .filter(Method::isDefault).map(Method::getName).toList(),
             "an issuer provides every one of them, but those that came later (root BRX-RS-CAP-019)");
+    }
+
+    /** The platform audit has who asked, why, and how they made sure, and never a mail address or a link. */
+    @Test
+    void anOperatorSaysWhyAndHowTheyMadeSureOfThePerson() {
+        OperatorSetupRequest asked = new OperatorSetupRequest(" admin@example.invalid ", "alice", " lost the phone ",
+            "met in person");
+        assertEquals(List.of("admin@example.invalid", "alice", "lost the phone", "met in person"),
+            List.of(asked.email(), asked.operator(), asked.reason(), asked.confirmation()));
+
+        for (String odd : Arrays.asList(null, "", " ", "x".repeat(201), "two\nlines", "two\u2028lines",
+                "un\u200Bseen", "turned\u202Eround")) {
+            assertThrows(IllegalArgumentException.class,
+                () -> new OperatorSetupRequest("admin@example.invalid", odd, "lost the phone", "met in person"), odd);
+        }
+        for (String odd : Arrays.asList(null, "", " ", "x".repeat(201), "two\nlines", "two\u2029lines", "un\u200Bseen",
+                "turned\u202Eround", "mail to bob@example.invalid", "see https://example.invalid/4711")) {
+            assertThrows(IllegalArgumentException.class,
+                () -> new OperatorSetupRequest("admin@example.invalid", "alice", odd, "met in person"), odd);
+            assertThrows(IllegalArgumentException.class,
+                () -> new OperatorSetupRequest("admin@example.invalid", "alice", "lost the phone", odd), odd);
+        }
+        assertEquals("alice@example.invalid", new OperatorSetupRequest("admin@example.invalid",
+            "alice@example.invalid", "lost the phone", "met in person").operator(), "a host may name them so");
+        for (String odd : Arrays.asList(null, "", " ", "x".repeat(300) + "@example.invalid")) {
+            assertThrows(IllegalArgumentException.class,
+                () -> new OperatorSetupRequest(odd, "alice", "lost the phone", "met in person"), odd);
+        }
     }
 
     /** An issuer from before 3.4.0 refuses a platform login: it does not sign something else in its place. */

@@ -28,9 +28,11 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 
 import io.brix.platform.audit.api.PlatformAuditActions;
+import io.brix.platform.identity.entity.PlatformPasskey;
 import io.brix.platform.identity.event.IdentityAuditFact;
 import io.brix.platform.identity.event.IdentityAuditFactRecordedEvent;
 import io.runtime.sdk.capability.EventBusCapability;
+import io.runtime.sdk.capability.IdentityAccountCapability.OperatorSetupRequest;
 import io.runtime.sdk.security.RequestMetadataMasking;
 
 /**
@@ -142,7 +144,39 @@ public final class IdentityAuditFacts {
             String targetId,
             String reasonCode,
             String clientAddress) {
-        publish(action, actorIdentityId, targetType, targetId, reasonCode, null, clientAddress);
+        publish(action, actorIdentityId, targetType, targetId, null, reasonCode, null, clientAddress, null);
+    }
+
+    /**
+     * Publishes what somebody did with a passkey of theirs, in the current identity unit of work. The record has the
+     * name that they gave it: once it is removed, nothing else says which one it was.
+     *
+     * @param action audit action id
+     * @param passkey the passkey
+     * @param reasonCode stable reason
+     * @param clientAddress client address of the request; only its masked network prefix is published
+     */
+    void recordPasskey(String action, PlatformPasskey passkey, String reasonCode, String clientAddress) {
+        publish(action, passkey.getIdentityId(), "PASSKEY", String.valueOf(passkey.getId()), passkey.getLabel(),
+            reasonCode, null, clientAddress, null);
+    }
+
+    /**
+     * Publishes what became of an operator's request, in the current identity unit of work. An operator is no identity
+     * of the platform, so the record has no actor but their name, and why they asked and how they made sure of the
+     * person (super-admin §5). They come with a key of their own, so each refusal is recorded.
+     *
+     * @param action audit action id
+     * @param targetType type of the affected resource
+     * @param targetId id of the affected resource, or {@code null} when it is not known
+     * @param reasonCode stable reason
+     * @param errorCode stable code of why it was refused, or {@code null} when it was done
+     * @param request what the operator asked for; its mail address is not published
+     */
+    void recordForOperator(String action, String targetType, String targetId, String reasonCode, String errorCode,
+                           OperatorSetupRequest request) {
+        publish(action, null, targetType, targetId, null, reasonCode, errorCode, null,
+            new IdentityAuditFact.OperatorRequest(request.operator(), request.reason(), request.confirmation()));
     }
 
     /**
@@ -193,12 +227,12 @@ public final class IdentityAuditFacts {
         int number = refusals.computeIfAbsent(List.of(action, apart), kind -> new Refusals())
             .next(now.getAsLong() / MINUTE);
         if (number <= REFUSALS_ONE_BY_ONE) {
-            publish(action, actorIdentityId, targetType, targetId, reasonCode, errorCode, clientAddress);
+            publish(action, actorIdentityId, targetType, targetId, null, reasonCode, errorCode, clientAddress, null);
         } else if (number == REFUSALS_ONE_BY_ONE + 1) {
             log.warn("[PlatformIdentity] more than {} attempts were refused within a minute: action={}; the platform "
                 + "audit has one record for the others of that minute, and only this log has each",
                 REFUSALS_ONE_BY_ONE, action);
-            publish(action, null, targetType, null, reasonCode, ERROR_FURTHER_REFUSALS, clientAddress);
+            publish(action, null, targetType, null, null, reasonCode, ERROR_FURTHER_REFUSALS, clientAddress, null);
         }
     }
 
@@ -218,20 +252,23 @@ public final class IdentityAuditFacts {
         }
     }
 
-    private void publish(String action, Long actorIdentityId, String targetType, String targetId, String reasonCode,
-                         String errorCode, String clientAddress) {
+    private void publish(String action, Long actorIdentityId, String targetType, String targetId, String targetName,
+                         String reasonCode, String errorCode, String clientAddress,
+                         IdentityAuditFact.OperatorRequest operatorRequest) {
         outbox.publishIntegration(new IdentityAuditFactRecordedEvent(new IdentityAuditFact(
             action,
             actorIdentityId,
             EXECUTION_IDENTITY,
             targetType,
             targetId,
+            targetName,
             List.of(),
             errorCode == null,
             Objects.requireNonNull(reasonCode, "reasonCode must not be null"),
             errorCode,
             currentTraceId(),
-            RequestMetadataMasking.maskAddress(clientAddress))));
+            RequestMetadataMasking.maskAddress(clientAddress),
+            operatorRequest)));
     }
 
     private static String currentTraceId() {

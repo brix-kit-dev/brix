@@ -168,6 +168,7 @@ class PlatformAccountTest {
         String row = DATABASE.query("SELECT id FROM sys_platform_passkey WHERE credential_id = 'key'");
         assertEquals(List.of("PASSKEY_REGISTERED " + administrator + " PASSKEY " + row + " platform-account null "
             + MASKED_ADDRESS), audited(1));
+        assertEquals("The key", lastTargetName());
         assertTrue(signIn("laptop"));
         assertTrue(signIn("key"));
 
@@ -189,6 +190,7 @@ class PlatformAccountTest {
 
         assertEquals(List.of("PASSKEY_REMOVED " + administrator + " PASSKEY " + row + " platform-account null "
             + MASKED_ADDRESS), audited(1));
+        assertEquals("The laptop", lastTargetName(), "nothing else says any more which one it was");
         assertFalse(signIn("laptop"));
         assertEquals(Optional.empty(), owner.findPlatformPasskey("laptop"), "so no session of it is renewed either");
         assertTrue(signIn("key"));
@@ -370,6 +372,10 @@ class PlatformAccountTest {
         assertEquals(PlatformAccountOutcome.NOT_VERIFIED, without.removePlatformPasskey("laptop", "key", ADDRESS));
         assertEquals(PlatformAccountOutcome.NOT_VERIFIED,
             without.replacePlatformRecoveryCodes("laptop", List.of(), ADDRESS));
+    }
+
+    private String lastTargetName() {
+        return audit.facts().get(audit.facts().size() - 1).targetName();
     }
 
     /** Not one of the three changes, and each time the audit says so; {@code target} is whose passkey it is. */

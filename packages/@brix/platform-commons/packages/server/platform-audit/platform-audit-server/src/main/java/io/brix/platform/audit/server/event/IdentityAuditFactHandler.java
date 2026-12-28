@@ -15,6 +15,8 @@
  */
 package io.brix.platform.audit.server.event;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -58,7 +60,21 @@ public final class IdentityAuditFactHandler implements EventHandler<IdentityAudi
             fact.errorCode(),
             fact.traceId() != null ? fact.traceId() : invocation.trace().traceId(),
             fact.sourceIp(),
-            null), event.occurredAt());
+            null), contextOf(fact), event.occurredAt());
         return CompletableFuture.completedFuture(null);
+    }
+
+    /** What no other column has: the target's name, and the operator, who is no identity of the platform (§5). */
+    private static Map<String, String> contextOf(IdentityAuditFactPayload fact) {
+        Map<String, String> context = new LinkedHashMap<>();
+        if (fact.targetName() != null) {
+            context.put("targetName", fact.targetName());
+        }
+        if (fact.operatorRequest() != null) {
+            context.put("operator", fact.operatorRequest().operator());
+            context.put("reason", fact.operatorRequest().reason());
+            context.put("confirmation", fact.operatorRequest().confirmation());
+        }
+        return context.isEmpty() ? null : context;
     }
 }

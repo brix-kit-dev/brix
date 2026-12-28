@@ -41,6 +41,7 @@ class IdentityProviderLayeringTest {
                         "java..", "javax.crypto..",
                         "jakarta.servlet..",
                         "org.springframework..",
+                        "org.jspecify..",
                         "org.slf4j..",
                         "com.nimbusds..",
                         "tools.jackson..",

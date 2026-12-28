@@ -1,5 +1,5 @@
 {
   "subject": "A passkey of your platform administrator account was removed",
-  "body": "Hello,\n\nSomebody signed in and removed a passkey of your platform administrator account on its security page. Nobody can sign in with it any more, and platform console sessions that were opened with it end within 15 minutes.\n\nTime: {{time}}\nSource network: {{source}}\n\nIf it was you, there is nothing to do.\nIf it was not, ask your operators at once to disable the account, and find out which devices hold your passkeys.",
-  "variables": ["time", "source"]
+  "body": "Hello,\n\nSomebody signed in and removed a passkey of your platform administrator account on its security page. Nobody can sign in with it any more, and platform console sessions that were opened with it end within 15 minutes.\n\nRemoved passkey: {{passkey}}\nTime: {{time}}\nSource network: {{source}}\n\nIf it was you, there is nothing to do.\nIf it was not, ask your operators at once to disable the account, and find out which devices hold your passkeys.",
+  "variables": ["time", "source", "passkey"]
 }

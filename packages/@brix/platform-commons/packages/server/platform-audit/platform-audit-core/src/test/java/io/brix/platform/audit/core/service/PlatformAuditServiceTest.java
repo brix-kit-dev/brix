@@ -101,7 +101,8 @@ class PlatformAuditServiceTest {
     @SuppressWarnings("unchecked")
     void theQueryReturnsNewestFirstAndKeepsOlderRowsReadable() {
         PlatformAuditLog older = PlatformAuditLog.ownerRecord(1035351323601539072L, PlatformAuditActions.IDENTITY_ACTIVATED,
-            7L, null, "IDENTITY", "7", List.of(), true, null, null, null, null, null, PlatformAuditWriters.PLATFORM_IDENTITY);
+            7L, null, "IDENTITY", "7", List.of(), true, null, null, null, null, null, null,
+            PlatformAuditWriters.PLATFORM_IDENTITY);
         ReflectionTestUtils.setField(older, "createdAt", Instant.parse("2026-10-27T00:28:33Z"));
         when(records.findAll(any(Specification.class), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(older)));
 
@@ -170,7 +171,7 @@ class PlatformAuditServiceTest {
         when(records.save(any())).thenAnswer(call -> call.getArgument(0));
         Instant occurredAt = Instant.parse("2026-10-29T08:00:00Z");
 
-        service.recordIdentityFact(identityFact(PlatformAuditActions.IDENTITY_LOCKED, "203.0.113.0/24"), occurredAt);
+        service.recordIdentityFact(identityFact(PlatformAuditActions.IDENTITY_LOCKED, "203.0.113.0/24"), null, occurredAt);
 
         ArgumentCaptor<PlatformAuditLog> saved = ArgumentCaptor.forClass(PlatformAuditLog.class);
         verify(records).save(saved.capture());
@@ -187,7 +188,7 @@ class PlatformAuditServiceTest {
         when(ids.generate()).thenReturn("374829105938497540");
         when(records.save(any())).thenAnswer(call -> call.getArgument(0));
 
-        service.recordIdentityFact(identityFact(PlatformAuditActions.IDENTITY_LOCKED, "203.0.113.77"), Instant.now());
+        service.recordIdentityFact(identityFact(PlatformAuditActions.IDENTITY_LOCKED, "203.0.113.77"), null, Instant.now());
 
         ArgumentCaptor<PlatformAuditLog> saved = ArgumentCaptor.forClass(PlatformAuditLog.class);
         verify(records).save(saved.capture());
@@ -200,7 +201,7 @@ class PlatformAuditServiceTest {
         for (String action : Arrays.asList(PlatformAuditActions.TENANT_CREATED,
                 PlatformAuditActions.FIRST_OWNER_INVITATION_CREATED, PlatformAuditActions.SUPER_ADMIN_CREATED,
                 PlatformAuditActions.LOGIN_TENANT_DISCOVERY, "SOMETHING_ELSE", null)) {
-            assertThatThrownBy(() -> service.recordIdentityFact(identityFact(action, null), Instant.now()))
+            assertThatThrownBy(() -> service.recordIdentityFact(identityFact(action, null), null, Instant.now()))
                 .isInstanceOfSatisfying(PlatformAuditRejectedException.class,
                     rejected -> assertThat(rejected.code()).isEqualTo(PlatformAuditRejectedException.ACTION_REFUSED));
         }
@@ -212,7 +213,7 @@ class PlatformAuditServiceTest {
         RecordPlatformAuditCommand freeText = new RecordPlatformAuditCommand(PlatformAuditActions.IDENTITY_ACTIVATED, 7L,
             "platform-identity", "IDENTITY", "7", List.of(), true, "Identity activated.", null, "trace-0001-abcd", null, null);
 
-        assertThatThrownBy(() -> service.recordIdentityFact(freeText, Instant.now()))
+        assertThatThrownBy(() -> service.recordIdentityFact(freeText, null, Instant.now()))
             .isInstanceOfSatisfying(PlatformAuditRejectedException.class,
                 rejected -> assertThat(rejected.code()).isEqualTo(PlatformAuditRejectedException.FIELD_INVALID));
         verify(records, never()).save(any());

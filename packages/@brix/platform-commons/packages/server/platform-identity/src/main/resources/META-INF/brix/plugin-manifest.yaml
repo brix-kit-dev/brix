@@ -37,8 +37,8 @@ events:
   # is published from P4c on, the invitee setup from P4d on.
   publishes:
     - eventType: IdentityAuditFactRecorded
-      schemaRef: brix://schemas/platform-identity/identity-audit-fact/1.0.0
-      version: 1.0.0
+      schemaRef: brix://schemas/platform-identity/identity-audit-fact/1.1.0
+      version: 1.1.0
       reliability: CRITICAL
     - eventType: FirstOwnerInviteeSetupCompleted
       schemaRef: brix://schemas/platform-identity/first-owner-invitee-setup-completed/1.0.0

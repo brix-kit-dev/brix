@@ -396,6 +396,7 @@ class TestCapabilities {
         volatile boolean platformAuditFails;
         /** The setup links of the platform administrator that work, and the setups that were completed. */
         final Set<String> platformLinks = ConcurrentHashMap.newKeySet();
+        final List<OperatorSetupRequest> operatorRequests = new CopyOnWriteArrayList<>();
         final List<PlatformSetupCompletion> platformSetups = new CopyOnWriteArrayList<>();
         /** The administrator's recovery codes, and the one that a link was asked for with. */
         final Set<String> recoveryCodes = ConcurrentHashMap.newKeySet();
@@ -403,7 +404,7 @@ class TestCapabilities {
         /** Runs after a setup was completed, for an answer that is lost. */
         volatile Runnable afterPlatformSetup = () -> { };
         volatile Runnable whileALinkIsAskedFor = () -> { };
-        /** The trace that the log context had whenever a setup was opened. */
+        /** The trace that the log context had whenever a setup was opened, or an operator asked for a link. */
         final List<String> setupTraces = new CopyOnWriteArrayList<>();
 
         @Override
@@ -578,6 +579,19 @@ class TestCapabilities {
                 codesOfLinks.put(link, recoveryCode);
             }
             return right;
+        }
+
+        /** Like the identity Owner: an operator hears whether there is somebody to set up, and nothing of the link. */
+        @Override
+        public boolean sendPlatformSetupLink(OperatorSetupRequest request) {
+            setupTraces.add(String.valueOf(MDC.get("traceId")));
+            whileALinkIsAskedFor.run();
+            findIdentityById(ADMIN_ID);
+            if (!ADMIN_EMAIL.equals(request.email())) {
+                return false;
+            }
+            operatorRequests.add(request);
+            return true;
         }
 
         /** Like the identity Owner: a link works once, for an administrator with an active grant. */

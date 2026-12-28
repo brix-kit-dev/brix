@@ -26,9 +26,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.function.Supplier;
 
 import io.brix.platform.audit.api.PlatformAuditActions;
-import io.brix.platform.identity.entity.PlatformPasskey;
 import io.brix.platform.identity.repository.IdentityRepository;
-import io.brix.platform.identity.repository.PlatformPasskeyRepository;
 import io.brix.platform.identity.service.IdentityAuditFacts;
 import io.brix.platform.identity.service.PlatformCredentials;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSessionEnd;
@@ -53,20 +51,16 @@ public final class SecurityNoticeHandler implements EventHandler<IdentityAuditFa
         DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'").withZone(ZoneOffset.UTC);
 
     private final IdentityRepository identities;
-    private final PlatformPasskeyRepository passkeys;
     private final Supplier<NotificationCapability> notifications;
 
     /**
      * Creates the handler.
      *
      * @param identities the owner's identities, for the address of the mail
-     * @param passkeys the owner's passkeys, for the name that the administrator gave the one that was used
      * @param notifications sends the mail; asked only when there is one to send
      */
-    public SecurityNoticeHandler(IdentityRepository identities, PlatformPasskeyRepository passkeys,
-                                 Supplier<NotificationCapability> notifications) {
+    public SecurityNoticeHandler(IdentityRepository identities, Supplier<NotificationCapability> notifications) {
         this.identities = Objects.requireNonNull(identities, "identities must not be null");
-        this.passkeys = Objects.requireNonNull(passkeys, "passkeys must not be null");
         this.notifications = Objects.requireNonNull(notifications, "notifications must not be null");
     }
 
@@ -89,7 +83,7 @@ public final class SecurityNoticeHandler implements EventHandler<IdentityAuditFa
         boolean onAccountPage = IdentityAuditFacts.REASON_PLATFORM_ACCOUNT.equals(fact.reasonCode());
         switch (fact.action()) {
             case PlatformAuditActions.SUPER_ADMIN_LOGIN_SUCCESS -> send(fact.actorIdentityId(),
-                NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SIGNED_IN, withPasskey(when, fact.targetId()));
+                NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SIGNED_IN, withPasskey(when, fact));
             case PlatformAuditActions.SUPER_ADMIN_LOGOUT -> {
                 if (PlatformCredentials.codeOf(PlatformSessionEnd.REFRESH_TOKEN_REPLAYED).equals(fact.reasonCode())) {
                     send(Long.valueOf(fact.targetId()), NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SESSION_ENDED,
@@ -103,21 +97,23 @@ public final class SecurityNoticeHandler implements EventHandler<IdentityAuditFa
             case PlatformAuditActions.PASSKEY_REGISTERED -> {
                 if (onAccountPage) {
                     send(fact.actorIdentityId(), NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_PASSKEY_ADDED,
-                        withPasskey(when, fact.targetId()));
+                        withPasskey(when, fact));
                 }
             }
             case PlatformAuditActions.PASSKEY_REMOVED -> {
                 if (onAccountPage) {
-                    send(fact.actorIdentityId(), NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_PASSKEY_REMOVED, when);
+                    send(fact.actorIdentityId(), NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_PASSKEY_REMOVED,
+                        withPasskey(when, fact));
                 }
             }
             default -> { }
         }
     }
 
-    private Map<String, String> withPasskey(Map<String, String> when, String passkey) {
+    /** With the name that the administrator gave the passkey; a fact of version 1.0.0 does not have it. */
+    private static Map<String, String> withPasskey(Map<String, String> when, IdentityAuditFact fact) {
         Map<String, String> variables = new HashMap<>(when);
-        variables.put("passkey", passkeys.findById(Long.valueOf(passkey)).map(PlatformPasskey::getLabel).orElse("-"));
+        variables.put("passkey", Objects.requireNonNullElse(fact.targetName(), "-"));
         return variables;
     }
 

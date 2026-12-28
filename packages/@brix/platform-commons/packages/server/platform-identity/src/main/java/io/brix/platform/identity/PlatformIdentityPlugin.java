@@ -8,7 +8,6 @@ package io.brix.platform.identity;
 
 import io.brix.platform.identity.event.SecurityNoticeHandler;
 import io.brix.platform.identity.repository.IdentityRepository;
-import io.brix.platform.identity.repository.PlatformPasskeyRepository;
 import io.runtime.sdk.capability.NotificationCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.plugin.BrixHealth;
@@ -34,7 +33,6 @@ public final class PlatformIdentityPlugin implements BrixPlugin {
             HANDLER_SECURITY_NOTICE,
             context -> new SecurityNoticeHandler(
                 context.require(PersistenceCapability.class).repository(IdentityRepository.class),
-                context.require(PersistenceCapability.class).repository(PlatformPasskeyRepository.class),
                 () -> context.find(NotificationCapability.class).orElseThrow(() -> new IllegalStateException(
                     "The Host has no NotificationCapability, so platform administrators cannot be told by mail"))));
     }

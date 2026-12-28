@@ -309,7 +309,7 @@ class PlatformCredentialsTest {
         IdentityAuditFact login = audit.facts().get(1);
         assertEquals("SUPER_ADMIN_LOGIN_SUCCESS " + administrator + " " + passkeyOf(administrator, "id")
             + " true passkey null " + MASKED_ADDRESS, summary(login));
-        assertEquals("PASSKEY", login.targetType(), "which of their passkeys it was");
+        assertEquals("PASSKEY Laptop", login.targetType() + " " + login.targetName(), "which of their passkeys it was");
     }
 
     /** WebAuthn Level 3 §7.2: a counter that does not grow may come from a copy of the passkey. */

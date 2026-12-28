@@ -96,7 +96,9 @@ public final class EventSchemaContract {
         assertEquals(components.keySet(), new LinkedHashSet<>(properties.propertyNames()),
             resource + " names exactly the fields of " + payload.getSimpleName());
         components.forEach((name, type) -> {
-            Set<String> types = names(properties.path(name).path("type"));
+            JsonNode property = properties.path(name);
+            // A property that refers to another schema is an object, and the sample is checked against that one too.
+            Set<String> types = property.has("$ref") ? Set.of("object") : names(property.path("type"));
             assertTrue(types.contains(jsonType(type)), resource + " gives " + name + " the JSON type " + jsonType(type));
             if (type.isPrimitive()) {
                 assertTrue(required.contains(name), resource + " requires " + name + ", which is never null");

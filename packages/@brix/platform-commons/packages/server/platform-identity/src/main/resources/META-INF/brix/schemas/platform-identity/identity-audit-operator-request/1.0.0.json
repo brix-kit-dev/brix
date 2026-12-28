@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-identity/identity-audit-operator-request/1.0.0",
+  "title": "What an operator of the host asked the identity owner for",
+  "description": "Who asked, why, and how they made sure of the person. The two texts are personal data: the owner refuses what looks like a mail address or a link, but what else an operator writes there stays. x-brix-classification marks each field (root BRX-RS-SECURITY-008, DATA-046).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "operator",
+    "reason",
+    "confirmation"
+  ],
+  "properties": {
+    "operator": { "type": "string", "maxLength": 200, "x-brix-classification": "operational" },
+    "reason": { "type": "string", "maxLength": 200, "x-brix-classification": "personal" },
+    "confirmation": { "type": "string", "maxLength": 200, "x-brix-classification": "personal" }
+  }
+}

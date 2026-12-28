@@ -83,6 +83,7 @@ public class PlatformNotificationAutoConfiguration {
                     NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_INITIAL,
                     NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_PASSWORD_RESET,
                     NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_RECOVERY,
+                    NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_OPERATOR,
                     NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SIGNED_IN,
                     NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SESSION_ENDED,
                     NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SETUP_COMPLETED,

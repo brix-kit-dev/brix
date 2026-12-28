@@ -17,7 +17,9 @@ import jakarta.servlet.SessionTrackingMode;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.actuate.endpoint.web.annotation.WebEndpoint;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -26,6 +28,7 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.boot.web.servlet.ServletContextInitializer;
 import org.springframework.boot.web.servlet.ServletListenerRegistrationBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.env.Environment;
 import org.springframework.http.MediaType;
@@ -90,6 +93,7 @@ import io.infra.adapter.identity.provider.login.PlatformAccountController;
 import io.infra.adapter.identity.provider.login.PlatformLoginController;
 import io.infra.adapter.identity.provider.login.PlatformRecoveryController;
 import io.infra.adapter.identity.provider.login.PlatformSetupController;
+import io.infra.adapter.identity.provider.management.PlatformSetupEndpoint;
 import io.infra.adapter.identity.provider.support.ContextSwitchIntents;
 import io.infra.adapter.identity.provider.support.EncryptedStateStore;
 import io.infra.adapter.identity.provider.support.LoginSessionRevocations;
@@ -445,6 +449,17 @@ public class IdentityProviderAutoConfiguration {
         String issuer = properties.requireIssuerOrigin();
         return new PlatformAccountController(identities, issuer, properties.getPlatformConsole().requireRpId(issuer),
                 properties.getPlatformConsole().getAppPath(), properties.getLogin().getSetupTimeout(), CLOCK);
+    }
+
+    /** What an operator can do for platform administrators, on a host that has actuator. */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(WebEndpoint.class)
+    static class Management {
+
+        @Bean
+        PlatformSetupEndpoint identityProviderPlatformSetupEndpoint(IdentityAccountCapability identities) {
+            return new PlatformSetupEndpoint(identities);
+        }
     }
 
     @Bean
