@@ -28,6 +28,8 @@ public enum LoginCookie {
 
     /** The query of the authorization request that the login continues with. */
     REQUEST("__Host-brix-idp-request"),
+    /** The same for a login to the platform console, so that neither login continues with the other's. */
+    PLATFORM_REQUEST("__Host-brix-idp-platform-request"),
     /** The identifier that the caller gave. */
     IDENTIFIER("__Host-brix-idp-identifier");
 

@@ -74,6 +74,10 @@ class TestCapabilities {
     static final String INVITEE_EMAIL = "invitee@clinic.test";
     static final String SETUP_TOKEN = "setup-token-0123456789abcdefghijklmn";
     static final String INVITEE_INVITATION_TOKEN = "invitation-token-invitee-0123456789";
+    /** A platform administrator without a tenant. */
+    static final long ADMIN_ID = 26L;
+    static final long ADMIN_TOKEN_VERSION = 2L;
+    static final String ADMIN_EMAIL = "admin@example.test";
 
     private static String context(String seed) {
         return UUID.nameUUIDFromBytes(seed.getBytes(StandardCharsets.UTF_8)).toString();
@@ -248,6 +252,22 @@ class TestCapabilities {
         }
 
         @Override
+        public IssuedToken issuePlatformAccessToken(PlatformAccessTokenRequest request,
+                                                    AuthenticationContext authentication) {
+            Map<String, Object> claims = new LinkedHashMap<>();
+            claims.put("iss", "brix-auth-center");
+            claims.put("sub", String.valueOf(request.identityId()));
+            claims.put("aud", "brix-platform-api");
+            claims.put("token_type", "access");
+            claims.put("role", "platform-admin");
+            claims.put("scope", "PLATFORM");
+            claims.put("platform_role", request.platformRole());
+            claims.put("tv", request.tokenVersion());
+            putAuthentication(claims, authentication);
+            return sign(claims);
+        }
+
+        @Override
         public IssuedToken issueOidcIdToken(OidcIdTokenRequest request) {
             Map<String, Object> claims = new LinkedHashMap<>();
             claims.put("iss", request.issuer());
@@ -346,6 +366,9 @@ class TestCapabilities {
         volatile String inviteeStatus = "PENDING_SETUP";
         volatile String inviteePasswordHash;
         volatile boolean inviteeEnrolled;
+        /** The platform administrator's identity, and the identities with an active grant. */
+        volatile String adminStatus = "ACTIVE";
+        final Set<Long> administrators = ConcurrentHashMap.newKeySet();
 
         @Override
         public Optional<IdentityRecord> findIdentityByEmail(String email) {
@@ -381,6 +404,10 @@ class TestCapabilities {
             if (Long.valueOf(INVITEE_ID).equals(id)) {
                 return Optional.of(new IdentityRecord(INVITEE_ID, INVITEE_EMAIL, "invitee", inviteePasswordHash,
                         inviteeStatus, false, 1L));
+            }
+            if (Long.valueOf(ADMIN_ID).equals(id)) {
+                return Optional.of(new IdentityRecord(ADMIN_ID, ADMIN_EMAIL, "admin", null, adminStatus, false,
+                        ADMIN_TOKEN_VERSION));
             }
             return Optional.empty();
         }
@@ -470,7 +497,9 @@ class TestCapabilities {
 
         @Override
         public Optional<PlatformAdminRecord> findActivePlatformAdmin(Long identityId) {
-            return Optional.empty();
+            return administrators.contains(identityId)
+                    ? Optional.of(new PlatformAdminRecord(5L, identityId, "PLATFORM_SUPER_ADMIN", false))
+                    : Optional.empty();
         }
     }
 

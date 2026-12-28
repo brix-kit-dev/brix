@@ -18,6 +18,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.context.SecurityContextHolderStrategy;
+import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -39,6 +40,8 @@ import io.runtime.sdk.capability.TenantAccessCapability.TenantMembershipRecord;
  *       session ({@link ContextSwitchIntents}) and it is an active Actor context of the same
  *       identity (multi-tenant T-26, identity-auth {@code BRX-IA-FLOW-004}). Otherwise the login
  *       keeps its context and {@link ClientPolicyValidator} refuses the request.</li>
+ *   <li>An authorization request of the platform console only knows the {@link PlatformLogin}, which
+ *       it uses up. The staff login of the same browser neither helps nor changes.</li>
  * </ul>
  *
  * @since 3.2.0
@@ -73,7 +76,11 @@ public final class HostedLoginSessionFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         Authentication current = holder.getContext().getAuthentication();
-        if (current instanceof HostedLoginAuthentication login) {
+        if (isPlatformAuthorizationRequest(request)) {
+            SecurityContext onlyHere = holder.createEmptyContext();
+            PlatformLogin.take(request, clock.instant()).ifPresent(onlyHere::setAuthentication);
+            holder.setContext(onlyHere);
+        } else if (current instanceof HostedLoginAuthentication login) {
             if (ended(login)) {
                 endLoginSession(request, login);
             } else if (isAuthorizationRequest(request)) {
@@ -121,6 +128,11 @@ public final class HostedLoginSessionFilter extends OncePerRequestFilter {
         repository.saveContext(context, request, response);
         audit.info("event=identity.context.switched identity={} tenant={}", login.getIdentityId(),
                 membership.get().tenantId());
+    }
+
+    static boolean isPlatformAuthorizationRequest(HttpServletRequest request) {
+        return isAuthorizationRequest(request)
+                && ConsoleClient.PLATFORM.clientId().equals(request.getParameter(OAuth2ParameterNames.CLIENT_ID));
     }
 
     static boolean isAuthorizationRequest(HttpServletRequest request) {

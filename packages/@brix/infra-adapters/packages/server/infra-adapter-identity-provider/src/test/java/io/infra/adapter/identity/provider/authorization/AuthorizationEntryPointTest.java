@@ -23,7 +23,9 @@ class AuthorizationEntryPointTest {
     private static final int MOST_OF_A_COOKIE = 4096;
 
     private final AuthorizationEntryPoint entryPoint = new AuthorizationEntryPoint(
-            (request, response, exception) -> response.setStatus(HttpServletResponse.SC_FOUND), Duration.ofMinutes(10));
+            (request, response, exception) -> response.setStatus(HttpServletResponse.SC_FOUND),
+            (request, response, exception) -> { throw new AssertionError("not the platform console's"); },
+            Duration.ofMinutes(10));
 
     @Test
     void theBrowserKeepsTheQuery() throws Exception {

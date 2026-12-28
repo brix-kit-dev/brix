@@ -25,29 +25,32 @@ import org.springframework.security.oauth2.server.authorization.token.OAuth2Toke
 import io.infra.adapter.identity.provider.support.LoginSessionRevocations;
 import io.runtime.sdk.capability.IdentityAccountCapability;
 import io.runtime.sdk.capability.IdentityAccountCapability.IdentityRecord;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformAdminRecord;
 import io.runtime.sdk.capability.JwtIssuerCapability;
 import io.runtime.sdk.capability.JwtIssuerCapability.ActorTokenRequest;
 import io.runtime.sdk.capability.JwtIssuerCapability.IssuedToken;
 import io.runtime.sdk.capability.JwtIssuerCapability.OidcIdTokenRequest;
+import io.runtime.sdk.capability.JwtIssuerCapability.PlatformAccessTokenRequest;
 import io.runtime.sdk.capability.TenantAccessCapability;
 import io.runtime.sdk.capability.TenantAccessCapability.TenantMembershipRecord;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Issues the tokens of the {@code tenant-console} client by delegating signing to the Layer 2A
- * {@link JwtIssuerCapability}, so the Dispatcher validates them like every other Actor token.
+ * Issues the tokens of the consoles ({@link ConsoleClient}) by delegating signing to the Layer 2A
+ * {@link JwtIssuerCapability}, so the Dispatcher validates them like every other token.
  *
- * <p>Before every access or ID token the identity and the selected membership are read again
- * through Layer 2A contracts; a disabled identity, a membership that is no longer active or a
- * revoked login session ends the authorization ({@code invalid_grant}); the temporary lock of
- * another entry does not (root {@code BRX-RS-SECURITY-014}). Access tokens carry the Actor claims of
- * multi-tenant §8 plus {@code acr}, {@code amr}, {@code auth_time} and {@code sid} and no
- * permission list (multi-tenant T-30). Refresh tokens are opaque random values.</p>
+ * <p>Before every access or ID token the identity is read again through Layer 2A contracts, and what
+ * the login is for: the selected membership, or the platform administrator's grant. A disabled
+ * identity, a membership or a grant that is no longer active or a revoked login session ends the
+ * authorization ({@code invalid_grant}); the temporary lock of another entry does not (root
+ * {@code BRX-RS-SECURITY-014}). Access tokens carry {@code acr}, {@code amr}, {@code auth_time} and
+ * {@code sid} next to the Actor claims of multi-tenant §8, without a permission list (multi-tenant
+ * T-30), or the platform claims of super-admin §7. Refresh tokens are opaque random values.</p>
  *
  * @since 3.2.0
  */
-public final class ActorTokenGenerator implements OAuth2TokenGenerator<OAuth2Token> {
+public final class ConsoleTokenGenerator implements OAuth2TokenGenerator<OAuth2Token> {
 
     static final OAuth2TokenType ID_TOKEN = new OAuth2TokenType(OidcParameterNames.ID_TOKEN);
     private static final String IDENTITY_ACTIVE = "ACTIVE";
@@ -61,9 +64,9 @@ public final class ActorTokenGenerator implements OAuth2TokenGenerator<OAuth2Tok
     private final JsonMapper json;
     private final OAuth2RefreshTokenGenerator refreshTokens = new OAuth2RefreshTokenGenerator();
 
-    public ActorTokenGenerator(JwtIssuerCapability issuer, IdentityAccountCapability identities,
-                               TenantAccessCapability tenants, LoginSessionRevocations revocations,
-                               String issuerUri, JsonMapper json) {
+    public ConsoleTokenGenerator(JwtIssuerCapability issuer, IdentityAccountCapability identities,
+                                 TenantAccessCapability tenants, LoginSessionRevocations revocations,
+                                 String issuerUri, JsonMapper json) {
         this.issuer = Objects.requireNonNull(issuer, "issuer must not be null");
         this.identities = Objects.requireNonNull(identities, "identities must not be null");
         this.tenants = Objects.requireNonNull(tenants, "tenants must not be null");
@@ -82,56 +85,77 @@ public final class ActorTokenGenerator implements OAuth2TokenGenerator<OAuth2Tok
         if (!accessToken && !ID_TOKEN.equals(type)) {
             return null;
         }
-        HostedLoginAuthentication principal = principalOf(context.getPrincipal());
-        if (revocations.isRevoked(principal.getSid())) {
+        HostedLoginAuthentication login = loginOf(context);
+        if (revocations.isRevoked(login.getSid())) {
             throw invalidGrant("The login session has ended");
         }
-        IdentityRecord identity = activeIdentity(principal);
-        TenantMembershipRecord membership = activeMembership(principal);
-        if (accessToken) {
-            IssuedToken token = issuer.issueActorAccessToken(new ActorTokenRequest(
-                    identity.id(), identity.email(), identity.username(),
-                    membership.tenantId(), membership.memberId(), membership.memberType(),
-                    List.of(membership.memberType()), identity.tokenVersion(),
-                    membership.contextId(), membership.authzVersion()), principal.authenticationContext());
-            return new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, token.value(),
-                    token.issuedAt(), token.expiresAt(), context.getAuthorizedScopes());
+        IdentityRecord identity = activeIdentity(login);
+        if (HostedLoginAuthentication.CONTEXT_PLATFORM.equals(login.getContextKind())) {
+            PlatformAdminRecord administrator = activeAdministrator(login);
+            return accessToken
+                    ? bearer(context, issuer.issuePlatformAccessToken(new PlatformAccessTokenRequest(
+                            identity.id(), identity.email(), identity.username(), administrator.adminRole(),
+                            identity.tokenVersion()), login.authenticationContext()))
+                    : idToken(context, login, identity, Map.of());
         }
-        Map<String, Object> contextClaims = new LinkedHashMap<>();
+        TenantMembershipRecord membership = activeMembership(login);
+        return accessToken
+                ? bearer(context, issuer.issueActorAccessToken(new ActorTokenRequest(
+                        identity.id(), identity.email(), identity.username(),
+                        membership.tenantId(), membership.memberId(), membership.memberType(),
+                        List.of(membership.memberType()), identity.tokenVersion(),
+                        membership.contextId(), membership.authzVersion()), login.authenticationContext()))
+                : idToken(context, login, identity, Map.of(
+                        "cid", membership.contextId(), "tid", String.valueOf(membership.tenantId())));
+    }
+
+    private static OAuth2AccessToken bearer(OAuth2TokenContext context, IssuedToken token) {
+        return new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, token.value(),
+                token.issuedAt(), token.expiresAt(), context.getAuthorizedScopes());
+    }
+
+    private Jwt idToken(OAuth2TokenContext context, HostedLoginAuthentication login, IdentityRecord identity,
+                        Map<String, Object> tenantContext) {
+        Map<String, Object> contextClaims = new LinkedHashMap<>(tenantContext);
         if (context.getAuthorizedScopes().contains("email") && identity.email() != null) {
             contextClaims.put("email", identity.email());
         }
         if (context.getAuthorizedScopes().contains("profile") && identity.username() != null) {
             contextClaims.put("preferred_username", identity.username());
         }
-        contextClaims.put("ctx", principal.getContextKind());
-        contextClaims.put("cid", membership.contextId());
-        contextClaims.put("tid", String.valueOf(membership.tenantId()));
-        IssuedToken token = issuer.issueOidcIdToken(new OidcIdTokenRequest(
-                issuerUri, principal.getName(), context.getRegisteredClient().getClientId(),
-                nonceOf(context), principal.authenticationContext(), contextClaims));
-        return toJwt(token);
+        contextClaims.put("ctx", login.getContextKind());
+        return toJwt(issuer.issueOidcIdToken(new OidcIdTokenRequest(
+                issuerUri, login.getName(), context.getRegisteredClient().getClientId(),
+                nonceOf(context), login.authenticationContext(), contextClaims)));
     }
 
-    private static HostedLoginAuthentication principalOf(Authentication principal) {
+    /** The login behind the authorization; no client gets tokens for another client's kind of login. */
+    private static HostedLoginAuthentication loginOf(OAuth2TokenContext context) {
+        Authentication principal = context.getPrincipal();
         if (principal instanceof HostedLoginAuthentication login
-                && HostedLoginAuthentication.CONTEXT_ACTOR.equals(login.getContextKind())) {
+                && ConsoleClient.of(context.getRegisteredClient().getClientId())
+                        .filter(client -> client.takes(login)).isPresent()) {
             return login;
         }
-        throw invalidGrant("The authorization was not granted by a hosted Actor login");
+        throw invalidGrant("The authorization was not granted by a login for this client");
     }
 
-    private IdentityRecord activeIdentity(HostedLoginAuthentication principal) {
-        return identities.findIdentityById(principal.getIdentityId())
+    private IdentityRecord activeIdentity(HostedLoginAuthentication login) {
+        return identities.findIdentityById(login.getIdentityId())
                 .filter(identity -> IDENTITY_ACTIVE.equals(identity.status()))
                 .orElseThrow(() -> invalidGrant("The identity is no longer active"));
     }
 
-    private TenantMembershipRecord activeMembership(HostedLoginAuthentication principal) {
-        return tenants.findMembershipByContext(principal.getTenantId(), principal.getContextId())
+    private PlatformAdminRecord activeAdministrator(HostedLoginAuthentication login) {
+        return identities.findActivePlatformAdmin(login.getIdentityId())
+                .orElseThrow(() -> invalidGrant("The identity no longer administers the platform"));
+    }
+
+    private TenantMembershipRecord activeMembership(HostedLoginAuthentication login) {
+        return tenants.findMembershipByContext(login.getTenantId(), login.getContextId())
                 .filter(membership -> MEMBERSHIP_ACTIVE.equals(membership.status()))
-                .filter(membership -> principal.getIdentityId().equals(membership.identityId()))
-                .filter(membership -> principal.getTenantId().equals(membership.tenantId()))
+                .filter(membership -> login.getIdentityId().equals(membership.identityId()))
+                .filter(membership -> login.getTenantId().equals(membership.tenantId()))
                 .orElseThrow(() -> invalidGrant("The selected tenant context is no longer active"));
     }
 

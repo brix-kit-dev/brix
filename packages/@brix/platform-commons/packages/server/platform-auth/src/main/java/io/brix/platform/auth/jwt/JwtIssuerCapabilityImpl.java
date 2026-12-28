@@ -114,6 +114,7 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
      * value.
      */
     private static final String SCOPE_BOOTSTRAP = "BOOTSTRAP";
+    private static final String SCOPE_PLATFORM = "PLATFORM";
 
     private static final List<String> IDENTITY_TOKEN_ACTIONS =
             List.of("select_context", "register_tenant", "first_owner_accept");
@@ -161,6 +162,26 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
         claims.put(CLAIM_ROLES, request.roles());
         // multi-tenant 5.1 T-30: tenant tokens carry no permission list; the Runtime
         // grant table expands the verified mtype on every request.
+        putAuthentication(claims, authentication);
+        return sign(claims, sessionTokenLifetimeSeconds());
+    }
+
+    @Override
+    public IssuedToken issuePlatformAccessToken(PlatformAccessTokenRequest request,
+                                                AuthenticationContext authentication) {
+        Objects.requireNonNull(authentication, "authentication must not be null");
+        if (!AuthenticationContext.PHISHING_RESISTANT.equals(authentication.acr())) {
+            throw new IllegalArgumentException("A platform administrator authenticates with "
+                    + AuthenticationContext.PHISHING_RESISTANT + ", not " + authentication.acr());
+        }
+        Map<String, Object> claims = buildBaseClaims(
+                request.identityId(), request.username(), request.email(),
+                request.tokenVersion(), properties.getAudience());
+        claims.put(CLAIM_TOKEN_TYPE, TOKEN_TYPE_ACCESS);
+        claims.put(CLAIM_ROLE, ROLE_PLATFORM_ADMIN);
+        claims.put(CLAIM_SCOPE, SCOPE_PLATFORM);
+        claims.put(CLAIM_PLATFORM_ROLE, request.platformRole());
+        claims.put(CLAIM_PERMISSIONS, PlatformPermissions.defaultPermissionsFor(request.platformRole()));
         putAuthentication(claims, authentication);
         return sign(claims, sessionTokenLifetimeSeconds());
     }
@@ -222,7 +243,7 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
                 request.tokenVersion(), properties.getAudience());
         claims.put(CLAIM_TOKEN_TYPE, TOKEN_TYPE_ACCESS);
         claims.put(CLAIM_ROLE, ROLE_PLATFORM_ADMIN);
-        claims.put(CLAIM_SCOPE, "PLATFORM");
+        claims.put(CLAIM_SCOPE, SCOPE_PLATFORM);
         // Platform admin tokens deliberately carry no tid / mid / pid: no tenant, member or principal context.
         // The runtime refuses a tenant context on the platform's entries (super-admin BRX-SA-AUTH-001,
         // BRX-SA-TENANT-002).
@@ -247,7 +268,7 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
                 request.tokenVersion(), properties.getAudience());
         claims.put(CLAIM_TOKEN_TYPE, TOKEN_TYPE_MFA_CHALLENGE);
         claims.put(CLAIM_ROLE, ROLE_PLATFORM_ADMIN);
-        claims.put(CLAIM_SCOPE, "PLATFORM");
+        claims.put(CLAIM_SCOPE, SCOPE_PLATFORM);
         claims.put("admin_id", String.valueOf(request.adminId()));
         claims.put("admin_role", request.adminRole());
         claims.put(CLAIM_PLATFORM_ROLE, request.adminRole());

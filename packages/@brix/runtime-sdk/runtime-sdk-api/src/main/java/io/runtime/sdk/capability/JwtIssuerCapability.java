@@ -31,10 +31,11 @@ import io.runtime.sdk.annotation.Since;
  * algorithm, the key and where the key comes from are the implementation's. Each kind of token is
  * issued in one way:</p>
  * <ul>
- *   <li>an Actor's access token and the client's ID token, both with the authentication event;</li>
+ *   <li>an Actor's access token, a platform administrator's and the client's ID token, all with the
+ *       authentication event;</li>
  *   <li>the identity token, which says who somebody is and names no tenant;</li>
- *   <li>the access token of a platform administrator and the challenge between the two steps of
- *       the platform console's login, neither with a tenant;</li>
+ *   <li>the access token of the platform console's own login and the challenge between its two
+ *       steps, neither with a tenant;</li>
  *   <li>the bootstrap setup session.</li>
  * </ul>
  *
@@ -86,6 +87,29 @@ public interface JwtIssuerCapability {
      * @since 3.2.0
      */
     IssuedToken issueActorAccessToken(ActorTokenRequest request, AuthenticationContext authentication);
+
+    /**
+     * Signs the access token of a platform administrator who signed in at the hosted login
+     * (super-admin §7).
+     *
+     * <p>The token names no tenant, member or principal (super-admin {@code BRX-SA-AUTH-001}). It
+     * carries the authentication event as an Actor's token does, and the permissions that the
+     * platform's catalog gives the role. Its lifetime follows
+     * {@link #issueActorAccessToken(ActorTokenRequest, AuthenticationContext)}.</p>
+     *
+     * @param request        the administrator the token is for
+     * @param authentication how and when the administrator authenticated
+     * @return the signed token and its validity window
+     * @throws IllegalArgumentException      when the administrator did not authenticate with
+     *                                       {@link AuthenticationContext#PHISHING_RESISTANT} (root
+     *                                       S-19, super-admin {@code BRX-SA-AUTH-003})
+     * @throws UnsupportedOperationException when this issuer does not sign such a token
+     * @since 3.4.0
+     */
+    default IssuedToken issuePlatformAccessToken(PlatformAccessTokenRequest request,
+                                                 AuthenticationContext authentication) {
+        throw new UnsupportedOperationException("This issuer signs no access token for a platform login");
+    }
 
     /**
      * Signs an OpenID Connect ID token for a client of the identity protocol surface.
@@ -193,6 +217,10 @@ public interface JwtIssuerCapability {
      * @since 3.2.0
      */
     record AuthenticationContext(String acr, List<String> amr, Instant authTime, String sid) {
+
+        /** The level of a passkey or a hardware security key (identity-auth {@code BRX-IA-MFA-001}). */
+        public static final String PHISHING_RESISTANT = "brix:aal2-phr";
+
         public AuthenticationContext {
             acr = requireText(acr, "acr");
             Objects.requireNonNull(amr, "amr must not be null");
@@ -310,6 +338,30 @@ public interface JwtIssuerCapability {
             memberType = requireText(memberType, "memberType");
             roles = List.copyOf(Objects.requireNonNull(roles, "roles must not be null"));
             contextId = requireText(contextId, "contextId");
+        }
+    }
+
+    /**
+     * The platform administrator an access token of the hosted login is for.
+     *
+     * @param identityId   the administrator's identity ({@code sys_identity.id}), the token's
+     *                     {@code sub}
+     * @param email        the identity's email, or {@code null}
+     * @param username     the identity's display name, or {@code null}
+     * @param platformRole platform role (PLATFORM_SUPER_ADMIN), the token's {@code platform_role}
+     * @param tokenVersion the identity's token version, the token's {@code tv}
+     * @since 3.4.0
+     */
+    record PlatformAccessTokenRequest(
+            Long identityId,
+            String email,
+            String username,
+            String platformRole,
+            long tokenVersion
+    ) {
+        public PlatformAccessTokenRequest {
+            Objects.requireNonNull(identityId, "identityId must not be null");
+            platformRole = requireText(platformRole, "platformRole");
         }
     }
 

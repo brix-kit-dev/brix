@@ -33,6 +33,7 @@ public class IdentityProviderProperties {
     private String internalBaseUrl;
 
     private final TenantConsole tenantConsole = new TenantConsole();
+    private final PlatformConsole platformConsole = new PlatformConsole();
     private final Session session = new Session();
     private final Login login = new Login();
 
@@ -62,6 +63,10 @@ public class IdentityProviderProperties {
 
     public TenantConsole getTenantConsole() {
         return tenantConsole;
+    }
+
+    public PlatformConsole getPlatformConsole() {
+        return platformConsole;
     }
 
     public Session getSession() {
@@ -146,6 +151,32 @@ public class IdentityProviderProperties {
 
         public void setClientSecret(String clientSecret) {
             this.clientSecret = clientSecret;
+        }
+    }
+
+    /** The {@code platform-console} client (identity-auth {@code BRX-IA-CLIENT-001}). */
+    public static class PlatformConsole {
+
+        /** Client secret of the BFF, as for the tenant console. */
+        private String clientSecret;
+
+        /** After which time an administrator signs in again (identity-auth §12: 8 to 12 hours). */
+        private Duration absoluteTimeout = Duration.ofHours(12);
+
+        public String getClientSecret() {
+            return clientSecret;
+        }
+
+        public void setClientSecret(String clientSecret) {
+            this.clientSecret = clientSecret;
+        }
+
+        public Duration getAbsoluteTimeout() {
+            return absoluteTimeout;
+        }
+
+        public void setAbsoluteTimeout(Duration absoluteTimeout) {
+            this.absoluteTimeout = absoluteTimeout;
         }
     }
 

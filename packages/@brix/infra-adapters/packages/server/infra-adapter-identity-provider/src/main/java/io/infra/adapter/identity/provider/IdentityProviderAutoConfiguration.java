@@ -4,6 +4,7 @@ import java.text.ParseException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.EnumSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -47,6 +48,7 @@ import org.springframework.security.oauth2.server.authorization.settings.ClientS
 import org.springframework.security.oauth2.server.authorization.settings.OAuth2TokenFormat;
 import org.springframework.security.oauth2.server.authorization.settings.TokenSettings;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenGenerator;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
@@ -61,10 +63,11 @@ import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
 
-import io.infra.adapter.identity.provider.authorization.ActorTokenGenerator;
 import io.infra.adapter.identity.provider.authorization.AuthorizationEntryPoint;
 import io.infra.adapter.identity.provider.authorization.ClientPolicyValidator;
 import io.infra.adapter.identity.provider.authorization.ClientSecretHash;
+import io.infra.adapter.identity.provider.authorization.ConsoleClient;
+import io.infra.adapter.identity.provider.authorization.ConsoleTokenGenerator;
 import io.infra.adapter.identity.provider.authorization.HostedLoginSessionFilter;
 import io.infra.adapter.identity.provider.authorization.StateStoreAuthorizationService;
 import io.infra.adapter.identity.provider.bff.BffController;
@@ -92,8 +95,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Assembles the identity protocol surface (root {@code BRX-RS-SECURITY-011}, identity-auth
- * 1.0 §2): the embedded Spring Authorization Server, the hosted login API and pages, and the
- * BFF of the tenant console.
+ * 1.0 §2): the embedded Spring Authorization Server with the consoles as its clients
+ * ({@link ConsoleClient}), the hosted login API and pages, and the BFF of the tenant console.
  *
  * <p>It only runs when the Host Composition selects it ({@code brix.identity-provider.enabled}).
  * Its Spring Security filter chains only see the reserved prefixes {@code /oauth2/**},
@@ -111,8 +114,6 @@ import tools.jackson.databind.json.JsonMapper;
 @EnableWebSecurity
 public class IdentityProviderAutoConfiguration {
 
-    /** Client ID of the tenant console (identity-auth {@code BRX-IA-CLIENT-001}). */
-    public static final String TENANT_CONSOLE = "tenant-console";
     /** Login session cookie of the identity protocol surface. */
     public static final String LOGIN_SESSION_COOKIE = "__Host-brix-idp";
 
@@ -126,10 +127,14 @@ public class IdentityProviderAutoConfiguration {
     private static final ClientSecretHash CLIENT_SECRETS = new ClientSecretHash();
 
     @Bean
-    TenantConsoleClient identityProviderTenantConsoleClient(IdentityProviderProperties properties) {
-        String configured = properties.getTenantConsole().getClientSecret();
-        return new TenantConsoleClient(TENANT_CONSOLE,
-                configured == null || configured.isBlank() ? Secrets.randomToken(32) : configured);
+    ConsoleSecrets identityProviderConsoleSecrets(IdentityProviderProperties properties) {
+        return new ConsoleSecrets(Map.of(
+                ConsoleClient.TENANT, configuredOrRandom(properties.getTenantConsole().getClientSecret()),
+                ConsoleClient.PLATFORM, configuredOrRandom(properties.getPlatformConsole().getClientSecret())));
+    }
+
+    private static String configuredOrRandom(String secret) {
+        return secret == null || secret.isBlank() ? Secrets.randomToken(32) : secret;
     }
 
     @Bean
@@ -139,16 +144,23 @@ public class IdentityProviderAutoConfiguration {
     }
 
     @Bean
-    RegisteredClientRepository identityProviderClients(IdentityProviderProperties properties,
-                                                       TenantConsoleClient client) {
+    RegisteredClientRepository identityProviderClients(IdentityProviderProperties properties, ConsoleSecrets secrets) {
         String issuer = properties.requireIssuerOrigin();
-        RegisteredClient tenantConsole = RegisteredClient.withId(TENANT_CONSOLE)
-                .clientId(client.clientId())
-                .clientSecret(CLIENT_SECRETS.encode(client.clientSecret()))
+        return new InMemoryRegisteredClientRepository(
+                registration(ConsoleClient.TENANT, issuer, secrets, properties.getSession().getAbsoluteTimeout()),
+                registration(ConsoleClient.PLATFORM, issuer, secrets,
+                        properties.getPlatformConsole().getAbsoluteTimeout()));
+    }
+
+    private static RegisteredClient registration(ConsoleClient console, String issuer, ConsoleSecrets secrets,
+                                                 Duration longestSession) {
+        return RegisteredClient.withId(console.clientId())
+                .clientId(console.clientId())
+                .clientSecret(CLIENT_SECRETS.encode(secrets.of(console)))
                 .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
                 .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
                 .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
-                .redirectUri(issuer + "/bff/callback")
+                .redirectUri(issuer + console.callbackPath())
                 .scope(OidcScopes.OPENID)
                 .scope(OidcScopes.PROFILE)
                 .scope(OidcScopes.EMAIL)
@@ -160,18 +172,19 @@ public class IdentityProviderAutoConfiguration {
                         .authorizationCodeTimeToLive(Duration.ofMinutes(2))
                         .accessTokenTimeToLive(Duration.ofSeconds(JwtIssuerCapability.MAX_SESSION_ACCESS_TOKEN_SECONDS))
                         .accessTokenFormat(OAuth2TokenFormat.SELF_CONTAINED)
-                        .refreshTokenTimeToLive(properties.getSession().getAbsoluteTimeout())
+                        .refreshTokenTimeToLive(longestSession)
                         .reuseRefreshTokens(false)
                         .idTokenSignatureAlgorithm(SignatureAlgorithm.RS256)
                         .build())
                 .build();
-        return new InMemoryRegisteredClientRepository(tenantConsole);
     }
 
     @Bean
     LoginSessionRevocations identityProviderLoginSessionRevocations(EncryptedStateStore store,
                                                                     IdentityProviderProperties properties) {
-        return new LoginSessionRevocations(store, properties.getSession().getAbsoluteTimeout());
+        Duration staff = properties.getSession().getAbsoluteTimeout();
+        Duration platform = properties.getPlatformConsole().getAbsoluteTimeout();
+        return new LoginSessionRevocations(store, staff.compareTo(platform) > 0 ? staff : platform);
     }
 
     @Bean
@@ -215,7 +228,7 @@ public class IdentityProviderAutoConfiguration {
                                                                     TenantAccessCapability tenants,
                                                                     LoginSessionRevocations revocations,
                                                                     IdentityProviderProperties properties) {
-        return new ActorTokenGenerator(issuer, identities, tenants, revocations, properties.requireIssuerOrigin(), JSON);
+        return new ConsoleTokenGenerator(issuer, identities, tenants, revocations, properties.requireIssuerOrigin(), JSON);
     }
 
     @Bean
@@ -246,13 +259,13 @@ public class IdentityProviderAutoConfiguration {
      */
     @Bean
     ProtocolLimits identityProviderRateLimit(IdentityProviderProperties properties,
-                                             TenantConsoleClient client,
+                                             ConsoleSecrets secrets,
                                              LoginSessionRevocations revocations,
                                              ContextSwitchIntents switchIntents,
                                              TenantAccessCapability tenants) {
         return new ProtocolLimits(
                 new ProtocolRateLimitFilter(properties.getLogin().getMaxRequestsPerSourcePerMinute(),
-                        Secrets.basicAuthorization(client.clientId(), client.clientSecret())),
+                        Secrets.basicAuthorization(ConsoleClient.TENANT.clientId(), secrets.of(ConsoleClient.TENANT))),
                 new HostedLoginSessionFilter(revocations, switchIntents, tenants,
                         properties.getSession().getAbsoluteTimeout(), CLOCK));
     }
@@ -267,7 +280,7 @@ public class IdentityProviderAutoConfiguration {
                                                          AuthorizationServerSettings settings,
                                                          ProtocolLimits limits) throws Exception {
         OAuth2AuthorizationServerConfigurer authorizationServer = new OAuth2AuthorizationServerConfigurer();
-        ClientPolicyValidator clientPolicy = new ClientPolicyValidator(TENANT_CONSOLE);
+        ClientPolicyValidator clientPolicy = new ClientPolicyValidator();
         http.securityMatcher(authorizationServer.getEndpointsMatcher())
                 .with(authorizationServer, server -> server
                         .registeredClientRepository(clients)
@@ -279,8 +292,8 @@ public class IdentityProviderAutoConfiguration {
                         .oidc(Customizer.withDefaults()))
                 .authorizeHttpRequests(authorize -> authorize.anyRequest().authenticated())
                 .exceptionHandling(exceptions -> exceptions.defaultAuthenticationEntryPointFor(
-                        new AuthorizationEntryPoint(
-                                new LoginUrlAuthenticationEntryPoint(properties.requireIssuerOrigin() + "/auth/login"),
+                        new AuthorizationEntryPoint(loginPage(ConsoleClient.TENANT, properties),
+                                loginPage(ConsoleClient.PLATFORM, properties),
                                 properties.getLogin().getTransactionTimeout()),
                         new MediaTypeRequestMatcher(MediaType.TEXT_HTML)))
                 // It would open a session for every caller; the entry point lets the browser keep the query.
@@ -289,6 +302,10 @@ public class IdentityProviderAutoConfiguration {
                 .addFilterBefore(limits.filter(), SecurityContextHolderFilter.class)
                 .addFilterAfter(limits.loginSession(), SecurityContextHolderFilter.class);
         return http.build();
+    }
+
+    private static AuthenticationEntryPoint loginPage(ConsoleClient console, IdentityProviderProperties properties) {
+        return new LoginUrlAuthenticationEntryPoint(properties.requireIssuerOrigin() + console.loginPath());
     }
 
     @Bean
@@ -386,12 +403,13 @@ public class IdentityProviderAutoConfiguration {
     }
 
     @Bean
-    BffTokenClient identityProviderBffTokens(IdentityProviderProperties properties, TenantConsoleClient client,
+    BffTokenClient identityProviderBffTokens(IdentityProviderProperties properties, ConsoleSecrets secrets,
                                              JWKSource<SecurityContext> jwkSource, Environment environment) {
         // Half of the threads that answer requests, which are 200 unless the host sets another number.
         int threads = environment.getProperty("server.tomcat.threads.max", Integer.class, 200);
-        return new BffTokenClient(properties.requireIssuerOrigin(), client.clientId(), client.clientSecret(),
-                internalBaseUrl(properties, environment), jwkSource, Math.max(1, threads / 2));
+        return new BffTokenClient(properties.requireIssuerOrigin(), ConsoleClient.TENANT.clientId(),
+                secrets.of(ConsoleClient.TENANT), internalBaseUrl(properties, environment), jwkSource,
+                Math.max(1, threads / 2));
     }
 
     @Bean
@@ -452,11 +470,16 @@ public class IdentityProviderAutoConfiguration {
     record ProtocolLimits(ProtocolRateLimitFilter filter, HostedLoginSessionFilter loginSession) {
     }
 
-    /** Credentials of the tenant console client, shared by the authorization server and the BFF. */
-    record TenantConsoleClient(String clientId, String clientSecret) {
+    /** The consoles' client secrets, shared by the authorization server and the BFF. */
+    record ConsoleSecrets(Map<ConsoleClient, String> secrets) {
+
+        String of(ConsoleClient console) {
+            return secrets.get(console);
+        }
+
         @Override
         public String toString() {
-            return "TenantConsoleClient{clientId=" + clientId + "}";
+            return "ConsoleSecrets{of=" + secrets.keySet() + "}";
         }
     }
 }

@@ -32,6 +32,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
+import io.infra.adapter.identity.provider.authorization.ConsoleClient;
 import io.infra.adapter.identity.provider.bff.BffCookies;
 import io.infra.adapter.identity.provider.bff.BffSession;
 import io.infra.adapter.identity.provider.bff.BffSessionStore;
@@ -82,7 +83,7 @@ class IdentityProviderFlowTest {
     BffSessionStore sessions;
 
     @Autowired
-    IdentityProviderAutoConfiguration.TenantConsoleClient client;
+    IdentityProviderAutoConfiguration.ConsoleSecrets secrets;
 
     @Autowired
     ApiProbe api;
@@ -740,7 +741,7 @@ class IdentityProviderFlowTest {
     private HttpResponse<String> tokenRequest(String form) {
         try {
             String basic = Base64.getEncoder().encodeToString(
-                    (client.clientId() + ":" + client.clientSecret()).getBytes(StandardCharsets.UTF_8));
+                    ("tenant-console:" + secrets.of(ConsoleClient.TENANT)).getBytes(StandardCharsets.UTF_8));
             return HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(ISSUER + "/oauth2/token"))
                     .header("Authorization", "Basic " + basic)
                     .header("Content-Type", "application/x-www-form-urlencoded")

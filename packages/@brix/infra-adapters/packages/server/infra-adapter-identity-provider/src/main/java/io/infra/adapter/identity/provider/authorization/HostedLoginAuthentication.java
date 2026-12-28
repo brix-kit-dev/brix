@@ -9,10 +9,12 @@ import org.springframework.security.authentication.AbstractAuthenticationToken;
 import io.runtime.sdk.capability.JwtIssuerCapability.AuthenticationContext;
 
 /**
- * The result of a completed hosted login: who authenticated, how and when, and the Actor
- * context selected after authentication (identity-auth {@code BRX-IA-FLOW-002}).
+ * The result of a completed hosted login: who authenticated, how and when, and what the login is
+ * for: the Actor context selected after authentication, or the platform, which has no tenant
+ * (identity-auth {@code BRX-IA-FLOW-002}).
  *
- * <p>It lives in the login session of the identity protocol surface. When an authorization
+ * <p>It lives in the login session of the identity protocol surface, a platform administrator's only
+ * until the authorization request that follows ({@link PlatformLogin}). When an authorization
  * code is issued, it is stored with the authorization, so the code is bound to the selected
  * context ({@code BRX-IA-FLOW-003}). It carries no credentials and no authorities: tenant
  * permissions come from the Runtime grant table on every request.</p>
@@ -25,6 +27,8 @@ public final class HostedLoginAuthentication extends AbstractAuthenticationToken
 
     /** Context kind of Actor (B-side staff) logins. */
     public static final String CONTEXT_ACTOR = "actor";
+    /** Context kind of platform administrators' logins. */
+    public static final String CONTEXT_PLATFORM = "platform";
 
     private final Long identityId;
     private final String username;
@@ -49,9 +53,20 @@ public final class HostedLoginAuthentication extends AbstractAuthenticationToken
         this.authTime = Objects.requireNonNull(authTime, "authTime must not be null");
         this.sid = Objects.requireNonNull(sid, "sid must not be null");
         this.contextKind = Objects.requireNonNull(contextKind, "contextKind must not be null");
-        this.contextId = Objects.requireNonNull(contextId, "contextId must not be null");
-        this.tenantId = Objects.requireNonNull(tenantId, "tenantId must not be null");
+        boolean platform = CONTEXT_PLATFORM.equals(contextKind);
+        if (platform != (contextId == null) || platform != (tenantId == null)) {
+            throw new IllegalArgumentException("A platform login names no tenant context, every other login names one");
+        }
+        this.contextId = contextId;
+        this.tenantId = tenantId;
         setAuthenticated(true);
+    }
+
+    /** A platform administrator's login. */
+    public static HostedLoginAuthentication platform(Long identityId, String username, String email, String acr,
+                                                     List<String> amr, Instant authTime, String sid) {
+        return new HostedLoginAuthentication(identityId, username, email, acr, amr, authTime, sid, CONTEXT_PLATFORM,
+                null, null);
     }
 
     @Override

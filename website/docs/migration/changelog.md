@@ -296,6 +296,17 @@ All notable changes to Brix Framework are documented here.
   branch and every pull request. A finding names the rule, the file, the line and the commit, never the value, and
   fails the run; so does a committed private key, key store or `.env` file. A test sample that has to stay carries
   `gitleaks:allow` and its reason; findings in old commits are listed by fingerprint in `.gitleaksignore`.
+- **The platform console is a client of the identity protocol surface** (identity-auth BRX-IA-CLIENT-001, super-admin
+  BRX-SA-AUTH-003). `platform-console` stands next to `tenant-console`, with its own redirect URI, login page, secret
+  and refresh tokens, and neither takes the other's login or code. It takes only the login of a platform administrator
+  who used a passkey (`brix:aal2-phr`). Such a login is good for one authorization code within five minutes, so every
+  login uses the passkey again. The access token names no tenant, lives 15 minutes at most, and is renewed only while
+  the identity and the administrator's grant are active. The login page and the console's session are not there yet: the
+  console signs in as before.
+  - `JwtIssuerCapability.issuePlatformAccessToken(PlatformAccessTokenRequest, AuthenticationContext)` signs that token.
+    A host with an issuer of its own implements it; the default refuses.
+  - New settings under `brix.identity-provider.platform-console`: `client-secret`, which the host makes up at each start
+    unless it is set, and `absolute-timeout` (12 hours), after which an administrator signs in again.
 
 ### 🔄 Changed
 

@@ -26,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -50,6 +51,7 @@ import io.runtime.sdk.capability.JwtIssuerCapability.AuthenticationContext;
 import io.runtime.sdk.capability.JwtIssuerCapability.IdentityTokenRequest;
 import io.runtime.sdk.capability.JwtIssuerCapability.IssuedToken;
 import io.runtime.sdk.capability.JwtIssuerCapability.OidcIdTokenRequest;
+import io.runtime.sdk.capability.JwtIssuerCapability.PlatformAccessTokenRequest;
 import io.runtime.sdk.capability.JwtIssuerCapability.PlatformAdminTokenRequest;
 import io.runtime.sdk.capability.TenantAccessCapability;
 
@@ -343,6 +345,67 @@ class JwtIssuerCapabilityImplTest {
         assertEquals(JwtIssuerCapability.MAX_SESSION_ACCESS_TOKEN_SECONDS, lifetime);
         assertEquals(Duration.ofSeconds(lifetime), Duration.between(token.issuedAt(), token.expiresAt()));
         assertEquals("21", host(properties).validate(token.value()).getUserId());
+    }
+
+    @Test
+    void aPlatformLoginsAccessTokenCarriesTheRoleTheCatalogAndThePasskeyAndNamesNoTenant(@TempDir Path tempDir)
+            throws Exception {
+        // Super-admin §7 and BRX-SA-AUTH-001, identity-auth BRX-IA-SESSION-001: the whole token, written out.
+        JwtProperties properties = new JwtProperties();
+        TestKeys keys = writeKeys(tempDir);
+        properties.setPrivateKeyPath(keys.privateKeyPath().toUri().toString());
+        properties.setPublicKeyPath(keys.publicKeyPath().toUri().toString());
+        properties.setAccessTokenExpirationSeconds(3600L);
+        JwtIssuerCapabilityImpl issuer = new JwtIssuerCapabilityImpl(properties, objectMapper);
+        Instant authTime = Instant.parse("2026-12-28T09:00:00Z");
+        PlatformAccessTokenRequest administrator = new PlatformAccessTokenRequest(
+                42L, "admin@example.invalid", "platform-admin", "PLATFORM_SUPER_ADMIN", 7L);
+        AuthenticationContext passkey = new AuthenticationContext(
+                "brix:aal2-phr", List.of("hwk", "user"), authTime, "sid-1");
+
+        IssuedToken token = issuer.issuePlatformAccessToken(administrator, passkey);
+
+        Map<String, Object> claims = decodePayload(token.value());
+        assertEquals(Set.of("iss", "aud", "sub", "username", "email", "tv", "jti", "iat", "nbf", "exp", "token_type",
+                "role", "scope", "platform_role", "permissions", "acr", "amr", "auth_time", "sid"), claims.keySet());
+        assertEquals("42", claims.get("sub"));
+        assertEquals(properties.getAudience(), claims.get("aud"));
+        assertEquals("PLATFORM", claims.get("scope"));
+        assertEquals("PLATFORM_SUPER_ADMIN", claims.get("platform_role"));
+        assertEquals(PlatformPermissions.defaultPermissionsFor("PLATFORM_SUPER_ADMIN"), claims.get("permissions"));
+        assertEquals("brix:aal2-phr", claims.get("acr"));
+        assertEquals(List.of("hwk", "user"), claims.get("amr"));
+        assertEquals(authTime.getEpochSecond(), ((Number) claims.get("auth_time")).longValue());
+        assertEquals("sid-1", claims.get("sid"));
+        assertEquals(Duration.ofMinutes(15), Duration.between(token.issuedAt(), token.expiresAt()));
+        properties.setAccessTokenExpirationSeconds(300L);
+        IssuedToken shorter = issuer.issuePlatformAccessToken(administrator, passkey);
+        assertEquals(Duration.ofMinutes(5), Duration.between(shorter.issuedAt(), shorter.expiresAt()));
+
+        AuthenticatedUser user = host(properties).validate(token.value());
+        assertEquals("42", user.getUserId());
+        assertEquals(TokenRole.PLATFORM_ADMIN, user.getTokenRole());
+        assertEquals("PLATFORM_SUPER_ADMIN", user.getPlatformRole());
+        assertEquals(PlatformPermissions.defaultPermissionsFor("PLATFORM_SUPER_ADMIN"), user.getPermissions());
+        assertNull(user.getTenantId());
+        assertEquals(List.of(), decodePayload(issuer.issuePlatformAccessToken(new PlatformAccessTokenRequest(
+                42L, null, null, "BOOTSTRAP", 7L), passkey).value()).get("permissions"), "no role of the catalog");
+    }
+
+    @Test
+    void aPlatformLoginWithoutAPasskeyGetsNoAccessToken(@TempDir Path tempDir) throws Exception {
+        // Root S-19, super-admin BRX-SA-AUTH-003.
+        JwtProperties properties = new JwtProperties();
+        properties.setPrivateKeyPath(writeKeys(tempDir).privateKeyPath().toUri().toString());
+        JwtIssuerCapabilityImpl issuer = new JwtIssuerCapabilityImpl(properties, objectMapper);
+        PlatformAccessTokenRequest administrator = new PlatformAccessTokenRequest(
+                42L, "admin@example.invalid", "platform-admin", "PLATFORM_SUPER_ADMIN", 7L);
+
+        for (String acr : List.of("brix:aal1", "brix:aal2", "brix:aal2-phr2", "phr")) {
+            AuthenticationContext weaker = new AuthenticationContext(acr, List.of("pwd", "otp"), Instant.now(), "sid-1");
+            assertThrows(IllegalArgumentException.class,
+                    () -> issuer.issuePlatformAccessToken(administrator, weaker), acr);
+        }
     }
 
     @Test

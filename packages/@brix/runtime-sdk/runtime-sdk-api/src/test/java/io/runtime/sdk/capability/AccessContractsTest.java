@@ -9,10 +9,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.Proxy;
 import java.lang.reflect.RecordComponent;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -22,8 +25,10 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 import io.runtime.sdk.capability.JwtIssuerCapability.ActorTokenRequest;
+import io.runtime.sdk.capability.JwtIssuerCapability.AuthenticationContext;
 import io.runtime.sdk.capability.JwtIssuerCapability.BootstrapSetupTokenRequest;
 import io.runtime.sdk.capability.JwtIssuerCapability.IdentityTokenRequest;
+import io.runtime.sdk.capability.JwtIssuerCapability.PlatformAccessTokenRequest;
 import io.runtime.sdk.capability.JwtIssuerCapability.PlatformAdminTokenRequest;
 import io.runtime.sdk.capability.JwtIssuerCapability.PlatformMfaChallengeTokenRequest;
 import io.runtime.sdk.capability.TenantAccessCapability.DiscoveryContext;
@@ -71,11 +76,26 @@ class AccessContractsTest {
         assertEquals(List.of("getAccessTokenExpirationSeconds()", "getIdentityTokenExpirationSeconds()",
             "issueActorAccessToken(ActorTokenRequest, AuthenticationContext)",
             "issueBootstrapSetupToken(BootstrapSetupTokenRequest)", "issueIdentityToken(IdentityTokenRequest)",
-            "issueOidcIdToken(OidcIdTokenRequest)", "issuePlatformAdminToken(PlatformAdminTokenRequest)",
+            "issueOidcIdToken(OidcIdTokenRequest)",
+            "issuePlatformAccessToken(PlatformAccessTokenRequest, AuthenticationContext)",
+            "issuePlatformAdminToken(PlatformAdminTokenRequest)",
             "issuePlatformMfaChallengeToken(PlatformMfaChallengeTokenRequest)", "publicJwkSet()"),
             signatures(JwtIssuerCapability.class));
-        assertEquals(List.of(), Arrays.stream(JwtIssuerCapability.class.getMethods()).filter(Method::isDefault)
-            .map(Method::getName).toList(), "an issuer provides every one of them");
+        assertEquals(List.of("issuePlatformAccessToken"), Arrays.stream(JwtIssuerCapability.class.getMethods())
+            .filter(Method::isDefault).map(Method::getName).toList(),
+            "an issuer provides every one of them, but those that came later (root BRX-RS-CAP-019)");
+    }
+
+    /** An issuer from before 3.4.0 refuses a platform login: it does not sign something else in its place. */
+    @Test
+    void anIssuerThatDoesNotKnowThePlatformLoginSignsNothingForIt() {
+        JwtIssuerCapability older = (JwtIssuerCapability) Proxy.newProxyInstance(getClass().getClassLoader(),
+            new Class<?>[] {JwtIssuerCapability.class},
+            (proxy, method, arguments) -> InvocationHandler.invokeDefault(proxy, method, arguments));
+        assertThrows(UnsupportedOperationException.class, () -> older.issuePlatformAccessToken(
+            new PlatformAccessTokenRequest(7L, null, null, "PLATFORM_SUPER_ADMIN", 1L),
+            new AuthenticationContext(AuthenticationContext.PHISHING_RESISTANT, List.of("hwk", "user"), Instant.EPOCH,
+                "sid")));
     }
 
     /** The host checks a token by its identity, its tenant and its context: no request leaves one of them out. */
@@ -85,6 +105,7 @@ class AccessContractsTest {
             ActorTokenRequest.class,
             List.of("identityId", "tenantId", "memberId", "memberType", "roles", "contextId"),
             IdentityTokenRequest.class, List.of("identityId"),
+            PlatformAccessTokenRequest.class, List.of("identityId", "platformRole"),
             PlatformAdminTokenRequest.class, List.of("adminId", "identityId", "adminRole", "permissions"),
             PlatformMfaChallengeTokenRequest.class, List.of("adminId", "identityId", "adminRole"),
             BootstrapSetupTokenRequest.class, List.of("bootstrapAdminId", "identityId", "permissions", "jti"));
