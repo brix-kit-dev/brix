@@ -3,6 +3,7 @@ package io.infra.adapter.identity.provider.authorization;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -32,16 +33,17 @@ public final class PlatformLogin {
         HttpSession session = request.getSession();
         // A new session ID for the authenticated session prevents session fixation.
         request.changeSessionId();
-        session.setAttribute(ATTRIBUTE, login);
+        session.setAttribute(ATTRIBUTE, new AtomicReference<>(login));
     }
 
-    /** Takes the login out, or finds none when there is none or it is too old. */
+    /**
+     * Takes the login out, or finds none when there is none or it is too old. Of two requests at the
+     * same time, one gets it.
+     */
     static Optional<HostedLoginAuthentication> take(HttpServletRequest request, Instant now) {
         HttpSession session = request.getSession(false);
-        if (session == null || !(session.getAttribute(ATTRIBUTE) instanceof HostedLoginAuthentication login)) {
-            return Optional.empty();
-        }
-        session.removeAttribute(ATTRIBUTE);
-        return login.getAuthTime().plus(FRESH).isAfter(now) ? Optional.of(login) : Optional.empty();
+        return session != null && session.getAttribute(ATTRIBUTE) instanceof AtomicReference<?> opened
+                && opened.getAndSet(null) instanceof HostedLoginAuthentication login
+                && login.getAuthTime().plus(FRESH).isAfter(now) ? Optional.of(login) : Optional.empty();
     }
 }

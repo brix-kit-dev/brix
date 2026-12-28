@@ -14,6 +14,7 @@ import jakarta.servlet.http.HttpSession;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -21,6 +22,9 @@ import org.springframework.security.core.context.SecurityContextHolderStrategy;
 import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import io.infra.adapter.identity.provider.support.ContextSwitchIntents;
@@ -52,7 +56,10 @@ public final class HostedLoginSessionFilter extends OncePerRequestFilter {
     public static final String CONTEXT_PARAMETER = "brix_context";
 
     private static final Logger audit = LoggerFactory.getLogger("brix.identity.audit");
-    private static final String AUTHORIZATION_ENDPOINT = "/oauth2/authorize";
+    /** Matched as the authorization endpoint does it, so both take the same requests for one. */
+    private static final RequestMatcher AUTHORIZATION_REQUEST = new OrRequestMatcher(
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/oauth2/authorize"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/oauth2/authorize"));
     private static final String ACTIVE = "ACTIVE";
 
     private final LoginSessionRevocations revocations;
@@ -136,7 +143,6 @@ public final class HostedLoginSessionFilter extends OncePerRequestFilter {
     }
 
     static boolean isAuthorizationRequest(HttpServletRequest request) {
-        String path = request.getRequestURI().substring(request.getContextPath().length());
-        return AUTHORIZATION_ENDPOINT.equals(path);
+        return AUTHORIZATION_REQUEST.matches(request);
     }
 }

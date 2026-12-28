@@ -1,12 +1,16 @@
 package io.infra.adapter.identity.provider.authorization;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
@@ -44,14 +48,18 @@ import tools.jackson.databind.json.JsonMapper;
  * the login is for: the selected membership, or the platform administrator's grant. A disabled
  * identity, a membership or a grant that is no longer active or a revoked login session ends the
  * authorization ({@code invalid_grant}); the temporary lock of another entry does not (root
- * {@code BRX-RS-SECURITY-014}). Access tokens carry {@code acr}, {@code amr}, {@code auth_time} and
- * {@code sid} next to the Actor claims of multi-tenant §8, without a permission list (multi-tenant
- * T-30), or the platform claims of super-admin §7. Refresh tokens are opaque random values.</p>
+ * {@code BRX-RS-SECURITY-014}). A platform login also ends when it has lasted as long as it may,
+ * counted from the passkey (identity-auth §12). The log says which of these it was.</p>
+ *
+ * <p>Access tokens carry {@code acr}, {@code amr}, {@code auth_time} and {@code sid} next to the
+ * Actor claims of multi-tenant §8, without a permission list (multi-tenant T-30), or the platform
+ * claims of super-admin §7. Refresh tokens are opaque random values.</p>
  *
  * @since 3.2.0
  */
 public final class ConsoleTokenGenerator implements OAuth2TokenGenerator<OAuth2Token> {
 
+    private static final Logger audit = LoggerFactory.getLogger("brix.identity.audit");
     static final OAuth2TokenType ID_TOKEN = new OAuth2TokenType(OidcParameterNames.ID_TOKEN);
     private static final String IDENTITY_ACTIVE = "ACTIVE";
     private static final String MEMBERSHIP_ACTIVE = "ACTIVE";
@@ -62,17 +70,22 @@ public final class ConsoleTokenGenerator implements OAuth2TokenGenerator<OAuth2T
     private final LoginSessionRevocations revocations;
     private final String issuerUri;
     private final JsonMapper json;
+    private final Duration longestPlatformLogin;
+    private final Clock clock;
     private final OAuth2RefreshTokenGenerator refreshTokens = new OAuth2RefreshTokenGenerator();
 
     public ConsoleTokenGenerator(JwtIssuerCapability issuer, IdentityAccountCapability identities,
                                  TenantAccessCapability tenants, LoginSessionRevocations revocations,
-                                 String issuerUri, JsonMapper json) {
+                                 String issuerUri, JsonMapper json, Duration longestPlatformLogin, Clock clock) {
         this.issuer = Objects.requireNonNull(issuer, "issuer must not be null");
         this.identities = Objects.requireNonNull(identities, "identities must not be null");
         this.tenants = Objects.requireNonNull(tenants, "tenants must not be null");
         this.revocations = Objects.requireNonNull(revocations, "revocations must not be null");
         this.issuerUri = Objects.requireNonNull(issuerUri, "issuerUri must not be null");
         this.json = Objects.requireNonNull(json, "json must not be null");
+        this.longestPlatformLogin =
+                Objects.requireNonNull(longestPlatformLogin, "longestPlatformLogin must not be null");
+        this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
     @Override
@@ -87,18 +100,22 @@ public final class ConsoleTokenGenerator implements OAuth2TokenGenerator<OAuth2T
         }
         HostedLoginAuthentication login = loginOf(context);
         if (revocations.isRevoked(login.getSid())) {
-            throw invalidGrant("The login session has ended");
+            throw refused(context, "login_ended", "The login session has ended");
         }
-        IdentityRecord identity = activeIdentity(login);
-        if (HostedLoginAuthentication.CONTEXT_PLATFORM.equals(login.getContextKind())) {
-            PlatformAdminRecord administrator = activeAdministrator(login);
+        boolean platform = HostedLoginAuthentication.CONTEXT_PLATFORM.equals(login.getContextKind());
+        if (platform && !login.getAuthTime().plus(longestPlatformLogin).isAfter(clock.instant())) {
+            throw refused(context, "login_too_old", "The login has lasted as long as it may");
+        }
+        IdentityRecord identity = activeIdentity(context, login);
+        if (platform) {
+            PlatformAdminRecord administrator = activeAdministrator(context, login);
             return accessToken
                     ? bearer(context, issuer.issuePlatformAccessToken(new PlatformAccessTokenRequest(
                             identity.id(), identity.email(), identity.username(), administrator.adminRole(),
                             identity.tokenVersion()), login.authenticationContext()))
                     : idToken(context, login, identity, Map.of());
         }
-        TenantMembershipRecord membership = activeMembership(login);
+        TenantMembershipRecord membership = activeMembership(context, login);
         return accessToken
                 ? bearer(context, issuer.issueActorAccessToken(new ActorTokenRequest(
                         identity.id(), identity.email(), identity.username(),
@@ -137,26 +154,27 @@ public final class ConsoleTokenGenerator implements OAuth2TokenGenerator<OAuth2T
                         .filter(client -> client.takes(login)).isPresent()) {
             return login;
         }
-        throw invalidGrant("The authorization was not granted by a login for this client");
+        throw refused(context, "login_not_taken", "The authorization was not granted by a login for this client");
     }
 
-    private IdentityRecord activeIdentity(HostedLoginAuthentication login) {
+    private IdentityRecord activeIdentity(OAuth2TokenContext context, HostedLoginAuthentication login) {
         return identities.findIdentityById(login.getIdentityId())
                 .filter(identity -> IDENTITY_ACTIVE.equals(identity.status()))
-                .orElseThrow(() -> invalidGrant("The identity is no longer active"));
+                .orElseThrow(() -> refused(context, "identity_not_active", "The identity is no longer active"));
     }
 
-    private PlatformAdminRecord activeAdministrator(HostedLoginAuthentication login) {
+    private PlatformAdminRecord activeAdministrator(OAuth2TokenContext context, HostedLoginAuthentication login) {
         return identities.findActivePlatformAdmin(login.getIdentityId())
-                .orElseThrow(() -> invalidGrant("The identity no longer administers the platform"));
+                .orElseThrow(() -> refused(context, "grant_ended", "The identity no longer administers the platform"));
     }
 
-    private TenantMembershipRecord activeMembership(HostedLoginAuthentication login) {
+    private TenantMembershipRecord activeMembership(OAuth2TokenContext context, HostedLoginAuthentication login) {
         return tenants.findMembershipByContext(login.getTenantId(), login.getContextId())
                 .filter(membership -> MEMBERSHIP_ACTIVE.equals(membership.status()))
                 .filter(membership -> login.getIdentityId().equals(membership.identityId()))
                 .filter(membership -> login.getTenantId().equals(membership.tenantId()))
-                .orElseThrow(() -> invalidGrant("The selected tenant context is no longer active"));
+                .orElseThrow(() -> refused(context, "membership_ended",
+                        "The selected tenant context is no longer active"));
     }
 
     private static String nonceOf(OAuth2TokenContext context) {
@@ -185,7 +203,10 @@ public final class ConsoleTokenGenerator implements OAuth2TokenGenerator<OAuth2T
         return json.readValue(value, new TypeReference<Map<String, Object>>() {});
     }
 
-    private static OAuth2AuthenticationException invalidGrant(String description) {
+    private static OAuth2AuthenticationException refused(OAuth2TokenContext context, String reason,
+                                                         String description) {
+        audit.warn("event=identity.token.refused client={} identity={} reason={}",
+                context.getRegisteredClient().getClientId(), context.getPrincipal().getName(), reason);
         return new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT, description, null));
     }
 }

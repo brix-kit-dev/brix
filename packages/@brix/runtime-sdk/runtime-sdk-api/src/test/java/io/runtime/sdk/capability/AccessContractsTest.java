@@ -98,6 +98,20 @@ class AccessContractsTest {
                 "sid")));
     }
 
+    /** Root S-19: what makes a login phishing-resistant stands in {@code amr}, or the login does not call itself so. */
+    @Test
+    void aPhishingResistantLoginNamesTheKeyItWasMadeWith() {
+        for (List<String> methods : List.of(List.of("hwk", "user"), List.of("swk", "user"), List.of("pwd", "hwk"))) {
+            assertEquals(methods, new AuthenticationContext(AuthenticationContext.PHISHING_RESISTANT, methods,
+                Instant.EPOCH, "sid").amr());
+        }
+        for (List<String> methods : List.of(List.of("pwd", "otp"), List.of("user"), List.of("sms", "pwd"))) {
+            assertThrows(IllegalArgumentException.class, () -> new AuthenticationContext(
+                AuthenticationContext.PHISHING_RESISTANT, methods, Instant.EPOCH, "sid"), methods.toString());
+            assertEquals(methods, new AuthenticationContext("brix:aal2", methods, Instant.EPOCH, "sid").amr());
+        }
+    }
+
     /** The host checks a token by its identity, its tenant and its context: no request leaves one of them out. */
     @Test
     void aTokenRequestNamesWhatItsTokenIsCheckedBy() throws ReflectiveOperationException {

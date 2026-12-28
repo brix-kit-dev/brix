@@ -94,7 +94,7 @@ public interface JwtIssuerCapability {
      *
      * <p>The token names no tenant, member or principal (super-admin {@code BRX-SA-AUTH-001}). It
      * carries the authentication event as an Actor's token does, and the permissions that the
-     * platform's catalog gives the role. Its lifetime follows
+     * platform's catalog gives the role: none for a role that is not in it. Its lifetime follows
      * {@link #issueActorAccessToken(ActorTokenRequest, AuthenticationContext)}.</p>
      *
      * @param request        the administrator the token is for
@@ -191,8 +191,9 @@ public interface JwtIssuerCapability {
     // ========== Lifetimes ==========
 
     /**
-     * Returns how long a platform administrator's access token is valid, and the configured lifetime
-     * that {@link #MAX_SESSION_ACCESS_TOKEN_SECONDS} caps for the others.
+     * Returns the configured lifetime of an access token. It holds as it is for
+     * {@link #issuePlatformAdminToken(PlatformAdminTokenRequest)}; every login at the hosted login has
+     * {@link #MAX_SESSION_ACCESS_TOKEN_SECONDS} at most.
      *
      * @return lifetime in seconds
      */
@@ -210,6 +211,10 @@ public interface JwtIssuerCapability {
     /**
      * How and when an identity authenticated (identity-auth §7, §8).
      *
+     * <p>A login that is {@link #PHISHING_RESISTANT} names the key that makes it so in {@code amr}
+     * (root S-19; RFC 8176): {@code hwk} for one that stays in its device, {@code swk} for one that
+     * software keeps, such as a password manager that has it on all of a person's devices.</p>
+     *
      * @param acr      authentication level, for example {@code brix:aal2}
      * @param amr      authentication methods used, for example {@code [pwd, otp]}
      * @param authTime when the identity authenticated
@@ -220,6 +225,7 @@ public interface JwtIssuerCapability {
 
         /** The level of a passkey or a hardware security key (identity-auth {@code BRX-IA-MFA-001}). */
         public static final String PHISHING_RESISTANT = "brix:aal2-phr";
+        private static final Set<String> KEYS = Set.of("hwk", "swk");
 
         public AuthenticationContext {
             acr = requireText(acr, "acr");
@@ -227,6 +233,10 @@ public interface JwtIssuerCapability {
             amr = List.copyOf(amr);
             if (amr.isEmpty()) {
                 throw new IllegalArgumentException("amr must not be empty");
+            }
+            if (PHISHING_RESISTANT.equals(acr) && amr.stream().noneMatch(KEYS::contains)) {
+                throw new IllegalArgumentException("A login that is " + acr + " names its key in amr, hwk or swk: "
+                        + amr);
             }
             Objects.requireNonNull(authTime, "authTime must not be null");
             sid = requireText(sid, "sid");

@@ -338,8 +338,8 @@ requirements:
   - id: S-19
     owner: security
     tool: security-integration
-    test: future-s19-contract
-    status: missing-blocking
+    test: PlatformConsoleClientTest
+    status: partial
     evidence: root-blueprint-security-s19
   - id: S-20
     owner: security
@@ -698,8 +698,8 @@ requirements:
   - id: IA-3
     owner: identity
     tool: identity-auth-contract
-    test: future-ia3-contract
-    status: missing-blocking
+    test: PlatformConsoleClientTest
+    status: partial
     evidence: identity-auth-blueprint-ia3
   - id: IA-4
     owner: identity

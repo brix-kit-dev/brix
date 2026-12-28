@@ -231,7 +231,8 @@ public class IdentityProviderAutoConfiguration {
                                                                     TenantAccessCapability tenants,
                                                                     LoginSessionRevocations revocations,
                                                                     IdentityProviderProperties properties) {
-        return new ConsoleTokenGenerator(issuer, identities, tenants, revocations, properties.requireIssuerOrigin(), JSON);
+        return new ConsoleTokenGenerator(issuer, identities, tenants, revocations, properties.requireIssuerOrigin(),
+                JSON, properties.getPlatformConsole().getAbsoluteTimeout(), CLOCK);
     }
 
     @Bean

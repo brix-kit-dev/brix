@@ -3,6 +3,8 @@ package io.infra.adapter.identity.provider.authorization;
 import java.util.List;
 import java.util.function.Consumer;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.core.Authentication;
@@ -26,6 +28,8 @@ import org.springframework.security.oauth2.server.authorization.authentication.O
  */
 public final class ClientPolicyValidator implements Consumer<OAuth2AuthorizationCodeRequestAuthenticationContext> {
 
+    private static final Logger audit = LoggerFactory.getLogger("brix.identity.audit");
+
     /** Adds this policy after the default redirect URI and scope validation. */
     public Consumer<List<AuthenticationProvider>> install() {
         Consumer<OAuth2AuthorizationCodeRequestAuthenticationContext> validator =
@@ -45,20 +49,22 @@ public final class ClientPolicyValidator implements Consumer<OAuth2Authorization
             return;
         }
         ConsoleClient client = ConsoleClient.of(context.getRegisteredClient().getClientId())
-                .orElseThrow(() -> denied(request, "This client is not served by the hosted login"));
+                .orElseThrow(() -> refused(request, "unknown_client", "This client is not served by the hosted login"));
         if (!(user instanceof HostedLoginAuthentication login) || !client.takes(login)) {
-            throw denied(request, "The login is not for this console, or not strong enough for it");
+            throw refused(request, "login_not_taken", "The login is not for this console, or not strong enough for it");
         }
         // A requested context the login could not switch to (another identity's, inactive, or a
         // Subject context, or any on the platform) is refused rather than silently replaced (multi-tenant T-26).
         Object requested = request.getAdditionalParameters().get(HostedLoginSessionFilter.CONTEXT_PARAMETER);
         if (requested != null && !requested.equals(login.getContextId())) {
-            throw denied(request, "The requested context is not available");
+            throw refused(request, "context_not_available", "The requested context is not available");
         }
     }
 
-    private static OAuth2AuthorizationCodeRequestAuthenticationException denied(
-            OAuth2AuthorizationCodeRequestAuthenticationToken request, String description) {
+    private static OAuth2AuthorizationCodeRequestAuthenticationException refused(
+            OAuth2AuthorizationCodeRequestAuthenticationToken request, String reason, String description) {
+        audit.warn("event=identity.authorization.refused client={} identity={} reason={}", request.getClientId(),
+                request.getName(), reason);
         return new OAuth2AuthorizationCodeRequestAuthenticationException(
                 new OAuth2Error(OAuth2ErrorCodes.ACCESS_DENIED, description, null), request);
     }

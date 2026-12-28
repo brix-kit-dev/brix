@@ -1,14 +1,18 @@
 package io.infra.adapter.identity.provider;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
@@ -18,12 +22,20 @@ import jakarta.servlet.http.HttpServletRequest;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
+import org.springframework.security.oauth2.server.authorization.token.DefaultOAuth2TokenContext;
+import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,10 +43,13 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import io.infra.adapter.identity.provider.authorization.ConsoleClient;
+import io.infra.adapter.identity.provider.authorization.ConsoleTokenGenerator;
 import io.infra.adapter.identity.provider.authorization.HostedLoginAuthentication;
 import io.infra.adapter.identity.provider.authorization.PlatformLogin;
 import io.infra.adapter.identity.provider.support.LoginSessionRevocations;
 import io.infra.adapter.identity.provider.support.Secrets;
+import io.runtime.sdk.capability.JwtIssuerCapability;
+import io.runtime.sdk.capability.TenantAccessCapability;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -45,6 +60,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @SpringBootTest(classes = PlatformConsoleClientTest.TestApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT)
+@ExtendWith(OutputCaptureExtension.class)
 class PlatformConsoleClientTest {
 
     private static final int PORT = IdentityProviderFlowTest.freePort();
@@ -82,6 +98,15 @@ class PlatformConsoleClientTest {
 
     @Autowired
     PasskeyStandIn passkey;
+
+    @Autowired
+    JwtIssuerCapability issuer;
+
+    @Autowired
+    TenantAccessCapability tenants;
+
+    @Autowired
+    RegisteredClientRepository clients;
 
     @BeforeEach
     void reset() {
@@ -143,6 +168,23 @@ class PlatformConsoleClientTest {
                 .isEqualTo(ISSUER + "/auth/platform/login");
     }
 
+    /** What the authorization endpoint does not answer to leaves the login alone, however the path is written. */
+    @Test
+    void onlyAnAuthorizationRequestTakesTheLogin() throws Exception {
+        Browser browser = usedPasskey(login(PASSKEY, Instant.now()));
+        HttpRequest head = HttpRequest.newBuilder(URI.create(authorize(ConsoleClient.PLATFORM)))
+                .method("HEAD", HttpRequest.BodyPublishers.noBody())
+                .header("Cookie", IdentityProviderAutoConfiguration.LOGIN_SESSION_COOKIE + "="
+                        + browser.cookies.get(IdentityProviderAutoConfiguration.LOGIN_SESSION_COOKIE)).build();
+        assertThat(HttpClient.newHttpClient().send(head, HttpResponse.BodyHandlers.discarding())
+                .headers().firstValue("Location").orElse("")).doesNotContain("code=");
+        assertThat(codeOf(browser.get(authorize(ConsoleClient.PLATFORM), "Accept", "text/html"))).isNotNull();
+
+        assertThat(browser.get(authorize(ConsoleClient.PLATFORM).replace("/authorize", "/%61uthorize"),
+                "Accept", "text/html").location()).as("the platform's own login page (BRX-IA-FLOW-005)")
+                .isEqualTo(ISSUER + "/auth/platform/login");
+    }
+
     @Test
     void aPasskeyThatWasUsedFiveMinutesAgoIsAskedForAgain() {
         Browser inTime = usedPasskey(login(PASSKEY, Instant.now().minus(Duration.ofMinutes(4))));
@@ -162,6 +204,10 @@ class PlatformConsoleClientTest {
             assertThat(usedPasskey(login).get(authorize(ConsoleClient.PLATFORM), "Accept", "text/html").location())
                     .as(login.toString()).startsWith(CALLBACK + "?error=access_denied");
         }
+
+        assertThatIllegalArgumentException().as("a passkey's level without its key").isThrownBy(() ->
+                HostedLoginAuthentication.platform(TestCapabilities.ADMIN_ID, "admin", TestCapabilities.ADMIN_EMAIL,
+                        PASSKEY, List.of("pwd", "otp"), Instant.now(), "sid"));
 
         Browser administrator = usedPasskey(login(PASSKEY, Instant.now()));
         assertThat(administrator.get(authorize(ConsoleClient.PLATFORM) + "&brix_context=" + TestCapabilities.CONTEXT_ID,
@@ -194,7 +240,7 @@ class PlatformConsoleClientTest {
     }
 
     @Test
-    void noClientUsesTheOthersCode() {
+    void noClientUsesTheOthersCodeOrRefreshToken() {
         String platforms = codeOf(usedPasskey(login(PASSKEY, Instant.now()))
                 .get(authorize(ConsoleClient.PLATFORM), "Accept", "text/html"));
         assertRefused(exchange(ConsoleClient.TENANT, platforms), "the staff client");
@@ -202,11 +248,58 @@ class PlatformConsoleClientTest {
 
         Browser staff = new Browser();
         signInAsStaff(staff);
-        String tenants = codeOf(staff.get(authorize(ConsoleClient.TENANT), "Accept", "text/html"));
-        assertRefused(exchange(ConsoleClient.PLATFORM, tenants), "the platform's client");
+        String staffs = codeOf(staff.get(authorize(ConsoleClient.TENANT), "Accept", "text/html"));
+        assertRefused(exchange(ConsoleClient.PLATFORM, staffs), "the platform's client");
+
+        assertRefused(renew(ConsoleClient.TENANT, refreshToken(signedIn("sid-4"))),
+                "the staff client, a refresh token");
+        assertRefused(renew(ConsoleClient.PLATFORM, refreshToken(exchange(ConsoleClient.TENANT,
+                codeOf(staff.get(authorize(ConsoleClient.TENANT), "Accept", "text/html"))))),
+                "the platform's client, a refresh token");
 
         assertThat(new Browser().get(authorize(ConsoleClient.TENANT).replace("/bff/callback", "/bff/platform/callback"),
                 "Accept", "text/html").status()).as("each client has its own redirect URI").isEqualTo(400);
+    }
+
+    /** After the platform console's absolute timeout no renewal helps, so an administrator uses the passkey again. */
+    @Test
+    void aLoginGivesNoTokensAfterItsLongestTime() {
+        Instant now = Instant.now();
+        ConsoleTokenGenerator tokens = new ConsoleTokenGenerator(issuer, identities, tenants, revocations, ISSUER, JSON,
+                Duration.ofHours(8), Clock.fixed(now, ZoneOffset.UTC));
+
+        assertThat(tokens.generate(accessTokenFor(login(PASSKEY, now.minus(Duration.ofHours(8)).plusSeconds(1)))))
+                .as("a second before").isNotNull();
+        assertThatExceptionOfType(OAuth2AuthenticationException.class).isThrownBy(() ->
+                        tokens.generate(accessTokenFor(login(PASSKEY, now.minus(Duration.ofHours(8))))))
+                .satisfies(refused -> assertThat(refused.getError().getErrorCode()).isEqualTo("invalid_grant"));
+    }
+
+    private OAuth2TokenContext accessTokenFor(HostedLoginAuthentication login) {
+        return DefaultOAuth2TokenContext.builder().principal(login).tokenType(OAuth2TokenType.ACCESS_TOKEN)
+                .registeredClient(clients.findByClientId(ConsoleClient.PLATFORM.clientId())).build();
+    }
+
+    /** Which of the reasons it was is in the log, with who: the client is only told that it is over. */
+    @Test
+    void theLogSaysWhyALoginGetsNothing(CapturedOutput log) {
+        String line = "client=platform-console identity=" + TestCapabilities.ADMIN_ID + " reason=";
+        usedPasskey(login("brix:aal2", Instant.now())).get(authorize(ConsoleClient.PLATFORM), "Accept", "text/html");
+        assertThat(log).contains("event=identity.authorization.refused " + line + "login_not_taken");
+
+        String token = refreshToken(signedIn("sid-5"));
+        identities.administrators.clear();
+        renew(token);
+        assertThat(log).contains("event=identity.token.refused " + line + "grant_ended");
+        reset();
+        identities.adminStatus = "DISABLED";
+        renew(token);
+        assertThat(log).contains("event=identity.token.refused " + line + "identity_not_active");
+        reset();
+        revocations.revoke("sid-5");
+        renew(token);
+        assertThat(log).contains("event=identity.token.refused " + line + "login_ended")
+                .doesNotContain("sid-5").doesNotContain(token);
     }
 
     @Test
@@ -243,8 +336,11 @@ class PlatformConsoleClientTest {
     @Test
     void aRequestNeedsPkce() {
         String without = authorize(ConsoleClient.PLATFORM).replaceAll("&code_challenge[^&]*", "");
-        assertThat(usedPasskey(login(PASSKEY, Instant.now())).get(without, "Accept", "text/html").location())
-                .startsWith(CALLBACK + "?error=invalid_request");
+        String plain = authorize(ConsoleClient.PLATFORM).replace("=S256", "=plain");
+        for (String request : List.of(without, plain)) {
+            assertThat(usedPasskey(login(PASSKEY, Instant.now())).get(request, "Accept", "text/html").location())
+                    .startsWith(CALLBACK + "?error=invalid_request");
+        }
     }
 
     private static HostedLoginAuthentication login(String acr, Instant used) {
@@ -300,7 +396,11 @@ class PlatformConsoleClientTest {
     }
 
     private HttpResponse<String> renew(String refreshToken) {
-        return tokenRequest(ConsoleClient.PLATFORM, "grant_type=refresh_token&refresh_token=" + refreshToken);
+        return renew(ConsoleClient.PLATFORM, refreshToken);
+    }
+
+    private HttpResponse<String> renew(ConsoleClient client, String refreshToken) {
+        return tokenRequest(client, "grant_type=refresh_token&refresh_token=" + refreshToken);
     }
 
     private HttpResponse<String> tokenRequest(ConsoleClient client, String form) {

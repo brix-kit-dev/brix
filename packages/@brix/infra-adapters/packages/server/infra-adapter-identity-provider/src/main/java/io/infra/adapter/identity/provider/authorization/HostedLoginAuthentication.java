@@ -59,6 +59,7 @@ public final class HostedLoginAuthentication extends AbstractAuthenticationToken
         }
         this.contextId = contextId;
         this.tenantId = tenantId;
+        authenticationContext(); // refuses here what no token may say, before a code is issued for it
         setAuthenticated(true);
     }
 

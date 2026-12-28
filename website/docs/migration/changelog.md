@@ -304,9 +304,12 @@ All notable changes to Brix Framework are documented here.
   the identity and the administrator's grant are active. The login page and the console's session are not there yet: the
   console signs in as before.
   - `JwtIssuerCapability.issuePlatformAccessToken(PlatformAccessTokenRequest, AuthenticationContext)` signs that token.
-    A host with an issuer of its own implements it; the default refuses.
+    A host with an issuer of its own implements it; the default refuses. An `AuthenticationContext` that is
+    `brix:aal2-phr` names the key it was made with in `amr`, `hwk` or `swk`, or cannot be made (root S-19).
   - New settings under `brix.identity-provider.platform-console`: `client-secret`, which the host makes up at each start
     unless it is set, and `absolute-timeout` (12 hours), after which an administrator signs in again.
+  - The log says why a login gets no code or no tokens, for staff as well: `identity.authorization.refused` and
+    `identity.token.refused` name the client, the identity and the reason, such as `grant_ended`.
 - **The platform console has a session of its own at the BFF** (identity-auth §8 and §12, super-admin BRX-SA-SEC-014).
   `GET /bff/platform/login`, `/bff/platform/callback` and `/bff/platform/session` and `POST /bff/platform/logout` do for
   administrators what `/bff/**` does for staff. The browser gets the cookie `__Host-brix-platform-session` and a CSRF
