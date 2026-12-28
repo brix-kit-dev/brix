@@ -62,17 +62,19 @@ class AccessContractsTest {
 
     @Test
     void theIdentityModuleTakesNoPasswordOutsideACredentialSetup() {
-        assertEquals(List.of("beginTotpEnrollment(String)", "completeCredentialSetup(String, String, String)",
+        assertEquals(List.of("addPlatformPasskey(String, NewPlatformPasskey, String)", "beginTotpEnrollment(String)",
+            "completeCredentialSetup(String, String, String)",
             "completePlatformLogin(Long, String, int, int, String)",
             "completePlatformPasskeyLogin(PlatformPasskeyUse)", "completePlatformSetup(PlatformSetupCompletion)",
             "decidePlatformLogin(Long, boolean, int, int, String)", "findActivePlatformAdmin(Long)",
             "findCredentialSetup(String)", "findIdentityByEmail(String)", "findIdentityById(Long)",
-            "findPlatformPasskey(String)",
+            "findPlatformAccount(String)", "findPlatformPasskey(String)",
             "getTokenVersion(Long)", "isTotpEnabled(Long)", "newPlatformRecoveryCodes()",
             "openPlatformSetup(String, String, String)", "platformLoginLockedUntil(Long)",
             "recordPlatformLoginRefusal(String, PlatformLoginRefusal, String)",
             "recordPlatformSessionEnd(Long, PlatformSessionEnd, String)",
-            "rejectNewPassword(Long, String)", "sendPlatformSetupLink(String, String, String)",
+            "rejectNewPassword(Long, String)", "removePlatformPasskey(String, String, String)",
+            "replacePlatformRecoveryCodes(String, List, String)", "sendPlatformSetupLink(String, String, String)",
             "verifyTotp(Long, String)"),
             signatures(IdentityAccountCapability.class));
     }

@@ -34,8 +34,10 @@ import io.brix.platform.identity.repository.PlatformPasskeyRepository;
 import io.brix.platform.identity.repository.PlatformRecoveryCodeRepository;
 import io.brix.platform.identity.security.SecretHashing;
 import io.runtime.sdk.capability.IdentityAccountCapability.NewPlatformPasskey;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformAccountRecord;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformLoginRefusal;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformPasskeyRecord;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformPasskeySummary;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformPasskeyUse;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSessionEnd;
 
@@ -114,6 +116,37 @@ public class PlatformCredentials {
                         passkey.getAttestationObject(),
                         passkey.getTransports(),
                         passkey.isBackupEligible())));
+    }
+
+    /** What the administrator with this passkey has; nothing when it is registered no more or they may not sign in. */
+    Optional<PlatformAccountRecord> account(String credentialId) {
+        return passkeys.findIdentityIdByCredentialId(credentialId).flatMap(identities::findById)
+                .filter(this::maySignIn).map(identity -> new PlatformAccountRecord(
+                        identity.getId(),
+                        identity.getEmail(),
+                        administrators.findUserHandle(identity.getId()).orElseThrow(),
+                        passkeys.findByIdentityIdOrderById(identity.getId()).stream()
+                                .map(PlatformCredentials::summary).toList(),
+                        recoveryCodes.countByIdentityIdAndUsedAtIsNull(identity.getId()),
+                        recoveryCodes.findMadeAt(identity.getId()).map(OffsetDateTime::toInstant).orElse(null)));
+    }
+
+    private static PlatformPasskeySummary summary(PlatformPasskey passkey) {
+        return new PlatformPasskeySummary(passkey.getCredentialId(), passkey.getLabel(), passkey.getTransports(),
+                passkey.isBackupEligible(), passkey.getCreatedAt().toInstant(),
+                passkey.getLastUsedAt() == null ? null : passkey.getLastUsedAt().toInstant());
+    }
+
+    /** Whose passkey this is, with that identity's row locked; nobody's when it is registered no more. */
+    Optional<Identity> lockOwnerOf(String credentialId) {
+        return passkeys.findIdentityIdByCredentialId(credentialId).flatMap(identities::findByIdForUpdate)
+                // Asked again behind the lock: the passkey may have been removed meanwhile.
+                .filter(identity -> passkeys.existsByCredentialId(credentialId));
+    }
+
+    boolean maySignIn(Identity identity) {
+        return identity.getStatus() == IdentityStatus.ACTIVE
+                && administrators.findByIdentityId(identity.getId()).filter(PlatformAdmin::isActive).isPresent();
     }
 
     /**
@@ -243,14 +276,39 @@ public class PlatformCredentials {
         if (credentialIds.stream().anyMatch(passkeys::existsByCredentialId)) {
             return false;
         }
-        for (PlatformPasskey old : passkeys.findByIdentityIdOrderById(identityId)) {
-            passkeys.delete(old);
-            auditFacts.record(PlatformAuditActions.PASSKEY_REMOVED, identityId, "PASSKEY", String.valueOf(old.getId()),
-                    reason, clientIp);
-        }
+        passkeys.findByIdentityIdOrderById(identityId).forEach(old -> remove(old, reason, clientIp));
         registrations.forEach(passkey -> register(identityId, passkey, reason, clientIp));
         replaceRecoveryCodes(identityId, codes, reason, clientIp);
         return true;
+    }
+
+    /**
+     * Removes a passkey of an administrator, unless it is their last one. One that they do not have is as good as
+     * removed.
+     *
+     * @param reason stable reason of the audit record
+     * @return {@code false} when it is the last one, which stays
+     */
+    boolean remove(long identityId, String credentialId, String reason, String clientIp) {
+        lock(identityId);
+        List<PlatformPasskey> all = passkeys.findByIdentityIdOrderById(identityId);
+        Optional<PlatformPasskey> removed =
+                all.stream().filter(passkey -> passkey.getCredentialId().equals(credentialId)).findFirst();
+        if (removed.isPresent() && all.size() == 1) {
+            return false;
+        }
+        removed.ifPresent(passkey -> remove(passkey, reason, clientIp));
+        return true;
+    }
+
+    private void remove(PlatformPasskey passkey, String reason, String clientIp) {
+        passkeys.delete(passkey);
+        auditFacts.record(PlatformAuditActions.PASSKEY_REMOVED, passkey.getIdentityId(), "PASSKEY",
+                String.valueOf(passkey.getId()), reason, clientIp);
+    }
+
+    int countPasskeys(long identityId) {
+        return passkeys.findByIdentityIdOrderById(identityId).size();
     }
 
     /** Whether this identity has these passkeys, and there are some, and these recovery codes, used or not. */
@@ -277,18 +335,24 @@ public class PlatformCredentials {
      *
      * @param codes {@value #RECOVERY_CODES} different codes
      * @param reason stable reason of the audit record
+     * @return {@code false} when these are the ones that the administrator has; nothing changes then, and those that
+     *         were used stay used
      */
-    void replaceRecoveryCodes(long identityId, List<String> codes, String reason, String clientIp) {
+    boolean replaceRecoveryCodes(long identityId, List<String> codes, String reason, String clientIp) {
         List<String> hashes = hashesOf(codes);
         if (codes.size() != RECOVERY_CODES || hashes.size() != RECOVERY_CODES) {
             throw new IllegalArgumentException("not " + RECOVERY_CODES + " different recovery codes");
         }
         lock(identityId);
+        if (recoveryCodes.findCodeHashes(identityId).equals(Set.copyOf(hashes))) {
+            return false;
+        }
         recoveryCodes.deleteByIdentityId(identityId);
         OffsetDateTime now = OffsetDateTime.now();
         hashes.forEach(hash -> recoveryCodes.save(new PlatformRecoveryCode(ids.nextId(), identityId, hash, now)));
         auditFacts.record(PlatformAuditActions.RECOVERY_CODES_GENERATED, identityId, "IDENTITY",
                 String.valueOf(identityId), reason, clientIp);
+        return true;
     }
 
     /**

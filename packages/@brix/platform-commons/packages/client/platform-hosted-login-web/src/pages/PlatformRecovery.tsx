@@ -10,7 +10,7 @@ import { useI18n, useSubmitGuard, useUI } from '@brix-sdk/runtime-sdk-react';
 import { HOSTED_LOGIN_NAMESPACE } from '../i18n/messages';
 import type { PlatformRecoveryError, PlatformRecoveryRepository } from '../repositories/PlatformRecoveryRepository';
 import { Frame, primaryButtonStyle } from './Frame';
-import { StepHeading } from './PlatformSetupFlow';
+import { StepHeading } from './PlatformCredentials';
 import { RecoveryCodeInput, recoveryCodeForm } from './RecoveryCodeInput';
 
 const MAX_EMAIL_LENGTH = 254;

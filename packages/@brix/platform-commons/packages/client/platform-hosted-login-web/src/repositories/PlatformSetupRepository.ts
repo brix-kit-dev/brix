@@ -7,6 +7,7 @@
  */
 
 import type { NewPasskey, PasskeyCreation } from '../passkey';
+import { createPlatformApi } from './platformApi';
 
 /** What the server says about the setup. Only what a step is about is there. */
 export interface PlatformSetupReply {
@@ -45,43 +46,16 @@ export interface PlatformSetupRepository {
 
 /** What only this file needs to know of an answer. */
 interface Answer extends PlatformSetupReply {
-  readonly csrfToken?: string;
   readonly setupId?: string;
 }
-
-const SETUP_URL = '/auth/api/platform/setup';
 
 export function createPlatformSetupRepository(
   fetchFn: typeof fetch = (input, init) => fetch(input, init),
 ): PlatformSetupRepository {
-  // The CSRF token, and the setup that this page is in: another tab may begin another one. In memory only.
-  let csrfToken = '';
+  const call: (path: string, body?: Record<string, unknown>) => Promise<Answer> =
+    createPlatformApi<Answer>(fetchFn, '/auth/api/platform/setup');
+  // The setup that this page is in: another tab may begin another one.
   let setupId: string | undefined;
-
-  async function call(path: string, body?: Record<string, unknown>): Promise<Answer> {
-    let response: Response;
-    try {
-      response = await fetchFn(SETUP_URL + path, {
-        method: body ? 'POST' : 'GET',
-        headers: body
-          ? { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken }
-          : { Accept: 'application/json' },
-        credentials: 'same-origin',
-        cache: 'no-store',
-        body: body && JSON.stringify(body),
-      });
-    } catch {
-      return { error: 'network' };
-    }
-    const reply = await response.json().catch(() => null) as Answer | null;
-    if (!response.ok || !reply) {
-      // The rate limiter, the CSRF check and a server that is down answer in their own ways.
-      const code = response.status < 500 ? reply?.error : undefined;
-      return { error: response.status === 429 ? 'too_many_attempts' : code ?? 'unavailable' };
-    }
-    csrfToken = reply.csrfToken ?? csrfToken;
-    return reply;
-  }
 
   async function enter(answer: Promise<Answer>): Promise<PlatformSetupReply> {
     const reply = await answer;

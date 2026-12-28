@@ -4,6 +4,7 @@ import { RuntimeContextProvider } from '@brix-sdk/runtime-sdk-react';
 import { HostedLoginApp } from './pages/HostedLoginApp';
 import { createHostedLoginRepository } from './repositories/HostedLoginRepository';
 import { createHostedSetupRepository } from './repositories/HostedSetupRepository';
+import { createPlatformAccountRepository } from './repositories/PlatformAccountRepository';
 import { createPlatformLoginRepository } from './repositories/PlatformLoginRepository';
 import { createPlatformRecoveryRepository } from './repositories/PlatformRecoveryRepository';
 import { createPlatformSetupRepository } from './repositories/PlatformSetupRepository';
@@ -31,6 +32,7 @@ if (root) {
           repository={createHostedLoginRepository()}
           setupRepository={createHostedSetupRepository()}
           platform={{
+            account: createPlatformAccountRepository(),
             login: createPlatformLoginRepository(),
             recovery: createPlatformRecoveryRepository(),
             setup: createPlatformSetupRepository(),

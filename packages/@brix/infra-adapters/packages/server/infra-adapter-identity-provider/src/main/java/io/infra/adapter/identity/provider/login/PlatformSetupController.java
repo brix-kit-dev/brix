@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
-import java.util.stream.Stream;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -17,9 +16,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.web.csrf.CsrfToken;
-import org.springframework.security.web.webauthn.api.Bytes;
-import org.springframework.security.web.webauthn.api.PublicKeyCredentialCreationOptions;
-import org.springframework.security.web.webauthn.jackson.WebauthnJacksonModule;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -37,7 +33,6 @@ import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSetupCompleti
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSetupOutcome;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSetupRecord;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The setup of a platform administrator who has a setup link, for the first time or again (identity-auth
@@ -65,13 +60,9 @@ public class PlatformSetupController {
     private static final String CODE = "code";
     private static final String PASSKEYS = "passkeys";
     private static final String DONE = "done";
-    /** A little longer than the browser waits, for the way there and back. */
-    private static final Duration ANSWER_WITHIN = PlatformLoginController.TIME_TO_SIGN.plusMinutes(1);
     private static final int MAX_STARTS = 20;
     private static final int MAX_WRONG_CODES = 20;
     private static final int MAX_TOKEN_LENGTH = 512;
-    private static final int MAX_LABEL_LENGTH = 64;
-    private static final JsonMapper JSON = JsonMapper.builder().addModule(new WebauthnJacksonModule()).build();
     private static final Logger audit = LoggerFactory.getLogger("brix.identity.audit");
     private static final Logger log = LoggerFactory.getLogger(PlatformSetupController.class);
 
@@ -197,10 +188,10 @@ public class PlatformSetupController {
             if (setup.passkeys().size() >= PlatformSetupUnderWay.MAX_PASSKEYS) {
                 return refuse(HttpStatus.CONFLICT, "enough_passkeys");
             }
-            PublicKeyCredentialCreationOptions asked = registration.ask(Bytes.random(), setup.person().userHandle(),
-                    setup.person().email(), setup.passkeys());
-            setup.ask(asked, clock.instant().plus(ANSWER_WITHIN));
-            return ResponseEntity.ok(Reply.asked(JSON.valueToTree(asked)));
+            return ResponseEntity.ok(Reply.asked(registration.ask(setup.question(), setup.person().userHandle(),
+                    setup.person().email(), setup.passkeys().stream()
+                            .map(made -> PasskeyRegistration.known(made.credentialId(), made.transports())).toList(),
+                    clock.instant())));
         });
     }
 
@@ -208,13 +199,12 @@ public class PlatformSetupController {
     @PostMapping("/passkey")
     public ResponseEntity<Reply> passkey(@RequestBody MadePasskey body, HttpServletRequest request) {
         return step(request, body == null ? null : new Step(body.setupId(), null), setup -> {
-            String label = body.label() == null ? "" : body.label().strip();
-            if (label.isEmpty() || label.codePointCount(0, label.length()) > MAX_LABEL_LENGTH
-                    || label.chars().anyMatch(Character::isISOControl)) {
+            Optional<String> label = PasskeyRegistration.label(body.label());
+            if (label.isEmpty()) {
                 return refuse(HttpStatus.BAD_REQUEST, "invalid_label");
             }
-            Optional<NewPlatformPasskey> made = setup.takeAsked(clock.instant())
-                    .flatMap(asked -> body.read().flatMap(answer -> registration.check(asked, answer, label)));
+            Optional<NewPlatformPasskey> made = registration.take(setup.question(), body.id(), body.response(),
+                    label.get(), clock.instant());
             if (made.isEmpty()) {
                 audit.info("event=identity.platform_setup.passkey_refused identity={} source={}",
                         setup.person().identityId(), request.getRemoteAddr());
@@ -415,27 +405,7 @@ public class PlatformSetupController {
     public record Step(String setupId, String codesId) {
     }
 
-    /** A new passkey, as the browser gives it to the page, in base64url. */
-    public record MadePasskey(String setupId, String label, String id, Response response) {
-
-        /** The browser's {@code AuthenticatorAttestationResponse}. */
-        public record Response(String clientDataJSON, String attestationObject, List<String> transports) {
-        }
-
-        /** The answer in the one spelling that is compared, or nothing when a part is missing or is no base64url. */
-        Optional<PasskeyRegistration.Answer> read() {
-            if (response == null) {
-                return Optional.empty();
-            }
-            try {
-                List<String> parts = Stream.of(id, response.clientDataJSON(), response.attestationObject())
-                        .map(part -> Bytes.fromBase64(part).toBase64UrlString()).toList();
-                return parts.stream().anyMatch(String::isEmpty) ? Optional.empty()
-                        : Optional.of(new PasskeyRegistration.Answer(parts.get(0), parts.get(1), parts.get(2),
-                                response.transports()));
-            } catch (IllegalArgumentException | NullPointerException e) {
-                return Optional.empty();
-            }
-        }
+    /** A new passkey, as the browser gives it to the page. */
+    public record MadePasskey(String setupId, String label, String id, PasskeyRegistration.Response response) {
     }
 }

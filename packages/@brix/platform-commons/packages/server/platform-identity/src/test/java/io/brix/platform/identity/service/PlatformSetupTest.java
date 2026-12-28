@@ -155,7 +155,7 @@ class PlatformSetupTest {
             unitOfWork, Optional.empty(), Optional.empty(), null, credentials, new PlatformSetup(links, identities,
                 administrators, credentials, new BootstrapCompletionListener(bootstrap, identities, administrators,
                     audit.publisher()), new PlatformSetupLinks(links, new SnowflakeIdGenerator(2), () -> this::mail,
-                    page, audit.publisher()), audit.publisher()));
+                    page, audit.publisher()), audit.publisher()), null);
     }
 
     /** Like the managed mail: inside a unit of work it goes out right before the commit, or prevents it. */

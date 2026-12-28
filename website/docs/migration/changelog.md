@@ -393,6 +393,20 @@ All notable changes to Brix Framework are documented here.
     else, so the version before it still runs.
   - `IdentityAccountCapability.sendPlatformSetupLink(...)` is what the page asks the identity Owner, which sends no link
     unless it implements the method. The mail is the template `platform.admin.setup.recovery`.
+- **Platform administrators look after their passkeys and recovery codes themselves** (identity-auth BRX-IA-CRED-002 and
+  BRX-IA-CRED-004). `/auth/platform/account` shows what is registered and how many codes are left. There an
+  administrator adds a passkey, up to ten, removes one, and gets ten new codes, which replace the ones of before once
+  the person says that they are stored. The last passkey cannot be removed.
+  - Whoever has only one passkey is reminded after every login to register a second one, and may pass the reminder over.
+  - The page asks for the passkey again when the last login is more than five minutes old. A platform session that is
+    open in the console is not enough.
+  - Every change goes to the platform audit, and a mail tells the administrator. A platform session that was opened with
+    a removed passkey ends within 15 minutes.
+  - `IdentityAccountCapability` has `findPlatformAccount(...)`, `addPlatformPasskey(...)`, `removePlatformPasskey(...)`
+    and `replacePlatformRecoveryCodes(...)`. They name the passkey that the person has just signed in with, and do
+    nothing when it is not one of the account's any more. The mails are the templates
+    `platform.admin.notice.passkey-added`, `platform.admin.notice.passkey-removed` and
+    `platform.admin.notice.recovery-codes-replaced`.
 
 ### 🔄 Changed
 

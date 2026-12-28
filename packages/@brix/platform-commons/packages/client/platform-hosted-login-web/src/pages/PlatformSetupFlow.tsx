@@ -6,13 +6,14 @@
  * and then everything at once.
  */
 
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useI18n, useUI } from '@brix-sdk/runtime-sdk-react';
 import { HOSTED_LOGIN_NAMESPACE } from '../i18n/messages';
 import { usePlatformSetup, type PlatformSetupViewModel } from '../hooks/usePlatformSetup';
-import { deviceName, type CreatePasskey } from '../passkey';
+import type { CreatePasskey } from '../passkey';
 import type { PlatformSetupRepository } from '../repositories/PlatformSetupRepository';
 import { hostedLoginTokens as tokens } from '../theme';
+import { NewPasskeyForm, NewRecoveryCodes, StepHeading, panelStyle } from './PlatformCredentials';
 import { RecoveryCodeInput, recoveryCodeForm } from './RecoveryCodeInput';
 import {
   SetupAccount,
@@ -20,15 +21,10 @@ import {
   SetupPage,
   SetupSteps,
   setupHeadingStyle,
-  setupPanelStyle,
   setupSmallTextStyle,
 } from './SetupLayout';
 
 const MAX_PASSKEYS = 2;
-const MAX_NAME_LENGTH = 64;
-
-const panelStyle: CSSProperties = { ...setupPanelStyle, display: 'grid', gap: tokens.space.md };
-const buttonsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: tokens.space.md };
 
 export function PlatformSetupFlow({ repository, createPasskey, token, navigate }: {
   readonly repository: PlatformSetupRepository;
@@ -110,15 +106,17 @@ function CodeStep({ model }: { readonly model: PlatformSetupViewModel }) {
 }
 
 function PasskeyStep({ model }: { readonly model: PlatformSetupViewModel }) {
-  const { Input, Button } = useUI();
+  const { Button } = useUI();
   const { t } = useI18n(HOSTED_LOGIN_NAMESPACE);
-  const [name, setName] = useState('');
   const made = model.passkeys.length;
-  const text = made === 0 ? 'first' : made < MAX_PASSKEYS ? 'second' : 'enough';
-
-  const add = () => model.addPasskey((passkey) => name.trim() || (passkey.elsewhere
-    ? t('platform.setup.passkey.elsewhere')
-    : deviceName(navigator.userAgent) ?? t('platform.setup.passkey.thisDevice')));
+  const enough = made >= MAX_PASSKEYS;
+  const text = made === 0 ? 'first' : enough ? 'enough' : 'second';
+  const goOn = made > 0 ? (
+    <Button variant={enough ? 'primary' : 'secondary'} disabled={model.submitting}
+      onClick={() => void model.showCodes()}>
+      {t(enough ? 'platform.setup.passkey.next' : 'platform.setup.passkey.skip')}
+    </Button>
+  ) : null;
 
   return (
     <section className="hosted-setup-panel" style={panelStyle}>
@@ -135,78 +133,28 @@ function PasskeyStep({ model }: { readonly model: PlatformSetupViewModel }) {
           </ul>
         </div>
       ) : null}
-      {made < MAX_PASSKEYS ? (
-        <Input
-          type="text"
-          name="passkey-name"
-          autoComplete="off"
-          label={t('platform.setup.passkey.name')}
-          helperText={t('platform.setup.passkey.name.help')}
-          value={name}
-          maxLength={MAX_NAME_LENGTH}
-          disabled={model.submitting}
-          onChange={(event) => setName(event.target.value)}
-        />
-      ) : null}
-      <div style={buttonsStyle}>
-        {made < MAX_PASSKEYS ? (
-          <Button loading={model.submitting} onClick={() => void add()}>
-            {t(`platform.setup.passkey.${text}.submit`)}
-          </Button>
-        ) : null}
-        {made > 0 ? (
-          <Button variant={made < MAX_PASSKEYS ? 'secondary' : 'primary'} disabled={model.submitting}
-            onClick={() => void model.showCodes()}>
-            {t(made < MAX_PASSKEYS ? 'platform.setup.passkey.skip' : 'platform.setup.passkey.next')}
-          </Button>
-        ) : null}
-      </div>
+      {enough ? <div>{goOn}</div> : (
+        <NewPasskeyForm submitting={model.submitting} submitLabel={t(`platform.setup.passkey.${text}.submit`)}
+          onAdd={model.addPasskey}>
+          {goOn}
+        </NewPasskeyForm>
+      )}
     </section>
   );
 }
 
 function CodesStep({ model }: { readonly model: PlatformSetupViewModel }) {
-  const { Button, Checkbox, Alert } = useUI();
+  const { Alert } = useUI();
   const { t } = useI18n(HOSTED_LOGIN_NAMESPACE);
-  const [stored, setStored] = useState(false);
-  const [copied, setCopied] = useState<'copied' | 'not_copied' | null>(null);
-  const copy = () => navigator.clipboard.writeText(model.codes.join('\n'))
-    .then(() => setCopied('copied'), () => setCopied('not_copied'));
-
   return (
-    <section className="hosted-setup-panel" style={panelStyle}>
-      <StepHeading>{t('platform.setup.codes.title')}</StepHeading>
-      <p style={setupSmallTextStyle}>{t('platform.setup.codes.hint')}</p>
-      {model.codesReplaced ? <Alert severity="warning">{t('platform.setup.codes.replaced')}</Alert> : null}
-      <StepError model={model} />
-      <ol
-        aria-label={t('platform.setup.step.codes')}
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
-          gap: tokens.space.sm,
-          margin: 0,
-          padding: `${tokens.space.md} ${tokens.space.md} ${tokens.space.md} ${tokens.space.xl}`,
-          borderRadius: tokens.shape.sm,
-          border: `1px solid ${tokens.colors.border.subtle}`,
-          background: tokens.colors.surface.page,
-        }}
-      >
-        {model.codes.map((code) => <li key={code}><code style={{ overflowWrap: 'anywhere' }}>{code}</code></li>)}
-      </ol>
-      <div style={{ ...buttonsStyle, alignItems: 'center' }}>
-        <Button variant="secondary" onClick={() => void copy()}>{t('platform.setup.codes.copy')}</Button>
-        <span role="status" style={setupSmallTextStyle}>{copied ? t(`platform.setup.codes.${copied}`) : ''}</span>
-      </div>
-      <Checkbox checked={stored} disabled={model.submitting} onChange={(event) => setStored(event.target.checked)}>
-        {t('platform.setup.codes.stored')}
-      </Checkbox>
-      <div>
-        <Button loading={model.submitting} disabled={!stored} onClick={() => void model.complete()}>
-          {t('platform.setup.codes.submit')}
-        </Button>
-      </div>
-    </section>
+    <NewRecoveryCodes codes={model.codes} submitting={model.submitting} submitLabel={t('platform.setup.codes.submit')}
+      onStored={model.complete}
+      before={(
+        <>
+          {model.codesReplaced ? <Alert severity="warning">{t('platform.setup.codes.replaced')}</Alert> : null}
+          <StepError model={model} />
+        </>
+      )} />
   );
 }
 
@@ -256,11 +204,4 @@ function StepError({ model }: { readonly model: PlatformSetupViewModel }) {
 /** What the setup says of its own, or what the login says about the same thing. */
 function errorText(t: (key: string, otherwise?: string) => string, error: string | null): string {
   return t(`platform.setup.error.${error}`, t(`platform.error.${error}`, t('platform.setup.error.unavailable')));
-}
-
-/** The button that led here is gone, so the keyboard and a screen reader go on from the new step's heading. */
-export function StepHeading({ children }: { readonly children: ReactNode }) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus(), []);
-  return <h2 ref={heading} tabIndex={-1} style={{ ...setupHeadingStyle, outline: 'none' }}>{children}</h2>;
 }

@@ -29,6 +29,16 @@ public final class NotificationTemplateKeys {
     /** Tells a platform administrator of new passkeys and recovery codes; variables {@code time}, {@code source}. */
     public static final String PLATFORM_ADMIN_NOTICE_SETUP_COMPLETED = "platform.admin.notice.setup-completed";
 
+    /** Tells a platform administrator of another passkey; variables {@code time}, {@code source}, {@code passkey}. */
+    public static final String PLATFORM_ADMIN_NOTICE_PASSKEY_ADDED = "platform.admin.notice.passkey-added";
+
+    /** Tells a platform administrator that a passkey is gone; variables {@code time} and {@code source}. */
+    public static final String PLATFORM_ADMIN_NOTICE_PASSKEY_REMOVED = "platform.admin.notice.passkey-removed";
+
+    /** Tells a platform administrator of new recovery codes; variables {@code time} and {@code source}. */
+    public static final String PLATFORM_ADMIN_NOTICE_RECOVERY_CODES_REPLACED =
+            "platform.admin.notice.recovery-codes-replaced";
+
     /** Initial invitation link for the first tenant owner. */
     public static final String TENANT_OWNER_INVITATION_INITIAL = "tenant.owner.invitation.initial";
 

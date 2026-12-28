@@ -43,6 +43,12 @@ public interface PlatformRecoveryCodeRepository extends JpaRepository<PlatformRe
     int use(@Param("identityId") Long identityId, @Param("codeHash") String codeHash,
             @Param("usedAt") OffsetDateTime usedAt);
 
+    int countByIdentityIdAndUsedAtIsNull(Long identityId);
+
+    /** When an identity's codes were made; all of them are made at once. */
+    @Query("SELECT MAX(c.createdAt) FROM PlatformIdentityPlatformRecoveryCode c WHERE c.identityId = :identityId")
+    Optional<OffsetDateTime> findMadeAt(@Param("identityId") Long identityId);
+
     @Modifying(flushAutomatically = true)
     @Query("DELETE FROM PlatformIdentityPlatformRecoveryCode c WHERE c.identityId = :identityId")
     int deleteByIdentityId(@Param("identityId") Long identityId);

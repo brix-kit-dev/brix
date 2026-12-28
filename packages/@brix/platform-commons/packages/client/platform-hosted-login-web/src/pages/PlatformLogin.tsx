@@ -2,7 +2,8 @@
  * @file Login of the platform's administrators
  * @description One button: a passkey is all it takes (identity-auth BRX-IA-FLOW-001, super-admin
  * BRX-SA-AUTH-003). The page asks nobody who they are, and it leads to no other login
- * (BRX-IA-FLOW-005); whoever has no passkey left goes to the recovery.
+ * (BRX-IA-FLOW-005); whoever has no passkey left goes to the recovery. Who has only one is reminded of the
+ * second at every login, and may pass it over.
  */
 
 import { useCallback, useState } from 'react';
@@ -10,45 +11,65 @@ import { useI18n, useSubmitGuard, useUI } from '@brix-sdk/runtime-sdk-react';
 import { HOSTED_LOGIN_NAMESPACE } from '../i18n/messages';
 import { isSameOrigin } from '../hooks/useHostedLogin';
 import type { AskPasskey, PasskeyFailure } from '../passkey';
-import type { PlatformLoginError, PlatformLoginRepository } from '../repositories/PlatformLoginRepository';
+import {
+  signInWithPasskey,
+  type PlatformLoginError,
+  type PlatformLoginRepository,
+} from '../repositories/PlatformLoginRepository';
 import { Frame, primaryButtonStyle } from './Frame';
 
-export function PlatformLoginPage({ repository, askPasskey, navigate, origin }: {
+export function PlatformLoginPage({ repository, askPasskey, navigate, origin, registerAnother }: {
   readonly repository: PlatformLoginRepository;
   readonly askPasskey: AskPasskey;
   readonly navigate: (url: string) => void;
   readonly origin: string;
+  /** Registers a second passkey before the browser goes on to that address. */
+  readonly registerAnother: (continueUrl: string) => void;
 }) {
   const { Stack, Typography, Button, Alert } = useUI();
   const { t } = useI18n(HOSTED_LOGIN_NAMESPACE);
   const [error, setError] = useState<PlatformLoginError | PasskeyFailure | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const [reminder, setReminder] = useState<string | null>(null);
   const { submitting, guard } = useSubmitGuard();
 
   const signIn = useCallback(() => guard(async () => {
     setError(null);
-    const request = await repository.challenge();
-    if (typeof request === 'string') {
-      setError(request);
-      return;
-    }
-    const answer = await askPasskey(request);
-    if (typeof answer === 'string') {
-      setError(answer);
-      return;
-    }
-    const result = await repository.signIn(answer);
+    const result = await signInWithPasskey(repository, askPasskey);
     if (typeof result === 'string') {
       setError(result);
-    } else if (isSameOrigin(result.continueUrl, origin)) {
+    } else if (!isSameOrigin(result.continueUrl, origin)) {
+      setError('unavailable');
+    } else if (result.onlyPasskey) {
+      setReminder(result.continueUrl);
+    } else {
       setLeaving(true);
       navigate(result.continueUrl);
-    } else {
-      setError('unavailable');
     }
   }), [guard, repository, askPasskey, navigate, origin]);
 
   const busy = submitting || leaving;
+  if (reminder) {
+    return (
+      <Frame title={t('platform.reminder.title')} consoleName={t('platform.console')}>
+        <Stack spacing={16}>
+          <div role="status">
+            <Typography variant="body2">{t('platform.reminder.body')}</Typography>
+          </div>
+          <Button variant="primary" fullWidth disabled={leaving} style={primaryButtonStyle}
+            onClick={() => registerAnother(reminder)}>
+            {t('platform.reminder.add')}
+          </Button>
+          <Button variant="text" fullWidth disabled={leaving} onClick={() => {
+            setLeaving(true);
+            navigate(reminder);
+          }}>
+            {t('platform.reminder.later')}
+          </Button>
+        </Stack>
+      </Frame>
+    );
+  }
   return (
     <Frame title={t('platform.title')} subtitle={t('platform.subtitle')} consoleName={t('platform.console')}>
       <Stack spacing={16}>

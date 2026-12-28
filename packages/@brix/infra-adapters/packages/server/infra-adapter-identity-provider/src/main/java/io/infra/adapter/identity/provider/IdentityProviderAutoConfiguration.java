@@ -86,6 +86,7 @@ import io.infra.adapter.identity.provider.login.HostedLoginController;
 import io.infra.adapter.identity.provider.login.HostedLoginPages;
 import io.infra.adapter.identity.provider.login.HostedSetupController;
 import io.infra.adapter.identity.provider.login.InvitationAcceptance;
+import io.infra.adapter.identity.provider.login.PlatformAccountController;
 import io.infra.adapter.identity.provider.login.PlatformLoginController;
 import io.infra.adapter.identity.provider.login.PlatformRecoveryController;
 import io.infra.adapter.identity.provider.login.PlatformSetupController;
@@ -436,6 +437,14 @@ public class IdentityProviderAutoConfiguration {
         String issuer = properties.requireIssuerOrigin();
         return new PlatformSetupController(identities, issuer, properties.getPlatformConsole().requireRpId(issuer),
                 properties.getLogin().getSetupTimeout(), properties.getLogin().requireThrottleWindow(), CLOCK);
+    }
+
+    @Bean
+    PlatformAccountController identityProviderPlatformAccount(IdentityAccountCapability identities,
+                                                              IdentityProviderProperties properties) {
+        String issuer = properties.requireIssuerOrigin();
+        return new PlatformAccountController(identities, issuer, properties.getPlatformConsole().requireRpId(issuer),
+                properties.getPlatformConsole().getAppPath(), properties.getLogin().getSetupTimeout(), CLOCK);
     }
 
     @Bean

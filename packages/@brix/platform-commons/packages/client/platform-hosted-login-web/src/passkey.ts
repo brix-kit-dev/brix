@@ -128,6 +128,9 @@ export const createPasskey: CreatePasskey = async (request) => {
   }
 };
 
+/** Gives a new passkey its name, once it is known what it is on. */
+export type NameOf = (passkey: NewPasskey) => string;
+
 const DEVICES = ['iPhone', 'iPad', 'Android', 'Windows', 'Macintosh', 'CrOS', 'Linux'];
 
 /** What to call a passkey on this device, as far as the browser says what it runs on. */

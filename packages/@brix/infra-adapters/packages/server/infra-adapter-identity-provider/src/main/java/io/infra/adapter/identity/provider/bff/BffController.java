@@ -92,7 +92,7 @@ public class BffController {
                                          @RequestParam(name = "state", required = false) String state,
                                          @RequestParam(name = "error", required = false) String error,
                                          HttpServletRequest request, HttpServletResponse response) {
-        return bff.callback(code, state, error, request, response, this::contextOf);
+        return bff.callback(code, state, error, request, response, this::contextOf, opened -> { });
     }
 
     /** The context that the login selected, while the identity is still a member there. */

@@ -5,8 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-import org.springframework.security.web.webauthn.api.PublicKeyCredentialCreationOptions;
-
 import io.infra.adapter.identity.provider.support.Secrets;
 import io.runtime.sdk.capability.IdentityAccountCapability.NewPlatformPasskey;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSetupCompletion;
@@ -29,19 +27,16 @@ final class PlatformSetupUnderWay {
     private final String id = Secrets.randomToken(16);
     private final PlatformSetupRecord person;
     private final Instant until;
+    private final PasskeyRegistration.Question question = new PasskeyRegistration.Question();
     private final List<NewPlatformPasskey> passkeys = new ArrayList<>();
     private String token;
     private boolean codeNeeded;
     private String usedCode;
-    private Asked asked;
     private boolean codesShown;
     private String codesId;
     private List<String> codes = List.of();
     private PlatformSetupCompletion sent;
     private boolean done;
-
-    private record Asked(PublicKeyCredentialCreationOptions options, Instant until) {
-    }
 
     PlatformSetupUnderWay(String token, PlatformSetupRecord person, Instant until, boolean codesShown) {
         this.token = token;
@@ -93,16 +88,9 @@ final class PlatformSetupUnderWay {
         return List.copyOf(passkeys);
     }
 
-    /** What the browser is asked for now; whatever it was asked for before does not count any more. */
-    synchronized void ask(PublicKeyCredentialCreationOptions options, Instant answerUntil) {
-        asked = new Asked(options, answerUntil);
-    }
-
-    /** What the browser was asked for, once and in time. */
-    synchronized Optional<PublicKeyCredentialCreationOptions> takeAsked(Instant now) {
-        Optional<Asked> taken = Optional.ofNullable(asked).filter(question -> !question.until().isBefore(now));
-        asked = null;
-        return taken.map(Asked::options);
+    /** What the page has asked its browser for. */
+    PasskeyRegistration.Question question() {
+        return question;
     }
 
     /** Adds a passkey, unless there are enough. */
@@ -168,7 +156,6 @@ final class PlatformSetupUnderWay {
         done = true;
         sent = null;
         forget();
-        asked = null;
         usedCode = null;
         token = null;
         return first;

@@ -126,12 +126,31 @@ class SecurityNoticeHandlerTest {
             Map.of("time", "2026-12-28 06:07 UTC", "source", "203.0.113.0/24"))), mails);
     }
 
+    /** On the account page each change is made by itself, so each has a mail of its own. */
+    @Test
+    void whatIsChangedOnTheAccountPageIsTold() {
+        for (String action : List.of("PASSKEY_REGISTERED", "PASSKEY_REMOVED", "RECOVERY_CODES_GENERATED")) {
+            handle(action, "platform-account", null, "203.0.113.0/24");
+        }
+
+        assertEquals(List.of(
+            new NotificationRequest(null, "admin@example.test", "platform.admin.notice.passkey-added", null,
+                Map.of("time", "2026-12-28 06:07 UTC", "source", "203.0.113.0/24", "passkey", "办公室的安全密钥")),
+            new NotificationRequest(null, "admin@example.test", "platform.admin.notice.passkey-removed", null,
+                Map.of("time", "2026-12-28 06:07 UTC", "source", "203.0.113.0/24")),
+            new NotificationRequest(null, "admin@example.test", "platform.admin.notice.recovery-codes-replaced", null,
+                Map.of("time", "2026-12-28 06:07 UTC", "source", "203.0.113.0/24"))), mails);
+    }
+
     /** Whoever signs out knows it. A mail for each refused attempt would let strangers fill the mailbox. */
     @Test
     void nothingElseIsTold() {
         handle("SUPER_ADMIN_LOGOUT", "signed-out", null, "203.0.113.0/24");
         handle("SUPER_ADMIN_LOGIN_FAILED", "passkey", "signature-invalid", "203.0.113.0/24");
         handle("IDENTITY_ACTIVATED", "initial-setup", null, null);
+        handle("PASSKEY_REGISTERED", "platform-account", "passkey-taken", "203.0.113.0/24");
+        handle("PASSKEY_REMOVED", "platform-account", "last-passkey", "203.0.113.0/24");
+        handle("RECOVERY_CODES_GENERATED", "platform-account", "not-verified", "203.0.113.0/24");
 
         assertEquals(List.of(), mails);
     }
@@ -186,14 +205,15 @@ class SecurityNoticeHandlerTest {
 
     private static EventInvocation<IdentityAuditFact> invocation(String action, String reason, String error,
                                                                  String source) {
-        // As the owner records them: a login names the passkey, everything else the identity.
-        boolean login = "SUPER_ADMIN_LOGIN_SUCCESS".equals(action);
-        String target = String.valueOf(login ? PASSKEY : ADMINISTRATOR);
+        // As the owner records them: a login or a change of a passkey names the passkey, everything else the identity.
+        boolean passkey = error == null
+            && (action.startsWith("PASSKEY_") || "SUPER_ADMIN_LOGIN_SUCCESS".equals(action));
+        String target = String.valueOf(passkey ? PASSKEY : ADMINISTRATOR);
         EventEnvelope<IdentityAuditFact> envelope = new EventEnvelope<>("1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed",
             IdentityAuditFactRecordedEvent.EVENT_TYPE, "1.0.0", AT, "platform-identity", EventScope.PLATFORM, null,
-            "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed", null, TRACEPARENT, (login ? "PASSKEY:" : "IDENTITY:") + target,
+            "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed", null, TRACEPARENT, (passkey ? "PASSKEY:" : "IDENTITY:") + target,
             new IdentityAuditFact(action, error == null && !"refresh-token-replayed".equals(reason) ? ADMINISTRATOR
-                : null, "platform-identity", login ? "PASSKEY" : "IDENTITY", target, List.of(), error == null, reason,
+                : null, "platform-identity", passkey ? "PASSKEY" : "IDENTITY", target, List.of(), error == null, reason,
                 error, null, source),
             EventReliability.CRITICAL);
         return new EventInvocation<>(envelope, new PublisherDecision("platform-identity", "platform-identity-owner"),

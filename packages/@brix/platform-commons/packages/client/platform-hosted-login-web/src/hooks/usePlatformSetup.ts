@@ -7,7 +7,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSubmitGuard } from '@brix-sdk/runtime-sdk-react';
-import type { CreatePasskey, NewPasskey } from '../passkey';
+import type { CreatePasskey, NameOf } from '../passkey';
+import { isUnanswered } from '../repositories/platformApi';
 import type { PlatformSetupReply, PlatformSetupRepository } from '../repositories/PlatformSetupRepository';
 
 /** What this page can no longer go on from. In the last two the link still works. */
@@ -34,14 +35,9 @@ export interface PlatformSetupViewModel {
   /** Gives the recovery code that the link was asked for with. */
   confirm(code: string): Promise<void>;
   /** Makes a passkey; `nameOf` gives it its name once it is known where it is. */
-  addPasskey(nameOf: (passkey: NewPasskey) => string): Promise<void>;
+  addPasskey(nameOf: NameOf): Promise<void>;
   showCodes(): Promise<void>;
   complete(): Promise<void>;
-}
-
-/** Whether nobody knows if the server did what it was asked: it did not say, or it did not hear from its own Owner. */
-function isUnanswered(reply: PlatformSetupReply): reply is { readonly error: 'network' | 'unavailable' } {
-  return reply.error === 'network' || reply.error === 'unavailable';
 }
 
 export function usePlatformSetup(
@@ -124,7 +120,7 @@ export function usePlatformSetup(
     }
   };
 
-  const addPasskey = async (nameOf: (passkey: NewPasskey) => string) => {
+  const addPasskey = async (nameOf: NameOf) => {
     const asked = await repository.challenge();
     if (!asked.publicKey) {
       goOn(asked);

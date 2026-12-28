@@ -4,20 +4,18 @@
  * leads here (identity-auth BRX-IA-FLOW-005).
  */
 
-import type { AskPasskey, CreatePasskey } from '../passkey';
-import type { PlatformLoginRepository } from '../repositories/PlatformLoginRepository';
+import { useState } from 'react';
+import type { PlatformAccountServices } from '../hooks/usePlatformAccount';
 import type { PlatformRecoveryRepository } from '../repositories/PlatformRecoveryRepository';
 import type { PlatformSetupRepository } from '../repositories/PlatformSetupRepository';
+import { PlatformAccountPage } from './PlatformAccount';
 import { PlatformLoginErrorPage, PlatformLoginPage } from './PlatformLogin';
 import { PlatformRecoveryPage } from './PlatformRecovery';
 import { PlatformSetupFlow } from './PlatformSetupFlow';
 
-export interface PlatformServices {
-  readonly login: PlatformLoginRepository;
+export interface PlatformServices extends PlatformAccountServices {
   readonly recovery: PlatformRecoveryRepository;
   readonly setup: PlatformSetupRepository;
-  readonly askPasskey: AskPasskey;
-  readonly createPasskey: CreatePasskey;
 }
 
 export function PlatformPages({ services, location, navigate, linkToken, loginError }: {
@@ -29,6 +27,14 @@ export function PlatformPages({ services, location, navigate, linkToken, loginEr
   readonly loginError: string;
 }) {
   const { login, recovery, setup, askPasskey, createPasskey } = services;
+  // Who has only one passkey may register the second right after the login, and then goes on to where they wanted.
+  const [afterwards, setAfterwards] = useState<string | null>(null);
+  if (afterwards || location.pathname.startsWith('/auth/platform/account')) {
+    return (
+      <PlatformAccountPage services={services}
+        goOn={(continueUrl) => navigate(afterwards ?? continueUrl ?? '/bff/platform/login')} />
+    );
+  }
   if (location.pathname.startsWith('/auth/platform/error')) {
     return <PlatformLoginErrorPage reason={loginError} navigate={navigate} />;
   }
@@ -38,5 +44,8 @@ export function PlatformPages({ services, location, navigate, linkToken, loginEr
   if (location.pathname.startsWith('/auth/platform/setup')) {
     return <PlatformSetupFlow repository={setup} createPasskey={createPasskey} token={linkToken} navigate={navigate} />;
   }
-  return <PlatformLoginPage repository={login} askPasskey={askPasskey} navigate={navigate} origin={location.origin} />;
+  return (
+    <PlatformLoginPage repository={login} askPasskey={askPasskey} navigate={navigate} origin={location.origin}
+      registerAnother={setAfterwards} />
+  );
 }

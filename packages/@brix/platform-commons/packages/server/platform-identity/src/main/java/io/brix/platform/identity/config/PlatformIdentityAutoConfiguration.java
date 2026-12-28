@@ -31,6 +31,7 @@ import io.brix.platform.identity.service.BootstrapCompletionListener;
 import io.brix.platform.identity.service.IdentityAccountCapabilityImpl;
 import io.brix.platform.identity.service.IdentityAuditFacts;
 import io.brix.platform.identity.service.IdentityFirstOwnerInviteeSetupCapabilityImpl;
+import io.brix.platform.identity.service.PlatformAccount;
 import io.brix.platform.identity.service.PlatformBootstrapAdministrationService;
 import io.brix.platform.identity.service.PlatformCredentials;
 import io.brix.platform.identity.service.PlatformIdentityAdministrationService;
@@ -100,6 +101,7 @@ public class PlatformIdentityAutoConfiguration {
             PasswordPolicy passwordPolicy,
             PlatformCredentials platformCredentials,
             PlatformSetup platformSetup,
+            PlatformAccount platformAccount,
             @Qualifier("ownerOutboxEventBus") EventBusCapability outbox) {
         return new IdentityAccountCapabilityImpl(
                 persistence.repository(IdentityRepository.class),
@@ -111,7 +113,8 @@ public class PlatformIdentityAutoConfiguration {
                 new IdentityAccountCapabilityImpl.CredentialSetup(
                         persistence.repository(SetupTokenRepository.class), passwordPolicy, outbox),
                 platformCredentials,
-                platformSetup);
+                platformSetup,
+                platformAccount);
     }
 
     @Bean
@@ -127,6 +130,15 @@ public class PlatformIdentityAutoConfiguration {
                 persistence.repository(PlatformRecoveryCodeRepository.class),
                 idGenerator,
                 auditFacts);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(PlatformAccount.class)
+    public PlatformAccount platformAccount(
+            PersistenceCapability persistence,
+            PlatformCredentials platformCredentials,
+            IdentityAuditFacts auditFacts) {
+        return new PlatformAccount(platformCredentials, persistence.repository(SetupTokenRepository.class), auditFacts);
     }
 
     @Bean

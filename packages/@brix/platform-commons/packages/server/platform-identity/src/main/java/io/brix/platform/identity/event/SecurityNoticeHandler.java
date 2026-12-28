@@ -18,6 +18,7 @@ package io.brix.platform.identity.event;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -28,6 +29,7 @@ import io.brix.platform.audit.api.PlatformAuditActions;
 import io.brix.platform.identity.entity.PlatformPasskey;
 import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformPasskeyRepository;
+import io.brix.platform.identity.service.IdentityAuditFacts;
 import io.brix.platform.identity.service.PlatformCredentials;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSessionEnd;
 import io.runtime.sdk.capability.NotificationCapability;
@@ -37,8 +39,9 @@ import io.runtime.sdk.plugin.EventHandler;
 import io.runtime.sdk.plugin.EventInvocation;
 
 /**
- * Tells platform administrators by mail what happened to their account: every login, new passkeys and recovery codes,
- * and a session that was ended because it may have been stolen (identity-auth {@code BRX-IA-ABUSE-002} and §12).
+ * Tells platform administrators by mail what happened to their account: every login, a completed setup, every change on
+ * the account page, and a session that was ended because it may have been stolen (identity-auth
+ * {@code BRX-IA-ABUSE-002} and §12).
  *
  * <p>Bound for the manifest subscription {@code identity-security-notice}, which takes the owner's own audit facts
  * after their commit. So a mail server that is down keeps nobody from signing in: the delivery is tried again and then
@@ -75,23 +78,47 @@ public final class SecurityNoticeHandler implements EventHandler<IdentityAuditFa
     @Override
     public CompletionStage<Void> handle(EventInvocation<IdentityAuditFact> invocation) {
         IdentityAuditFact fact = invocation.event().payload();
-        Instant at = invocation.event().occurredAt();
-        if (PlatformAuditActions.SUPER_ADMIN_LOGIN_SUCCESS.equals(fact.action())) {
-            send(fact.actorIdentityId(), NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SIGNED_IN, Map.of(
-                "time", TIME.format(at),
-                "source", Objects.requireNonNullElse(fact.sourceIp(), "-"),
-                "passkey", passkeys.findById(Long.valueOf(fact.targetId())).map(PlatformPasskey::getLabel)
-                    .orElse("-")));
-        } else if (PlatformAuditActions.RECOVERY_CODES_GENERATED.equals(fact.action())) {
-            // Only a completed setup makes them, together with the passkeys, so one mail tells of both.
-            send(Long.valueOf(fact.targetId()), NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SETUP_COMPLETED,
-                Map.of("time", TIME.format(at), "source", Objects.requireNonNullElse(fact.sourceIp(), "-")));
-        } else if (PlatformAuditActions.SUPER_ADMIN_LOGOUT.equals(fact.action())
-                && PlatformCredentials.codeOf(PlatformSessionEnd.REFRESH_TOKEN_REPLAYED).equals(fact.reasonCode())) {
-            send(Long.valueOf(fact.targetId()), NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SESSION_ENDED,
-                Map.of("time", TIME.format(at)));
+        if (fact.success()) {
+            tell(fact, TIME.format(invocation.event().occurredAt()), Objects.requireNonNullElse(fact.sourceIp(), "-"));
         }
         return CompletableFuture.completedFuture(null);
+    }
+
+    private void tell(IdentityAuditFact fact, String time, String source) {
+        Map<String, String> when = Map.of("time", time, "source", source);
+        boolean onAccountPage = IdentityAuditFacts.REASON_PLATFORM_ACCOUNT.equals(fact.reasonCode());
+        switch (fact.action()) {
+            case PlatformAuditActions.SUPER_ADMIN_LOGIN_SUCCESS -> send(fact.actorIdentityId(),
+                NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SIGNED_IN, withPasskey(when, fact.targetId()));
+            case PlatformAuditActions.SUPER_ADMIN_LOGOUT -> {
+                if (PlatformCredentials.codeOf(PlatformSessionEnd.REFRESH_TOKEN_REPLAYED).equals(fact.reasonCode())) {
+                    send(Long.valueOf(fact.targetId()), NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SESSION_ENDED,
+                        Map.of("time", time));
+                }
+            }
+            case PlatformAuditActions.RECOVERY_CODES_GENERATED -> send(Long.valueOf(fact.targetId()), onAccountPage
+                ? NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_RECOVERY_CODES_REPLACED
+                // A completed setup makes them together with the passkeys, so one mail tells of both.
+                : NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SETUP_COMPLETED, when);
+            case PlatformAuditActions.PASSKEY_REGISTERED -> {
+                if (onAccountPage) {
+                    send(fact.actorIdentityId(), NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_PASSKEY_ADDED,
+                        withPasskey(when, fact.targetId()));
+                }
+            }
+            case PlatformAuditActions.PASSKEY_REMOVED -> {
+                if (onAccountPage) {
+                    send(fact.actorIdentityId(), NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_PASSKEY_REMOVED, when);
+                }
+            }
+            default -> { }
+        }
+    }
+
+    private Map<String, String> withPasskey(Map<String, String> when, String passkey) {
+        Map<String, String> variables = new HashMap<>(when);
+        variables.put("passkey", passkeys.findById(Long.valueOf(passkey)).map(PlatformPasskey::getLabel).orElse("-"));
+        return variables;
     }
 
     private void send(Long administrator, String template, Map<String, String> variables) {

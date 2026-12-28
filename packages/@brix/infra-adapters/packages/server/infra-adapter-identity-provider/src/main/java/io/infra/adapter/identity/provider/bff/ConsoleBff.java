@@ -123,10 +123,12 @@ public final class ConsoleBff {
      * Finishes a login and opens its session.
      *
      * @param contextOf finds the tenant context of the login, or none when the login cannot use the console after all
+     * @param opened    is told of the new session
      */
     ResponseEntity<Void> callback(String code, String state, String error, HttpServletRequest request,
                                   HttpServletResponse response,
-                                  BiFunction<Jwt, PendingLogin, Optional<TenantContext>> contextOf) {
+                                  BiFunction<Jwt, PendingLogin, Optional<TenantContext>> contextOf,
+                                  Consumer<BffSession> opened) {
         Optional<PendingLogin> pending = sessions.takePending(state);
         Optional<String> binding = BffCookies.read(request, BffCookies.loginBinding(console));
         BffCookies.clear(response, BffCookies.loginBinding(console), "Lax");
@@ -173,6 +175,7 @@ public final class ConsoleBff {
             return failure("login_expired");
         }
         BffCookies.write(response, sessionCookie(), id.get(), Duration.ofSeconds(-1), "Strict");
+        opened.accept(session);
         audit.info("event=identity.bff.session_created client={} identity={} tenant={} acr={} switch={}",
                 console.clientId(), session.subject(), session.tenantId(), session.acr(),
                 pending.get().targetContextId() != null);

@@ -112,7 +112,7 @@ public class PlatformLoginController {
         String csrfToken = request.getAttribute(CsrfToken.class.getName()) instanceof CsrfToken token
                 ? token.getToken() : null;
         return ResponseEntity.ok(new Reply(csrfToken,
-                new PasskeyRequest(challenge, rpId, TIME_TO_SIGN.toMillis(), "required"), null, null));
+                new PasskeyRequest(challenge, rpId, TIME_TO_SIGN.toMillis(), "required"), null, null, null));
     }
 
     /** Signs in with what the passkey signed. */
@@ -129,28 +129,34 @@ public class PlatformLoginController {
         if (place.isEmpty()) {
             return refuse(HttpStatus.TOO_MANY_REQUESTS, "too_many_attempts");
         }
-        Optional<HostedLoginAuthentication> login;
+        Optional<SignedIn> signedIn;
         try {
-            login = place.get().judge(() -> judge(answer.get(), request), Optional::isEmpty);
+            signedIn = place.get().judge(() -> judge(answer.get(), request), Optional::isEmpty);
         } catch (RuntimeException e) {
             return unavailable(e);
         }
         LoginCookie.PLATFORM_CHALLENGE.clear(response);
-        if (login.isEmpty()) {
+        if (signedIn.isEmpty()) {
             if (refusals.isExhausted(source)) {
                 // Said once: from now on this source is not even judged, and who sits behind it may ask why.
                 audit.warn("event=identity.platform_login.refusals_exhausted source={}", request.getRemoteAddr());
             }
             return refuse(HttpStatus.UNAUTHORIZED, "login_refused");
         }
-        PlatformLogin.open(request, login.get());
+        HostedLoginAuthentication login = signedIn.get().login();
+        PlatformLogin.open(request, login);
         audit.info("event=identity.platform_login.succeeded identity={} acr={} amr={} source={}",
-                login.get().getIdentityId(), login.get().getAcr(), login.get().getAmr(), request.getRemoteAddr());
-        return ResponseEntity.ok(new Reply(null, null, continueUrl(request, response), null));
+                login.getIdentityId(), login.getAcr(), login.getAmr(), request.getRemoteAddr());
+        return ResponseEntity.ok(new Reply(null, null, continueUrl(request, response),
+                signedIn.get().onlyPasskey() ? true : null, null));
+    }
+
+    /** A login, and whether its passkey is the only one that the person has. */
+    private record SignedIn(HostedLoginAuthentication login, boolean onlyPasskey) {
     }
 
     /** The login that the answer opens, or none; the identity Owner has recorded either. */
-    private Optional<HostedLoginAuthentication> judge(PasskeySignature.Answer answer, HttpServletRequest request) {
+    private Optional<SignedIn> judge(PasskeySignature.Answer answer, HttpServletRequest request) {
         String caller = request.getRemoteAddr();
         Optional<Bytes> challenge = LoginCookie.PLATFORM_CHALLENGE.read(request)
                 .filter(asked -> store.take(CHALLENGE + Secrets.sha256(asked), Long.class).isPresent())
@@ -168,20 +174,21 @@ public class PlatformLoginController {
         }
         IdentityRecord identity = identities.findIdentityById(passkey.get().identityId())
                 .orElseThrow(() -> new IllegalStateException("A platform administrator's passkey without an identity"));
+        boolean onlyPasskey = identities.findPlatformAccount(answer.credentialId())
+                .filter(account -> account.passkeys().size() == 1).isPresent();
         Instant now = clock.instant();
         if (!identities.completePlatformPasskeyLogin(new PlatformPasskeyUse(answer.credentialId(),
                 signed.get().counter(), signed.get().backedUp(), caller))) {
             return Optional.empty();
         }
-        return Optional.of(HostedLoginAuthentication.platform(identity.id(), identity.username(), identity.email(),
-                AuthenticationContext.PHISHING_RESISTANT,
+        return Optional.of(new SignedIn(HostedLoginAuthentication.platform(identity.id(), identity.username(),
+                identity.email(), AuthenticationContext.PHISHING_RESISTANT,
                 // RFC 8176: a key that never leaves its device, or one that software keeps; and the person was there.
                 List.of(passkey.get().backupEligible() ? "swk" : "hwk", "user"), now, Secrets.randomToken(16),
-                answer.credentialId()));
+                answer.credentialId()), onlyPasskey));
     }
 
-    private Optional<HostedLoginAuthentication> refused(PasskeySignature.Answer answer, PlatformLoginRefusal reason,
-                                                        String caller) {
+    private Optional<SignedIn> refused(PasskeySignature.Answer answer, PlatformLoginRefusal reason, String caller) {
         identities.recordPlatformLoginRefusal(answer.credentialId(), reason, caller);
         return Optional.empty();
     }
@@ -195,7 +202,7 @@ public class PlatformLoginController {
     }
 
     private static ResponseEntity<Reply> refuse(HttpStatus status, String error) {
-        return ResponseEntity.status(status).body(new Reply(null, null, null, error));
+        return ResponseEntity.status(status).body(new Reply(null, null, null, null, error));
     }
 
     /** Nobody signs in while a store cannot be asked or the login cannot be recorded. */
@@ -204,9 +211,14 @@ public class PlatformLoginController {
         return refuse(HttpStatus.SERVICE_UNAVAILABLE, "temporarily_unavailable");
     }
 
-    /** The answer to the login page. */
+    /**
+     * The answer to the login page.
+     *
+     * @param onlyPasskey that the person has no other passkey, so the page reminds them to register another one
+     */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Reply(String csrfToken, PasskeyRequest publicKey, String continueUrl, String error) {
+    public record Reply(String csrfToken, PasskeyRequest publicKey, String continueUrl, Boolean onlyPasskey,
+                        String error) {
     }
 
     /** What the page asks the browser for; it names no passkeys, so the browser lists those it has. */

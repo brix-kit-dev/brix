@@ -130,7 +130,7 @@ class PlatformCredentialsTest {
         unitOfWork = new TransactionTemplateUnitOfWork(transactions, IdentityPostgres.LIMIT_SECONDS);
         credentials = withIds(new SnowflakeIdGenerator(1));
         owner = new IdentityAccountCapabilityImpl(identities, administrators, Optional.of(audit.publisher()),
-            unitOfWork, Optional.empty(), Optional.empty(), null, credentials, null);
+            unitOfWork, Optional.empty(), Optional.empty(), null, credentials, null, null);
     }
 
     @Test

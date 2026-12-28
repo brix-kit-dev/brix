@@ -5,6 +5,7 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -385,9 +386,11 @@ class TestCapabilities {
         /** The platform administrator's identity, and the identities with an active grant. */
         volatile String adminStatus = "ACTIVE";
         final Set<Long> administrators = ConcurrentHashMap.newKeySet();
-        /** The administrators' passkeys by their credential ID. */
-        final Map<String, PlatformPasskeyRecord> passkeys = new ConcurrentHashMap<>(Map.of(ADMIN_PASSKEY,
-                new PlatformPasskeyRecord(ADMIN_ID, ADMIN_USER_HANDLE, ADMIN_PASSKEY, "", List.of(), false)));
+        /** The administrators' passkeys by their credential ID, in the order in which they came, and their names. */
+        final Map<String, PlatformPasskeyRecord> passkeys = Collections.synchronizedMap(new LinkedHashMap<>(Map.of(
+                ADMIN_PASSKEY,
+                new PlatformPasskeyRecord(ADMIN_ID, ADMIN_USER_HANDLE, ADMIN_PASSKEY, "", List.of(), false))));
+        final Map<String, String> labels = new ConcurrentHashMap<>();
         /** What the platform audit was given, and whether it takes anything for now. */
         final List<String> platformAudit = new CopyOnWriteArrayList<>();
         volatile boolean platformAuditFails;
@@ -624,9 +627,77 @@ class TestCapabilities {
             setup.passkeys().forEach(passkey -> passkeys.put(passkey.credentialId(), new PlatformPasskeyRecord(ADMIN_ID,
                     ADMIN_USER_HANDLE, passkey.credentialId(), passkey.attestationObject(), passkey.transports(),
                     passkey.backupEligible())));
+            setup.passkeys().forEach(passkey -> labels.put(passkey.credentialId(), passkey.label()));
+            recoveryCodes.clear();
+            recoveryCodes.addAll(setup.recoveryCodes());
             adminStatus = "ACTIVE";
             afterPlatformSetup.run();
             return PlatformSetupOutcome.COMPLETED;
+        }
+
+        private Optional<PlatformPasskeyRecord> verified(String credentialId) {
+            findIdentityById(ADMIN_ID);
+            return Optional.ofNullable(passkeys.get(credentialId)).filter(passkey -> "ACTIVE".equals(adminStatus)
+                    && administrators.contains(passkey.identityId()));
+        }
+
+        @Override
+        public Optional<PlatformAccountRecord> findPlatformAccount(String verifiedWith) {
+            return verified(verifiedWith).map(own -> new PlatformAccountRecord(ADMIN_ID, ADMIN_EMAIL, own.userHandle(),
+                    List.copyOf(passkeys.values()).stream().map(passkey -> new PlatformPasskeySummary(
+                            passkey.credentialId(), labels.getOrDefault(passkey.credentialId(), "-"),
+                            passkey.transports(), passkey.backupEligible(), Instant.parse("2026-12-01T09:00:00Z"),
+                            null)).toList(), recoveryCodes.size(), Instant.parse("2026-12-01T09:00:00Z")));
+        }
+
+        /** Like the identity Owner: nothing changes without a passkey that still counts. */
+        @Override
+        public PlatformAccountOutcome addPlatformPasskey(String verifiedWith, NewPlatformPasskey passkey,
+                                                         String clientIp) {
+            Optional<PlatformPasskeyRecord> own = verified(verifiedWith);
+            if (own.isEmpty()) {
+                return PlatformAccountOutcome.NOT_VERIFIED;
+            }
+            if (passkeys.containsKey(passkey.credentialId())) {
+                return PlatformAccountOutcome.PASSKEY_TAKEN;
+            }
+            if (passkeys.size() >= MAX_PLATFORM_PASSKEYS) {
+                return PlatformAccountOutcome.TOO_MANY_PASSKEYS;
+            }
+            audit("added " + passkey.label() + " with " + verifiedWith + " " + clientIp);
+            labels.put(passkey.credentialId(), passkey.label());
+            passkeys.put(passkey.credentialId(), new PlatformPasskeyRecord(ADMIN_ID, own.get().userHandle(),
+                    passkey.credentialId(), passkey.attestationObject(), passkey.transports(),
+                    passkey.backupEligible()));
+            return PlatformAccountOutcome.DONE;
+        }
+
+        @Override
+        public PlatformAccountOutcome removePlatformPasskey(String verifiedWith, String credentialId,
+                                                            String clientIp) {
+            if (verified(verifiedWith).isEmpty()) {
+                return PlatformAccountOutcome.NOT_VERIFIED;
+            }
+            if (passkeys.containsKey(credentialId)) {
+                if (passkeys.size() == 1) {
+                    return PlatformAccountOutcome.LAST_PASSKEY;
+                }
+                audit("removed " + credentialId + " with " + verifiedWith + " " + clientIp);
+                passkeys.remove(credentialId);
+            }
+            return PlatformAccountOutcome.DONE;
+        }
+
+        @Override
+        public PlatformAccountOutcome replacePlatformRecoveryCodes(String verifiedWith, List<String> newCodes,
+                                                                   String clientIp) {
+            if (verified(verifiedWith).isEmpty()) {
+                return PlatformAccountOutcome.NOT_VERIFIED;
+            }
+            audit("codes replaced with " + verifiedWith + " " + clientIp);
+            recoveryCodes.clear();
+            recoveryCodes.addAll(newCodes);
+            return PlatformAccountOutcome.DONE;
         }
 
         @Override

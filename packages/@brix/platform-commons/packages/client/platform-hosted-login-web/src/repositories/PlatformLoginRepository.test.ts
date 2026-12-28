@@ -21,13 +21,19 @@ describe('createPlatformLoginRepository', () => {
     const repository = createPlatformLoginRepository(fetchFn);
 
     expect(await repository.challenge()).toEqual(REQUEST);
-    expect(await repository.signIn(ANSWER)).toEqual(CONTINUE);
+    expect(await repository.signIn(ANSWER)).toEqual({ ...CONTINUE, onlyPasskey: false });
 
     expect(fetchFn.mock.calls.map(([url]) => url)).toEqual([URL_OF_THE_LOGIN, URL_OF_THE_LOGIN]);
     const init = fetchFn.mock.calls[1][1] as RequestInit;
     expect(init).toMatchObject({ method: 'POST', credentials: 'same-origin', cache: 'no-store' });
     expect(init.headers).toMatchObject({ 'X-CSRF-TOKEN': 'csrf-1', 'Content-Type': 'application/json' });
     expect(JSON.parse(String(init.body))).toEqual(ANSWER);
+  });
+
+  it('says when the person has no other passkey', async () => {
+    const repository = createPlatformLoginRepository(vi.fn(async () => json({ ...CONTINUE, onlyPasskey: true })));
+
+    expect(await repository.signIn(ANSWER)).toEqual({ ...CONTINUE, onlyPasskey: true });
   });
 
   it.each([

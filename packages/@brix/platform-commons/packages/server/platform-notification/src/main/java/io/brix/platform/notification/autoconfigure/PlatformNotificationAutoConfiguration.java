@@ -86,6 +86,9 @@ public class PlatformNotificationAutoConfiguration {
                     NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SIGNED_IN,
                     NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SESSION_ENDED,
                     NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SETUP_COMPLETED,
+                    NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_PASSKEY_ADDED,
+                    NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_PASSKEY_REMOVED,
+                    NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_RECOVERY_CODES_REPLACED,
                     NotificationTemplateKeys.TENANT_OWNER_INVITATION_INITIAL,
                     NotificationTemplateKeys.TENANT_OWNER_SETUP_INITIAL));
         }

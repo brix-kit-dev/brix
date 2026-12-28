@@ -4,15 +4,33 @@
  * challenge and takes what a passkey signed; it never returns a token (identity-auth BRX-IA-FLOW-003).
  */
 
-import type { PasskeyAnswer, PasskeyRequest } from '../passkey';
+import type { AskPasskey, PasskeyAnswer, PasskeyFailure, PasskeyRequest } from '../passkey';
 
 /** Stable error codes of the API, and `network` when there was no answer at all. */
 export type PlatformLoginError = 'login_refused' | 'too_many_attempts' | 'unavailable' | 'network';
 
+export interface PlatformSignedIn {
+  /** Where the browser goes on. */
+  readonly continueUrl: string;
+  /** Whether the person has no other passkey than the one that signed in. */
+  readonly onlyPasskey: boolean;
+}
+
 export interface PlatformLoginRepository {
   challenge(): Promise<PasskeyRequest | PlatformLoginError>;
-  /** Signs in; the result is where the browser goes on. */
-  signIn(answer: PasskeyAnswer): Promise<{ readonly continueUrl: string } | PlatformLoginError>;
+  signIn(answer: PasskeyAnswer): Promise<PlatformSignedIn | PlatformLoginError>;
+}
+
+/** The whole login: a challenge, the browser's question to the person, and what the server says to the answer. */
+export async function signInWithPasskey(
+  repository: PlatformLoginRepository, askPasskey: AskPasskey,
+): Promise<PlatformSignedIn | PlatformLoginError | PasskeyFailure> {
+  const request = await repository.challenge();
+  if (typeof request === 'string') {
+    return request;
+  }
+  const answer = await askPasskey(request);
+  return typeof answer === 'string' ? answer : repository.signIn(answer);
 }
 
 const LOGIN_URL = '/auth/api/platform/login';
@@ -62,7 +80,9 @@ export function createPlatformLoginRepository(
       if (typeof body === 'string') {
         return body;
       }
-      return typeof body.continueUrl === 'string' ? { continueUrl: body.continueUrl } : 'unavailable';
+      return typeof body.continueUrl === 'string'
+        ? { continueUrl: body.continueUrl, onlyPasskey: body.onlyPasskey === true }
+        : 'unavailable';
     },
   };
 }

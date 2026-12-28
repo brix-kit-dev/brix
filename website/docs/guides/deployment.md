@@ -636,6 +636,12 @@ host name of `brix.identity-provider.issuer`.
 - An IP address has no passkeys, and neither has an address without HTTPS, except `localhost`. The host logs a warning
   at its start when the issuer is one of these.
 
+### Administrators Look After Their Own Passkeys
+
+At `/auth/platform/account` administrators add and remove their passkeys and generate new recovery codes; the page asks
+for the passkey first. Each of them should have two passkeys in different places, for example a laptop and a security
+key: then a lost device is no emergency. Whoever has only one is reminded after every login.
+
 ### Administrators Who Have Lost Their Passkeys
 
 An administrator who has none of their passkeys left helps themselves with a recovery code: the login page leads to a

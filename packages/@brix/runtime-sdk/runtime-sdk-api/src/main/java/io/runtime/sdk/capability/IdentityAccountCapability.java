@@ -24,6 +24,13 @@ import io.runtime.sdk.annotation.Since;
 @Since("3.2.0")
 public interface IdentityAccountCapability {
 
+    /**
+     * How many passkeys a platform administrator may have: more than a person needs, and few enough to look through.
+     *
+     * @since 3.4.0
+     */
+    int MAX_PLATFORM_PASSKEYS = 10;
+
     Optional<IdentityRecord> findIdentityByEmail(String email);
 
     Optional<IdentityRecord> findIdentityById(Long id);
@@ -320,6 +327,76 @@ public interface IdentityAccountCapability {
     }
 
     /**
+     * What a platform administrator signs in and recovers with, for the page where they look after it.
+     *
+     * <p>That page asks for a passkey first, and this and the three changes below take the one that was used in the
+     * place of the person: when it has been removed since, or its administrator may not sign in any more, they do
+     * nothing.</p>
+     *
+     * <p>Owners that keep no passkeys keep this default and know no account.</p>
+     *
+     * @param verifiedWith credential ID of the passkey that the administrator has just signed in with
+     * @return the account, or empty when that passkey stands for nobody any more
+     * @since 3.4.0
+     */
+    default Optional<PlatformAccountRecord> findPlatformAccount(String verifiedWith) {
+        return Optional.empty();
+    }
+
+    /**
+     * Registers another passkey of a platform administrator, up to {@link #MAX_PLATFORM_PASSKEYS}. It is in the platform
+     * audit, or this throws and it is not registered; so is a refusal. The administrator is told by mail.
+     *
+     * <p>Owners that keep no passkeys keep this default and register none.</p>
+     *
+     * @param verifiedWith as for {@link #findPlatformAccount}
+     * @param passkey the new passkey
+     * @param clientIp source address for the audit record, may be {@code null}
+     * @return the outcome; nothing has changed unless it is {@code DONE}
+     * @since 3.4.0
+     */
+    default PlatformAccountOutcome addPlatformPasskey(String verifiedWith, NewPlatformPasskey passkey,
+                                                      String clientIp) {
+        return PlatformAccountOutcome.NOT_VERIFIED;
+    }
+
+    /**
+     * Removes a passkey of a platform administrator, but never the last one. Nobody signs in with it any more, and the
+     * platform sessions that were opened with it are renewed no more. It is in the platform audit, or this throws and
+     * the passkey stays; so is a refusal. The administrator is told by mail.
+     *
+     * <p>Owners that keep no passkeys keep this default and remove none.</p>
+     *
+     * @param verifiedWith as for {@link #findPlatformAccount}
+     * @param credentialId the passkey to remove. One that the administrator does not have is as good as removed
+     * @param clientIp source address for the audit record, may be {@code null}
+     * @return the outcome; nothing has changed unless it is {@code DONE}
+     * @since 3.4.0
+     */
+    default PlatformAccountOutcome removePlatformPasskey(String verifiedWith, String credentialId, String clientIp) {
+        return PlatformAccountOutcome.NOT_VERIFIED;
+    }
+
+    /**
+     * Gives a platform administrator new recovery codes in the place of the ones before, used or not. A setup link that
+     * was asked for with one of those stops working too. It is in the platform audit, or this throws and the codes
+     * before still work; so is a refusal. The administrator is told by mail. The same codes once more, because the
+     * answer was lost, are {@code DONE} and change nothing.
+     *
+     * <p>Owners that keep no recovery codes keep this default and replace none.</p>
+     *
+     * @param verifiedWith as for {@link #findPlatformAccount}
+     * @param recoveryCodes the codes of {@link #newPlatformRecoveryCodes()} that the person has stored
+     * @param clientIp source address for the audit record, may be {@code null}
+     * @return the outcome; nothing has changed unless it is {@code DONE}
+     * @since 3.4.0
+     */
+    default PlatformAccountOutcome replacePlatformRecoveryCodes(String verifiedWith, List<String> recoveryCodes,
+                                                                String clientIp) {
+        return PlatformAccountOutcome.NOT_VERIFIED;
+    }
+
+    /**
      * A credential setup the hosted setup page may complete.
      *
      * @param identityId identity being set up
@@ -508,6 +585,60 @@ public interface IdentityAccountCapability {
         INVALID_TOKEN,
         /** One of the passkeys is registered already. */
         PASSKEY_TAKEN
+    }
+
+    /**
+     * What a platform administrator signs in and recovers with.
+     *
+     * @param identityId whose account it is
+     * @param email their email, shown on the page
+     * @param userHandle the WebAuthn user handle to register their passkeys under, in base64url without padding
+     * @param passkeys their passkeys, the oldest first
+     * @param recoveryCodesLeft how many of their recovery codes were not used yet
+     * @param recoveryCodesMadeAt when these codes were made, by which the person knows them; {@code null} without any
+     * @since 3.4.0
+     */
+    record PlatformAccountRecord(Long identityId, String email, String userHandle,
+                                 List<PlatformPasskeySummary> passkeys, int recoveryCodesLeft,
+                                 Instant recoveryCodesMadeAt) {
+
+        /** Takes a copy of the list. */
+        public PlatformAccountRecord {
+            passkeys = List.copyOf(passkeys);
+        }
+    }
+
+    /**
+     * A platform administrator's passkey as they see it.
+     *
+     * @param credentialId its credential ID in base64url without padding
+     * @param label the name that the person gave it
+     * @param transports how the authenticator can be reached, as the browser named it
+     * @param backupEligible whether the authenticator may copy it to other devices
+     * @param registeredAt when it was registered
+     * @param lastUsedAt when somebody last signed in with it, or {@code null}
+     * @since 3.4.0
+     */
+    record PlatformPasskeySummary(String credentialId, String label, List<String> transports, boolean backupEligible,
+                                  Instant registeredAt, Instant lastUsedAt) {
+    }
+
+    /**
+     * What becomes of a change that a platform administrator makes to their own account.
+     *
+     * @since 3.4.0
+     */
+    enum PlatformAccountOutcome {
+        /** It is as the person asked for. */
+        DONE,
+        /** The passkey that they signed in with is registered no more, or they may not sign in any more. */
+        NOT_VERIFIED,
+        /** The new passkey is registered already, no matter to whom. */
+        PASSKEY_TAKEN,
+        /** It is their only passkey. */
+        LAST_PASSKEY,
+        /** They have {@link IdentityAccountCapability#MAX_PLATFORM_PASSKEYS} already. */
+        TOO_MANY_PASSKEYS
     }
 
     /**

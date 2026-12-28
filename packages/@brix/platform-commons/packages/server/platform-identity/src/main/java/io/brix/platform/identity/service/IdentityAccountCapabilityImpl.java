@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.function.Function;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -61,6 +62,7 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
     private final CredentialSetup credentialSetup;
     private final PlatformCredentials platformCredentials;
     private final PlatformSetup platformSetup;
+    private final PlatformAccount platformAccount;
 
     /**
      * What completing credential setups needs besides the identities: the setup tokens, the
@@ -101,13 +103,14 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
             Optional<TotpCapability> totpCapability,
             Optional<SecretEncryptionCapability> secretEncryptionCapability) {
         this(identityRepository, platformAdminRepository, auditFacts, unitOfWork,
-                totpCapability, secretEncryptionCapability, null, null, null);
+                totpCapability, secretEncryptionCapability, null, null, null, null);
     }
 
     /**
      * Creates the capability; without {@code credentialSetup} it completes no credential setup
      * and accepts no new password, without {@code platformCredentials} it knows no passkey, without
-     * {@code platformSetup} it sets no platform administrator up.
+     * {@code platformSetup} it sets no platform administrator up, without {@code platformAccount} none
+     * of them changes anything about their account.
      */
     public IdentityAccountCapabilityImpl(
             IdentityRepository identityRepository,
@@ -118,7 +121,8 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
             Optional<SecretEncryptionCapability> secretEncryptionCapability,
             CredentialSetup credentialSetup,
             PlatformCredentials platformCredentials,
-            PlatformSetup platformSetup) {
+            PlatformSetup platformSetup,
+            PlatformAccount platformAccount) {
         this.identityRepository = identityRepository;
         this.platformAdminRepository = platformAdminRepository;
         this.auditFacts = auditFacts;
@@ -129,6 +133,7 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
         this.credentialSetup = credentialSetup;
         this.platformCredentials = platformCredentials;
         this.platformSetup = platformSetup;
+        this.platformAccount = platformAccount;
     }
 
     @Override
@@ -185,6 +190,36 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
         return platformSetup == null
                 ? PlatformSetupOutcome.INVALID_TOKEN
                 : unitOfWork.required(() -> platformSetup.complete(setup));
+    }
+
+    @Override
+    public Optional<PlatformAccountRecord> findPlatformAccount(String verifiedWith) {
+        return platformCredentials == null || isBlank(verifiedWith)
+                ? Optional.empty()
+                : unitOfWork.readOnly(() -> platformCredentials.account(verifiedWith));
+    }
+
+    @Override
+    public PlatformAccountOutcome addPlatformPasskey(String verifiedWith, NewPlatformPasskey passkey,
+                                                     String clientIp) {
+        return changeAccount(account -> account.add(verifiedWith, passkey, clientIp));
+    }
+
+    @Override
+    public PlatformAccountOutcome removePlatformPasskey(String verifiedWith, String credentialId, String clientIp) {
+        return changeAccount(account -> account.remove(verifiedWith, credentialId, clientIp));
+    }
+
+    @Override
+    public PlatformAccountOutcome replacePlatformRecoveryCodes(String verifiedWith, List<String> recoveryCodes,
+                                                               String clientIp) {
+        return changeAccount(account -> account.replaceRecoveryCodes(verifiedWith, recoveryCodes, clientIp));
+    }
+
+    private PlatformAccountOutcome changeAccount(Function<PlatformAccount, PlatformAccountOutcome> change) {
+        return platformAccount == null
+                ? PlatformAccountOutcome.NOT_VERIFIED
+                : unitOfWork.required(() -> change.apply(platformAccount));
     }
 
     private PlatformCredentials requirePlatformCredentials() {

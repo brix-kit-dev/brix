@@ -69,6 +69,9 @@ public final class IdentityAuditFacts {
     /** Stable reason: a platform administrator recovers with a recovery code. */
     public static final String REASON_RECOVERY_CODE = "recovery-code";
 
+    /** Stable reason: a platform administrator changes their own passkeys or recovery codes. */
+    public static final String REASON_PLATFORM_ACCOUNT = "platform-account";
+
     /** Stable error code of the record that stands for the refusals of a minute that have none of their own. */
     public static final String ERROR_FURTHER_REFUSALS = "further-refusals";
 
@@ -143,8 +146,22 @@ public final class IdentityAuditFacts {
     }
 
     /**
+     * Publishes a refused attempt of somebody who was not authenticated, so it has no actor.
+     *
+     * @see #recordRefusal(String, Long, String, String, String, String, String)
+     */
+    public void recordRefusal(
+            String action,
+            String targetType,
+            String targetId,
+            String reasonCode,
+            String errorCode,
+            String clientAddress) {
+        recordRefusal(action, null, targetType, targetId, reasonCode, errorCode, clientAddress);
+    }
+
+    /**
      * Publishes a refused attempt in the current identity unit of work, which has to commit like that of a success.
-     * Nobody was authenticated by it, so it has no actor.
      *
      * <p>Anybody can be refused any number of times, and each record is a message in the outbox that also carries
      * what others wait for. So when a host refuses more than {@value #REFUSALS_ONE_BY_ONE} attempts within a minute,
@@ -154,6 +171,7 @@ public final class IdentityAuditFacts {
      * caller logs every attempt.</p>
      *
      * @param action audit action id
+     * @param actorIdentityId who had signed in and was refused all the same, or {@code null}
      * @param targetType type of the resource that the attempt was for
      * @param targetId id of that resource, or {@code null} when it is not known
      * @param reasonCode stable reason
@@ -162,6 +180,7 @@ public final class IdentityAuditFacts {
      */
     public void recordRefusal(
             String action,
+            Long actorIdentityId,
             String targetType,
             String targetId,
             String reasonCode,
@@ -174,7 +193,7 @@ public final class IdentityAuditFacts {
         int number = refusals.computeIfAbsent(List.of(action, apart), kind -> new Refusals())
             .next(now.getAsLong() / MINUTE);
         if (number <= REFUSALS_ONE_BY_ONE) {
-            publish(action, null, targetType, targetId, reasonCode, errorCode, clientAddress);
+            publish(action, actorIdentityId, targetType, targetId, reasonCode, errorCode, clientAddress);
         } else if (number == REFUSALS_ONE_BY_ONE + 1) {
             log.warn("[PlatformIdentity] more than {} attempts were refused within a minute: action={}; the platform "
                 + "audit has one record for the others of that minute, and only this log has each",

@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.nimbusds.jwt.SignedJWT;
 
+import io.infra.adapter.identity.provider.authorization.PlatformLogin;
 import io.infra.adapter.identity.provider.bff.BffSession.TenantContext;
 import io.runtime.sdk.capability.IdentityAccountCapability;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSessionEnd;
@@ -74,7 +75,8 @@ public class PlatformBffController {
                                          @RequestParam(name = "error", required = false) String error,
                                          HttpServletRequest request, HttpServletResponse response) {
         return bff.callback(code, state, error, request, response,
-                (idToken, login) -> Optional.of(TenantContext.NONE));
+                (idToken, login) -> Optional.of(TenantContext.NONE),
+                opened -> PlatformLogin.consoleOpened(request, opened.sid()));
     }
 
     @ExceptionHandler(BffTokenRefresher.RenewalUnavailableException.class)
@@ -107,13 +109,19 @@ public class PlatformBffController {
     /** Ends the session first and has it recorded then, so that a session is over also when nothing can be recorded. */
     @PostMapping(path = "/logout", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, Object>> logout(HttpServletRequest request, HttpServletResponse response) {
+        ResponseEntity<Map<String, Object>> answer;
         try {
-            return bff.logout(request, response, ended -> identities.recordPlatformSessionEnd(
+            answer = bff.logout(request, response, ended -> identities.recordPlatformSessionEnd(
                     Long.valueOf(ended.subject()), PlatformSessionEnd.SIGNED_OUT, request.getRemoteAddr()));
         } catch (RuntimeException e) {
             log.error("[IdentityProvider] a platform logout did not finish or is not in the platform audit", e);
-            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+            answer = ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                     .body(Map.of("error", "temporarily_unavailable"));
         }
+        if (answer.getStatusCode() != HttpStatus.FORBIDDEN) {
+            // Whoever signed in once more for the account page has a login that would open the console again.
+            PlatformLogin.end(request);
+        }
+        return answer;
     }
 }
