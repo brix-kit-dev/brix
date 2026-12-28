@@ -64,7 +64,7 @@ class PlatformIdentityAdministrationSetupServiceTest {
             .thenReturn(Optional.of(token));
         when(setupTokenRepository.findByTokenHashForUpdate(SecretHashing.sha256Base64Url(rawToken)))
             .thenReturn(Optional.of(token));
-        when(identityRepository.findById(77L)).thenReturn(Optional.of(identity));
+        when(identityRepository.findByIdForUpdate(77L)).thenReturn(Optional.of(identity));
 
         var service = service();
 
@@ -92,8 +92,8 @@ class PlatformIdentityAdministrationSetupServiceTest {
         identity.setLockedUntil(OffsetDateTime.now().plusMinutes(15));
         when(setupTokenRepository.findByTokenHashForUpdate(SecretHashing.sha256Base64Url(rawToken)))
             .thenReturn(Optional.of(token));
-        when(identityRepository.findById(88L)).thenReturn(Optional.of(identity));
-        when(platformAdminRepository.findByIdentityId(88L))
+        when(identityRepository.findByIdForUpdate(88L)).thenReturn(Optional.of(identity));
+        when(platformAdminRepository.findByIdentityIdForUpdate(88L))
             .thenReturn(Optional.of(new PlatformAdmin(88L, PlatformAdminRole.PLATFORM_SUPER_ADMIN)));
         when(totpCapability.generateSecret()).thenReturn("totp-secret");
         when(encryptionCapability.encryptSecret("totp-secret")).thenReturn("encrypted-secret");
@@ -124,7 +124,7 @@ class PlatformIdentityAdministrationSetupServiceTest {
         linkTo("run-out", runOut);
         linkTo("works", works);
         Identity identity = pendingIdentity(99L);
-        when(identityRepository.findById(99L)).thenReturn(Optional.of(identity));
+        when(identityRepository.findByIdForUpdate(99L)).thenReturn(Optional.of(identity));
         when(totpCapability.generateSecret()).thenReturn("totp-secret");
         when(encryptionCapability.encryptSecret("totp-secret")).thenThrow(new IllegalArgumentException("no such key"));
         var service = service();

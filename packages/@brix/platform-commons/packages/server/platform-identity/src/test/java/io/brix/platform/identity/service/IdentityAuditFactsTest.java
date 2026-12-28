@@ -126,11 +126,15 @@ class IdentityAuditFactsTest {
             IdentityAuditFacts.REASON_PASSKEY, null);
         assertEquals(123, facts.size(), "a login is recorded whatever else happens");
 
+        audit.recordRefusal(PlatformAuditActions.SETUP_TOKEN_INVALID, "IDENTITY", null,
+            IdentityAuditFacts.REASON_PLATFORM_SETUP, "link-unknown", null);
+        assertEquals("link-unknown", facts.get(123).errorCode(), "nobody hides links that are tried behind logins");
+
         now.addAndGet(60_000);
         refuse.accept(null);
         refuse.accept("7");
         assertEquals(List.of("passkey-unknown", "passkey-unknown"),
-            facts.subList(123, 125).stream().map(IdentityAuditFact::errorCode).toList());
+            facts.subList(124, 126).stream().map(IdentityAuditFact::errorCode).toList());
     }
 
     @Test

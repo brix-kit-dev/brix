@@ -64,6 +64,8 @@ class ManagedTemplatesTest {
                 variables(NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SIGNED_IN, "zh-CN"));
         assertEquals(Set.of("time"),
                 variables(NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SESSION_ENDED, "zh-CN"));
+        assertEquals(Set.of("time", "source"),
+                variables(NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SETUP_COMPLETED, "zh-CN"));
     }
 
     private Set<String> variables(String key, String locale) {

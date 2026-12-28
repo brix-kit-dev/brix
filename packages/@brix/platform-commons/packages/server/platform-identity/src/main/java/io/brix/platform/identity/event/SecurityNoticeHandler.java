@@ -37,8 +37,8 @@ import io.runtime.sdk.plugin.EventHandler;
 import io.runtime.sdk.plugin.EventInvocation;
 
 /**
- * Tells platform administrators by mail what happened to their account: every login, and a session that was ended
- * because it may have been stolen (identity-auth {@code BRX-IA-ABUSE-002} and §12).
+ * Tells platform administrators by mail what happened to their account: every login, new passkeys and recovery codes,
+ * and a session that was ended because it may have been stolen (identity-auth {@code BRX-IA-ABUSE-002} and §12).
  *
  * <p>Bound for the manifest subscription {@code identity-security-notice}, which takes the owner's own audit facts
  * after their commit. So a mail server that is down keeps nobody from signing in: the delivery is tried again and then
@@ -77,6 +77,10 @@ public final class SecurityNoticeHandler implements EventHandler<IdentityAuditFa
                 "source", Objects.requireNonNullElse(fact.sourceIp(), "-"),
                 "passkey", passkeys.findById(Long.valueOf(fact.targetId())).map(PlatformPasskey::getLabel)
                     .orElse("-")));
+        } else if (PlatformAuditActions.RECOVERY_CODES_GENERATED.equals(fact.action())) {
+            // Only a completed setup makes them, together with the passkeys, so one mail tells of both.
+            send(Long.valueOf(fact.targetId()), NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SETUP_COMPLETED,
+                Map.of("time", TIME.format(at), "source", Objects.requireNonNullElse(fact.sourceIp(), "-")));
         } else if (PlatformAuditActions.SUPER_ADMIN_LOGOUT.equals(fact.action())
                 && PlatformCredentials.codeOf(PlatformSessionEnd.REFRESH_TOKEN_REPLAYED).equals(fact.reasonCode())) {
             send(Long.valueOf(fact.targetId()), NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SESSION_ENDED,

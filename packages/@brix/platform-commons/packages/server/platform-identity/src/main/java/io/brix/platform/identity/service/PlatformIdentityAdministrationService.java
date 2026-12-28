@@ -81,7 +81,7 @@ public class PlatformIdentityAdministrationService implements PlatformIdentityAd
     @Override
     public SetupTokenView validateSetupToken(String setupToken) {
         SetupToken token = requireUsableToken(setupToken, false);
-        Identity identity = requireIdentity(token.getIdentityId());
+        Identity identity = requireIdentity(token.getIdentityId(), false);
         return new SetupTokenView(
                 true,
                 identity.getId(),
@@ -94,7 +94,7 @@ public class PlatformIdentityAdministrationService implements PlatformIdentityAd
     @Override
     public SetupTotpChallengeView initTotp(String setupToken) {
         SetupToken token = requireUsableToken(setupToken, true);
-        Identity identity = requireIdentity(token.getIdentityId());
+        Identity identity = requireIdentity(token.getIdentityId(), true);
         TotpCapability totp = totpCapability.orElseThrow(
                 () -> new IllegalStateException("TotpCapability is required"));
         SecretEncryptionCapability encryption = secretEncryptionCapability.orElseThrow(
@@ -110,11 +110,11 @@ public class PlatformIdentityAdministrationService implements PlatformIdentityAd
     @Override
     public PlatformSetupCompletionView completeSetup(CompletePlatformSetupCommand command) {
         SetupToken token = requireUsableToken(command.setupToken(), true);
-        Identity identity = requireIdentity(token.getIdentityId());
+        Identity identity = requireIdentity(token.getIdentityId(), true);
         if (!challengeId(command.setupToken(), identity.getId()).equals(command.challengeId())) {
             throw new IllegalArgumentException("setup challenge is invalid");
         }
-        Optional<PlatformAdmin> admin = platformAdminRepository.findByIdentityId(identity.getId())
+        Optional<PlatformAdmin> admin = platformAdminRepository.findByIdentityIdForUpdate(identity.getId())
                 .filter(PlatformAdmin::isActive);
         if (admin.isEmpty()) {
             throw new IllegalStateException("platform admin grant is missing");
@@ -198,15 +198,18 @@ public class PlatformIdentityAdministrationService implements PlatformIdentityAd
     }
 
     /**
-     * The token of a setup link that still works. Whoever goes on to write locks its row first and reads the identity
-     * after that: of several requests with one link, each finds what the one before it left, and none comes after the
-     * one that finished.
+     * The token of a setup link that still works. Whoever goes on to write locks the identity's row and then the
+     * token's, like every setup of an administrator, and reads both after that: of several requests with one link, each
+     * finds what the one before it left, and none comes after the one that finished.
      */
     private SetupToken requireUsableToken(String setupToken, boolean forUpdate) {
         if (setupToken == null || setupToken.isBlank()) {
             throw new SetupLinkRefusedException("setup token is required");
         }
         String hash = SecretHashing.sha256Base64Url(setupToken);
+        if (forUpdate) {
+            setupTokenRepository.findIdentityIdByTokenHash(hash).ifPresent(identityRepository::findByIdForUpdate);
+        }
         SetupToken token = (forUpdate
                 ? setupTokenRepository.findByTokenHashForUpdate(hash)
                 : setupTokenRepository.findByTokenHash(hash))
@@ -225,8 +228,11 @@ public class PlatformIdentityAdministrationService implements PlatformIdentityAd
         return SetupTokenPurposes.INITIAL_SETUP.equals(purpose);
     }
 
-    private Identity requireIdentity(Long identityId) {
-        Identity identity = identityRepository.findById(identityId)
+    /** Whoever goes on to write locks the identity's row, so that an operator who disables it meanwhile is seen. */
+    private Identity requireIdentity(Long identityId, boolean forUpdate) {
+        Identity identity = (forUpdate
+                ? identityRepository.findByIdForUpdate(identityId)
+                : identityRepository.findById(identityId))
                 .orElseThrow(() -> new IllegalArgumentException("identity is missing"));
         if (identity.getStatus() != IdentityStatus.PENDING_SETUP) {
             throw new SetupLinkRefusedException("identity is not pending setup");

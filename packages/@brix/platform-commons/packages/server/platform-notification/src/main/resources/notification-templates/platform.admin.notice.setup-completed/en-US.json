@@ -1,0 +1,5 @@
+{
+  "subject": "New passkeys and recovery codes for your platform administrator account",
+  "body": "Hello,\n\nSomebody used the setup link that was sent to this address to register passkeys and to generate recovery codes for your platform administrator account. The ones before do not work any more.\n\nTime: {{time}}\nSource network: {{source}}\n\nIf it was you, there is nothing to do.\nIf it was not, ask your operators at once to disable the account, and find out who can open this mailbox.",
+  "variables": ["time", "source"]
+}

@@ -31,8 +31,8 @@ import io.brix.platform.identity.repository.PlatformAdminRepository;
 /**
  * Closes bootstrap once the first formal super admin has completed setup.
  *
- * <p>The platform setup flow calls {@link #completeIfEligible(Long)} directly, in its
- * own unit of work, once the admin has set the password and bound TOTP.</p>
+ * <p>A setup calls {@link #completeIfEligible(Long)} in its own unit of work, once the
+ * administrator has what they sign in with.</p>
  */
 public class BootstrapCompletionListener {
 
@@ -68,7 +68,8 @@ public class BootstrapCompletionListener {
         PlatformAdmin admin = platformAdminRepository.findByIdentityId(identityId).orElse(null);
         if (identity == null || admin == null
                 || identity.getStatus() != IdentityStatus.ACTIVE
-                || !identity.isMfaEnabled()
+                // A platform passkey or, from the older setup, a password with TOTP (super-admin §15.3).
+                || !(admin.isMfaEnabled() || identity.isMfaEnabled())
                 || !admin.isActive()
                 || admin.getRole() != PlatformAdminRole.PLATFORM_SUPER_ADMIN) {
             return false;

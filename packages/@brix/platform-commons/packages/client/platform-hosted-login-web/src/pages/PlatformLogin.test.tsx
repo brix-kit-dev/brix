@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { RuntimeContextProvider } from '@brix-sdk/runtime-sdk-react';
 import { HostedLoginApp } from './HostedLoginApp';
+import type { PlatformServices } from './PlatformPages';
 import { createHostedLoginRuntime } from '../runtime';
 import type { AskPasskey, PasskeyAnswer, PasskeyRequest } from '../passkey';
 import type { HostedLoginRepository } from '../repositories/HostedLoginRepository';
@@ -36,7 +37,8 @@ function open({
   render(
     <RuntimeContextProvider value={createHostedLoginRuntime([language])}>
       <HostedLoginApp repository={{} as HostedLoginRepository} setupRepository={{} as HostedSetupRepository}
-        platformRepository={platform} askPasskey={passkey} location={{ pathname, search, origin: ORIGIN }}
+        platform={{ login: platform, askPasskey: passkey } as unknown as PlatformServices}
+        location={{ pathname, search, origin: ORIGIN }}
         navigate={navigate} />
     </RuntimeContextProvider>,
   );

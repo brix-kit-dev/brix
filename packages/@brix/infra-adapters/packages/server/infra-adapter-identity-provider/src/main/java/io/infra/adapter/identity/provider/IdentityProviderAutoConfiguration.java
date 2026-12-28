@@ -87,10 +87,12 @@ import io.infra.adapter.identity.provider.login.HostedLoginPages;
 import io.infra.adapter.identity.provider.login.HostedSetupController;
 import io.infra.adapter.identity.provider.login.InvitationAcceptance;
 import io.infra.adapter.identity.provider.login.PlatformLoginController;
+import io.infra.adapter.identity.provider.login.PlatformSetupController;
 import io.infra.adapter.identity.provider.support.ContextSwitchIntents;
 import io.infra.adapter.identity.provider.support.EncryptedStateStore;
 import io.infra.adapter.identity.provider.support.LoginSessionRevocations;
 import io.infra.adapter.identity.provider.support.ProtocolRateLimitFilter;
+import io.infra.adapter.identity.provider.support.RequestTraceFilter;
 import io.infra.adapter.identity.provider.support.Secrets;
 import io.runtime.sdk.capability.IdentityAccountCapability;
 import io.runtime.sdk.capability.JwtIssuerCapability;
@@ -347,6 +349,17 @@ public class IdentityProviderAutoConfiguration {
         return http.build();
     }
 
+    /** Around the security chains, so that what is recorded there has the request's trace too. */
+    @Bean
+    FilterRegistrationBean<RequestTraceFilter> identityProviderRequestTraces() {
+        FilterRegistrationBean<RequestTraceFilter> registration =
+                new FilterRegistrationBean<>(new RequestTraceFilter());
+        registration.addUrlPatterns(RESERVED_PREFIXES);
+        registration.setOrder(-101);
+        registration.setName("identityProviderRequestTraceFilter");
+        return registration;
+    }
+
     /** The security chains only run for the reserved prefixes, never for {@code /api/**}. */
     @Bean
     DelegatingFilterProxyRegistrationBean identityProtocolSecurityFilter() {
@@ -408,6 +421,14 @@ public class IdentityProviderAutoConfiguration {
         }
         return new PlatformLoginController(identities, store, issuer, rpId,
                 properties.getLogin().requireThrottleWindow(), CLOCK);
+    }
+
+    @Bean
+    PlatformSetupController identityProviderPlatformSetup(IdentityAccountCapability identities,
+                                                          IdentityProviderProperties properties) {
+        String issuer = properties.requireIssuerOrigin();
+        return new PlatformSetupController(identities, issuer, properties.getPlatformConsole().requireRpId(issuer),
+                properties.getLogin().getSetupTimeout(), properties.getLogin().requireThrottleWindow(), CLOCK);
     }
 
     @Bean

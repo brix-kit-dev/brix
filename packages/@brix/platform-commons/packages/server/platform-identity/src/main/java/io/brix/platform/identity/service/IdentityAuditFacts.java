@@ -17,7 +17,9 @@ package io.brix.platform.identity.service;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 
@@ -60,6 +62,9 @@ public final class IdentityAuditFacts {
     /** Stable reason: a platform login with a passkey. */
     public static final String REASON_PASSKEY = "passkey";
 
+    /** Stable reason: a setup link of a platform administrator that is not known, so neither is what it was for. */
+    public static final String REASON_PLATFORM_SETUP = "platform-setup";
+
     /** Stable reason: a platform administrator recovers with a recovery code. */
     public static final String REASON_RECOVERY_CODE = "recovery-code";
 
@@ -76,8 +81,8 @@ public final class IdentityAuditFacts {
 
     private final EventBusCapability outbox;
     private final LongSupplier now;
-    private final Refusals ofSomebody = new Refusals();
-    private final Refusals ofNobody = new Refusals();
+    /** By what was refused, and whether it was for somebody known. */
+    private final Map<List<Object>, Refusals> refusals = new ConcurrentHashMap<>();
 
     /**
      * Creates the publisher.
@@ -142,9 +147,9 @@ public final class IdentityAuditFacts {
      *
      * <p>Anybody can be refused any number of times, and each record is a message in the outbox that also carries
      * what others wait for. So when a host refuses more than {@value #REFUSALS_ONE_BY_ONE} attempts within a minute,
-     * one more record with {@link #ERROR_FURTHER_REFUSALS} stands for all that follow in that minute. Attempts that
-     * were for somebody known are counted apart from those that were for nobody known, so that these do not hide them.
-     * The caller logs every attempt.</p>
+     * one more record with {@link #ERROR_FURTHER_REFUSALS} stands for all that follow in that minute. Each action is
+     * counted apart, and attempts that were for somebody known apart from those that were for nobody known, so that the
+     * many do not hide the few. The caller logs every attempt.</p>
      *
      * @param action audit action id
      * @param targetType type of the resource that the attempt was for
@@ -161,12 +166,14 @@ public final class IdentityAuditFacts {
             String errorCode,
             String clientAddress) {
         Objects.requireNonNull(errorCode, "errorCode must not be null");
-        int number = (targetId == null ? ofNobody : ofSomebody).next(now.getAsLong() / MINUTE);
+        int number = refusals.computeIfAbsent(List.of(action, targetId != null), kind -> new Refusals())
+            .next(now.getAsLong() / MINUTE);
         if (number <= REFUSALS_ONE_BY_ONE) {
             publish(action, null, targetType, targetId, reasonCode, errorCode, clientAddress);
         } else if (number == REFUSALS_ONE_BY_ONE + 1) {
-            log.warn("[PlatformIdentity] more than {} attempts were refused within a minute; the platform audit has "
-                + "one record for the others of that minute, and only this log has each", REFUSALS_ONE_BY_ONE);
+            log.warn("[PlatformIdentity] more than {} attempts were refused within a minute: action={}; the platform "
+                + "audit has one record for the others of that minute, and only this log has each",
+                REFUSALS_ONE_BY_ONE, action);
             publish(action, null, targetType, null, reasonCode, ERROR_FURTHER_REFUSALS, clientAddress);
         }
     }

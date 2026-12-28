@@ -53,6 +53,7 @@ class PinnedAuditActionsTest {
             "IDENTITY_PASSWORD_SET",
             "TOTP_BOUND",
             "PASSKEY_REGISTERED",
+            "PASSKEY_REMOVED",
             "RECOVERY_CODES_GENERATED",
             "RECOVERY_CODE_USED",
             "IDENTITY_ACTIVATED",

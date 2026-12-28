@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -16,12 +17,14 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
+import java.util.stream.IntStream;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
+import org.slf4j.MDC;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -80,6 +83,8 @@ class TestCapabilities {
     static final String ADMIN_EMAIL = "admin@example.test";
     /** The credential ID of the administrator's passkey, for logins that a test opens without using one. */
     static final String ADMIN_PASSKEY = "a-passkey-of-the-administrator";
+    /** The random name that the administrator's passkeys are registered under. */
+    static final String ADMIN_USER_HANDLE = "YWRtaW4tdXNlci1oYW5kbGU";
 
     private static String context(String seed) {
         return UUID.nameUUIDFromBytes(seed.getBytes(StandardCharsets.UTF_8)).toString();
@@ -382,10 +387,17 @@ class TestCapabilities {
         final Set<Long> administrators = ConcurrentHashMap.newKeySet();
         /** The administrators' passkeys by their credential ID. */
         final Map<String, PlatformPasskeyRecord> passkeys = new ConcurrentHashMap<>(Map.of(ADMIN_PASSKEY,
-                new PlatformPasskeyRecord(ADMIN_ID, "dXNlci1oYW5kbGU", ADMIN_PASSKEY, "", List.of(), false)));
+                new PlatformPasskeyRecord(ADMIN_ID, ADMIN_USER_HANDLE, ADMIN_PASSKEY, "", List.of(), false)));
         /** What the platform audit was given, and whether it takes anything for now. */
         final List<String> platformAudit = new CopyOnWriteArrayList<>();
         volatile boolean platformAuditFails;
+        /** The setup links of the platform administrator that work, and the setups that were completed. */
+        final Set<String> platformLinks = ConcurrentHashMap.newKeySet();
+        final List<PlatformSetupCompletion> platformSetups = new CopyOnWriteArrayList<>();
+        /** Runs after a setup was completed, for an answer that is lost. */
+        volatile Runnable afterPlatformSetup = () -> { };
+        /** The trace that the log context had whenever a setup was opened. */
+        final List<String> setupTraces = new CopyOnWriteArrayList<>();
 
         @Override
         public Optional<IdentityRecord> findIdentityByEmail(String email) {
@@ -542,6 +554,51 @@ class TestCapabilities {
         @Override
         public void recordPlatformSessionEnd(Long identityId, PlatformSessionEnd reason, String clientIp) {
             audit("session-end " + identityId + " " + reason + " " + clientIp);
+        }
+
+        /** Like the identity Owner: a link works once, for an administrator with an active grant. */
+        @Override
+        public Optional<PlatformSetupRecord> openPlatformSetup(String setupToken, String clientIp) {
+            setupTraces.add(String.valueOf(MDC.get("traceId")));
+            findIdentityById(ADMIN_ID);
+            if (!platformLinks.contains(setupToken) || !administrators.contains(ADMIN_ID)) {
+                audit("setup refused " + clientIp);
+                return Optional.empty();
+            }
+            return Optional.of(new PlatformSetupRecord(ADMIN_ID, ADMIN_EMAIL, ADMIN_USER_HANDLE,
+                    "PENDING_SETUP".equals(adminStatus)));
+        }
+
+        @Override
+        public List<String> newPlatformRecoveryCodes() {
+            return IntStream.range(0, 10).mapToObj(i -> UUID.randomUUID().toString().replace("-", "").substring(0, 25)
+                    .toUpperCase(Locale.ROOT).replaceAll("(.{5})(?=.)", "$1-")).toList();
+        }
+
+        @Override
+        public PlatformSetupOutcome completePlatformSetup(PlatformSetupCompletion setup) {
+            List<String> made = setup.passkeys().stream().map(NewPlatformPasskey::credentialId).toList();
+            if (!platformLinks.contains(setup.setupToken()) && passkeys.keySet().containsAll(made)
+                    && platformSetups.stream().anyMatch(done -> done.recoveryCodes().equals(setup.recoveryCodes()))) {
+                return PlatformSetupOutcome.COMPLETED;
+            }
+            if (openPlatformSetup(setup.setupToken(), setup.clientIp()).isEmpty()) {
+                return PlatformSetupOutcome.INVALID_TOKEN;
+            }
+            if (made.stream().anyMatch(passkeys::containsKey)) {
+                return PlatformSetupOutcome.PASSKEY_TAKEN;
+            }
+            audit("setup of " + setup.passkeys().stream().map(NewPlatformPasskey::label).toList() + " "
+                    + setup.clientIp());
+            platformLinks.remove(setup.setupToken());
+            platformSetups.add(setup);
+            passkeys.clear();
+            setup.passkeys().forEach(passkey -> passkeys.put(passkey.credentialId(), new PlatformPasskeyRecord(ADMIN_ID,
+                    ADMIN_USER_HANDLE, passkey.credentialId(), passkey.attestationObject(), passkey.transports(),
+                    passkey.backupEligible())));
+            adminStatus = "ACTIVE";
+            afterPlatformSetup.run();
+            return PlatformSetupOutcome.COMPLETED;
         }
 
         @Override

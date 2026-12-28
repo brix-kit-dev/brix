@@ -113,6 +113,19 @@ class SecurityNoticeHandlerTest {
             "platform.admin.notice.session-ended", null, Map.of("time", "2026-12-28 06:07 UTC"))), mails);
     }
 
+    /** The passkeys and the codes come in one transaction, each with a record of its own. */
+    @Test
+    void aCompletedSetupIsToldInOneMail() {
+        for (String action : List.of("PASSKEY_REMOVED", "PASSKEY_REGISTERED", "PASSKEY_REGISTERED",
+                "RECOVERY_CODES_GENERATED", "SETUP_TOKEN_USED", "IDENTITY_ACTIVATED")) {
+            handle(action, "initial-setup", null, "203.0.113.0/24");
+        }
+
+        assertEquals(List.of(new NotificationRequest(null, "admin@example.test",
+            "platform.admin.notice.setup-completed", null,
+            Map.of("time", "2026-12-28 06:07 UTC", "source", "203.0.113.0/24"))), mails);
+    }
+
     /** Whoever signs out knows it. A mail for each refused attempt would let strangers fill the mailbox. */
     @Test
     void nothingElseIsTold() {

@@ -103,6 +103,11 @@ final class IdentityPostgres {
             .get(0);
     }
 
+    /** What these calls answer when all of them have come as far as the state of the bootstrap. */
+    <T> List<T> atTheBootstrap(List<Callable<T>> calls) throws Exception {
+        return meeting("SELECT id FROM sys_bootstrap_state FOR UPDATE", calls);
+    }
+
     private <T> List<T> meeting(String first, List<Callable<T>> calls) throws Exception {
         ExecutorService callers = Executors.newFixedThreadPool(calls.size());
         List<Future<T>> answers = new ArrayList<>();

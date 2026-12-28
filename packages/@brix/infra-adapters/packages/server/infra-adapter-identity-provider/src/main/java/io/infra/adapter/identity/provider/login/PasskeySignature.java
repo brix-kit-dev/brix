@@ -1,8 +1,6 @@
 package io.infra.adapter.identity.provider.login;
 
 import java.nio.ByteBuffer;
-import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -20,9 +18,7 @@ import org.springframework.security.web.webauthn.api.PublicKeyCredentialRequestO
 import org.springframework.security.web.webauthn.api.PublicKeyCredentialRpEntity;
 import org.springframework.security.web.webauthn.api.PublicKeyCredentialUserEntity;
 import org.springframework.security.web.webauthn.api.UserVerificationRequirement;
-import org.springframework.security.web.webauthn.management.PublicKeyCredentialUserEntityRepository;
 import org.springframework.security.web.webauthn.management.RelyingPartyAuthenticationRequest;
-import org.springframework.security.web.webauthn.management.UserCredentialRepository;
 import org.springframework.security.web.webauthn.management.Webauthn4JRelyingPartyOperations;
 
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformPasskeyRecord;
@@ -110,7 +106,7 @@ final class PasskeySignature {
     }
 
     /** The key that the identity Owner found, and whose it is, for the library to find. */
-    private static final class OneKey implements UserCredentialRepository, PublicKeyCredentialUserEntityRepository {
+    private static final class OneKey extends NoKeys {
 
         private final CredentialRecord key;
         private final PublicKeyCredentialUserEntity owner;
@@ -136,32 +132,6 @@ final class PasskeySignature {
         @Override
         public PublicKeyCredentialUserEntity findById(Bytes id) {
             return owner.getId().equals(id) ? owner : null;
-        }
-
-        /** The identity Owner keeps the counter, together with the login. */
-        @Override
-        public void save(CredentialRecord used) {
-            Objects.requireNonNull(used, "used must not be null");
-        }
-
-        @Override
-        public List<CredentialRecord> findByUserId(Bytes userId) {
-            throw new UnsupportedOperationException("Not needed to check a signature");
-        }
-
-        @Override
-        public PublicKeyCredentialUserEntity findByUsername(String username) {
-            throw new UnsupportedOperationException("Not needed to check a signature");
-        }
-
-        @Override
-        public void save(PublicKeyCredentialUserEntity userEntity) {
-            throw new UnsupportedOperationException("Not needed to check a signature");
-        }
-
-        @Override
-        public void delete(Bytes id) {
-            throw new UnsupportedOperationException("Not needed to check a signature");
         }
     }
 }

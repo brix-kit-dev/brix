@@ -1,0 +1,542 @@
+/*
+ * Copyright 2026 Brix Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.brix.platform.identity.service;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.sql.SQLException;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.SpringBootConfiguration;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.persistence.autoconfigure.EntityScan;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import io.brix.platform.identity.core.SnowflakeIdGenerator;
+import io.brix.platform.identity.event.IdentityAuditFact;
+import io.brix.platform.identity.repository.BootstrapStateRepository;
+import io.brix.platform.identity.repository.IdentityRepository;
+import io.brix.platform.identity.repository.PlatformAdminRepository;
+import io.brix.platform.identity.repository.PlatformPasskeyRepository;
+import io.brix.platform.identity.repository.PlatformRecoveryCodeRepository;
+import io.brix.platform.identity.repository.SetupTokenRepository;
+import io.brix.platform.identity.security.SecretHashing;
+import io.runtime.sdk.capability.IdentityAccountCapability.NewPlatformPasskey;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformPasskeyUse;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSetupCompletion;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSetupOutcome;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSetupRecord;
+import io.runtime.sdk.capability.UnitOfWork;
+
+/**
+ * The setup of platform administrators on the hosted page (identity-auth {@code BRX-IA-ONBOARD-001},
+ * {@code BRX-IA-RECOVERY-001}, super-admin §15.5 and {@code BRX-SA-BOOT-006}): on PostgreSQL, because it is about what
+ * one transaction changes and about requests that meet.
+ */
+@EnabledIfEnvironmentVariable(named = "BRIX_P0_POSTGRES_URL", matches = "jdbc:postgresql:.+")
+@DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=validate", "spring.datasource.hikari.maximum-pool-size=10"})
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@ContextConfiguration(classes = PlatformSetupTest.JpaConfig.class)
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+@DirtiesContext
+@ExtendWith(OutputCaptureExtension.class)
+class PlatformSetupTest {
+
+    private static final IdentityPostgres DATABASE = new IdentityPostgres();
+    private static final AtomicLong IDS = new AtomicLong();
+    private static final String ADDRESS = "203.0.113.9";
+    private static final String MASKED_ADDRESS = "203.0.113.0/24";
+
+    @Autowired
+    private IdentityRepository identities;
+
+    @Autowired
+    private PlatformAdminRepository administrators;
+
+    @Autowired
+    private PlatformPasskeyRepository passkeys;
+
+    @Autowired
+    private PlatformRecoveryCodeRepository recoveryCodes;
+
+    @Autowired
+    private SetupTokenRepository links;
+
+    @Autowired
+    private BootstrapStateRepository bootstrap;
+
+    @Autowired
+    private PlatformTransactionManager transactions;
+
+    private final RecordedAuditFacts audit = new RecordedAuditFacts();
+    private UnitOfWork unitOfWork;
+    private PlatformCredentials credentials;
+    private IdentityAccountCapabilityImpl owner;
+
+    @BeforeAll
+    static void migrate() {
+        DATABASE.migrate();
+    }
+
+    @AfterAll
+    static void drop() throws SQLException {
+        DATABASE.drop();
+    }
+
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) {
+        DATABASE.nameTo(registry);
+    }
+
+    @BeforeEach
+    void owner() throws SQLException {
+        DATABASE.execute("DELETE FROM sys_identity");
+        DATABASE.execute("UPDATE sys_bootstrap_state SET completed_at = NULL, completed_by_identity_id = NULL");
+        unitOfWork = new TransactionTemplateUnitOfWork(transactions, IdentityPostgres.LIMIT_SECONDS);
+        credentials = new PlatformCredentials(identities, administrators, passkeys, recoveryCodes,
+            new SnowflakeIdGenerator(1), audit.publisher());
+        owner = new IdentityAccountCapabilityImpl(identities, administrators, Optional.of(audit.publisher()),
+            unitOfWork, Optional.empty(), Optional.empty(), null, credentials, new PlatformSetup(links, identities,
+                administrators, credentials, new BootstrapCompletionListener(bootstrap, identities, administrators,
+                    audit.publisher()), audit.publisher()));
+    }
+
+    @Test
+    void theFirstSetupMakesTheAdministratorActiveAndClosesTheBootstrap() throws SQLException {
+        long administrator = administrator("PENDING_SETUP");
+        DATABASE.execute("UPDATE sys_platform_admin SET webauthn_user_handle = NULL");
+        link("first", administrator, "INITIAL_SETUP");
+
+        PlatformSetupRecord opened = owner.openPlatformSetup("first", ADDRESS).orElseThrow();
+        assertEquals(administrator, opened.identityId());
+        assertEquals("admin-" + administrator + "@example.invalid", opened.email());
+        assertTrue(opened.firstSetup());
+        assertEquals(Optional.of(opened), owner.openPlatformSetup("first", ADDRESS), "opening it uses nothing up");
+        assertEquals("PENDING_SETUP, no password, version 1, open", state(administrator));
+
+        assertEquals(PlatformSetupOutcome.COMPLETED, complete("first", owner.newPlatformRecoveryCodes(), "laptop"));
+
+        assertEquals("ACTIVE, no password, version 1, closed", state(administrator));
+        assertEquals("used", link("first"));
+        assertEquals(opened.userHandle(), owner.findPlatformPasskey("laptop").orElseThrow().userHandle());
+        assertEquals(List.of("PASSKEY_REGISTERED", "RECOVERY_CODES_GENERATED", "SETUP_TOKEN_USED",
+            "IDENTITY_ACTIVATED"), audit.actions());
+        assertTrue(audit.facts().stream().allMatch(fact -> fact.actorIdentityId() == administrator && fact.success()
+            && "initial-setup".equals(fact.reasonCode()) && MASKED_ADDRESS.equals(fact.sourceIp())));
+        assertTrue(signIn("laptop"));
+    }
+
+    /** RECOVERY-001: the staff credentials and sessions of the same person are none of its business. */
+    @Test
+    void anotherSetupReplacesThePlatformCredentialsAndNothingElse() throws SQLException {
+        long administrator = administrator("ACTIVE");
+        DATABASE.execute("UPDATE sys_identity SET password_hash = 'hash', mfa_enabled = TRUE, token_version = 3,"
+            + " mfa_secret_encrypted = 'secret' WHERE id = " + administrator);
+        List<String> before = owner.newPlatformRecoveryCodes();
+        List<String> after = owner.newPlatformRecoveryCodes();
+        link("first", administrator, "INITIAL_SETUP");
+        DATABASE.execute("UPDATE sys_identity SET status = 'PENDING_SETUP' WHERE id = " + administrator);
+        assertEquals(PlatformSetupOutcome.COMPLETED, complete("first", before, "laptop", "phone"));
+        String userHandle = owner.findPlatformPasskey("laptop").orElseThrow().userHandle();
+        link("again", administrator, "OPERATOR_RESET");
+        int recorded = audit.facts().size();
+
+        PlatformSetupRecord opened = owner.openPlatformSetup("again", ADDRESS).orElseThrow();
+        assertFalse(opened.firstSetup());
+        assertEquals(userHandle, opened.userHandle(), "the authenticator replaces the passkey that it has");
+        assertTrue(signIn("laptop"), "the old ones work until it is complete");
+        assertEquals(PlatformSetupOutcome.COMPLETED, complete("again", after, "key"));
+
+        assertEquals("ACTIVE, hash secret TRUE, version 3, closed", state(administrator));
+        assertFalse(signIn("laptop"));
+        assertFalse(signIn("phone"));
+        assertTrue(signIn("key"));
+        assertFalse(use(administrator, before.get(0)));
+        assertTrue(use(administrator, after.get(0)));
+        assertEquals(List.of("SUPER_ADMIN_LOGIN_SUCCESS", "PASSKEY_REMOVED", "PASSKEY_REMOVED", "PASSKEY_REGISTERED",
+            "RECOVERY_CODES_GENERATED", "SETUP_TOKEN_USED"), audit.actions().subList(recorded, recorded + 6));
+        assertTrue(audit.facts().subList(recorded + 1, recorded + 6).stream()
+            .allMatch(fact -> "operator-reset".equals(fact.reasonCode())));
+    }
+
+    @Test
+    void aCompletedSetupUsesUpTheOtherPlatformLinksOfThisPerson() throws SQLException {
+        long administrator = administrator("ACTIVE");
+        long other = administrator("ACTIVE");
+        link("one", administrator, "OPERATOR_RESET");
+        link("two", administrator, "OPERATOR_RESET");
+        link("three", administrator, "INITIAL_SETUP");
+        link("staff", administrator, "TENANT_FIRST_OWNER_SETUP");
+        link("somebody else", other, "OPERATOR_RESET");
+
+        assertEquals(PlatformSetupOutcome.COMPLETED, complete("two", owner.newPlatformRecoveryCodes(), "laptop"));
+
+        assertEquals(List.of("used", "used", "used", "open", "open"),
+            List.of(link("one"), link("two"), link("three"), link("staff"), link("somebody else")));
+    }
+
+    @Test
+    void aLinkThatOpensNoSetupIsRefusedAndTheAuditSaysWhy() throws SQLException {
+        long administrator = administrator("ACTIVE");
+        long staff = identity("ACTIVE");
+        link("used", administrator, "OPERATOR_RESET");
+        link("expired", administrator, "OPERATOR_RESET");
+        link("staff", administrator, "TENANT_FIRST_OWNER_SETUP");
+        link("no grant", staff, "OPERATOR_RESET");
+        DATABASE.execute("UPDATE sys_setup_token SET used_at = now() WHERE token_hash = '" + hash("used") + "'");
+        DATABASE.execute("UPDATE sys_setup_token SET expires_at = now() WHERE token_hash = '" + hash("expired") + "'");
+
+        assertRefused("used", "SETUP_TOKEN_INVALID null " + administrator + " false operator-reset link-used");
+        assertRefused("expired", "SETUP_TOKEN_INVALID null " + administrator + " false operator-reset link-expired");
+        assertRefused("no grant", "SETUP_TOKEN_INVALID null " + staff + " false operator-reset grant-not-active");
+        for (String unknown : new String[] {"staff", "never made", "", null}) {
+            assertRefused(unknown, "SETUP_TOKEN_INVALID null null false platform-setup link-unknown");
+        }
+        assertEquals("open", link("staff"));
+    }
+
+    /** RECOVERY-001: it is looked at when the link is opened and again when the setup is completed. */
+    @Test
+    void whoMayNotSignInMayNotSetUpEither() throws SQLException {
+        long administrator = administrator("ACTIVE");
+        link("link", administrator, "OPERATOR_RESET");
+        assertTrue(owner.openPlatformSetup("link", ADDRESS).isPresent());
+
+        for (String status : List.of("LOCKED", "DISABLED")) {
+            DATABASE.execute("UPDATE sys_identity SET status = '" + status + "' WHERE id = " + administrator);
+            assertRefused("link", "SETUP_TOKEN_INVALID null " + administrator + " false operator-reset"
+                + " identity-not-active");
+        }
+        DATABASE.execute("UPDATE sys_identity SET status = 'ACTIVE' WHERE id = " + administrator);
+        DATABASE.execute("UPDATE sys_platform_admin SET status = 'REVOKED' WHERE identity_id = " + administrator);
+        assertRefused("link", "SETUP_TOKEN_INVALID null " + administrator + " false operator-reset grant-not-active");
+
+        DATABASE.execute("UPDATE sys_platform_admin SET status = 'ACTIVE' WHERE identity_id = " + administrator);
+        assertEquals(PlatformSetupOutcome.COMPLETED, complete("link", owner.newPlatformRecoveryCodes(), "laptop"));
+    }
+
+    @Test
+    void whoIsDisabledOrRevokedWhileTheSetupIsCompletedStaysSo() throws Exception {
+        long administrator = administrator("PENDING_SETUP");
+        link("link", administrator, "INITIAL_SETUP");
+        Callable<PlatformSetupOutcome> completion =
+            () -> complete("link", owner.newPlatformRecoveryCodes(), "laptop");
+
+        assertEquals(PlatformSetupOutcome.INVALID_TOKEN,
+            DATABASE.whileItsGrantChanges(administrator, "status = 'REVOKED'", completion));
+        assertEquals("REVOKED", DATABASE.query("SELECT status FROM sys_platform_admin WHERE identity_id = "
+            + administrator));
+        DATABASE.execute("UPDATE sys_platform_admin SET status = 'ACTIVE' WHERE identity_id = " + administrator);
+        assertEquals(PlatformSetupOutcome.INVALID_TOKEN,
+            DATABASE.whileItChanges(administrator, "status = 'DISABLED'", completion));
+        assertEquals("DISABLED, no password, version 1, open", state(administrator));
+        assertEquals("0", count("sys_platform_passkey"));
+    }
+
+    @Test
+    void ofTwoThatCompleteOneLinkAtTheSameTimeOneDoes() throws Exception {
+        long administrator = administrator("PENDING_SETUP");
+        link("link", administrator, "INITIAL_SETUP");
+
+        assertEquals(List.of(PlatformSetupOutcome.COMPLETED, PlatformSetupOutcome.INVALID_TOKEN),
+            DATABASE.together(administrator, Stream.of("laptop", "phone").<Callable<PlatformSetupOutcome>>map(
+                passkey -> () -> complete("link", owner.newPlatformRecoveryCodes(), passkey)).toList()));
+        assertTrue(signIn("laptop"));
+        assertFalse(signIn("phone"));
+    }
+
+    /** Each uses up the link of the other: they take their turns, so neither waits for what the other holds. */
+    @Test
+    void ofTwoLinksOfOnePersonThatAreCompletedAtTheSameTimeOneIs() throws Exception {
+        long administrator = administrator("ACTIVE");
+        link("laptop", administrator, "OPERATOR_RESET");
+        link("phone", administrator, "OPERATOR_RESET");
+
+        assertEquals(List.of(PlatformSetupOutcome.COMPLETED, PlatformSetupOutcome.INVALID_TOKEN),
+            DATABASE.together(administrator, Stream.of("laptop", "phone").<Callable<PlatformSetupOutcome>>map(
+                link -> () -> complete(link, owner.newPlatformRecoveryCodes(), link)).toList()));
+        assertTrue(signIn("laptop"));
+        assertFalse(signIn("phone"));
+    }
+
+    /** Both are set up, and whoever is first closes the bootstrap. */
+    @Test
+    void ofTwoFirstSetupsThatAreCompletedAtTheSameTimeBothAre() throws Exception {
+        long anchor = administrator("ACTIVE");
+        DATABASE.execute("UPDATE sys_platform_admin SET role = 'BOOTSTRAP' WHERE identity_id = " + anchor);
+        long one = administrator("PENDING_SETUP");
+        long other = administrator("PENDING_SETUP");
+        link("one", one, "INITIAL_SETUP");
+        link("other", other, "INITIAL_SETUP");
+
+        assertEquals(List.of(PlatformSetupOutcome.COMPLETED, PlatformSetupOutcome.COMPLETED),
+            DATABASE.atTheBootstrap(Stream.of("one", "other").<Callable<PlatformSetupOutcome>>map(
+                link -> () -> complete(link, owner.newPlatformRecoveryCodes(), link)).toList()));
+
+        assertEquals("ACTIVE, no password, version 1, closed", state(one));
+        assertEquals("ACTIVE, no password, version 1, closed", state(other));
+        assertEquals(String.valueOf(one), DATABASE.query("SELECT completed_by_identity_id FROM sys_bootstrap_state"));
+        assertEquals(1, Collections.frequency(audit.actions(), "BOOTSTRAP_ADMIN_DEACTIVATED"));
+    }
+
+    /**
+     * The page cannot tell a lost answer from a lost request, so it sends the same again. Only the same will do:
+     * whoever is told that a setup is complete relies on the codes that they stored.
+     */
+    @Test
+    void aCompletionWhoseAnswerWasLostIsCompletedAgain() throws SQLException {
+        long administrator = administrator("PENDING_SETUP");
+        link("link", administrator, "INITIAL_SETUP");
+        List<String> codes = owner.newPlatformRecoveryCodes();
+        assertEquals(PlatformSetupOutcome.COMPLETED, complete("link", codes, "laptop", "phone"));
+        int recorded = audit.facts().size();
+
+        assertEquals(PlatformSetupOutcome.COMPLETED, complete("link", codes, "laptop", "phone"));
+
+        assertEquals(recorded, audit.facts().size());
+        assertTrue(use(administrator, codes.get(0)));
+        assertEquals(PlatformSetupOutcome.COMPLETED, complete("link", codes, "laptop", "phone"), "used or not");
+        assertEquals(PlatformSetupOutcome.INVALID_TOKEN, complete("link", codes, "laptop", "another"));
+        List<String> others = owner.newPlatformRecoveryCodes();
+        assertEquals(PlatformSetupOutcome.INVALID_TOKEN, complete("link", others, "laptop", "phone"));
+        assertFalse(use(administrator, others.get(0)));
+        assertEquals("2", count("sys_platform_passkey"));
+    }
+
+    /** The audit has at most sixty of them a minute, and a masked address; the log has them all. */
+    @Test
+    void theLogSaysOfEachRefusalWhereItCameFrom(CapturedOutput output) throws SQLException {
+        long administrator = administrator("ACTIVE");
+        long other = administrator("ACTIVE");
+        link("mine", administrator, "OPERATOR_RESET");
+        link("theirs", other, "OPERATOR_RESET");
+        assertEquals(PlatformSetupOutcome.COMPLETED, complete("mine", owner.newPlatformRecoveryCodes(), "laptop"));
+
+        owner.openPlatformSetup("never made", ADDRESS);
+        owner.openPlatformSetup("mine", ADDRESS);
+        complete("theirs", owner.newPlatformRecoveryCodes(), "laptop");
+
+        String refused = "platform setup refused: identity=";
+        String log = output.getAll();
+        assertTrue(log.contains(refused + "null link=null reason=link-unknown source=" + ADDRESS), log);
+        assertTrue(log.contains(refused + administrator + " link=" + id("mine") + " reason=link-used source="
+            + ADDRESS), log);
+        assertTrue(log.contains(refused + other + " link=" + id("theirs") + " reason=passkey-registered source="
+            + ADDRESS), "no authenticator makes a passkey that somebody else has");
+    }
+
+    @Test
+    void aPasskeyThatIsRegisteredAlreadyCompletesNothing() throws SQLException {
+        long administrator = administrator("ACTIVE");
+        long other = administrator("ACTIVE");
+        link("mine", administrator, "OPERATOR_RESET");
+        link("theirs", other, "OPERATOR_RESET");
+        link("theirs again", other, "OPERATOR_RESET");
+        List<String> codes = owner.newPlatformRecoveryCodes();
+        assertEquals(PlatformSetupOutcome.COMPLETED, complete("mine", codes, "laptop"));
+
+        assertEquals(PlatformSetupOutcome.PASSKEY_TAKEN,
+            complete("theirs", owner.newPlatformRecoveryCodes(), "phone", "laptop"));
+
+        assertEquals("open", link("theirs"), "it can be completed with another passkey");
+        assertEquals("1", count("sys_platform_passkey"));
+        assertTrue(signIn("laptop"));
+        assertTrue(use(administrator, codes.get(0)));
+    }
+
+    @Test
+    void nothingIsSetUpThatTheAuditDoesNotTake() throws SQLException {
+        long administrator = administrator("PENDING_SETUP");
+        link("link", administrator, "INITIAL_SETUP");
+        List<String> codes = owner.newPlatformRecoveryCodes();
+
+        audit.failing = true;
+        assertThrows(IllegalStateException.class, () -> complete("link", codes, "laptop"));
+        assertThrows(IllegalStateException.class, () -> owner.openPlatformSetup("never made", ADDRESS));
+        audit.failing = false;
+
+        assertEquals("PENDING_SETUP, no password, version 1, open", state(administrator));
+        assertEquals("open", link("link"));
+        assertEquals("0", count("sys_platform_passkey"));
+        assertEquals("0", count("sys_platform_recovery_code"));
+        assertEquals(PlatformSetupOutcome.COMPLETED, complete("link", codes, "laptop"));
+    }
+
+    @Test
+    void aSetupNeedsAPasskeyAndRecoveryCodesOfItsOwn() throws SQLException {
+        long administrator = administrator("PENDING_SETUP");
+        link("link", administrator, "INITIAL_SETUP");
+        List<String> codes = owner.newPlatformRecoveryCodes();
+
+        assertThrows(IllegalArgumentException.class, () -> complete("link", codes));
+        assertThrows(IllegalArgumentException.class, () -> complete("link", codes, "laptop", "laptop"));
+        assertThrows(IllegalArgumentException.class, () -> complete("link", codes.subList(0, 9), "laptop"));
+
+        assertEquals("PENDING_SETUP, no password, version 1, open", state(administrator));
+        assertEquals("open", link("link"));
+    }
+
+    @Test
+    void recoveryCodesAreNewEachTimeAndEasyToCopyByHand() {
+        List<String> codes = owner.newPlatformRecoveryCodes();
+
+        assertEquals(10, new HashSet<>(codes).size());
+        for (String code : codes) {
+            assertTrue(code.matches("([0-9A-HJKMNP-TV-Z]{5}-){4}[0-9A-HJKMNP-TV-Z]{5}"), "no I, L, O or U: " + code);
+        }
+        List<String> others = owner.newPlatformRecoveryCodes();
+        assertTrue(codes.stream().noneMatch(others::contains));
+        assertNotEquals(codes.get(0).charAt(28), codes.stream().map(code -> code.charAt(28)).distinct().count() == 1
+            ? codes.get(0).charAt(28) : ' ', "the last character is random as well");
+    }
+
+    @Test
+    void theAuditAndTheLogHoldNeitherTheTokenNorACode(CapturedOutput output) throws SQLException {
+        long administrator = administrator("PENDING_SETUP");
+        link("secret-of-the-link", administrator, "INITIAL_SETUP");
+        List<String> codes = owner.newPlatformRecoveryCodes();
+        PlatformSetupCompletion completion = completion("secret-of-the-link", codes, "laptop");
+
+        owner.openPlatformSetup("secret-of-the-link", ADDRESS);
+        owner.completePlatformSetup(completion);
+        owner.openPlatformSetup("secret-of-the-link", ADDRESS);
+
+        for (String kept : List.of(audit.facts().toString(), output.getAll(), completion.toString())) {
+            assertFalse(kept.contains("secret-of-the-link"));
+            assertTrue(codes.stream().noneMatch(kept::contains));
+        }
+    }
+
+    @Test
+    void anOwnerWithoutPasskeysSetsNobodyUp() {
+        IdentityAccountCapabilityImpl without =
+            new IdentityAccountCapabilityImpl(identities, administrators, Optional.empty(), unitOfWork);
+
+        assertEquals(Optional.empty(), without.openPlatformSetup("link", ADDRESS));
+        assertEquals(PlatformSetupOutcome.INVALID_TOKEN,
+            without.completePlatformSetup(completion("link", List.of(), "laptop")));
+        assertThrows(UnsupportedOperationException.class, without::newPlatformRecoveryCodes);
+    }
+
+    /** Neither opens nor completes, and each time the audit says why. */
+    private void assertRefused(String token, String recorded) {
+        int before = audit.facts().size();
+        assertEquals(Optional.empty(), owner.openPlatformSetup(token, ADDRESS), token);
+        assertEquals(PlatformSetupOutcome.INVALID_TOKEN, complete(token, owner.newPlatformRecoveryCodes(), "refused"));
+        List<IdentityAuditFact> facts = audit.facts().subList(before, audit.facts().size());
+        assertEquals(List.of(recorded + " " + MASKED_ADDRESS, recorded + " " + MASKED_ADDRESS),
+            facts.stream().map(fact -> fact.action() + " " + fact.actorIdentityId() + " " + fact.targetId() + " "
+                + fact.success() + " " + fact.reasonCode() + " " + fact.errorCode() + " " + fact.sourceIp()).toList());
+    }
+
+    private PlatformSetupOutcome complete(String token, List<String> codes, String... credentialIds) {
+        return owner.completePlatformSetup(completion(token, codes, credentialIds));
+    }
+
+    private static PlatformSetupCompletion completion(String token, List<String> codes, String... credentialIds) {
+        return new PlatformSetupCompletion(token, Stream.of(credentialIds).map(id -> new NewPlatformPasskey(id,
+            "attestation-object", List.of("internal"), 0, true, true, "The " + id)).toList(), codes, ADDRESS);
+    }
+
+    private boolean signIn(String credentialId) {
+        return owner.completePlatformPasskeyLogin(new PlatformPasskeyUse(credentialId, 0, true, ADDRESS));
+    }
+
+    private boolean use(long administrator, String code) {
+        return unitOfWork.required(() -> credentials.useRecoveryCode(administrator, code, ADDRESS));
+    }
+
+    /** The identity's status, its staff credentials and token version, and whether the bootstrap is still open. */
+    private static String state(long identity) throws SQLException {
+        return DATABASE.query("SELECT i.status || ', ' || coalesce(i.password_hash || ' ' || i.mfa_secret_encrypted"
+            + " || CASE WHEN i.mfa_enabled THEN ' TRUE' ELSE ' FALSE' END, 'no password') || ', version '"
+            + " || i.token_version || CASE WHEN b.completed_at IS NULL THEN ', open' ELSE ', closed' END"
+            + " FROM sys_identity i, sys_bootstrap_state b WHERE i.id = " + identity);
+    }
+
+    private static String count(String table) throws SQLException {
+        return DATABASE.query("SELECT count(*) FROM " + table);
+    }
+
+    private static void link(String token, long identity, String purpose) throws SQLException {
+        DATABASE.execute("INSERT INTO sys_setup_token (id, identity_id, purpose, token_hash, expires_at) VALUES ("
+            + IDS.incrementAndGet() + ", " + identity + ", '" + purpose + "', '" + hash(token)
+            + "', now() + INTERVAL '1 hour')");
+    }
+
+    private static String link(String token) throws SQLException {
+        return DATABASE.query("SELECT CASE WHEN used_at IS NULL THEN 'open' ELSE 'used' END FROM sys_setup_token"
+            + " WHERE token_hash = '" + hash(token) + "'");
+    }
+
+    private static String id(String token) throws SQLException {
+        return DATABASE.query("SELECT id FROM sys_setup_token WHERE token_hash = '" + hash(token) + "'");
+    }
+
+    private static String hash(String token) {
+        return SecretHashing.sha256Base64Url(token);
+    }
+
+    /** An administrator who has opened a setup link before. */
+    private static long administrator(String status) throws SQLException {
+        long id = identity(status);
+        DATABASE.execute("INSERT INTO sys_platform_admin (id, identity_id, role, status, webauthn_user_handle) VALUES ("
+            + id + ", " + id + ", 'PLATFORM_SUPER_ADMIN', 'ACTIVE', 'handle-of-" + id + "')");
+        return id;
+    }
+
+    private static long identity(String status) throws SQLException {
+        long id = IDS.incrementAndGet();
+        DATABASE.execute("INSERT INTO sys_identity (id, username, email, status) VALUES (" + id + ", 'admin-" + id
+            + "', 'admin-" + id + "@example.invalid', '" + status + "')");
+        return id;
+    }
+
+    @SpringBootConfiguration
+    @EnableAutoConfiguration
+    @EnableJpaRepositories(basePackageClasses = IdentityRepository.class)
+    @EntityScan(basePackages = "io.brix.platform.identity.entity")
+    static class JpaConfig {
+    }
+}

@@ -18,9 +18,11 @@ package io.brix.platform.identity.repository;
 import io.brix.platform.identity.entity.PlatformAdmin;
 import io.brix.platform.identity.enums.PlatformAdminRole;
 import io.brix.platform.identity.enums.PlatformAdminStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -51,6 +53,17 @@ public interface PlatformAdminRepository extends JpaRepository<PlatformAdmin, Lo
      * @return optional containing the platform admin
      */
     Optional<PlatformAdmin> findByIdentityId(Long identityId);
+
+    /**
+     * Finds a platform admin and locks its row for the rest of the transaction: whoever ends the grant meanwhile waits,
+     * so the caller may write what it has read.
+     *
+     * @param identityId the identity ID
+     * @return optional containing the platform admin
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT pa FROM PlatformIdentityPlatformAdmin pa WHERE pa.identityId = :identityId")
+    Optional<PlatformAdmin> findByIdentityIdForUpdate(@Param("identityId") Long identityId);
 
     /**
      * Finds all platform admins with a specific role.
@@ -105,7 +118,7 @@ public interface PlatformAdminRepository extends JpaRepository<PlatformAdmin, Lo
            + "WHERE pa.role = io.brix.platform.identity.enums.PlatformAdminRole.PLATFORM_SUPER_ADMIN "
            + "AND pa.status = io.brix.platform.identity.enums.PlatformAdminStatus.ACTIVE "
            + "AND i.status = io.brix.platform.identity.enums.IdentityStatus.ACTIVE "
-           + "AND i.mfaEnabled = true")
+           + "AND (i.mfaEnabled = true OR pa.mfaEnabled = true)")
     long countCompletedFormalSuperAdmins();
 
     /**

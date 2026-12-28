@@ -68,7 +68,7 @@ export function createHostedLoginRepository(
   fetchFn: typeof fetch = (input, init) => fetch(input, init),
   baseUrl = '/auth/api',
 ): HostedLoginRepository {
-  // The login session's CSRF token; it lives in memory only.
+  // The CSRF token, which has a cookie of its own; here it lives in memory only.
   let csrfToken: string | null = null;
 
   async function call(path: string, method: 'GET' | 'POST', body?: unknown): Promise<LoginStepResponse> {

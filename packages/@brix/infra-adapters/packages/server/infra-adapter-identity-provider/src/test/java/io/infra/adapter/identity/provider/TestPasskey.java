@@ -43,6 +43,8 @@ final class TestPasskey {
     String rpId;
     String origin;
     String type = "webauthn.get";
+    String typeWhenMade = "webauthn.create";
+    List<String> transports = List.of("internal", "hybrid");
     int flags;
     int counter;
     String namedOwner = userHandle;
@@ -65,14 +67,25 @@ final class TestPasskey {
     /** The passkey as the identity Owner keeps it. */
     PlatformPasskeyRecord registeredFor(long identityId) {
         return new PlatformPasskeyRecord(identityId, userHandle, credentialId, base64(attestationObject),
-                List.of("internal", "hybrid"), (flags & SYNCHRONIZED) != 0);
+                transports, (flags & SYNCHRONIZED) != 0);
+    }
+
+    /** What the page has when the person has made this passkey for that challenge and account. */
+    Map<String, Object> madeFor(String challenge, String account) {
+        namedOwner = account;
+        try {
+            return Map.of("id", credentialId, "response", Map.of(
+                    "clientDataJSON", base64(clientData(typeWhenMade, challenge)),
+                    "attestationObject", base64(attestationObject()), "transports", transports));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** What the page sends when the person has used the passkey for that challenge. */
     String sign(String challenge) {
         try {
-            byte[] clientData = JSON.writeValueAsBytes(Map.of("type", type, "challenge", challenge, "origin", origin,
-                    "crossOrigin", false));
+            byte[] clientData = clientData(type, challenge);
             byte[] said = authenticatorData(flags);
             Signature signer = Signature.getInstance("SHA256withECDSA");
             signer.initSign(keys.getPrivate());
@@ -84,6 +97,11 @@ final class TestPasskey {
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    private byte[] clientData(String doing, String challenge) {
+        return JSON.writeValueAsBytes(Map.of("type", doing, "challenge", challenge, "origin", origin,
+                "crossOrigin", false));
     }
 
     private byte[] authenticatorData(int saying) throws GeneralSecurityException {

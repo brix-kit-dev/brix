@@ -397,7 +397,8 @@ brix:
 
 ### More Than One Host
 
-Hosts share nothing but the database, Redis and Kafka, and any of them takes any call. Two things to set:
+Hosts share nothing but the database, Redis and Kafka, and any of them takes any call but those of a login. Three
+things to set:
 
 - **A number for each host.** `IdGeneratorCapability` makes ids from the time and the host's number,
   `brix.idgen.snowflake.worker-id`, from 0 to 31 and 1 by default. Two hosts with the same number give out the same id
@@ -405,6 +406,10 @@ Hosts share nothing but the database, Redis and Kafka, and any of them takes any
   `brix.identity.worker-id` and `brix.tenant.worker-id`.
 - **Enough partitions.** A subscription reads each partition of its topic on one host at a time, so with 12 partitions
   up to 12 hosts share the work.
+- **One host for a browser's login.** A login or a setup that is under way is in the memory of the host where it began.
+  Let the load balancer send each browser to the same host (session affinity), at least for `/auth/**`, `/oauth2/**`
+  and `/bff/**`. When that host restarts, whoever was signing in begins again; the consoles' sessions are in Redis and
+  stay.
 
 ### A Host That Is Lost
 
@@ -611,6 +616,8 @@ in with that account, or, again, somebody else knows the password. Each host cou
 On the platform administrators' login one caller can have 20 refused answers in the same time, whoever they were for.
 Then the host logs `event=identity.platform_login.refusals_exhausted` with that caller's `source=` and refuses it until
 the time is over, even with the right passkey. Nobody's account is locked: an administrator signs in from elsewhere.
+One caller opens at most 20 of their setup links, and all callers together open one link at most 20 times; the log then
+says `event=identity.platform_setup.starts_exhausted`.
 
 ### Passkeys Belong to a Domain
 

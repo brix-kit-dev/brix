@@ -329,7 +329,7 @@ All notable changes to Brix Framework are documented here.
   BRX-IA-CRED-004, super-admin §3.1 and §15.3, multi-tenant §6.1). platform-identity's migration V009 adds the tables
   `sys_platform_passkey` and `sys_platform_recovery_code`, and to `sys_platform_admin` the random user handle that an
   administrator's passkeys are registered under. It changes nothing else, so the version before it still runs. A
-  passkey is stored with its public key, a recovery code only as a hash. Nothing registers one yet: the pages come next.
+  passkey is stored with its public key, a recovery code only as a hash.
   - `IdentityAccountCapability.findPlatformPasskey(String)` gives the platform's login page what it checks a signature
     with, and `completePlatformPasskeyLogin(PlatformPasskeyUse)` decides the login: the identity and the grant have to be
     active, and a signature counter has to grow. Both have defaults, which find no passkey and sign nobody in.
@@ -341,8 +341,8 @@ All notable changes to Brix Framework are documented here.
   BRX-IA-FLOW-001, FLOW-005 and §12, super-admin BRX-SA-AUTH-003). `/auth/platform/login` has one button and asks nobody
   who they are: the browser offers the passkeys it has for this site. A challenge works once, within six minutes and in
   the browser that asked for it. Whatever is wrong, the answer is the same, and the platform audit says what it was.
-  After 20 refused answers in 15 minutes one caller has to wait; nobody's account is locked. Nothing registers a
-  passkey and the console does not use this login yet: both come next.
+  After 20 refused answers in 15 minutes one caller has to wait; nobody's account is locked. The console does not use
+  this login yet: that comes next.
   - A passkey belongs to a domain: the host name of the issuer, or a domain above it that the new setting
     `brix.identity-provider.platform-console.rp-id` names. A host whose `rp-id` is neither does not start. Whoever
     changes that name later makes every registered passkey useless; see
@@ -358,6 +358,27 @@ All notable changes to Brix Framework are documented here.
   - `IdentityAccountCapability.recordPlatformLoginRefusal(...)` and `recordPlatformSessionEnd(...)` put into the
     platform audit what the login page and the console's session see. An identity module without them refuses the call,
     so that nothing looks recorded that is not.
+- **Platform administrators set themselves up with passkeys and recovery codes** (identity-auth BRX-IA-ONBOARD-001,
+  BRX-IA-ONBOARD-003 and BRX-IA-CRED-004, super-admin §15.5). A setup link leads to `/auth/platform/setup#token=…`: one
+  passkey or two, then ten recovery codes, which are shown once. Nothing is set up before the person says that the codes
+  are stored, and then everything is, in one transaction: the passkeys, the hashes of the codes, the link that is used
+  up, and at a first setup the active account and the end of the bootstrap. Whoever sets up again loses the passkeys and
+  codes of before, and nothing else: a staff password and staff sessions stay as they are. No link leads there yet:
+  those come next.
+  - The page takes the token out of the address bar before it shows anything, and sends it once. A setup has to be
+    completed within `brix.identity-provider.login.setup-timeout` (30 minutes). A page that is loaded again goes on,
+    with other codes. A link that is opened again begins anew, and the tab that began before is told so.
+  - Whoever has pressed the last button gets no other codes, also when its answer was lost: every further step first
+    finds out whether that setup is complete, so the codes that the person has stored are the ones that work.
+  - `IdentityAccountCapability.openPlatformSetup(...)`, `newPlatformRecoveryCodes()` and `completePlatformSetup(...)`
+    are what the page asks the identity Owner. It checks the link, the person and the grant at both ends, and records
+    every link that it refuses. An identity module without them takes no link.
+  - A completed setup is told by mail (template `platform.admin.notice.setup-completed`), and each passkey that it ends
+    is the new audit action `PASSKEY_REMOVED`.
+  - An administrator who is disabled or revoked at the very moment in which they complete a setup stays so, on the setup
+    page of before as well.
+  - Every request to `/auth/**`, `/oauth2/**`, `/.well-known/**` and `/bff/**` has a trace ID of its own in the log
+    context (`traceId`), and what the platform audit records of it has the same one. A caller's `traceparent` is not used.
 
 ### 🔄 Changed
 

@@ -42,10 +42,15 @@
             <groupId>org.springframework.security</groupId>
             <artifactId>spring-security-oauth2-client</artifactId>
         </dependency>
-        <!-- Platform console: checks what a passkey signed. Its filters and pages are not used. -->
+        <!-- Platform console: checks new passkeys and what a passkey signed. Its filters and pages are not used. -->
         <dependency>
             <groupId>org.springframework.security</groupId>
             <artifactId>spring-security-webauthn</artifactId>
+        </dependency>
+        <!-- Reads a new passkey's own name; spring-security-webauthn brings it. -->
+        <dependency>
+            <groupId>tools.jackson.dataformat</groupId>
+            <artifactId>jackson-dataformat-cbor</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

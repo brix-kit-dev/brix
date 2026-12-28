@@ -7,6 +7,7 @@ package io.brix.platform.identity.service;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -59,6 +60,7 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
     private final Optional<SecretEncryptionCapability> secretEncryptionCapability;
     private final CredentialSetup credentialSetup;
     private final PlatformCredentials platformCredentials;
+    private final PlatformSetup platformSetup;
 
     /**
      * What completing credential setups needs besides the identities: the setup tokens, the
@@ -99,12 +101,13 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
             Optional<TotpCapability> totpCapability,
             Optional<SecretEncryptionCapability> secretEncryptionCapability) {
         this(identityRepository, platformAdminRepository, auditFacts, unitOfWork,
-                totpCapability, secretEncryptionCapability, null, null);
+                totpCapability, secretEncryptionCapability, null, null, null);
     }
 
     /**
      * Creates the capability; without {@code credentialSetup} it completes no credential setup
-     * and accepts no new password, without {@code platformCredentials} it knows no passkey.
+     * and accepts no new password, without {@code platformCredentials} it knows no passkey, without
+     * {@code platformSetup} it sets no platform administrator up.
      */
     public IdentityAccountCapabilityImpl(
             IdentityRepository identityRepository,
@@ -114,7 +117,8 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
             Optional<TotpCapability> totpCapability,
             Optional<SecretEncryptionCapability> secretEncryptionCapability,
             CredentialSetup credentialSetup,
-            PlatformCredentials platformCredentials) {
+            PlatformCredentials platformCredentials,
+            PlatformSetup platformSetup) {
         this.identityRepository = identityRepository;
         this.platformAdminRepository = platformAdminRepository;
         this.auditFacts = auditFacts;
@@ -124,6 +128,7 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
                 secretEncryptionCapability == null ? Optional.empty() : secretEncryptionCapability;
         this.credentialSetup = credentialSetup;
         this.platformCredentials = platformCredentials;
+        this.platformSetup = platformSetup;
     }
 
     @Override
@@ -154,6 +159,26 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
             credentials.recordSessionEnd(identityId, reason, clientIp);
             return null;
         });
+    }
+
+    @Override
+    public Optional<PlatformSetupRecord> openPlatformSetup(String setupToken, String clientIp) {
+        return platformSetup == null
+                ? Optional.empty()
+                : unitOfWork.required(() -> platformSetup.open(setupToken, clientIp));
+    }
+
+    @Override
+    public List<String> newPlatformRecoveryCodes() {
+        requirePlatformCredentials();
+        return PlatformCredentials.newRecoveryCodes();
+    }
+
+    @Override
+    public PlatformSetupOutcome completePlatformSetup(PlatformSetupCompletion setup) {
+        return platformSetup == null
+                ? PlatformSetupOutcome.INVALID_TOKEN
+                : unitOfWork.required(() -> platformSetup.complete(setup));
     }
 
     private PlatformCredentials requirePlatformCredentials() {

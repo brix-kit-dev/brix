@@ -246,6 +246,55 @@ public interface IdentityAccountCapability {
     }
 
     /**
+     * Opens the setup of a platform administrator with the token of a setup link (identity-auth
+     * {@code BRX-IA-ONBOARD-001} and {@code BRX-IA-RECOVERY-001}). Opening a link does not use it up.
+     *
+     * <p>Refused are a token that is unknown, used, superseded or expired, and a person whose identity is locked or
+     * disabled or whose platform grant is not active. The refusal is in the platform audit, or this throws.</p>
+     *
+     * <p>Owners that keep no passkeys keep this default and open none.</p>
+     *
+     * @param setupToken raw token of the setup link
+     * @param clientIp source address for the audit record, may be {@code null}
+     * @return the setup, or empty if the token opens none
+     * @since 3.4.0
+     */
+    default Optional<PlatformSetupRecord> openPlatformSetup(String setupToken, String clientIp) {
+        return Optional.empty();
+    }
+
+    /**
+     * New recovery codes for the setup page to show. They work once {@link #completePlatformSetup} has taken them.
+     *
+     * <p>Owners that keep no recovery codes keep this default, which throws.</p>
+     *
+     * @return the codes, as a person reads and types them
+     * @since 3.4.0
+     */
+    default List<String> newPlatformRecoveryCodes() {
+        throw new UnsupportedOperationException("This identity Owner keeps no recovery codes");
+    }
+
+    /**
+     * Completes the setup of a platform administrator, in one Owner transaction and with all of it in the platform
+     * audit: these passkeys and recovery codes take the place of those before them, an identity that was never set up
+     * becomes active, and all setup links of this person are used up. What the person has as staff stays as it is.
+     *
+     * <p>A completion whose answer was lost can come again; it is completed and changes nothing. That is so for the
+     * same passkeys and recovery codes only: with others it brings a used link, for what the person has stored is not
+     * what works.</p>
+     *
+     * <p>Owners that keep no passkeys keep this default and complete none.</p>
+     *
+     * @param setup what the setup page has collected, after the person confirmed that the recovery codes are stored
+     * @return the outcome; nothing has changed unless it is {@code COMPLETED}
+     * @since 3.4.0
+     */
+    default PlatformSetupOutcome completePlatformSetup(PlatformSetupCompletion setup) {
+        return PlatformSetupOutcome.INVALID_TOKEN;
+    }
+
+    /**
      * A credential setup the hosted setup page may complete.
      *
      * @param identityId identity being set up
@@ -357,6 +406,78 @@ public interface IdentityAccountCapability {
      * @since 3.4.0
      */
     record PlatformPasskeyUse(String credentialId, long signatureCount, boolean backedUp, String clientIp) {
+    }
+
+    /**
+     * The setup of a platform administrator that a setup link opened.
+     *
+     * @param identityId whose setup it is
+     * @param email their email, shown on the page
+     * @param userHandle the WebAuthn user handle to register their passkeys under, in base64url without padding
+     * @param firstSetup whether they were never set up; otherwise the setup replaces what they have
+     * @since 3.4.0
+     */
+    record PlatformSetupRecord(Long identityId, String email, String userHandle, boolean firstSetup) {
+    }
+
+    /**
+     * A new passkey of a platform administrator. The caller has verified its registration: the challenge, the origin
+     * and that the authenticator verified its user. Binary values are in base64url without padding.
+     *
+     * @param credentialId its credential ID, the one that the attestation object names
+     * @param attestationObject the attestation object, which holds the public key
+     * @param transports how the authenticator can be reached, as the browser named it
+     * @param signatureCount the authenticator's signature counter
+     * @param backupEligible whether the authenticator may copy it to other devices
+     * @param backedUp whether the authenticator has done so
+     * @param label the name that the person gave it
+     * @since 3.4.0
+     */
+    record NewPlatformPasskey(String credentialId, String attestationObject, List<String> transports,
+                              long signatureCount, boolean backupEligible, boolean backedUp, String label) {
+
+        /** Keeps its own copy of the list. */
+        public NewPlatformPasskey {
+            transports = List.copyOf(transports);
+        }
+    }
+
+    /**
+     * What completes the setup of a platform administrator.
+     *
+     * @param setupToken raw token of the setup link
+     * @param passkeys the new passkeys, at least one
+     * @param recoveryCodes the codes of {@link #newPlatformRecoveryCodes()} that the page has shown
+     * @param clientIp source address for the audit record, may be {@code null}
+     * @since 3.4.0
+     */
+    record PlatformSetupCompletion(String setupToken, List<NewPlatformPasskey> passkeys, List<String> recoveryCodes,
+                                   String clientIp) {
+
+        /** Keeps its own copies of the lists. */
+        public PlatformSetupCompletion {
+            passkeys = List.copyOf(passkeys);
+            recoveryCodes = List.copyOf(recoveryCodes);
+        }
+
+        @Override
+        public String toString() {
+            return "PlatformSetupCompletion[passkeys=" + passkeys.size() + ", setupToken and recoveryCodes=<redacted>]";
+        }
+    }
+
+    /**
+     * Result of completing the setup of a platform administrator.
+     *
+     * @since 3.4.0
+     */
+    enum PlatformSetupOutcome {
+        /** The administrator signs in with the new passkeys from now on. */
+        COMPLETED,
+        /** The token no longer opens a setup. */
+        INVALID_TOKEN,
+        /** One of the passkeys is registered already. */
+        PASSKEY_TAKEN
     }
 
     /**

@@ -6,6 +6,7 @@
 package io.brix.platform.identity.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -140,6 +142,23 @@ class PlatformSetupRequestsTogetherTest {
         assertEquals("ACTIVE, hash of first, encrypted SECRET, version 2, step 42, used, closed", setup());
         assertEquals(List.of("finished", USED), answers);
         assertEquals(1, audit.actions().stream().filter("IDENTITY_ACTIVATED"::equals).count());
+    }
+
+    /** An operator's change must not be undone by a request that read the row before it. */
+    @Test
+    void whoIsDisabledOrRevokedWhileTheSetupIsFinishedStaysSo() throws Exception {
+        assertThrows(ExecutionException.class,
+            () -> DATABASE.whileItsGrantChanges(1, "status = 'REVOKED'", finish("first")));
+        assertEquals("REVOKED", DATABASE.query("SELECT status FROM sys_platform_admin"));
+        DATABASE.execute("UPDATE sys_platform_admin SET status = 'ACTIVE'");
+
+        for (Callable<String> request : List.of(finish("first"), start())) {
+            assertEquals("identity is not pending setup",
+                DATABASE.whileItChanges(1, "status = 'DISABLED'", request));
+            assertEquals("DISABLED, no password, encrypted SECRET, version 1, step none, open, open", setup());
+            DATABASE.execute("UPDATE sys_identity SET status = 'PENDING_SETUP'");
+        }
+        assertEquals("finished", finish("first").call());
     }
 
     private Callable<String> start() {

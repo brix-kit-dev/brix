@@ -12,19 +12,16 @@ import { HOSTED_LOGIN_NAMESPACE } from '../i18n/messages';
 import { useHostedLogin, type HostedLoginViewModel, type InvitationMode } from '../hooks/useHostedLogin';
 import type { HostedLoginRepository } from '../repositories/HostedLoginRepository';
 import type { HostedSetupRepository } from '../repositories/HostedSetupRepository';
-import type { PlatformLoginRepository } from '../repositories/PlatformLoginRepository';
-import type { AskPasskey } from '../passkey';
 import { renderQrCode, type QrCodeRenderer } from '../qrCode';
 import { hostedLoginTokens } from '../theme';
 import { Frame, primaryButtonStyle } from './Frame';
 import { HostedSetupFlow } from './HostedSetupFlow';
-import { PlatformLoginErrorPage, PlatformLoginPage } from './PlatformLogin';
+import { PlatformPages, type PlatformServices } from './PlatformPages';
 
 export interface HostedLoginAppProps {
   readonly repository: HostedLoginRepository;
   readonly setupRepository: HostedSetupRepository;
-  readonly platformRepository: PlatformLoginRepository;
-  readonly askPasskey: AskPasskey;
+  readonly platform: PlatformServices;
   readonly location: Pick<Location, 'pathname' | 'search' | 'origin'>;
   readonly navigate: (url: string) => void;
   /** One-time token of a setup or invitation link, already removed from the address bar. */
@@ -41,17 +38,13 @@ const INVITATION_ERRORS = new Set([
 ]);
 
 export function HostedLoginApp({
-  repository, setupRepository, platformRepository, askPasskey, location, navigate, linkToken = null,
-  qrCode = renderQrCode,
+  repository, setupRepository, platform, location, navigate, linkToken = null, qrCode = renderQrCode,
 }: HostedLoginAppProps) {
   const reason = new URLSearchParams(location.search).get('reason') ?? '';
   const loginError = LOGIN_ERRORS.has(reason) ? reason : 'default';
-  if (location.pathname.startsWith('/auth/platform/error')) {
-    return <PlatformLoginErrorPage reason={loginError} navigate={navigate} />;
-  }
   if (location.pathname.startsWith('/auth/platform/')) {
-    return <PlatformLoginPage repository={platformRepository} askPasskey={askPasskey} navigate={navigate}
-      origin={location.origin} />;
+    return <PlatformPages services={platform} location={location} navigate={navigate} linkToken={linkToken}
+      loginError={loginError} />;
   }
   if (location.pathname.startsWith('/auth/error')) {
     return <LoginErrorPage reason={loginError} />;

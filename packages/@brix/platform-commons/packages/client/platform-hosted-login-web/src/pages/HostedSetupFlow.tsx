@@ -14,8 +14,9 @@ import type { HostedSetupRepository } from '../repositories/HostedSetupRepositor
 import type { QrCodeRenderer } from '../qrCode';
 import { hostedLoginTokens as tokens } from '../theme';
 import {
-  IconBadge,
   RuleBadge,
+  SetupAccount,
+  SetupNotice,
   SetupPage,
   SetupSteps,
   setupHeadingStyle,
@@ -56,7 +57,11 @@ export function HostedSetupFlow({ repository, token, qrCode }: {
     return <SetupPage title={title} subtitle={subtitle}><DoneStep model={model} /></SetupPage>;
   }
   if (model.step !== 'setup-password' && model.step !== 'setup-totp') {
-    return <SetupPage title={title} subtitle={subtitle}><InvalidStep /></SetupPage>;
+    return (
+      <SetupPage title={title} subtitle={subtitle}>
+        <SetupNotice title={t('setup.invalid.title')}>{t('setup.invalid.body')}</SetupNotice>
+      </SetupPage>
+    );
   }
   const passwordStep = model.step === 'setup-password';
   const progress: { label: string; state: SetupStepState }[] = [
@@ -68,33 +73,10 @@ export function HostedSetupFlow({ repository, token, qrCode }: {
     <SetupPage title={title} subtitle={subtitle}>
       <div style={{ display: 'grid', gap: tokens.space.xl }}>
         <SetupSteps items={progress} label={t('setup.progress')} />
-        {model.email ? <AccountRow email={model.email} /> : null}
+        {model.email ? <SetupAccount email={model.email} /> : null}
         {passwordStep ? <PasswordStep model={model} /> : <TotpStep model={model} qrCode={qrCode} />}
       </div>
     </SetupPage>
-  );
-}
-
-function AccountRow({ email }: { readonly email: string }) {
-  const { Icon } = useUI();
-  const { t } = useI18n(HOSTED_LOGIN_NAMESPACE);
-  return (
-    <div
-      style={{
-        display: 'flex',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        gap: tokens.space.sm,
-        padding: tokens.space.md,
-        borderRadius: tokens.shape.md,
-        border: `1px solid ${tokens.colors.border.subtle}`,
-        background: tokens.colors.surface.elevated,
-      }}
-    >
-      <Icon name="account_circle" size={20} color={tokens.colors.brand.primary} aria-label="" />
-      <span style={{ color: tokens.colors.text.secondary }}>{t('setup.account')}</span>
-      <strong style={{ minWidth: 0, color: tokens.colors.text.primary, overflowWrap: 'anywhere' }}>{email}</strong>
-    </div>
   );
 }
 
@@ -349,33 +331,6 @@ function DoneStep({ model }: { readonly model: HostedSetupViewModel }) {
         </div>
       ) : null}
     </section>
-  );
-}
-
-function InvalidStep() {
-  const { t } = useI18n(HOSTED_LOGIN_NAMESPACE);
-  const error = tokens.colors.status.error;
-  return (
-    <div
-      role="alert"
-      style={{
-        minHeight: 220,
-        display: 'grid',
-        gridTemplateColumns: '56px minmax(0, 1fr)',
-        gap: tokens.space.md,
-        alignItems: 'start',
-        padding: tokens.space.lg,
-        borderRadius: tokens.shape.md,
-        border: `1px solid color-mix(in srgb, ${error} 30%, ${tokens.colors.border.default})`,
-        background: `color-mix(in srgb, ${error} 6%, ${tokens.colors.surface.elevated})`,
-      }}
-    >
-      <IconBadge icon="link_off" tone={tokens.colors.status.info} />
-      <div style={{ minWidth: 0 }}>
-        <h2 style={{ ...setupHeadingStyle, fontWeight: 750 }}>{t('setup.invalid.title')}</h2>
-        <p style={{ ...setupSmallTextStyle, marginTop: tokens.space.sm }}>{t('setup.invalid.body')}</p>
-      </div>
-    </div>
   );
 }
 

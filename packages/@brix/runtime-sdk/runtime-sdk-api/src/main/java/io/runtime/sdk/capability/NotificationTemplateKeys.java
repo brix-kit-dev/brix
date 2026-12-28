@@ -20,6 +20,9 @@ public final class NotificationTemplateKeys {
     /** Tells a platform administrator of a session ended because it may have been stolen; variable {@code time}. */
     public static final String PLATFORM_ADMIN_NOTICE_SESSION_ENDED = "platform.admin.notice.session-ended";
 
+    /** Tells a platform administrator of new passkeys and recovery codes; variables {@code time}, {@code source}. */
+    public static final String PLATFORM_ADMIN_NOTICE_SETUP_COMPLETED = "platform.admin.notice.setup-completed";
+
     /** Initial invitation link for the first tenant owner. */
     public static final String TENANT_OWNER_INVITATION_INITIAL = "tenant.owner.invitation.initial";
 

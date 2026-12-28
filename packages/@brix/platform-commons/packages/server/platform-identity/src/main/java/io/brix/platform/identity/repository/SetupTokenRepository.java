@@ -16,6 +16,7 @@
 package io.brix.platform.identity.repository;
 
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.Optional;
 
 import jakarta.persistence.LockModeType;
@@ -33,10 +34,30 @@ public interface SetupTokenRepository extends JpaRepository<SetupToken, Long> {
 
     Optional<SetupToken> findByTokenHash(String tokenHash);
 
+    /**
+     * Whose token it is. Whoever locks a token of a platform administrator locks that identity first: setups and their
+     * starts use up the other tokens of the person as well, so they take their turns at the identity.
+     */
+    @Query("SELECT t.identityId FROM PlatformIdentitySetupToken t WHERE t.tokenHash = :tokenHash")
+    Optional<Long> findIdentityIdByTokenHash(@Param("tokenHash") String tokenHash);
+
     /** The token row locked for the rest of the transaction, so one setup completes only once. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT t FROM PlatformIdentitySetupToken t WHERE t.tokenHash = :tokenHash")
     Optional<SetupToken> findByTokenHashForUpdate(@Param("tokenHash") String tokenHash);
+
+    /**
+     * Uses up every link of a person that still works and is for one of these purposes. A token that the caller has
+     * read keeps its old values.
+     *
+     * @return how many there were
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE PlatformIdentitySetupToken t SET t.usedAt = :usedAt, t.updatedAt = :usedAt "
+            + "WHERE t.identityId = :identityId AND t.purpose IN :purposes AND t.usedAt IS NULL")
+    int useUp(@Param("identityId") Long identityId,
+              @Param("purposes") Collection<String> purposes,
+              @Param("usedAt") OffsetDateTime usedAt);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE PlatformIdentitySetupToken t SET t.usedAt = :usedAt, t.updatedAt = :usedAt "

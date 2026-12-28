@@ -5,6 +5,7 @@
  */
 package io.brix.platform.identity.repository;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -19,6 +20,8 @@ public interface PlatformPasskeyRepository extends JpaRepository<PlatformPasskey
     Optional<PlatformPasskey> findByCredentialId(String credentialId);
 
     boolean existsByCredentialId(String credentialId);
+
+    List<PlatformPasskey> findByIdentityIdOrderById(Long identityId);
 
     /**
      * Whose passkey this is, without reading the passkey itself: whoever changes one locks its identity's row first,

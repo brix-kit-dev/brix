@@ -8,7 +8,8 @@
  */
 
 import type { CSSProperties, ReactNode } from 'react';
-import { useUI } from '@brix-sdk/runtime-sdk-react';
+import { useI18n, useUI } from '@brix-sdk/runtime-sdk-react';
+import { HOSTED_LOGIN_NAMESPACE } from '../i18n/messages';
 import { hostedLoginTokens as tokens } from '../theme';
 
 /** A bordered panel inside the setup card, as on the platform setup page. */
@@ -214,8 +215,59 @@ export function RuleBadge({ met }: { readonly met: boolean }) {
   );
 }
 
+/** Whose account is being set up. */
+export function SetupAccount({ email }: { readonly email: string }) {
+  const { Icon } = useUI();
+  const { t } = useI18n(HOSTED_LOGIN_NAMESPACE);
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: tokens.space.sm,
+        padding: tokens.space.md,
+        borderRadius: tokens.shape.md,
+        border: `1px solid ${tokens.colors.border.subtle}`,
+        background: tokens.colors.surface.elevated,
+      }}
+    >
+      <Icon name="account_circle" size={20} color={tokens.colors.brand.primary} aria-label="" />
+      <span style={{ color: tokens.colors.text.secondary }}>{t('setup.account')}</span>
+      <strong style={{ minWidth: 0, color: tokens.colors.text.primary, overflowWrap: 'anywhere' }}>{email}</strong>
+    </div>
+  );
+}
+
+/** Instead of a step: the setup cannot go on, for example because its link does not work. */
+export function SetupNotice({ title, children }: { readonly title: string; readonly children: ReactNode }) {
+  const error = tokens.colors.status.error;
+  return (
+    <div
+      role="alert"
+      style={{
+        minHeight: 220,
+        display: 'grid',
+        gridTemplateColumns: '56px minmax(0, 1fr)',
+        gap: tokens.space.md,
+        alignItems: 'start',
+        padding: tokens.space.lg,
+        borderRadius: tokens.shape.md,
+        border: `1px solid color-mix(in srgb, ${error} 30%, ${tokens.colors.border.default})`,
+        background: `color-mix(in srgb, ${error} 6%, ${tokens.colors.surface.elevated})`,
+      }}
+    >
+      <IconBadge icon="link_off" tone={tokens.colors.status.info} />
+      <div style={{ minWidth: 0 }}>
+        <h2 style={{ ...setupHeadingStyle, fontWeight: 750 }}>{title}</h2>
+        <div style={{ ...setupSmallTextStyle, marginTop: tokens.space.sm }}>{children}</div>
+      </div>
+    </div>
+  );
+}
+
 /** A round icon badge, for example the broken link of an invalid setup link. */
-export function IconBadge({ icon, tone }: { readonly icon: string; readonly tone: string }) {
+function IconBadge({ icon, tone }: { readonly icon: string; readonly tone: string }) {
   const { Icon } = useUI();
   return (
     <div

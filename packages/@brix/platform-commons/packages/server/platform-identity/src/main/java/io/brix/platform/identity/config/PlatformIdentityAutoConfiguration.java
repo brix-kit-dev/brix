@@ -34,6 +34,7 @@ import io.brix.platform.identity.service.IdentityFirstOwnerInviteeSetupCapabilit
 import io.brix.platform.identity.service.PlatformBootstrapAdministrationService;
 import io.brix.platform.identity.service.PlatformCredentials;
 import io.brix.platform.identity.service.PlatformIdentityAdministrationService;
+import io.brix.platform.identity.service.PlatformSetup;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
 import io.runtime.sdk.capability.IdentityAccountCapability;
@@ -97,6 +98,7 @@ public class PlatformIdentityAutoConfiguration {
             ObjectProvider<SecretEncryptionCapability> secretEncryptionProvider,
             PasswordPolicy passwordPolicy,
             PlatformCredentials platformCredentials,
+            PlatformSetup platformSetup,
             @Qualifier("ownerOutboxEventBus") EventBusCapability outbox) {
         return new IdentityAccountCapabilityImpl(
                 persistence.repository(IdentityRepository.class),
@@ -107,7 +109,8 @@ public class PlatformIdentityAutoConfiguration {
                 Optional.ofNullable(secretEncryptionProvider.getIfAvailable()),
                 new IdentityAccountCapabilityImpl.CredentialSetup(
                         persistence.repository(SetupTokenRepository.class), passwordPolicy, outbox),
-                platformCredentials);
+                platformCredentials,
+                platformSetup);
     }
 
     @Bean
@@ -122,6 +125,22 @@ public class PlatformIdentityAutoConfiguration {
                 persistence.repository(PlatformPasskeyRepository.class),
                 persistence.repository(PlatformRecoveryCodeRepository.class),
                 idGenerator,
+                auditFacts);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(PlatformSetup.class)
+    public PlatformSetup platformSetup(
+            PersistenceCapability persistence,
+            PlatformCredentials platformCredentials,
+            BootstrapCompletionListener bootstrapCompletionListener,
+            IdentityAuditFacts auditFacts) {
+        return new PlatformSetup(
+                persistence.repository(SetupTokenRepository.class),
+                persistence.repository(IdentityRepository.class),
+                persistence.repository(PlatformAdminRepository.class),
+                platformCredentials,
+                bootstrapCompletionListener,
                 auditFacts);
     }
 

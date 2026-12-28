@@ -60,7 +60,7 @@ import io.brix.platform.identity.repository.PlatformAdminRepository;
 import io.brix.platform.identity.repository.PlatformPasskeyRepository;
 import io.brix.platform.identity.repository.PlatformRecoveryCodeRepository;
 import io.brix.platform.identity.security.SecretHashing;
-import io.brix.platform.identity.service.PlatformCredentials.NewPasskey;
+import io.runtime.sdk.capability.IdentityAccountCapability.NewPlatformPasskey;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformLoginRefusal;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformPasskeyRecord;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformPasskeyUse;
@@ -130,7 +130,7 @@ class PlatformCredentialsTest {
         unitOfWork = new TransactionTemplateUnitOfWork(transactions, IdentityPostgres.LIMIT_SECONDS);
         credentials = withIds(new SnowflakeIdGenerator(1));
         owner = new IdentityAccountCapabilityImpl(identities, administrators, Optional.of(audit.publisher()),
-            unitOfWork, Optional.empty(), Optional.empty(), null, credentials);
+            unitOfWork, Optional.empty(), Optional.empty(), null, credentials, null);
     }
 
     @Test
@@ -199,7 +199,7 @@ class PlatformCredentialsTest {
         assertEquals(handles.get(0), handles.get(1));
 
         Callable<Boolean> registration = () -> unitOfWork.required(() -> credentials.register(administrator,
-            newPasskey("credential-" + administrator, 5), "initial-setup"));
+            newPasskey("credential-" + administrator, 5), "initial-setup", ADDRESS));
         assertEquals(List.of(true, false), DATABASE.together(administrator, List.of(registration, registration)));
 
         Callable<Boolean> generation = () -> {
@@ -218,9 +218,9 @@ class PlatformCredentialsTest {
         String attestation = "o2NmbXRmcGFja2Vk".repeat(1000);
         unitOfWork.required(() -> {
             credentials.userHandle(administrator);
-            return credentials.register(administrator, new NewPasskey(credentialId, attestation,
+            return credentials.register(administrator, new NewPlatformPasskey(credentialId, attestation,
                 List.of("usb", "nfc", "ble", "smart-card", "hybrid", "internal", "usb4"), 0, false, false,
-                "\uD83D\uDD11".repeat(64)), "initial-setup");
+                "\uD83D\uDD11".repeat(64)), "initial-setup", ADDRESS);
         });
 
         PlatformPasskeyRecord found = owner.findPlatformPasskey(credentialId).orElseThrow();
@@ -262,7 +262,7 @@ class PlatformCredentialsTest {
         assertThrows(IllegalStateException.class, () -> use(administrator, CODES.get(0)));
         assertThrows(IllegalStateException.class, () -> codes(administrator, OTHER_CODES));
         assertThrows(IllegalStateException.class, () -> unitOfWork.required(() -> credentials.register(administrator,
-            newPasskey("another", 0), "initial-setup")));
+            newPasskey("another", 0), "initial-setup", ADDRESS)));
         audit.failing = false;
 
         assertEquals("5", passkeyOf(administrator, "signature_count"), "the one passkey, not used");
@@ -280,7 +280,7 @@ class PlatformCredentialsTest {
 
         for (long administrator : List.of(one, other)) {
             assertFalse(unitOfWork.required(() -> credentials.register(administrator, newPasskey(credentialId, 9),
-                "initial-setup")));
+                "initial-setup", ADDRESS)));
         }
 
         assertEquals("1", DATABASE.query("SELECT count(*) FROM sys_platform_passkey WHERE credential_id = '"
@@ -390,7 +390,7 @@ class PlatformCredentialsTest {
 
     /** The login page refuses by itself what is no good signature; the platform audit says whose passkey was named. */
     @Test
-    void whatTheLoginPageRefusesIsInTheAudit() throws SQLException {
+    void whatTheLoginPageRefusesIsInTheAudit(CapturedOutput output) throws SQLException {
         long administrator = administrator();
         String credentialId = passkey(administrator, 5);
 
@@ -407,6 +407,8 @@ class PlatformCredentialsTest {
             audit.facts().stream().skip(1).map(PlatformCredentialsTest::summary).toList());
         assertEquals("5", passkeyOf(administrator, "signature_count"), "and it changes nothing");
         assertEquals("never", lastLogin(administrator));
+        assertTrue(output.getAll().contains("platform login refused: identity=" + administrator + " passkey="
+            + passkeyOf(administrator, "id") + " reason=signature-invalid source=" + ADDRESS), "the log says it too");
     }
 
     @Test
@@ -450,7 +452,7 @@ class PlatformCredentialsTest {
         assertEquals(hashes, List.of(DATABASE.query("SELECT string_agg(code_hash, ' ' ORDER BY code_hash COLLATE \"C\")"
                 + " FROM sys_platform_recovery_code WHERE identity_id = " + administrator).split(" ")));
         assertEquals("RECOVERY_CODES_GENERATED " + administrator + " " + administrator
-            + " true initial-setup null null", summary(audit.facts().get(0)));
+            + " true initial-setup null " + MASKED_ADDRESS, summary(audit.facts().get(0)));
         assertFalse(audit.facts().toString().contains("FGHJK"));
         assertFalse(output.getAll().contains("FGHJK"));
     }
@@ -557,24 +559,27 @@ class PlatformCredentialsTest {
     private void assertHasNoCredentials(long identity) {
         assertThrows(IllegalStateException.class, () -> unitOfWork.required(() -> credentials.userHandle(identity)));
         assertThrows(IllegalStateException.class, () -> unitOfWork.required(() -> credentials.register(identity,
-            newPasskey("credential-of-" + identity, 0), "initial-setup")));
+            newPasskey("credential-of-" + identity, 0), "initial-setup", ADDRESS)));
         assertThrows(IllegalStateException.class, () -> codes(identity, OTHER_CODES));
         assertFalse(use(identity, CODES.get(0)), "the same answer as to a wrong code");
     }
 
     @Test
     void aPasskeyThatIsMalformedIsNotTaken() {
-        assertThrows(IllegalArgumentException.class, () -> newPasskey("not base64url!", 0));
-        assertThrows(IllegalArgumentException.class, () -> newPasskey("A".repeat(1365), 0));
-        assertThrows(IllegalArgumentException.class, () -> newPasskey("credential", -1));
+        assertNotTaken(newPasskey("not base64url!", 0));
+        assertNotTaken(newPasskey("A".repeat(1365), 0));
+        assertNotTaken(newPasskey("credential", -1));
+        assertNotTaken(new NewPlatformPasskey("credential", "not base64url!", List.of(), 0, true, true, "Laptop"));
         for (List<String> transports : List.of(List.of("a,b"), Collections.nCopies(8, "usb"))) {
-            assertThrows(IllegalArgumentException.class,
-                () -> new NewPasskey("credential", "attestation", transports, 0, true, true, "Laptop"));
+            assertNotTaken(new NewPlatformPasskey("credential", "attestation", transports, 0, true, true, "Laptop"));
         }
         for (String label : List.of(" ", "A".repeat(65), "Lap\ntop")) {
-            assertThrows(IllegalArgumentException.class,
-                () -> new NewPasskey("credential", "attestation", List.of(), 0, true, true, label));
+            assertNotTaken(new NewPlatformPasskey("credential", "attestation", List.of(), 0, true, true, label));
         }
+    }
+
+    private void assertNotTaken(NewPlatformPasskey passkey) {
+        assertThrows(IllegalArgumentException.class, () -> credentials.register(1, passkey, "initial-setup", ADDRESS));
     }
 
     /** The action, the actor, the target, the outcome, the reason, the error and the address of an audit fact. */
@@ -605,7 +610,7 @@ class PlatformCredentialsTest {
 
     private void codes(long administrator, List<String> codes) {
         unitOfWork.required(() -> {
-            credentials.replaceRecoveryCodes(administrator, codes, "initial-setup");
+            credentials.replaceRecoveryCodes(administrator, codes, "initial-setup", ADDRESS);
             return null;
         });
     }
@@ -615,14 +620,15 @@ class PlatformCredentialsTest {
         String credentialId = "credential-" + administrator;
         assertTrue(unitOfWork.required(() -> {
             credentials.userHandle(administrator);
-            return credentials.register(administrator, newPasskey(credentialId, signatureCount), "initial-setup");
+            return credentials.register(administrator, newPasskey(credentialId, signatureCount), "initial-setup",
+                ADDRESS);
         }));
         return credentialId;
     }
 
-    private static NewPasskey newPasskey(String credentialId, long signatureCount) {
-        return new NewPasskey(credentialId, "attestation-object", List.of("internal", "hybrid"), signatureCount, true,
-            false, "Laptop");
+    private static NewPlatformPasskey newPasskey(String credentialId, long signatureCount) {
+        return new NewPlatformPasskey(credentialId, "attestation-object", List.of("internal", "hybrid"),
+            signatureCount, true, false, "Laptop");
     }
 
     private static String passkeyOf(long administrator, String column) throws SQLException {

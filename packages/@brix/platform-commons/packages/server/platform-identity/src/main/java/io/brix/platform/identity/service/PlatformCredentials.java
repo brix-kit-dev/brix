@@ -12,7 +12,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,6 +32,7 @@ import io.brix.platform.identity.repository.PlatformAdminRepository;
 import io.brix.platform.identity.repository.PlatformPasskeyRepository;
 import io.brix.platform.identity.repository.PlatformRecoveryCodeRepository;
 import io.brix.platform.identity.security.SecretHashing;
+import io.runtime.sdk.capability.IdentityAccountCapability.NewPlatformPasskey;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformLoginRefusal;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformPasskeyRecord;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformPasskeyUse;
@@ -57,6 +61,13 @@ public class PlatformCredentials {
      * random bits; from 112 on a plain hash is enough (NIST SP 800-63B-4 §3.1.2.2), so a code is found by its hash.
      */
     private static final Pattern RECOVERY_CODE = Pattern.compile("[0-9A-HJKMNP-TV-Z]{25}");
+    private static final String RECOVERY_CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    private static final int RECOVERY_CODE_GROUPS = 5;
+
+    private static final Pattern CREDENTIAL_ID = Pattern.compile("[A-Za-z0-9_-]{1,1364}");
+    private static final Pattern ATTESTATION_OBJECT = Pattern.compile("[A-Za-z0-9_-]{1,65536}");
+    private static final Pattern TRANSPORT = Pattern.compile("[a-z0-9-]{1,32}");
+    private static final Pattern LABEL = Pattern.compile("\\P{Cc}{1,64}");
 
     private static final int USER_HANDLE_BYTES = 64;
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -81,35 +92,6 @@ public class PlatformCredentials {
         this.recoveryCodes = Objects.requireNonNull(recoveryCodes, "recoveryCodes must not be null");
         this.ids = Objects.requireNonNull(ids, "ids must not be null");
         this.auditFacts = Objects.requireNonNull(auditFacts, "auditFacts must not be null");
-    }
-
-    /**
-     * A passkey to register, as the identity protocol surface has checked it. Binary values are base64url without
-     * padding.
-     */
-    record NewPasskey(String credentialId, String attestationObject, List<String> transports, long signatureCount,
-                      boolean backupEligible, boolean backedUp, String label) {
-
-        private static final Pattern CREDENTIAL_ID = Pattern.compile("[A-Za-z0-9_-]{1,1364}");
-        private static final Pattern ATTESTATION_OBJECT = Pattern.compile("[A-Za-z0-9_-]{1,65536}");
-        private static final Pattern TRANSPORT = Pattern.compile("[a-z0-9-]{1,32}");
-        private static final Pattern LABEL = Pattern.compile("\\P{Cc}{1,64}");
-
-        NewPasskey {
-            transports = List.copyOf(transports);
-            require(CREDENTIAL_ID.matcher(credentialId).matches(), "credentialId");
-            require(ATTESTATION_OBJECT.matcher(attestationObject).matches(), "attestationObject");
-            require(transports.size() < 8 && transports.stream().allMatch(name -> TRANSPORT.matcher(name).matches()),
-                    "transports");
-            require(signatureCount >= 0, "signatureCount");
-            require(!label.isBlank() && LABEL.matcher(label).matches(), "label");
-        }
-
-        private static void require(boolean valid, String field) {
-            if (!valid) {
-                throw new IllegalArgumentException(field + " is malformed");
-            }
-        }
     }
 
     Optional<PlatformPasskeyRecord> find(String credentialId) {
@@ -165,8 +147,8 @@ public class PlatformCredentials {
 
     private boolean refused(PlatformPasskey passkey, String errorCode, String clientIp) {
         Long identityId = passkey == null ? null : passkey.getIdentityId();
-        log.warn("[PlatformIdentity] platform login refused: identity={} passkey={} reason={}", identityId,
-                passkey == null ? null : passkey.getId(), errorCode);
+        log.warn("[PlatformIdentity] platform login refused: identity={} passkey={} reason={} source={}", identityId,
+                passkey == null ? null : passkey.getId(), errorCode, clientIp);
         auditFacts.recordRefusal(PlatformAuditActions.SUPER_ADMIN_LOGIN_FAILED, "IDENTITY",
                 identityId == null ? null : String.valueOf(identityId), IdentityAuditFacts.REASON_PASSKEY, errorCode,
                 clientIp);
@@ -202,7 +184,8 @@ public class PlatformCredentials {
      * @param reason stable reason of the audit record
      * @return {@code false} when the passkey is registered already, no matter to whom; nothing changes then
      */
-    boolean register(long identityId, NewPasskey passkey, String reason) {
+    boolean register(long identityId, NewPlatformPasskey passkey, String reason, String clientIp) {
+        requireWellFormed(passkey);
         lock(identityId);
         if (administrators.findUserHandle(identityId).isEmpty()) {
             throw new IllegalStateException("identity " + identityId + " has no user handle for a passkey");
@@ -214,8 +197,68 @@ public class PlatformCredentials {
                 passkey.attestationObject(), passkey.transports(), passkey.signatureCount(), passkey.backupEligible(),
                 passkey.backedUp(), passkey.label(), OffsetDateTime.now()));
         auditFacts.record(PlatformAuditActions.PASSKEY_REGISTERED, identityId, "PASSKEY",
-                String.valueOf(registered.getId()), reason);
+                String.valueOf(registered.getId()), reason, clientIp);
         return true;
+    }
+
+    private static void requireWellFormed(NewPlatformPasskey passkey) {
+        require(CREDENTIAL_ID.matcher(passkey.credentialId()).matches(), "credentialId");
+        require(ATTESTATION_OBJECT.matcher(passkey.attestationObject()).matches(), "attestationObject");
+        require(passkey.transports().size() < 8
+                && passkey.transports().stream().allMatch(name -> TRANSPORT.matcher(name).matches()), "transports");
+        require(passkey.signatureCount() >= 0, "signatureCount");
+        require(!passkey.label().isBlank() && LABEL.matcher(passkey.label()).matches(), "label");
+    }
+
+    private static void require(boolean valid, String field) {
+        if (!valid) {
+            throw new IllegalArgumentException(field + " is malformed");
+        }
+    }
+
+    /**
+     * Gives an administrator new passkeys and recovery codes in the place of all that they have.
+     *
+     * @param reason stable reason of the audit records
+     * @return {@code false} when one of the passkeys is registered already, no matter to whom; nothing changes then
+     */
+    boolean replaceAll(long identityId, List<NewPlatformPasskey> registrations, List<String> codes, String reason,
+                       String clientIp) {
+        List<String> credentialIds = registrations.stream().map(NewPlatformPasskey::credentialId).distinct().toList();
+        if (registrations.isEmpty() || credentialIds.size() != registrations.size()) {
+            throw new IllegalArgumentException("not at least one passkey, and each of them once");
+        }
+        lock(identityId);
+        if (credentialIds.stream().anyMatch(passkeys::existsByCredentialId)) {
+            return false;
+        }
+        for (PlatformPasskey old : passkeys.findByIdentityIdOrderById(identityId)) {
+            passkeys.delete(old);
+            auditFacts.record(PlatformAuditActions.PASSKEY_REMOVED, identityId, "PASSKEY", String.valueOf(old.getId()),
+                    reason, clientIp);
+        }
+        registrations.forEach(passkey -> register(identityId, passkey, reason, clientIp));
+        replaceRecoveryCodes(identityId, codes, reason, clientIp);
+        return true;
+    }
+
+    /** Whether this identity has these passkeys, and there are some, and these recovery codes, used or not. */
+    boolean areInForce(long identityId, List<NewPlatformPasskey> registrations, List<String> codes) {
+        return !registrations.isEmpty() && registrations.stream()
+                .allMatch(passkey -> passkeys.findIdentityIdByCredentialId(passkey.credentialId())
+                        .filter(owner -> owner == identityId).isPresent())
+                && recoveryCodes.findCodeHashes(identityId).equals(Set.copyOf(hashesOf(codes)));
+    }
+
+    /** {@value #RECOVERY_CODES} new recovery codes, in groups that a person can copy by hand. */
+    static List<String> newRecoveryCodes() {
+        return Stream.generate(() -> Stream.generate(PlatformCredentials::randomGroup).limit(RECOVERY_CODE_GROUPS)
+                .collect(Collectors.joining("-"))).limit(RECOVERY_CODES).toList();
+    }
+
+    private static String randomGroup() {
+        return RANDOM.ints(5, 0, RECOVERY_CODE_ALPHABET.length())
+                .mapToObj(index -> RECOVERY_CODE_ALPHABET.substring(index, index + 1)).collect(Collectors.joining());
     }
 
     /**
@@ -224,12 +267,8 @@ public class PlatformCredentials {
      * @param codes {@value #RECOVERY_CODES} different codes
      * @param reason stable reason of the audit record
      */
-    void replaceRecoveryCodes(long identityId, List<String> codes, String reason) {
-        List<String> hashes = codes.stream()
-                .map(PlatformCredentials::hashOf)
-                .flatMap(Optional::stream)
-                .distinct()
-                .toList();
+    void replaceRecoveryCodes(long identityId, List<String> codes, String reason, String clientIp) {
+        List<String> hashes = hashesOf(codes);
         if (codes.size() != RECOVERY_CODES || hashes.size() != RECOVERY_CODES) {
             throw new IllegalArgumentException("not " + RECOVERY_CODES + " different recovery codes");
         }
@@ -238,7 +277,7 @@ public class PlatformCredentials {
         OffsetDateTime now = OffsetDateTime.now();
         hashes.forEach(hash -> recoveryCodes.save(new PlatformRecoveryCode(ids.nextId(), identityId, hash, now)));
         auditFacts.record(PlatformAuditActions.RECOVERY_CODES_GENERATED, identityId, "IDENTITY",
-                String.valueOf(identityId), reason);
+                String.valueOf(identityId), reason, clientIp);
     }
 
     /**
@@ -262,6 +301,11 @@ public class PlatformCredentials {
         return true;
     }
 
+    /** The hashes of those that are recovery codes, each once. */
+    private static List<String> hashesOf(List<String> codes) {
+        return codes.stream().map(PlatformCredentials::hashOf).flatMap(Optional::stream).distinct().toList();
+    }
+
     private static Optional<String> hashOf(String typed) {
         String code = typed == null ? "" : typed.replaceAll("[\\s\\p{Z}\\p{Pd}]", "").toUpperCase(Locale.ROOT)
                 .replace('O', '0').replace('I', '1').replace('L', '1');
@@ -279,10 +323,14 @@ public class PlatformCredentials {
     /** Locks the identity's row and says whether its grant is in force, for a first setup too. */
     private boolean lockedInForce(long identityId) {
         return identities.findByIdForUpdate(identityId)
-                .filter(identity -> identity.getStatus() == IdentityStatus.ACTIVE
-                        || identity.getStatus() == IdentityStatus.PENDING_SETUP)
+                .filter(PlatformCredentials::maySetUp)
                 .flatMap(identity -> administrators.findByIdentityId(identityId))
                 .filter(PlatformAdmin::isActive)
                 .isPresent();
+    }
+
+    /** Whether the identity itself keeps nobody from new credentials; one that was never set up does not, either. */
+    static boolean maySetUp(Identity identity) {
+        return identity.getStatus() == IdentityStatus.ACTIVE || identity.getStatus() == IdentityStatus.PENDING_SETUP;
     }
 }

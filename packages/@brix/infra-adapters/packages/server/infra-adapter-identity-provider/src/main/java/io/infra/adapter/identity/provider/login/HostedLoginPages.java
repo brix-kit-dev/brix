@@ -47,13 +47,13 @@ public class HostedLoginPages {
             + "form-action 'self'; base-uri 'none'; object-src 'none'";
 
     /**
-     * The pages of the hosted login module. {@code /auth/setup} and {@code /auth/invitation} take
+     * The pages of the hosted login module. The setup pages and {@code /auth/invitation} take
      * their one-time token in the URL fragment, which never reaches this server
      * (identity-auth {@code BRX-IA-ONBOARD-003}). The platform's administrators have pages of their own,
      * and neither login leads to the other ({@code BRX-IA-FLOW-005}).
      */
     @GetMapping({"/auth", "/auth/login", "/auth/error", "/auth/signed-out", "/auth/setup", "/auth/invitation",
-            "/auth/platform/login", "/auth/platform/error"})
+            "/auth/platform/login", "/auth/platform/setup", "/auth/platform/error"})
     public ResponseEntity<String> page() throws IOException {
         Resource index = new ClassPathResource(ROOT + "index.html");
         if (!index.exists()) {

@@ -47,6 +47,9 @@ public final class PlatformAuditActions {
     /** A platform administrator registered a passkey (identity-auth BRX-IA-AUDIT-001). */
     public static final String PASSKEY_REGISTERED = "PASSKEY_REGISTERED";
 
+    /** A passkey of a platform administrator does not work any more. */
+    public static final String PASSKEY_REMOVED = "PASSKEY_REMOVED";
+
     /** A platform administrator got new recovery codes; the ones before stopped working. */
     public static final String RECOVERY_CODES_GENERATED = "RECOVERY_CODES_GENERATED";
 
@@ -83,7 +86,8 @@ public final class PlatformAuditActions {
         SUPER_ADMIN_REVOKED, SUPER_ADMIN_PASSWORD_RESET, SUPER_ADMIN_PASSWORD_CHANGED,
         BOOTSTRAP_SESSION_OPENED, BOOTSTRAP_ADMIN_CREATED, BOOTSTRAP_ADMIN_DEACTIVATED,
         SETUP_TOKEN_ISSUED, SETUP_TOKEN_USED, SETUP_TOKEN_INVALID,
-        IDENTITY_PASSWORD_SET, TOTP_BOUND, PASSKEY_REGISTERED, RECOVERY_CODES_GENERATED, RECOVERY_CODE_USED,
+        IDENTITY_PASSWORD_SET, TOTP_BOUND, PASSKEY_REGISTERED, PASSKEY_REMOVED, RECOVERY_CODES_GENERATED,
+        RECOVERY_CODE_USED,
         IDENTITY_ACTIVATED, IDENTITY_DISABLED, IDENTITY_LOCKED,
         TENANT_CREATED, TENANT_STATUS_CHANGED,
         FIRST_OWNER_INVITATION_CREATED, FIRST_OWNER_INVITATION_RESENT, FIRST_OWNER_INVITATION_REVOKED);

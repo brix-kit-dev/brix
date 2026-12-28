@@ -6,6 +6,7 @@
 package io.brix.platform.identity.repository;
 
 import java.time.OffsetDateTime;
+import java.util.Set;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -18,6 +19,10 @@ import io.brix.platform.identity.entity.PlatformRecoveryCode;
 public interface PlatformRecoveryCodeRepository extends JpaRepository<PlatformRecoveryCode, Long> {
 
     boolean existsByIdentityIdAndCodeHashAndUsedAtIsNull(Long identityId, String codeHash);
+
+    /** The hashes of all of an identity's codes, used or not. */
+    @Query("SELECT c.codeHash FROM PlatformIdentityPlatformRecoveryCode c WHERE c.identityId = :identityId")
+    Set<String> findCodeHashes(@Param("identityId") Long identityId);
 
     /**
      * Uses a code up. The conditional update gives it to one of several requests that bring it at the same time.

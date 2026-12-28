@@ -2,10 +2,10 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest';
 import { RuntimeContextProvider } from '@brix-sdk/runtime-sdk-react';
 import { HostedLoginApp } from './HostedLoginApp';
+import type { PlatformServices } from './PlatformPages';
 import { createHostedLoginRuntime } from '../runtime';
 import type { HostedLoginRepository, LoginStepResponse } from '../repositories/HostedLoginRepository';
 import type { HostedSetupRepository } from '../repositories/HostedSetupRepository';
-import type { PlatformLoginRepository } from '../repositories/PlatformLoginRepository';
 
 const ORIGIN = 'https://console.example.test';
 
@@ -29,10 +29,7 @@ function repository(overrides: Partial<HostedLoginRepository> = {}): HostedLogin
   };
 }
 
-const PLATFORM: PlatformLoginRepository = {
-  challenge: vi.fn(async () => 'unavailable' as const),
-  signIn: vi.fn(async () => 'unavailable' as const),
-};
+const PLATFORM = {} as PlatformServices;
 
 const SETUP: HostedSetupRepository = {
   state: vi.fn(async () => ({ step: 'setup-start' as const })),
@@ -45,8 +42,8 @@ function renderApp(repo: HostedLoginRepository, pathname = '/auth/login', search
   const navigate = vi.fn();
   render(
     <RuntimeContextProvider value={createHostedLoginRuntime(['en-US'])}>
-      <HostedLoginApp repository={repo} setupRepository={SETUP} platformRepository={PLATFORM}
-        askPasskey={async () => 'unsupported'} location={{ pathname, search, origin: ORIGIN }}
+      <HostedLoginApp repository={repo} setupRepository={SETUP} platform={PLATFORM}
+        location={{ pathname, search, origin: ORIGIN }}
         navigate={navigate} linkToken={linkToken} qrCode={async () => 'data:image/png;base64,'} />
     </RuntimeContextProvider>,
   );
