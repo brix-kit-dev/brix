@@ -188,4 +188,4 @@ they made sure of the person. With an `error_code` it is a request that was refu
 administrator also gets a mail when a setup is completed.
 
 This is rare enough for an alarm each time. In Prometheus the mails are counted as
-`brix_notification_sends_total{template="platform.admin.setup.operator"}`.
+`brix_notification_sends_seconds_count{template="platform.admin.setup.operator"}`.
