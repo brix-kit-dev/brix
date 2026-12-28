@@ -17,6 +17,8 @@ import io.brix.platform.identity.entity.PlatformRecoveryCode;
 /** Repository for the hashes of platform administrators' recovery codes. */
 public interface PlatformRecoveryCodeRepository extends JpaRepository<PlatformRecoveryCode, Long> {
 
+    boolean existsByIdentityIdAndCodeHashAndUsedAtIsNull(Long identityId, String codeHash);
+
     /**
      * Uses a code up. The conditional update gives it to one of several requests that bring it at the same time.
      *

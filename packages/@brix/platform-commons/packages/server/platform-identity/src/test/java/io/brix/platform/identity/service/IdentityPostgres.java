@@ -97,6 +97,12 @@ final class IdentityPostgres {
         return meeting("UPDATE sys_identity SET " + change + " WHERE id = " + identity, List.of(call)).get(0);
     }
 
+    /** The same for a change of the identity's platform grant. */
+    <T> T whileItsGrantChanges(long identity, String change, Callable<T> call) throws Exception {
+        return meeting("UPDATE sys_platform_admin SET " + change + " WHERE identity_id = " + identity, List.of(call))
+            .get(0);
+    }
+
     private <T> List<T> meeting(String first, List<Callable<T>> calls) throws Exception {
         ExecutorService callers = Executors.newFixedThreadPool(calls.size());
         List<Future<T>> answers = new ArrayList<>();

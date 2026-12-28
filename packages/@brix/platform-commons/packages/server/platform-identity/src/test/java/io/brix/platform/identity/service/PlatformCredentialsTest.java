@@ -10,13 +10,19 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.IntStream;
 
@@ -25,22 +31,29 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.persistence.autoconfigure.EntityScan;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import io.brix.platform.identity.core.IdGenerator;
 import io.brix.platform.identity.core.SnowflakeIdGenerator;
+import io.brix.platform.identity.entity.PlatformAdmin;
 import io.brix.platform.identity.event.IdentityAuditFact;
 import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformAdminRepository;
@@ -62,6 +75,7 @@ import io.runtime.sdk.capability.UnitOfWork;
 @ContextConfiguration(classes = PlatformCredentialsTest.JpaConfig.class)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @DirtiesContext
+@ExtendWith(OutputCaptureExtension.class)
 class PlatformCredentialsTest {
 
     private static final IdentityPostgres DATABASE = new IdentityPostgres();
@@ -71,6 +85,8 @@ class PlatformCredentialsTest {
     /** Ten codes as the hosted page shows them. */
     private static final List<String> CODES =
         IntStream.range(0, 10).mapToObj(n -> "ABCDE-FGHJK-MNPQR-STVWX-YZ00" + n).toList();
+    private static final List<String> OTHER_CODES =
+        IntStream.range(0, 10).mapToObj(n -> "ZZZZZ-ZZZZZ-ZZZZZ-ZZZZZ-ZZ00" + n).toList();
 
     @Autowired
     private IdentityRepository identities;
@@ -110,8 +126,7 @@ class PlatformCredentialsTest {
     @BeforeEach
     void owner() {
         unitOfWork = new TransactionTemplateUnitOfWork(transactions, IdentityPostgres.LIMIT_SECONDS);
-        credentials = new PlatformCredentials(identities, administrators, passkeys, recoveryCodes,
-            new SnowflakeIdGenerator(1), audit.publisher());
+        credentials = withIds(new SnowflakeIdGenerator(1));
         owner = new IdentityAccountCapabilityImpl(identities, administrators, Optional.of(audit.publisher()),
             unitOfWork, Optional.empty(), Optional.empty(), null, credentials);
     }
@@ -142,6 +157,116 @@ class PlatformCredentialsTest {
         assertEquals(64, Base64.getUrlDecoder().decode(handle).length);
         assertEquals(handle, unitOfWork.required(() -> credentials.userHandle(one)));
         assertNotEquals(handle, unitOfWork.required(() -> credentials.userHandle(other)));
+    }
+
+    /** Whoever ends the grant by hand meanwhile does not lock the identity first. */
+    @Test
+    void aGrantThatIsRevokedWhileItGetsItsUserHandleStaysRevoked() throws Exception {
+        long administrator = administrator();
+
+        String handle = DATABASE.whileItsGrantChanges(administrator, "status = 'REVOKED', notes = 'left'",
+            () -> unitOfWork.required(() -> credentials.userHandle(administrator)));
+
+        assertEquals("REVOKED left " + handle, DATABASE.query("SELECT status || ' ' || notes || ' '"
+            + " || webauthn_user_handle FROM sys_platform_admin WHERE identity_id = " + administrator));
+    }
+
+    /** The setup with a password reads the grant, computes the password's hash and then writes the whole row. */
+    @Test
+    void theUserHandleStaysWhenAnOlderCopyOfTheGrantIsSaved() throws SQLException {
+        long administrator = administrator();
+        TransactionTemplate meanwhile = new TransactionTemplate(transactions);
+        meanwhile.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        String handle = unitOfWork.required(() -> {
+            PlatformAdmin older = administrators.findByIdentityId(administrator).orElseThrow();
+            String given = meanwhile.execute(status -> credentials.userHandle(administrator));
+            older.setMfaEnabled(true);
+            administrators.save(older);
+            return given;
+        });
+
+        assertEquals(handle, unitOfWork.required(() -> credentials.userHandle(administrator)));
+    }
+
+    @Test
+    void changesForOneAdministratorHappenOneAfterTheOther() throws Exception {
+        long administrator = administrator();
+        Callable<String> handle = () -> unitOfWork.required(() -> credentials.userHandle(administrator));
+        List<String> handles = DATABASE.together(administrator, List.of(handle, handle));
+        assertEquals(handles.get(0), handles.get(1));
+
+        Callable<Boolean> registration = () -> unitOfWork.required(() -> credentials.register(administrator,
+            newPasskey("credential-" + administrator, 5), "initial-setup"));
+        assertEquals(List.of(true, false), DATABASE.together(administrator, List.of(registration, registration)));
+
+        Callable<Boolean> generation = () -> {
+            codes(administrator, CODES);
+            return true;
+        };
+        DATABASE.together(administrator, List.of(generation, generation));
+        assertEquals("10", DATABASE.query("SELECT count(*) FROM sys_platform_recovery_code WHERE identity_id = "
+            + administrator));
+    }
+
+    @Test
+    void theLongestCredentialIdAndACertificateChainAreKeptWhole() throws SQLException {
+        long administrator = administrator();
+        String credentialId = "A".repeat(1363) + "_";
+        String attestation = "o2NmbXRmcGFja2Vk".repeat(1000);
+        unitOfWork.required(() -> {
+            credentials.userHandle(administrator);
+            return credentials.register(administrator, new NewPasskey(credentialId, attestation,
+                List.of("usb", "nfc", "ble", "smart-card", "hybrid", "internal", "usb4"), 0, false, false,
+                "\uD83D\uDD11".repeat(64)), "initial-setup");
+        });
+
+        PlatformPasskeyRecord found = owner.findPlatformPasskey(credentialId).orElseThrow();
+        assertEquals(attestation, found.attestationObject());
+        assertEquals(7, found.transports().size());
+        assertTrue(signIn(credentialId, 4_294_967_295L), "the largest counter there is");
+    }
+
+    /** Two hosts with the same number give the same id sooner or later. */
+    @Test
+    void anIdThatIsTakenIsAnErrorAndNotSomebodyElsesRow() throws SQLException {
+        long one = administrator();
+        long other = administrator();
+        passkey(one, 5);
+        codes(one, CODES);
+        assertTrue(use(one, CODES.get(0)));
+        String passkeyId = passkeyOf(one, "id");
+        String codeId = DATABASE.query("SELECT id FROM sys_platform_recovery_code WHERE used_at IS NOT NULL"
+            + " AND identity_id = " + one);
+
+        credentials = withIds(Long.parseLong(passkeyId));
+        assertThrows(RuntimeException.class, () -> passkey(other, 9));
+        assertEquals("5", passkeyOf(one, "signature_count"));
+
+        credentials = withIds(Long.parseLong(codeId));
+        assertThrows(RuntimeException.class, () -> codes(other, CODES));
+        assertFalse(use(one, CODES.get(0)), "a code that was used stays used");
+    }
+
+    @Test
+    void nothingHappensThatTheAuditDoesNotTake() throws SQLException {
+        long administrator = administrator();
+        String credentialId = passkey(administrator, 5);
+        codes(administrator, CODES);
+
+        audit.failing = true;
+        assertThrows(IllegalStateException.class, () -> signIn(credentialId, 6));
+        assertThrows(IllegalStateException.class, () -> signIn(credentialId, 4), "nor a refusal");
+        assertThrows(IllegalStateException.class, () -> use(administrator, CODES.get(0)));
+        assertThrows(IllegalStateException.class, () -> codes(administrator, OTHER_CODES));
+        assertThrows(IllegalStateException.class, () -> unitOfWork.required(() -> credentials.register(administrator,
+            newPasskey("another", 0), "initial-setup")));
+        audit.failing = false;
+
+        assertEquals("5", passkeyOf(administrator, "signature_count"), "the one passkey, not used");
+        assertEquals("never", lastLogin(administrator));
+        assertTrue(use(administrator, CODES.get(0)));
+        assertTrue(signIn(credentialId, 6));
     }
 
     @Test
@@ -180,8 +305,9 @@ class PlatformCredentialsTest {
             + " || CASE WHEN locked_until > now() THEN 'locked' ELSE 'open' END || ', version ' || token_version"
             + " FROM sys_identity WHERE id = " + administrator), "the login with the password keeps its own lock");
         IdentityAuditFact login = audit.facts().get(1);
-        assertEquals("SUPER_ADMIN_LOGIN_SUCCESS " + administrator + " " + administrator + " true passkey null "
-            + MASKED_ADDRESS, summary(login));
+        assertEquals("SUPER_ADMIN_LOGIN_SUCCESS " + administrator + " " + passkeyOf(administrator, "id")
+            + " true passkey null " + MASKED_ADDRESS, summary(login));
+        assertEquals("PASSKEY", login.targetType(), "which of their passkeys it was");
     }
 
     /** WebAuthn Level 3 §7.2: a counter that does not grow may come from a copy of the passkey. */
@@ -270,10 +396,14 @@ class PlatformCredentialsTest {
     }
 
     @Test
-    void theDatabaseAndTheAuditHoldOnlyHashesOfTheRecoveryCodes() throws SQLException {
+    void theDatabaseTheAuditAndTheLogHoldNoRecoveryCode(CapturedOutput output) throws SQLException {
         long administrator = administrator();
 
         codes(administrator, CODES);
+        assertTrue(use(administrator, CODES.get(0)));
+        assertFalse(use(administrator, CODES.get(0)));
+        assertFalse(assertThrows(IllegalArgumentException.class, () -> codes(administrator, CODES.subList(0, 9)))
+            .getMessage().contains("FGHJK"));
 
         List<String> hashes =
             CODES.stream().map(code -> SecretHashing.sha256Base64Url(code.replace("-", ""))).sorted().toList();
@@ -282,6 +412,7 @@ class PlatformCredentialsTest {
         assertEquals("RECOVERY_CODES_GENERATED " + administrator + " " + administrator
             + " true initial-setup null null", summary(audit.facts().get(0)));
         assertFalse(audit.facts().toString().contains("FGHJK"));
+        assertFalse(output.getAll().contains("FGHJK"));
     }
 
     @Test
@@ -317,17 +448,30 @@ class PlatformCredentialsTest {
         assertEquals(1, Collections.frequency(used, true), used.toString());
     }
 
+    /** Anybody can send codes, and the administrator's own login waits for the same row. */
+    @Test
+    void aWrongRecoveryCodeDoesNotWaitForTheAdministratorsRow() throws Exception {
+        long administrator = administrator();
+        codes(administrator, CODES);
+
+        try (Connection held = DATABASE.connect(); Statement statement = held.createStatement()) {
+            held.setAutoCommit(false);
+            statement.execute("SELECT id FROM sys_identity WHERE id = " + administrator + " FOR UPDATE");
+            assertFalse(CompletableFuture.supplyAsync(() -> use(administrator, OTHER_CODES.get(0)))
+                .get(IdentityPostgres.LIMIT_SECONDS / 4, TimeUnit.SECONDS));
+        }
+    }
+
     @Test
     void newRecoveryCodesTakeThePlaceOfTheOldOnes() throws SQLException {
         long administrator = administrator();
-        List<String> next = IntStream.range(0, 10).mapToObj(n -> "ZZZZZ-ZZZZZ-ZZZZZ-ZZZZZ-ZZ00" + n).toList();
         codes(administrator, CODES);
         assertTrue(use(administrator, CODES.get(0)));
 
-        codes(administrator, next);
+        codes(administrator, OTHER_CODES);
 
         assertFalse(use(administrator, CODES.get(1)));
-        assertTrue(use(administrator, next.get(0)));
+        assertTrue(use(administrator, OTHER_CODES.get(0)));
         assertEquals("10", DATABASE.query("SELECT count(*) FROM sys_platform_recovery_code WHERE identity_id = "
             + administrator));
     }
@@ -348,12 +492,34 @@ class PlatformCredentialsTest {
 
     @Test
     void onlyAPlatformAdministratorHasPlatformCredentials() throws SQLException {
-        long identity = identity();
+        assertHasNoCredentials(identity());
+    }
 
-        assertThrows(IllegalArgumentException.class, () -> unitOfWork.required(() -> credentials.userHandle(identity)));
-        assertThrows(IllegalArgumentException.class, () -> passkey(identity, 0));
-        assertThrows(IllegalArgumentException.class, () -> codes(identity, CODES));
-        assertThrows(IllegalArgumentException.class, () -> use(identity, CODES.get(0)));
+    /** RECOVERY-001: whoever may not sign in may not prepare for a time when they may again, either. */
+    @Test
+    void anAdministratorWhoseGrantOrIdentityEndedGetsNoNewCredentials() throws SQLException {
+        long administrator = administrator();
+        codes(administrator, CODES);
+
+        for (String status : List.of("LOCKED", "DISABLED")) {
+            DATABASE.execute("UPDATE sys_identity SET status = '" + status + "' WHERE id = " + administrator);
+            assertHasNoCredentials(administrator);
+        }
+        DATABASE.execute("UPDATE sys_identity SET status = 'PENDING_SETUP' WHERE id = " + administrator);
+        passkey(administrator, 0);
+        DATABASE.execute("UPDATE sys_platform_admin SET status = 'REVOKED' WHERE identity_id = " + administrator);
+        assertHasNoCredentials(administrator);
+
+        DATABASE.execute("UPDATE sys_platform_admin SET status = 'ACTIVE' WHERE identity_id = " + administrator);
+        assertTrue(use(administrator, CODES.get(0)), "it was not used up");
+    }
+
+    private void assertHasNoCredentials(long identity) {
+        assertThrows(IllegalStateException.class, () -> unitOfWork.required(() -> credentials.userHandle(identity)));
+        assertThrows(IllegalStateException.class, () -> unitOfWork.required(() -> credentials.register(identity,
+            newPasskey("credential-of-" + identity, 0), "initial-setup")));
+        assertThrows(IllegalStateException.class, () -> codes(identity, OTHER_CODES));
+        assertFalse(use(identity, CODES.get(0)), "the same answer as to a wrong code");
     }
 
     @Test
@@ -375,6 +541,18 @@ class PlatformCredentialsTest {
     private static String summary(IdentityAuditFact fact) {
         return fact.action() + " " + fact.actorIdentityId() + " " + fact.targetId() + " " + fact.success() + " "
             + fact.reasonCode() + " " + fact.errorCode() + " " + fact.sourceIp();
+    }
+
+    private PlatformCredentials withIds(IdGenerator ids) {
+        return new PlatformCredentials(identities, administrators, passkeys, recoveryCodes, ids, audit.publisher());
+    }
+
+    /** The owner on a host whose next id is this one. */
+    private PlatformCredentials withIds(long next) {
+        IdGenerator ids = mock(IdGenerator.class);
+        when(ids.nextId()).thenReturn(next, next + 1_000, next + 2_000, next + 3_000, next + 4_000, next + 5_000,
+            next + 6_000, next + 7_000, next + 8_000, next + 9_000);
+        return withIds(ids);
     }
 
     private boolean signIn(String credentialId, long signatureCount) {

@@ -39,8 +39,9 @@ import io.runtime.sdk.capability.IdentityAccountCapability.PlatformPasskeyUse;
  * the identity's tokens.
  *
  * <p>Every method runs in its caller's unit of work. One that changes something locks the identity's row before it
- * reads anything, so changes for one administrator happen one after the other; its caller must not have read that
- * identity before, except behind the same lock.</p>
+ * reads what it decides by, so changes for one administrator happen one after the other; its caller must not have read
+ * that identity before, except behind the same lock. Whoever may not sign in gets no new credentials either: their
+ * grant has to be active, and nobody may have locked or disabled the identity.</p>
  */
 public class PlatformCredentials {
 
@@ -88,14 +89,14 @@ public class PlatformCredentials {
                       boolean backupEligible, boolean backedUp, String label) {
 
         private static final Pattern CREDENTIAL_ID = Pattern.compile("[A-Za-z0-9_-]{1,1364}");
-        private static final Pattern BASE64URL = Pattern.compile("[A-Za-z0-9_-]+");
-        private static final Pattern TRANSPORT = Pattern.compile("[a-z-]{1,32}");
+        private static final Pattern ATTESTATION_OBJECT = Pattern.compile("[A-Za-z0-9_-]{1,65536}");
+        private static final Pattern TRANSPORT = Pattern.compile("[a-z0-9-]{1,32}");
         private static final Pattern LABEL = Pattern.compile("\\P{Cc}{1,64}");
 
         NewPasskey {
             transports = List.copyOf(transports);
             require(CREDENTIAL_ID.matcher(credentialId).matches(), "credentialId");
-            require(BASE64URL.matcher(attestationObject).matches(), "attestationObject");
+            require(ATTESTATION_OBJECT.matcher(attestationObject).matches(), "attestationObject");
             require(transports.size() < 8 && transports.stream().allMatch(name -> TRANSPORT.matcher(name).matches()),
                     "transports");
             require(signatureCount >= 0, "signatureCount");
@@ -111,9 +112,9 @@ public class PlatformCredentials {
 
     Optional<PlatformPasskeyRecord> find(String credentialId) {
         return passkeys.findByCredentialId(credentialId).flatMap(passkey ->
-                administrators.findByIdentityId(passkey.getIdentityId()).map(administrator -> new PlatformPasskeyRecord(
+                administrators.findUserHandle(passkey.getIdentityId()).map(userHandle -> new PlatformPasskeyRecord(
                         passkey.getIdentityId(),
-                        administrator.getWebauthnUserHandle(),
+                        userHandle,
                         passkey.getCredentialId(),
                         passkey.getAttestationObject(),
                         passkey.getTransports(),
@@ -121,7 +122,8 @@ public class PlatformCredentials {
     }
 
     /**
-     * Decides a login with a passkey whose signature is right, and records it. Whatever the answer, it is audited.
+     * Decides a login with a passkey whose signature is right, and records it. Whatever the answer, it is audited; the
+     * record of a success names the passkey, that of a refusal the identity.
      *
      * @return whether the administrator is signed in
      */
@@ -148,8 +150,8 @@ public class PlatformCredentials {
         passkeys.save(used);
         identity.get().recordPasskeyLogin(use.clientIp());
         identities.save(identity.get());
-        auditFacts.record(PlatformAuditActions.SUPER_ADMIN_LOGIN_SUCCESS, identityId, "IDENTITY",
-                String.valueOf(identityId), IdentityAuditFacts.REASON_PASSKEY, use.clientIp());
+        auditFacts.record(PlatformAuditActions.SUPER_ADMIN_LOGIN_SUCCESS, identityId, "PASSKEY",
+                String.valueOf(used.getId()), IdentityAuditFacts.REASON_PASSKEY, use.clientIp());
         return true;
     }
 
@@ -166,14 +168,11 @@ public class PlatformCredentials {
      * The WebAuthn user handle that all passkeys of an administrator are registered under. The first call makes it.
      */
     String userHandle(long identityId) {
-        PlatformAdmin administrator = lockedAdministrator(identityId);
-        if (administrator.getWebauthnUserHandle() == null) {
-            byte[] handle = new byte[USER_HANDLE_BYTES];
-            RANDOM.nextBytes(handle);
-            administrator.setWebauthnUserHandle(Base64.getUrlEncoder().withoutPadding().encodeToString(handle));
-            administrators.save(administrator);
-        }
-        return administrator.getWebauthnUserHandle();
+        lock(identityId);
+        byte[] handle = new byte[USER_HANDLE_BYTES];
+        RANDOM.nextBytes(handle);
+        administrators.giveUserHandle(identityId, Base64.getUrlEncoder().withoutPadding().encodeToString(handle));
+        return administrators.findUserHandle(identityId).orElseThrow();
     }
 
     /**
@@ -183,7 +182,8 @@ public class PlatformCredentials {
      * @return {@code false} when the passkey is registered already, no matter to whom; nothing changes then
      */
     boolean register(long identityId, NewPasskey passkey, String reason) {
-        if (lockedAdministrator(identityId).getWebauthnUserHandle() == null) {
+        lock(identityId);
+        if (administrators.findUserHandle(identityId).isEmpty()) {
             throw new IllegalStateException("identity " + identityId + " has no user handle for a passkey");
         }
         if (passkeys.existsByCredentialId(passkey.credentialId())) {
@@ -212,7 +212,7 @@ public class PlatformCredentials {
         if (codes.size() != RECOVERY_CODES || hashes.size() != RECOVERY_CODES) {
             throw new IllegalArgumentException("not " + RECOVERY_CODES + " different recovery codes");
         }
-        lockedAdministrator(identityId);
+        lock(identityId);
         recoveryCodes.deleteByIdentityId(identityId);
         OffsetDateTime now = OffsetDateTime.now();
         hashes.forEach(hash -> recoveryCodes.save(new PlatformRecoveryCode(ids.nextId(), identityId, hash, now)));
@@ -225,15 +225,15 @@ public class PlatformCredentials {
      * spaces or dashes, with an O for the 0 or an I or L for the 1. A code signs nobody in, so its audit record has no
      * actor (super-admin §5).
      *
-     * @return whether it was one of them and not used before
+     * @return whether it was one of them and not used before; the same answer to whoever has none
      */
     boolean useRecoveryCode(long identityId, String code, String clientIp) {
         Optional<String> hash = hashOf(code);
-        if (hash.isEmpty()) {
-            return false;
-        }
-        lockedAdministrator(identityId);
-        if (recoveryCodes.use(identityId, hash.get(), OffsetDateTime.now()) != 1) {
+        // Anybody can send codes, and the administrator's own login needs the row: a wrong code does not wait for it.
+        if (hash.isEmpty()
+                || !recoveryCodes.existsByIdentityIdAndCodeHashAndUsedAtIsNull(identityId, hash.get())
+                || !lockedInForce(identityId)
+                || recoveryCodes.use(identityId, hash.get(), OffsetDateTime.now()) != 1) {
             return false;
         }
         auditFacts.record(PlatformAuditActions.RECOVERY_CODE_USED, null, "IDENTITY", String.valueOf(identityId),
@@ -249,9 +249,19 @@ public class PlatformCredentials {
                 : Optional.empty();
     }
 
-    private PlatformAdmin lockedAdministrator(long identityId) {
+    private void lock(long identityId) {
+        if (!lockedInForce(identityId)) {
+            throw new IllegalStateException("identity " + identityId + " has no platform grant in force");
+        }
+    }
+
+    /** Locks the identity's row and says whether its grant is in force, for a first setup too. */
+    private boolean lockedInForce(long identityId) {
         return identities.findByIdForUpdate(identityId)
+                .filter(identity -> identity.getStatus() == IdentityStatus.ACTIVE
+                        || identity.getStatus() == IdentityStatus.PENDING_SETUP)
                 .flatMap(identity -> administrators.findByIdentityId(identityId))
-                .orElseThrow(() -> new IllegalArgumentException("identity " + identityId + " has no platform grant"));
+                .filter(PlatformAdmin::isActive)
+                .isPresent();
     }
 }

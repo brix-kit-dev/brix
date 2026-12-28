@@ -21,6 +21,7 @@ import io.brix.platform.identity.enums.PlatformAdminStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -106,4 +107,26 @@ public interface PlatformAdminRepository extends JpaRepository<PlatformAdmin, Lo
            + "AND i.status = io.brix.platform.identity.enums.IdentityStatus.ACTIVE "
            + "AND i.mfaEnabled = true")
     long countCompletedFormalSuperAdmins();
+
+    /**
+     * Gives a grant its WebAuthn user handle when it has none yet. It writes that column only: somebody may have ended
+     * the grant since the caller read it.
+     *
+     * @param identityId the identity ID
+     * @param userHandle the handle
+     * @return 1 when the grant has this handle now, 0 when it had one before
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE PlatformIdentityPlatformAdmin pa SET pa.webauthnUserHandle = :userHandle "
+           + "WHERE pa.identityId = :identityId AND pa.webauthnUserHandle IS NULL")
+    int giveUserHandle(@Param("identityId") Long identityId, @Param("userHandle") String userHandle);
+
+    /**
+     * Reads a grant's WebAuthn user handle as the database has it, whatever copy of the grant the caller holds.
+     *
+     * @param identityId the identity ID
+     * @return the handle, empty when there is none yet
+     */
+    @Query("SELECT pa.webauthnUserHandle FROM PlatformIdentityPlatformAdmin pa WHERE pa.identityId = :identityId")
+    Optional<String> findUserHandle(@Param("identityId") Long identityId);
 }

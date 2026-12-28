@@ -335,7 +335,8 @@ All notable changes to Brix Framework are documented here.
     active, and a signature counter has to grow. Both have defaults, which find no passkey and sign nobody in.
   - Both tables are on the list of global tables, `TenantIsolationRegister`.
   - New audit actions `PASSKEY_REGISTERED`, `RECOVERY_CODES_GENERATED` and `RECOVERY_CODE_USED`. A login with a passkey
-    is `SUPER_ADMIN_LOGIN_SUCCESS`, a refused one `SUPER_ADMIN_LOGIN_FAILED` with the reason as its error code.
+    is `SUPER_ADMIN_LOGIN_SUCCESS` and names the passkey as its target; a refused one is `SUPER_ADMIN_LOGIN_FAILED` with
+    the reason as its error code.
 
 ### 🔄 Changed
 

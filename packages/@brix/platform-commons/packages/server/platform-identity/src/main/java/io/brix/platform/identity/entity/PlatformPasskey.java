@@ -9,11 +9,16 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Objects;
 
+import org.springframework.data.domain.Persistable;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import jakarta.persistence.UniqueConstraint;
 
 /**
@@ -32,7 +37,7 @@ import jakarta.persistence.UniqueConstraint;
         @Index(name = "idx_sys_platform_passkey_identity", columnList = "identity_id")
     }
 )
-public class PlatformPasskey {
+public class PlatformPasskey implements Persistable<Long> {
 
     @Id
     @Column(name = "id", nullable = false, updatable = false)
@@ -74,6 +79,10 @@ public class PlatformPasskey {
     @Column(name = "last_used_at")
     private OffsetDateTime lastUsedAt;
 
+    /** Whether the row is not in the database yet. */
+    @Transient
+    private boolean newRecord;
+
     /** For JPA. */
     protected PlatformPasskey() {
     }
@@ -91,6 +100,7 @@ public class PlatformPasskey {
         this.backedUp = backedUp;
         this.label = Objects.requireNonNull(label, "label must not be null");
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt must not be null");
+        this.newRecord = true;
     }
 
     /**
@@ -107,6 +117,20 @@ public class PlatformPasskey {
         this.lastUsedAt = usedAt;
     }
 
+    @PostPersist
+    @PostLoad
+    void markNotNew() {
+        newRecord = false;
+    }
+
+    /** The id is given before the row is saved: it is inserted, never merged into a row that has the same id. */
+    @Override
+    @Transient
+    public boolean isNew() {
+        return newRecord;
+    }
+
+    @Override
     public Long getId() {
         return id;
     }

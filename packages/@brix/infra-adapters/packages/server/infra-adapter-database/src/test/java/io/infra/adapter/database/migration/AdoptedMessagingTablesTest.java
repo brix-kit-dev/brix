@@ -172,7 +172,7 @@ class AdoptedMessagingTablesTest {
 
         assertTrue(stopped.getMessage().contains("module 'platform-tenant'")
             && stopped.getMessage().contains("the first: global"), stopped.getMessage());
-        assertEquals(List.of(version(7), version(8), version(7), version(3)),
+        assertEquals(List.of(version(7), version(9), version(7), version(3)),
             List.of(reached(AUTH, own), reached(MODULES.get(1), own), reached(MODULES.get(2), own),
                 reached(MODULES.get(0), own)));
 

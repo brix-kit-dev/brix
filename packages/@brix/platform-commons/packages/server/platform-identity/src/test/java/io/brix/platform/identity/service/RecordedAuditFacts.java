@@ -15,6 +15,8 @@ final class RecordedAuditFacts implements EventBusCapability {
 
     private final List<IntegrationEvent> published = new ArrayList<>();
     private final IdentityAuditFacts publisher = new IdentityAuditFacts(this);
+    /** Whether the outbox takes nothing. */
+    boolean failing;
 
     /** The publisher to hand to the code under test. */
     IdentityAuditFacts publisher() {
@@ -41,6 +43,9 @@ final class RecordedAuditFacts implements EventBusCapability {
 
     @Override
     public void publishIntegration(IntegrationEvent event) {
+        if (failing) {
+            throw new IllegalStateException("the outbox takes nothing");
+        }
         published.add(event);
     }
 }

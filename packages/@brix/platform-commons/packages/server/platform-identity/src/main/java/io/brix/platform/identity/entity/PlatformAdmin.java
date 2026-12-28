@@ -125,11 +125,13 @@ public class PlatformAdmin {
     /**
      * The WebAuthn user handle that this administrator's passkeys are registered under: 64 random bytes in base64url.
      *
-     * <p>NULL until the first registration starts; never changed after that.
+     * <p>NULL until the first registration starts; never changed after that. Only
+     * {@code PlatformAdminRepository.giveUserHandle} writes it: saving a grant leaves it alone, so an older copy of the
+     * grant cannot take it away.
      *
      * @since 3.4.0 (V009)
      */
-    @Column(name = "webauthn_user_handle", length = 86)
+    @Column(name = "webauthn_user_handle", length = 86, insertable = false, updatable = false)
     private String webauthnUserHandle;
 
     /**
@@ -375,14 +377,6 @@ public class PlatformAdmin {
 
     public void setMfaEnabled(boolean mfaEnabled) {
         this.mfaEnabled = mfaEnabled;
-    }
-
-    public String getWebauthnUserHandle() {
-        return webauthnUserHandle;
-    }
-
-    public void setWebauthnUserHandle(String webauthnUserHandle) {
-        this.webauthnUserHandle = webauthnUserHandle;
     }
 
     public String getNotes() {

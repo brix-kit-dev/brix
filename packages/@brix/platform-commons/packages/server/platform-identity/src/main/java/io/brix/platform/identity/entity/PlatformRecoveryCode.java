@@ -8,10 +8,15 @@ package io.brix.platform.identity.entity;
 import java.time.OffsetDateTime;
 import java.util.Objects;
 
+import org.springframework.data.domain.Persistable;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import jakarta.persistence.UniqueConstraint;
 
 /**
@@ -27,7 +32,7 @@ import jakarta.persistence.UniqueConstraint;
         @UniqueConstraint(name = "uk_sys_platform_recovery_code", columnNames = {"identity_id", "code_hash"})
     }
 )
-public class PlatformRecoveryCode {
+public class PlatformRecoveryCode implements Persistable<Long> {
 
     @Id
     @Column(name = "id", nullable = false, updatable = false)
@@ -45,6 +50,10 @@ public class PlatformRecoveryCode {
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
+    /** Whether the row is not in the database yet. */
+    @Transient
+    private boolean newRecord;
+
     /** For JPA. */
     protected PlatformRecoveryCode() {
     }
@@ -54,8 +63,23 @@ public class PlatformRecoveryCode {
         this.identityId = Objects.requireNonNull(identityId, "identityId must not be null");
         this.codeHash = Objects.requireNonNull(codeHash, "codeHash must not be null");
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt must not be null");
+        this.newRecord = true;
     }
 
+    @PostPersist
+    @PostLoad
+    void markNotNew() {
+        newRecord = false;
+    }
+
+    /** The id is given before the row is saved: it is inserted, never merged into a row that has the same id. */
+    @Override
+    @Transient
+    public boolean isNew() {
+        return newRecord;
+    }
+
+    @Override
     public Long getId() {
         return id;
     }
