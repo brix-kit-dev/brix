@@ -42,7 +42,10 @@ public final class ConsoleBff {
 
     private static final Logger audit = LoggerFactory.getLogger("brix.identity.audit");
     private static final Duration LOGIN_BINDING_TTL = Duration.ofMinutes(10);
-    private static final Pattern SAFE_PATH = Pattern.compile("^/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*(\\?[A-Za-z0-9._~!$&'()*+,;=:@%/?-]*)?$");
+    private static final Pattern SAFE_PATH = Pattern.compile("/(?:[A-Za-z0-9._~!$&'()*+,;=:@/-]|%[0-9A-Fa-f]{2})*+"
+            + "(?:\\?(?:[A-Za-z0-9._~!$&'()*+,;=:@/?-]|%[0-9A-Fa-f]{2})*+)?");
+    /** A segment that leads elsewhere, as a browser reads it: {@code %2e} is a dot to it, too. */
+    private static final Pattern DOT_SEGMENT = Pattern.compile("/(?:\\.|%2[Ee]){1,2}(?:/|$)");
     private static final Pattern ERROR_CODE = Pattern.compile("^[a-z_]{1,64}$");
 
     private final ConsoleClient console;
@@ -159,10 +162,16 @@ public final class ConsoleBff {
         }
         // The new session replaces this browser's previous one; its token family ends with it.
         Optional<String> previousId = BffCookies.read(request, sessionCookie());
-        previousId.flatMap(sessions::find).ifPresent(previous -> revokeQuietly(previous.refreshToken()));
-        previousId.ifPresent(sessions::delete);
+        Optional<BffSession> previous = previousId.flatMap(sessions::find);
+        previousId.ifPresent(sessions::end);
+        previous.ifPresent(replaced -> revokeQuietly(replaced.refreshToken()));
         BffSession session = BffSession.of(tokenSet, context.get(), clock.instant(), longestSession);
-        BffCookies.write(response, sessionCookie(), sessions.create(session), Duration.ofSeconds(-1), "Strict");
+        Optional<String> id = sessions.create(session);
+        if (id.isEmpty()) {
+            // Signed out in another tab meanwhile, which ended the login for this one too.
+            return failure("login_expired");
+        }
+        BffCookies.write(response, sessionCookie(), id.get(), Duration.ofSeconds(-1), "Strict");
         audit.info("event=identity.bff.session_created client={} identity={} tenant={} acr={} switch={}",
                 console.clientId(), session.subject(), session.tenantId(), session.acr(),
                 pending.get().targetContextId() != null);
@@ -228,10 +237,10 @@ public final class ConsoleBff {
             if (!Secrets.matches(found.get().csrfToken(), request.getHeader(BffController.CSRF_HEADER))) {
                 return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "csrf_invalid"));
             }
-            revokeQuietly(found.get().refreshToken());
-            // In this order: see BffSessionStore.keep.
+            // The login first: no refresh token of it works then, whatever fails after this.
             revocations.revoke(found.get().sid());
-            sessions.delete(id.get());
+            sessions.end(id.get());
+            revokeQuietly(found.get().refreshToken());
             audit.info("event=identity.bff.logout client={} identity={}", console.clientId(), found.get().subject());
         }
         id.ifPresent(value -> BffCookies.clear(response, sessionCookie(), "Strict"));
@@ -253,7 +262,8 @@ public final class ConsoleBff {
         try {
             tokens.revoke(refreshToken);
         } catch (RuntimeException e) {
-            audit.warn("event=identity.bff.revoke_failed error={}", e.getClass().getSimpleName());
+            audit.warn("event=identity.bff.revoke_failed client={} error={}", console.clientId(),
+                    e.getClass().getSimpleName());
         }
     }
 
@@ -264,7 +274,7 @@ public final class ConsoleBff {
             return appPath;
         }
         String path = returnTo.contains("?") ? returnTo.substring(0, returnTo.indexOf('?')) : returnTo;
-        if (path.contains("/../") || path.endsWith("/..") || !(path.equals(appPath) || path.startsWith(appPath + "/"))) {
+        if (DOT_SEGMENT.matcher(path).find() || !(path.equals(appPath) || path.startsWith(appPath + "/"))) {
             return appPath;
         }
         return returnTo;

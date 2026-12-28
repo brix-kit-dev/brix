@@ -154,6 +154,15 @@ public class IdentityProviderProperties {
         }
     }
 
+    /** Fails when the time is shorter than a minute: written without a unit it means milliseconds. */
+    private static Duration atLeastAMinute(String setting, Duration time) {
+        if (time == null || time.compareTo(Duration.ofMinutes(1)) < 0) {
+            throw new IllegalStateException("brix.identity-provider." + setting + " must be at least a minute, with "
+                    + "its unit such as 15m, but is " + time);
+        }
+        return time;
+    }
+
     /** The {@code platform-console} client (identity-auth {@code BRX-IA-CLIENT-001}). */
     public static class PlatformConsole {
 
@@ -181,6 +190,11 @@ public class IdentityProviderProperties {
             return idleTimeout;
         }
 
+        /** Returns the time, or fails when it is shorter than a minute. */
+        public Duration requireIdleTimeout() {
+            return atLeastAMinute("platform-console.idle-timeout", idleTimeout);
+        }
+
         public void setIdleTimeout(Duration idleTimeout) {
             this.idleTimeout = idleTimeout;
         }
@@ -195,6 +209,11 @@ public class IdentityProviderProperties {
 
         public Duration getAbsoluteTimeout() {
             return absoluteTimeout;
+        }
+
+        /** Returns the time, or fails when it is shorter than a minute. */
+        public Duration requireAbsoluteTimeout() {
+            return atLeastAMinute("platform-console.absolute-timeout", absoluteTimeout);
         }
 
         public void setAbsoluteTimeout(Duration absoluteTimeout) {
@@ -212,12 +231,22 @@ public class IdentityProviderProperties {
             return idleTimeout;
         }
 
+        /** Returns the time, or fails when it is shorter than a minute. */
+        public Duration requireIdleTimeout() {
+            return atLeastAMinute("session.idle-timeout", idleTimeout);
+        }
+
         public void setIdleTimeout(Duration idleTimeout) {
             this.idleTimeout = idleTimeout;
         }
 
         public Duration getAbsoluteTimeout() {
             return absoluteTimeout;
+        }
+
+        /** Returns the time, or fails when it is shorter than a minute. */
+        public Duration requireAbsoluteTimeout() {
+            return atLeastAMinute("session.absolute-timeout", absoluteTimeout);
         }
 
         public void setAbsoluteTimeout(Duration absoluteTimeout) {
@@ -281,16 +310,9 @@ public class IdentityProviderProperties {
             return throttleWindow;
         }
 
-        /**
-         * Returns the window, or fails when it is shorter than a minute: written without a unit it means
-         * milliseconds, and the limits would let every attempt through.
-         */
+        /** Returns the window, or fails when it is shorter than a minute: the limits would limit nothing. */
         public Duration requireThrottleWindow() {
-            if (throttleWindow == null || throttleWindow.compareTo(Duration.ofMinutes(1)) < 0) {
-                throw new IllegalStateException("brix.identity-provider.login.throttle-window must be at least a "
-                        + "minute, with its unit such as 15m, but is " + throttleWindow);
-            }
-            return throttleWindow;
+            return atLeastAMinute("login.throttle-window", throttleWindow);
         }
 
         public void setThrottleWindow(Duration throttleWindow) {

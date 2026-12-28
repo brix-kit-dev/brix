@@ -124,7 +124,7 @@ public final class BffTokenClient {
      */
     <T> T asking(Supplier<T> call) {
         if (!asking.tryAcquire()) {
-            audit.warn("event=identity.bff.busy");
+            audit.warn("event=identity.bff.busy client={}", clientId());
             throw new ProcessBusyException();
         }
         try {
@@ -142,6 +142,10 @@ public final class BffTokenClient {
         ProcessBusyException() {
             super("Too many requests wait for an answer of this process", null, false, false);
         }
+    }
+
+    String clientId() {
+        return console.clientId();
     }
 
     public String redirectUri() {

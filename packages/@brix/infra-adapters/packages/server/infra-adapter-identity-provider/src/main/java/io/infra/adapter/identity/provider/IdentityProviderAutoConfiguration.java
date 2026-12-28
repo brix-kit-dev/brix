@@ -150,9 +150,9 @@ public class IdentityProviderAutoConfiguration {
     RegisteredClientRepository identityProviderClients(IdentityProviderProperties properties, ConsoleSecrets secrets) {
         String issuer = properties.requireIssuerOrigin();
         return new InMemoryRegisteredClientRepository(
-                registration(ConsoleClient.TENANT, issuer, secrets, properties.getSession().getAbsoluteTimeout()),
+                registration(ConsoleClient.TENANT, issuer, secrets, properties.getSession().requireAbsoluteTimeout()),
                 registration(ConsoleClient.PLATFORM, issuer, secrets,
-                        properties.getPlatformConsole().getAbsoluteTimeout()));
+                        properties.getPlatformConsole().requireAbsoluteTimeout()));
     }
 
     private static RegisteredClient registration(ConsoleClient console, String issuer, ConsoleSecrets secrets,
@@ -185,8 +185,8 @@ public class IdentityProviderAutoConfiguration {
     @Bean
     LoginSessionRevocations identityProviderLoginSessionRevocations(EncryptedStateStore store,
                                                                     IdentityProviderProperties properties) {
-        Duration staff = properties.getSession().getAbsoluteTimeout();
-        Duration platform = properties.getPlatformConsole().getAbsoluteTimeout();
+        Duration staff = properties.getSession().requireAbsoluteTimeout();
+        Duration platform = properties.getPlatformConsole().requireAbsoluteTimeout();
         return new LoginSessionRevocations(store, staff.compareTo(platform) > 0 ? staff : platform);
     }
 
@@ -232,7 +232,7 @@ public class IdentityProviderAutoConfiguration {
                                                                     LoginSessionRevocations revocations,
                                                                     IdentityProviderProperties properties) {
         return new ConsoleTokenGenerator(issuer, identities, tenants, revocations, properties.requireIssuerOrigin(),
-                JSON, properties.getPlatformConsole().getAbsoluteTimeout(), CLOCK);
+                JSON, properties.getPlatformConsole().requireAbsoluteTimeout(), CLOCK);
     }
 
     @Bean
@@ -273,7 +273,7 @@ public class IdentityProviderAutoConfiguration {
                                 .map(console -> Secrets.basicAuthorization(console.clientId(), secrets.of(console)))
                                 .toList()),
                 new HostedLoginSessionFilter(revocations, switchIntents, tenants,
-                        properties.getSession().getAbsoluteTimeout(), CLOCK));
+                        properties.getSession().requireAbsoluteTimeout(), CLOCK));
     }
 
     @Bean
@@ -409,19 +409,20 @@ public class IdentityProviderAutoConfiguration {
                                             JWKSource<SecurityContext> jwkSource, Environment environment) {
         String issuer = properties.requireIssuerOrigin();
         Supplier<String> ownUrl = internalBaseUrl(properties, environment);
-        // Half of the threads that answer requests, for both consoles together; 200 unless the host sets another number.
+        // Half of the threads that answer requests, for both consoles together. A host that sets no number has 200.
         int threads = environment.getProperty("server.tomcat.threads.max", Integer.class, 200);
         Semaphore asking = new Semaphore(Math.max(1, threads / 2));
         IdentityProviderProperties.PlatformConsole platform = properties.getPlatformConsole();
         return new ConsoleBffs(
                 new ConsoleBff(ConsoleClient.TENANT, issuer, properties.getTenantConsole().getAppPath(),
-                        properties.getSession().getAbsoluteTimeout(),
-                        new BffSessionStore(store, "bff:", properties.getSession().getIdleTimeout(), revocations, CLOCK),
+                        properties.getSession().requireAbsoluteTimeout(),
+                        new BffSessionStore(store, "bff:", properties.getSession().requireIdleTimeout(), revocations,
+                                CLOCK),
                         new BffTokenClient(issuer, ConsoleClient.TENANT, secrets.of(ConsoleClient.TENANT), ownUrl,
                                 jwkSource, asking),
                         revocations, CLOCK),
-                new ConsoleBff(ConsoleClient.PLATFORM, issuer, platform.getAppPath(), platform.getAbsoluteTimeout(),
-                        new BffSessionStore(store, "bff:platform:", platform.getIdleTimeout(), revocations, CLOCK),
+                new ConsoleBff(ConsoleClient.PLATFORM, issuer, platform.getAppPath(), platform.requireAbsoluteTimeout(),
+                        new BffSessionStore(store, "bff:platform:", platform.requireIdleTimeout(), revocations, CLOCK),
                         new BffTokenClient(issuer, ConsoleClient.PLATFORM, secrets.of(ConsoleClient.PLATFORM), ownUrl,
                                 jwkSource, asking),
                         revocations, CLOCK));

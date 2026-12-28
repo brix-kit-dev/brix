@@ -81,7 +81,7 @@ public final class BffTokenRefresher {
             }
             BffSession stale = latest.get();
             if (stale.refreshToken() == null) {
-                sessions.delete(sessionId);
+                sessions.end(sessionId);
                 return Optional.empty();
             }
             if (pauses[stripe] != null && clock.instant().isBefore(pauses[stripe])) {
@@ -94,13 +94,14 @@ public final class BffTokenRefresher {
                         refreshed.idToken().getTokenValue()));
             } catch (RuntimeException e) {
                 if (endsTheSession(e)) {
-                    audit.info("event=identity.bff.refresh_failed identity={} error={}",
-                            stale.subject(), e.getClass().getSimpleName());
-                    sessions.delete(sessionId);
+                    audit.info("event=identity.bff.refresh_failed client={} identity={} error={}",
+                            tokens.clientId(), stale.subject(), e.getClass().getSimpleName());
+                    sessions.end(sessionId);
                     return Optional.empty();
                 }
                 pauses[stripe] = clock.instant().plus(PAUSE);
-                audit.warn("event=identity.bff.refresh_unavailable error={}", e.toString());
+                audit.warn("event=identity.bff.refresh_unavailable client={} error={}", tokens.clientId(),
+                        e.toString());
                 return whileItLasts(stale);
             }
         }

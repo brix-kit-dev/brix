@@ -321,8 +321,10 @@ All notable changes to Brix Framework are documented here.
     `/api/platform/**` any more: such a request is answered 401, no longer 403.
   - New settings under `brix.identity-provider.platform-console`: `idle-timeout` (30 minutes) and `app-path`
     (`/platform`), where a login lands or below.
-  - The log lines `identity.bff.session_created`, `identity.bff.login_failed` and `identity.bff.logout` name the
-    `client`.
+  - A host whose `idle-timeout` or `absolute-timeout`, there or under `brix.identity-provider.session`, is shorter than
+    a minute does not start. A number without a unit means milliseconds, and every session would be over at once.
+  - The log lines `identity.bff.*` name the `client`, except the two of a tenant's: `switch_denied` and
+    `permissions_unavailable`.
 
 ### 🔄 Changed
 
@@ -2768,8 +2770,12 @@ All notable changes to Brix Framework are documented here.
   - A host that makes an `ExternalHttpRuntime` itself says whether a unit of work is open
     (`OwnerPersistenceProvider.inUnitOfWork()`, new).
 - **A request that is under way does not undo a logout** (identity-auth BRX-IA-SESSION-005). It wrote the session back
-  when it had renewed the tokens or recorded the session's use, also when a logout had removed the session in between.
-  Whoever still had the cookie's value could go on until the access token ran out, 15 minutes at most.
+  when it had renewed the tokens or recorded the session's use, also when a logout had removed the session in between,
+  or a new login or a switch of the tenant had replaced it. Whoever still had the cookie's value could go on until the
+  access token ran out, 15 minutes at most. A switch of the tenant that finishes after a logout in another tab opens no
+  session any more, either.
+- **A login lands below the console's path, or on it.** `returnTo` could leave it with an encoded `..`, though not the
+  site; one with a broken percent-encoding was answered 500 after the login.
 
 ---
 

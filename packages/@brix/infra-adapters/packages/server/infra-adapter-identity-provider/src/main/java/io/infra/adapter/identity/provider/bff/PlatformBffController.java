@@ -81,13 +81,14 @@ public class PlatformBffController {
     }
 
     /**
-     * The permissions that the Dispatcher will find in the session's access token (super-admin §7). A platform token
-     * carries them itself, and it was signed in this process.
+     * The permissions that the Dispatcher will find in the session's access token (super-admin §7), none when it names
+     * none. A platform token carries them itself, and it was signed in this process.
      */
     private static List<String> permissions(BffSession session) {
         try {
-            return SignedJWT.parse(session.accessToken()).getJWTClaimsSet().getStringListClaim("permissions")
-                    .stream().sorted().toList();
+            List<String> named = SignedJWT.parse(session.accessToken()).getJWTClaimsSet()
+                    .getStringListClaim("permissions");
+            return named == null ? List.of() : named.stream().sorted().toList();
         } catch (ParseException e) {
             throw new IllegalStateException("The platform's access token cannot be read", e);
         }

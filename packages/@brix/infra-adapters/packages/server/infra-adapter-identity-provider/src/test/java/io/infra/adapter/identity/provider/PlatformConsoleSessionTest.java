@@ -8,21 +8,32 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
@@ -49,6 +60,7 @@ import io.infra.adapter.identity.provider.support.Secrets;
  */
 @SpringBootTest(classes = PlatformConsoleSessionTest.TestApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT)
+@ExtendWith(OutputCaptureExtension.class)
 class PlatformConsoleSessionTest {
 
     private static final int PORT = IdentityProviderFlowTest.freePort();
@@ -57,6 +69,7 @@ class PlatformConsoleSessionTest {
     private static final String BINDING = "__Host-brix-platform-login";
     private static final String CSRF = "X-Brix-CSRF";
     private static final int LIMIT = 60;
+    private static final int THREADS = 8;
     /** How a signed token begins; this provider signs only JWTs. */
     private static final Pattern JWT = Pattern.compile("eyJ[\\w-]+\\.[\\w-]*\\.");
     private static final AtomicInteger ADDRESSES = new AtomicInteger();
@@ -71,10 +84,14 @@ class PlatformConsoleSessionTest {
         registry.add("brix.identity-provider.login.max-requests-per-source-per-minute", () -> LIMIT);
         // The browsers come through a proxy on this machine, so that only the BFF and a stranger come from it.
         registry.add("server.forward-headers-strategy", () -> "native");
+        registry.add("server.tomcat.threads.max", () -> THREADS);
     }
 
     @Autowired
     TestCapabilities.FakeIdentities identities;
+
+    @Autowired
+    TestCapabilities.SigningIssuer issuer;
 
     @Autowired
     TestCapabilities.InMemoryStateStore stateStore;
@@ -89,10 +106,12 @@ class PlatformConsoleSessionTest {
     OAuth2AuthorizationService authorizations;
 
     BffSessionStore sessions;
+    BffSessionStore staffSessions;
 
     @Autowired
     void sessionsOf(IdentityProviderAutoConfiguration.ConsoleBffs bffs) {
         sessions = bffs.platform().sessions();
+        staffSessions = bffs.tenant().sessions();
     }
 
     @BeforeEach
@@ -102,6 +121,7 @@ class PlatformConsoleSessionTest {
         identities.administrators.add(TestCapabilities.ADMIN_ID);
         identities.unavailable = false;
         stateStore.failing = key -> false;
+        issuer.platformPermissions = List.of("platform:tenant:read", "platform:audit:read");
     }
 
     @Test
@@ -165,6 +185,18 @@ class PlatformConsoleSessionTest {
         assertThat(browser.get(ISSUER + "/bff/platform/session").json().get("authenticated").asBoolean()).isFalse();
     }
 
+    /** The Dispatcher leaves out empty segments and decodes the others before it looks for the endpoint. */
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/%70latform/probe", "/%61pi/platform/probe", "/api//platform/probe",
+            "//api/platform/probe"})
+    void aPathOfThePlatformsNeverGetsTheStaffsTokenHoweverItIsSpelled(String path) {
+        Browser browser = newBrowser();
+        signInAsStaff(browser);
+        signIn(browser);
+        assertThat(IdentityProviderFlowTest.apiClaims(browser.get(ISSUER + path)))
+                .containsEntry("sub", String.valueOf(TestCapabilities.ADMIN_ID));
+    }
+
     @Test
     void aWriteNeedsTheSessionsCsrfToken() {
         Browser browser = signedIn();
@@ -190,7 +222,9 @@ class PlatformConsoleSessionTest {
         Instant end = now.plus(Duration.ofMinutes(5));
         BffSession session = stored(browser);
         sessions.save(id, with(session, now.minusSeconds(120), end, session.accessTokenExpiresAt()));
-        assertThat(callApi(browser)).as("its use is recorded").isNotEmpty();
+        TestCapabilities.InMemoryStateStore.Entry before = entry(id);
+        assertThat(callApi(browser)).isNotEmpty();
+        assertThat(entry(id)).as("its use is recorded").isNotSameAs(before);
         assertThat(stored(browser).lastSeenAt()).isGreaterThanOrEqualTo(now.getEpochSecond());
         assertThat(keptUntil(id)).as("which makes it no longer").isCloseTo(end, within(2, ChronoUnit.SECONDS));
     }
@@ -220,10 +254,10 @@ class PlatformConsoleSessionTest {
                 .as("the staff login goes on").startsWith(ISSUER + "/bff/callback?code=");
     }
 
-    /** The request has read the session, and the logout comes before it writes the session back. */
-    @ParameterizedTest(name = "with new tokens: {0}")
-    @ValueSource(booleans = {false, true})
-    void aRequestUnderWayDoesNotBringALoggedOutSessionBack(boolean renewal) {
+    /** The request has read the session, and the logout or the next login comes before it writes the session back. */
+    @ParameterizedTest(name = "with new tokens: {0}, by a new login: {1}")
+    @CsvSource({"false, false", "true, false", "false, true", "true, true"})
+    void aRequestUnderWayDoesNotBringASessionBackThatHasEnded(boolean renewal, boolean newLogin) {
         Browser browser = signedIn();
         String id = browser.cookies.get(SESSION);
         String csrf = csrf(browser);
@@ -233,21 +267,42 @@ class PlatformConsoleSessionTest {
                 Instant.ofEpochSecond(session.absoluteExpiresAt()), renewal ? 0 : session.accessTokenExpiresAt()));
         Browser otherTab = newBrowser();
         otherTab.cookies.putAll(browser.cookies);
-        AtomicBoolean loggedOut = new AtomicBoolean();
+        AtomicBoolean ended = new AtomicBoolean();
         stateStore.failing = key -> {
-            if (key.contains("bff:platform:session:") && loggedOut.compareAndSet(false, true)) {
-                assertThat(otherTab.post(ISSUER + "/bff/platform/logout", "{}", CSRF, csrf).status()).isEqualTo(200);
+            if (key.contains("bff:platform:session:") && ended.compareAndSet(false, true)) {
+                if (newLogin) {
+                    signIn(otherTab);
+                } else {
+                    assertThat(otherTab.post(ISSUER + "/bff/platform/logout", "{}", CSRF, csrf).status())
+                            .isEqualTo(200);
+                }
             }
             return false;
         };
 
         assertThat(callApi(browser)).isEmpty();
-        assertThat(loggedOut).isTrue();
+        assertThat(ended).isTrue();
         assertThat(sessions.find(id)).isEmpty();
+        assertThat(callApi(otherTab).isEmpty()).as("the session of the new login goes on").isEqualTo(!newLogin);
+    }
+
+    /** Its user has to see that, and signs out again. */
+    @Test
+    void aLogoutThatTheStoreDoesNotRecordChangesNothing() {
+        Browser browser = signedIn();
+        String csrf = csrf(browser);
+        stateStore.failing = key -> key.contains("sid:revoked:");
+        assertThat(browser.post(ISSUER + "/bff/platform/logout", "{}", CSRF, csrf).status()).isEqualTo(500);
+        runOut(browser);
+        assertThat(callApi(browser)).containsEntry("scope", "PLATFORM");
+
+        stateStore.failing = key -> false;
+        assertThat(browser.post(ISSUER + "/bff/platform/logout", "{}", CSRF, csrf).status()).isEqualTo(200);
+        assertThat(browser.cookies).doesNotContainKey(SESSION);
     }
 
     @Test
-    void anAdministratorWhoseGrantHasEndedIsOutAtTheNextRenewal() {
+    void anAdministratorWhoseGrantHasEndedIsOutAtTheNextRenewal(CapturedOutput output) {
         Browser browser = signedIn();
         String id = browser.cookies.get(SESSION);
         BffSession before = runOut(browser);
@@ -259,6 +314,16 @@ class PlatformConsoleSessionTest {
         assertThat(callApi(browser)).isEmpty();
         assertThat(browser.cookies).doesNotContainKey(SESSION);
         assertThat(sessions.find(id)).isEmpty();
+        assertThat(output).contains("event=identity.bff.refresh_failed client=platform-console identity="
+                + TestCapabilities.ADMIN_ID);
+    }
+
+    /** An issuer of the host's own may leave the claim out: the Dispatcher then finds no permission either. */
+    @Test
+    void aTokenThatNamesNoPermissionsGivesNone() {
+        issuer.platformPermissions = null;
+        assertThat(signedIn().get(ISSUER + "/bff/platform/session").json().get("permissions").toString())
+                .isEqualTo("[]");
     }
 
     @Test
@@ -295,9 +360,61 @@ class PlatformConsoleSessionTest {
         assertThat(callApi(browser)).containsEntry("scope", "PLATFORM");
     }
 
+    /** The token endpoint needs one of the threads that the requests of both consoles wait with. */
+    @Test
+    void asManySessionsOfBothConsolesAsTheHostHasThreadsComeBackAtOnce() throws Exception {
+        List<Browser> staff = new ArrayList<>();
+        List<Browser> administrators = new ArrayList<>();
+        for (int i = 0; i < THREADS / 2; i++) {
+            staff.add(newBrowser());
+            signInAsStaff(staff.get(i));
+            String id = staff.get(i).cookies.get(BffCookies.SESSION);
+            staffSessions.save(id, IdentityProviderFlowTest.withAccessTokenUntil(
+                    staffSessions.find(id).orElseThrow(), 0L));
+            administrators.add(signedIn());
+            runOut(administrators.get(i));
+        }
+        ExecutorService everybody = Executors.newFixedThreadPool(THREADS);
+        try {
+            CyclicBarrier gate = new CyclicBarrier(THREADS);
+            List<Future<Integer>> answers = new ArrayList<>();
+            for (int i = 0; i < THREADS; i++) {
+                Browser browser = (i % 2 == 0 ? staff : administrators).get(i / 2);
+                String path = i % 2 == 0 ? "/api/test/whoami" : "/api/platform/probe";
+                answers.add(everybody.submit(() -> {
+                    gate.await(10, TimeUnit.SECONDS);
+                    return browser.get(ISSUER + path).status();
+                }));
+            }
+            for (Future<Integer> answer : answers) {
+                // The BFF gives up on the token endpoint after 10 seconds.
+                assertThat(answer.get(8, TimeUnit.SECONDS)).isIn(200, 503);
+            }
+        } finally {
+            everybody.shutdownNow();
+        }
+        for (int i = 0; i < THREADS / 2; i++) {
+            assertThat(whoami(staff.get(i))).containsKey("sub");
+            assertThat(callApi(administrators.get(i))).containsKey("sub");
+        }
+    }
+
+    /** A number without a unit means milliseconds: a session would be over before its first request. */
+    @ParameterizedTest
+    @ValueSource(strings = {"session.idle-timeout", "session.absolute-timeout", "platform-console.idle-timeout",
+            "platform-console.absolute-timeout"})
+    void aHostWhoseSessionsEndAtOnceDoesNotStart(String setting) {
+        new WebApplicationContextRunner().withUserConfiguration(TestApplication.class)
+                .withPropertyValues("brix.identity-provider.enabled=true", "brix.identity-provider.issuer=" + ISSUER,
+                        "brix.identity-provider." + setting + "=30")
+                .run(host -> assertThat(host).getFailure().rootCause()
+                        .hasMessageContaining("brix.identity-provider." + setting).hasMessageContaining("PT0.03S"));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"/tenant/members", "/platform/../tenant", "/platformer", "//elsewhere.example/platform",
-            "https://elsewhere.example/platform"})
+            "https://elsewhere.example/platform", "/platform/%2e%2e/tenant", "/platform/.%2E", "/platform/%zz",
+            "/platform/%2"})
     void aLoginLandsNowhereButInThePlatformConsole(String returnTo) {
         Browser browser = newBrowser();
         String authorize = browser.get(ISSUER + "/bff/platform/login?returnTo="
@@ -379,9 +496,12 @@ class PlatformConsoleSessionTest {
 
     /** Until when the store keeps the session. */
     private Instant keptUntil(String id) {
-        return stateStore.entries.entrySet().stream()
-                .filter(entry -> entry.getKey().endsWith("bff:platform:session:" + Secrets.sha256(id)))
-                .map(entry -> entry.getValue().expiresAt()).findFirst().orElseThrow();
+        return entry(id).expiresAt();
+    }
+
+    /** What the store keeps of the session: a new entry each time that somebody has written it. */
+    private TestCapabilities.InMemoryStateStore.Entry entry(String id) {
+        return stateStore.entries.get("idp:bff:platform:session:" + Secrets.sha256(id));
     }
 
     /** The session's access token has run out. */
@@ -428,11 +548,11 @@ class PlatformConsoleSessionTest {
         }
     }
 
-    /** Stands in for the Dispatcher below the platform's path: shows whose token reached it. */
+    /** Stands in for the Dispatcher: shows whose token reached it, however the path is spelled. */
     @RestController
     static class PlatformApi {
 
-        @RequestMapping({"/api/platform/probe", "/api/platform/auth/login"})
+        @RequestMapping("/**")
         Map<String, Object> claims(@RequestHeader(value = "Authorization", required = false) String authorization) {
             return IdentityProviderFlowTest.ApiProbe.claims(authorization);
         }

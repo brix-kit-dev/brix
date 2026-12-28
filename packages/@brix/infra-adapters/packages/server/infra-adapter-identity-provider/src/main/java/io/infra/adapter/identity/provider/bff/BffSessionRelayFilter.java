@@ -65,8 +65,8 @@ public final class BffSessionRelayFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        // As the Dispatcher reads it, which publishes no endpoint for any other spelling of a path.
-        String path = request.getRequestURI().substring(request.getContextPath().length());
+        // Decoded and without empty segments, as the Dispatcher reads it: /api//platform/ is /api/platform/ to both.
+        String path = request.getServletPath();
         if (request.getHeader(HttpHeaders.AUTHORIZATION) != null || path.startsWith(LEGACY_PLATFORM_LOGIN)) {
             chain.doFilter(request, response);
             return;

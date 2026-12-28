@@ -223,6 +223,8 @@ class TestCapabilities {
     static final class SigningIssuer implements JwtIssuerCapability {
 
         final RSAKey key;
+        /** What a platform token says that its holder may do, or {@code null} when it says nothing. */
+        volatile List<String> platformPermissions = List.of("platform:tenant:read", "platform:audit:read");
 
         SigningIssuer() {
             try {
@@ -262,7 +264,9 @@ class TestCapabilities {
             claims.put("role", "platform-admin");
             claims.put("scope", "PLATFORM");
             claims.put("platform_role", request.platformRole());
-            claims.put("permissions", List.of("platform:tenant:read", "platform:audit:read"));
+            if (platformPermissions != null) {
+                claims.put("permissions", platformPermissions);
+            }
             claims.put("tv", request.tokenVersion());
             putAuthentication(claims, authentication);
             return sign(claims);

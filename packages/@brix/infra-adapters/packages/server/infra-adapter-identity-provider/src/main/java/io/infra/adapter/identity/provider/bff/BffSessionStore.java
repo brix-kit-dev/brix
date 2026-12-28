@@ -20,11 +20,14 @@ import io.infra.adapter.identity.provider.support.Secrets;
 public final class BffSessionStore {
 
     private static final Duration PENDING_TTL = Duration.ofMinutes(10);
+    /** Longer than any request takes that has read a session before its end. */
+    private static final Duration END_NOTE_TTL = Duration.ofMinutes(10);
     /** Writes for "last seen" are skipped when the previous one is this recent. */
     private static final long TOUCH_INTERVAL_SECONDS = 60;
 
     private final EncryptedStateStore store;
     private final String sessionKeys;
+    private final String endKeys;
     private final String pendingKeys;
     private final Duration idleTimeout;
     private final LoginSessionRevocations revocations;
@@ -43,17 +46,21 @@ public final class BffSessionStore {
                            LoginSessionRevocations revocations, Clock clock) {
         this.store = Objects.requireNonNull(store, "store must not be null");
         this.sessionKeys = Objects.requireNonNull(keys, "keys must not be null") + "session:";
+        this.endKeys = keys + "ended:";
         this.pendingKeys = keys + "pending:";
         this.idleTimeout = Objects.requireNonNull(idleTimeout, "idleTimeout must not be null");
         this.revocations = Objects.requireNonNull(revocations, "revocations must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
-    /** Stores a new session and returns its ID, the value of the session cookie. */
-    public String create(BffSession session) {
+    /**
+     * Stores a new session.
+     *
+     * @return its ID, the value of the session cookie, or empty when its user has signed out since the login
+     */
+    public Optional<String> create(BffSession session) {
         String id = Secrets.randomToken(32);
-        save(id, session);
-        return id;
+        return keep(id, session).map(kept -> id);
     }
 
     /** Finds a live session and records its use. */
@@ -68,7 +75,7 @@ public final class BffSessionStore {
         }
         BffSession session = found.get();
         if (session.expiredAt(now)) {
-            delete(id);
+            remove(id);
             return Optional.empty();
         }
         if (now.getEpochSecond() - session.lastSeenAt() >= TOUCH_INTERVAL_SECONDS) {
@@ -78,15 +85,17 @@ public final class BffSessionStore {
     }
 
     /**
-     * Writes back a session that was read before, unless its user has signed out since: a logout revokes the login
-     * session first and removes this one then, so whoever read it in between does not bring it back.
+     * Writes back a session that was read before, unless it has ended since. This writes first and looks for the end
+     * then; {@link #end} notes the end first and removes the session then: whichever comes first, the session is gone.
+     * Only a host that is killed between the two steps here leaves it, until its next use that is recorded.
      *
-     * @return the session, or empty when it has ended
+     * @return the session, or empty when it or its login has ended
      */
     Optional<BffSession> keep(String id, BffSession session) {
         save(id, session);
-        if (revocations.isRevoked(session.sid())) {
-            delete(id);
+        if (revocations.isRevoked(session.sid())
+                || store.get(endKeys + Secrets.sha256(id), Boolean.class).isPresent()) {
+            remove(id);
             return Optional.empty();
         }
         return Optional.of(session);
@@ -99,10 +108,14 @@ public final class BffSessionStore {
                 remaining.compareTo(idleTimeout) < 0 ? remaining : idleTimeout);
     }
 
-    public void delete(String id) {
-        if (id != null && !id.isBlank()) {
-            store.remove(sessionKeys + Secrets.sha256(id));
-        }
+    /** Ends a session for good: a request that has read it before does not bring it back. */
+    public void end(String id) {
+        store.put(endKeys + Secrets.sha256(id), Boolean.TRUE, END_NOTE_TTL);
+        remove(id);
+    }
+
+    private void remove(String id) {
+        store.remove(sessionKeys + Secrets.sha256(id));
     }
 
     void savePending(String state, PendingLogin pending) {
