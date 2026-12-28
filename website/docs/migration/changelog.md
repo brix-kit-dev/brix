@@ -2042,6 +2042,9 @@ All notable changes to Brix Framework are documented here.
 
 ### 🐛 Fixed
 
+- **Plugins get the host's notifications.** `platform-notification` did not say of its `NotificationCapability` that it
+  is a capability, so the host's registry did not have it: a plugin that declares it as optional was told that there is
+  none, and one that requires it did not start. A host has nothing to do.
 - **A tenant switch that meets a renewal keeps the login** (identity-auth BRX-IA-SESSION-001). A console that switches
   the tenant or signs out gives its refresh token back. When another request of the same browser had just renewed it,
   the authorization server took that for a stolen token and ended the whole login. Now it ends that one authorization

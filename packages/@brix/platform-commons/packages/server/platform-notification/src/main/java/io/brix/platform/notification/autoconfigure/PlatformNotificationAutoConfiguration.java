@@ -42,7 +42,8 @@ import io.runtime.sdk.capability.NotificationTemplateKeys;
 public class PlatformNotificationAutoConfiguration {
 
     /**
-     * Registers the managed notification capability.
+     * Registers the managed notification capability. The declared type is the class whose {@code @Capability} the
+     * host's registry looks for, before anything has made the bean; without it, plugins do not find the capability.
      *
      * @param emailDeliveryAdapter required email delivery adapter
      * @param properties notification properties
@@ -50,7 +51,7 @@ public class PlatformNotificationAutoConfiguration {
      * @return notification capability
      */
     @Bean
-    public NotificationCapability notificationCapability(
+    public NotificationApplicationService notificationCapability(
             EmailDeliveryAdapter emailDeliveryAdapter,
             PlatformNotificationProperties properties,
             ObjectProvider<NotificationMetrics> metrics) {

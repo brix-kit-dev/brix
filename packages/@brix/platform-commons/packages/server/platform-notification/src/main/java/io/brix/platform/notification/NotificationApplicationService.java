@@ -19,6 +19,7 @@ import io.brix.platform.notification.template.TemplateRepository;
 import io.runtime.sdk.capability.NotificationCapability;
 import io.runtime.sdk.capability.NotificationException;
 import io.runtime.sdk.capability.NotificationRequest;
+import io.runtime.sdk.capability.registry.Capability;
 
 /**
  * Application service that implements the reusable notification capability.
@@ -26,6 +27,11 @@ import io.runtime.sdk.capability.NotificationRequest;
  * @author Brix Platform Team
  * @since 3.2.0
  */
+@Capability(
+    type = NotificationCapability.class,
+    name = "platform-notification",
+    description = "Managed templates, delivered through the host's email adapter"
+)
 public class NotificationApplicationService implements NotificationCapability {
 
     private static final Logger log = LoggerFactory.getLogger(NotificationApplicationService.class);
