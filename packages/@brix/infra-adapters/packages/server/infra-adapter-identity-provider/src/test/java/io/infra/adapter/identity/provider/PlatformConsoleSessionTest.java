@@ -295,7 +295,9 @@ class PlatformConsoleSessionTest {
         Browser browser = signedIn();
         String csrf = csrf(browser);
         stateStore.failing = key -> key.contains("sid:revoked:");
-        assertThat(browser.post(ISSUER + "/bff/platform/logout", "{}", CSRF, csrf).status()).isEqualTo(503);
+        Browser.Response later = browser.post(ISSUER + "/bff/platform/logout", "{}", CSRF, csrf);
+        assertThat(later.status()).isEqualTo(503);
+        assertThat(later.header("Retry-After")).isEqualTo("5");
         runOut(browser);
         assertThat(callApi(browser)).containsEntry("scope", "PLATFORM");
 

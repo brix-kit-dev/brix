@@ -167,8 +167,12 @@ export const PLATFORM_ADMIN_ROUTES = Object.freeze({
   AUDIT: '/platform/audit',
   LICENSE: '/platform/license',
   TENANTS: '/platform/tenants',
+  ACCOUNT_SECURITY: '/platform/me/security',
   CHANGE_OWN_PASSWORD: '/platform/me/password',
 } as const);
+
+/** Page of the identity protocol surface where administrators manage their passkeys and recovery codes. */
+export const PLATFORM_HOSTED_ACCOUNT_PAGE = '/auth/platform/account';
 
 export type PlatformAdminRoute =
   (typeof PLATFORM_ADMIN_ROUTES)[keyof typeof PLATFORM_ADMIN_ROUTES];

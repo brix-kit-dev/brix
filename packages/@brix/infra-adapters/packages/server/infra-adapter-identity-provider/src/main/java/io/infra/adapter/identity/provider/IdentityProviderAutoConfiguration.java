@@ -65,6 +65,7 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
+import org.springframework.web.method.HandlerTypePredicate;
 
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
@@ -95,8 +96,10 @@ import io.infra.adapter.identity.provider.login.PlatformRecoveryController;
 import io.infra.adapter.identity.provider.login.PlatformSetupController;
 import io.infra.adapter.identity.provider.management.PlatformSetupEndpoint;
 import io.infra.adapter.identity.provider.support.ContextSwitchIntents;
+import io.infra.adapter.identity.provider.support.ControllerOutages;
 import io.infra.adapter.identity.provider.support.EncryptedStateStore;
 import io.infra.adapter.identity.provider.support.LoginSessionRevocations;
+import io.infra.adapter.identity.provider.support.OutageFilter;
 import io.infra.adapter.identity.provider.support.ProtocolRateLimitFilter;
 import io.infra.adapter.identity.provider.support.RequestTraceFilter;
 import io.infra.adapter.identity.provider.support.Secrets;
@@ -361,9 +364,28 @@ public class IdentityProviderAutoConfiguration {
         FilterRegistrationBean<RequestTraceFilter> registration =
                 new FilterRegistrationBean<>(new RequestTraceFilter());
         registration.addUrlPatterns(RESERVED_PREFIXES);
-        registration.setOrder(-101);
+        registration.setOrder(-102);
         registration.setName("identityProviderRequestTraceFilter");
         return registration;
+    }
+
+    /** Around everything that answers, and inside the trace, which its log line then has. */
+    @Bean
+    FilterRegistrationBean<OutageFilter> identityProviderOutages(IdentityProviderProperties properties) {
+        String issuer = properties.requireIssuerOrigin();
+        FilterRegistrationBean<OutageFilter> registration = new FilterRegistrationBean<>(new OutageFilter(request ->
+                ConsoleClient.soughtBy(request.getServletPath(), request.getParameter("client_id"))
+                        .map(console -> issuer + console.errorPath()).orElse(null)));
+        registration.addUrlPatterns(RESERVED_PREFIXES);
+        registration.setOrder(-101);
+        registration.setName("identityProviderOutageFilter");
+        return registration;
+    }
+
+    /** The host's own handler of exceptions would answer the failures of this adapter's controllers before the filter. */
+    @Bean
+    ControllerOutages identityProviderControllerOutages() {
+        return new ControllerOutages(HandlerTypePredicate.forBasePackageClass(IdentityProviderAutoConfiguration.class));
     }
 
     /** The security chains only run for the reserved prefixes, never for {@code /api/**}. */

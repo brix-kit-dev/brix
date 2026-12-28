@@ -472,6 +472,14 @@ starts meanwhile waits about 50 seconds for its turn, and then fails. And a star
 [above](#kubernetes-deployment) ends a host that is not up within five minutes, and its migration with it; the next start
 begins that again. So start one host first, with a probe that leaves it the time.
 
+### A Session Store That Does Not Answer
+
+Redis keeps the consoles' sessions. While it does not answer, nobody can work in a console or sign in, and nobody is
+signed out either: the consoles say to try again later, calls of the browser are answered `503` with `Retry-After`, and
+the log says `event=identity.bff.session_unavailable` or `event=identity.request_failed` (logger `brix.identity.audit`)
+with the reason. When Redis is back with its data, everybody goes on where they were. Without its data everybody signs
+in again.
+
 ### A Handler That Does Not Return
 
 At a call's deadline the host interrupts its thread, and two seconds later it takes the call's database connections back,

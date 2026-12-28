@@ -42,21 +42,83 @@ describe('createBffSessionAuthState', () => {
     expect(state.csrfToken()).toBe('csrf-1');
   });
 
-  it('is anonymous without a session or when the BFF cannot be reached', async () => {
-    for (const fetchFn of [vi.fn(async () => json({ authenticated: false })), vi.fn(async () => { throw new Error('offline'); })]) {
+  it('is anonymous when the BFF says that there is no session', async () => {
+    const state = createBffSessionAuthState({ fetchFn: vi.fn(async () => json({ authenticated: false })), navigate: vi.fn() });
+    expect(await state.load()).toBe(false);
+    expect(new AuthCapabilityImpl(state).isAuthenticated()).toBe(false);
+    expect(new AuthCapabilityImpl(state).canAccessRoute({ allowedContexts: ['actor'] }).reason).toBe('anonymous');
+    expect(state.csrfToken()).toBeNull();
+  });
+
+  it.each<[string, () => Promise<Response>]>([
+    ['nobody answers', async () => { throw new TypeError('Failed to fetch'); }],
+    ['the session store is down', async () => json({ error: 'temporarily_unavailable' }, 503)],
+    ['somebody asks too often', async () => json({ error: 'too_many_requests' }, 429)],
+    ['the answer is a page', async () => new Response('<!doctype html>', { status: 200 })],
+    ['the answer says nothing of a session', async () => json({})],
+    ['the session is of nobody', async () => json({ ...SESSION, identity: {} })],
+    ['the session of a tenant names none', async () => json({ ...SESSION, context: { kind: 'actor' } })],
+    ['the session is of another kind', async () => json({ ...SESSION, context: { kind: 'subject', tenantId: '42' } })],
+  ])('does not take it for signed out when %s', async (_, answer) => {
+    const state = createBffSessionAuthState({ fetchFn: vi.fn(answer), navigate: vi.fn() });
+    const changes = vi.fn();
+    state.subscribeAuthChange?.(changes);
+    await expect(state.load()).rejects.toThrow('BFF_SESSION_UNAVAILABLE');
+    expect(changes, 'nobody hears that the user is signed out').not.toHaveBeenCalled();
+  });
+
+  it('says what the BFF answered, so that a host without one can be told from one that is down', async () => {
+    const asked = (answer: () => Promise<Response>) =>
+      createBffSessionAuthState({ fetchFn: vi.fn(answer), navigate: vi.fn() }).load();
+    await expect(asked(async () => json({}, 404))).rejects.toMatchObject({ status: 404 });
+    await expect(asked(async () => json({}, 503))).rejects.toMatchObject({ status: 503 });
+    await expect(asked(async () => { throw new TypeError('Failed to fetch'); })).rejects.toMatchObject({ status: 0 });
+  });
+
+  it('does not wait without end for a BFF that takes the call and never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchFn = vi.fn((_: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      }));
       const state = createBffSessionAuthState({ fetchFn, navigate: vi.fn() });
-      expect(await state.load()).toBe(false);
-      expect(new AuthCapabilityImpl(state).isAuthenticated()).toBe(false);
-      expect(state.csrfToken()).toBeNull();
+      const session = expect(state.load()).rejects.toThrow('BFF_SESSION_UNAVAILABLE');
+      const logout = expect(state.logout?.()).rejects.toThrow('BFF_LOGOUT_FAILED');
+      await vi.advanceTimersByTimeAsync(30_000);
+      await session;
+      await logout;
+    } finally {
+      vi.useRealTimers();
     }
   });
 
-  it('only accepts an Actor context with a tenant', async () => {
+  it("takes a platform administrator's session, which has no tenant", async () => {
+    const fetchFn = vi.fn(async () => json({
+      authenticated: true,
+      csrfToken: 'csrf-p',
+      identity: { id: '1', email: 'admin@example.test', username: 'admin' },
+      context: { kind: 'platform' },
+      permissions: ['platform:tenant:read'],
+      expiresAt: '2026-10-23T21:00:00Z',
+    }));
     const state = createBffSessionAuthState({
-      fetchFn: vi.fn(async () => json({ ...SESSION, context: { kind: 'platform' } })),
+      sessionUrl: '/bff/platform/session',
+      loginUrl: '/bff/platform/login',
+      logoutUrl: '/bff/platform/logout',
+      fetchFn,
       navigate: vi.fn(),
     });
-    expect(await state.load()).toBe(false);
+    const auth = new AuthCapabilityImpl(state);
+    expect(await state.load()).toBe(true);
+    expect(fetchFn).toHaveBeenCalledWith('/bff/platform/session', expect.anything());
+    expect(auth.isAuthenticated()).toBe(true);
+    expect(auth.getToken()).toBeNull();
+    expect(auth.getCurrentTenant()).toBeNull();
+    expect(auth.getActiveContext()).toMatchObject({ kind: 'platform', subjectId: '1' });
+    expect(auth.canAccessRoute({
+      allowedContexts: ['platform'], tenantContext: 'forbidden', permissions: ['platform:tenant:read'],
+    }).allowed).toBe(true);
+    expect(auth.canAccessRoute({ allowedContexts: ['actor'], tenantContext: 'required' }).allowed).toBe(false);
   });
 
   it('logs out through the BFF with the CSRF token and sends logins to the BFF', async () => {
@@ -65,6 +127,7 @@ describe('createBffSessionAuthState', () => {
     const state = createBffSessionAuthState({ fetchFn, navigate });
     await state.load();
 
+    fetchFn.mockImplementation(async () => json({ loggedOut: true }));
     await state.logout?.();
     state.redirectToLogin('/tenant/members?page=2');
 
@@ -74,6 +137,21 @@ describe('createBffSessionAuthState', () => {
     }));
     expect(new AuthCapabilityImpl(state).isAuthenticated()).toBe(false);
     expect(navigate).toHaveBeenCalledWith('/bff/login?returnTo=%2Ftenant%2Fmembers%3Fpage%3D2');
+  });
+
+  it.each<[string, () => Promise<Response>]>([
+    ['nobody answers', async () => { throw new TypeError('Failed to fetch'); }],
+    ['the login cannot be ended for now', async () => json({ error: 'temporarily_unavailable' }, 503)],
+    ['the session is another one by now', async () => json({ error: 'csrf_invalid' }, 403)],
+    ['somebody else answers with a page', async () => new Response('<!doctype html>', { status: 200 })],
+  ])('is not signed out when %s', async (_, answer) => {
+    const fetchFn = vi.fn(async () => json(SESSION));
+    const state = createBffSessionAuthState({ fetchFn, navigate: vi.fn() });
+    await state.load();
+    fetchFn.mockImplementation(answer);
+    await expect(state.logout?.()).rejects.toThrow('BFF_LOGOUT_FAILED');
+    expect(new AuthCapabilityImpl(state).isAuthenticated()).toBe(true);
+    expect(state.csrfToken()).toBe('csrf-1');
   });
 
   it('switches contexts through the BFF and only follows same-origin redirects', async () => {

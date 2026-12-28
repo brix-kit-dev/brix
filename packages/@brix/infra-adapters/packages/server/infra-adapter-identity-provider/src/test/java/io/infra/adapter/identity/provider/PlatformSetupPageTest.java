@@ -543,6 +543,7 @@ class PlatformSetupPageTest {
 
     private static void assertUnavailable(Browser.Response response) {
         assertThat(response.status()).isEqualTo(503);
+        assertThat(response.header("Retry-After")).isEqualTo("5");
         assertThat(response.body()).isEqualTo("{\"error\":\"temporarily_unavailable\"}");
     }
 

@@ -140,11 +140,24 @@ describe('login of the platform administrators', () => {
     ['?reason=login_expired', /expired or finished in another window/],
     ['?reason=access_denied', /cannot use the platform console/],
     ['?reason=context_unavailable', /platform console is not available/],
+    ['?reason=temporarily_unavailable', /unavailable right now/],
     ['?reason=%3Cscript%3E', /could not be completed/],
   ])('starts again after a login that was not completed: %s', async (search, text) => {
     const { navigate } = open({ pathname: '/auth/platform/error', search });
     expect(screen.getByText(text)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/staff/i);
+
+    await press('Sign in again');
+
+    expect(navigate).toHaveBeenCalledWith('/bff/platform/login');
+  });
+
+  it('says that somebody has signed out, and leads back to the login of this console only', async () => {
+    const { navigate } = open({ pathname: '/auth/platform/signed-out' });
+    expect(screen.getByText('Signed out')).toBeTruthy();
+    expect(document.body.textContent).toContain('Platform Console');
+    expect(document.body.textContent).not.toMatch(/staff/i);
+    expect(document.querySelector('a, input')).toBeNull();
 
     await press('Sign in again');
 

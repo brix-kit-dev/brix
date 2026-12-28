@@ -425,6 +425,23 @@ All notable changes to Brix Framework are documented here.
     has version 1.1.0 with two optional members: `operatorRequest`, and `targetName`, the name that a person gave their
     passkey. The mail that tells of a removed passkey names it now, and so does the audit. The operator's mail is the
     template `platform.admin.setup.operator`.
+- **The platform console can run on its session at the BFF, and an outage is no sign-out** (frontend BRX-FE-AUTH-002 and
+  BRX-FE-AUTH-003, identity-auth §12).
+  - `createBffSessionAuthState({ sessionUrl, loginUrl, logoutUrl })` takes the platform's session too: its context is of
+    the kind `platform` and names no tenant. The console's menu has the entry 账号安全, which leads to
+    `/auth/platform/account`, and signing out ends at `/auth/platform/signed-out`.
+  - When the session store or the database does not answer, `/bff/**`, `/auth/**` and `/oauth2/**` answer 503
+    `temporarily_unavailable` with `Retry-After: 5`, and `/api/**` 503 `BFF_SESSION_UNAVAILABLE`. Before, it was 500. A
+    browser on its way to a console lands on that console's error page.
+  - To do in a host: `load()` rejects with `BFF_SESSION_UNAVAILABLE` when the BFF does not say within 30 seconds
+    whether there is a session. Before, it said that there was none, and the console sent the browser to a login that
+    could not work either. Say "try again later" instead. `logout()` rejects with `BFF_LOGOUT_FAILED` when the session
+    may still be there, and leaves the console signed in. Both reject with a `BffError`, whose `status` is that of the
+    BFF's answer. A console on the BFF needs the identity provider (`brix.identity-provider.enabled=true`): without it
+    there is nobody to ask for a session, and `load()` rejects, with the status 404.
+  - To do in a host that keeps a platform console on installed tokens for a while, as the enterprise host does with
+    `/platform/login`: the browser may have a session of the new login as well, because the menu leads to
+    `/auth/platform/account`. So signing out of that console has to end both.
 
 ### 🔄 Changed
 

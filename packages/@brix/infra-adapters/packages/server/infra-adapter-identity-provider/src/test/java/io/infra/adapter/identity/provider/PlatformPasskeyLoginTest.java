@@ -269,6 +269,7 @@ class PlatformPasskeyLoginTest {
         identities.platformAuditFails = true;
         Browser.Response unrecorded = answer(browser, browser.get(LOGIN).json(), passkey);
         assertThat(unrecorded.status()).isEqualTo(503);
+        assertThat(unrecorded.header("Retry-After")).isEqualTo("5");
         assertThat(unrecorded.body()).isEqualTo("{\"error\":\"temporarily_unavailable\"}");
         assertNotSignedIn(browser);
         TestPasskey unknown = new TestPasskey("localhost", ISSUER, 0);

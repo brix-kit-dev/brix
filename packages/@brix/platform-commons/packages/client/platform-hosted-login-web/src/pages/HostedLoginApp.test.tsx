@@ -106,10 +106,13 @@ describe('HostedLoginApp', () => {
     expect(document.querySelector('input')).toBeNull();
   });
 
-  it('renders login errors from the BFF callback', async () => {
-    renderApp(repository(), '/auth/error', '?reason=login_expired');
+  it.each([
+    ['login_expired', 'The sign-in expired or finished in another window. Sign in again.'],
+    ['temporarily_unavailable', 'Sign-in is unavailable right now. Try again later.'],
+  ])('renders login errors from the BFF: %s', async (reason, text) => {
+    renderApp(repository(), '/auth/error', `?reason=${reason}`);
 
-    expect(await screen.findByText('The sign-in expired or finished in another window. Sign in again.')).toBeTruthy();
+    expect(await screen.findByText(text)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Sign in again' })).toBeTruthy();
   });
 

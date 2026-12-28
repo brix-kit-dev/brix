@@ -218,7 +218,7 @@ class LoginLimitsTest {
             throw new IllegalStateException("the identities cannot be read for now");
         };
         for (int attempt = 0; attempt <= CODES_OF_AN_IDENTITY; attempt++) {
-            assertThat(code(browser, rightCode())).isEqualTo(500);
+            assertThat(code(browser, rightCode())).isEqualTo(503);
         }
         open();
         assertThat(code(browser, rightCode())).isEqualTo(200);

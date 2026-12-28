@@ -33,6 +33,7 @@ export type PlatformAdminReferrerPolicy =
   | 'strict-origin-when-cross-origin';
 
 export type PlatformAdminRouteComponentExport =
+  | 'AccountSecurityPage'
   | 'AuditLogPage'
   | 'ChangeOwnPasswordPage'
   | 'LicenseQuotaPage'
@@ -117,6 +118,7 @@ export const PLATFORM_ADMIN_REQUIRED_HOST_CAPABILITIES =
   Object.freeze(['auth', 'http', 'i18n', 'router', 'theme', 'ui'] as const);
 
 export const PLATFORM_ADMIN_ROUTE_COMPONENT_EXPORTS = Object.freeze([
+  'AccountSecurityPage',
   'AuditLogPage',
   'ChangeOwnPasswordPage',
   'LicenseQuotaPage',
@@ -359,6 +361,19 @@ export const PLATFORM_ADMIN_UI_MANIFEST = Object.freeze({
       referrerPolicy: 'strict-origin-when-cross-origin',
     },
     {
+      routeId: 'platform-admin.account-security',
+      pageId: 'platform-admin:account-security',
+      path: PLATFORM_ADMIN_ROUTES.ACCOUNT_SECURITY,
+      title: '账号安全',
+      componentExport: 'AccountSecurityPage',
+      guardPolicy: 'platform-authenticated',
+      authContext: 'platform',
+      tenantContext: 'forbidden',
+      permissions: [],
+      requiredHostCapabilities: PLATFORM_ADMIN_REQUIRED_HOST_CAPABILITIES,
+      referrerPolicy: 'strict-origin-when-cross-origin',
+    },
+    {
       routeId: 'platform-admin.change-own-password',
       pageId: 'platform-admin:change-own-password',
       path: PLATFORM_ADMIN_ROUTES.CHANGE_OWN_PASSWORD,
@@ -412,10 +427,17 @@ export const PLATFORM_ADMIN_UI_MANIFEST = Object.freeze({
           permission: PLATFORM_ADMIN_PERMISSIONS.TENANT_READ,
         },
         {
+          menuId: 'account-security',
+          title: '账号安全',
+          icon: 'shield',
+          order: 5,
+          pageId: 'platform-admin:account-security',
+        },
+        {
           menuId: 'change-password',
           title: '修改密码',
           icon: 'lock',
-          order: 5,
+          order: 6,
           pageId: 'platform-admin:change-own-password',
           permission: PLATFORM_ADMIN_PERMISSIONS.ADMIN_CHANGE_OWN_PASSWORD,
         },

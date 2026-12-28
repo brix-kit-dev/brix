@@ -31,6 +31,7 @@ export {
   type AuthChangeHandler,
 } from './AuthCapabilityImpl';
 export {
+  BffError,
   createBffSessionAuthState,
   type BffContextOption,
   type BffSessionAuthState,

@@ -17,7 +17,7 @@ import type {
   InternalAuthState,
   LoginResult,
   User,
-  VerifiedActorContext,
+  VerifiedAuthContext,
 } from '@brix-sdk/runtime-sdk-api-web';
 import type { AuthCapabilityConfig } from './AuthCapabilityImpl';
 
@@ -51,7 +51,11 @@ export interface BffSessionAuthStateOptions {
 }
 
 export interface BffSessionAuthState extends AuthCapabilityConfig {
-  /** Loads the session from the BFF; resolves to whether there is one. */
+  /**
+   * Loads the session from the BFF; resolves to whether there is one. Rejects with a {@link BffError}
+   * `BFF_SESSION_UNAVAILABLE` when the BFF does not say: the user may well be signed in, and a login could not
+   * work either. `logout()` rejects with `BFF_LOGOUT_FAILED` when the session may still be there.
+   */
   load(): Promise<boolean>;
   /** CSRF token of the current session for state-changing API requests. */
   csrfToken(): string | null;
@@ -65,6 +69,28 @@ export interface BffSessionAuthState extends AuthCapabilityConfig {
    * session, so no state of the previous context survives.
    */
   switchContext(contextId: string, returnTo: string): Promise<void>;
+}
+
+/** The BFF did not do what it was asked for, as far as anybody can tell. */
+export class BffError extends Error {
+  /** The status of its answer, 404 at a host without a BFF; 0 when there was no answer. */
+  readonly status: number;
+
+  constructor(code: 'BFF_SESSION_UNAVAILABLE' | 'BFF_LOGOUT_FAILED', status: number) {
+    super(code);
+    this.name = 'BffError';
+    this.status = status;
+  }
+}
+
+/** After this time the BFF has no answer any more; the console's other calls wait as long. */
+const LONGEST_ANSWER_MS = 30_000;
+
+interface BffAnswer {
+  readonly ok: boolean;
+  readonly status: number;
+  /** `null` when it is no JSON, as when somebody else answers with a page. */
+  readonly body: unknown;
 }
 
 interface BffSessionBody {
@@ -127,6 +153,19 @@ export function createBffSessionAuthState(options: BffSessionAuthStateOptions = 
     navigate(`${loginUrl}?returnTo=${encodeURIComponent(returnTo)}`);
   }
 
+  async function ask(url: string, init: RequestInit): Promise<BffAnswer> {
+    const limit = new AbortController();
+    const timer = setTimeout(() => limit.abort(), LONGEST_ANSWER_MS);
+    try {
+      const response = await fetchFn(url, { credentials: 'same-origin', ...init, signal: limit.signal });
+      return { ok: response.ok, status: response.status, body: await response.json().catch(() => null) };
+    } catch {
+      return { ok: false, status: 0, body: null };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   return {
     getAuthState: () => state,
     subscribeAuthChange: (handler) => {
@@ -136,19 +175,16 @@ export function createBffSessionAuthState(options: BffSessionAuthStateOptions = 
       };
     },
     async load(): Promise<boolean> {
-      let body: BffSessionBody | null = null;
-      try {
-        const response = await fetchFn(sessionUrl, {
-          method: 'GET',
-          credentials: 'same-origin',
-          cache: 'no-store',
-          headers: { Accept: 'application/json' },
-        });
-        body = response.ok ? (await response.json()) as BffSessionBody : null;
-      } catch {
-        body = null;
-      }
+      const answer = await ask(sessionUrl, {
+        method: 'GET',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+      const body = answer.ok ? answer.body as BffSessionBody | null : null;
       const next = body?.authenticated === true ? fromSession(body) : null;
+      if (!next && body?.authenticated !== false) {
+        throw new BffError('BFF_SESSION_UNAVAILABLE', answer.status);
+      }
       csrf = next ? readText(body?.csrfToken) ?? null : null;
       contexts = next ? readContexts(body?.contexts) : [];
       publish(next ?? ANONYMOUS);
@@ -162,15 +198,14 @@ export function createBffSessionAuthState(options: BffSessionAuthStateOptions = 
       if (csrf) {
         headers[csrfHeaderName] = csrf;
       }
-      const response = await fetchFn(switchUrl, {
+      const answer = await ask(switchUrl, {
         method: 'POST',
-        credentials: 'same-origin',
         headers,
         body: JSON.stringify({ contextId, returnTo }),
       });
-      const body = (await response.json().catch(() => null)) as { redirect?: unknown; error?: unknown } | null;
+      const body = answer.body as { redirect?: unknown; error?: unknown } | null;
       const origin = options.origin ?? window.location.origin;
-      if (!response.ok || typeof body?.redirect !== 'string' || !body.redirect.startsWith(`${origin}/`)) {
+      if (!answer.ok || typeof body?.redirect !== 'string' || !body.redirect.startsWith(`${origin}/`)) {
         throw new Error(typeof body?.error === 'string' ? body.error : 'context_switch_failed');
       }
       navigate(body.redirect);
@@ -184,20 +219,23 @@ export function createBffSessionAuthState(options: BffSessionAuthStateOptions = 
       if (csrf) {
         headers[csrfHeaderName] = csrf;
       }
-      try {
-        await fetchFn(logoutUrl, { method: 'POST', credentials: 'same-origin', headers });
-      } finally {
-        csrf = null;
-        publish(ANONYMOUS);
+      const answer = await ask(logoutUrl, { method: 'POST', headers });
+      if (!answer.ok || (answer.body as { readonly loggedOut?: unknown } | null)?.loggedOut !== true) {
+        // Nobody may leave a shared computer in the belief that they are signed out.
+        throw new BffError('BFF_LOGOUT_FAILED', answer.status);
       }
+      csrf = null;
+      publish(ANONYMOUS);
     },
   };
 }
 
+/** Staff act in the tenant of their session, the platform's administrators in none (super-admin BRX-SA-AUTH-002). */
 function fromSession(body: BffSessionBody): InternalAuthState | null {
   const subjectId = readText(body.identity?.id);
-  const tenantId = readText(body.context?.tenantId);
-  if (!subjectId || body.context?.kind !== 'actor' || !tenantId) {
+  const kind = body.context?.kind;
+  const tenantId = kind === 'actor' ? readText(body.context?.tenantId) : undefined;
+  if (!subjectId || (kind !== 'platform' && !tenantId)) {
     return null;
   }
   const permissions = (body.permissions ?? []).filter(
@@ -213,18 +251,19 @@ function fromSession(body: BffSessionBody): InternalAuthState | null {
     roles: memberType ? [memberType] : [],
     permissions: [...permissions],
   };
-  const activeContext: VerifiedActorContext = {
-    kind: 'actor',
+  const context = {
     subjectId,
     sessionId: readText(body.context?.contextId) ?? subjectId,
-    tenantId,
     permissions,
     expiresAt: readText(body.expiresAt),
   };
+  const activeContext: VerifiedAuthContext = tenantId
+    ? { ...context, kind: 'actor', tenantId }
+    : { ...context, kind: 'platform' };
   return {
     user,
     token: null,
-    tenant: { id: tenantId, name: readText(body.context?.tenantName) ?? tenantId },
+    tenant: tenantId ? { id: tenantId, name: readText(body.context?.tenantName) ?? tenantId } : null,
     featureFlags: {},
     dataScopes: [],
     loading: false,

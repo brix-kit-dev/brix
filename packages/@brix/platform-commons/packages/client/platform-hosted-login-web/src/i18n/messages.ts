@@ -55,6 +55,7 @@ const zhCN: Record<string, string> = {
   'loginError.token_exchange_failed': '登录无法完成，请重新登录。',
   'loginError.context_unavailable': '你所在的租户当前不可用。',
   'loginError.access_denied': '此账号不能进入员工控制台。',
+  'loginError.temporarily_unavailable': '登录服务暂时不可用，请稍后再试。',
   'loginError.default': '登录无法完成，请重新登录。',
   'loginError.retry': '重新登录',
   // Login of the platform's administrators (pages/PlatformLogin.tsx).
@@ -295,6 +296,7 @@ const enUS: Record<string, string> = {
   'loginError.token_exchange_failed': 'The sign-in could not be completed. Sign in again.',
   'loginError.context_unavailable': 'Your tenant is not available right now.',
   'loginError.access_denied': 'This account cannot use the staff console.',
+  'loginError.temporarily_unavailable': 'Sign-in is unavailable right now. Try again later.',
   'loginError.default': 'The sign-in could not be completed. Sign in again.',
   'loginError.retry': 'Sign in again',
   // Login of the platform's administrators (pages/PlatformLogin.tsx).

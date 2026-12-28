@@ -91,12 +91,29 @@ export function PlatformLoginErrorPage({ reason, navigate }: {
   readonly reason: string;
   readonly navigate: (url: string) => void;
 }) {
+  const { t } = useI18n(HOSTED_LOGIN_NAMESPACE);
+  return (
+    <SignInAgain title={t('loginError.title')} navigate={navigate}
+      text={t(`platform.loginError.${reason}`, t(`loginError.${reason}`))} />
+  );
+}
+
+export function PlatformSignedOutPage({ navigate }: { readonly navigate: (url: string) => void }) {
+  const { t } = useI18n(HOSTED_LOGIN_NAMESPACE);
+  return <SignInAgain title={t('signedOut.title')} text={t('signedOut.body')} navigate={navigate} />;
+}
+
+function SignInAgain({ title, text, navigate }: {
+  readonly title: string;
+  readonly text: string;
+  readonly navigate: (url: string) => void;
+}) {
   const { Stack, Typography, Button } = useUI();
   const { t } = useI18n(HOSTED_LOGIN_NAMESPACE);
   return (
-    <Frame title={t('loginError.title')} consoleName={t('platform.console')}>
+    <Frame title={title} consoleName={t('platform.console')}>
       <Stack spacing={16}>
-        <Typography variant="body2">{t(`platform.loginError.${reason}`, t(`loginError.${reason}`))}</Typography>
+        <Typography variant="body2">{text}</Typography>
         <Button variant="primary" fullWidth style={primaryButtonStyle} onClick={() => navigate('/bff/platform/login')}>
           {t('loginError.retry')}
         </Button>

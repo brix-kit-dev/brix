@@ -79,6 +79,13 @@ public final class HostedLoginSessionFilter extends OncePerRequestFilter {
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
+    /** The pages are the same for everybody, also while the store cannot say whether a login still counts. */
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        String path = request.getServletPath();
+        return path.equals("/auth") || path.startsWith("/auth/") && !path.startsWith("/auth/api/");
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {

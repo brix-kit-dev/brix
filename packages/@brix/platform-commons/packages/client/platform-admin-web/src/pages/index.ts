@@ -18,6 +18,7 @@ export {
   ResetPasswordDialog,
   type ResetPasswordDialogProps,
 } from './ResetPasswordDialog';
+export { AccountSecurityPage, type AccountSecurityPageProps } from './AccountSecurityPage';
 export {
   ChangeOwnPasswordPage,
   type ChangeOwnPasswordPageProps,

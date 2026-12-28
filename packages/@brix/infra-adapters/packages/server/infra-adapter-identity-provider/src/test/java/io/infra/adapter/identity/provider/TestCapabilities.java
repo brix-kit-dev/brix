@@ -25,9 +25,15 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.MDC;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -121,6 +127,24 @@ class TestCapabilities {
         return new FakeTenants();
     }
 
+    @Bean
+    HostExceptions hostExceptions() {
+        return new HostExceptions();
+    }
+
+    /** Answers for all controllers, as a host does: what knows its status keeps it, anything else is a 500. */
+    @RestControllerAdvice
+    static final class HostExceptions {
+
+        @ExceptionHandler(Exception.class)
+        ResponseEntity<Map<String, Object>> answer(Exception failure) {
+            int status = failure instanceof ErrorResponse known ? known.getStatusCode().value()
+                    : failure instanceof HttpMessageNotReadableException ? 400
+                    : failure instanceof InvalidParameterException wrong ? wrong.getErrorCode() : 500;
+            return ResponseEntity.status(status).body(Map.of("code", "HOST-" + status));
+        }
+    }
+
     /** State store with expiry, like the Redis adapter. */
     static final class InMemoryStateStore implements StateStoreCapability {
 
@@ -128,12 +152,15 @@ class TestCapabilities {
         final Map<String, Entry> entries = new ConcurrentHashMap<>();
         /** The keys whose values the store does not take for now. */
         volatile Predicate<String> failing = key -> false;
+        /** Nothing can be read or written. */
+        volatile boolean down;
 
         record Entry(String json, Instant expiresAt) {
         }
 
         @Override
         public <T> Optional<T> get(String key, Class<T> type) {
+            answer(false);
             Entry entry = entries.get(key);
             if (entry == null || (entry.expiresAt() != null && Instant.now().isAfter(entry.expiresAt()))) {
                 entries.remove(key);
@@ -144,19 +171,19 @@ class TestCapabilities {
 
         @Override
         public void put(String key, Object value) {
+            answer(false);
             entries.put(key, new Entry(JSON.writeValueAsString(value), null));
         }
 
         @Override
         public void put(String key, Object value, Duration ttl) {
-            if (failing.test(key)) {
-                throw new IllegalStateException("The store does not answer for now");
-            }
+            answer(failing.test(key));
             entries.put(key, new Entry(JSON.writeValueAsString(value), Instant.now().plus(ttl)));
         }
 
         @Override
         public void remove(String key) {
+            answer(false);
             entries.remove(key);
         }
 
@@ -168,9 +195,7 @@ class TestCapabilities {
         /** In one step, like Redis: of two that ask at the same time, one gets it. */
         @Override
         public <T> Optional<T> getAndRemove(String key, Class<T> type) {
-            if (failing.test(key)) {
-                throw new IllegalStateException("The store does not answer for now");
-            }
+            answer(failing.test(key));
             return Optional.ofNullable(entries.remove(key))
                     .filter(entry -> entry.expiresAt() == null || !Instant.now().isAfter(entry.expiresAt()))
                     .map(entry -> JSON.readValue(entry.json(), type));
@@ -178,7 +203,14 @@ class TestCapabilities {
 
         @Override
         public boolean putIfAbsent(String key, Object value, Duration ttl) {
+            answer(false);
             return entries.putIfAbsent(key, new Entry(JSON.writeValueAsString(value), Instant.now().plus(ttl))) == null;
+        }
+
+        private void answer(boolean refused) {
+            if (down || refused) {
+                throw new IllegalStateException("The store does not answer for now");
+            }
         }
 
         /** Every stored value, as the store holds it. */
@@ -751,6 +783,8 @@ class TestCapabilities {
 
         /** Switches the single-tenant staff membership off. */
         volatile boolean active = true;
+        /** What an identity may enter cannot be read, or that somebody asked cannot be audited. */
+        volatile boolean unavailable;
         /** Set by the tenant Owner's acceptance entry (the test API probe) once it accepted. */
         volatile boolean invitationAccepted;
         /** Where each discovery said it comes from. */
@@ -800,6 +834,7 @@ class TestCapabilities {
         public List<TenantMembershipRecord> getActiveMemberships(Long identityId, DiscoveryContext context) {
             // The runtime gives a discovery without its context no tenant (TenantAccessBoundary).
             discoveries.add(Objects.requireNonNull(context, "context must not be null"));
+            answer();
             return all().stream().filter(m -> m.identityId().equals(identityId)).toList();
         }
 
@@ -811,6 +846,7 @@ class TestCapabilities {
 
         @Override
         public Optional<TenantMembershipRecord> findMembershipByContext(Long tenantId, String contextId) {
+            answer();
             return all().stream()
                     .filter(m -> m.tenantId().equals(tenantId) && m.contextId().equals(contextId)).findFirst();
         }
@@ -818,6 +854,12 @@ class TestCapabilities {
         @Override
         public Optional<TenantPrincipalRecord> findPrincipalshipByContext(Long tenantId, String contextId) {
             return Optional.empty();
+        }
+
+        private void answer() {
+            if (unavailable) {
+                throw new IllegalStateException("The tenants do not answer for now");
+            }
         }
     }
 }

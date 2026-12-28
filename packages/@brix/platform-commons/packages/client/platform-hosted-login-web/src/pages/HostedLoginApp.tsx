@@ -32,7 +32,9 @@ export interface HostedLoginAppProps {
 const RESULT_STEPS = new Set([
   'no-tenant', 'password-change-required', 'mfa-setup-required', 'invitation-setup-required',
 ]);
-const LOGIN_ERRORS = new Set(['login_expired', 'token_exchange_failed', 'context_unavailable', 'access_denied']);
+const LOGIN_ERRORS = new Set([
+  'login_expired', 'token_exchange_failed', 'context_unavailable', 'access_denied', 'temporarily_unavailable',
+]);
 const INVITATION_ERRORS = new Set([
   'invitation_invalid', 'invitation_taken', 'invitation_quota', 'invitation_mismatch', 'too_many_attempts',
 ]);

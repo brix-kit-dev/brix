@@ -9,7 +9,7 @@ import type { PlatformAccountServices } from '../hooks/usePlatformAccount';
 import type { PlatformRecoveryRepository } from '../repositories/PlatformRecoveryRepository';
 import type { PlatformSetupRepository } from '../repositories/PlatformSetupRepository';
 import { PlatformAccountPage } from './PlatformAccount';
-import { PlatformLoginErrorPage, PlatformLoginPage } from './PlatformLogin';
+import { PlatformLoginErrorPage, PlatformLoginPage, PlatformSignedOutPage } from './PlatformLogin';
 import { PlatformRecoveryPage } from './PlatformRecovery';
 import { PlatformSetupFlow } from './PlatformSetupFlow';
 
@@ -37,6 +37,9 @@ export function PlatformPages({ services, location, navigate, linkToken, loginEr
   }
   if (location.pathname.startsWith('/auth/platform/error')) {
     return <PlatformLoginErrorPage reason={loginError} navigate={navigate} />;
+  }
+  if (location.pathname.startsWith('/auth/platform/signed-out')) {
+    return <PlatformSignedOutPage navigate={navigate} />;
   }
   if (location.pathname.startsWith('/auth/platform/recovery')) {
     return <PlatformRecoveryPage repository={recovery} navigate={navigate} />;

@@ -82,6 +82,7 @@ describe('platform-admin UI manifest', () => {
       '/platform/tenants',
       '/platform/audit',
       '/platform/license',
+      '/platform/me/security',
       '/platform/me/password',
     ]);
   });

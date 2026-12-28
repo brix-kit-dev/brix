@@ -28,6 +28,7 @@ import {
 } from 'react';
 
 import { BootstrapOnlyGuard, PlatformAuthGuard, SetupOnlyGuard } from './guards';
+import { AccountSecurityPage } from './pages/AccountSecurityPage';
 import { AuditLogPage } from './pages/AuditLogPage';
 import { ChangeOwnPasswordPage } from './pages/ChangeOwnPasswordPage';
 import { LicenseQuotaPage } from './pages/LicenseQuotaPage';
@@ -278,6 +279,8 @@ function createRouteElement(route: PlatformAdminRouteDeclaration): ReactNode {
 
 function componentFor(componentExport: PlatformAdminRouteComponentExport): ComponentType {
   switch (componentExport) {
+    case 'AccountSecurityPage':
+      return AccountSecurityPage;
     case 'AuditLogPage':
       return AuditLogPage;
     case 'ChangeOwnPasswordPage':

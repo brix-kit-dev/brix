@@ -20,7 +20,6 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -29,6 +28,7 @@ import io.infra.adapter.identity.provider.authorization.ConsoleClient;
 import io.infra.adapter.identity.provider.authorization.HostedLoginSessionFilter;
 import io.infra.adapter.identity.provider.bff.BffSession.TenantContext;
 import io.infra.adapter.identity.provider.support.LoginSessionRevocations;
+import io.infra.adapter.identity.provider.support.OutageFilter;
 import io.infra.adapter.identity.provider.support.Secrets;
 
 /**
@@ -259,9 +259,7 @@ public final class ConsoleBff {
 
     /** The session is alive, but its access token has run out and cannot be renewed for now. */
     static ResponseEntity<Map<String, Object>> renewalUnavailable() {
-        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                .header(HttpHeaders.RETRY_AFTER, String.valueOf(BffTokenRefresher.PAUSE.toSeconds()))
-                .body(Map.of("error", "temporarily_unavailable"));
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("error", OutageFilter.ERROR));
     }
 
     /** Revocation is best effort: the server-side session is deleted either way. */

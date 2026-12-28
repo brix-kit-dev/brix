@@ -3,6 +3,7 @@ package io.infra.adapter.identity.provider.authorization;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import io.runtime.sdk.capability.JwtIssuerCapability.AuthenticationContext;
 
@@ -20,6 +21,8 @@ public enum ConsoleClient {
     /** The platform's administrators, in no tenant, every time with a phishing-resistant authenticator. */
     PLATFORM("platform-console", "/bff/platform", "/auth/platform/login", "/auth/platform/error",
             HostedLoginAuthentication.CONTEXT_PLATFORM, Set.of(AuthenticationContext.PHISHING_RESISTANT));
+
+    private static final String AUTHORIZATION = "/oauth2/authorize";
 
     private final String clientId;
     private final String bffPath;
@@ -40,6 +43,15 @@ public enum ConsoleClient {
 
     static Optional<ConsoleClient> of(String clientId) {
         return Arrays.stream(values()).filter(client -> client.clientId.equals(clientId)).findFirst();
+    }
+
+    /** The console that a browser is on its way to with a request of the identity protocol surface, if to any. */
+    public static Optional<ConsoleClient> soughtBy(String path, String clientId) {
+        if (AUTHORIZATION.equals(path)) {
+            return of(clientId);
+        }
+        // The one console's paths lie below the other's.
+        return Stream.of(PLATFORM, TENANT).filter(client -> path.startsWith(client.bffPath + "/")).findFirst();
     }
 
     public String clientId() {

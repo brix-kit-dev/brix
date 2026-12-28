@@ -328,6 +328,7 @@ class PlatformAccountPageTest {
         for (Browser.Response failed : List.of(page.remove(key), page.stored(shown),
                 page.add(asked, new TestPasskey("localhost", ISSUER, 0), "Phone"))) {
             assertThat(failed.status()).isEqualTo(503);
+            assertThat(failed.header("Retry-After")).isEqualTo("5");
             assertThat(failed.body()).isEqualTo("{\"error\":\"temporarily_unavailable\"}");
         }
         identities.platformAuditFails = false;
