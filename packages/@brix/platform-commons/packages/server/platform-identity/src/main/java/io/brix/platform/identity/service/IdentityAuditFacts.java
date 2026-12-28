@@ -18,8 +18,11 @@ package io.brix.platform.identity.service;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 
 import io.brix.platform.identity.event.IdentityAuditFact;
@@ -60,10 +63,21 @@ public final class IdentityAuditFacts {
     /** Stable reason: a platform administrator recovers with a recovery code. */
     public static final String REASON_RECOVERY_CODE = "recovery-code";
 
+    /** Stable error code of the record that stands for the refusals of a minute that have none of their own. */
+    public static final String ERROR_FURTHER_REFUSALS = "further-refusals";
+
+    /** So many refusals within a minute have a record of their own. */
+    private static final int REFUSALS_ONE_BY_ONE = 60;
+    private static final long MINUTE = 60_000;
+    private static final Logger log = LoggerFactory.getLogger(IdentityAuditFacts.class);
+
     private static final String MDC_TRACE_ID = "traceId";
     private static final Pattern TRACE_ID = Pattern.compile("[A-Za-z0-9-]{8,64}");
 
     private final EventBusCapability outbox;
+    private final LongSupplier now;
+    private final Refusals ofSomebody = new Refusals();
+    private final Refusals ofNobody = new Refusals();
 
     /**
      * Creates the publisher.
@@ -71,7 +85,12 @@ public final class IdentityAuditFacts {
      * @param outbox the identity owner's outbox event bus
      */
     public IdentityAuditFacts(EventBusCapability outbox) {
+        this(outbox, System::currentTimeMillis);
+    }
+
+    IdentityAuditFacts(EventBusCapability outbox, LongSupplier now) {
         this.outbox = Objects.requireNonNull(outbox, "outbox must not be null");
+        this.now = Objects.requireNonNull(now, "now must not be null");
     }
 
     /**
@@ -121,6 +140,12 @@ public final class IdentityAuditFacts {
      * Publishes a refused attempt in the current identity unit of work, which has to commit like that of a success.
      * Nobody was authenticated by it, so it has no actor.
      *
+     * <p>Anybody can be refused any number of times, and each record is a message in the outbox that also carries
+     * what others wait for. So when a host refuses more than {@value #REFUSALS_ONE_BY_ONE} attempts within a minute,
+     * one more record with {@link #ERROR_FURTHER_REFUSALS} stands for all that follow in that minute. Attempts that
+     * were for somebody known are counted apart from those that were for nobody known, so that these do not hide them.
+     * The caller logs every attempt.</p>
+     *
      * @param action audit action id
      * @param targetType type of the resource that the attempt was for
      * @param targetId id of that resource, or {@code null} when it is not known
@@ -135,8 +160,31 @@ public final class IdentityAuditFacts {
             String reasonCode,
             String errorCode,
             String clientAddress) {
-        publish(action, null, targetType, targetId, reasonCode,
-            Objects.requireNonNull(errorCode, "errorCode must not be null"), clientAddress);
+        Objects.requireNonNull(errorCode, "errorCode must not be null");
+        int number = (targetId == null ? ofNobody : ofSomebody).next(now.getAsLong() / MINUTE);
+        if (number <= REFUSALS_ONE_BY_ONE) {
+            publish(action, null, targetType, targetId, reasonCode, errorCode, clientAddress);
+        } else if (number == REFUSALS_ONE_BY_ONE + 1) {
+            log.warn("[PlatformIdentity] more than {} attempts were refused within a minute; the platform audit has "
+                + "one record for the others of that minute, and only this log has each", REFUSALS_ONE_BY_ONE);
+            publish(action, null, targetType, null, reasonCode, ERROR_FURTHER_REFUSALS, clientAddress);
+        }
+    }
+
+    /** Counts the refusals of the current minute. */
+    private static final class Refusals {
+
+        private long minute;
+        private int count;
+
+        /** The number of a refusal within its minute, from 1. */
+        synchronized int next(long current) {
+            if (current != minute) {
+                minute = current;
+                count = 0;
+            }
+            return ++count;
+        }
     }
 
     private void publish(String action, Long actorIdentityId, String targetType, String targetId, String reasonCode,

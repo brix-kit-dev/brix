@@ -27,9 +27,11 @@ export const primaryButtonStyle: CSSProperties = {
   textTransform: 'none',
 };
 
-export function Frame({ title, subtitle, children }: {
+export function Frame({ title, subtitle, consoleName, children }: {
   readonly title?: string;
   readonly subtitle?: string;
+  /** The console that the page leads to, the staff's when left out. */
+  readonly consoleName?: string;
   readonly children: ReactNode;
 }) {
   const { Card, Icon } = useUI();
@@ -79,7 +81,7 @@ export function Frame({ title, subtitle, children }: {
             <p style={{ margin: `${tokens.space.md} 0 0`, color: text.secondary, fontSize: '1.125rem', fontWeight: 500, lineHeight: 1.5 }}>
               {t('brand.features')}
               <br />
-              {t('brand.console')}
+              {consoleName ?? t('brand.console')}
             </p>
             <p
               style={{

@@ -69,6 +69,8 @@ class AccessContractsTest {
             "findCredentialSetup(String)", "findIdentityByEmail(String)", "findIdentityById(Long)",
             "findPlatformPasskey(String)",
             "getTokenVersion(Long)", "isTotpEnabled(Long)", "platformLoginLockedUntil(Long)",
+            "recordPlatformLoginRefusal(String, PlatformLoginRefusal, String)",
+            "recordPlatformSessionEnd(Long, PlatformSessionEnd, String)",
             "rejectNewPassword(Long, String)", "verifyTotp(Long, String)"),
             signatures(IdentityAccountCapability.class));
     }

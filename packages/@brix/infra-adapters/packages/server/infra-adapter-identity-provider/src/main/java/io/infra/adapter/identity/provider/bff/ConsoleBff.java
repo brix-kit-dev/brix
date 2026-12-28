@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -229,8 +230,13 @@ public final class ConsoleBff {
         return body;
     }
 
-    /** Ends the session, its refresh token and the login session behind it ({@code BRX-IA-SESSION-005}). */
-    ResponseEntity<Map<String, Object>> logout(HttpServletRequest request, HttpServletResponse response) {
+    /**
+     * Ends the session, its refresh token and the login session behind it ({@code BRX-IA-SESSION-005}).
+     *
+     * @param ended is told of the session when it is over; when that fails, the session stays over
+     */
+    ResponseEntity<Map<String, Object>> logout(HttpServletRequest request, HttpServletResponse response,
+                                               Consumer<BffSession> ended) {
         Optional<String> id = BffCookies.read(request, sessionCookie());
         Optional<BffSession> found = id.flatMap(sessions::find);
         if (found.isPresent()) {
@@ -244,6 +250,7 @@ public final class ConsoleBff {
             audit.info("event=identity.bff.logout client={} identity={}", console.clientId(), found.get().subject());
         }
         id.ifPresent(value -> BffCookies.clear(response, sessionCookie(), "Strict"));
+        found.ifPresent(ended);
         return ResponseEntity.ok(Map.of("loggedOut", true));
     }
 

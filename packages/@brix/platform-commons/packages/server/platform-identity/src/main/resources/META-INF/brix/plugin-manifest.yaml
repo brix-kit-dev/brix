@@ -23,7 +23,9 @@ capabilities:
       version: ">=3.0.10 <4.0.0"
     - id: io.runtime.sdk.capability.PersistenceCapability
       version: ">=3.2.0 <4.0.0"
-  optional: []
+  optional:
+    - id: io.runtime.sdk.capability.NotificationCapability
+      version: ">=3.2.0 <4.0.0"
 queries:
   provides: []
   consumes: []
@@ -42,7 +44,19 @@ events:
       schemaRef: brix://schemas/platform-identity/first-owner-invitee-setup-completed/1.0.0
       version: 1.0.0
       reliability: CRITICAL
-  subscribes: []
+  subscribes:
+    # The owner's own audit facts: a platform administrator is told by mail about each login (identity-auth
+    # BRX-IA-ABUSE-002 and §12). After the commit, so a mail server that is down keeps nobody from signing in.
+    - subscriptionId: identity-security-notice
+      eventType: IdentityAuditFactRecorded
+      schemaRange: ">=1.0.0 <2.0.0"
+      handlerId: identity-security-notice.v1
+      scopePolicyRef: event-envelope
+      publisherPolicyRef: platform-identity-owner
+      timeoutPolicyRef: event-standard
+      concurrencyPolicyRef: partition-serial
+      retryPolicyRef: event-standard
+      idempotencyPolicyRef: persistent-inbox
 tasks:
   provides: []
 internalContracts:

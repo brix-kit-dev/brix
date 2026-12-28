@@ -9,6 +9,9 @@ import java.util.Optional;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -21,6 +24,8 @@ import org.springframework.web.bind.annotation.RestController;
 import com.nimbusds.jwt.SignedJWT;
 
 import io.infra.adapter.identity.provider.bff.BffSession.TenantContext;
+import io.runtime.sdk.capability.IdentityAccountCapability;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSessionEnd;
 
 /**
  * BFF session endpoints of the platform console (super-admin §8.1, {@code BRX-SA-SEC-014}): the same as the
@@ -31,7 +36,7 @@ import io.infra.adapter.identity.provider.bff.BffSession.TenantContext;
  *       own, next to a staff session of the same browser;</li>
  *   <li>{@code GET /bff/platform/session} describes it: identity, permissions, authentication;</li>
  *   <li>{@code POST /bff/platform/logout} ends the session, its refresh token and its login session, and leaves
- *       a staff login of the same browser alone.</li>
+ *       a staff login of the same browser alone; the platform audit records it.</li>
  * </ul>
  *
  * @since 3.4.0
@@ -41,15 +46,20 @@ import io.infra.adapter.identity.provider.bff.BffSession.TenantContext;
 @RequestMapping("/bff/platform")
 public class PlatformBffController {
 
+    private static final Logger log = LoggerFactory.getLogger(PlatformBffController.class);
+
     private final ConsoleBff bff;
+    private final IdentityAccountCapability identities;
 
     /**
      * Creates the endpoints.
      *
-     * @param bff the platform console's BFF
+     * @param bff        the platform console's BFF
+     * @param identities the identity Owner, which records who signs out
      */
-    public PlatformBffController(ConsoleBff bff) {
+    public PlatformBffController(ConsoleBff bff, IdentityAccountCapability identities) {
         this.bff = Objects.requireNonNull(bff, "bff must not be null");
+        this.identities = Objects.requireNonNull(identities, "identities must not be null");
     }
 
     @GetMapping("/login")
@@ -94,8 +104,16 @@ public class PlatformBffController {
         }
     }
 
+    /** Ends the session first and has it recorded then, so that a session is over also when nothing can be recorded. */
     @PostMapping(path = "/logout", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, Object>> logout(HttpServletRequest request, HttpServletResponse response) {
-        return bff.logout(request, response);
+        try {
+            return bff.logout(request, response, ended -> identities.recordPlatformSessionEnd(
+                    Long.valueOf(ended.subject()), PlatformSessionEnd.SIGNED_OUT, request.getRemoteAddr()));
+        } catch (RuntimeException e) {
+            log.error("[IdentityProvider] a platform logout did not finish or is not in the platform audit", e);
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("error", "temporarily_unavailable"));
+        }
     }
 }

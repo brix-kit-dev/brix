@@ -1,0 +1,92 @@
+/*
+ * Copyright 2026 Brix Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.brix.platform.identity.event;
+
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.function.Supplier;
+
+import io.brix.platform.audit.api.PlatformAuditActions;
+import io.brix.platform.identity.entity.PlatformPasskey;
+import io.brix.platform.identity.repository.IdentityRepository;
+import io.brix.platform.identity.repository.PlatformPasskeyRepository;
+import io.brix.platform.identity.service.PlatformCredentials;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSessionEnd;
+import io.runtime.sdk.capability.NotificationCapability;
+import io.runtime.sdk.capability.NotificationRequest;
+import io.runtime.sdk.capability.NotificationTemplateKeys;
+import io.runtime.sdk.plugin.EventHandler;
+import io.runtime.sdk.plugin.EventInvocation;
+
+/**
+ * Tells platform administrators by mail what happened to their account: every login, and a session that was ended
+ * because it may have been stolen (identity-auth {@code BRX-IA-ABUSE-002} and §12).
+ *
+ * <p>Bound for the manifest subscription {@code identity-security-notice}, which takes the owner's own audit facts
+ * after their commit. So a mail server that is down keeps nobody from signing in: the delivery is tried again and then
+ * parked, where it is counted and alerted. The mail names the network the request came from, not the address.</p>
+ */
+public final class SecurityNoticeHandler implements EventHandler<IdentityAuditFact> {
+
+    private static final DateTimeFormatter TIME =
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'").withZone(ZoneOffset.UTC);
+
+    private final IdentityRepository identities;
+    private final PlatformPasskeyRepository passkeys;
+    private final Supplier<NotificationCapability> notifications;
+
+    /**
+     * Creates the handler.
+     *
+     * @param identities the owner's identities, for the address of the mail
+     * @param passkeys the owner's passkeys, for the name that the administrator gave the one that was used
+     * @param notifications sends the mail; asked only when there is one to send
+     */
+    public SecurityNoticeHandler(IdentityRepository identities, PlatformPasskeyRepository passkeys,
+                                 Supplier<NotificationCapability> notifications) {
+        this.identities = Objects.requireNonNull(identities, "identities must not be null");
+        this.passkeys = Objects.requireNonNull(passkeys, "passkeys must not be null");
+        this.notifications = Objects.requireNonNull(notifications, "notifications must not be null");
+    }
+
+    @Override
+    public CompletionStage<Void> handle(EventInvocation<IdentityAuditFact> invocation) {
+        IdentityAuditFact fact = invocation.event().payload();
+        Instant at = invocation.event().occurredAt();
+        if (PlatformAuditActions.SUPER_ADMIN_LOGIN_SUCCESS.equals(fact.action())) {
+            send(fact.actorIdentityId(), NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SIGNED_IN, Map.of(
+                "time", TIME.format(at),
+                "source", Objects.requireNonNullElse(fact.sourceIp(), "-"),
+                "passkey", passkeys.findById(Long.valueOf(fact.targetId())).map(PlatformPasskey::getLabel)
+                    .orElse("-")));
+        } else if (PlatformAuditActions.SUPER_ADMIN_LOGOUT.equals(fact.action())
+                && PlatformCredentials.codeOf(PlatformSessionEnd.REFRESH_TOKEN_REPLAYED).equals(fact.reasonCode())) {
+            send(Long.valueOf(fact.targetId()), NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SESSION_ENDED,
+                Map.of("time", TIME.format(at)));
+        }
+        return CompletableFuture.completedFuture(null);
+    }
+
+    private void send(Long administrator, String template, Map<String, String> variables) {
+        identities.findById(administrator).ifPresent(identity -> notifications.get()
+            .send(new NotificationRequest(null, identity.getEmail(), template, null, variables)));
+    }
+}

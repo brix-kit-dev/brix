@@ -117,6 +117,7 @@ class PlatformConsoleSessionTest {
     @BeforeEach
     void reset() {
         identities.adminStatus = "ACTIVE";
+        identities.platformAudit.clear();
         identities.administrators.clear();
         identities.administrators.add(TestCapabilities.ADMIN_ID);
         identities.unavailable = false;
@@ -284,6 +285,8 @@ class PlatformConsoleSessionTest {
         assertThat(ended).isTrue();
         assertThat(sessions.find(id)).isEmpty();
         assertThat(callApi(otherTab).isEmpty()).as("the session of the new login goes on").isEqualTo(!newLogin);
+        assertThat(String.join("\n", identities.platformAudit)).as("nobody else had its token")
+                .doesNotContain("REFRESH_TOKEN_REPLAYED");
     }
 
     /** Its user has to see that, and signs out again. */
@@ -292,7 +295,7 @@ class PlatformConsoleSessionTest {
         Browser browser = signedIn();
         String csrf = csrf(browser);
         stateStore.failing = key -> key.contains("sid:revoked:");
-        assertThat(browser.post(ISSUER + "/bff/platform/logout", "{}", CSRF, csrf).status()).isEqualTo(500);
+        assertThat(browser.post(ISSUER + "/bff/platform/logout", "{}", CSRF, csrf).status()).isEqualTo(503);
         runOut(browser);
         assertThat(callApi(browser)).containsEntry("scope", "PLATFORM");
 
@@ -459,7 +462,7 @@ class PlatformConsoleSessionTest {
     private void usePasskey(Browser browser) {
         passkey.login = HostedLoginAuthentication.platform(TestCapabilities.ADMIN_ID, "admin",
                 TestCapabilities.ADMIN_EMAIL, "brix:aal2-phr", List.of("hwk", "user"), Instant.now(),
-                UUID.randomUUID().toString());
+                UUID.randomUUID().toString(), TestCapabilities.ADMIN_PASSKEY);
         assertThat(browser.get(ISSUER + "/auth/platform/stand-in").status()).isEqualTo(200);
     }
 

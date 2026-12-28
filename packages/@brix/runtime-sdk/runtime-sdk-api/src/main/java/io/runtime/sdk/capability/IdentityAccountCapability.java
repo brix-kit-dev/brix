@@ -216,6 +216,36 @@ public interface IdentityAccountCapability {
     }
 
     /**
+     * Records that the platform's login page refused a login by itself, so that {@link #completePlatformPasskeyLogin}
+     * was not asked (identity-auth {@code BRX-IA-AUDIT-001}). The refusal is in the platform audit, or this throws.
+     *
+     * <p>Owners that keep no passkeys keep this default, which throws.</p>
+     *
+     * @param credentialId the credential ID that the browser named, may be {@code null}
+     * @param reason why the login was refused
+     * @param clientIp source address for the audit record, may be {@code null}
+     * @since 3.4.0
+     */
+    default void recordPlatformLoginRefusal(String credentialId, PlatformLoginRefusal reason, String clientIp) {
+        throw new UnsupportedOperationException("This identity Owner records no logins with a passkey");
+    }
+
+    /**
+     * Records that a session of the platform console was ended (identity-auth {@code BRX-IA-AUDIT-001}). The caller
+     * ends it first, so that it is over even when this throws. A session that merely runs out is not recorded.
+     *
+     * <p>Owners that keep no passkeys keep this default, which throws.</p>
+     *
+     * @param identityId whose session it was
+     * @param reason why it was ended
+     * @param clientIp source address for the audit record, may be {@code null}
+     * @since 3.4.0
+     */
+    default void recordPlatformSessionEnd(Long identityId, PlatformSessionEnd reason, String clientIp) {
+        throw new UnsupportedOperationException("This identity Owner records no logins with a passkey");
+    }
+
+    /**
      * A credential setup the hosted setup page may complete.
      *
      * @param identityId identity being set up
@@ -327,5 +357,31 @@ public interface IdentityAccountCapability {
      * @since 3.4.0
      */
     record PlatformPasskeyUse(String credentialId, long signatureCount, boolean backedUp, String clientIp) {
+    }
+
+    /**
+     * Why the platform's login page refuses a login by itself.
+     *
+     * @since 3.4.0
+     */
+    enum PlatformLoginRefusal {
+        /** The page had asked for no signature, or too long ago, or had got one already. */
+        CHALLENGE_SPENT,
+        /** There is no platform administrator's passkey with this credential ID. */
+        PASSKEY_UNKNOWN,
+        /** The signature is wrong or was made for something else, or its user was not verified. */
+        SIGNATURE_INVALID
+    }
+
+    /**
+     * Why a session of the platform console was ended.
+     *
+     * @since 3.4.0
+     */
+    enum PlatformSessionEnd {
+        /** The administrator signed out. */
+        SIGNED_OUT,
+        /** Its refresh token was used twice, so somebody else may have it. */
+        REFRESH_TOKEN_REPLAYED
     }
 }

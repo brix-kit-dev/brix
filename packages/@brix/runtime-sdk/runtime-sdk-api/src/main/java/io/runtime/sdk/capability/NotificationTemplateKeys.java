@@ -14,6 +14,12 @@ public final class NotificationTemplateKeys {
     /** Password reset setup link for an existing platform administrator. */
     public static final String PLATFORM_ADMIN_SETUP_PASSWORD_RESET = "platform.admin.setup.password-reset";
 
+    /** Tells a platform administrator of a login; variables {@code time}, {@code source} and {@code passkey}. */
+    public static final String PLATFORM_ADMIN_NOTICE_SIGNED_IN = "platform.admin.notice.signed-in";
+
+    /** Tells a platform administrator of a session ended because it may have been stolen; variable {@code time}. */
+    public static final String PLATFORM_ADMIN_NOTICE_SESSION_ENDED = "platform.admin.notice.session-ended";
+
     /** Initial invitation link for the first tenant owner. */
     public static final String TENANT_OWNER_INVITATION_INITIAL = "tenant.owner.invitation.initial";
 

@@ -1,0 +1,189 @@
+/*
+ * Copyright 2026 Brix Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.brix.platform.identity.event;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.core.ResolvableType;
+
+import io.brix.platform.identity.PlatformIdentityPlugin;
+import io.brix.platform.identity.entity.Identity;
+import io.brix.platform.identity.entity.PlatformPasskey;
+import io.brix.platform.identity.repository.IdentityRepository;
+import io.brix.platform.identity.repository.PlatformPasskeyRepository;
+import io.runtime.orchestrator.plugin.ClasspathPluginRuntimeDescriptorResolver;
+import io.runtime.orchestrator.plugin.DefaultPluginBootstrapContext;
+import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
+import io.runtime.sdk.capability.NotificationCapability;
+import io.runtime.sdk.capability.NotificationRequest;
+import io.runtime.sdk.capability.PersistenceCapability;
+import io.runtime.sdk.event.EventEnvelope;
+import io.runtime.sdk.event.EventReliability;
+import io.runtime.sdk.event.EventScope;
+import io.runtime.sdk.plugin.CancellationSignal;
+import io.runtime.sdk.plugin.EventHandler;
+import io.runtime.sdk.plugin.EventInvocation;
+import io.runtime.sdk.plugin.PluginContext;
+import io.runtime.sdk.plugin.PublisherDecision;
+import io.runtime.sdk.plugin.TraceContext;
+
+/**
+ * Platform administrators are told by mail what happened to their account (identity-auth {@code BRX-IA-ABUSE-002},
+ * §12; M1 slice 4, point 6).
+ */
+class SecurityNoticeHandlerTest {
+
+    private static final long ADMINISTRATOR = 7L;
+    private static final long PASSKEY = 42L;
+    private static final Instant AT = Instant.parse("2026-12-28T06:07:42Z");
+    private static final String TRACEPARENT = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+
+    private final IdentityRepository identities = mock(IdentityRepository.class);
+    private final PlatformPasskeyRepository passkeys = mock(PlatformPasskeyRepository.class);
+    private final List<NotificationRequest> mails = new ArrayList<>();
+    private RuntimeException mailServer;
+    private final SecurityNoticeHandler handler = new SecurityNoticeHandler(identities, passkeys, () -> request -> {
+        if (mailServer != null) {
+            throw mailServer;
+        }
+        mails.add(request);
+    });
+
+    @BeforeEach
+    void anAdministrator() {
+        Identity identity = new Identity();
+        identity.setId(ADMINISTRATOR);
+        identity.setEmail("admin@example.test");
+        when(identities.findById(ADMINISTRATOR)).thenReturn(Optional.of(identity));
+        when(passkeys.findById(PASSKEY)).thenReturn(Optional.of(new PlatformPasskey(PASSKEY, ADMINISTRATOR,
+            "credential", "attestation", List.of(), 0, true, true, "办公室的安全密钥", OffsetDateTime.now())));
+    }
+
+    @Test
+    void everyLoginIsToldWithItsTimeItsNetworkAndThePasskey() {
+        handle("SUPER_ADMIN_LOGIN_SUCCESS", "passkey", null, "203.0.113.0/24");
+
+        assertEquals(List.of(new NotificationRequest(null, "admin@example.test", "platform.admin.notice.signed-in",
+            null, Map.of("time", "2026-12-28 06:07 UTC", "source", "203.0.113.0/24", "passkey", "办公室的安全密钥"))),
+            mails);
+    }
+
+    @Test
+    void aLoginFromNowhereWithAPasskeyThatIsGoneIsToldToo() {
+        when(passkeys.findById(PASSKEY)).thenReturn(Optional.empty());
+
+        handle("SUPER_ADMIN_LOGIN_SUCCESS", "passkey", null, null);
+
+        assertEquals("2026-12-28 06:07 UTC - -", String.join(" ", mails.get(0).variables().get("time"),
+            mails.get(0).variables().get("source"), mails.get(0).variables().get("passkey")));
+    }
+
+    @Test
+    void aSessionThatMayHaveBeenStolenIsTold() {
+        handle("SUPER_ADMIN_LOGOUT", "refresh-token-replayed", null, null);
+
+        assertEquals(List.of(new NotificationRequest(null, "admin@example.test",
+            "platform.admin.notice.session-ended", null, Map.of("time", "2026-12-28 06:07 UTC"))), mails);
+    }
+
+    /** Whoever signs out knows it. A mail for each refused attempt would let strangers fill the mailbox. */
+    @Test
+    void nothingElseIsTold() {
+        handle("SUPER_ADMIN_LOGOUT", "signed-out", null, "203.0.113.0/24");
+        handle("SUPER_ADMIN_LOGIN_FAILED", "passkey", "signature-invalid", "203.0.113.0/24");
+        handle("IDENTITY_ACTIVATED", "initial-setup", null, null);
+
+        assertEquals(List.of(), mails);
+    }
+
+    /** The runtime tries again later and parks the notice in the end; the login is committed long since. */
+    @Test
+    void aMailThatDoesNotGoOutFailsItsDelivery() {
+        mailServer = new IllegalStateException("The mail server does not answer");
+
+        assertSame(mailServer, assertThrows(IllegalStateException.class,
+            () -> handle("SUPER_ADMIN_LOGIN_SUCCESS", "passkey", null, null)));
+    }
+
+    @Test
+    void theOwnerTakesItsOwnFactsThroughItsInbox() {
+        PluginRuntimeDescriptor descriptor =
+            new ClasspathPluginRuntimeDescriptorResolver().resolve(new PlatformIdentityPlugin()).orElseThrow();
+        PluginRuntimeDescriptor.EventSubscription subscription =
+            descriptor.eventSubscriptions().get(PlatformIdentityPlugin.HANDLER_SECURITY_NOTICE);
+        assertEquals("IdentityAuditFactRecorded", subscription.eventType());
+        assertEquals("platform-identity-owner", subscription.publisherPolicyRef());
+        assertTrue(subscription.persistentInbox());
+
+        DefaultPluginBootstrapContext bootstrap = new DefaultPluginBootstrapContext(descriptor);
+        new PlatformIdentityPlugin().configure(bootstrap);
+        assertEquals(descriptor.eventSubscriptions().keySet(), bootstrap.eventHandlerFactories().keySet());
+
+        // A plugin's context gives a capability only as its manifest declares it.
+        assertTrue(descriptor.isRequiredCapability(PersistenceCapability.class));
+        assertTrue(descriptor.isOptionalCapability(NotificationCapability.class));
+        PersistenceCapability persistence = mock(PersistenceCapability.class);
+        when(persistence.repository(IdentityRepository.class)).thenReturn(identities);
+        when(persistence.repository(PlatformPasskeyRepository.class)).thenReturn(passkeys);
+        PluginContext context = mock(PluginContext.class);
+        when(context.require(PersistenceCapability.class)).thenReturn(persistence);
+        when(context.find(NotificationCapability.class)).thenReturn(Optional.empty(), Optional.of(mails::add));
+        EventHandler<?> bound = bootstrap.eventHandlerFactories().get(PlatformIdentityPlugin.HANDLER_SECURITY_NOTICE)
+            .create(context);
+        assertEquals(IdentityAuditFact.class,
+            ResolvableType.forClass(bound.getClass()).as(EventHandler.class).getGeneric(0).resolve());
+
+        SecurityNoticeHandler notices = (SecurityNoticeHandler) bound;
+        EventInvocation<IdentityAuditFact> login = invocation("SUPER_ADMIN_LOGIN_SUCCESS", "passkey", null, null);
+        assertThrows(IllegalStateException.class, () -> notices.handle(login), "a Host without mail");
+        notices.handle(login).toCompletableFuture().join();
+        assertEquals(1, mails.size());
+    }
+
+    private void handle(String action, String reason, String error, String source) {
+        handler.handle(invocation(action, reason, error, source)).toCompletableFuture().join();
+    }
+
+    private static EventInvocation<IdentityAuditFact> invocation(String action, String reason, String error,
+                                                                 String source) {
+        // As the owner records them: a login names the passkey, everything else the identity.
+        boolean login = "SUPER_ADMIN_LOGIN_SUCCESS".equals(action);
+        String target = String.valueOf(login ? PASSKEY : ADMINISTRATOR);
+        EventEnvelope<IdentityAuditFact> envelope = new EventEnvelope<>("1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed",
+            IdentityAuditFactRecordedEvent.EVENT_TYPE, "1.0.0", AT, "platform-identity", EventScope.PLATFORM, null,
+            "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed", null, TRACEPARENT, (login ? "PASSKEY:" : "IDENTITY:") + target,
+            new IdentityAuditFact(action, error == null && !"refresh-token-replayed".equals(reason) ? ADMINISTRATOR
+                : null, "platform-identity", login ? "PASSKEY" : "IDENTITY", target, List.of(), error == null, reason,
+                error, null, source),
+            EventReliability.CRITICAL);
+        return new EventInvocation<>(envelope, new PublisherDecision("platform-identity", "platform-identity-owner"),
+            new TraceContext(TRACEPARENT, null), AT.plusSeconds(15), CancellationSignal.none(), 1);
+    }
+}

@@ -55,8 +55,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The platform console as a client of its own (identity-auth {@code BRX-IA-CLIENT-001}, {@code BRX-IA-CLIENT-002},
- * super-admin {@code BRX-SA-AUTH-003}), over real HTTP. The page where an administrator uses the passkey comes with a
- * later point; {@link PasskeyStandIn} takes its place.
+ * super-admin {@code BRX-SA-AUTH-003}), over real HTTP. {@link PasskeyStandIn} opens the logins, also those that no
+ * passkey gives; the login page itself is in {@link PlatformPasskeyLoginTest}.
  */
 @SpringBootTest(classes = PlatformConsoleClientTest.TestApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT)
@@ -113,6 +113,7 @@ class PlatformConsoleClientTest {
         identities.adminStatus = "ACTIVE";
         identities.administrators.clear();
         identities.administrators.add(TestCapabilities.ADMIN_ID);
+        identities.platformAudit.clear();
     }
 
     @Test
@@ -207,7 +208,7 @@ class PlatformConsoleClientTest {
 
         assertThatIllegalArgumentException().as("a passkey's level without its key").isThrownBy(() ->
                 HostedLoginAuthentication.platform(TestCapabilities.ADMIN_ID, "admin", TestCapabilities.ADMIN_EMAIL,
-                        PASSKEY, List.of("pwd", "otp"), Instant.now(), "sid"));
+                        PASSKEY, List.of("pwd", "otp"), Instant.now(), "sid", TestCapabilities.ADMIN_PASSKEY));
 
         Browser administrator = usedPasskey(login(PASSKEY, Instant.now()));
         assertThat(administrator.get(authorize(ConsoleClient.PLATFORM) + "&brix_context=" + TestCapabilities.CONTEXT_ID,
@@ -333,6 +334,31 @@ class PlatformConsoleClientTest {
                 });
     }
 
+    /** Somebody else may have the token, so whoever holds it is out, and the administrator is told (AUDIT-001). */
+    @Test
+    void aRefreshTokenThatComesTwiceEndsTheLoginAndIsInThePlatformAudit() {
+        String first = refreshToken(signedIn("sid-7"));
+        String second = refreshToken(renew(first));
+        assertThat(identities.platformAudit).isEmpty();
+
+        assertRefused(renew(first), "it was used before");
+        assertRefused(renew(second), "the login is over for everybody");
+        assertThat(identities.platformAudit)
+                .containsExactly("session-end " + TestCapabilities.ADMIN_ID + " REFRESH_TOKEN_REPLAYED null");
+
+        String unrecorded = refreshToken(signedIn("sid-8"));
+        String renewed = refreshToken(renew(unrecorded));
+        identities.platformAuditFails = true;
+        assertThat(renew(unrecorded).statusCode()).as("the audit takes nothing").isGreaterThanOrEqualTo(500);
+        identities.platformAuditFails = false;
+        assertRefused(renew(renewed), "the login is over all the same");
+        assertThat(identities.platformAudit).hasSize(1);
+        assertRefused(renew(unrecorded), "the console asks again");
+        assertThat(identities.platformAudit).as("and nobody misses it").hasSize(2);
+        assertRefused(renew(unrecorded), "once more");
+        assertThat(identities.platformAudit).as("which is told once").hasSize(2);
+    }
+
     @Test
     void aRequestNeedsPkce() {
         String without = authorize(ConsoleClient.PLATFORM).replaceAll("&code_challenge[^&]*", "");
@@ -349,7 +375,7 @@ class PlatformConsoleClientTest {
 
     private static HostedLoginAuthentication login(String acr, Instant used, String sid) {
         return HostedLoginAuthentication.platform(TestCapabilities.ADMIN_ID, "admin", TestCapabilities.ADMIN_EMAIL, acr,
-                List.of("hwk", "user"), used, sid);
+                List.of("hwk", "user"), used, sid, TestCapabilities.ADMIN_PASSKEY);
     }
 
     /** A browser whose user has just used a passkey, which opened that login. */

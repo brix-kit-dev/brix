@@ -33,6 +33,8 @@ import io.infra.adapter.identity.provider.support.AnswerBy;
 import io.infra.adapter.identity.provider.support.EncryptedStateStore;
 import io.infra.adapter.identity.provider.support.LoginSessionRevocations;
 import io.infra.adapter.identity.provider.support.Secrets;
+import io.runtime.sdk.capability.IdentityAccountCapability;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSessionEnd;
 
 /**
  * Keeps authorization records of the embedded authorization server in the state store,
@@ -48,7 +50,8 @@ import io.infra.adapter.identity.provider.support.Secrets;
  * <p>Refresh tokens rotate on every use. A rotated-out refresh token that is presented again
  * means the token family leaked: the whole authorization is removed and its login session is
  * revoked, so every holder has to log in again (root {@code BRX-RS-SECURITY-005}, identity-auth
- * {@code BRX-IA-SESSION-001}, multi-tenant §9.3 Phase 5).</p>
+ * {@code BRX-IA-SESSION-001}, multi-tenant §9.3 Phase 5). When it was a platform administrator's,
+ * the identity Owner records it ({@code BRX-IA-AUDIT-001}).</p>
  *
  * <p>Only the attributes of the authorization code flow are kept: the authorization request
  * and the {@link HostedLoginAuthentication} principal. Saving any other attribute fails.</p>
@@ -67,18 +70,21 @@ public final class StateStoreAuthorizationService implements OAuth2Authorization
     private final EncryptedStateStore store;
     private final RegisteredClientRepository clients;
     private final LoginSessionRevocations revocations;
+    private final IdentityAccountCapability identities;
     private final Supplier<Instant> clock;
 
     public StateStoreAuthorizationService(EncryptedStateStore store, RegisteredClientRepository clients,
-                                          LoginSessionRevocations revocations) {
-        this(store, clients, revocations, Instant::now);
+                                          LoginSessionRevocations revocations, IdentityAccountCapability identities) {
+        this(store, clients, revocations, identities, Instant::now);
     }
 
     StateStoreAuthorizationService(EncryptedStateStore store, RegisteredClientRepository clients,
-                                   LoginSessionRevocations revocations, Supplier<Instant> clock) {
+                                   LoginSessionRevocations revocations, IdentityAccountCapability identities,
+                                   Supplier<Instant> clock) {
         this.store = Objects.requireNonNull(store, "store must not be null");
         this.clients = Objects.requireNonNull(clients, "clients must not be null");
         this.revocations = Objects.requireNonNull(revocations, "revocations must not be null");
+        this.identities = Objects.requireNonNull(identities, "identities must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -135,20 +141,35 @@ public final class StateStoreAuthorizationService implements OAuth2Authorization
             return authorization;
         }
         if ("refresh".equals(index.get().kind())) {
-            revokeFamily(authorization);
+            if (OAuth2TokenType.REFRESH_TOKEN.equals(tokenType)) {
+                revokeFamily(authorization);
+            } else {
+                // Not to be renewed but given back, by a console that ends the session while another request of the
+                // same browser renews it. Nobody else has the token.
+                remove(authorization);
+            }
         }
         return null;
     }
 
-    /** A rotated-out refresh token came back: end the authorization and the login session behind it. */
+    /**
+     * A rotated-out refresh token came back to be renewed: end the authorization and the login session behind it. The
+     * authorization goes last. Until the audit has taken it, the token is recognized when it comes again; and with the
+     * login session ended, no token of it is renewed meanwhile.
+     */
     private void revokeFamily(OAuth2Authorization authorization) {
-        remove(authorization);
         Object principal = authorization.getAttribute(PRINCIPAL_ATTRIBUTE);
         if (principal instanceof HostedLoginAuthentication login) {
             revocations.revoke(login.getSid());
         }
         audit.warn("event=identity.token.refresh_replay authorization_client={} identity={}",
                 authorization.getRegisteredClientId(), authorization.getPrincipalName());
+        if (principal instanceof HostedLoginAuthentication login
+                && HostedLoginAuthentication.CONTEXT_PLATFORM.equals(login.getContextKind())) {
+            // Without an address: the token came from the BFF, which is this process.
+            identities.recordPlatformSessionEnd(login.getIdentityId(), PlatformSessionEnd.REFRESH_TOKEN_REPLAYED, null);
+        }
+        remove(authorization);
     }
 
     /** Index entry of one token value: which kind of token it is and whose authorization holds it. */
@@ -268,17 +289,18 @@ public final class StateStoreAuthorizationService implements OAuth2Authorization
     }
 
     record StoredPrincipal(Long identityId, String username, String email, String acr, List<String> amr,
-                           long authTime, String sid, String contextKind, String contextId, Long tenantId) {
+                           long authTime, String sid, String contextKind, String contextId, Long tenantId,
+                           String passkeyId) {
 
         static StoredPrincipal from(HostedLoginAuthentication login) {
             return new StoredPrincipal(login.getIdentityId(), login.getUsername(), login.getEmail(), login.getAcr(),
                     login.getAmr(), login.getAuthTime().getEpochSecond(), login.getSid(), login.getContextKind(),
-                    login.getContextId(), login.getTenantId());
+                    login.getContextId(), login.getTenantId(), login.getPasskeyId());
         }
 
         HostedLoginAuthentication toAuthentication() {
             return new HostedLoginAuthentication(identityId, username, email, acr, amr,
-                    Instant.ofEpochSecond(authTime), sid, contextKind, contextId, tenantId);
+                    Instant.ofEpochSecond(authTime), sid, contextKind, contextId, tenantId, passkeyId);
         }
     }
 

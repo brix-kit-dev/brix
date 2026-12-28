@@ -6,12 +6,14 @@ import { manualKey, passwordRules } from './HostedSetupFlow';
 import { createHostedLoginRuntime } from '../runtime';
 import type { HostedLoginRepository } from '../repositories/HostedLoginRepository';
 import type { HostedSetupRepository, SetupStepResponse } from '../repositories/HostedSetupRepository';
+import type { PlatformLoginRepository } from '../repositories/PlatformLoginRepository';
 
 const ORIGIN = 'https://console.example.test';
 const TOKEN = 'setup-token-0123456789abcdef';
 const OTPAUTH = 'otpauth://totp/Brix:invitee%40clinic.test?secret=JBSWY3DPEHPK3PXP&issuer=Brix';
 
 const LOGIN = {} as HostedLoginRepository;
+const PLATFORM = {} as PlatformLoginRepository;
 
 function setup(overrides: Partial<HostedSetupRepository> = {}): HostedSetupRepository {
   return {
@@ -31,7 +33,7 @@ function renderSetup(repo: HostedSetupRepository, token: string | null = TOKEN) 
   const qrCode = vi.fn(async () => 'data:image/png;base64,QR');
   render(
     <RuntimeContextProvider value={createHostedLoginRuntime(['en-US'])}>
-      <HostedLoginApp repository={LOGIN} setupRepository={repo}
+      <HostedLoginApp repository={LOGIN} setupRepository={repo} platformRepository={PLATFORM} askPasskey={vi.fn()}
         location={{ pathname: '/auth/setup', search: '', origin: ORIGIN }}
         navigate={vi.fn()} linkToken={token} qrCode={qrCode} />
     </RuntimeContextProvider>,

@@ -29,8 +29,10 @@ import io.brix.platform.identity.repository.PlatformAdminRepository;
 import io.brix.platform.identity.repository.PlatformPasskeyRepository;
 import io.brix.platform.identity.repository.PlatformRecoveryCodeRepository;
 import io.brix.platform.identity.security.SecretHashing;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformLoginRefusal;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformPasskeyRecord;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformPasskeyUse;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSessionEnd;
 
 /**
  * What platform administrators sign in and recover with: their passkeys and the hashes of their recovery codes
@@ -133,18 +135,18 @@ public class PlatformCredentials {
         // Read behind the lock: another login may have moved the counter, and the passkey may be gone.
         Optional<PlatformPasskey> passkey = identity.flatMap(found -> passkeys.findByCredentialId(use.credentialId()));
         if (passkey.isEmpty()) {
-            return refused(null, null, "passkey-unknown", use);
+            return refused(null, codeOf(PlatformLoginRefusal.PASSKEY_UNKNOWN), use.clientIp());
         }
         PlatformPasskey used = passkey.get();
         Long identityId = used.getIdentityId();
         if (identity.get().getStatus() != IdentityStatus.ACTIVE) {
-            return refused(identityId, used, "identity-not-active", use);
+            return refused(used, "identity-not-active", use.clientIp());
         }
         if (administrators.findByIdentityId(identityId).filter(PlatformAdmin::isActive).isEmpty()) {
-            return refused(identityId, used, "grant-not-active", use);
+            return refused(used, "grant-not-active", use.clientIp());
         }
         if (!used.canFollow(use.signatureCount())) {
-            return refused(identityId, used, "signature-counter", use);
+            return refused(used, "signature-counter", use.clientIp());
         }
         used.recordUse(use.signatureCount(), use.backedUp(), OffsetDateTime.now());
         passkeys.save(used);
@@ -155,13 +157,32 @@ public class PlatformCredentials {
         return true;
     }
 
-    private boolean refused(Long identityId, PlatformPasskey passkey, String errorCode, PlatformPasskeyUse use) {
+    /** Records a login that the login page refused by itself; the browser may have named any credential ID. */
+    void recordRefusal(String credentialId, PlatformLoginRefusal reason, String clientIp) {
+        refused(credentialId == null ? null : passkeys.findByCredentialId(credentialId).orElse(null), codeOf(reason),
+                clientIp);
+    }
+
+    private boolean refused(PlatformPasskey passkey, String errorCode, String clientIp) {
+        Long identityId = passkey == null ? null : passkey.getIdentityId();
         log.warn("[PlatformIdentity] platform login refused: identity={} passkey={} reason={}", identityId,
                 passkey == null ? null : passkey.getId(), errorCode);
         auditFacts.recordRefusal(PlatformAuditActions.SUPER_ADMIN_LOGIN_FAILED, "IDENTITY",
                 identityId == null ? null : String.valueOf(identityId), IdentityAuditFacts.REASON_PASSKEY, errorCode,
-                use.clientIp());
+                clientIp);
         return false;
+    }
+
+    /** Records that a session of the platform console was ended; only who signs out does it themselves. */
+    void recordSessionEnd(long identityId, PlatformSessionEnd reason, String clientIp) {
+        auditFacts.record(PlatformAuditActions.SUPER_ADMIN_LOGOUT,
+                reason == PlatformSessionEnd.SIGNED_OUT ? identityId : null, "IDENTITY", String.valueOf(identityId),
+                codeOf(reason), clientIp);
+    }
+
+    /** The stable code of a reason, for example {@code signature-invalid}. */
+    public static String codeOf(Enum<?> reason) {
+        return reason.name().toLowerCase(Locale.ROOT).replace('_', '-');
     }
 
     /**

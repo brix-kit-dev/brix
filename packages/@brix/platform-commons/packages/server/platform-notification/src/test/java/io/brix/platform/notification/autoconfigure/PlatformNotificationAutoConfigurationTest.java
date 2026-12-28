@@ -35,7 +35,7 @@ class PlatformNotificationAutoConfigurationTest {
             assertThat(context).hasSingleBean(NotificationCapability.class);
             assertThat(context.getBean(NotificationMetrics.class)).isInstanceOf(MicrometerNotificationMetrics.class);
             MeterRegistry registry = context.getBean(MeterRegistry.class);
-            assertThat(registry.find(MicrometerNotificationMetrics.SENDS).timers()).hasSize(16);
+            assertThat(registry.find(MicrometerNotificationMetrics.SENDS).timers()).hasSize(24);
             assertThat(registry.find(MicrometerNotificationMetrics.SENDS)
                     .tags("template", "tenant.owner.invitation.initial", "outcome", "rejected").timer())
                     .isNotNull();

@@ -8,8 +8,11 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import java.lang.reflect.RecordComponent;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -89,6 +92,45 @@ class IdentityAuditFactsTest {
         assertEquals("4bf92f3577b34da6a3ce929d0e0e4736", ((IdentityAuditFact) events.get(0).payload()).traceId());
         assertTrue(events.subList(1, 3).stream().allMatch(event -> ((IdentityAuditFact) event.payload()).traceId() == null),
             "without a usable trace id the platform audit owner takes the delivery's trace");
+    }
+
+    /**
+     * Anybody can be refused any number of times, and each record costs a message and a row. What was for somebody known
+     * is counted apart, so that nobody hides it behind attempts that are for nobody.
+     */
+    @Test
+    void aFloodOfRefusalsIsRecordedInOneUntilTheMinuteIsOver() {
+        List<IdentityAuditFact> facts = new ArrayList<>();
+        AtomicLong now = new AtomicLong(120_000);
+        IdentityAuditFacts audit = new IdentityAuditFacts(
+            event -> facts.add(((IdentityAuditFactRecordedEvent) event).payload()), now::get);
+        Consumer<String> refuse = target -> audit.recordRefusal(PlatformAuditActions.SUPER_ADMIN_LOGIN_FAILED,
+            "IDENTITY", target, IdentityAuditFacts.REASON_PASSKEY, "passkey-unknown", "203.0.113.45");
+
+        for (int i = 0; i < 1_000; i++) {
+            refuse.accept(null);
+        }
+        assertEquals(61, facts.size());
+        assertTrue(facts.subList(0, 60).stream().allMatch(fact -> "passkey-unknown".equals(fact.errorCode())));
+        assertEquals(new IdentityAuditFact(PlatformAuditActions.SUPER_ADMIN_LOGIN_FAILED, null,
+            IdentityAuditFacts.EXECUTION_IDENTITY, "IDENTITY", null, List.of(), false,
+            IdentityAuditFacts.REASON_PASSKEY, "further-refusals", null, "203.0.113.0/24"), facts.get(60));
+
+        for (int i = 0; i < 100; i++) {
+            refuse.accept("7");
+        }
+        assertEquals(122, facts.size());
+        assertEquals("7", facts.get(120).targetId());
+        assertNull(facts.get(121).targetId(), "what follows may be for somebody else");
+        audit.record(PlatformAuditActions.SUPER_ADMIN_LOGIN_SUCCESS, 7L, "PASSKEY", "9",
+            IdentityAuditFacts.REASON_PASSKEY, null);
+        assertEquals(123, facts.size(), "a login is recorded whatever else happens");
+
+        now.addAndGet(60_000);
+        refuse.accept(null);
+        refuse.accept("7");
+        assertEquals(List.of("passkey-unknown", "passkey-unknown"),
+            facts.subList(123, 125).stream().map(IdentityAuditFact::errorCode).toList());
     }
 
     @Test

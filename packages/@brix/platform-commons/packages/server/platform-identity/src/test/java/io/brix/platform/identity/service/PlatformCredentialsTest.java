@@ -61,8 +61,10 @@ import io.brix.platform.identity.repository.PlatformPasskeyRepository;
 import io.brix.platform.identity.repository.PlatformRecoveryCodeRepository;
 import io.brix.platform.identity.security.SecretHashing;
 import io.brix.platform.identity.service.PlatformCredentials.NewPasskey;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformLoginRefusal;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformPasskeyRecord;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformPasskeyUse;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSessionEnd;
 import io.runtime.sdk.capability.UnitOfWork;
 
 /**
@@ -386,6 +388,40 @@ class PlatformCredentialsTest {
             summary(audit.facts().get(0)));
     }
 
+    /** The login page refuses by itself what is no good signature; the platform audit says whose passkey was named. */
+    @Test
+    void whatTheLoginPageRefusesIsInTheAudit() throws SQLException {
+        long administrator = administrator();
+        String credentialId = passkey(administrator, 5);
+
+        owner.recordPlatformLoginRefusal(credentialId, PlatformLoginRefusal.SIGNATURE_INVALID, ADDRESS);
+        owner.recordPlatformLoginRefusal(credentialId, PlatformLoginRefusal.CHALLENGE_SPENT, ADDRESS);
+        owner.recordPlatformLoginRefusal("never-registered", PlatformLoginRefusal.PASSKEY_UNKNOWN, ADDRESS);
+        owner.recordPlatformLoginRefusal(null, PlatformLoginRefusal.CHALLENGE_SPENT, null);
+
+        assertEquals(List.of(
+            "SUPER_ADMIN_LOGIN_FAILED null " + administrator + " false passkey signature-invalid " + MASKED_ADDRESS,
+            "SUPER_ADMIN_LOGIN_FAILED null " + administrator + " false passkey challenge-spent " + MASKED_ADDRESS,
+            "SUPER_ADMIN_LOGIN_FAILED null null false passkey passkey-unknown " + MASKED_ADDRESS,
+            "SUPER_ADMIN_LOGIN_FAILED null null false passkey challenge-spent null"),
+            audit.facts().stream().skip(1).map(PlatformCredentialsTest::summary).toList());
+        assertEquals("5", passkeyOf(administrator, "signature_count"), "and it changes nothing");
+        assertEquals("never", lastLogin(administrator));
+    }
+
+    @Test
+    void theAuditSaysWhoSignedOutAndWhichSessionWasStolen() throws SQLException {
+        long administrator = administrator();
+
+        owner.recordPlatformSessionEnd(administrator, PlatformSessionEnd.SIGNED_OUT, ADDRESS);
+        owner.recordPlatformSessionEnd(administrator, PlatformSessionEnd.REFRESH_TOKEN_REPLAYED, null);
+
+        assertEquals(List.of(
+            "SUPER_ADMIN_LOGOUT " + administrator + " " + administrator + " true signed-out null " + MASKED_ADDRESS,
+            "SUPER_ADMIN_LOGOUT null " + administrator + " true refresh-token-replayed null null"),
+            audit.facts().stream().map(PlatformCredentialsTest::summary).toList());
+    }
+
     @Test
     void anOwnerWithoutPasskeysSignsNobodyIn() {
         IdentityAccountCapabilityImpl without =
@@ -393,6 +429,10 @@ class PlatformCredentialsTest {
 
         assertEquals(Optional.empty(), without.findPlatformPasskey("credential"));
         assertFalse(without.completePlatformPasskeyLogin(new PlatformPasskeyUse("credential", 0, false, ADDRESS)));
+        assertThrows(UnsupportedOperationException.class, () -> without.recordPlatformLoginRefusal("credential",
+            PlatformLoginRefusal.PASSKEY_UNKNOWN, ADDRESS), "what nobody records must not look recorded");
+        assertThrows(UnsupportedOperationException.class, () -> without.recordPlatformSessionEnd(7L,
+            PlatformSessionEnd.SIGNED_OUT, ADDRESS));
     }
 
     @Test

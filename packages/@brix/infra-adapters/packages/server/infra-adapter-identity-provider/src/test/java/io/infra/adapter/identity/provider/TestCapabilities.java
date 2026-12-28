@@ -78,6 +78,8 @@ class TestCapabilities {
     static final long ADMIN_ID = 26L;
     static final long ADMIN_TOKEN_VERSION = 2L;
     static final String ADMIN_EMAIL = "admin@example.test";
+    /** The credential ID of the administrator's passkey, for logins that a test opens without using one. */
+    static final String ADMIN_PASSKEY = "a-passkey-of-the-administrator";
 
     private static String context(String seed) {
         return UUID.nameUUIDFromBytes(seed.getBytes(StandardCharsets.UTF_8)).toString();
@@ -157,11 +159,15 @@ class TestCapabilities {
             return get(key, Object.class).isPresent();
         }
 
+        /** In one step, like Redis: of two that ask at the same time, one gets it. */
         @Override
         public <T> Optional<T> getAndRemove(String key, Class<T> type) {
-            Optional<T> value = get(key, type);
-            entries.remove(key);
-            return value;
+            if (failing.test(key)) {
+                throw new IllegalStateException("The store does not answer for now");
+            }
+            return Optional.ofNullable(entries.remove(key))
+                    .filter(entry -> entry.expiresAt() == null || !Instant.now().isAfter(entry.expiresAt()))
+                    .map(entry -> JSON.readValue(entry.json(), type));
         }
 
         @Override
@@ -374,6 +380,12 @@ class TestCapabilities {
         /** The platform administrator's identity, and the identities with an active grant. */
         volatile String adminStatus = "ACTIVE";
         final Set<Long> administrators = ConcurrentHashMap.newKeySet();
+        /** The administrators' passkeys by their credential ID. */
+        final Map<String, PlatformPasskeyRecord> passkeys = new ConcurrentHashMap<>(Map.of(ADMIN_PASSKEY,
+                new PlatformPasskeyRecord(ADMIN_ID, "dXNlci1oYW5kbGU", ADMIN_PASSKEY, "", List.of(), false)));
+        /** What the platform audit was given, and whether it takes anything for now. */
+        final List<String> platformAudit = new CopyOnWriteArrayList<>();
+        volatile boolean platformAuditFails;
 
         @Override
         public Optional<IdentityRecord> findIdentityByEmail(String email) {
@@ -498,6 +510,38 @@ class TestCapabilities {
         @Override
         public Optional<Instant> platformLoginLockedUntil(Long identityId) {
             throw new AssertionError("the platform login's lock is none of the hosted login's business");
+        }
+
+        private void audit(String fact) {
+            if (platformAuditFails) {
+                throw new IllegalStateException("The platform audit takes nothing for now");
+            }
+            platformAudit.add(fact);
+        }
+
+        @Override
+        public Optional<PlatformPasskeyRecord> findPlatformPasskey(String credentialId) {
+            return Optional.ofNullable(passkeys.get(credentialId));
+        }
+
+        /** Like the identity Owner, without its rule for the counter: an active identity with an active grant. */
+        @Override
+        public boolean completePlatformPasskeyLogin(PlatformPasskeyUse use) {
+            Long identityId = passkeys.get(use.credentialId()).identityId();
+            boolean right = "ACTIVE".equals(adminStatus) && administrators.contains(identityId);
+            audit((right ? "login " : "refused by the Owner ") + use.credentialId() + " count=" + use.signatureCount()
+                    + " backed-up=" + use.backedUp() + " " + use.clientIp());
+            return right;
+        }
+
+        @Override
+        public void recordPlatformLoginRefusal(String credentialId, PlatformLoginRefusal reason, String clientIp) {
+            audit("refused " + credentialId + " " + reason + " " + clientIp);
+        }
+
+        @Override
+        public void recordPlatformSessionEnd(Long identityId, PlatformSessionEnd reason, String clientIp) {
+            audit("session-end " + identityId + " " + reason + " " + clientIp);
         }
 
         @Override

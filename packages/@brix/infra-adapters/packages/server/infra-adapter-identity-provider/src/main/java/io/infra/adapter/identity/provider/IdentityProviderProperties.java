@@ -2,6 +2,7 @@ package io.infra.adapter.identity.provider;
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.Locale;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -172,6 +173,13 @@ public class IdentityProviderProperties {
         /** Client secret of the BFF, as for the tenant console. */
         private String clientSecret;
 
+        /**
+         * The domain that the administrators' passkeys are for, WebAuthn's RP ID: the issuer's host, or a domain
+         * above it. Defaults to the issuer's host. A passkey works for the RP ID that it was registered for and for
+         * no other, so whoever changes this or the host makes every registered passkey useless.
+         */
+        private String rpId;
+
         /** After which time without use an administrator signs in again (identity-auth §12: 15 to 30 minutes). */
         private Duration idleTimeout = Duration.ofMinutes(30);
 
@@ -184,6 +192,28 @@ public class IdentityProviderProperties {
 
         public void setAppPath(String appPath) {
             this.appPath = appPath;
+        }
+
+        public String getRpId() {
+            return rpId;
+        }
+
+        /** Returns the RP ID, or fails when browsers would not take it at the issuer's pages. */
+        public String requireRpId(String issuer) {
+            String host = URI.create(issuer).getHost().toLowerCase(Locale.ROOT);
+            if (rpId == null || rpId.isBlank()) {
+                return host;
+            }
+            String configured = rpId.trim().toLowerCase(Locale.ROOT);
+            if (!host.equals(configured) && !host.endsWith("." + configured)) {
+                throw new IllegalStateException("brix.identity-provider.platform-console.rp-id must be the issuer's "
+                        + "host " + host + " or a domain above it, but is " + configured);
+            }
+            return configured;
+        }
+
+        public void setRpId(String rpId) {
+            this.rpId = rpId;
         }
 
         public Duration getIdleTimeout() {

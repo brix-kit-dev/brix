@@ -1,0 +1,5 @@
+{
+  "subject": "A session of yours at the platform console was ended",
+  "body": "Hello,\n\nTo be safe, the system ended one of your sessions at the platform console: the token that renews it was used twice. Somebody else may have had it, or the service was only interrupted at that moment.\n\nTime: {{time}}\n\nTo go on, sign in again.\nIf you were not using the platform console then, contact your operators at once.",
+  "variables": ["time"]
+}

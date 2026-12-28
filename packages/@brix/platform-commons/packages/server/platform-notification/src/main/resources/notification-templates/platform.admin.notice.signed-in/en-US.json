@@ -1,0 +1,5 @@
+{
+  "subject": "A login to your platform administrator account",
+  "body": "Hello,\n\nSomebody signed in to the platform console with a passkey of your platform administrator account.\n\nTime: {{time}}\nSource network: {{source}}\nPasskey: {{passkey}}\n\nIf it was you, there is nothing to do.\nIf it was not, ask your operators at once to disable the account, and find out which devices hold your passkeys.",
+  "variables": ["time", "source", "passkey"]
+}

@@ -40,10 +40,17 @@ public final class HostedLoginAuthentication extends AbstractAuthenticationToken
     private final String contextKind;
     private final String contextId;
     private final Long tenantId;
+    private final String passkeyId;
 
     public HostedLoginAuthentication(Long identityId, String username, String email, String acr,
                                      List<String> amr, Instant authTime, String sid,
                                      String contextKind, String contextId, Long tenantId) {
+        this(identityId, username, email, acr, amr, authTime, sid, contextKind, contextId, tenantId, null);
+    }
+
+    HostedLoginAuthentication(Long identityId, String username, String email, String acr, List<String> amr,
+                              Instant authTime, String sid, String contextKind, String contextId, Long tenantId,
+                              String passkeyId) {
         super(List.of());
         this.identityId = Objects.requireNonNull(identityId, "identityId must not be null");
         this.username = username;
@@ -57,17 +64,22 @@ public final class HostedLoginAuthentication extends AbstractAuthenticationToken
         if (platform != (contextId == null) || platform != (tenantId == null)) {
             throw new IllegalArgumentException("A platform login names no tenant context, every other login names one");
         }
+        if (platform != (passkeyId != null)) {
+            throw new IllegalArgumentException("A platform login names its passkey, no other login does");
+        }
         this.contextId = contextId;
         this.tenantId = tenantId;
+        this.passkeyId = passkeyId;
         authenticationContext(); // refuses here what no token may say, before a code is issued for it
         setAuthenticated(true);
     }
 
-    /** A platform administrator's login. */
+    /** A platform administrator's login with the passkey of that credential ID; it lives no longer than the passkey. */
     public static HostedLoginAuthentication platform(Long identityId, String username, String email, String acr,
-                                                     List<String> amr, Instant authTime, String sid) {
+                                                     List<String> amr, Instant authTime, String sid,
+                                                     String passkeyId) {
         return new HostedLoginAuthentication(identityId, username, email, acr, amr, authTime, sid, CONTEXT_PLATFORM,
-                null, null);
+                null, null, passkeyId);
     }
 
     @Override
@@ -136,6 +148,11 @@ public final class HostedLoginAuthentication extends AbstractAuthenticationToken
 
     public Long getTenantId() {
         return tenantId;
+    }
+
+    /** The credential ID of the passkey, for a platform administrator's login; {@code null} for every other. */
+    public String getPasskeyId() {
+        return passkeyId;
     }
 
     @Override

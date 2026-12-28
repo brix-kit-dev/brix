@@ -54,6 +54,26 @@ class StrictTemplateRendererTest {
     }
 
     @Test
+    void rejectsAPlaceholderThatIsNotClosed() {
+        for (String body : List.of("Use {{setupUrl}} or {{setupUrl", "Use {{setupUrl}} or setupUrl}}")) {
+            assertThrows(NotificationException.class, () -> renderer.render("platform.admin.setup.initial",
+                    new NotificationTemplate("Hello", body, List.of("setupUrl")), Map.of("setupUrl", "a link")), body);
+        }
+    }
+
+    /** Whoever names a passkey like a placeholder would otherwise keep the mails about it from being sent. */
+    @Test
+    void rendersWhatAPersonTypedAsItIs() {
+        for (String typed : List.of("{{x}}", "{{time}}", "}}", "{{", "$1 \\")) {
+            RenderedTemplate rendered = renderer.render("platform.admin.notice.signed-in",
+                    new NotificationTemplate("Hello", "{{passkey}} at {{time}}, {{passkey}}",
+                            List.of("passkey", "time")), Map.of("passkey", typed, "time", "noon"));
+
+            assertEquals(typed + " at noon, " + typed, rendered.body());
+        }
+    }
+
+    @Test
     void rendersLiteralPlaceholder() {
         RenderedTemplate rendered = renderer.render(
                 "platform.admin.setup.initial",

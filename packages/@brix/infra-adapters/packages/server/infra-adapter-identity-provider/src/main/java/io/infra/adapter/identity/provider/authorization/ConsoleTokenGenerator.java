@@ -48,8 +48,9 @@ import tools.jackson.databind.json.JsonMapper;
  * the login is for: the selected membership, or the platform administrator's grant. A disabled
  * identity, a membership or a grant that is no longer active or a revoked login session ends the
  * authorization ({@code invalid_grant}); the temporary lock of another entry does not (root
- * {@code BRX-RS-SECURITY-014}). A platform login also ends when it has lasted as long as it may,
- * counted from the passkey (identity-auth §12). The log says which of these it was.</p>
+ * {@code BRX-RS-SECURITY-014}). A platform login also ends with its passkey, and when it has lasted
+ * as long as it may, counted from the use of the passkey (identity-auth §12). The log says which of
+ * these it was.</p>
  *
  * <p>Access tokens carry {@code acr}, {@code amr}, {@code auth_time} and {@code sid} next to the
  * Actor claims of multi-tenant §8, without a permission list (multi-tenant T-30), or the platform
@@ -109,6 +110,7 @@ public final class ConsoleTokenGenerator implements OAuth2TokenGenerator<OAuth2T
         IdentityRecord identity = activeIdentity(context, login);
         if (platform) {
             PlatformAdminRecord administrator = activeAdministrator(context, login);
+            requirePasskey(context, login);
             return accessToken
                     ? bearer(context, issuer.issuePlatformAccessToken(new PlatformAccessTokenRequest(
                             identity.id(), identity.email(), identity.username(), administrator.adminRole(),
@@ -166,6 +168,13 @@ public final class ConsoleTokenGenerator implements OAuth2TokenGenerator<OAuth2T
     private PlatformAdminRecord activeAdministrator(OAuth2TokenContext context, HostedLoginAuthentication login) {
         return identities.findActivePlatformAdmin(login.getIdentityId())
                 .orElseThrow(() -> refused(context, "grant_ended", "The identity no longer administers the platform"));
+    }
+
+    private void requirePasskey(OAuth2TokenContext context, HostedLoginAuthentication login) {
+        if (identities.findPlatformPasskey(login.getPasskeyId())
+                .filter(passkey -> login.getIdentityId().equals(passkey.identityId())).isEmpty()) {
+            throw refused(context, "passkey_ended", "The passkey of the login is no longer registered");
+        }
     }
 
     private TenantMembershipRecord activeMembership(OAuth2TokenContext context, HostedLoginAuthentication login) {

@@ -4,8 +4,10 @@ import { RuntimeContextProvider } from '@brix-sdk/runtime-sdk-react';
 import { HostedLoginApp } from './pages/HostedLoginApp';
 import { createHostedLoginRepository } from './repositories/HostedLoginRepository';
 import { createHostedSetupRepository } from './repositories/HostedSetupRepository';
+import { createPlatformLoginRepository } from './repositories/PlatformLoginRepository';
 import { createHostedLoginRuntime } from './runtime';
 import { takeLinkToken } from './linkToken';
+import { askPasskey } from './passkey';
 import './styles.css';
 
 // Before anything renders: the one-time token of a setup or invitation link moves from the URL
@@ -20,6 +22,8 @@ if (root) {
         <HostedLoginApp
           repository={createHostedLoginRepository()}
           setupRepository={createHostedSetupRepository()}
+          platformRepository={createPlatformLoginRepository()}
+          askPasskey={askPasskey}
           location={window.location}
           navigate={(url) => window.location.assign(url)}
           linkToken={linkToken}

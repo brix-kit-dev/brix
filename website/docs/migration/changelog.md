@@ -337,6 +337,27 @@ All notable changes to Brix Framework are documented here.
   - New audit actions `PASSKEY_REGISTERED`, `RECOVERY_CODES_GENERATED` and `RECOVERY_CODE_USED`. A login with a passkey
     is `SUPER_ADMIN_LOGIN_SUCCESS` and names the passkey as its target; a refused one is `SUPER_ADMIN_LOGIN_FAILED` with
     the reason as its error code.
+- **Platform administrators have a login page of their own, and all it takes is a passkey** (identity-auth
+  BRX-IA-FLOW-001, FLOW-005 and §12, super-admin BRX-SA-AUTH-003). `/auth/platform/login` has one button and asks nobody
+  who they are: the browser offers the passkeys it has for this site. A challenge works once, within six minutes and in
+  the browser that asked for it. Whatever is wrong, the answer is the same, and the platform audit says what it was.
+  After 20 refused answers in 15 minutes one caller has to wait; nobody's account is locked. Nothing registers a
+  passkey and the console does not use this login yet: both come next.
+  - A passkey belongs to a domain: the host name of the issuer, or a domain above it that the new setting
+    `brix.identity-provider.platform-console.rp-id` names. A host whose `rp-id` is neither does not start. Whoever
+    changes that name later makes every registered passkey useless; see
+    [Passkeys belong to a domain](../guides/deployment.md#passkeys-belong-to-a-domain).
+  - No login and no logout goes unrecorded: when the platform audit cannot take one, the answer is 503. A login ends
+    when its passkey is removed.
+  - Administrators are told by mail of every login, and of a session that was ended because its refresh token came twice
+    (templates `platform.admin.notice.signed-in` and `platform.admin.notice.session-ended`). platform-identity sends
+    them from its own audit events, after the login: a mail server that is down keeps nobody out. When it stays down for
+    more than about three minutes, the mail is parked, and goes out when an operator replays it.
+  - Strangers cannot fill the platform audit: when a host refuses more than 60 attempts within a minute, one more
+    record, `further-refusals`, stands for all others of that minute, and only the log has each of them.
+  - `IdentityAccountCapability.recordPlatformLoginRefusal(...)` and `recordPlatformSessionEnd(...)` put into the
+    platform audit what the login page and the console's session see. An identity module without them refuses the call,
+    so that nothing looks recorded that is not.
 
 ### 🔄 Changed
 
@@ -1986,6 +2007,10 @@ All notable changes to Brix Framework are documented here.
 
 ### 🐛 Fixed
 
+- **A tenant switch that meets a renewal keeps the login** (identity-auth BRX-IA-SESSION-001). A console that switches
+  the tenant or signs out gives its refresh token back. When another request of the same browser had just renewed it,
+  the authorization server took that for a stolen token and ended the whole login. Now it ends that one authorization
+  only. A replaced refresh token that comes to be renewed still ends the login.
 - **The root scripts `lint`, `typecheck`, `test` and `build` of pnpm come to an end** (standard-link plan §11.1, point
   45x-12). Five folders that once were repositories of their own (`infra-adapters`, `platform-commons`,
   `platform-devtools`, `runtime-sdk`, `shared-runtime`) ran the same script over "their" workspace, which is this one,

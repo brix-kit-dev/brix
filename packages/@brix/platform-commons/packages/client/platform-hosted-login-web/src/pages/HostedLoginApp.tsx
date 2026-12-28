@@ -2,7 +2,8 @@
  * @file Hosted login pages
  * @description Identifier, password and TOTP steps of the staff login, the same steps for a
  * FIRST_OWNER invitation link, the setup of an invitee's account, plus the result and error
- * pages. Credentials are only ever entered here (root BRX-RS-UI-018, identity-auth IA-2).
+ * pages; and the login of the platform's administrators, which shares nothing with the staff's but
+ * the look. Credentials are only ever entered here (root BRX-RS-UI-018, identity-auth IA-2).
  */
 
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
@@ -11,14 +12,19 @@ import { HOSTED_LOGIN_NAMESPACE } from '../i18n/messages';
 import { useHostedLogin, type HostedLoginViewModel, type InvitationMode } from '../hooks/useHostedLogin';
 import type { HostedLoginRepository } from '../repositories/HostedLoginRepository';
 import type { HostedSetupRepository } from '../repositories/HostedSetupRepository';
+import type { PlatformLoginRepository } from '../repositories/PlatformLoginRepository';
+import type { AskPasskey } from '../passkey';
 import { renderQrCode, type QrCodeRenderer } from '../qrCode';
 import { hostedLoginTokens } from '../theme';
 import { Frame, primaryButtonStyle } from './Frame';
 import { HostedSetupFlow } from './HostedSetupFlow';
+import { PlatformLoginErrorPage, PlatformLoginPage } from './PlatformLogin';
 
 export interface HostedLoginAppProps {
   readonly repository: HostedLoginRepository;
   readonly setupRepository: HostedSetupRepository;
+  readonly platformRepository: PlatformLoginRepository;
+  readonly askPasskey: AskPasskey;
   readonly location: Pick<Location, 'pathname' | 'search' | 'origin'>;
   readonly navigate: (url: string) => void;
   /** One-time token of a setup or invitation link, already removed from the address bar. */
@@ -35,11 +41,20 @@ const INVITATION_ERRORS = new Set([
 ]);
 
 export function HostedLoginApp({
-  repository, setupRepository, location, navigate, linkToken = null, qrCode = renderQrCode,
+  repository, setupRepository, platformRepository, askPasskey, location, navigate, linkToken = null,
+  qrCode = renderQrCode,
 }: HostedLoginAppProps) {
+  const reason = new URLSearchParams(location.search).get('reason') ?? '';
+  const loginError = LOGIN_ERRORS.has(reason) ? reason : 'default';
+  if (location.pathname.startsWith('/auth/platform/error')) {
+    return <PlatformLoginErrorPage reason={loginError} navigate={navigate} />;
+  }
+  if (location.pathname.startsWith('/auth/platform/')) {
+    return <PlatformLoginPage repository={platformRepository} askPasskey={askPasskey} navigate={navigate}
+      origin={location.origin} />;
+  }
   if (location.pathname.startsWith('/auth/error')) {
-    const reason = new URLSearchParams(location.search).get('reason') ?? '';
-    return <LoginErrorPage reason={LOGIN_ERRORS.has(reason) ? reason : 'default'} />;
+    return <LoginErrorPage reason={loginError} />;
   }
   if (location.pathname.startsWith('/auth/signed-out')) {
     return <SignedOutPage />;

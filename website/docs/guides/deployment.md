@@ -608,6 +608,25 @@ at most 20 times, and one person chooses a tenant at most 10 times. All callers 
 the right password of one account. When they have, the host logs `event=identity.login.logins_exhausted`: a program signs
 in with that account, or, again, somebody else knows the password. Each host counts for itself, in memory.
 
+On the platform administrators' login one caller can have 20 refused answers in the same time, whoever they were for.
+Then the host logs `event=identity.platform_login.refusals_exhausted` with that caller's `source=` and refuses it until
+the time is over, even with the right passkey. Nobody's account is locked: an administrator signs in from elsewhere.
+
+### Passkeys Belong to a Domain
+
+Platform administrators sign in with a passkey, and a browser offers a passkey only to the site it was made for: the
+host name of `brix.identity-provider.issuer`.
+
+- Decide on the name before the first administrator registers a passkey. Under another name every passkey is useless,
+  and each administrator needs a new setup link.
+- To be free to move the console to another name below your domain, name the domain before that first passkey:
+  `brix.identity-provider.platform-console.rp-id: example.com` for `https://console.example.com`. Every site below that
+  domain can then ask for these passkeys, although the host takes no answer from another site than its own. A host whose
+  `rp-id` is neither the issuer's host name nor a domain above it does not start. Browsers refuse a domain under which
+  anybody can have a name, such as `com`.
+- An IP address has no passkeys, and neither has an address without HTTPS, except `localhost`. The host logs a warning
+  at its start when the issuer is one of these.
+
 ### Environment Variables
 
 The variables the examples name; a host's `application.yml` decides what they are called:

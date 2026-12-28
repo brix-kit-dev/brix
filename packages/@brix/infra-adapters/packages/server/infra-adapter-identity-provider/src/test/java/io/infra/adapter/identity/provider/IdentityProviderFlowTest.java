@@ -435,6 +435,23 @@ class IdentityProviderFlowTest {
                 .containsEntry("cid", TestCapabilities.MULTI_CONTEXT_B).containsEntry("mtype", "OWNER");
     }
 
+    /** The switch gives back the refresh token that it knows, and that one has just been replaced. Nobody stole it. */
+    @Test
+    void aSwitchThatMeetsARenewalKeepsTheLogin() {
+        Browser browser = loggedInAs(TestCapabilities.MULTI_EMAIL, "Clinic");
+        BffSession before = sessions.find(browser.cookies.get(BffCookies.SESSION)).orElseThrow();
+        String csrf = browser.get(ISSUER + "/bff/session").json().get("csrfToken").asString();
+        assertThat(tokenRequest("grant_type=refresh_token&refresh_token=" + before.refreshToken()).statusCode())
+                .isEqualTo(200);
+
+        Browser.Response started = browser.post(ISSUER + "/bff/switch",
+                "{\"contextId\":\"" + TestCapabilities.MULTI_CONTEXT_B + "\"}", "X-Brix-CSRF", csrf);
+        browser.get(browser.get(started.json().get("redirect").asString(), "Accept", "text/html").location());
+
+        assertThat(apiClaims(browser.get(ISSUER + "/api/test/whoami")))
+                .containsEntry("cid", TestCapabilities.MULTI_CONTEXT_B);
+    }
+
     @Test
     void contextsOfAnotherIdentityCanNeverBeSwitchedTo() {
         Browser browser = loggedInAs(TestCapabilities.MULTI_EMAIL, "Clinic");

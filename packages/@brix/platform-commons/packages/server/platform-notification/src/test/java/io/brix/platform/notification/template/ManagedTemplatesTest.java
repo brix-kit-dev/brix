@@ -1,0 +1,72 @@
+/*
+ * Copyright 2026 Brix Platform Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ */
+package io.brix.platform.notification.template;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import tools.jackson.databind.ObjectMapper;
+
+import io.runtime.sdk.capability.NotificationTemplateKeys;
+
+/** Every notification that the platform can send has its text, in both languages. */
+class ManagedTemplatesTest {
+
+    private final TemplateRepository templates =
+            new TemplateRepository(new ObjectMapper(), getClass().getClassLoader());
+    private final StrictTemplateRenderer renderer = new StrictTemplateRenderer();
+
+    static Stream<String> keys() {
+        return Arrays.stream(NotificationTemplateKeys.class.getFields()).map(key -> {
+            try {
+                return (String) key.get(null);
+            } catch (IllegalAccessException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+    }
+
+    @ParameterizedTest
+    @MethodSource("keys")
+    void aTextSaysTheSameInBothLanguages(String key) {
+        Set<String> variables = variables(key, "zh-CN");
+        assertEquals(variables, variables(key, "en-US"));
+
+        Map<String, String> values =
+                variables.stream().collect(Collectors.toMap(Function.identity(), name -> "value of " + name));
+        for (String locale : List.of("zh-CN", "en-US")) {
+            String body = renderer.render(key, templates.load(key, locale), values).body();
+            values.values().forEach(value -> assertTrue(body.contains(value), locale + " leaves out the " + value));
+        }
+    }
+
+    /** What the identity Owner names when it tells an administrator something. */
+    @Test
+    void theNoticesTakeWhatTheirSenderKnows() {
+        assertEquals(Set.of("time", "source", "passkey"),
+                variables(NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SIGNED_IN, "zh-CN"));
+        assertEquals(Set.of("time"),
+                variables(NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SESSION_ENDED, "zh-CN"));
+    }
+
+    private Set<String> variables(String key, String locale) {
+        return new TreeSet<>(templates.load(key, locale).variables());
+    }
+}

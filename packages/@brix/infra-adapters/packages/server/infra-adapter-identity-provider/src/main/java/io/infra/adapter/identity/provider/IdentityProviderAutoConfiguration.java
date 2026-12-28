@@ -9,11 +9,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Semaphore;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.SessionCookieConfig;
 import jakarta.servlet.SessionTrackingMode;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -83,6 +86,7 @@ import io.infra.adapter.identity.provider.login.HostedLoginController;
 import io.infra.adapter.identity.provider.login.HostedLoginPages;
 import io.infra.adapter.identity.provider.login.HostedSetupController;
 import io.infra.adapter.identity.provider.login.InvitationAcceptance;
+import io.infra.adapter.identity.provider.login.PlatformLoginController;
 import io.infra.adapter.identity.provider.support.ContextSwitchIntents;
 import io.infra.adapter.identity.provider.support.EncryptedStateStore;
 import io.infra.adapter.identity.provider.support.LoginSessionRevocations;
@@ -125,6 +129,11 @@ public class IdentityProviderAutoConfiguration {
             + "img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; "
             + "form-action 'self'; base-uri 'none'; object-src 'none'";
 
+    private static final Logger log = LoggerFactory.getLogger(IdentityProviderAutoConfiguration.class);
+    /** As the host of a URL: four numbers, or an IPv6 address in brackets. */
+    private static final Pattern IP_ADDRESS = Pattern.compile("[0-9.]+|\\[.*]");
+    /** The origins where a browser has passkeys: those with https, and the machine that it runs on. */
+    private static final Pattern SECURE = Pattern.compile("https://|http://([^/:]+\\.)?localhost(:\\d+)?$");
     private static final Clock CLOCK = Clock.systemUTC();
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final ClientSecretHash CLIENT_SECRETS = new ClientSecretHash();
@@ -198,8 +207,9 @@ public class IdentityProviderAutoConfiguration {
     @Bean
     OAuth2AuthorizationService identityProviderAuthorizations(EncryptedStateStore store,
                                                               RegisteredClientRepository clients,
-                                                              LoginSessionRevocations revocations) {
-        return new StateStoreAuthorizationService(store, clients, revocations);
+                                                              LoginSessionRevocations revocations,
+                                                              IdentityAccountCapability identities) {
+        return new StateStoreAuthorizationService(store, clients, revocations, identities);
     }
 
     @Bean
@@ -387,6 +397,20 @@ public class IdentityProviderAutoConfiguration {
     }
 
     @Bean
+    PlatformLoginController identityProviderPlatformLogin(IdentityAccountCapability identities,
+                                                          EncryptedStateStore store,
+                                                          IdentityProviderProperties properties) {
+        String issuer = properties.requireIssuerOrigin();
+        String rpId = properties.getPlatformConsole().requireRpId(issuer);
+        if (IP_ADDRESS.matcher(rpId).matches() || !SECURE.matcher(issuer).lookingAt()) {
+            log.warn("[IdentityProvider] no browser uses a passkey at {}, so platform administrators cannot sign in: "
+                    + "brix.identity-provider.issuer needs https and a domain name", issuer);
+        }
+        return new PlatformLoginController(identities, store, issuer, rpId,
+                properties.getLogin().requireThrottleWindow(), CLOCK);
+    }
+
+    @Bean
     HostedSetupController identityProviderHostedSetup(IdentityAccountCapability identities,
                                                       PasswordCapability passwords,
                                                       IdentityProviderProperties properties) {
@@ -435,8 +459,8 @@ public class IdentityProviderAutoConfiguration {
     }
 
     @Bean
-    PlatformBffController identityProviderPlatformBff(ConsoleBffs bffs) {
-        return new PlatformBffController(bffs.platform());
+    PlatformBffController identityProviderPlatformBff(ConsoleBffs bffs, IdentityAccountCapability identities) {
+        return new PlatformBffController(bffs.platform(), identities);
     }
 
     /** Runs before the Dispatcher's authentication step ({@code SecurityContextFilter}, order -100). */

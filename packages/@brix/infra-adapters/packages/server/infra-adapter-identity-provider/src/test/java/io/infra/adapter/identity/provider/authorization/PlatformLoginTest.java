@@ -36,7 +36,7 @@ class PlatformLoginTest {
         };
         Instant now = Instant.now();
         PlatformLogin.open(request(session), HostedLoginAuthentication.platform(7L, "admin", "admin@example.invalid",
-                "brix:aal2-phr", List.of("hwk", "user"), now, "sid-1"));
+                "brix:aal2-phr", List.of("hwk", "user"), now, "sid-1", "cGFzc2tleQ"));
 
         ExecutorService two = Executors.newFixedThreadPool(2);
         try {

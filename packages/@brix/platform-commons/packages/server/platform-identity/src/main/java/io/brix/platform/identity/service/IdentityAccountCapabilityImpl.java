@@ -139,6 +139,31 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
     }
 
     @Override
+    public void recordPlatformLoginRefusal(String credentialId, PlatformLoginRefusal reason, String clientIp) {
+        PlatformCredentials credentials = requirePlatformCredentials();
+        unitOfWork.required(() -> {
+            credentials.recordRefusal(credentialId, reason, clientIp);
+            return null;
+        });
+    }
+
+    @Override
+    public void recordPlatformSessionEnd(Long identityId, PlatformSessionEnd reason, String clientIp) {
+        PlatformCredentials credentials = requirePlatformCredentials();
+        unitOfWork.required(() -> {
+            credentials.recordSessionEnd(identityId, reason, clientIp);
+            return null;
+        });
+    }
+
+    private PlatformCredentials requirePlatformCredentials() {
+        if (platformCredentials == null) {
+            throw new UnsupportedOperationException("No platform credentials are kept here");
+        }
+        return platformCredentials;
+    }
+
+    @Override
     public Optional<CredentialSetupRecord> findCredentialSetup(String setupToken) {
         if (credentialSetup == null || isBlank(setupToken)) {
             return Optional.empty();

@@ -190,7 +190,7 @@ public class BffController {
 
     @PostMapping(path = "/logout", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, Object>> logout(HttpServletRequest request, HttpServletResponse response) {
-        ResponseEntity<Map<String, Object>> answer = bff.logout(request, response);
+        ResponseEntity<Map<String, Object>> answer = bff.logout(request, response, ended -> { });
         HttpSession loginSession = request.getSession(false);
         if (answer.getStatusCode().is2xxSuccessful() && loginSession != null) {
             loginSession.invalidate();

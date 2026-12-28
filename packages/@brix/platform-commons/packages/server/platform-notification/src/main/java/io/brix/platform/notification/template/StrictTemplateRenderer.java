@@ -45,8 +45,8 @@ public class StrictTemplateRenderer {
             throw invalid(templateKey);
         }
         return new RenderedTemplate(
-                replace(template.subject(), variables, templateKey),
-                replace(template.body(), variables, templateKey));
+                replace(template.subject(), variables),
+                replace(template.body(), variables));
     }
 
     private static void validateTemplateShape(String templateKey, NotificationTemplate template) {
@@ -91,17 +91,16 @@ public class StrictTemplateRenderer {
                 throw invalid(templateKey);
             }
         }
-    }
-
-    private static String replace(String value, Map<String, String> variables, String templateKey) {
-        String rendered = value;
-        for (Map.Entry<String, String> entry : variables.entrySet()) {
-            rendered = rendered.replace("{{" + entry.getKey() + "}}", entry.getValue());
-        }
-        if (rendered.contains("{{") || rendered.contains("}}")) {
+        String text = PLACEHOLDER.matcher(value).replaceAll("");
+        if (text.contains("{{") || text.contains("}}")) {
             throw invalid(templateKey);
         }
-        return rendered;
+    }
+
+    /** Puts every value in as it is: what a person typed may look like a placeholder, and it is none. */
+    private static String replace(String value, Map<String, String> variables) {
+        return PLACEHOLDER.matcher(value)
+                .replaceAll(found -> Matcher.quoteReplacement(variables.get(found.group(1))));
     }
 
     private static boolean containsHtml(String value) {
