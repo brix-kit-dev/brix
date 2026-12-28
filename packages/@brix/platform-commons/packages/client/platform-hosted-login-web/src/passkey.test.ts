@@ -83,7 +83,7 @@ const CREATION: PasskeyCreation = {
   rp: { id: 'platform.example.test', name: 'platform.example.test' },
   user: { id: 'AQI', name: 'admin@example.test', displayName: 'admin@example.test' },
   challenge: toBase64Url(Uint8Array.of(251, 255, 0, 1).buffer),
-  pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+  pubKeyCredParams: [{ type: 'public-key', alg: -35 }, { type: 'public-key', alg: -7 }],
   timeout: 300_000,
   excludeCredentials: [{ type: 'public-key', id: '-vv8', transports: ['usb'] }],
   authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
@@ -144,6 +144,7 @@ describe('createPasskey', () => {
     ['InvalidStateError', 'already_registered'],
     ['NotAllowedError', 'cancelled'],
     ['ConstraintError', 'cancelled'],
+    ['NotSupportedError', 'cancelled'],
     ['SecurityError', 'wrong_address'],
   ])('tells a %s apart as %s', async (name, failure) => {
     browser(async () => {

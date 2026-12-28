@@ -138,6 +138,24 @@ class PlatformAccountPageTest {
         assertThat(new Page().signIn(key).has("onlyPasskey")).as("two are enough").isFalse();
     }
 
+    /** The device takes one of them, and which one is not up to the page. */
+    @Test
+    void whateverThePageAsksForSignsIn() {
+        Page page = new Page();
+        page.signIn(laptop);
+        List<Integer> asked = page.challenge().get("pubKeyCredParams").findValues("alg").stream()
+                .map(JsonNode::asInt).toList();
+        assertThat(asked).containsExactly(-35, -8, -7, -257);
+
+        for (int number : asked) {
+            TestPasskey.Algorithm algorithm = TestPasskey.Algorithm.of(number);
+            TestPasskey key = new TestPasskey("localhost", ISSUER, 0, algorithm);
+            assertThat(page.add(page.challenge(), key, algorithm.name()).status()).as("%s is taken", algorithm)
+                    .isEqualTo(200);
+            assertThat(new Page().signIn(key).get("continueUrl").asString()).as("%s signs in", algorithm).isNotEmpty();
+        }
+    }
+
     /** The console goes on with the login that the page was opened with; the page uses none up. */
     @Test
     void theLoginStillOpensTheConsoleAfterwards() {

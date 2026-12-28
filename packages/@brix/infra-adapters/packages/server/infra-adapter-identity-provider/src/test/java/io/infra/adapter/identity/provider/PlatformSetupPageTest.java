@@ -123,7 +123,8 @@ class PlatformSetupPageTest {
         assertThat(asked.get("attestation").asString()).isEqualTo("none");
         assertThat(asked.get("timeout").asLong()).isEqualTo(300_000);
         assertThat(asked.get("excludeCredentials")).isEmpty();
-        assertThat(asked.get("pubKeyCredParams").findValues("alg").toString()).contains("-7").contains("-257");
+        assertThat(asked.get("pubKeyCredParams").findValues("alg")).extracting(JsonNode::asInt)
+                .as("P-384 first, for whatever can make it").containsExactly(-35, -8, -7, -257);
         TestPasskey laptop = passkey(TestPasskey.SYNCHRONIZED);
         assertThat(page.made(asked, laptop, " Laptop ").at("/passkeys/0").asString()).isEqualTo("Laptop");
 
@@ -131,7 +132,7 @@ class PlatformSetupPageTest {
         assertThat(second.at("/excludeCredentials/0/id").asString()).as("not on the same device again")
                 .isEqualTo(laptop.credentialId);
         assertThat(second.get("challenge")).isNotEqualTo(asked.get("challenge"));
-        TestPasskey key = passkey(0);
+        TestPasskey key = new TestPasskey("localhost", ISSUER, 0, TestPasskey.Algorithm.ES384);
         key.transports = List.of("usb", "one-that-comes-later", "no transport");
         key.counter = 7;
         assertThat(page.made(second, key, "Security key").get("passkeys")).hasSize(2);
@@ -293,6 +294,10 @@ class PlatformSetupPageTest {
         renamed.put("id", passkey(0).credentialId);
         assertRefused("another name than the passkey's own", page, renamed);
 
+        TestPasskey unasked = new TestPasskey("localhost", ISSUER, 0, TestPasskey.Algorithm.ES512);
+        assertRefused("an algorithm that the page did not ask for", page,
+                page.request(page.challenge(), unasked, "Laptop"));
+
         JsonNode first = page.challenge();
         page.challenge();
         assertRefused("for a challenge that was replaced", page, page.request(first, passkey, "Laptop"));
@@ -306,7 +311,7 @@ class PlatformSetupPageTest {
         assertThat(page.post("/passkey", good).status()).as("the wrong labels cost no challenge").isEqualTo(200);
         assertRefused("the same again", page, good);
         assertThat(output.getAll().split("event=identity.platform_setup.passkey_refused identity="
-                + TestCapabilities.ADMIN_ID + " source=" + page.browser.address, -1)).hasSize(9);
+                + TestCapabilities.ADMIN_ID + " source=" + page.browser.address, -1)).hasSize(10);
     }
 
     private static void assertRefused(String what, Page page, Map<String, Object> request) {

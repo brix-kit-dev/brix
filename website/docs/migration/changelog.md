@@ -369,6 +369,9 @@ All notable changes to Brix Framework are documented here.
     with other codes. A link that is opened again begins anew, and the tab that began before is told so.
   - Whoever has pressed the last button gets no other codes, also when its answer was lost: every further step first
     finds out whether that setup is complete, so the codes that the person has stored are the ones that work.
+  - This page and the account page ask for a passkey with ES384 (P-384) first, then with EdDSA, ES256 or RS256. Newer
+    security keys make ES384; the passkeys that Apple and Google keep are ES256. The order is a wish: Safari has a
+    security key make ES256 all the same. A passkey keeps what it was made with, so a stronger one is a new one.
   - `IdentityAccountCapability.openPlatformSetup(...)`, `newPlatformRecoveryCodes()` and `completePlatformSetup(...)`
     are what the page asks the identity Owner. It checks the link, the person and the grant at both ends, and records
     every link that it refuses. An identity module without them takes no link.

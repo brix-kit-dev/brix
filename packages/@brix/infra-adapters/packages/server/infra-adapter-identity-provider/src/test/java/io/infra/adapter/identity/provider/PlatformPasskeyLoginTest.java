@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
@@ -181,19 +182,22 @@ class PlatformPasskeyLoginTest {
         assertThat(answers).hasSize(9).containsOnly("{\"error\":\"login_refused\"}");
     }
 
-    /** With the registered passkey's name on another key's signature. */
-    @Test
-    void anotherKeysSignatureIsRefused() {
-        TestPasskey other = new TestPasskey("localhost", ISSUER, TestPasskey.SYNCHRONIZED);
-        other.namedOwner = passkey.userHandle;
+    /** Whatever it was made of when it was registered, also what no page asks for today. */
+    @ParameterizedTest
+    @EnumSource(TestPasskey.Algorithm.class)
+    void aPasskeySignsInWithItsOwnKeyOnly(TestPasskey.Algorithm algorithm) {
+        TestPasskey own = registered(TestPasskey.SYNCHRONIZED, algorithm);
+        TestPasskey other = new TestPasskey("localhost", ISSUER, TestPasskey.SYNCHRONIZED, algorithm);
+        other.namedOwner = own.userHandle;
         Browser browser = newBrowser();
         JsonNode asked = browser.get(LOGIN).json();
         String forged = other.sign(asked.at("/publicKey/challenge").asString())
-                .replace(other.credentialId, passkey.credentialId);
+                .replace(other.credentialId, own.credentialId);
 
         assertThat(post(browser, asked, forged).status()).isEqualTo(401);
-        assertThat(identities.platformAudit).endsWith("refused " + passkey.credentialId + " SIGNATURE_INVALID "
+        assertThat(identities.platformAudit).endsWith("refused " + own.credentialId + " SIGNATURE_INVALID "
                 + browser.address);
+        signIn(browser, own);
     }
 
     /** A synchronized passkey counts nothing, so only the challenge tells a second answer from the first. */
@@ -397,7 +401,11 @@ class PlatformPasskeyLoginTest {
     }
 
     private TestPasskey registered(int kind) {
-        TestPasskey made = new TestPasskey("localhost", ISSUER, kind);
+        return registered(kind, TestPasskey.Algorithm.ES256);
+    }
+
+    private TestPasskey registered(int kind, TestPasskey.Algorithm algorithm) {
+        TestPasskey made = new TestPasskey("localhost", ISSUER, kind, algorithm);
         identities.passkeys.put(made.credentialId, made.registeredFor(TestCapabilities.ADMIN_ID));
         return made;
     }

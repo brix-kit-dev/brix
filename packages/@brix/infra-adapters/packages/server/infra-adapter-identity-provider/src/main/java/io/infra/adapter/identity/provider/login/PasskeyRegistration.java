@@ -129,8 +129,10 @@ final class PasskeyRegistration {
                 .user(ImmutablePublicKeyCredentialUserEntity.builder().id(Bytes.fromBase64(userHandle)).name(email)
                         .displayName(email).build())
                 .challenge(Bytes.random())
-                .pubKeyCredParams(PublicKeyCredentialParameters.EdDSA, PublicKeyCredentialParameters.ES256,
-                        PublicKeyCredentialParameters.RS256)
+                // By preference, and a passkey keeps what it was made with: newer security keys make ES384, what Apple
+                // and Google keep is ES256. The order is a wish: Safari has a security key make ES256 all the same.
+                .pubKeyCredParams(PublicKeyCredentialParameters.ES384, PublicKeyCredentialParameters.EdDSA,
+                        PublicKeyCredentialParameters.ES256, PublicKeyCredentialParameters.RS256)
                 .timeout(PlatformLoginController.TIME_TO_SIGN)
                 .excludeCredentials(known)
                 .authenticatorSelection(AuthenticatorSelectionCriteria.builder()
