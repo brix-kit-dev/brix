@@ -3,7 +3,7 @@ package io.infra.adapter.identity.provider.support;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.Objects;
+import java.util.List;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -31,23 +31,24 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public final class ProtocolRateLimitFilter extends OncePerRequestFilter {
 
     private final SourceRateLimiter limiter;
-    private final String bffAuthorization;
+    private final List<String> bffAuthorizations;
 
     /**
      * Creates the filter.
      *
      * @param requestsPerMinute how many requests a source may send in a minute
-     * @param bffAuthorization the {@code Authorization} of the BFF's token requests
+     * @param bffAuthorizations the {@code Authorization} of the BFF's token requests, one for each console
      */
-    public ProtocolRateLimitFilter(int requestsPerMinute, String bffAuthorization) {
+    public ProtocolRateLimitFilter(int requestsPerMinute, List<String> bffAuthorizations) {
         this.limiter = new SourceRateLimiter(requestsPerMinute, Duration.ofMinutes(1));
-        this.bffAuthorization = Objects.requireNonNull(bffAuthorization, "bffAuthorization must not be null");
+        this.bffAuthorizations = List.copyOf(bffAuthorizations);
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        if (Secrets.matches(bffAuthorization, request.getHeader(HttpHeaders.AUTHORIZATION))) {
+        String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
+        if (bffAuthorizations.stream().anyMatch(own -> Secrets.matches(own, authorization))) {
             AnswerBy.begin(request.getParameter(AnswerBy.PARAMETER));
             try {
                 if (AnswerBy.passed()) {

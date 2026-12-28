@@ -62,8 +62,12 @@ class SessionRenewalTest {
         registry.add("brix.identity-provider.tenant-console.client-secret", () -> SECRET);
     }
 
-    @Autowired
     BffSessionStore sessions;
+
+    @Autowired
+    void sessionsOf(IdentityProviderAutoConfiguration.ConsoleBffs bffs) {
+        sessions = bffs.tenant().sessions();
+    }
 
     @Autowired
     OAuth2AuthorizationService authorizations;

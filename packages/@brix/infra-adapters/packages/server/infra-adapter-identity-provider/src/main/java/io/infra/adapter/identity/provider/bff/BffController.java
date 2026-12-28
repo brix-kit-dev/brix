@@ -1,15 +1,10 @@
 package io.infra.adapter.identity.provider.bff;
 
-import java.net.URI;
-import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.regex.Pattern;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -17,7 +12,6 @@ import jakarta.servlet.http.HttpSession;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -30,10 +24,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import io.infra.adapter.identity.provider.IdentityProviderProperties;
-import io.infra.adapter.identity.provider.authorization.HostedLoginSessionFilter;
+import io.infra.adapter.identity.provider.bff.BffSession.TenantContext;
 import io.infra.adapter.identity.provider.support.ContextSwitchIntents;
-import io.infra.adapter.identity.provider.support.LoginSessionRevocations;
 import io.infra.adapter.identity.provider.support.Secrets;
 import io.runtime.sdk.capability.TenantAccessCapability;
 import io.runtime.sdk.capability.TenantAccessCapability.DiscoveryContext;
@@ -57,6 +49,7 @@ import io.runtime.sdk.capability.TenantAccessCapability.TenantMembershipRecord;
  * </ul>
  *
  * @since 3.2.0
+ * @see PlatformBffController
  */
 @RestController
 @RequestMapping("/bff")
@@ -66,45 +59,32 @@ public class BffController {
     public static final String CSRF_HEADER = "X-Brix-CSRF";
 
     private static final Logger audit = LoggerFactory.getLogger("brix.identity.audit");
-    private static final Duration LOGIN_BINDING_TTL = Duration.ofMinutes(10);
-    private static final Pattern SAFE_PATH = Pattern.compile("^/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*(\\?[A-Za-z0-9._~!$&'()*+,;=:@%/?-]*)?$");
-    private static final Pattern ERROR_CODE = Pattern.compile("^[a-z_]{1,64}$");
 
-    private final BffSessionStore sessions;
-    private final BffTokenClient tokens;
-    private final BffTokenRefresher refresher;
+    private final ConsoleBff bff;
     private final TenantAccessCapability tenants;
-    private final LoginSessionRevocations revocations;
     private final ContextSwitchIntents switchIntents;
-    private final IdentityProviderProperties properties;
-    private final String issuer;
-    private final Clock clock;
+    private final String contextPath;
 
-    public BffController(BffSessionStore sessions, BffTokenClient tokens, BffTokenRefresher refresher,
-                         TenantAccessCapability tenants, LoginSessionRevocations revocations,
-                         ContextSwitchIntents switchIntents, IdentityProviderProperties properties, Clock clock) {
-        this.sessions = Objects.requireNonNull(sessions, "sessions must not be null");
-        this.tokens = Objects.requireNonNull(tokens, "tokens must not be null");
-        this.refresher = Objects.requireNonNull(refresher, "refresher must not be null");
+    /**
+     * Creates the endpoints.
+     *
+     * @param bff           the tenant console's BFF
+     * @param tenants       the tenants that an identity works for
+     * @param switchIntents which switches the authorization endpoint may carry out
+     * @param contextPath   the tenant Owner's API that answers the effective permissions of a session
+     */
+    public BffController(ConsoleBff bff, TenantAccessCapability tenants, ContextSwitchIntents switchIntents,
+                         String contextPath) {
+        this.bff = Objects.requireNonNull(bff, "bff must not be null");
         this.tenants = Objects.requireNonNull(tenants, "tenants must not be null");
-        this.revocations = Objects.requireNonNull(revocations, "revocations must not be null");
         this.switchIntents = Objects.requireNonNull(switchIntents, "switchIntents must not be null");
-        this.properties = Objects.requireNonNull(properties, "properties must not be null");
-        this.issuer = properties.requireIssuerOrigin();
-        this.clock = Objects.requireNonNull(clock, "clock must not be null");
+        this.contextPath = Objects.requireNonNull(contextPath, "contextPath must not be null");
     }
 
     @GetMapping("/login")
     public ResponseEntity<Void> login(@RequestParam(name = "returnTo", required = false) String returnTo,
                                       HttpServletResponse response) {
-        String state = Secrets.randomToken(32);
-        String nonce = Secrets.randomToken(32);
-        String codeVerifier = Secrets.randomToken(48);
-        String binding = Secrets.randomToken(32);
-        sessions.savePending(state, new PendingLogin(codeVerifier, nonce, safeReturnTo(returnTo),
-                Secrets.sha256(binding), clock.instant().getEpochSecond()));
-        BffCookies.write(response, BffCookies.LOGIN_BINDING, binding, LOGIN_BINDING_TTL, "Lax");
-        return redirect(tokens.authorizationRequest(state, nonce, codeVerifier).getAuthorizationRequestUri());
+        return bff.login(returnTo, response);
     }
 
     @GetMapping("/callback")
@@ -112,74 +92,17 @@ public class BffController {
                                          @RequestParam(name = "state", required = false) String state,
                                          @RequestParam(name = "error", required = false) String error,
                                          HttpServletRequest request, HttpServletResponse response) {
-        Optional<PendingLogin> pending = sessions.takePending(state);
-        Optional<String> binding = BffCookies.read(request, BffCookies.LOGIN_BINDING);
-        BffCookies.clear(response, BffCookies.LOGIN_BINDING, "Lax");
-        if (error != null) {
-            audit.info("event=identity.bff.login_failed reason=authorization_error error={}", errorCode(error));
-            if ("login_required".equals(error) && pending.isPresent()) {
-                // A silent switch found no login session: log in again and return to the same page.
-                return redirect(issuer + "/bff/login?returnTo="
-                        + java.net.URLEncoder.encode(pending.get().returnTo(), java.nio.charset.StandardCharsets.UTF_8));
-            }
-            return failure(errorCode(error));
-        }
-        if (pending.isEmpty() || code == null) {
-            return failure("login_expired");
-        }
-        if (binding.isEmpty() || !Secrets.matches(pending.get().browserBinding(), Secrets.sha256(binding.get()))) {
-            audit.warn("event=identity.bff.login_failed reason=browser_binding_mismatch source={}",
-                    request.getRemoteAddr());
-            return failure("login_expired");
-        }
-        BffTokenClient.TokenSet tokenSet;
-        try {
-            tokenSet = tokens.exchange(pending.get(), state, code);
-        } catch (RuntimeException e) {
-            audit.warn("event=identity.bff.login_failed reason=token_exchange error={}", e.getClass().getSimpleName());
-            return failure("token_exchange_failed");
-        }
-        Jwt idToken = tokenSet.idToken();
-        Optional<TenantMembershipRecord> membership = tenantOf(idToken)
+        return bff.callback(code, state, error, request, response, this::contextOf);
+    }
+
+    /** The context that the login selected, while the identity is still a member there. */
+    private Optional<TenantContext> contextOf(Jwt idToken, PendingLogin login) {
+        String target = login.targetContextId();
+        return tenantOf(idToken)
                 .flatMap(tenantId -> tenants.findMembershipByContext(tenantId, idToken.getClaimAsString("cid")))
-                .filter(record -> String.valueOf(record.identityId()).equals(idToken.getSubject()));
-        String target = pending.get().targetContextId();
-        if (membership.isEmpty() || (target != null && !target.equals(membership.get().contextId()))) {
-            revokeQuietly(tokenSet.refreshToken());
-            return failure("context_unavailable");
-        }
-        // The new session replaces this browser's previous one; its token family ends with it.
-        Optional<String> previousId = BffCookies.read(request, BffCookies.SESSION);
-        previousId.flatMap(sessions::find).ifPresent(previous -> revokeQuietly(previous.refreshToken()));
-        previousId.ifPresent(sessions::delete);
-        Instant now = clock.instant();
-        BffSession session = new BffSession(
-                Secrets.randomToken(32),
-                now.getEpochSecond(),
-                now.plus(properties.getSession().getAbsoluteTimeout()).getEpochSecond(),
-                now.getEpochSecond(),
-                tokenSet.accessToken(),
-                tokenSet.accessTokenExpiresAt(),
-                tokenSet.refreshToken(),
-                idToken.getTokenValue(),
-                idToken.getSubject(),
-                idToken.getClaimAsString("email"),
-                idToken.getClaimAsString("preferred_username"),
-                idToken.getClaimAsString("ctx"),
-                membership.get().contextId(),
-                String.valueOf(membership.get().tenantId()),
-                membership.get().tenantName(),
-                membership.get().memberType(),
-                idToken.getClaimAsString("acr"),
-                idToken.getClaimAsStringList("amr"),
-                idToken.getClaimAsInstant("auth_time") == null ? now.getEpochSecond()
-                        : idToken.getClaimAsInstant("auth_time").getEpochSecond(),
-                idToken.getClaimAsString("sid"));
-        String sessionId = sessions.create(session);
-        BffCookies.write(response, BffCookies.SESSION, sessionId, Duration.ofSeconds(-1), "Strict");
-        audit.info("event=identity.bff.session_created identity={} tenant={} acr={} switch={}",
-                session.subject(), session.tenantId(), session.acr(), target != null);
-        return redirect(issuer + pending.get().returnTo());
+                .filter(membership -> String.valueOf(membership.identityId()).equals(idToken.getSubject()))
+                .filter(membership -> target == null || target.equals(membership.contextId()))
+                .map(TenantContext::of);
     }
 
     /**
@@ -192,7 +115,7 @@ public class BffController {
     public ResponseEntity<Map<String, Object>> switchContext(@RequestBody(required = false) SwitchRequest body,
                                                              HttpServletRequest request,
                                                              HttpServletResponse response) {
-        Optional<BffSession> found = BffCookies.read(request, BffCookies.SESSION).flatMap(sessions::find);
+        Optional<BffSession> found = bff.stored(request);
         if (found.isEmpty()) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "session_required"));
         }
@@ -208,58 +131,30 @@ public class BffController {
             audit.warn("event=identity.bff.switch_denied identity={}", session.subject());
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "context_not_available"));
         }
-        String state = Secrets.randomToken(32);
-        String nonce = Secrets.randomToken(32);
-        String codeVerifier = Secrets.randomToken(48);
-        String binding = Secrets.randomToken(32);
-        sessions.savePending(state, new PendingLogin(codeVerifier, nonce, safeReturnTo(body.returnTo()),
-                Secrets.sha256(binding), clock.instant().getEpochSecond(), target));
-        BffCookies.write(response, BffCookies.LOGIN_BINDING, binding, LOGIN_BINDING_TTL, "Lax");
+        String redirect = bff.start(body.returnTo(), target, response);
         switchIntents.expect(session.sid(), target, targetMembership.get().tenantId());
-        String redirect = tokens.authorizationRequest(state, nonce, codeVerifier,
-                Map.of("prompt", "none", HostedLoginSessionFilter.CONTEXT_PARAMETER, target))
-                .getAuthorizationRequestUri();
         return ResponseEntity.ok(Map.of("redirect", redirect));
     }
 
-    /** The session is alive, but its access token has run out and cannot be renewed for now. */
     @ExceptionHandler(BffTokenRefresher.RenewalUnavailableException.class)
     ResponseEntity<Map<String, Object>> renewalUnavailable() {
-        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                .header(HttpHeaders.RETRY_AFTER, String.valueOf(BffTokenRefresher.PAUSE.toSeconds()))
-                .body(Map.of("error", "temporarily_unavailable"));
+        return ConsoleBff.renewalUnavailable();
     }
 
     @GetMapping(path = "/session", produces = MediaType.APPLICATION_JSON_VALUE)
     public Map<String, Object> session(HttpServletRequest request, HttpServletResponse response) {
-        Optional<String> id = BffCookies.read(request, BffCookies.SESSION);
-        Optional<BffSession> found = id.flatMap(sessions::find)
-                .flatMap(stored -> refresher.currentTokens(id.get(), stored));
+        Optional<BffSession> found = bff.current(request, response);
         if (found.isEmpty()) {
-            id.ifPresent(stale -> BffCookies.clear(response, BffCookies.SESSION, "Strict"));
             return Map.of("authenticated", false);
         }
         BffSession session = found.get();
-        Map<String, Object> identity = new LinkedHashMap<>();
-        identity.put("id", session.subject());
-        identity.put("email", session.email());
-        identity.put("username", session.username());
         Map<String, Object> context = new LinkedHashMap<>();
         context.put("kind", session.contextKind());
         context.put("tenantId", session.tenantId());
         context.put("tenantName", session.tenantName());
         context.put("contextId", session.contextId());
         context.put("memberType", session.memberType());
-        Map<String, Object> authentication = new LinkedHashMap<>();
-        authentication.put("acr", session.acr());
-        authentication.put("amr", session.amr() == null ? List.of() : session.amr());
-        authentication.put("authTime", Instant.ofEpochSecond(session.authTime()).toString());
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("authenticated", true);
-        body.put("csrfToken", session.csrfToken());
-        body.put("identity", identity);
-        body.put("context", context);
-        body.put("permissions", effectivePermissions(session));
+        Map<String, Object> body = ConsoleBff.describe(session, context, effectivePermissions(session));
         body.put("contexts", activeMemberships(session.subject(), request).stream().map(membership -> {
             Map<String, Object> option = new LinkedHashMap<>();
             option.put("contextId", membership.contextId());
@@ -271,8 +166,6 @@ public class BffController {
             option.put("current", membership.contextId().equals(session.contextId()));
             return option;
         }).toList());
-        body.put("authentication", authentication);
-        body.put("expiresAt", Instant.ofEpochSecond(session.absoluteExpiresAt()).toString());
         return body;
     }
 
@@ -284,8 +177,7 @@ public class BffController {
      */
     private List<String> effectivePermissions(BffSession session) {
         try {
-            Object permissions = tokens.callApi(properties.getTenantConsole().getContextPath(), session.accessToken())
-                    .get("permissions");
+            Object permissions = bff.tokens().callApi(contextPath, session.accessToken()).get("permissions");
             if (permissions instanceof List<?> values) {
                 return values.stream().filter(String.class::isInstance).map(String.class::cast).sorted().toList();
             }
@@ -298,23 +190,12 @@ public class BffController {
 
     @PostMapping(path = "/logout", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, Object>> logout(HttpServletRequest request, HttpServletResponse response) {
-        Optional<String> id = BffCookies.read(request, BffCookies.SESSION);
-        Optional<BffSession> found = id.flatMap(sessions::find);
-        if (found.isPresent()) {
-            if (!Secrets.matches(found.get().csrfToken(), request.getHeader(CSRF_HEADER))) {
-                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "csrf_invalid"));
-            }
-            revokeQuietly(found.get().refreshToken());
-            revocations.revoke(found.get().sid());
-            sessions.delete(id.get());
-            audit.info("event=identity.bff.logout identity={}", found.get().subject());
-        }
+        ResponseEntity<Map<String, Object>> answer = bff.logout(request, response);
         HttpSession loginSession = request.getSession(false);
-        if (loginSession != null) {
+        if (answer.getStatusCode().is2xxSuccessful() && loginSession != null) {
             loginSession.invalidate();
         }
-        id.ifPresent(value -> BffCookies.clear(response, BffCookies.SESSION, "Strict"));
-        return ResponseEntity.ok(Map.of("loggedOut", true));
+        return answer;
     }
 
     /** The tenant the ID token's context belongs to ({@code tid}). */
@@ -336,44 +217,6 @@ public class BffController {
         } catch (NumberFormatException e) {
             return List.of();
         }
-    }
-
-    /** Revocation is best effort: the server-side session is deleted either way. */
-    private void revokeQuietly(String refreshToken) {
-        if (refreshToken == null) {
-            return;
-        }
-        try {
-            tokens.revoke(refreshToken);
-        } catch (RuntimeException e) {
-            audit.warn("event=identity.bff.revoke_failed error={}", e.getClass().getSimpleName());
-        }
-    }
-
-    /** Return paths stay on this origin, under the console path (no open redirect). */
-    String safeReturnTo(String returnTo) {
-        String appPath = properties.getTenantConsole().getAppPath();
-        if (returnTo == null || returnTo.isBlank() || returnTo.length() > 512 || returnTo.startsWith("//")
-                || returnTo.contains("\\") || !SAFE_PATH.matcher(returnTo).matches()) {
-            return appPath;
-        }
-        String path = returnTo.contains("?") ? returnTo.substring(0, returnTo.indexOf('?')) : returnTo;
-        if (path.contains("/../") || path.endsWith("/..") || !(path.equals(appPath) || path.startsWith(appPath + "/"))) {
-            return appPath;
-        }
-        return returnTo;
-    }
-
-    private ResponseEntity<Void> failure(String reason) {
-        return redirect(issuer + "/auth/error?reason=" + reason);
-    }
-
-    private static String errorCode(String error) {
-        return ERROR_CODE.matcher(error).matches() ? error : "authorization_failed";
-    }
-
-    private static ResponseEntity<Void> redirect(String location) {
-        return ResponseEntity.status(HttpStatus.FOUND).location(URI.create(location)).build();
     }
 
     /** Target of a context switch and the console page to return to. */

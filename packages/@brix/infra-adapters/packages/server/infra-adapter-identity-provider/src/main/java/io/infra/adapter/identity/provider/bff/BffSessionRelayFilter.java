@@ -29,34 +29,50 @@ import io.infra.adapter.identity.provider.support.Secrets;
  * session's access token is handed to the Dispatcher's authentication step inside this
  * process, which validates it like any other token ({@code BRX-RS-SECURITY-004}).
  *
+ * <p>A browser can be signed in to both consoles, so the path says which session a request is of:
+ * below {@code /api/platform/} the platform console's, everywhere else the tenant console's. No
+ * token opens the other's endpoints (super-admin {@code BRX-SA-AUTH-002}).</p>
+ *
  * <p>Requests that already carry an {@code Authorization} header keep it (the exempted
- * legacy platform console, EX-2026-002). Requests without a live session continue without
- * credentials, so protected endpoints answer 401 as before. A request of a live session whose
- * access token cannot be renewed for now is answered 503 here.</p>
+ * legacy platform console, EX-2026-002), and that console's login has no session at all.
+ * Requests without a live session continue without credentials, so protected endpoints answer
+ * 401 as before. A request of a live session whose access token cannot be renewed for now is
+ * answered 503 here.</p>
  *
  * @since 3.2.0
  */
 public final class BffSessionRelayFilter extends OncePerRequestFilter {
 
     private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
+    private static final String PLATFORM = "/api/platform/";
+    /** The legacy console's login, whose pages know nothing of a session or its CSRF token. */
+    private static final String LEGACY_PLATFORM_LOGIN = "/api/platform/auth/";
 
-    private final BffSessionStore sessions;
-    private final BffTokenRefresher refresher;
+    private final ConsoleBff tenant;
+    private final ConsoleBff platform;
 
-    public BffSessionRelayFilter(BffSessionStore sessions, BffTokenRefresher refresher) {
-        this.sessions = Objects.requireNonNull(sessions, "sessions must not be null");
-        this.refresher = Objects.requireNonNull(refresher, "refresher must not be null");
+    /**
+     * Creates the filter.
+     *
+     * @param tenant   the tenant console's BFF
+     * @param platform the platform console's BFF
+     */
+    public BffSessionRelayFilter(ConsoleBff tenant, ConsoleBff platform) {
+        this.tenant = Objects.requireNonNull(tenant, "tenant must not be null");
+        this.platform = Objects.requireNonNull(platform, "platform must not be null");
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        if (request.getHeader(HttpHeaders.AUTHORIZATION) != null) {
+        // As the Dispatcher reads it, which publishes no endpoint for any other spelling of a path.
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        if (request.getHeader(HttpHeaders.AUTHORIZATION) != null || path.startsWith(LEGACY_PLATFORM_LOGIN)) {
             chain.doFilter(request, response);
             return;
         }
-        Optional<String> sessionId = BffCookies.read(request, BffCookies.SESSION);
-        Optional<BffSession> session = sessionId.flatMap(sessions::find);
+        ConsoleBff bff = path.startsWith(PLATFORM) ? platform : tenant;
+        Optional<BffSession> session = bff.stored(request);
         if (session.isEmpty()) {
             chain.doFilter(request, response);
             return;
@@ -68,14 +84,13 @@ public final class BffSessionRelayFilter extends OncePerRequestFilter {
         }
         Optional<BffSession> current;
         try {
-            current = refresher.currentTokens(sessionId.get(), session.get());
+            current = bff.usable(session.get(), request, response);
         } catch (BffTokenRefresher.RenewalUnavailableException e) {
             response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(BffTokenRefresher.PAUSE.toSeconds()));
             refuse(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "BFF_RENEWAL_UNAVAILABLE", e.getMessage());
             return;
         }
         if (current.isEmpty()) {
-            BffCookies.clear(response, BffCookies.SESSION, "Strict");
             chain.doFilter(request, response);
             return;
         }

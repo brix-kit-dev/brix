@@ -307,6 +307,19 @@ All notable changes to Brix Framework are documented here.
     A host with an issuer of its own implements it; the default refuses.
   - New settings under `brix.identity-provider.platform-console`: `client-secret`, which the host makes up at each start
     unless it is set, and `absolute-timeout` (12 hours), after which an administrator signs in again.
+- **The platform console has a session of its own at the BFF** (identity-auth §8 and §12, super-admin BRX-SA-SEC-014).
+  `GET /bff/platform/login`, `/bff/platform/callback` and `/bff/platform/session` and `POST /bff/platform/logout` do for
+  administrators what `/bff/**` does for staff. The browser gets the cookie `__Host-brix-platform-session` and a CSRF
+  token, never an access, refresh or ID token. The session ends after 30 minutes without use, and after 12 hours anyway.
+  A logout ends it with its refresh token and its login, and leaves a staff login of the same browser alone. The login
+  page is not there yet: the console signs in as before.
+  - A browser can be signed in to both consoles, so the path of a request says which session it is of: below
+    `/api/platform/` the platform console's, everywhere else the tenant console's. A staff session does not reach
+    `/api/platform/**` any more: such a request is answered 401, no longer 403.
+  - New settings under `brix.identity-provider.platform-console`: `idle-timeout` (30 minutes) and `app-path`
+    (`/platform`), where a login lands or below.
+  - The log lines `identity.bff.session_created`, `identity.bff.login_failed` and `identity.bff.logout` name the
+    `client`.
 
 ### 🔄 Changed
 
@@ -2751,6 +2764,9 @@ All notable changes to Brix Framework are documented here.
     unless another plugin's handler asked it. Change nothing outside from either place, such as a payment.
   - A host that makes an `ExternalHttpRuntime` itself says whether a unit of work is open
     (`OwnerPersistenceProvider.inUnitOfWork()`, new).
+- **A request that is under way does not undo a logout** (identity-auth BRX-IA-SESSION-005). It wrote the session back
+  when it had renewed the tokens or recorded the session's use, also when a logout had removed the session in between.
+  Whoever still had the cookie's value could go on until the access token ran out, 15 minutes at most.
 
 ---
 

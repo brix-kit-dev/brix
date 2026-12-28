@@ -89,10 +89,9 @@ public final class BffTokenRefresher {
             }
             try {
                 BffTokenClient.TokenSet refreshed = tokens.refresh(stale);
-                BffSession renewed = stale.withTokens(refreshed.accessToken(), refreshed.accessTokenExpiresAt(),
-                        refreshed.refreshToken(), refreshed.idToken().getTokenValue());
-                sessions.save(sessionId, renewed);
-                return Optional.of(renewed);
+                return sessions.keep(sessionId, stale.withTokens(refreshed.accessToken(),
+                        refreshed.accessTokenExpiresAt(), refreshed.refreshToken(),
+                        refreshed.idToken().getTokenValue()));
             } catch (RuntimeException e) {
                 if (endsTheSession(e)) {
                     audit.info("event=identity.bff.refresh_failed identity={} error={}",

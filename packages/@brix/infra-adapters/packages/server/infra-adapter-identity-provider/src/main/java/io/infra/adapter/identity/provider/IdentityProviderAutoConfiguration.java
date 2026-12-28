@@ -3,9 +3,11 @@ package io.infra.adapter.identity.provider;
 import java.text.ParseException;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Semaphore;
 import java.util.function.Supplier;
 
 import jakarta.servlet.DispatcherType;
@@ -74,7 +76,8 @@ import io.infra.adapter.identity.provider.bff.BffController;
 import io.infra.adapter.identity.provider.bff.BffSessionRelayFilter;
 import io.infra.adapter.identity.provider.bff.BffSessionStore;
 import io.infra.adapter.identity.provider.bff.BffTokenClient;
-import io.infra.adapter.identity.provider.bff.BffTokenRefresher;
+import io.infra.adapter.identity.provider.bff.ConsoleBff;
+import io.infra.adapter.identity.provider.bff.PlatformBffController;
 import io.infra.adapter.identity.provider.login.DispatcherInvitationAcceptance;
 import io.infra.adapter.identity.provider.login.HostedLoginController;
 import io.infra.adapter.identity.provider.login.HostedLoginPages;
@@ -96,7 +99,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Assembles the identity protocol surface (root {@code BRX-RS-SECURITY-011}, identity-auth
  * 1.0 §2): the embedded Spring Authorization Server with the consoles as its clients
- * ({@link ConsoleClient}), the hosted login API and pages, and the BFF of the tenant console.
+ * ({@link ConsoleClient}), the hosted login API and pages, and the consoles' BFF.
  *
  * <p>It only runs when the Host Composition selects it ({@code brix.identity-provider.enabled}).
  * Its Spring Security filter chains only see the reserved prefixes {@code /oauth2/**},
@@ -265,7 +268,9 @@ public class IdentityProviderAutoConfiguration {
                                              TenantAccessCapability tenants) {
         return new ProtocolLimits(
                 new ProtocolRateLimitFilter(properties.getLogin().getMaxRequestsPerSourcePerMinute(),
-                        Secrets.basicAuthorization(ConsoleClient.TENANT.clientId(), secrets.of(ConsoleClient.TENANT))),
+                        Arrays.stream(ConsoleClient.values())
+                                .map(console -> Secrets.basicAuthorization(console.clientId(), secrets.of(console)))
+                                .toList()),
                 new HostedLoginSessionFilter(revocations, switchIntents, tenants,
                         properties.getSession().getAbsoluteTimeout(), CLOCK));
     }
@@ -398,38 +403,45 @@ public class IdentityProviderAutoConfiguration {
     }
 
     @Bean
-    BffSessionStore identityProviderBffSessions(EncryptedStateStore store, IdentityProviderProperties properties) {
-        return new BffSessionStore(store, properties.getSession().getIdleTimeout(), CLOCK);
-    }
-
-    @Bean
-    BffTokenClient identityProviderBffTokens(IdentityProviderProperties properties, ConsoleSecrets secrets,
-                                             JWKSource<SecurityContext> jwkSource, Environment environment) {
-        // Half of the threads that answer requests, which are 200 unless the host sets another number.
+    ConsoleBffs identityProviderConsoleBffs(IdentityProviderProperties properties, ConsoleSecrets secrets,
+                                            EncryptedStateStore store, LoginSessionRevocations revocations,
+                                            JWKSource<SecurityContext> jwkSource, Environment environment) {
+        String issuer = properties.requireIssuerOrigin();
+        Supplier<String> ownUrl = internalBaseUrl(properties, environment);
+        // Half of the threads that answer requests, for both consoles together; 200 unless the host sets another number.
         int threads = environment.getProperty("server.tomcat.threads.max", Integer.class, 200);
-        return new BffTokenClient(properties.requireIssuerOrigin(), ConsoleClient.TENANT.clientId(),
-                secrets.of(ConsoleClient.TENANT), internalBaseUrl(properties, environment), jwkSource,
-                Math.max(1, threads / 2));
+        Semaphore asking = new Semaphore(Math.max(1, threads / 2));
+        IdentityProviderProperties.PlatformConsole platform = properties.getPlatformConsole();
+        return new ConsoleBffs(
+                new ConsoleBff(ConsoleClient.TENANT, issuer, properties.getTenantConsole().getAppPath(),
+                        properties.getSession().getAbsoluteTimeout(),
+                        new BffSessionStore(store, "bff:", properties.getSession().getIdleTimeout(), revocations, CLOCK),
+                        new BffTokenClient(issuer, ConsoleClient.TENANT, secrets.of(ConsoleClient.TENANT), ownUrl,
+                                jwkSource, asking),
+                        revocations, CLOCK),
+                new ConsoleBff(ConsoleClient.PLATFORM, issuer, platform.getAppPath(), platform.getAbsoluteTimeout(),
+                        new BffSessionStore(store, "bff:platform:", platform.getIdleTimeout(), revocations, CLOCK),
+                        new BffTokenClient(issuer, ConsoleClient.PLATFORM, secrets.of(ConsoleClient.PLATFORM), ownUrl,
+                                jwkSource, asking),
+                        revocations, CLOCK));
     }
 
     @Bean
-    BffTokenRefresher identityProviderBffRefresher(BffSessionStore sessions, BffTokenClient tokens) {
-        return new BffTokenRefresher(sessions, tokens, CLOCK);
-    }
-
-    @Bean
-    BffController identityProviderBff(BffSessionStore sessions, BffTokenClient tokens, BffTokenRefresher refresher,
-                                      TenantAccessCapability tenants, LoginSessionRevocations revocations,
+    BffController identityProviderBff(ConsoleBffs bffs, TenantAccessCapability tenants,
                                       ContextSwitchIntents switchIntents, IdentityProviderProperties properties) {
-        return new BffController(sessions, tokens, refresher, tenants, revocations, switchIntents, properties, CLOCK);
+        return new BffController(bffs.tenant(), tenants, switchIntents, properties.getTenantConsole().getContextPath());
+    }
+
+    @Bean
+    PlatformBffController identityProviderPlatformBff(ConsoleBffs bffs) {
+        return new PlatformBffController(bffs.platform());
     }
 
     /** Runs before the Dispatcher's authentication step ({@code SecurityContextFilter}, order -100). */
     @Bean
-    FilterRegistrationBean<BffSessionRelayFilter> identityProviderBffRelay(BffSessionStore sessions,
-                                                                          BffTokenRefresher refresher) {
+    FilterRegistrationBean<BffSessionRelayFilter> identityProviderBffRelay(ConsoleBffs bffs) {
         FilterRegistrationBean<BffSessionRelayFilter> registration =
-                new FilterRegistrationBean<>(new BffSessionRelayFilter(sessions, refresher));
+                new FilterRegistrationBean<>(new BffSessionRelayFilter(bffs.tenant(), bffs.platform()));
         registration.addUrlPatterns("/api/*");
         registration.setOrder(-110);
         registration.setName("bffSessionRelayFilter");
@@ -468,6 +480,10 @@ public class IdentityProviderAutoConfiguration {
      * would also register such beans for every path, {@code /api/**} included.
      */
     record ProtocolLimits(ProtocolRateLimitFilter filter, HostedLoginSessionFilter loginSession) {
+    }
+
+    /** Each console's BFF, with a client, cookies and sessions of its own. */
+    record ConsoleBffs(ConsoleBff tenant, ConsoleBff platform) {
     }
 
     /** The consoles' client secrets, shared by the authorization server and the BFF. */

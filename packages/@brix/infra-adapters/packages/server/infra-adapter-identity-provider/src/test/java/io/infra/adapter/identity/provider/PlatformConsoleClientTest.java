@@ -343,7 +343,7 @@ class PlatformConsoleClientTest {
     @RestController
     static class PasskeyStandIn {
 
-        private volatile HostedLoginAuthentication login;
+        volatile HostedLoginAuthentication login;
 
         @GetMapping("/auth/platform/stand-in")
         void use(HttpServletRequest request) {

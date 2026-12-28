@@ -49,11 +49,12 @@ import org.springframework.web.client.RestClient;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
 
+import io.infra.adapter.identity.provider.authorization.ConsoleClient;
 import io.infra.adapter.identity.provider.support.AnswerBy;
 import io.infra.adapter.identity.provider.support.Secrets;
 
 /**
- * The BFF as an OAuth 2.0 confidential client of the identity protocol surface: authorization
+ * A console's BFF as an OAuth 2.0 confidential client of the identity protocol surface: authorization
  * code + PKCE S256 with {@code state} and {@code nonce} (root {@code BRX-RS-SECURITY-002}),
  * token requests authenticated with the client secret, and ID tokens validated locally for
  * signature, algorithm, issuer, audience, lifetime and nonce ({@code BRX-RS-SECURITY-004}).
@@ -69,15 +70,13 @@ import io.infra.adapter.identity.provider.support.Secrets;
  */
 public final class BffTokenClient {
 
-    static final String CALLBACK_PATH = "/bff/callback";
     private static final Logger audit = LoggerFactory.getLogger("brix.identity.audit");
-    private static final Set<String> AAL2_OR_STRONGER = Set.of("brix:aal2", "brix:aal2-phr");
     private static final Duration WAIT = Duration.ofSeconds(10);
     /** When new tokens have to be ready: the rest of the wait is for storing them and for the way back. */
     private static final Duration TOKENS_WITHIN = Duration.ofSeconds(8);
 
     private final String issuer;
-    private final String clientId;
+    private final ConsoleClient console;
     private final String clientSecret;
     private final Supplier<String> internalBaseUrl;
     private final JWKSource<SecurityContext> jwkSource;
@@ -90,20 +89,21 @@ public final class BffTokenClient {
      * Creates the client.
      *
      * @param issuer the issuer, which is the console's origin
-     * @param clientId the client's ID
+     * @param console the console
      * @param clientSecret the client's secret
      * @param internalBaseUrl where this process answers
      * @param jwkSource the keys of the ID tokens
-     * @param maxAsking how many requests may ask this process at once, fewer than it has threads
+     * @param asking one permit for each request that may ask this process at the same time, for all consoles together
+     *     fewer than it has threads
      */
-    public BffTokenClient(String issuer, String clientId, String clientSecret, Supplier<String> internalBaseUrl,
-                          JWKSource<SecurityContext> jwkSource, int maxAsking) {
+    public BffTokenClient(String issuer, ConsoleClient console, String clientSecret, Supplier<String> internalBaseUrl,
+                          JWKSource<SecurityContext> jwkSource, Semaphore asking) {
         this.issuer = Objects.requireNonNull(issuer, "issuer must not be null");
-        this.clientId = Objects.requireNonNull(clientId, "clientId must not be null");
+        this.console = Objects.requireNonNull(console, "console must not be null");
         this.clientSecret = Objects.requireNonNull(clientSecret, "clientSecret must not be null");
         this.internalBaseUrl = Objects.requireNonNull(internalBaseUrl, "internalBaseUrl must not be null");
         this.jwkSource = Objects.requireNonNull(jwkSource, "jwkSource must not be null");
-        this.asking = new Semaphore(maxAsking);
+        this.asking = Objects.requireNonNull(asking, "asking must not be null");
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(2));
         requestFactory.setReadTimeout(WAIT);
@@ -145,7 +145,7 @@ public final class BffTokenClient {
     }
 
     public String redirectUri() {
-        return issuer + CALLBACK_PATH;
+        return issuer + console.callbackPath();
     }
 
     /** The authorization request for a new login; its URI is where the browser goes next. */
@@ -165,7 +165,7 @@ public final class BffTokenClient {
         parameters.put(PkceParameterNames.CODE_CHALLENGE_METHOD, "S256");
         return OAuth2AuthorizationRequest.authorizationCode()
                 .authorizationUri(issuer + "/oauth2/authorize")
-                .clientId(clientId)
+                .clientId(console.clientId())
                 .redirectUri(redirectUri())
                 .scopes(Set.of("openid", "profile", "email"))
                 .state(state)
@@ -234,7 +234,7 @@ public final class BffTokenClient {
         form.add("token_type_hint", "refresh_token");
         asking(() -> restClient.post()
                 .uri(internalBaseUrl.get() + "/oauth2/revoke")
-                .header(HttpHeaders.AUTHORIZATION, Secrets.basicAuthorization(clientId, clientSecret))
+                .header(HttpHeaders.AUTHORIZATION, Secrets.basicAuthorization(console.clientId(), clientSecret))
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                 .accept(MediaType.APPLICATION_JSON)
                 .body(form)
@@ -248,8 +248,8 @@ public final class BffTokenClient {
             throw new JwtException("Token response has no ID token");
         }
         Jwt jwt = registration().idTokenDecoder().decode(idToken);
-        if (!AAL2_OR_STRONGER.contains(jwt.getClaimAsString("acr"))) {
-            throw new JwtException("ID token does not meet the client's authentication level");
+        if (!console.takes(jwt.getClaimAsString("ctx"), jwt.getClaimAsString("acr"))) {
+            throw new JwtException("ID token is not of a login for this console, or of a weaker one than it takes");
         }
         return jwt;
     }
@@ -270,8 +270,8 @@ public final class BffTokenClient {
 
     private Registration createRegistration() {
         String base = internalBaseUrl.get();
-        ClientRegistration client = ClientRegistration.withRegistrationId(clientId)
-                .clientId(clientId)
+        ClientRegistration client = ClientRegistration.withRegistrationId(console.clientId())
+                .clientId(console.clientId())
                 .clientSecret(clientSecret)
                 .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
                 .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)

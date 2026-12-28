@@ -262,6 +262,7 @@ class TestCapabilities {
             claims.put("role", "platform-admin");
             claims.put("scope", "PLATFORM");
             claims.put("platform_role", request.platformRole());
+            claims.put("permissions", List.of("platform:tenant:read", "platform:audit:read"));
             claims.put("tv", request.tokenVersion());
             putAuthentication(claims, authentication);
             return sign(claims);

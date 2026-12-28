@@ -15,22 +15,25 @@ import io.runtime.sdk.capability.JwtIssuerCapability.AuthenticationContext;
 public enum ConsoleClient {
 
     /** Staff of the tenants, in the tenant that the login selected, always with two factors. */
-    TENANT("tenant-console", "/bff/callback", "/auth/login", HostedLoginAuthentication.CONTEXT_ACTOR,
+    TENANT("tenant-console", "/bff", "/auth/login", "/auth/error", HostedLoginAuthentication.CONTEXT_ACTOR,
             Set.of("brix:aal2", AuthenticationContext.PHISHING_RESISTANT)),
     /** The platform's administrators, in no tenant, every time with a phishing-resistant authenticator. */
-    PLATFORM("platform-console", "/bff/platform/callback", "/auth/platform/login",
+    PLATFORM("platform-console", "/bff/platform", "/auth/platform/login", "/auth/platform/error",
             HostedLoginAuthentication.CONTEXT_PLATFORM, Set.of(AuthenticationContext.PHISHING_RESISTANT));
 
     private final String clientId;
-    private final String callbackPath;
+    private final String bffPath;
     private final String loginPath;
+    private final String errorPath;
     private final String contextKind;
     private final Set<String> levels;
 
-    ConsoleClient(String clientId, String callbackPath, String loginPath, String contextKind, Set<String> levels) {
+    ConsoleClient(String clientId, String bffPath, String loginPath, String errorPath, String contextKind,
+                  Set<String> levels) {
         this.clientId = clientId;
-        this.callbackPath = callbackPath;
+        this.bffPath = bffPath;
         this.loginPath = loginPath;
+        this.errorPath = errorPath;
         this.contextKind = contextKind;
         this.levels = levels;
     }
@@ -43,9 +46,14 @@ public enum ConsoleClient {
         return clientId;
     }
 
+    /** Where the console's BFF answers. */
+    public String bffPath() {
+        return bffPath;
+    }
+
     /** Where the console's BFF takes the authorization code. */
     public String callbackPath() {
-        return callbackPath;
+        return bffPath + "/callback";
     }
 
     /** The console's own login page: neither leads to the other's ({@code BRX-IA-FLOW-005}). */
@@ -53,8 +61,18 @@ public enum ConsoleClient {
         return loginPath;
     }
 
+    /** The page that tells why the console's login did not succeed and starts it again. */
+    public String errorPath() {
+        return errorPath;
+    }
+
     /** Whether the login is for this console and was strong enough for it. */
     boolean takes(HostedLoginAuthentication login) {
-        return contextKind.equals(login.getContextKind()) && levels.contains(login.getAcr());
+        return takes(login.getContextKind(), login.getAcr());
+    }
+
+    /** Whether a login for that context at that level is for this console and strong enough for it. */
+    public boolean takes(String kind, String level) {
+        return kind != null && contextKind.equals(kind) && level != null && levels.contains(level);
     }
 }

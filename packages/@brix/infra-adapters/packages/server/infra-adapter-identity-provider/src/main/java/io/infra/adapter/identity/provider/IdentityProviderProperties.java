@@ -157,11 +157,33 @@ public class IdentityProviderProperties {
     /** The {@code platform-console} client (identity-auth {@code BRX-IA-CLIENT-001}). */
     public static class PlatformConsole {
 
+        /** Console path, as for the tenant console. */
+        private String appPath = "/platform";
+
         /** Client secret of the BFF, as for the tenant console. */
         private String clientSecret;
 
+        /** After which time without use an administrator signs in again (identity-auth §12: 15 to 30 minutes). */
+        private Duration idleTimeout = Duration.ofMinutes(30);
+
         /** After which time an administrator signs in again (identity-auth §12: 8 to 12 hours). */
         private Duration absoluteTimeout = Duration.ofHours(12);
+
+        public String getAppPath() {
+            return appPath;
+        }
+
+        public void setAppPath(String appPath) {
+            this.appPath = appPath;
+        }
+
+        public Duration getIdleTimeout() {
+            return idleTimeout;
+        }
+
+        public void setIdleTimeout(Duration idleTimeout) {
+            this.idleTimeout = idleTimeout;
+        }
 
         public String getClientSecret() {
             return clientSecret;

@@ -79,8 +79,12 @@ class IdentityProviderFlowTest {
     @Autowired
     TestCapabilities.FakeIdentities identities;
 
-    @Autowired
     BffSessionStore sessions;
+
+    @Autowired
+    void sessionsOf(IdentityProviderAutoConfiguration.ConsoleBffs bffs) {
+        sessions = bffs.tenant().sessions();
+    }
 
     @Autowired
     IdentityProviderAutoConfiguration.ConsoleSecrets secrets;
@@ -862,7 +866,7 @@ class IdentityProviderFlowTest {
             return claims(authorization);
         }
 
-        private static Map<String, Object> claims(String authorization) {
+        static Map<String, Object> claims(String authorization) {
             if (authorization == null || !authorization.startsWith("Bearer ")) {
                 return Map.of();
             }

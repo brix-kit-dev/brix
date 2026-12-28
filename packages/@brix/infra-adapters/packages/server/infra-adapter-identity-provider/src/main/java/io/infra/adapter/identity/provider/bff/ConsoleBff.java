@@ -1,0 +1,288 @@
+package io.infra.adapter.identity.provider.bff;
+
+import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.BiFunction;
+import java.util.regex.Pattern;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.oauth2.jwt.Jwt;
+
+import io.infra.adapter.identity.provider.authorization.ConsoleClient;
+import io.infra.adapter.identity.provider.authorization.HostedLoginSessionFilter;
+import io.infra.adapter.identity.provider.bff.BffSession.TenantContext;
+import io.infra.adapter.identity.provider.support.LoginSessionRevocations;
+import io.infra.adapter.identity.provider.support.Secrets;
+
+/**
+ * What the BFF does for every console (root {@code BRX-RS-SECURITY-012}, identity-auth §8): it starts
+ * authorization code + PKCE, opens the session at the callback, finds it for a request and ends it at
+ * the logout. Each console has one of its own, with its own client, cookies and sessions, so nothing of
+ * one console's is found at the other's.
+ *
+ * @since 3.4.0
+ */
+public final class ConsoleBff {
+
+    private static final Logger audit = LoggerFactory.getLogger("brix.identity.audit");
+    private static final Duration LOGIN_BINDING_TTL = Duration.ofMinutes(10);
+    private static final Pattern SAFE_PATH = Pattern.compile("^/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*(\\?[A-Za-z0-9._~!$&'()*+,;=:@%/?-]*)?$");
+    private static final Pattern ERROR_CODE = Pattern.compile("^[a-z_]{1,64}$");
+
+    private final ConsoleClient console;
+    private final String issuer;
+    private final String appPath;
+    private final Duration longestSession;
+    private final BffSessionStore sessions;
+    private final BffTokenClient tokens;
+    private final BffTokenRefresher refresher;
+    private final LoginSessionRevocations revocations;
+    private final Clock clock;
+
+    /**
+     * Creates a console's BFF.
+     *
+     * @param console        the console
+     * @param issuer         the issuer, which is the console's origin
+     * @param appPath        the console's path; the login lands there or below it
+     * @param longestSession after which time the user signs in again, however busy the session was
+     * @param sessions       the console's sessions
+     * @param tokens         the console's client of the authorization server
+     * @param revocations    the login sessions that have ended
+     * @param clock          the clock
+     */
+    public ConsoleBff(ConsoleClient console, String issuer, String appPath, Duration longestSession,
+                      BffSessionStore sessions, BffTokenClient tokens, LoginSessionRevocations revocations,
+                      Clock clock) {
+        this.console = Objects.requireNonNull(console, "console must not be null");
+        this.issuer = Objects.requireNonNull(issuer, "issuer must not be null");
+        this.appPath = Objects.requireNonNull(appPath, "appPath must not be null");
+        this.longestSession = Objects.requireNonNull(longestSession, "longestSession must not be null");
+        this.sessions = Objects.requireNonNull(sessions, "sessions must not be null");
+        this.tokens = Objects.requireNonNull(tokens, "tokens must not be null");
+        this.refresher = new BffTokenRefresher(sessions, tokens, clock);
+        this.revocations = Objects.requireNonNull(revocations, "revocations must not be null");
+        this.clock = Objects.requireNonNull(clock, "clock must not be null");
+    }
+
+    public BffSessionStore sessions() {
+        return sessions;
+    }
+
+    BffTokenClient tokens() {
+        return tokens;
+    }
+
+    /** Sends the browser to the authorization endpoint, and back to {@code returnTo} in the end. */
+    ResponseEntity<Void> login(String returnTo, HttpServletResponse response) {
+        return redirect(start(returnTo, null, response));
+    }
+
+    /**
+     * Starts a login in this browser.
+     *
+     * @param returnTo        where in the console the login lands
+     * @param targetContextId the tenant context to switch to without a new login, or {@code null}
+     * @param response        takes the cookie that binds the login to the browser
+     * @return where the browser goes next
+     */
+    String start(String returnTo, String targetContextId, HttpServletResponse response) {
+        String state = Secrets.randomToken(32);
+        String nonce = Secrets.randomToken(32);
+        String codeVerifier = Secrets.randomToken(48);
+        String binding = Secrets.randomToken(32);
+        sessions.savePending(state, new PendingLogin(codeVerifier, nonce, safeReturnTo(returnTo),
+                Secrets.sha256(binding), clock.instant().getEpochSecond(), targetContextId));
+        BffCookies.write(response, BffCookies.loginBinding(console), binding, LOGIN_BINDING_TTL, "Lax");
+        Map<String, String> parameters = targetContextId == null ? Map.of()
+                : Map.of("prompt", "none", HostedLoginSessionFilter.CONTEXT_PARAMETER, targetContextId);
+        return tokens.authorizationRequest(state, nonce, codeVerifier, parameters).getAuthorizationRequestUri();
+    }
+
+    /**
+     * Finishes a login and opens its session.
+     *
+     * @param contextOf finds the tenant context of the login, or none when the login cannot use the console after all
+     */
+    ResponseEntity<Void> callback(String code, String state, String error, HttpServletRequest request,
+                                  HttpServletResponse response,
+                                  BiFunction<Jwt, PendingLogin, Optional<TenantContext>> contextOf) {
+        Optional<PendingLogin> pending = sessions.takePending(state);
+        Optional<String> binding = BffCookies.read(request, BffCookies.loginBinding(console));
+        BffCookies.clear(response, BffCookies.loginBinding(console), "Lax");
+        if (error != null) {
+            audit.info("event=identity.bff.login_failed client={} reason=authorization_error error={}",
+                    console.clientId(), errorCode(error));
+            if ("login_required".equals(error) && pending.isPresent()) {
+                // A silent switch found no login session: log in again and return to the same page.
+                return redirect(issuer + console.bffPath() + "/login?returnTo="
+                        + URLEncoder.encode(pending.get().returnTo(), StandardCharsets.UTF_8));
+            }
+            return failure(errorCode(error));
+        }
+        if (pending.isEmpty() || code == null) {
+            return failure("login_expired");
+        }
+        if (binding.isEmpty() || !Secrets.matches(pending.get().browserBinding(), Secrets.sha256(binding.get()))) {
+            audit.warn("event=identity.bff.login_failed client={} reason=browser_binding_mismatch source={}",
+                    console.clientId(), request.getRemoteAddr());
+            return failure("login_expired");
+        }
+        BffTokenClient.TokenSet tokenSet;
+        try {
+            tokenSet = tokens.exchange(pending.get(), state, code);
+        } catch (RuntimeException e) {
+            audit.warn("event=identity.bff.login_failed client={} reason=token_exchange error={}",
+                    console.clientId(), e.getClass().getSimpleName());
+            return failure("token_exchange_failed");
+        }
+        Optional<TenantContext> context = contextOf.apply(tokenSet.idToken(), pending.get());
+        if (context.isEmpty()) {
+            revokeQuietly(tokenSet.refreshToken());
+            return failure("context_unavailable");
+        }
+        // The new session replaces this browser's previous one; its token family ends with it.
+        Optional<String> previousId = BffCookies.read(request, sessionCookie());
+        previousId.flatMap(sessions::find).ifPresent(previous -> revokeQuietly(previous.refreshToken()));
+        previousId.ifPresent(sessions::delete);
+        BffSession session = BffSession.of(tokenSet, context.get(), clock.instant(), longestSession);
+        BffCookies.write(response, sessionCookie(), sessions.create(session), Duration.ofSeconds(-1), "Strict");
+        audit.info("event=identity.bff.session_created client={} identity={} tenant={} acr={} switch={}",
+                console.clientId(), session.subject(), session.tenantId(), session.acr(),
+                pending.get().targetContextId() != null);
+        return redirect(issuer + pending.get().returnTo());
+    }
+
+    /** The browser's session as it is stored. */
+    Optional<BffSession> stored(HttpServletRequest request) {
+        return BffCookies.read(request, sessionCookie()).flatMap(sessions::find);
+    }
+
+    /**
+     * The browser's session with a usable access token; the cookie of one that has ended is taken back.
+     *
+     * @throws BffTokenRefresher.RenewalUnavailableException when the session lives, but cannot be renewed for now
+     */
+    Optional<BffSession> current(HttpServletRequest request, HttpServletResponse response) {
+        Optional<BffSession> stored = stored(request);
+        if (stored.isPresent()) {
+            return usable(stored.get(), request, response);
+        }
+        BffCookies.read(request, sessionCookie())
+                .ifPresent(stale -> BffCookies.clear(response, sessionCookie(), "Strict"));
+        return stored;
+    }
+
+    /** What {@link #stored} found, with a usable access token, as {@link #current} gives it. */
+    Optional<BffSession> usable(BffSession stored, HttpServletRequest request, HttpServletResponse response) {
+        Optional<BffSession> usable = BffCookies.read(request, sessionCookie())
+                .flatMap(id -> refresher.currentTokens(id, stored));
+        if (usable.isEmpty()) {
+            BffCookies.clear(response, sessionCookie(), "Strict");
+        }
+        return usable;
+    }
+
+    /** What a console may know of its session: nothing of the tokens. */
+    static Map<String, Object> describe(BffSession session, Map<String, Object> context, List<String> permissions) {
+        Map<String, Object> identity = new LinkedHashMap<>();
+        identity.put("id", session.subject());
+        identity.put("email", session.email());
+        identity.put("username", session.username());
+        Map<String, Object> authentication = new LinkedHashMap<>();
+        authentication.put("acr", session.acr());
+        authentication.put("amr", session.amr() == null ? List.of() : session.amr());
+        authentication.put("authTime", Instant.ofEpochSecond(session.authTime()).toString());
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("authenticated", true);
+        body.put("csrfToken", session.csrfToken());
+        body.put("identity", identity);
+        body.put("context", context);
+        body.put("permissions", permissions);
+        body.put("authentication", authentication);
+        body.put("expiresAt", Instant.ofEpochSecond(session.absoluteExpiresAt()).toString());
+        return body;
+    }
+
+    /** Ends the session, its refresh token and the login session behind it ({@code BRX-IA-SESSION-005}). */
+    ResponseEntity<Map<String, Object>> logout(HttpServletRequest request, HttpServletResponse response) {
+        Optional<String> id = BffCookies.read(request, sessionCookie());
+        Optional<BffSession> found = id.flatMap(sessions::find);
+        if (found.isPresent()) {
+            if (!Secrets.matches(found.get().csrfToken(), request.getHeader(BffController.CSRF_HEADER))) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "csrf_invalid"));
+            }
+            revokeQuietly(found.get().refreshToken());
+            // In this order: see BffSessionStore.keep.
+            revocations.revoke(found.get().sid());
+            sessions.delete(id.get());
+            audit.info("event=identity.bff.logout client={} identity={}", console.clientId(), found.get().subject());
+        }
+        id.ifPresent(value -> BffCookies.clear(response, sessionCookie(), "Strict"));
+        return ResponseEntity.ok(Map.of("loggedOut", true));
+    }
+
+    /** The session is alive, but its access token has run out and cannot be renewed for now. */
+    static ResponseEntity<Map<String, Object>> renewalUnavailable() {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(BffTokenRefresher.PAUSE.toSeconds()))
+                .body(Map.of("error", "temporarily_unavailable"));
+    }
+
+    /** Revocation is best effort: the server-side session is deleted either way. */
+    private void revokeQuietly(String refreshToken) {
+        if (refreshToken == null) {
+            return;
+        }
+        try {
+            tokens.revoke(refreshToken);
+        } catch (RuntimeException e) {
+            audit.warn("event=identity.bff.revoke_failed error={}", e.getClass().getSimpleName());
+        }
+    }
+
+    /** Return paths stay on this origin, under the console path (no open redirect). */
+    private String safeReturnTo(String returnTo) {
+        if (returnTo == null || returnTo.isBlank() || returnTo.length() > 512 || returnTo.startsWith("//")
+                || returnTo.contains("\\") || !SAFE_PATH.matcher(returnTo).matches()) {
+            return appPath;
+        }
+        String path = returnTo.contains("?") ? returnTo.substring(0, returnTo.indexOf('?')) : returnTo;
+        if (path.contains("/../") || path.endsWith("/..") || !(path.equals(appPath) || path.startsWith(appPath + "/"))) {
+            return appPath;
+        }
+        return returnTo;
+    }
+
+    private String sessionCookie() {
+        return BffCookies.session(console);
+    }
+
+    private ResponseEntity<Void> failure(String reason) {
+        return redirect(issuer + console.errorPath() + "?reason=" + reason);
+    }
+
+    private static String errorCode(String error) {
+        return ERROR_CODE.matcher(error).matches() ? error : "authorization_failed";
+    }
+
+    private static ResponseEntity<Void> redirect(String location) {
+        return ResponseEntity.status(HttpStatus.FOUND).location(URI.create(location)).build();
+    }
+}
