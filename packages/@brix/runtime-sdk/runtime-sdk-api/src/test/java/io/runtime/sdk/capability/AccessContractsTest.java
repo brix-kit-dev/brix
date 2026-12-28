@@ -64,8 +64,10 @@ class AccessContractsTest {
     void theIdentityModuleTakesNoPasswordOutsideACredentialSetup() {
         assertEquals(List.of("beginTotpEnrollment(String)", "completeCredentialSetup(String, String, String)",
             "completePlatformLogin(Long, String, int, int, String)",
+            "completePlatformPasskeyLogin(PlatformPasskeyUse)",
             "decidePlatformLogin(Long, boolean, int, int, String)", "findActivePlatformAdmin(Long)",
             "findCredentialSetup(String)", "findIdentityByEmail(String)", "findIdentityById(Long)",
+            "findPlatformPasskey(String)",
             "getTokenVersion(Long)", "isTotpEnabled(Long)", "platformLoginLockedUntil(Long)",
             "rejectNewPassword(Long, String)", "verifyTotp(Long, String)"),
             signatures(IdentityAccountCapability.class));

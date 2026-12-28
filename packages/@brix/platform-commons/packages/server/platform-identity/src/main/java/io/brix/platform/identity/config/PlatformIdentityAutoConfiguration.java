@@ -23,6 +23,8 @@ import io.brix.platform.identity.internal.PlatformIdentityAdministration;
 import io.brix.platform.identity.repository.BootstrapStateRepository;
 import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformAdminRepository;
+import io.brix.platform.identity.repository.PlatformPasskeyRepository;
+import io.brix.platform.identity.repository.PlatformRecoveryCodeRepository;
 import io.brix.platform.identity.repository.SetupTokenRepository;
 import io.brix.platform.identity.security.PasswordPolicy;
 import io.brix.platform.identity.service.BootstrapCompletionListener;
@@ -30,6 +32,7 @@ import io.brix.platform.identity.service.IdentityAccountCapabilityImpl;
 import io.brix.platform.identity.service.IdentityAuditFacts;
 import io.brix.platform.identity.service.IdentityFirstOwnerInviteeSetupCapabilityImpl;
 import io.brix.platform.identity.service.PlatformBootstrapAdministrationService;
+import io.brix.platform.identity.service.PlatformCredentials;
 import io.brix.platform.identity.service.PlatformIdentityAdministrationService;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
@@ -93,6 +96,7 @@ public class PlatformIdentityAutoConfiguration {
             ObjectProvider<TotpCapability> totpCapabilityProvider,
             ObjectProvider<SecretEncryptionCapability> secretEncryptionProvider,
             PasswordPolicy passwordPolicy,
+            PlatformCredentials platformCredentials,
             @Qualifier("ownerOutboxEventBus") EventBusCapability outbox) {
         return new IdentityAccountCapabilityImpl(
                 persistence.repository(IdentityRepository.class),
@@ -102,7 +106,23 @@ public class PlatformIdentityAutoConfiguration {
                 Optional.ofNullable(totpCapabilityProvider.getIfAvailable()),
                 Optional.ofNullable(secretEncryptionProvider.getIfAvailable()),
                 new IdentityAccountCapabilityImpl.CredentialSetup(
-                        persistence.repository(SetupTokenRepository.class), passwordPolicy, outbox));
+                        persistence.repository(SetupTokenRepository.class), passwordPolicy, outbox),
+                platformCredentials);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(PlatformCredentials.class)
+    public PlatformCredentials platformCredentials(
+            PersistenceCapability persistence,
+            IdGenerator idGenerator,
+            IdentityAuditFacts auditFacts) {
+        return new PlatformCredentials(
+                persistence.repository(IdentityRepository.class),
+                persistence.repository(PlatformAdminRepository.class),
+                persistence.repository(PlatformPasskeyRepository.class),
+                persistence.repository(PlatformRecoveryCodeRepository.class),
+                idGenerator,
+                auditFacts);
     }
 
     @Bean

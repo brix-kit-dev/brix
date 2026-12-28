@@ -81,7 +81,8 @@ class IdentityAccountCredentialSetupTest {
                 Optional.of(totp),
                 Optional.of(encryption),
                 new IdentityAccountCapabilityImpl.CredentialSetup(
-                        setupTokenRepository, new PasswordPolicy(), audit));
+                        setupTokenRepository, new PasswordPolicy(), audit),
+                null);
         identity = new Identity("owner@clinic.test", "owner@clinic.test");
         identity.setId(IDENTITY_ID);
         identity.setStatus(IdentityStatus.PENDING_SETUP);

@@ -157,7 +157,8 @@ public class Identity {
     private long tokenVersion = 1L;
 
     /**
-     * When a login at the platform console last got through both of its steps, see {@link #recordSuccessfulLogin}.
+     * When a login at the platform console last succeeded, see {@link #recordSuccessfulLogin} and
+     * {@link #recordPasskeyLogin}.
      * Kept for security monitoring; no code decides by it.
      */
     @Column(name = "last_login_at")
@@ -295,6 +296,18 @@ public class Identity {
         this.lastLoginAt = OffsetDateTime.now();
         this.lastLoginIp = ipAddress;
         clearFailedLogins();
+    }
+
+    /**
+     * Records a platform login with a passkey, with IP tracking. The failures of the login with the password and its
+     * lock stay: the passkey does not tell who tried those passwords.
+     *
+     * @param ipAddress the remote IP address of the client (may be null)
+     * @since 3.4.0
+     */
+    public void recordPasskeyLogin(String ipAddress) {
+        this.lastLoginAt = OffsetDateTime.now();
+        this.lastLoginIp = ipAddress;
     }
 
     /**

@@ -74,6 +74,8 @@ public final class PlatformAuditService implements PlatformAuditAdministration {
         PlatformAuditActions.SETUP_TOKEN_ISSUED, PlatformAuditActions.SETUP_TOKEN_USED,
         PlatformAuditActions.SETUP_TOKEN_INVALID,
         PlatformAuditActions.IDENTITY_PASSWORD_SET, PlatformAuditActions.TOTP_BOUND,
+        PlatformAuditActions.PASSKEY_REGISTERED, PlatformAuditActions.RECOVERY_CODES_GENERATED,
+        PlatformAuditActions.RECOVERY_CODE_USED,
         PlatformAuditActions.IDENTITY_ACTIVATED, PlatformAuditActions.IDENTITY_DISABLED,
         PlatformAuditActions.IDENTITY_LOCKED);
 

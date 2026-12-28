@@ -66,7 +66,8 @@ import jakarta.persistence.UniqueConstraint;
 @Table(
     name = "sys_platform_admin",
     uniqueConstraints = {
-        @UniqueConstraint(name = "uk_sys_platform_admin_identity", columnNames = "identity_id")
+        @UniqueConstraint(name = "uk_sys_platform_admin_identity", columnNames = "identity_id"),
+        @UniqueConstraint(name = "uk_sys_platform_admin_webauthn_user_handle", columnNames = "webauthn_user_handle")
     },
     indexes = {
         @Index(name = "idx_sys_platform_admin_role", columnList = "role"),
@@ -120,6 +121,16 @@ public class PlatformAdmin {
      */
     @Column(name = "mfa_enabled", nullable = false)
     private boolean mfaEnabled = false;
+
+    /**
+     * The WebAuthn user handle that this administrator's passkeys are registered under: 64 random bytes in base64url.
+     *
+     * <p>NULL until the first registration starts; never changed after that.
+     *
+     * @since 3.4.0 (V009)
+     */
+    @Column(name = "webauthn_user_handle", length = 86)
+    private String webauthnUserHandle;
 
     /**
      * Administrative notes about this admin.
@@ -364,6 +375,14 @@ public class PlatformAdmin {
 
     public void setMfaEnabled(boolean mfaEnabled) {
         this.mfaEnabled = mfaEnabled;
+    }
+
+    public String getWebauthnUserHandle() {
+        return webauthnUserHandle;
+    }
+
+    public void setWebauthnUserHandle(String webauthnUserHandle) {
+        this.webauthnUserHandle = webauthnUserHandle;
     }
 
     public String getNotes() {

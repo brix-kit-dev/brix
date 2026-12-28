@@ -1,0 +1,34 @@
+/*
+ * Copyright 2026 Brix Platform Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ */
+package io.brix.platform.identity.repository;
+
+import java.time.OffsetDateTime;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import io.brix.platform.identity.entity.PlatformRecoveryCode;
+
+/** Repository for the hashes of platform administrators' recovery codes. */
+public interface PlatformRecoveryCodeRepository extends JpaRepository<PlatformRecoveryCode, Long> {
+
+    /**
+     * Uses a code up. The conditional update gives it to one of several requests that bring it at the same time.
+     *
+     * @return 1 when this call used it, 0 when it is not one of the identity's codes or was used before
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE PlatformIdentityPlatformRecoveryCode c SET c.usedAt = :usedAt "
+            + "WHERE c.identityId = :identityId AND c.codeHash = :codeHash AND c.usedAt IS NULL")
+    int use(@Param("identityId") Long identityId, @Param("codeHash") String codeHash,
+            @Param("usedAt") OffsetDateTime usedAt);
+
+    @Modifying(flushAutomatically = true)
+    @Query("DELETE FROM PlatformIdentityPlatformRecoveryCode c WHERE c.identityId = :identityId")
+    int deleteByIdentityId(@Param("identityId") Long identityId);
+}

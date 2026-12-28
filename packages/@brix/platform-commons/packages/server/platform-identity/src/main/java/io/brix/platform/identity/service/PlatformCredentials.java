@@ -1,0 +1,257 @@
+/*
+ * Copyright 2026 Brix Platform Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ */
+package io.brix.platform.identity.service;
+
+import java.security.SecureRandom;
+import java.time.OffsetDateTime;
+import java.util.Base64;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.regex.Pattern;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import io.brix.platform.audit.api.PlatformAuditActions;
+import io.brix.platform.identity.core.IdGenerator;
+import io.brix.platform.identity.entity.Identity;
+import io.brix.platform.identity.entity.PlatformAdmin;
+import io.brix.platform.identity.entity.PlatformPasskey;
+import io.brix.platform.identity.entity.PlatformRecoveryCode;
+import io.brix.platform.identity.enums.IdentityStatus;
+import io.brix.platform.identity.repository.IdentityRepository;
+import io.brix.platform.identity.repository.PlatformAdminRepository;
+import io.brix.platform.identity.repository.PlatformPasskeyRepository;
+import io.brix.platform.identity.repository.PlatformRecoveryCodeRepository;
+import io.brix.platform.identity.security.SecretHashing;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformPasskeyRecord;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformPasskeyUse;
+
+/**
+ * What platform administrators sign in and recover with: their passkeys and the hashes of their recovery codes
+ * (identity-auth {@code BRX-IA-CRED-002}, {@code BRX-IA-RECOVERY-001}). They belong to the platform grant. The password
+ * and the TOTP factor that the same person may have for the staff console are not touched here, nor is the version of
+ * the identity's tokens.
+ *
+ * <p>Every method runs in its caller's unit of work. One that changes something locks the identity's row before it
+ * reads anything, so changes for one administrator happen one after the other; its caller must not have read that
+ * identity before, except behind the same lock.</p>
+ */
+public class PlatformCredentials {
+
+    private static final Logger log = LoggerFactory.getLogger(PlatformCredentials.class);
+
+    /** How many recovery codes an administrator has. */
+    static final int RECOVERY_CODES = 10;
+
+    /**
+     * A recovery code as it is hashed: 25 characters of Crockford's Base32, which has no I, L, O and U. They are 125
+     * random bits; from 112 on a plain hash is enough (NIST SP 800-63B-4 §3.1.2.2), so a code is found by its hash.
+     */
+    private static final Pattern RECOVERY_CODE = Pattern.compile("[0-9A-HJKMNP-TV-Z]{25}");
+
+    private static final int USER_HANDLE_BYTES = 64;
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private final IdentityRepository identities;
+    private final PlatformAdminRepository administrators;
+    private final PlatformPasskeyRepository passkeys;
+    private final PlatformRecoveryCodeRepository recoveryCodes;
+    private final IdGenerator ids;
+    private final IdentityAuditFacts auditFacts;
+
+    public PlatformCredentials(
+            IdentityRepository identities,
+            PlatformAdminRepository administrators,
+            PlatformPasskeyRepository passkeys,
+            PlatformRecoveryCodeRepository recoveryCodes,
+            IdGenerator ids,
+            IdentityAuditFacts auditFacts) {
+        this.identities = Objects.requireNonNull(identities, "identities must not be null");
+        this.administrators = Objects.requireNonNull(administrators, "administrators must not be null");
+        this.passkeys = Objects.requireNonNull(passkeys, "passkeys must not be null");
+        this.recoveryCodes = Objects.requireNonNull(recoveryCodes, "recoveryCodes must not be null");
+        this.ids = Objects.requireNonNull(ids, "ids must not be null");
+        this.auditFacts = Objects.requireNonNull(auditFacts, "auditFacts must not be null");
+    }
+
+    /**
+     * A passkey to register, as the identity protocol surface has checked it. Binary values are base64url without
+     * padding.
+     */
+    record NewPasskey(String credentialId, String attestationObject, List<String> transports, long signatureCount,
+                      boolean backupEligible, boolean backedUp, String label) {
+
+        private static final Pattern CREDENTIAL_ID = Pattern.compile("[A-Za-z0-9_-]{1,1364}");
+        private static final Pattern BASE64URL = Pattern.compile("[A-Za-z0-9_-]+");
+        private static final Pattern TRANSPORT = Pattern.compile("[a-z-]{1,32}");
+        private static final Pattern LABEL = Pattern.compile("\\P{Cc}{1,64}");
+
+        NewPasskey {
+            transports = List.copyOf(transports);
+            require(CREDENTIAL_ID.matcher(credentialId).matches(), "credentialId");
+            require(BASE64URL.matcher(attestationObject).matches(), "attestationObject");
+            require(transports.size() < 8 && transports.stream().allMatch(name -> TRANSPORT.matcher(name).matches()),
+                    "transports");
+            require(signatureCount >= 0, "signatureCount");
+            require(!label.isBlank() && LABEL.matcher(label).matches(), "label");
+        }
+
+        private static void require(boolean valid, String field) {
+            if (!valid) {
+                throw new IllegalArgumentException(field + " is malformed");
+            }
+        }
+    }
+
+    Optional<PlatformPasskeyRecord> find(String credentialId) {
+        return passkeys.findByCredentialId(credentialId).flatMap(passkey ->
+                administrators.findByIdentityId(passkey.getIdentityId()).map(administrator -> new PlatformPasskeyRecord(
+                        passkey.getIdentityId(),
+                        administrator.getWebauthnUserHandle(),
+                        passkey.getCredentialId(),
+                        passkey.getAttestationObject(),
+                        passkey.getTransports(),
+                        passkey.isBackupEligible())));
+    }
+
+    /**
+     * Decides a login with a passkey whose signature is right, and records it. Whatever the answer, it is audited.
+     *
+     * @return whether the administrator is signed in
+     */
+    boolean signIn(PlatformPasskeyUse use) {
+        Optional<Identity> identity = passkeys.findIdentityIdByCredentialId(use.credentialId())
+                .flatMap(identities::findByIdForUpdate);
+        // Read behind the lock: another login may have moved the counter, and the passkey may be gone.
+        Optional<PlatformPasskey> passkey = identity.flatMap(found -> passkeys.findByCredentialId(use.credentialId()));
+        if (passkey.isEmpty()) {
+            return refused(null, null, "passkey-unknown", use);
+        }
+        PlatformPasskey used = passkey.get();
+        Long identityId = used.getIdentityId();
+        if (identity.get().getStatus() != IdentityStatus.ACTIVE) {
+            return refused(identityId, used, "identity-not-active", use);
+        }
+        if (administrators.findByIdentityId(identityId).filter(PlatformAdmin::isActive).isEmpty()) {
+            return refused(identityId, used, "grant-not-active", use);
+        }
+        if (!used.canFollow(use.signatureCount())) {
+            return refused(identityId, used, "signature-counter", use);
+        }
+        used.recordUse(use.signatureCount(), use.backedUp(), OffsetDateTime.now());
+        passkeys.save(used);
+        identity.get().recordPasskeyLogin(use.clientIp());
+        identities.save(identity.get());
+        auditFacts.record(PlatformAuditActions.SUPER_ADMIN_LOGIN_SUCCESS, identityId, "IDENTITY",
+                String.valueOf(identityId), IdentityAuditFacts.REASON_PASSKEY, use.clientIp());
+        return true;
+    }
+
+    private boolean refused(Long identityId, PlatformPasskey passkey, String errorCode, PlatformPasskeyUse use) {
+        log.warn("[PlatformIdentity] platform login refused: identity={} passkey={} reason={}", identityId,
+                passkey == null ? null : passkey.getId(), errorCode);
+        auditFacts.recordRefusal(PlatformAuditActions.SUPER_ADMIN_LOGIN_FAILED, "IDENTITY",
+                identityId == null ? null : String.valueOf(identityId), IdentityAuditFacts.REASON_PASSKEY, errorCode,
+                use.clientIp());
+        return false;
+    }
+
+    /**
+     * The WebAuthn user handle that all passkeys of an administrator are registered under. The first call makes it.
+     */
+    String userHandle(long identityId) {
+        PlatformAdmin administrator = lockedAdministrator(identityId);
+        if (administrator.getWebauthnUserHandle() == null) {
+            byte[] handle = new byte[USER_HANDLE_BYTES];
+            RANDOM.nextBytes(handle);
+            administrator.setWebauthnUserHandle(Base64.getUrlEncoder().withoutPadding().encodeToString(handle));
+            administrators.save(administrator);
+        }
+        return administrator.getWebauthnUserHandle();
+    }
+
+    /**
+     * Registers a passkey under the administrator's user handle.
+     *
+     * @param reason stable reason of the audit record
+     * @return {@code false} when the passkey is registered already, no matter to whom; nothing changes then
+     */
+    boolean register(long identityId, NewPasskey passkey, String reason) {
+        if (lockedAdministrator(identityId).getWebauthnUserHandle() == null) {
+            throw new IllegalStateException("identity " + identityId + " has no user handle for a passkey");
+        }
+        if (passkeys.existsByCredentialId(passkey.credentialId())) {
+            return false;
+        }
+        PlatformPasskey registered = passkeys.save(new PlatformPasskey(ids.nextId(), identityId, passkey.credentialId(),
+                passkey.attestationObject(), passkey.transports(), passkey.signatureCount(), passkey.backupEligible(),
+                passkey.backedUp(), passkey.label(), OffsetDateTime.now()));
+        auditFacts.record(PlatformAuditActions.PASSKEY_REGISTERED, identityId, "PASSKEY",
+                String.valueOf(registered.getId()), reason);
+        return true;
+    }
+
+    /**
+     * Gives an administrator new recovery codes; the ones before stop working, used or not. Only hashes are kept.
+     *
+     * @param codes {@value #RECOVERY_CODES} different codes
+     * @param reason stable reason of the audit record
+     */
+    void replaceRecoveryCodes(long identityId, List<String> codes, String reason) {
+        List<String> hashes = codes.stream()
+                .map(PlatformCredentials::hashOf)
+                .flatMap(Optional::stream)
+                .distinct()
+                .toList();
+        if (codes.size() != RECOVERY_CODES || hashes.size() != RECOVERY_CODES) {
+            throw new IllegalArgumentException("not " + RECOVERY_CODES + " different recovery codes");
+        }
+        lockedAdministrator(identityId);
+        recoveryCodes.deleteByIdentityId(identityId);
+        OffsetDateTime now = OffsetDateTime.now();
+        hashes.forEach(hash -> recoveryCodes.save(new PlatformRecoveryCode(ids.nextId(), identityId, hash, now)));
+        auditFacts.record(PlatformAuditActions.RECOVERY_CODES_GENERATED, identityId, "IDENTITY",
+                String.valueOf(identityId), reason);
+    }
+
+    /**
+     * Uses up one of the administrator's recovery codes. It is found however it was typed: in small letters, with any
+     * spaces or dashes, with an O for the 0 or an I or L for the 1. A code signs nobody in, so its audit record has no
+     * actor (super-admin §5).
+     *
+     * @return whether it was one of them and not used before
+     */
+    boolean useRecoveryCode(long identityId, String code, String clientIp) {
+        Optional<String> hash = hashOf(code);
+        if (hash.isEmpty()) {
+            return false;
+        }
+        lockedAdministrator(identityId);
+        if (recoveryCodes.use(identityId, hash.get(), OffsetDateTime.now()) != 1) {
+            return false;
+        }
+        auditFacts.record(PlatformAuditActions.RECOVERY_CODE_USED, null, "IDENTITY", String.valueOf(identityId),
+                IdentityAuditFacts.REASON_RECOVERY_CODE, clientIp);
+        return true;
+    }
+
+    private static Optional<String> hashOf(String typed) {
+        String code = typed == null ? "" : typed.replaceAll("[\\s\\p{Z}\\p{Pd}]", "").toUpperCase(Locale.ROOT)
+                .replace('O', '0').replace('I', '1').replace('L', '1');
+        return RECOVERY_CODE.matcher(code).matches()
+                ? Optional.of(SecretHashing.sha256Base64Url(code))
+                : Optional.empty();
+    }
+
+    private PlatformAdmin lockedAdministrator(long identityId) {
+        return identities.findByIdForUpdate(identityId)
+                .flatMap(identity -> administrators.findByIdentityId(identityId))
+                .orElseThrow(() -> new IllegalArgumentException("identity " + identityId + " has no platform grant"));
+    }
+}

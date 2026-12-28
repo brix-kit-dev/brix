@@ -6,6 +6,7 @@
 package io.runtime.sdk.capability;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import io.runtime.sdk.annotation.Since;
@@ -14,8 +15,8 @@ import io.runtime.sdk.annotation.Since;
  * Global identity account capability.
  *
  * <p>This narrow contract owns identity credentials and their setup, the version
- * of an identity's tokens, the lock of the platform login, and platform-admin
- * grant lookup. It intentionally excludes
+ * of an identity's tokens, the lock of the platform login, platform administrators'
+ * passkeys, and platform-admin grant lookup. It intentionally excludes
  * tenant membership/principalship state.</p>
  *
  * @since 3.2.0
@@ -181,6 +182,40 @@ public interface IdentityAccountCapability {
     }
 
     /**
+     * What the platform's login page needs to check a signature with a platform administrator's passkey. It says
+     * nothing about whether that administrator may sign in; {@link #completePlatformPasskeyLogin} decides that.
+     *
+     * <p>Owners that keep no passkeys keep this default and find none.</p>
+     *
+     * @param credentialId the passkey's credential ID in base64url without padding, as the browser sends it
+     * @return the passkey, or empty if there is none with this ID
+     * @since 3.4.0
+     */
+    default Optional<PlatformPasskeyRecord> findPlatformPasskey(String credentialId) {
+        return Optional.empty();
+    }
+
+    /**
+     * Decides a platform login with a passkey, the only step there is, and records it (identity-auth
+     * {@code BRX-IA-CRED-002}). The caller has verified the signature, the challenge, the origin and that the
+     * authenticator verified its user.
+     *
+     * <p>Refused are a passkey that is no longer there, an identity or a platform grant that is not active, and a
+     * signature counter that has not grown: the passkey may have been copied, or the same signature came before. The
+     * login and its refusal are both in the platform audit, or this throws and nobody is signed in. The caller's answer
+     * must not tell why a login was refused.</p>
+     *
+     * <p>Owners that keep no passkeys keep this default and sign nobody in.</p>
+     *
+     * @param use the passkey and what its authenticator said about it
+     * @return whether the administrator is signed in
+     * @since 3.4.0
+     */
+    default boolean completePlatformPasskeyLogin(PlatformPasskeyUse use) {
+        return false;
+    }
+
+    /**
      * A credential setup the hosted setup page may complete.
      *
      * @param identityId identity being set up
@@ -263,5 +298,34 @@ public interface IdentityAccountCapability {
     }
 
     record PlatformAdminRecord(Long adminId, Long identityId, String adminRole, boolean mfaEnabled) {
+    }
+
+    /**
+     * A platform administrator's passkey. It holds no secret: the private key never leaves the authenticator. Binary
+     * values are in base64url without padding.
+     *
+     * @param identityId whose passkey it is
+     * @param userHandle the WebAuthn user handle it was registered under; an answer of the authenticator that names
+     *     another one is not from this passkey
+     * @param credentialId its credential ID
+     * @param attestationObject the attestation object of its registration, which holds the public key
+     * @param transports how the authenticator can be reached, as the browser named it
+     * @param backupEligible whether the authenticator may copy it to other devices
+     * @since 3.4.0
+     */
+    record PlatformPasskeyRecord(Long identityId, String userHandle, String credentialId, String attestationObject,
+                                 List<String> transports, boolean backupEligible) {
+    }
+
+    /**
+     * A use of a platform administrator's passkey, as its authenticator signed it.
+     *
+     * @param credentialId the passkey's credential ID in base64url without padding
+     * @param signatureCount the authenticator's signature counter
+     * @param backedUp whether the authenticator has copied the passkey to other devices
+     * @param clientIp source address for the audit record, may be {@code null}
+     * @since 3.4.0
+     */
+    record PlatformPasskeyUse(String credentialId, long signatureCount, boolean backedUp, String clientIp) {
     }
 }

@@ -54,6 +54,12 @@ public final class IdentityAuditFacts {
     /** Stable reason: repeated platform login failures locked that login for the identity. */
     public static final String REASON_LOGIN_FAILURES = "login-failures-exceeded";
 
+    /** Stable reason: a platform login with a passkey. */
+    public static final String REASON_PASSKEY = "passkey";
+
+    /** Stable reason: a platform administrator recovers with a recovery code. */
+    public static final String REASON_RECOVERY_CODE = "recovery-code";
+
     private static final String MDC_TRACE_ID = "traceId";
     private static final Pattern TRACE_ID = Pattern.compile("[A-Za-z0-9-]{8,64}");
 
@@ -95,7 +101,7 @@ public final class IdentityAuditFacts {
      * Publishes a successful change in the current identity unit of work, with the client address.
      *
      * @param action audit action id
-     * @param actorIdentityId authenticated actor, or {@code null} for an anonymous bootstrap request
+     * @param actorIdentityId authenticated actor, or {@code null} for an anonymous bootstrap request or a recovery code
      * @param targetType type of the affected resource
      * @param targetId id of the affected resource, or {@code null}
      * @param reasonCode stable reason
@@ -108,6 +114,33 @@ public final class IdentityAuditFacts {
             String targetId,
             String reasonCode,
             String clientAddress) {
+        publish(action, actorIdentityId, targetType, targetId, reasonCode, null, clientAddress);
+    }
+
+    /**
+     * Publishes a refused attempt in the current identity unit of work, which has to commit like that of a success.
+     * Nobody was authenticated by it, so it has no actor.
+     *
+     * @param action audit action id
+     * @param targetType type of the resource that the attempt was for
+     * @param targetId id of that resource, or {@code null} when it is not known
+     * @param reasonCode stable reason
+     * @param errorCode stable code of why it was refused
+     * @param clientAddress client address of the request; only its masked network prefix is published
+     */
+    public void recordRefusal(
+            String action,
+            String targetType,
+            String targetId,
+            String reasonCode,
+            String errorCode,
+            String clientAddress) {
+        publish(action, null, targetType, targetId, reasonCode,
+            Objects.requireNonNull(errorCode, "errorCode must not be null"), clientAddress);
+    }
+
+    private void publish(String action, Long actorIdentityId, String targetType, String targetId, String reasonCode,
+                         String errorCode, String clientAddress) {
         outbox.publishIntegration(new IdentityAuditFactRecordedEvent(new IdentityAuditFact(
             action,
             actorIdentityId,
@@ -115,9 +148,9 @@ public final class IdentityAuditFacts {
             targetType,
             targetId,
             List.of(),
-            true,
+            errorCode == null,
             Objects.requireNonNull(reasonCode, "reasonCode must not be null"),
-            null,
+            errorCode,
             currentTraceId(),
             RequestMetadataMasking.maskAddress(clientAddress))));
     }

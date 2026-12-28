@@ -15,10 +15,10 @@ import org.hibernate.mapping.Column;
 import org.junit.jupiter.api.Test;
 
 /**
- * A platform administrator's notes write no column type of their own: the database's dialect gives it (standard-link
- * queue item 26, 26d, D208; RFC-016). Until 26d they wrote {@code columnDefinition = "TEXT"}, which Hibernate hands
- * every database verbatim; now they carry {@code length = Integer.MAX_VALUE}. On PostgreSQL that must still give the
- * {@code text} V001 creates.
+ * The long texts here, a platform administrator's notes and a passkey's attestation object, write no column type of
+ * their own: the database's dialect gives it (standard-link queue item 26, 26d, D208; RFC-016). Hibernate would hand a
+ * {@code columnDefinition = "TEXT"} to every database verbatim, so they carry {@code length = Integer.MAX_VALUE}. On
+ * PostgreSQL that must still give the {@code text} that V001 and V009 create.
  *
  * <p>No database: Hibernate builds the mapping for PostgreSQL 15 without connecting.</p>
  */
@@ -34,13 +34,19 @@ class PortableColumnMappingTest {
         try {
             MetadataImplementor metadata = (MetadataImplementor) new MetadataSources(registry)
                 .addAnnotatedClass(PlatformAdmin.class)
+                .addAnnotatedClass(PlatformPasskey.class)
                 .buildMetadata();
-            Column notes = (Column) metadata.getEntityBinding(PlatformAdmin.class.getName())
-                .getProperty("notes").getValue().getSelectables().get(0);
 
-            assertEquals("text", notes.getSqlType(metadata));
+            assertEquals("text", sqlType(metadata, PlatformAdmin.class, "notes"));
+            assertEquals("text", sqlType(metadata, PlatformPasskey.class, "attestationObject"));
         } finally {
             StandardServiceRegistryBuilder.destroy(registry);
         }
+    }
+
+    private static String sqlType(MetadataImplementor metadata, Class<?> entity, String property) {
+        Column column = (Column) metadata.getEntityBinding(entity.getName())
+            .getProperty(property).getValue().getSelectables().get(0);
+        return column.getSqlType(metadata);
     }
 }

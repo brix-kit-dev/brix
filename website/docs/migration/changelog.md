@@ -325,6 +325,17 @@ All notable changes to Brix Framework are documented here.
     a minute does not start. A number without a unit means milliseconds, and every session would be over at once.
   - The log lines `identity.bff.*` name the `client`, except the two of a tenant's: `switch_denied` and
     `permissions_unavailable`.
+- **Platform administrators' passkeys and recovery codes have a place** (identity-auth BRX-IA-CRED-002 and
+  BRX-IA-CRED-004, super-admin §3.1 and §15.3, multi-tenant §6.1). platform-identity's migration V009 adds the tables
+  `sys_platform_passkey` and `sys_platform_recovery_code`, and to `sys_platform_admin` the random user handle that an
+  administrator's passkeys are registered under. It changes nothing else, so the version before it still runs. A
+  passkey is stored with its public key, a recovery code only as a hash. Nothing registers one yet: the pages come next.
+  - `IdentityAccountCapability.findPlatformPasskey(String)` gives the platform's login page what it checks a signature
+    with, and `completePlatformPasskeyLogin(PlatformPasskeyUse)` decides the login: the identity and the grant have to be
+    active, and a signature counter has to grow. Both have defaults, which find no passkey and sign nobody in.
+  - Both tables are on the list of global tables, `TenantIsolationRegister`.
+  - New audit actions `PASSKEY_REGISTERED`, `RECOVERY_CODES_GENERATED` and `RECOVERY_CODE_USED`. A login with a passkey
+    is `SUPER_ADMIN_LOGIN_SUCCESS`, a refused one `SUPER_ADMIN_LOGIN_FAILED` with the reason as its error code.
 
 ### 🔄 Changed
 

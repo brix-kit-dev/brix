@@ -43,6 +43,16 @@ public final class PlatformAuditActions {
     public static final String SETUP_TOKEN_INVALID = "SETUP_TOKEN_INVALID";
     public static final String IDENTITY_PASSWORD_SET = "IDENTITY_PASSWORD_SET";
     public static final String TOTP_BOUND = "TOTP_BOUND";
+
+    /** A platform administrator registered a passkey (identity-auth BRX-IA-AUDIT-001). */
+    public static final String PASSKEY_REGISTERED = "PASSKEY_REGISTERED";
+
+    /** A platform administrator got new recovery codes; the ones before stopped working. */
+    public static final String RECOVERY_CODES_GENERATED = "RECOVERY_CODES_GENERATED";
+
+    /** One of a platform administrator's recovery codes was used up. */
+    public static final String RECOVERY_CODE_USED = "RECOVERY_CODE_USED";
+
     public static final String IDENTITY_ACTIVATED = "IDENTITY_ACTIVATED";
     public static final String IDENTITY_DISABLED = "IDENTITY_DISABLED";
     public static final String IDENTITY_LOCKED = "IDENTITY_LOCKED";
@@ -73,7 +83,8 @@ public final class PlatformAuditActions {
         SUPER_ADMIN_REVOKED, SUPER_ADMIN_PASSWORD_RESET, SUPER_ADMIN_PASSWORD_CHANGED,
         BOOTSTRAP_SESSION_OPENED, BOOTSTRAP_ADMIN_CREATED, BOOTSTRAP_ADMIN_DEACTIVATED,
         SETUP_TOKEN_ISSUED, SETUP_TOKEN_USED, SETUP_TOKEN_INVALID,
-        IDENTITY_PASSWORD_SET, TOTP_BOUND, IDENTITY_ACTIVATED, IDENTITY_DISABLED, IDENTITY_LOCKED,
+        IDENTITY_PASSWORD_SET, TOTP_BOUND, PASSKEY_REGISTERED, RECOVERY_CODES_GENERATED, RECOVERY_CODE_USED,
+        IDENTITY_ACTIVATED, IDENTITY_DISABLED, IDENTITY_LOCKED,
         TENANT_CREATED, TENANT_STATUS_CHANGED,
         FIRST_OWNER_INVITATION_CREATED, FIRST_OWNER_INVITATION_RESENT, FIRST_OWNER_INVITATION_REVOKED);
 

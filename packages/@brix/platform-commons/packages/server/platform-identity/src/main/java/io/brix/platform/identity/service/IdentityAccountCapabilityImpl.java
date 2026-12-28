@@ -58,6 +58,7 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
     private final Optional<TotpCapability> totpCapability;
     private final Optional<SecretEncryptionCapability> secretEncryptionCapability;
     private final CredentialSetup credentialSetup;
+    private final PlatformCredentials platformCredentials;
 
     /**
      * What completing credential setups needs besides the identities: the setup tokens, the
@@ -98,12 +99,12 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
             Optional<TotpCapability> totpCapability,
             Optional<SecretEncryptionCapability> secretEncryptionCapability) {
         this(identityRepository, platformAdminRepository, auditFacts, unitOfWork,
-                totpCapability, secretEncryptionCapability, null);
+                totpCapability, secretEncryptionCapability, null, null);
     }
 
     /**
      * Creates the capability; without {@code credentialSetup} it completes no credential setup
-     * and accepts no new password.
+     * and accepts no new password, without {@code platformCredentials} it knows no passkey.
      */
     public IdentityAccountCapabilityImpl(
             IdentityRepository identityRepository,
@@ -112,7 +113,8 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
             UnitOfWork unitOfWork,
             Optional<TotpCapability> totpCapability,
             Optional<SecretEncryptionCapability> secretEncryptionCapability,
-            CredentialSetup credentialSetup) {
+            CredentialSetup credentialSetup,
+            PlatformCredentials platformCredentials) {
         this.identityRepository = identityRepository;
         this.platformAdminRepository = platformAdminRepository;
         this.auditFacts = auditFacts;
@@ -121,6 +123,19 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
         this.secretEncryptionCapability =
                 secretEncryptionCapability == null ? Optional.empty() : secretEncryptionCapability;
         this.credentialSetup = credentialSetup;
+        this.platformCredentials = platformCredentials;
+    }
+
+    @Override
+    public Optional<PlatformPasskeyRecord> findPlatformPasskey(String credentialId) {
+        return platformCredentials == null || isBlank(credentialId)
+                ? Optional.empty()
+                : unitOfWork.readOnly(() -> platformCredentials.find(credentialId));
+    }
+
+    @Override
+    public boolean completePlatformPasskeyLogin(PlatformPasskeyUse use) {
+        return platformCredentials != null && unitOfWork.required(() -> platformCredentials.signIn(use));
     }
 
     @Override

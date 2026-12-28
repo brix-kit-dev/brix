@@ -8,7 +8,7 @@ package io.runtime.orchestrator.persistence;
 import java.util.Set;
 
 /**
- * Tables the tenant filter treats specially, as multi-tenant 5.1.2 §6.1 lists them.
+ * Tables the tenant filter treats specially, as multi-tenant 5.1.8 §6.1 lists them.
  */
 public final class TenantIsolationRegister {
 
@@ -23,6 +23,8 @@ public final class TenantIsolationRegister {
         "sys_tenant",
         "sys_identity",
         "sys_platform_admin",
+        "sys_platform_passkey",
+        "sys_platform_recovery_code",
         "sys_platform_config",
         "sys_installation_quota",
         "sys_platform_audit_log",
