@@ -67,6 +67,11 @@ public final class SecurityNoticeHandler implements EventHandler<IdentityAuditFa
         this.notifications = Objects.requireNonNull(notifications, "notifications must not be null");
     }
 
+    /** A time as the mails to administrators name it. */
+    public static String timeOf(Instant time) {
+        return TIME.format(time);
+    }
+
     @Override
     public CompletionStage<Void> handle(EventInvocation<IdentityAuditFact> invocation) {
         IdentityAuditFact fact = invocation.event().payload();

@@ -35,6 +35,7 @@ import io.brix.platform.identity.service.PlatformBootstrapAdministrationService;
 import io.brix.platform.identity.service.PlatformCredentials;
 import io.brix.platform.identity.service.PlatformIdentityAdministrationService;
 import io.brix.platform.identity.service.PlatformSetup;
+import io.brix.platform.identity.service.PlatformSetupLinks;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
 import io.runtime.sdk.capability.IdentityAccountCapability;
@@ -62,7 +63,7 @@ import io.runtime.sdk.capability.TotpCapability;
  * this configuration scans no entities itself (root BRX-RS-DATA-027; standard-link plan queue item 23, 23d).</p>
  */
 @AutoConfiguration
-@EnableConfigurationProperties(SuperAdminBootstrapProperties.class)
+@EnableConfigurationProperties({SuperAdminBootstrapProperties.class, PlatformAdminSetupProperties.class})
 public class PlatformIdentityAutoConfiguration {
 
     @Bean
@@ -134,6 +135,7 @@ public class PlatformIdentityAutoConfiguration {
             PersistenceCapability persistence,
             PlatformCredentials platformCredentials,
             BootstrapCompletionListener bootstrapCompletionListener,
+            PlatformSetupLinks platformSetupLinks,
             IdentityAuditFacts auditFacts) {
         return new PlatformSetup(
                 persistence.repository(SetupTokenRepository.class),
@@ -141,6 +143,23 @@ public class PlatformIdentityAutoConfiguration {
                 persistence.repository(PlatformAdminRepository.class),
                 platformCredentials,
                 bootstrapCompletionListener,
+                platformSetupLinks,
+                auditFacts);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(PlatformSetupLinks.class)
+    public PlatformSetupLinks platformSetupLinks(
+            PersistenceCapability persistence,
+            IdGenerator idGenerator,
+            ObjectProvider<NotificationCapability> notificationCapabilityProvider,
+            PlatformAdminSetupProperties properties,
+            IdentityAuditFacts auditFacts) {
+        return new PlatformSetupLinks(
+                persistence.repository(SetupTokenRepository.class),
+                idGenerator,
+                notificationCapabilityProvider::getObject,
+                properties.setupBaseUrl(),
                 auditFacts);
     }
 

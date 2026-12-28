@@ -27,6 +27,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 
+import io.brix.platform.audit.api.PlatformAuditActions;
 import io.brix.platform.identity.event.IdentityAuditFact;
 import io.brix.platform.identity.event.IdentityAuditFactRecordedEvent;
 import io.runtime.sdk.capability.EventBusCapability;
@@ -149,7 +150,8 @@ public final class IdentityAuditFacts {
      * what others wait for. So when a host refuses more than {@value #REFUSALS_ONE_BY_ONE} attempts within a minute,
      * one more record with {@link #ERROR_FURTHER_REFUSALS} stands for all that follow in that minute. Each action is
      * counted apart, and attempts that were for somebody known apart from those that were for nobody known, so that the
-     * many do not hide the few. The caller logs every attempt.</p>
+     * many do not hide the few; but not recovery codes, which come with a mail address that anybody can type. The
+     * caller logs every attempt.</p>
      *
      * @param action audit action id
      * @param targetType type of the resource that the attempt was for
@@ -166,7 +168,10 @@ public final class IdentityAuditFacts {
             String errorCode,
             String clientAddress) {
         Objects.requireNonNull(errorCode, "errorCode must not be null");
-        int number = refusals.computeIfAbsent(List.of(action, targetId != null), kind -> new Refusals())
+        // A record takes its time: recorded for an address of somebody and not for one of nobody, it would tell them
+        // apart (identity-auth IA-7).
+        boolean apart = targetId != null && !PlatformAuditActions.RECOVERY_CODE_USED.equals(action);
+        int number = refusals.computeIfAbsent(List.of(action, apart), kind -> new Refusals())
             .next(now.getAsLong() / MINUTE);
         if (number <= REFUSALS_ONE_BY_ONE) {
             publish(action, null, targetType, targetId, reasonCode, errorCode, clientAddress);

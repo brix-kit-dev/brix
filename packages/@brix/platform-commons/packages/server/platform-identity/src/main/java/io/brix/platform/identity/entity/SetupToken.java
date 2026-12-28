@@ -16,6 +16,7 @@
 package io.brix.platform.identity.entity;
 
 import java.time.OffsetDateTime;
+import java.util.Optional;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -60,6 +61,10 @@ public class SetupToken {
     @Column(name = "used_at")
     private OffsetDateTime usedAt;
 
+    /** SHA-256 of the recovery code that the link was asked for with; {@code null} for any other link. */
+    @Column(name = "recovery_code_hash", length = 43, updatable = false)
+    private String recoveryCodeHash;
+
     @Column(name = "created_by")
     private Long createdBy;
 
@@ -83,6 +88,19 @@ public class SetupToken {
 
     public boolean isUsable(OffsetDateTime now) {
         return usedAt == null && expiresAt != null && now.isBefore(expiresAt);
+    }
+
+    /** Whether this is the recovery code that the link was asked for with; a link that was not needs none. */
+    public boolean isAskedForWith(Optional<String> codeHash) {
+        return recoveryCodeHash == null || codeHash.filter(recoveryCodeHash::equals).isPresent();
+    }
+
+    public String getRecoveryCodeHash() {
+        return recoveryCodeHash;
+    }
+
+    public void setRecoveryCodeHash(String recoveryCodeHash) {
+        this.recoveryCodeHash = recoveryCodeHash;
     }
 
     public Long getId() {

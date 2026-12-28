@@ -6,12 +6,15 @@
 
 import type { AskPasskey, CreatePasskey } from '../passkey';
 import type { PlatformLoginRepository } from '../repositories/PlatformLoginRepository';
+import type { PlatformRecoveryRepository } from '../repositories/PlatformRecoveryRepository';
 import type { PlatformSetupRepository } from '../repositories/PlatformSetupRepository';
 import { PlatformLoginErrorPage, PlatformLoginPage } from './PlatformLogin';
+import { PlatformRecoveryPage } from './PlatformRecovery';
 import { PlatformSetupFlow } from './PlatformSetupFlow';
 
 export interface PlatformServices {
   readonly login: PlatformLoginRepository;
+  readonly recovery: PlatformRecoveryRepository;
   readonly setup: PlatformSetupRepository;
   readonly askPasskey: AskPasskey;
   readonly createPasskey: CreatePasskey;
@@ -25,9 +28,12 @@ export function PlatformPages({ services, location, navigate, linkToken, loginEr
   /** Why a login came to nothing, for its error page. */
   readonly loginError: string;
 }) {
-  const { login, setup, askPasskey, createPasskey } = services;
+  const { login, recovery, setup, askPasskey, createPasskey } = services;
   if (location.pathname.startsWith('/auth/platform/error')) {
     return <PlatformLoginErrorPage reason={loginError} navigate={navigate} />;
+  }
+  if (location.pathname.startsWith('/auth/platform/recovery')) {
+    return <PlatformRecoveryPage repository={recovery} navigate={navigate} />;
   }
   if (location.pathname.startsWith('/auth/platform/setup')) {
     return <PlatformSetupFlow repository={setup} createPasskey={createPasskey} token={linkToken} navigate={navigate} />;

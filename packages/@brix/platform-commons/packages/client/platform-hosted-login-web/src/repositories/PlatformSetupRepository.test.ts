@@ -70,6 +70,21 @@ describe('createPlatformSetupRepository', () => {
       ['POST', '/auth/api/platform/setup/codes', 'csrf', { setupId: 'setup' }]);
   });
 
+  it('sends the recovery code that the link was asked for with, and names the setup', async () => {
+    const fetchFn = vi.fn()
+      .mockResolvedValueOnce(json({ step: 'start', csrfToken: 'csrf' }))
+      .mockResolvedValueOnce(json({ step: 'code', setupId: 'setup', email: 'admin@example.test' }))
+      .mockResolvedValueOnce(json({ step: 'passkeys', setupId: 'setup', passkeys: [] }));
+    const repository = createPlatformSetupRepository(fetchFn);
+    await repository.state();
+    await repository.start(TOKEN);
+
+    expect(await repository.confirm('A-B')).toMatchObject({ step: 'passkeys' });
+
+    expect(requests(fetchFn).at(-1))
+      .toEqual(['POST', '/auth/api/platform/setup/code', 'csrf', { setupId: 'setup', code: 'A-B' }]);
+  });
+
   it.each([
     [json({ error: 'setup_expired' }, 409), 'setup_expired'],
     [json({ error: 'setup_invalid' }, 404), 'setup_invalid'],

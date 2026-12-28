@@ -1,16 +1,16 @@
 /**
  * @file Platform setup API
  * @description Calls the setup of the platform's administrators (`/auth/api/platform/setup`): the one-time
- * token of the setup link is sent once, then the passkeys, then the word that the recovery codes are stored
- * (identity-auth BRX-IA-ONBOARD-001). The login session cookie is the only client state; the API never
- * returns the token.
+ * token of the setup link is sent once, then the recovery code when the link was asked for with one, then the
+ * passkeys, then the word that the new recovery codes are stored (identity-auth BRX-IA-ONBOARD-001,
+ * BRX-IA-RECOVERY-001). The login session cookie is the only client state; the API never returns the token.
  */
 
 import type { NewPasskey, PasskeyCreation } from '../passkey';
 
 /** What the server says about the setup. Only what a step is about is there. */
 export interface PlatformSetupReply {
-  readonly step?: 'start' | 'passkeys' | 'done';
+  readonly step?: 'start' | 'code' | 'passkeys' | 'done';
   readonly email?: string;
   /** False when the person was set up before: completing it ends their old passkeys and recovery codes. */
   readonly firstSetup?: boolean;
@@ -33,6 +33,8 @@ export interface PlatformSetupRepository {
   /** What the server has of the setup that this page is in; another tab may have begun another one meanwhile. */
   check(): Promise<PlatformSetupReply>;
   start(token: string): Promise<PlatformSetupReply>;
+  /** Gives the recovery code that the link was asked for with. */
+  confirm(code: string): Promise<PlatformSetupReply>;
   /** What to ask the browser for to make a passkey. */
   challenge(): Promise<PlatformSetupReply>;
   add(passkey: NewPasskey, label: string): Promise<PlatformSetupReply>;
@@ -94,6 +96,7 @@ export function createPlatformSetupRepository(
       return reply.setupId && reply.setupId !== setupId ? { error: 'setup_superseded' } : reply;
     },
     start: (token) => enter(call('', { token })),
+    confirm: (code) => call('/code', { setupId, code }),
     challenge: () => call('/challenge', { setupId }),
     add: ({ id, response }, label) => call('/passkey', { setupId, label, id, response }),
     codes: () => call('/codes', { setupId }),

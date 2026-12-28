@@ -246,20 +246,45 @@ public interface IdentityAccountCapability {
     }
 
     /**
+     * Sends a platform administrator the link to a new setup, for one of their recovery codes (identity-auth
+     * {@code BRX-IA-RECOVERY-001}). The code is used up, and so are the setup links of before. The link goes to the
+     * registered mailbox, and its setup asks for the same code again, so that neither of the two is enough. What the
+     * administrator signs in with works until that setup is completed.
+     *
+     * <p>The start is in the platform audit and the mail is handed over, or this throws and the code still works. A
+     * refusal is in the platform audit as well, or this throws.</p>
+     *
+     * <p>Owners that keep no recovery codes keep this default and send none.</p>
+     *
+     * @param email the mail address, as the person typed it
+     * @param recoveryCode the recovery code, as the person typed it
+     * @param clientIp source address for the audit record and the mail, may be {@code null}
+     * @return whether a link was sent; why not is only in the audit, and no answer may tell a wrong address from a
+     *         wrong code
+     * @since 3.4.0
+     */
+    default boolean sendPlatformSetupLink(String email, String recoveryCode, String clientIp) {
+        return false;
+    }
+
+    /**
      * Opens the setup of a platform administrator with the token of a setup link (identity-auth
      * {@code BRX-IA-ONBOARD-001} and {@code BRX-IA-RECOVERY-001}). Opening a link does not use it up.
      *
      * <p>Refused are a token that is unknown, used, superseded or expired, and a person whose identity is locked or
-     * disabled or whose platform grant is not active. The refusal is in the platform audit, or this throws.</p>
+     * disabled or whose platform grant is not active. The refusal is in the platform audit, or this throws; so is a
+     * wrong recovery code.</p>
      *
      * <p>Owners that keep no passkeys keep this default and open none.</p>
      *
      * @param setupToken raw token of the setup link
+     * @param recoveryCode the recovery code that the link was asked for with, as the person typed it, or {@code null}
+     *        as long as they were not asked
      * @param clientIp source address for the audit record, may be {@code null}
      * @return the setup, or empty if the token opens none
      * @since 3.4.0
      */
-    default Optional<PlatformSetupRecord> openPlatformSetup(String setupToken, String clientIp) {
+    default Optional<PlatformSetupRecord> openPlatformSetup(String setupToken, String recoveryCode, String clientIp) {
         return Optional.empty();
     }
 
@@ -415,9 +440,12 @@ public interface IdentityAccountCapability {
      * @param email their email, shown on the page
      * @param userHandle the WebAuthn user handle to register their passkeys under, in base64url without padding
      * @param firstSetup whether they were never set up; otherwise the setup replaces what they have
+     * @param recoveryCodeNeeded whether the link was asked for with a recovery code that has not been given again; the
+     *        setup cannot be completed without it
      * @since 3.4.0
      */
-    record PlatformSetupRecord(Long identityId, String email, String userHandle, boolean firstSetup) {
+    record PlatformSetupRecord(Long identityId, String email, String userHandle, boolean firstSetup,
+                               boolean recoveryCodeNeeded) {
     }
 
     /**
@@ -446,13 +474,15 @@ public interface IdentityAccountCapability {
      * What completes the setup of a platform administrator.
      *
      * @param setupToken raw token of the setup link
+     * @param usedRecoveryCode the recovery code that the link was asked for with, as the person typed it on the setup
+     *        page, or {@code null} for a link that was not
      * @param passkeys the new passkeys, at least one
      * @param recoveryCodes the codes of {@link #newPlatformRecoveryCodes()} that the page has shown
      * @param clientIp source address for the audit record, may be {@code null}
      * @since 3.4.0
      */
-    record PlatformSetupCompletion(String setupToken, List<NewPlatformPasskey> passkeys, List<String> recoveryCodes,
-                                   String clientIp) {
+    record PlatformSetupCompletion(String setupToken, String usedRecoveryCode, List<NewPlatformPasskey> passkeys,
+                                   List<String> recoveryCodes, String clientIp) {
 
         /** Keeps its own copies of the lists. */
         public PlatformSetupCompletion {
@@ -462,7 +492,7 @@ public interface IdentityAccountCapability {
 
         @Override
         public String toString() {
-            return "PlatformSetupCompletion[passkeys=" + passkeys.size() + ", setupToken and recoveryCodes=<redacted>]";
+            return "PlatformSetupCompletion[passkeys=" + passkeys.size() + ", setupToken and codes=<redacted>]";
         }
     }
 

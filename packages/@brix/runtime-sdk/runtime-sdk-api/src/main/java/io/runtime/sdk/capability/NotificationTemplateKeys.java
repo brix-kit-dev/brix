@@ -14,6 +14,12 @@ public final class NotificationTemplateKeys {
     /** Password reset setup link for an existing platform administrator. */
     public static final String PLATFORM_ADMIN_SETUP_PASSWORD_RESET = "platform.admin.setup.password-reset";
 
+    /**
+     * Setup link that a platform administrator asked for with a recovery code; variables {@code setupUrl},
+     * {@code hours}, {@code time} and {@code source}.
+     */
+    public static final String PLATFORM_ADMIN_SETUP_RECOVERY = "platform.admin.setup.recovery";
+
     /** Tells a platform administrator of a login; variables {@code time}, {@code source} and {@code passkey}. */
     public static final String PLATFORM_ADMIN_NOTICE_SIGNED_IN = "platform.admin.notice.signed-in";
 

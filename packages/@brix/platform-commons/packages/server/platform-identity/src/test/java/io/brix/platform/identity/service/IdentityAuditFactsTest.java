@@ -137,6 +137,25 @@ class IdentityAuditFactsTest {
             facts.subList(124, 126).stream().map(IdentityAuditFact::errorCode).toList());
     }
 
+    /** IA-7: anybody can type somebody's mail address, and what takes longer tells them whether it has an account. */
+    @Test
+    void refusedRecoveryCodesAreCountedTogetherWhoeverTheyWereFor() {
+        for (String target : new String[] {null, "7"}) {
+            List<IntegrationEvent> published = new ArrayList<>();
+            IdentityAuditFacts audit = new IdentityAuditFacts(published::add, () -> 120_000);
+            Consumer<String> refuse = person -> audit.recordRefusal(PlatformAuditActions.RECOVERY_CODE_USED,
+                "IDENTITY", person, IdentityAuditFacts.REASON_RECOVERY_CODE, "code-unknown", null);
+            for (int i = 0; i < 61; i++) {
+                refuse.accept(target);
+            }
+
+            refuse.accept(null);
+            refuse.accept("7");
+
+            assertEquals(61, published.size(), "after 61 for " + target);
+        }
+    }
+
     @Test
     void aFactNeedsAStableReason() {
         IdentityAuditFacts facts = new IdentityAuditFacts(mock(EventBusCapability.class));

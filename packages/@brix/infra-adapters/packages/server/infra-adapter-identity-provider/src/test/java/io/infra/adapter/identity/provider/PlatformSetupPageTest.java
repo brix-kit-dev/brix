@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,10 +16,15 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +41,7 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import io.infra.adapter.identity.provider.login.PlatformRecoveryController;
 import io.infra.adapter.identity.provider.login.PlatformSetupController;
 import io.runtime.sdk.capability.IdentityAccountCapability.NewPlatformPasskey;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSetupCompletion;
@@ -54,8 +61,10 @@ class PlatformSetupPageTest {
     private static final String ISSUER = "http://localhost:" + PORT;
     private static final String SETUP = ISSUER + "/auth/api/platform/setup";
     private static final String LOGIN = ISSUER + "/auth/api/platform/login";
+    private static final String RECOVERY = ISSUER + "/auth/api/platform/recovery";
     /** Every test has its own: how often a link is opened, and with how many wrong codes, is counted. */
     private final String link = "the-token-of-" + UUID.randomUUID();
+    private static final String CODE = "ABCDE-FGHJK-MNPQR-STVWX-YZ012";
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final AtomicInteger ADDRESSES = new AtomicInteger();
 
@@ -86,7 +95,11 @@ class PlatformSetupPageTest {
         identities.platformSetups.clear();
         identities.platformLinks.clear();
         identities.platformLinks.add(link);
+        identities.recoveryCodes.clear();
+        identities.recoveryCodes.add(CODE);
+        identities.codesOfLinks.clear();
         identities.afterPlatformSetup = () -> { };
+        identities.whileALinkIsAskedFor = () -> { };
     }
 
     @Test
@@ -387,7 +400,7 @@ class PlatformSetupPageTest {
      */
     @Test
     void afterACompletionWithoutAnAnswerEveryStepFinishesIt() {
-        for (String step : List.of("/challenge", "/passkey", "/codes")) {
+        for (String step : List.of("/code", "/challenge", "/passkey", "/codes")) {
             for (boolean committed : List.of(true, false)) {
                 String token = link + step + committed;
                 identities.platformLinks.add(token);
@@ -409,7 +422,7 @@ class PlatformSetupPageTest {
                         .as(step).isEqualTo(texts(shown.get("codes")));
             }
         }
-        assertThat(identities.platformSetups).hasSize(6);
+        assertThat(identities.platformSetups).hasSize(8);
     }
 
     /** A page that is loaded again does not wait for the answer that the one before it did not wait for. */
@@ -549,12 +562,176 @@ class PlatformSetupPageTest {
     @Test
     void theRequestsKeepTheirSecretsWhenTheyAreLogged() {
         assertThat(new PlatformSetupController.Link(link).toString()).doesNotContain(link);
+        assertThat(new PlatformSetupController.TypedCode("a-setup", CODE).toString()).doesNotContain(CODE);
+        assertThat(new PlatformRecoveryController.Request(TestCapabilities.ADMIN_EMAIL, CODE).toString())
+                .doesNotContain(CODE, TestCapabilities.ADMIN_EMAIL);
         Page page = new Page();
         page.open(link);
         page.made(page.challenge(), passkey(0), "Key");
         JsonNode shown = page.codes();
         assertThat(JSON.convertValue(shown, PlatformSetupController.Reply.class).toString())
                 .doesNotContain(shown.at("/codes/0").asString());
+    }
+
+    /** Neither the code nor the mailbox is enough, and the code gives nobody a session (BRX-IA-CRED-004). */
+    @Test
+    void aRecoveryCodeSendsALinkWhoseSetupAsksForItAgain(CapturedOutput output) {
+        identities.adminStatus = "ACTIVE";
+        Page page = new Page();
+        Browser.Response sent = page.recover(TestCapabilities.ADMIN_EMAIL, " " + CODE + " ");
+        assertThat(sent.status()).isEqualTo(200);
+        assertThat(sent.body()).isEqualTo("{\"sent\":true}");
+        assertThat(page.browser.cookies).as("nobody is signed in").containsOnlyKeys("__Host-brix-idp-csrf");
+        assertThat(identities.platformAudit).containsExactly("link sent " + page.browser.address);
+        String link = identities.platformLinks.iterator().next();
+
+        JsonNode opened = page.open(link);
+        assertThat(opened.get("step").asString()).isEqualTo("code");
+        assertThat(opened.get("firstSetup").asBoolean()).isFalse();
+        assertThat(page.state().get("step").asString()).as("loaded again").isEqualTo("code");
+        for (String step : List.of("/challenge", "/passkey", "/codes", "/complete")) {
+            Browser.Response refused = page.post(step, Map.of());
+            assertThat(refused.status()).as(step).isEqualTo(409);
+            assertThat(refused.body()).as(step).isEqualTo("{\"error\":\"code_needed\"}");
+        }
+        for (String wrong : List.of("", " ", "A".repeat(129))) {
+            assertThat(page.post("/code", Map.of("code", wrong)).status()).as(wrong).isEqualTo(400);
+        }
+        assertThat(page.post("/code", Map.of()).status()).isEqualTo(400);
+        Browser.Response refused = page.post("/code", Map.of("code", "ABCDE-FGHJK-MNPQR-STVWX-YZ013"));
+        assertThat(refused.status()).isEqualTo(401);
+        assertThat(refused.body()).isEqualTo("{\"error\":\"code_refused\"}");
+        assertThat(identities.platformAudit).last().isEqualTo("code refused " + page.browser.address);
+
+        for (int i = 0; i < 2; i++) {
+            assertThat(page.code(CODE).get("step").asString()).as("pressed twice").isEqualTo("passkeys");
+        }
+        page.made(page.challenge(), passkey(0), "Key");
+        assertThat(page.complete(page.codes()).get("step").asString()).isEqualTo("done");
+        assertThat(identities.platformSetups.get(0).usedRecoveryCode()).isEqualTo(CODE);
+        assertThat(String.join("\n", page.browser.received)).doesNotContain(CODE, link);
+        assertThat(output.getAll()).doesNotContain(CODE, link, TestCapabilities.ADMIN_EMAIL);
+        assertThat(store.dump()).doesNotContain(CODE, link);
+    }
+
+    /** IA-7: a wrong address and a wrong code have one answer. */
+    @Test
+    void whoIsRefusedALinkIsNotToldWhy() {
+        Page page = new Page();
+        List<Browser.Response> refused = List.of(page.recover("nobody@example.test", CODE),
+                page.recover(TestCapabilities.STAFF_EMAIL, CODE),
+                page.recover(TestCapabilities.ADMIN_EMAIL, "ABCDE-FGHJK-MNPQR-STVWX-YZ013"));
+
+        assertThat(refused).extracting(Browser.Response::status, Browser.Response::body)
+                .containsOnly(tuple(401, "{\"error\":\"recovery_refused\"}"));
+        assertThat(identities.platformAudit).hasSize(3).containsOnly("link refused " + page.browser.address);
+        assertThat(identities.platformLinks).as("the link of before still works").containsExactly(link);
+
+        identities.platformAudit.clear();
+        for (String[] typed : new String[][] {{"", CODE}, {" ", CODE}, {"a".repeat(255), CODE},
+            {"admin\u0000@example.test", CODE}, {"admin@example.test\nbcc", CODE},
+            {TestCapabilities.ADMIN_EMAIL, ""}, {TestCapabilities.ADMIN_EMAIL, "A".repeat(129)}}) {
+            assertThat(page.recover(typed[0], typed[1]).status()).as(String.join(" ", typed)).isEqualTo(400);
+        }
+        assertThat(page.browser.post(RECOVERY, "{}", "X-CSRF-TOKEN", page.csrf).status()).isEqualTo(400);
+        assertThat(identities.platformAudit).as("nobody typed any of this").isEmpty();
+        page.csrf = "another";
+        assertThat(page.browser.post(RECOVERY, "{}", "X-CSRF-TOKEN", page.csrf).status()).isEqualTo(403);
+    }
+
+    /** Whoever guesses keeps no administrator out: not at the login, and not at the recovery from elsewhere. */
+    @Test
+    void guessingRecoveryCodesHasALimitThatIsNotTheLogins(CapturedOutput output) {
+        TestPasskey passkey = passkey(0);
+        identities.passkeys.put(passkey.credentialId, passkey.registeredFor(TestCapabilities.ADMIN_ID));
+        identities.adminStatus = "ACTIVE";
+        Page page = new Page();
+        identities.unavailable = true;
+        assertUnavailable(page.recover(TestCapabilities.ADMIN_EMAIL, CODE));
+        assertThat(output.getAll()).as("somebody had a code, and no audit has it").containsPattern(
+                "setup link could not be sent.* source=" + Pattern.quote(page.browser.address));
+        identities.unavailable = false;
+        for (int i = 0; i < 20; i++) {
+            assertThat(page.recover(TestCapabilities.ADMIN_EMAIL, "guess-" + i).status()).isEqualTo(401);
+        }
+
+        Browser.Response stopped = page.recover(TestCapabilities.ADMIN_EMAIL, CODE);
+        assertThat(stopped.status()).isEqualTo(429);
+        assertThat(stopped.body()).isEqualTo("{\"error\":\"too_many_attempts\"}");
+        assertThat(output.getAll().split("event=identity.platform_recovery.refusals_exhausted source="
+                + page.browser.address, -1)).as("whoever asks why finds it").hasSize(2);
+        assertThat(signIn(page.browser, passkey)).as("the login from the same place").isEqualTo(200);
+        assertThat(new Page().recover(TestCapabilities.ADMIN_EMAIL, CODE).status()).as("from elsewhere").isEqualTo(200);
+    }
+
+    @Test
+    void recoveryCodesThatAreGuessedAtTheSameTimeAreCountedToo() throws Exception {
+        int limit = 20;
+        CountDownLatch judged = new CountDownLatch(limit);
+        identities.whileALinkIsAskedFor = () -> {
+            judged.countDown();
+            assertThat(arrived(judged)).as("the others").isTrue();
+        };
+        Browser browser = new Browser("198.51.100." + ADDRESSES.incrementAndGet());
+        ExecutorService threads = Executors.newFixedThreadPool(limit + 5);
+        try {
+            List<Future<Integer>> answers = IntStream.range(0, limit + 5).mapToObj(i -> threads.submit(
+                    () -> new Page(new Browser(browser.address)).recover(TestCapabilities.ADMIN_EMAIL, "guess-" + i)
+                            .status())).toList();
+            List<Integer> statuses = new ArrayList<>();
+            for (Future<Integer> answer : answers) {
+                statuses.add(answer.get(30, TimeUnit.SECONDS));
+            }
+            assertThat(statuses).containsOnly(401, 429);
+            assertThat(Collections.frequency(statuses, 401)).isEqualTo(limit);
+        } finally {
+            threads.shutdownNow();
+        }
+    }
+
+    /** Whoever can only open the mailbox does not try codes without end, in however many browsers. */
+    @Test
+    void theCodesThatAreTriedAtOneLinkHaveALimit(CapturedOutput output) {
+        identities.codesOfLinks.put(link, CODE);
+        Page page = new Page();
+        page.open(link);
+        identities.platformAuditFails = true;
+        assertUnavailable(page.post("/code", Map.of("code", "guess")));
+        identities.platformAuditFails = false;
+        for (int i = 0; i < 10; i++) {
+            assertThat(page.post("/code", Map.of("code", "guess-" + i)).status()).isEqualTo(401);
+        }
+        Page other = new Page();
+        other.open(link);
+        for (int i = 0; i < 10; i++) {
+            assertThat(other.post("/code", Map.of("code", "guess-" + i)).status()).isEqualTo(401);
+        }
+
+        for (Page stopped : List.of(page, other)) {
+            assertThat(stopped.post("/code", Map.of("code", CODE)).body())
+                    .isEqualTo("{\"error\":\"too_many_attempts\"}");
+        }
+        assertThat(output.getAll().split("event=identity.platform_setup.codes_exhausted identity="
+                + TestCapabilities.ADMIN_ID + " source=" + other.browser.address, -1))
+                .as("whoever asks why finds it").hasSize(2);
+        identities.platformLinks.add("another-link");
+        identities.codesOfLinks.put("another-link", CODE);
+        other.open("another-link");
+        assertThat(other.code(CODE).get("step").asString()).isEqualTo("passkeys");
+    }
+
+    /** Whoever was revoked, or asked for another link, learns it here. */
+    @Test
+    void aLinkThatStopsWorkingMeanwhileTakesNoCode() {
+        identities.codesOfLinks.put(link, CODE);
+        Page page = new Page();
+        page.open(link);
+        identities.platformLinks.clear();
+
+        Browser.Response refused = page.post("/code", Map.of("code", CODE));
+        assertThat(refused.status()).isEqualTo(410);
+        assertThat(refused.body()).isEqualTo("{\"error\":\"setup_invalid\"}");
+        assertThat(page.state().get("step").asString()).isEqualTo("start");
     }
 
     /** Whoever planted the session that this browser comes with is not in the setup too (session fixation). */
@@ -586,15 +763,17 @@ class PlatformSetupPageTest {
                 .allMatch(trace -> trace.matches("[0-9a-f]{32}"));
     }
 
-    /** The page itself is in the bundle, which these tests do not have. */
+    /** The pages themselves are in the bundle, which these tests do not have. */
     @Test
-    void thePageIsOneOfTheHostedOnes() {
-        Browser.Response response = new Browser().get(ISSUER + "/auth/platform/setup", "Accept", "text/html");
-        assertThat(response.status()).isIn(200, 503);
-        assertThat(response.header("content-type")).startsWith("text/");
-        assertThat(response.header("referrer-policy")).isEqualTo("no-referrer");
-        assertThat(response.header("cache-control")).contains("no-store");
-        assertThat(response.header("content-security-policy")).contains("frame-ancestors 'none'");
+    void thePagesAreHostedOnes() {
+        for (String page : List.of("/auth/platform/setup", "/auth/platform/recovery")) {
+            Browser.Response response = new Browser().get(ISSUER + page, "Accept", "text/html");
+            assertThat(response.status()).as(page).isIn(200, 503);
+            assertThat(response.header("content-type")).as(page).startsWith("text/");
+            assertThat(response.header("referrer-policy")).as(page).isEqualTo("no-referrer");
+            assertThat(response.header("cache-control")).as(page).contains("no-store");
+            assertThat(response.header("content-security-policy")).as(page).contains("frame-ancestors 'none'");
+        }
     }
 
     private static TestPasskey passkey(int kind) {
@@ -608,7 +787,10 @@ class PlatformSetupPageTest {
     }
 
     private static int signIn(TestPasskey passkey) {
-        Browser browser = new Browser("198.51.100." + ADDRESSES.incrementAndGet());
+        return signIn(new Browser("198.51.100." + ADDRESSES.incrementAndGet()), passkey);
+    }
+
+    private static int signIn(Browser browser, TestPasskey passkey) {
         JsonNode asked = browser.get(LOGIN).json();
         return browser.post(LOGIN, passkey.sign(asked.at("/publicKey/challenge").asString()), "X-CSRF-TOKEN",
                 asked.get("csrfToken").asString()).status();
@@ -634,6 +816,17 @@ class PlatformSetupPageTest {
             csrf = state.get("csrfToken").asString();
             setupId = state.path("setupId").asString(setupId);
             return state;
+        }
+
+        /** Asks for a link, as the page without a passkey does. */
+        Browser.Response recover(String email, String code) {
+            csrf = browser.get(RECOVERY).json().get("csrfToken").asString();
+            return browser.post(RECOVERY, JSON.writeValueAsString(Map.of("email", email, "code", code)),
+                    "X-CSRF-TOKEN", csrf);
+        }
+
+        JsonNode code(String code) {
+            return good(post("/code", Map.of("code", code)));
         }
 
         JsonNode open(String token) {

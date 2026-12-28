@@ -1,7 +1,8 @@
 /**
  * @file Platform setup ViewModel
  * @description Drives the setup of a platform administrator (identity-auth BRX-IA-ONBOARD-001): open the
- * link, make one passkey or two, show the recovery codes, and complete once they are stored.
+ * link, give the recovery code that it was asked for with, make one passkey or two, show the new recovery
+ * codes, and complete once they are stored.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -9,11 +10,11 @@ import { useSubmitGuard } from '@brix-sdk/runtime-sdk-react';
 import type { CreatePasskey, NewPasskey } from '../passkey';
 import type { PlatformSetupReply, PlatformSetupRepository } from '../repositories/PlatformSetupRepository';
 
-/** What this page can no longer go on from. In all but `setup_void` the link still works. */
-const OVER = ['setup_void', 'setup_expired', 'setup_superseded'] as const;
+/** What this page can no longer go on from. In the last two the link still works. */
+const OVER = ['setup_invalid', 'setup_void', 'setup_expired', 'setup_superseded'] as const;
 
 export type PlatformSetupView =
-  'loading' | 'not_opened' | 'setup_invalid' | 'passkeys' | 'codes' | 'done' | typeof OVER[number];
+  'loading' | 'not_opened' | 'code' | 'passkeys' | 'codes' | 'done' | typeof OVER[number];
 
 export interface PlatformSetupViewModel {
   readonly view: PlatformSetupView;
@@ -30,6 +31,8 @@ export interface PlatformSetupViewModel {
   readonly otherCodes: boolean;
   /** Opens the link again, after the server could not be asked. */
   open(): Promise<void>;
+  /** Gives the recovery code that the link was asked for with. */
+  confirm(code: string): Promise<void>;
   /** Makes a passkey; `nameOf` gives it its name once it is known where it is. */
   addPasskey(nameOf: (passkey: NewPasskey) => string): Promise<void>;
   showCodes(): Promise<void>;
@@ -54,7 +57,7 @@ export function usePlatformSetup(
   const show = useCallback((reply: PlatformSetupReply, failure: string | null = null) => {
     // Of a setup that is complete the server says no more than that, and the codes are not needed any more.
     setSetup((before) => (reply.step === 'done' ? { ...before, ...reply, codes: undefined } : reply));
-    setView(reply.step === 'done' || reply.step === 'passkeys' ? reply.step : 'setup_invalid');
+    setView(!reply.step || reply.step === 'start' ? 'setup_invalid' : reply.step);
     setError(failure);
   }, []);
 
@@ -96,6 +99,9 @@ export function usePlatformSetup(
     setError(code);
   };
 
+  /** After a step that ends with where the setup is. */
+  const goOn = (reply: PlatformSetupReply) => (reply.step ? show(reply) : fail(reply.error));
+
   /** The server may have what its lost answer said, so what it has is shown; without anything new, it did fail. */
   const catchUp = async (failure: string) => {
     const now = await repository.check();
@@ -113,21 +119,15 @@ export function usePlatformSetup(
       setSetup((before) => ({ ...before, ...reply, codesShown: before.codesShown || Boolean(before.codes) }));
       setView('codes');
       setError(failure);
-    } else if (reply.step) {
-      show(reply);
     } else {
-      fail(reply.error);
+      goOn(reply);
     }
   };
 
   const addPasskey = async (nameOf: (passkey: NewPasskey) => string) => {
     const asked = await repository.challenge();
-    if (asked.step) {
-      show(asked);
-      return;
-    }
     if (!asked.publicKey) {
-      fail(asked.error);
+      goOn(asked);
       return;
     }
     const passkey = await createPasskey(asked.publicKey);
@@ -140,12 +140,10 @@ export function usePlatformSetup(
       return;
     }
     const added = await repository.add(passkey, nameOf(passkey));
-    if (added.step) {
-      show(added);
-    } else if (isUnanswered(added)) {
+    if (isUnanswered(added)) {
       await catchUp(added.error);
     } else {
-      fail(added.error);
+      goOn(added);
     }
   };
 
@@ -181,6 +179,7 @@ export function usePlatformSetup(
     codesReplaced: setup.codesShown ?? false,
     otherCodes: setup.otherCodes ?? false,
     open: () => run(async () => opened(await load())),
+    confirm: (code) => run(async () => goOn(await repository.confirm(code))),
     addPasskey: (nameOf) => run(() => addPasskey(nameOf)),
     showCodes: () => run(showCodes),
     complete: () => run(complete),

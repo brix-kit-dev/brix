@@ -16,8 +16,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 /**
- * V009 adds the tables of the platform administrators' passkeys and recovery codes and changes nothing that is there
- * (identity-auth M1 slice 4, point 2), so the version before it still runs on them.
+ * V009 adds the tables of the platform administrators' passkeys and recovery codes, and V010 what a setup link
+ * remembers of the recovery code it was asked for with (identity-auth M1 slice 4, points 2 and 8). They change nothing
+ * that is there, so the version before them still runs on it.
  */
 @EnabledIfEnvironmentVariable(named = "BRIX_P0_POSTGRES_URL", matches = "jdbc:postgresql:.+")
 class PlatformPasskeyMigrationTest {
@@ -53,9 +54,9 @@ class PlatformPasskeyMigrationTest {
             + " || COALESCE((SELECT webauthn_user_handle FROM sys_platform_admin), 'none')"));
     }
 
-    /** What the version before it writes: it does not know the new column. */
+    /** What the version before them writes: it does not know the new columns. */
     @Test
-    void theVersionBeforeItStillAddsAndRemovesAdministrators() throws SQLException {
+    void theVersionBeforeThemStillAddsAndRemovesAdministrators() throws SQLException {
         database.migrate();
 
         for (int id : new int[] {10, 20}) {
@@ -63,13 +64,16 @@ class PlatformPasskeyMigrationTest {
                 + "@example.invalid')");
             database.execute("INSERT INTO sys_platform_admin (id, identity_id, role) VALUES (" + id + ", " + id
                 + ", 'PLATFORM_SUPER_ADMIN')");
+            database.execute("INSERT INTO sys_setup_token (id, identity_id, purpose, token_hash, expires_at) VALUES ("
+                + id + ", " + id + ", 'INITIAL_SETUP', 'token-hash-" + id + "', now())");
         }
         database.execute("INSERT INTO sys_platform_recovery_code (id, identity_id, code_hash, created_at)"
             + " VALUES (30, 10, 'hash', now())");
         database.execute("DELETE FROM sys_identity WHERE id = 10");
 
-        assertEquals("2 0", database.query("SELECT (SELECT count(*) FROM sys_platform_admin) || ' '"
-            + " || (SELECT count(*) FROM sys_platform_recovery_code)"));
+        assertEquals("2 0 2", database.query("SELECT (SELECT count(*) FROM sys_platform_admin) || ' '"
+            + " || (SELECT count(*) FROM sys_platform_recovery_code) || ' '"
+            + " || (SELECT count(*) FROM sys_setup_token WHERE recovery_code_hash IS NULL)"));
     }
 
     /** The owner looks first; two requests at the same time are for the database to tell apart. */
@@ -94,11 +98,11 @@ class PlatformPasskeyMigrationTest {
         }
     }
 
-    /** Every row as the version before knows it, without the columns that V009 added. */
+    /** Every row as the version before knows it, without the columns that were added. */
     private String rows() throws SQLException {
         return database.query("SELECT (SELECT string_agg(CAST(to_jsonb(i) AS TEXT), ',') FROM sys_identity i)"
             + " || (SELECT string_agg(CAST(to_jsonb(a) - 'webauthn_user_handle' AS TEXT), ',')"
             + " FROM sys_platform_admin a)"
-            + " || (SELECT string_agg(CAST(to_jsonb(t) AS TEXT), ',') FROM sys_setup_token t)");
+            + " || (SELECT string_agg(CAST(to_jsonb(t) - 'recovery_code_hash' AS TEXT), ',') FROM sys_setup_token t)");
     }
 }

@@ -17,6 +17,7 @@ const ANSWER: PasskeyAnswer = {
   id: 'a2V5', response: { clientDataJSON: 'Yw', authenticatorData: 'YQ', signature: 'cw', userHandle: 'dQ' },
 };
 const SIGN_IN = 'Sign in with a passkey';
+const RECOVER = 'None of your passkeys works? Use a recovery code';
 
 function open({
   repository, askPasskey = async () => ANSWER, pathname = '/auth/platform/login', search = '', language = 'en-US',
@@ -69,7 +70,7 @@ describe('login of the platform administrators', () => {
     open();
 
     expect(document.querySelectorAll('input, a')).toHaveLength(0);
-    expect(screen.getAllByRole('button')).toHaveLength(1);
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([SIGN_IN, RECOVER]);
     expect(document.body.textContent).toContain('Platform Console');
     expect(document.body.textContent).not.toMatch(/staff/i);
   });
@@ -115,6 +116,15 @@ describe('login of the platform administrators', () => {
 
     expect(screen.getByRole('alert').textContent).toMatch(/Network error/);
     expect(passkey).not.toHaveBeenCalled();
+  });
+
+  it('leads whoever has no passkey left to the recovery', async () => {
+    const { platform, navigate } = open();
+
+    await press(RECOVER);
+
+    expect(navigate).toHaveBeenCalledWith('/auth/platform/recovery');
+    expect(platform.challenge).not.toHaveBeenCalled();
   });
 
   it('never goes on to another origin', async () => {

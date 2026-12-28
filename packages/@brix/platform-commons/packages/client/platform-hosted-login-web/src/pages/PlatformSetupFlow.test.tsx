@@ -16,6 +16,7 @@ const PASSKEY: NewPasskey = {
 };
 const CODES = ['AAAAA-BBBBB', 'CCCCC-DDDDD'];
 const OTHER_CODES = ['EEEEE-FFFFF', 'GGGGG-HHHHH'];
+const USED_CODE = 'JJJJJ-KKKKK';
 const UNDER_WAY: PlatformSetupReply = {
   step: 'passkeys', email: 'admin@example.test', firstSetup: true, passkeys: [], codesShown: false,
 };
@@ -28,10 +29,11 @@ function server(overrides: Partial<PlatformSetupRepository> = {}, begun: Platfor
     state: vi.fn(async (): Promise<PlatformSetupReply> => ({ step: 'start' })),
     check: vi.fn(async (): Promise<PlatformSetupReply> => ({ ...begun, passkeys })),
     start: vi.fn(async (): Promise<PlatformSetupReply> => begun),
+    confirm: vi.fn(async (): Promise<PlatformSetupReply> => ({ ...begun, step: 'passkeys' })),
     challenge: vi.fn(async (): Promise<PlatformSetupReply> => ({ publicKey: PUBLIC_KEY })),
     add: vi.fn(async (_: NewPasskey, label: string): Promise<PlatformSetupReply> => {
       passkeys = [...passkeys, label];
-      return { ...begun, passkeys };
+      return { ...begun, step: 'passkeys', passkeys };
     }),
     codes: vi.fn(async (): Promise<PlatformSetupReply> => {
       shown += 1;
@@ -161,6 +163,52 @@ describe('setup of a platform administrator', () => {
 
     expect(setup.start).toHaveBeenCalledWith(TOKEN);
     expect(heading()).toBe('Register your first passkey');
+  });
+
+  it('asks for the recovery code first when the link was asked for with one', async () => {
+    const setup = server({}, { ...UNDER_WAY, step: 'code', firstSetup: false });
+    await open(setup);
+    expect(heading()).toBe('Enter the same recovery code once more');
+    expect(document.body.textContent).toContain('admin@example.test');
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Continue']);
+    expect(screen.getByRole('button', { name: 'Continue' })).toHaveProperty('disabled', true);
+
+    fireEvent.change(screen.getByLabelText(/^Recovery code/), { target: { value: ` ${USED_CODE} ` } });
+    await press('Continue');
+
+    expect(setup.confirm).toHaveBeenCalledWith(USED_CODE);
+    expect(heading()).toBe('Register your first passkey');
+    expect(document.body.textContent).not.toContain(USED_CODE);
+  });
+
+  it.each([
+    ['code_refused', /not the recovery code that this link was asked for with/],
+    ['too_many_attempts', /Too many attempts/],
+    ['network', /Network error/],
+  ])('keeps the code that was typed when it is not taken: %s', async (error, text) => {
+    const setup = server({ confirm: async () => ({ error }) }, { ...UNDER_WAY, step: 'code' });
+    await open(setup);
+    const code = screen.getByLabelText<HTMLInputElement>(/^Recovery code/);
+    fireEvent.change(code, { target: { value: USED_CODE } });
+
+    await act(async () => {
+      fireEvent.submit(code.closest('form')!);
+    });
+
+    expect(screen.getByRole('alert').textContent).toMatch(text);
+    expect(code.value).toBe(USED_CODE);
+    expect(['spellcheck', 'autocapitalize', 'autocorrect'].map((name) => code.form!.getAttribute(name)))
+      .toEqual(['false', 'characters', 'off']);
+  });
+
+  it('is over when the link stopped working before the code came', async () => {
+    const setup = server({ confirm: async () => ({ error: 'setup_invalid' }) }, { ...UNDER_WAY, step: 'code' });
+    await open(setup);
+    fireEvent.change(screen.getByLabelText(/^Recovery code/), { target: { value: USED_CODE } });
+
+    await press('Continue');
+
+    expect(heading()).toBe('This setup link does not work');
   });
 
   it.each([
@@ -406,7 +454,10 @@ describe('setup of a platform administrator', () => {
   it('has all its texts in Chinese as well', async () => {
     const seen: (string | null)[] = [];
     const look = () => seen.push(document.body.textContent);
-    await open(server({}, { ...UNDER_WAY, firstSetup: false }), { language: 'zh-CN' });
+    await open(server({}, { ...UNDER_WAY, step: 'code', firstSetup: false }), { language: 'zh-CN' });
+    look();
+    fireEvent.change(screen.getByLabelText(/^恢复码/), { target: { value: USED_CODE } });
+    await press('下一步');
     look();
     await press('登记 passkey');
     look();

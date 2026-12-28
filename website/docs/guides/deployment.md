@@ -617,7 +617,9 @@ On the platform administrators' login one caller can have 20 refused answers in 
 Then the host logs `event=identity.platform_login.refusals_exhausted` with that caller's `source=` and refuses it until
 the time is over, even with the right passkey. Nobody's account is locked: an administrator signs in from elsewhere.
 One caller opens at most 20 of their setup links, and all callers together open one link at most 20 times; the log then
-says `event=identity.platform_setup.starts_exhausted`.
+says `event=identity.platform_setup.starts_exhausted`. For recovery codes one caller has 20 refused answers of their own
+(`event=identity.platform_recovery.refusals_exhausted`), and one link takes 20 wrong codes
+(`event=identity.platform_setup.codes_exhausted`).
 
 ### Passkeys Belong to a Domain
 
@@ -633,6 +635,21 @@ host name of `brix.identity-provider.issuer`.
   anybody can have a name, such as `com`.
 - An IP address has no passkeys, and neither has an address without HTTPS, except `localhost`. The host logs a warning
   at its start when the issuer is one of these.
+
+### Administrators Who Have Lost Their Passkeys
+
+An administrator who has none of their passkeys left helps themselves with a recovery code: the login page leads to a
+form for the registered mail address and one code, and a mail brings the link to a new setup. For that the host needs
+
+- a mail server, and
+- `brix.identity.platform-admin-setup.setup-base-url`, the address of the setup page: the issuer and
+  `/auth/platform/setup`. With none, or with another one, the host logs a warning at its start.
+
+Without them the form answers that the service is not available, the log says what is missing, and no code is used up.
+Nobody gets back in with the mailbox alone, nor with a code alone.
+
+A mail whose acceptance takes longer than `brix.infra.email.smtp.read-timeout` (10 seconds) counts as not sent, but may
+arrive all the same, with a link that does not work. For a mail server that is as slow as that, set a longer time.
 
 ### Environment Variables
 

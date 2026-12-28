@@ -87,6 +87,7 @@ import io.infra.adapter.identity.provider.login.HostedLoginPages;
 import io.infra.adapter.identity.provider.login.HostedSetupController;
 import io.infra.adapter.identity.provider.login.InvitationAcceptance;
 import io.infra.adapter.identity.provider.login.PlatformLoginController;
+import io.infra.adapter.identity.provider.login.PlatformRecoveryController;
 import io.infra.adapter.identity.provider.login.PlatformSetupController;
 import io.infra.adapter.identity.provider.support.ContextSwitchIntents;
 import io.infra.adapter.identity.provider.support.EncryptedStateStore;
@@ -421,6 +422,12 @@ public class IdentityProviderAutoConfiguration {
         }
         return new PlatformLoginController(identities, store, issuer, rpId,
                 properties.getLogin().requireThrottleWindow(), CLOCK);
+    }
+
+    @Bean
+    PlatformRecoveryController identityProviderPlatformRecovery(IdentityAccountCapability identities,
+                                                                IdentityProviderProperties properties) {
+        return new PlatformRecoveryController(identities, properties.getLogin().requireThrottleWindow(), CLOCK);
     }
 
     @Bean

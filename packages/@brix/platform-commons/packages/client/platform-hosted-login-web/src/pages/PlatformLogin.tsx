@@ -2,7 +2,7 @@
  * @file Login of the platform's administrators
  * @description One button: a passkey is all it takes (identity-auth BRX-IA-FLOW-001, super-admin
  * BRX-SA-AUTH-003). The page asks nobody who they are, and it leads to no other login
- * (BRX-IA-FLOW-005).
+ * (BRX-IA-FLOW-005); whoever has no passkey left goes to the recovery.
  */
 
 import { useCallback, useState } from 'react';
@@ -58,6 +58,9 @@ export function PlatformLoginPage({ repository, askPasskey, navigate, origin }: 
           {t('platform.signIn')}
         </Button>
         <Typography variant="body2" color="textSecondary">{t('platform.hint')}</Typography>
+        <Button variant="text" fullWidth disabled={busy} onClick={() => navigate('/auth/platform/recovery')}>
+          {t('platform.recover')}
+        </Button>
       </Stack>
     </Frame>
   );

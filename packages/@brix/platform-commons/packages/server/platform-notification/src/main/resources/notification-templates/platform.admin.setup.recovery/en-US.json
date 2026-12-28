@@ -1,0 +1,5 @@
+{
+  "subject": "Set up your Brix platform administrator account again",
+  "body": "Hello,\n\nSomebody asked to set up your platform administrator account again, with this address and one of your recovery codes.\n\nTime: {{time}}\nSource network: {{source}}\n\nIf it was you, open the link below, enter the same recovery code once more, and register a new passkey:\n{{setupUrl}}\n\nThe link works once, within {{hours}} hour(s). Your current passkeys work until you complete the setup; after that, they and your recovery codes stop working.\n\nIf it was not you, somebody may have your recovery codes: do not forward this email, sign in with your passkey at once and generate new recovery codes.",
+  "variables": ["setupUrl", "hours", "time", "source"]
+}

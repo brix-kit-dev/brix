@@ -69,6 +69,10 @@ public interface IdentityRepository extends JpaRepository<Identity, Long> {
     @Query("SELECT i FROM PlatformIdentityIdentity i WHERE LOWER(i.email) = LOWER(:email)")
     Optional<Identity> findByEmail(@Param("email") String email);
 
+    /** Whose email address this is, without reading the identity; matched like {@link #findByEmail}. */
+    @Query("SELECT i.id FROM PlatformIdentityIdentity i WHERE LOWER(i.email) = LOWER(:email)")
+    Optional<Long> findIdByEmail(@Param("email") String email);
+
     /**
      * Checks if an email address is already registered.
      *

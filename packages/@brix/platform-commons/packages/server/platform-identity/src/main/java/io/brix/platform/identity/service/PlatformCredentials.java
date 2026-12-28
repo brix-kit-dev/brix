@@ -6,6 +6,7 @@
 package io.brix.platform.identity.service;
 
 import java.security.SecureRandom;
+import java.text.Normalizer;
 import java.time.OffsetDateTime;
 import java.util.Base64;
 import java.util.List;
@@ -63,6 +64,16 @@ public class PlatformCredentials {
     private static final Pattern RECOVERY_CODE = Pattern.compile("[0-9A-HJKMNP-TV-Z]{25}");
     private static final String RECOVERY_CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
     private static final int RECOVERY_CODE_GROUPS = 5;
+    /**
+     * What may be typed between the letters and digits of a code: spaces, dashes and characters that nobody sees. The
+     * last two are the minus sign and the sound mark that a Japanese keyboard gives for a dash.
+     */
+    private static final Pattern BETWEEN_GROUPS = Pattern.compile("[\\s\\p{Z}\\p{Pd}\\p{Cf}\\u2212\\u30FC]");
+
+    /** Error codes of the audit: the code or its address is wrong, or the person may not sign in. */
+    static final String CODE_UNKNOWN = "code-unknown";
+    static final String IDENTITY_NOT_ACTIVE = "identity-not-active";
+    static final String GRANT_NOT_ACTIVE = "grant-not-active";
 
     private static final Pattern CREDENTIAL_ID = Pattern.compile("[A-Za-z0-9_-]{1,1364}");
     private static final Pattern ATTESTATION_OBJECT = Pattern.compile("[A-Za-z0-9_-]{1,65536}");
@@ -122,10 +133,10 @@ public class PlatformCredentials {
         PlatformPasskey used = passkey.get();
         Long identityId = used.getIdentityId();
         if (identity.get().getStatus() != IdentityStatus.ACTIVE) {
-            return refused(used, "identity-not-active", use.clientIp());
+            return refused(used, IDENTITY_NOT_ACTIVE, use.clientIp());
         }
         if (administrators.findByIdentityId(identityId).filter(PlatformAdmin::isActive).isEmpty()) {
-            return refused(used, "grant-not-active", use.clientIp());
+            return refused(used, GRANT_NOT_ACTIVE, use.clientIp());
         }
         if (!used.canFollow(use.signatureCount())) {
             return refused(used, "signature-counter", use.clientIp());
@@ -281,24 +292,34 @@ public class PlatformCredentials {
     }
 
     /**
-     * Uses up one of the administrator's recovery codes. It is found however it was typed: in small letters, with any
-     * spaces or dashes, with an O for the 0 or an I or L for the 1. A code signs nobody in, so its audit record has no
-     * actor (super-admin §5).
+     * Uses up a recovery code of the administrator with this mail address. A code signs nobody in, so its audit record
+     * has no actor (super-admin §5). Whatever the answer, it is audited.
      *
-     * @return whether it was one of them and not used before; the same answer to whoever has none
+     * @param email the mail address as it was typed
+     * @param code the code as it was typed: in small or full-width letters, with any spaces or dashes, with an O for
+     *             the 0 or an I or L for the 1
+     * @return whose code it was, with that identity's row locked. Nothing for a wrong code or one that was used before,
+     *         for an address that is nobody's or no administrator's, and for whoever may not sign in
      */
-    boolean useRecoveryCode(long identityId, String code, String clientIp) {
+    Optional<Long> useRecoveryCode(String email, String code, String clientIp) {
+        String address = email == null ? "" : email.strip();
         Optional<String> hash = hashOf(code);
         // Anybody can send codes, and the administrator's own login needs the row: a wrong code does not wait for it.
-        if (hash.isEmpty()
-                || !recoveryCodes.existsByIdentityIdAndCodeHashAndUsedAtIsNull(identityId, hash.get())
-                || !lockedInForce(identityId)
-                || recoveryCodes.use(identityId, hash.get(), OffsetDateTime.now()) != 1) {
-            return false;
+        Optional<Long> owner = hash.flatMap(known -> recoveryCodes.findOwnerOfUnused(address, known));
+        if (owner.isEmpty()) {
+            return codeRefused(identities.findIdByEmail(address).orElse(null), CODE_UNKNOWN, clientIp);
+        }
+        Long identityId = owner.get();
+        Optional<String> obstacle = lockedObstacle(identityId);
+        if (obstacle.isPresent()) {
+            return codeRefused(identityId, obstacle.get(), clientIp);
+        }
+        if (recoveryCodes.use(identityId, hash.get(), OffsetDateTime.now()) != 1) {
+            return codeRefused(identityId, CODE_UNKNOWN, clientIp);
         }
         auditFacts.record(PlatformAuditActions.RECOVERY_CODE_USED, null, "IDENTITY", String.valueOf(identityId),
                 IdentityAuditFacts.REASON_RECOVERY_CODE, clientIp);
-        return true;
+        return owner;
     }
 
     /** The hashes of those that are recovery codes, each once. */
@@ -306,8 +327,19 @@ public class PlatformCredentials {
         return codes.stream().map(PlatformCredentials::hashOf).flatMap(Optional::stream).distinct().toList();
     }
 
-    private static Optional<String> hashOf(String typed) {
-        String code = typed == null ? "" : typed.replaceAll("[\\s\\p{Z}\\p{Pd}]", "").toUpperCase(Locale.ROOT)
+    private Optional<Long> codeRefused(Long identityId, String errorCode, String clientIp) {
+        log.warn("[PlatformIdentity] recovery code refused: identity={} reason={} source={}", identityId, errorCode,
+                clientIp);
+        auditFacts.recordRefusal(PlatformAuditActions.RECOVERY_CODE_USED, "IDENTITY",
+                identityId == null ? null : String.valueOf(identityId), IdentityAuditFacts.REASON_RECOVERY_CODE,
+                errorCode, clientIp);
+        return Optional.empty();
+    }
+
+    /** The hash of a recovery code however it was typed, or nothing for what is none. */
+    static Optional<String> hashOf(String typed) {
+        String code = typed == null ? "" : BETWEEN_GROUPS.matcher(Normalizer.normalize(typed, Normalizer.Form.NFKC))
+                .replaceAll("").toUpperCase(Locale.ROOT)
                 .replace('O', '0').replace('I', '1').replace('L', '1');
         return RECOVERY_CODE.matcher(code).matches()
                 ? Optional.of(SecretHashing.sha256Base64Url(code))
@@ -315,18 +347,19 @@ public class PlatformCredentials {
     }
 
     private void lock(long identityId) {
-        if (!lockedInForce(identityId)) {
-            throw new IllegalStateException("identity " + identityId + " has no platform grant in force");
-        }
+        lockedObstacle(identityId).ifPresent(obstacle -> {
+            throw new IllegalStateException("identity " + identityId + " has no platform grant in force: " + obstacle);
+        });
     }
 
-    /** Locks the identity's row and says whether its grant is in force, for a first setup too. */
-    private boolean lockedInForce(long identityId) {
-        return identities.findByIdForUpdate(identityId)
-                .filter(PlatformCredentials::maySetUp)
-                .flatMap(identity -> administrators.findByIdentityId(identityId))
-                .filter(PlatformAdmin::isActive)
-                .isPresent();
+    /** Locks the identity's row and says what keeps it from new credentials, if anything; a first setup does not. */
+    private Optional<String> lockedObstacle(long identityId) {
+        if (identities.findByIdForUpdate(identityId).filter(PlatformCredentials::maySetUp).isEmpty()) {
+            return Optional.of(IDENTITY_NOT_ACTIVE);
+        }
+        return administrators.findByIdentityId(identityId).filter(PlatformAdmin::isActive).isPresent()
+                ? Optional.empty()
+                : Optional.of(GRANT_NOT_ACTIVE);
     }
 
     /** Whether the identity itself keeps nobody from new credentials; one that was never set up does not, either. */

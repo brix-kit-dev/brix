@@ -363,8 +363,7 @@ All notable changes to Brix Framework are documented here.
   passkey or two, then ten recovery codes, which are shown once. Nothing is set up before the person says that the codes
   are stored, and then everything is, in one transaction: the passkeys, the hashes of the codes, the link that is used
   up, and at a first setup the active account and the end of the bootstrap. Whoever sets up again loses the passkeys and
-  codes of before, and nothing else: a staff password and staff sessions stay as they are. No link leads there yet:
-  those come next.
+  codes of before, and nothing else: a staff password and staff sessions stay as they are.
   - The page takes the token out of the address bar before it shows anything, and sends it once. A setup has to be
     completed within `brix.identity-provider.login.setup-timeout` (30 minutes). A page that is loaded again goes on,
     with other codes. A link that is opened again begins anew, and the tab that began before is told so.
@@ -379,6 +378,21 @@ All notable changes to Brix Framework are documented here.
     page of before as well.
   - Every request to `/auth/**`, `/oauth2/**`, `/.well-known/**` and `/bff/**` has a trace ID of its own in the log
     context (`traceId`), and what the platform audit records of it has the same one. A caller's `traceparent` is not used.
+- **A platform administrator who has no passkey left gets back in with a recovery code** (identity-auth
+  BRX-IA-CRED-004 and BRX-IA-RECOVERY-001). `/auth/platform/recovery` takes the registered mail address and one code,
+  and mails a link to a new setup. The link is good for one hour, and the setup asks for the same code first: whoever
+  has only the code, or only the mailbox, gets nowhere. A code signs nobody in. The passkeys of before work until the
+  new setup is completed; then they end, with the other codes and every platform session that was opened with them.
+  - To do in a host: set `brix.identity.platform-admin-setup.setup-base-url` to the issuer and `/auth/platform/setup`.
+    Without it, or without a mail server, the page says to try again later, and no code is used up; the host warns at
+    its start when the address is not that one.
+  - Whether the address or the code is wrong, or the code was used before, the answer is the same, and the platform
+    audit says what it was. One caller can have 20 refused answers in 15 minutes, counted apart from those of the login.
+    One link takes 20 wrong codes in that time, from however many browsers.
+  - platform-identity's migration V010 adds the column `recovery_code_hash` to `sys_setup_token`. It changes nothing
+    else, so the version before it still runs.
+  - `IdentityAccountCapability.sendPlatformSetupLink(...)` is what the page asks the identity Owner, which sends no link
+    unless it implements the method. The mail is the template `platform.admin.setup.recovery`.
 
 ### 🔄 Changed
 

@@ -43,7 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
  * The setup of a platform administrator who has a setup link, for the first time or again (identity-auth
  * {@code BRX-IA-ONBOARD-001}, {@code BRX-IA-RECOVERY-001}; super-admin §15.5): one passkey or two, then recovery codes,
  * which are shown once, and then the person says that they are stored. Nothing is set up before that, and then
- * everything at once, by the identity Owner.
+ * everything at once, by the identity Owner. A link that was asked for with a recovery code asks for that code first.
  *
  * <p>The page sends the token that it read from the link's fragment once ({@code BRX-IA-ONBOARD-003}). From then on
  * everything is in {@link PlatformSetupUnderWay}, in the login session on this server, for as long as a setup may
@@ -62,11 +62,13 @@ public class PlatformSetupController {
 
     static final String SETUP = PlatformSetupController.class.getName() + ".SETUP";
     private static final String START = "start";
+    private static final String CODE = "code";
     private static final String PASSKEYS = "passkeys";
     private static final String DONE = "done";
     /** A little longer than the browser waits, for the way there and back. */
     private static final Duration ANSWER_WITHIN = PlatformLoginController.TIME_TO_SIGN.plusMinutes(1);
     private static final int MAX_STARTS = 20;
+    private static final int MAX_WRONG_CODES = 20;
     private static final int MAX_TOKEN_LENGTH = 512;
     private static final int MAX_LABEL_LENGTH = 64;
     private static final JsonMapper JSON = JsonMapper.builder().addModule(new WebauthnJacksonModule()).build();
@@ -77,6 +79,7 @@ public class PlatformSetupController {
     private final PasskeyRegistration registration;
     private final Duration timeout;
     private final SourceRateLimiter starts;
+    private final SourceRateLimiter wrongCodes;
     private final Clock clock;
 
     /**
@@ -86,7 +89,7 @@ public class PlatformSetupController {
      * @param issuer         the issuer, which is the origin of the setup page
      * @param rpId           the domain that the passkeys are for
      * @param timeout        how long a setup may take
-     * @param throttleWindow the time in which the links that a source opens are counted
+     * @param throttleWindow the time in which the links that a source opens are counted, and the wrong codes of a link
      * @param clock          the clock
      */
     public PlatformSetupController(IdentityAccountCapability identities, String issuer, String rpId, Duration timeout,
@@ -95,6 +98,7 @@ public class PlatformSetupController {
         this.registration = new PasskeyRegistration(rpId, issuer);
         this.timeout = Objects.requireNonNull(timeout, "timeout must not be null");
         this.starts = new SourceRateLimiter(MAX_STARTS, throttleWindow, clock);
+        this.wrongCodes = new SourceRateLimiter(MAX_WRONG_CODES, throttleWindow, clock);
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -122,7 +126,7 @@ public class PlatformSetupController {
         Optional<PlatformSetupRecord> opened;
         try {
             // Every start counts, but for those that the Owner could not judge: whoever tries again after that may.
-            opened = place.get().judge(() -> identities.openPlatformSetup(token, request.getRemoteAddr()),
+            opened = place.get().judge(() -> identities.openPlatformSetup(token, null, request.getRemoteAddr()),
                     judged -> true);
         } catch (RuntimeException e) {
             return unavailable(e);
@@ -150,6 +154,40 @@ public class PlatformSetupController {
         audit.info("event=identity.platform_setup.started identity={} first={} source={}",
                 person.identityId(), person.firstSetup(), request.getRemoteAddr());
         return ResponseEntity.ok(Reply.of(setup, null));
+    }
+
+    /** Takes the recovery code that the link was asked for with: whoever only reads the mailbox does not have it. */
+    @PostMapping("/code")
+    public ResponseEntity<Reply> code(@RequestBody TypedCode body, HttpServletRequest request) {
+        return anyStep(request, body == null ? null : new Step(body.setupId(), null), setup -> {
+            if (!setup.codeNeeded()) {
+                return ResponseEntity.ok(Reply.of(setup, null));
+            }
+            String code = body.code() == null ? "" : body.code().strip();
+            if (code.isEmpty() || code.length() > PlatformRecoveryController.MAX_CODE_LENGTH) {
+                return refuse(HttpStatus.BAD_REQUEST, "invalid_request");
+            }
+            String link = Secrets.sha256(setup.token());
+            Optional<SourceRateLimiter.Place> place = wrongCodes.take(link);
+            if (place.isEmpty()) {
+                return refuse(HttpStatus.TOO_MANY_REQUESTS, "too_many_attempts");
+            }
+            Optional<PlatformSetupRecord> opened = place.get().judge(
+                    () -> identities.openPlatformSetup(setup.token(), code, request.getRemoteAddr()),
+                    judged -> judged.filter(PlatformSetupRecord::recoveryCodeNeeded).isPresent());
+            if (opened.isEmpty()) {
+                return isNoGood(setup, request, "setup_invalid");
+            }
+            if (opened.get().recoveryCodeNeeded()) {
+                if (wrongCodes.isExhausted(link)) {
+                    audit.warn("event=identity.platform_setup.codes_exhausted identity={} source={}",
+                            setup.person().identityId(), request.getRemoteAddr());
+                }
+                return refuse(HttpStatus.UNAUTHORIZED, "code_refused");
+            }
+            setup.take(code);
+            return ResponseEntity.ok(Reply.of(setup, null));
+        });
     }
 
     /** What the page asks the browser for to make a passkey. */
@@ -207,12 +245,19 @@ public class PlatformSetupController {
                 : refuse(HttpStatus.CONFLICT, "codes_replaced"));
     }
 
+    /** A step that comes after the recovery code, if the link asks for one. */
+    private ResponseEntity<Reply> step(HttpServletRequest request, Step of,
+                                       Function<PlatformSetupUnderWay, ResponseEntity<Reply>> step) {
+        return anyStep(request, of,
+                setup -> setup.codeNeeded() ? refuse(HttpStatus.CONFLICT, "code_needed") : step.apply(setup));
+    }
+
     /**
      * A step of the setup that the page is in, unless it is over, completed, or another one took its place. A step that
      * has no answer of its own leaves it to the Owner.
      */
-    private ResponseEntity<Reply> step(HttpServletRequest request, Step of,
-                                       Function<PlatformSetupUnderWay, ResponseEntity<Reply>> step) {
+    private ResponseEntity<Reply> anyStep(HttpServletRequest request, Step of,
+                                          Function<PlatformSetupUnderWay, ResponseEntity<Reply>> step) {
         Optional<PlatformSetupUnderWay> found = underWay(request);
         if (found.isEmpty()) {
             return refuse(HttpStatus.CONFLICT, "setup_expired");
@@ -252,14 +297,22 @@ public class PlatformSetupController {
                 sent.ifPresent(setup::startAgain);
                 yield refuse(HttpStatus.CONFLICT, "passkey_taken");
             }
-            case INVALID_TOKEN -> {
-                HttpSession session = request.getSession();
-                if (session.getAttribute(SETUP) == setup) {
-                    session.removeAttribute(SETUP);
-                }
-                yield refuse(HttpStatus.GONE, "setup_void");
-            }
+            case INVALID_TOKEN -> isNoGood(setup, request, "setup_void");
         };
+    }
+
+    /**
+     * The link opens nothing any more, so this browser is in no setup, unless it has begun another one.
+     *
+     * @param error {@code setup_void} when the person holds passkeys and codes of this setup that do not work now
+     */
+    private static ResponseEntity<Reply> isNoGood(PlatformSetupUnderWay setup, HttpServletRequest request,
+                                                  String error) {
+        HttpSession session = request.getSession();
+        if (session.getAttribute(SETUP) == setup) {
+            session.removeAttribute(SETUP);
+        }
+        return refuse(HttpStatus.GONE, error);
     }
 
     private Optional<PlatformSetupUnderWay> underWay(HttpServletRequest request) {
@@ -294,7 +347,7 @@ public class PlatformSetupController {
     /**
      * The answer to the setup page.
      *
-     * @param step       {@code start}, {@code passkeys} or {@code done}
+     * @param step       {@code start}, {@code code}, {@code passkeys} or {@code done}
      * @param setupId    names the setup in the requests of this page
      * @param passkeys   the names of the passkeys that were made
      * @param codesShown whether recovery codes were shown before; new ones take their place
@@ -318,7 +371,8 @@ public class PlatformSetupController {
         static Reply of(PlatformSetupUnderWay setup, String csrfToken) {
             return setup.isDone()
                     ? new Reply(DONE, csrfToken, setup.id(), null, null, null, null, null, null, null, null, null)
-                    : new Reply(PASSKEYS, csrfToken, setup.id(), setup.person().email(), setup.person().firstSetup(),
+                    : new Reply(setup.codeNeeded() ? CODE : PASSKEYS, csrfToken, setup.id(), setup.person().email(),
+                            setup.person().firstSetup(),
                             setup.passkeys().stream().map(NewPlatformPasskey::label).toList(), setup.codesShown(),
                             null, null, null, null, null);
         }
@@ -346,6 +400,14 @@ public class PlatformSetupController {
         @Override
         public String toString() {
             return "Link[token=<redacted>]";
+        }
+    }
+
+    /** The setup that the page is in, and the recovery code as the person typed it. */
+    public record TypedCode(String setupId, String code) {
+        @Override
+        public String toString() {
+            return "TypedCode[setupId=" + setupId + ", code=<redacted>]";
         }
     }
 

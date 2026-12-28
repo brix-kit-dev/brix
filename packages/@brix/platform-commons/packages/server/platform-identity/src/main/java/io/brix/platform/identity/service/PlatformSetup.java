@@ -15,6 +15,7 @@
  */
 package io.brix.platform.identity.service;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Objects;
 import java.util.Optional;
@@ -34,6 +35,7 @@ import io.brix.platform.identity.security.SecretHashing;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSetupCompletion;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSetupOutcome;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSetupRecord;
+import io.runtime.sdk.capability.NotificationTemplateKeys;
 
 /**
  * The setup of platform administrators with a setup link, for the first time or again (identity-auth
@@ -45,6 +47,8 @@ import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSetupRecord;
  */
 public class PlatformSetup {
 
+    /** The person who asks with a recovery code waits for the mail. */
+    private static final Duration RECOVERY_LINK_LIFETIME = Duration.ofHours(1);
     private static final Logger log = LoggerFactory.getLogger(PlatformSetup.class);
 
     private final SetupTokenRepository links;
@@ -52,6 +56,7 @@ public class PlatformSetup {
     private final PlatformAdminRepository administrators;
     private final PlatformCredentials credentials;
     private final BootstrapCompletionListener bootstrap;
+    private final PlatformSetupLinks mail;
     private final IdentityAuditFacts auditFacts;
 
     public PlatformSetup(
@@ -60,12 +65,14 @@ public class PlatformSetup {
             PlatformAdminRepository administrators,
             PlatformCredentials credentials,
             BootstrapCompletionListener bootstrap,
+            PlatformSetupLinks mail,
             IdentityAuditFacts auditFacts) {
         this.links = Objects.requireNonNull(links, "links must not be null");
         this.identities = Objects.requireNonNull(identities, "identities must not be null");
         this.administrators = Objects.requireNonNull(administrators, "administrators must not be null");
         this.credentials = Objects.requireNonNull(credentials, "credentials must not be null");
         this.bootstrap = Objects.requireNonNull(bootstrap, "bootstrap must not be null");
+        this.mail = Objects.requireNonNull(mail, "mail must not be null");
         this.auditFacts = Objects.requireNonNull(auditFacts, "auditFacts must not be null");
     }
 
@@ -77,10 +84,29 @@ public class PlatformSetup {
         }
     }
 
-    /** Opens the setup of a link, which is not used up by that; a refusal is audited. */
-    Optional<PlatformSetupRecord> open(String token, String clientIp) {
-        return opened(find(token), clientIp).map(setup -> new PlatformSetupRecord(setup.identity().getId(),
-                setup.identity().getEmail(), credentials.userHandle(setup.identity().getId()), setup.first()));
+    /**
+     * Sends the administrator with this mail address a link to a new setup and uses the recovery code up; a refusal is
+     * audited.
+     */
+    boolean sendLink(String email, String recoveryCode, String clientIp) {
+        Optional<Identity> person =
+                credentials.useRecoveryCode(email, recoveryCode, clientIp).flatMap(identities::findById);
+        person.ifPresent(administrator -> mail.send(administrator, SetupTokenPurposes.RECOVERY_CODE,
+                PlatformCredentials.hashOf(recoveryCode).orElseThrow(), RECOVERY_LINK_LIFETIME,
+                NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_RECOVERY, clientIp));
+        return person.isPresent();
+    }
+
+    /** Opens the setup of a link, which is not used up by that; a refusal is audited, and so is a wrong code. */
+    Optional<PlatformSetupRecord> open(String token, String recoveryCode, String clientIp) {
+        return opened(find(token), clientIp).map(setup -> {
+            boolean codeNeeded = !setup.link().isAskedForWith(PlatformCredentials.hashOf(recoveryCode));
+            if (codeNeeded && recoveryCode != null) {
+                refused(setup.link(), PlatformCredentials.CODE_UNKNOWN, clientIp);
+            }
+            return new PlatformSetupRecord(setup.identity().getId(), setup.identity().getEmail(),
+                    credentials.userHandle(setup.identity().getId()), setup.first(), codeNeeded);
+        });
     }
 
     /** Completes the setup of a link, or changes nothing. */
@@ -93,6 +119,10 @@ public class PlatformSetup {
         }
         Optional<Opened> opened = opened(link, setup.clientIp());
         if (opened.isEmpty()) {
+            return PlatformSetupOutcome.INVALID_TOKEN;
+        }
+        if (!opened.get().link().isAskedForWith(PlatformCredentials.hashOf(setup.usedRecoveryCode()))) {
+            refused(opened.get().link(), PlatformCredentials.CODE_UNKNOWN, setup.clientIp());
             return PlatformSetupOutcome.INVALID_TOKEN;
         }
         Identity identity = opened.get().identity();
@@ -147,12 +177,12 @@ public class PlatformSetup {
         Optional<Identity> identity = identities.findByIdForUpdate(link.getIdentityId())
                 .filter(PlatformCredentials::maySetUp);
         if (identity.isEmpty()) {
-            return refused(link, "identity-not-active", clientIp);
+            return refused(link, PlatformCredentials.IDENTITY_NOT_ACTIVE, clientIp);
         }
         Optional<PlatformAdmin> grant = administrators.findByIdentityIdForUpdate(link.getIdentityId())
                 .filter(PlatformAdmin::isActive);
         if (grant.isEmpty()) {
-            return refused(link, "grant-not-active", clientIp);
+            return refused(link, PlatformCredentials.GRANT_NOT_ACTIVE, clientIp);
         }
         return Optional.of(new Opened(link, identity.get(), grant.get()));
     }

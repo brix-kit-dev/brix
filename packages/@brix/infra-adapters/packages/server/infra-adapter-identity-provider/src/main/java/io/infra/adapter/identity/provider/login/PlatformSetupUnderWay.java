@@ -13,10 +13,10 @@ import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSetupCompleti
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSetupRecord;
 
 /**
- * The setup of a platform administrator between the link and the last button: the link's token, the passkeys that were
- * made, and the recovery codes that the person is storing. It lives in the login session of the browser that opened
- * the link, in this server's memory and nowhere else, and only until it is completed or its time is up. Two tabs of
- * one browser may ask at the same time.
+ * The setup of a platform administrator between the link and the last button: the link's token, the recovery code that
+ * it was asked for with, if it was, the passkeys that were made, and the recovery codes that the person is storing. It
+ * lives in the login session of the browser that opened the link, in this server's memory and nowhere else, and only
+ * until it is completed or its time is up. Two tabs of one browser may ask at the same time.
  *
  * <p>Once the person has said that the codes are stored, what goes to the identity Owner stays as it is until the Owner
  * has answered: were other codes shown in the meantime, the person would throw away the ones that work.</p>
@@ -31,6 +31,8 @@ final class PlatformSetupUnderWay {
     private final Instant until;
     private final List<NewPlatformPasskey> passkeys = new ArrayList<>();
     private String token;
+    private boolean codeNeeded;
+    private String usedCode;
     private Asked asked;
     private boolean codesShown;
     private String codesId;
@@ -43,6 +45,7 @@ final class PlatformSetupUnderWay {
 
     PlatformSetupUnderWay(String token, PlatformSetupRecord person, Instant until, boolean codesShown) {
         this.token = token;
+        this.codeNeeded = person.recoveryCodeNeeded();
         this.person = person;
         this.until = until;
         this.codesShown = codesShown;
@@ -68,6 +71,22 @@ final class PlatformSetupUnderWay {
     /** Whether the person can still change something: nothing went to the Owner, or nothing came of it. */
     synchronized boolean isOpen() {
         return sent == null && !done;
+    }
+
+    /** The token of the link; {@code null} when the setup is completed. */
+    synchronized String token() {
+        return token;
+    }
+
+    /** Whether the person has still to type the recovery code that the link was asked for with. */
+    synchronized boolean codeNeeded() {
+        return codeNeeded;
+    }
+
+    /** Takes that code, which the identity Owner has found right. */
+    synchronized void take(String recoveryCode) {
+        usedCode = recoveryCode;
+        codeNeeded = false;
     }
 
     synchronized List<NewPlatformPasskey> passkeys() {
@@ -121,7 +140,7 @@ final class PlatformSetupUnderWay {
         if (!isOpen() || !areShown(storedCodes)) {
             return false;
         }
-        sent = new PlatformSetupCompletion(token, passkeys, codes, clientIp);
+        sent = new PlatformSetupCompletion(token, usedCode, passkeys, codes, clientIp);
         return true;
     }
 
@@ -150,6 +169,7 @@ final class PlatformSetupUnderWay {
         sent = null;
         forget();
         asked = null;
+        usedCode = null;
         token = null;
         return first;
     }

@@ -468,15 +468,18 @@ class PlatformCredentialsTest {
         assertFalse(use(administrator, CODES.get(3)));
         assertTrue(use(administrator, " abcde fghjk-mnpqr stvwx yzoo4 "), "it is found however it was typed");
         assertTrue(use(administrator, "ABCDE\u3000FGHJK\u2013MNPQR\u00a0STVWX-YZ005"), "with other spaces and dashes");
+        assertTrue(use(administrator, "\ufeffＡＢＣＤＥーＦＧＨＪＫ－MNPQR\u2212STVWX\u200b-ＹＺ００６"),
+            "as a Japanese keyboard types it, or with characters that nobody sees");
         assertFalse(use(administrator, "ABCDE-FGHJK-MNPQR-STVWX-YZ999"));
-        for (String nothing : new String[] {null, "", "ABCDE", CODES.get(6) + "0", "ABCDE-FGHJK-MNPQR-STVWX-YZ0U6"}) {
+        for (String nothing : new String[] {null, "", "ABCDE", CODES.get(7) + "0", "ABCDE-FGHJK-MNPQR-STVWX-YZ0U7"}) {
             assertFalse(use(administrator, nothing), nothing);
         }
 
-        assertEquals(List.of("RECOVERY_CODES_GENERATED", "RECOVERY_CODE_USED", "RECOVERY_CODE_USED",
-            "RECOVERY_CODE_USED"), audit.actions());
-        assertEquals("RECOVERY_CODE_USED null " + administrator + " true recovery-code null " + MASKED_ADDRESS,
-            summary(audit.facts().get(1)), "a code signs nobody in, so there is no actor");
+        List<String> accepted = audit.facts().stream().filter(IdentityAuditFact::success).map(
+            PlatformCredentialsTest::summary).skip(1).toList();
+        assertEquals(Collections.nCopies(4, "RECOVERY_CODE_USED null " + administrator + " true recovery-code null "
+            + MASKED_ADDRESS), accepted, "a code signs nobody in, so there is no actor");
+        assertEquals(1 + 4 + 8, audit.facts().size(), "whatever the answer, it is audited");
     }
 
     @Test
@@ -605,7 +608,8 @@ class PlatformCredentialsTest {
     }
 
     private boolean use(long administrator, String code) {
-        return unitOfWork.required(() -> credentials.useRecoveryCode(administrator, code, ADDRESS));
+        return unitOfWork.required(() -> credentials.useRecoveryCode("admin-" + administrator + "@example.invalid",
+            code, ADDRESS)).filter(owner -> owner == administrator).isPresent();
     }
 
     private void codes(long administrator, List<String> codes) {

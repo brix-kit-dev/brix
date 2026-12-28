@@ -394,8 +394,12 @@ class TestCapabilities {
         /** The setup links of the platform administrator that work, and the setups that were completed. */
         final Set<String> platformLinks = ConcurrentHashMap.newKeySet();
         final List<PlatformSetupCompletion> platformSetups = new CopyOnWriteArrayList<>();
+        /** The administrator's recovery codes, and the one that a link was asked for with. */
+        final Set<String> recoveryCodes = ConcurrentHashMap.newKeySet();
+        final Map<String, String> codesOfLinks = new ConcurrentHashMap<>();
         /** Runs after a setup was completed, for an answer that is lost. */
         volatile Runnable afterPlatformSetup = () -> { };
+        volatile Runnable whileALinkIsAskedFor = () -> { };
         /** The trace that the log context had whenever a setup was opened. */
         final List<String> setupTraces = new CopyOnWriteArrayList<>();
 
@@ -556,17 +560,40 @@ class TestCapabilities {
             audit("session-end " + identityId + " " + reason + " " + clientIp);
         }
 
+        /** Like the identity Owner: the code is used up, and the link takes the place of those before. */
+        @Override
+        public boolean sendPlatformSetupLink(String email, String recoveryCode, String clientIp) {
+            findIdentityById(ADMIN_ID);
+            whileALinkIsAskedFor.run();
+            boolean right = ADMIN_EMAIL.equals(email) && recoveryCodes.contains(recoveryCode);
+            audit((right ? "link sent " : "link refused ") + clientIp);
+            if (right) {
+                String link = "link-" + UUID.randomUUID();
+                recoveryCodes.remove(recoveryCode);
+                platformLinks.clear();
+                platformLinks.add(link);
+                codesOfLinks.put(link, recoveryCode);
+            }
+            return right;
+        }
+
         /** Like the identity Owner: a link works once, for an administrator with an active grant. */
         @Override
-        public Optional<PlatformSetupRecord> openPlatformSetup(String setupToken, String clientIp) {
+        public Optional<PlatformSetupRecord> openPlatformSetup(String setupToken, String recoveryCode,
+                                                               String clientIp) {
             setupTraces.add(String.valueOf(MDC.get("traceId")));
             findIdentityById(ADMIN_ID);
             if (!platformLinks.contains(setupToken) || !administrators.contains(ADMIN_ID)) {
                 audit("setup refused " + clientIp);
                 return Optional.empty();
             }
+            String asked = codesOfLinks.get(setupToken);
+            boolean codeNeeded = asked != null && !asked.equals(recoveryCode);
+            if (codeNeeded && recoveryCode != null) {
+                audit("code refused " + clientIp);
+            }
             return Optional.of(new PlatformSetupRecord(ADMIN_ID, ADMIN_EMAIL, ADMIN_USER_HANDLE,
-                    "PENDING_SETUP".equals(adminStatus)));
+                    "PENDING_SETUP".equals(adminStatus), codeNeeded));
         }
 
         @Override
@@ -582,7 +609,8 @@ class TestCapabilities {
                     && platformSetups.stream().anyMatch(done -> done.recoveryCodes().equals(setup.recoveryCodes()))) {
                 return PlatformSetupOutcome.COMPLETED;
             }
-            if (openPlatformSetup(setup.setupToken(), setup.clientIp()).isEmpty()) {
+            if (openPlatformSetup(setup.setupToken(), setup.usedRecoveryCode(), setup.clientIp())
+                    .filter(opened -> !opened.recoveryCodeNeeded()).isEmpty()) {
                 return PlatformSetupOutcome.INVALID_TOKEN;
             }
             if (made.stream().anyMatch(passkeys::containsKey)) {

@@ -1,17 +1,19 @@
 /**
  * @file Setup of the platform's administrators
  * @description An administrator with a setup link registers one passkey or two and stores the recovery
- * codes, for the first time or again (identity-auth BRX-IA-ONBOARD-001, BRX-IA-RECOVERY-001). Nothing is
- * set up before the last button, and then everything at once.
+ * codes, for the first time or again (identity-auth BRX-IA-ONBOARD-001, BRX-IA-RECOVERY-001). Whoever asked
+ * for the link with a recovery code gives that code again first. Nothing is set up before the last button,
+ * and then everything at once.
  */
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { useI18n, useUI } from '@brix-sdk/runtime-sdk-react';
 import { HOSTED_LOGIN_NAMESPACE } from '../i18n/messages';
 import { usePlatformSetup, type PlatformSetupViewModel } from '../hooks/usePlatformSetup';
 import { deviceName, type CreatePasskey } from '../passkey';
 import type { PlatformSetupRepository } from '../repositories/PlatformSetupRepository';
 import { hostedLoginTokens as tokens } from '../theme';
+import { RecoveryCodeInput, recoveryCodeForm } from './RecoveryCodeInput';
 import {
   SetupAccount,
   SetupNotice,
@@ -49,6 +51,8 @@ function Step({ model, signIn }: { readonly model: PlatformSetupViewModel; reado
   switch (model.view) {
     case 'loading':
       return <div style={{ minHeight: 220, display: 'grid', placeItems: 'center' }}><Spin /></div>;
+    case 'code':
+      return <CodeStep model={model} />;
     case 'passkeys':
       return <Progress model={model}><PasskeyStep key={model.passkeys.length} model={model} /></Progress>;
     case 'codes':
@@ -72,6 +76,35 @@ function Progress({ model, children }: { readonly model: PlatformSetupViewModel;
       ]} />
       <SetupAccount email={model.email} />
       {children}
+    </div>
+  );
+}
+
+/** Before the setup itself: whoever only reads the mailbox does not have the code. */
+function CodeStep({ model }: { readonly model: PlatformSetupViewModel }) {
+  const { Button } = useUI();
+  const { t } = useI18n(HOSTED_LOGIN_NAMESPACE);
+  const [code, setCode] = useState('');
+  const confirm = (event: FormEvent) => {
+    event.preventDefault();
+    if (code.trim()) {
+      void model.confirm(code.trim());
+    }
+  };
+  return (
+    <div style={{ display: 'grid', gap: tokens.space.xl }}>
+      <SetupAccount email={model.email} />
+      <form className="hosted-setup-panel" style={panelStyle} onSubmit={confirm} {...recoveryCodeForm}>
+        <h2 style={setupHeadingStyle}>{t('platform.setup.code.title')}</h2>
+        <StepError model={model} />
+        <RecoveryCodeInput value={code} disabled={model.submitting} autoFocus onChange={setCode}
+          helperText={t('platform.setup.code.help')} />
+        <div>
+          <Button type="submit" loading={model.submitting} disabled={!code.trim()}>
+            {t('platform.setup.passkey.next')}
+          </Button>
+        </div>
+      </form>
     </div>
   );
 }
@@ -226,7 +259,7 @@ function errorText(t: (key: string, otherwise?: string) => string, error: string
 }
 
 /** The button that led here is gone, so the keyboard and a screen reader go on from the new step's heading. */
-function StepHeading({ children }: { readonly children: ReactNode }) {
+export function StepHeading({ children }: { readonly children: ReactNode }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
   return <h2 ref={heading} tabIndex={-1} style={{ ...setupHeadingStyle, outline: 'none' }}>{children}</h2>;

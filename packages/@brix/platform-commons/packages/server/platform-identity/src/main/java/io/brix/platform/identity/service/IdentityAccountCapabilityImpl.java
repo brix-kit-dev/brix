@@ -162,10 +162,16 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
     }
 
     @Override
-    public Optional<PlatformSetupRecord> openPlatformSetup(String setupToken, String clientIp) {
+    public boolean sendPlatformSetupLink(String email, String recoveryCode, String clientIp) {
+        return platformSetup != null
+                && unitOfWork.required(() -> platformSetup.sendLink(email, recoveryCode, clientIp));
+    }
+
+    @Override
+    public Optional<PlatformSetupRecord> openPlatformSetup(String setupToken, String recoveryCode, String clientIp) {
         return platformSetup == null
                 ? Optional.empty()
-                : unitOfWork.required(() -> platformSetup.open(setupToken, clientIp));
+                : unitOfWork.required(() -> platformSetup.open(setupToken, recoveryCode, clientIp));
     }
 
     @Override

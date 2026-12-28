@@ -6,6 +6,7 @@
 package io.brix.platform.identity.repository;
 
 import java.time.OffsetDateTime;
+import java.util.Optional;
 import java.util.Set;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -18,7 +19,14 @@ import io.brix.platform.identity.entity.PlatformRecoveryCode;
 /** Repository for the hashes of platform administrators' recovery codes. */
 public interface PlatformRecoveryCodeRepository extends JpaRepository<PlatformRecoveryCode, Long> {
 
-    boolean existsByIdentityIdAndCodeHashAndUsedAtIsNull(Long identityId, String codeHash);
+    /**
+     * Whose code this is, if it was not used yet and is of the identity with this mail address. It is one question, so
+     * that the answer takes as long for a wrong address as for a wrong code.
+     */
+    @Query("SELECT c.identityId FROM PlatformIdentityPlatformRecoveryCode c, PlatformIdentityIdentity i "
+            + "WHERE i.id = c.identityId AND LOWER(i.email) = LOWER(:email) AND c.codeHash = :codeHash "
+            + "AND c.usedAt IS NULL")
+    Optional<Long> findOwnerOfUnused(@Param("email") String email, @Param("codeHash") String codeHash);
 
     /** The hashes of all of an identity's codes, used or not. */
     @Query("SELECT c.codeHash FROM PlatformIdentityPlatformRecoveryCode c WHERE c.identityId = :identityId")

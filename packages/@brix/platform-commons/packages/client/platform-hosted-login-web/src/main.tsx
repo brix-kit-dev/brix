@@ -5,6 +5,7 @@ import { HostedLoginApp } from './pages/HostedLoginApp';
 import { createHostedLoginRepository } from './repositories/HostedLoginRepository';
 import { createHostedSetupRepository } from './repositories/HostedSetupRepository';
 import { createPlatformLoginRepository } from './repositories/PlatformLoginRepository';
+import { createPlatformRecoveryRepository } from './repositories/PlatformRecoveryRepository';
 import { createPlatformSetupRepository } from './repositories/PlatformSetupRepository';
 import { createHostedLoginRuntime } from './runtime';
 import { readLinkToken, takeLinkToken } from './linkToken';
@@ -30,7 +31,11 @@ if (root) {
           repository={createHostedLoginRepository()}
           setupRepository={createHostedSetupRepository()}
           platform={{
-            login: createPlatformLoginRepository(), setup: createPlatformSetupRepository(), askPasskey, createPasskey,
+            login: createPlatformLoginRepository(),
+            recovery: createPlatformRecoveryRepository(),
+            setup: createPlatformSetupRepository(),
+            askPasskey,
+            createPasskey,
           }}
           location={window.location}
           navigate={(url) => window.location.assign(url)}
