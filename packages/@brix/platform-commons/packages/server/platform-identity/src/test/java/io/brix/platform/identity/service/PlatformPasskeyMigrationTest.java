@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
@@ -19,15 +20,21 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * V009 adds the tables of the platform administrators' passkeys and recovery codes, and V010 what a setup link
  * remembers of the recovery code it was asked for with (identity-auth M1 slice 4, points 2 and 8). They change nothing
  * that is there, so the version before them still runs on it. V011 ends the older links to a first setup (point 14).
- * V012 drops two indexes (point 16).
+ * V012 drops two indexes (point 16), and V013 adds one (point 19).
  */
 @EnabledIfEnvironmentVariable(named = "BRIX_P0_POSTGRES_URL", matches = "jdbc:postgresql:.+")
 class PlatformPasskeyMigrationTest {
+
+    /** Of sys_identity, after all of them. */
+    private static final String INDEXES = "idx_sys_identity_email_lower, idx_sys_identity_locked_until,"
+        + " idx_sys_identity_status, sys_identity_pkey, uk_sys_identity_email";
 
     private final IdentityPostgres database = new IdentityPostgres();
 
@@ -110,21 +117,21 @@ class PlatformPasskeyMigrationTest {
         database.migrate();
 
         assertEquals(before, rows());
-        assertEquals("idx_sys_identity_locked_until, idx_sys_identity_status, sys_identity_pkey, uk_sys_identity_email",
-            database.query("SELECT string_agg(indexname, ', ' ORDER BY indexname) FROM pg_indexes"
-                + " WHERE schemaname = current_schema() AND tablename = 'sys_identity'"));
+        assertEquals(INDEXES, indexes());
     }
 
     /** Whoever comes after a migration that waits for its table waits, too: a login no longer than ten seconds. */
-    @Test
-    void theIndexesGoOnceNobodyReadsTheTable() throws SQLException {
-        database.migrate("11");
+    @ParameterizedTest
+    @CsvSource({"11, SELECT COUNT(*) FROM sys_identity", "12, UPDATE sys_identity SET status = status"})
+    void anIndexGoesOrComesOnceTheTableIsFree(String version, String whatKeepsIt) throws SQLException {
+        database.migrate(version);
         String before = rows();
-        try (Connection backup = database.connect(); Statement statement = backup.createStatement()) {
+        String indexes = indexes();
+        try (Connection other = database.connect(); Statement statement = other.createStatement()) {
             // A migration that waited for it for ever would find it gone after a minute, and fail the test.
             statement.execute("SET idle_in_transaction_session_timeout = '60s'");
-            backup.setAutoCommit(false);
-            statement.execute("SELECT COUNT(*) FROM sys_identity");
+            other.setAutoCommit(false);
+            statement.execute(whatKeepsIt);
             long started = System.nanoTime();
 
             FlywayException stopped = assertThrows(FlywayException.class, database::migrate);
@@ -132,19 +139,37 @@ class PlatformPasskeyMigrationTest {
             Duration waited = Duration.ofNanos(System.nanoTime() - started);
             assertTrue(stopped.getMessage().contains("55P03"), stopped.getMessage());
             assertTrue(waited.compareTo(Duration.ofSeconds(30)) < 0, "waited " + waited);
-            backup.rollback();
+            other.rollback();
         }
-        assertEquals("2", unusedIndexes(), "nothing has changed");
+        assertEquals(indexes, indexes(), "nothing has changed");
 
         database.migrate();
 
-        assertEquals("0", unusedIndexes());
+        assertEquals(INDEXES, indexes());
         assertEquals(before, rows());
     }
 
-    private String unusedIndexes() throws SQLException {
-        return database.query("SELECT CAST(COUNT(*) AS TEXT) FROM pg_indexes WHERE schemaname = current_schema()"
-            + " AND indexname IN ('idx_sys_identity_email_verified', 'idx_sys_identity_last_login')");
+    /** Each sign-in and each invitation looks somebody up by an address, in upper or lower case alike. */
+    @Test
+    void whoHasAnAddressIsFoundByAnIndex() throws SQLException {
+        database.migrate();
+        try (Connection connection = database.connect(); Statement statement = connection.createStatement()) {
+            // The table of a test is small enough for PostgreSQL to read all of it.
+            statement.execute("SET enable_seqscan = off");
+            try (ResultSet plan = statement.executeQuery("EXPLAIN SELECT id FROM sys_identity"
+                    + " WHERE LOWER(email) = LOWER('Admin@example.invalid')")) {
+                StringBuilder lines = new StringBuilder();
+                while (plan.next()) {
+                    lines.append(plan.getString(1)).append('\n');
+                }
+                assertTrue(lines.toString().contains("idx_sys_identity_email_lower"), lines.toString());
+            }
+        }
+    }
+
+    private String indexes() throws SQLException {
+        return database.query("SELECT string_agg(indexname, ', ' ORDER BY indexname) FROM pg_indexes"
+            + " WHERE schemaname = current_schema() AND tablename = 'sys_identity'");
     }
 
     /** The owner looks first; two requests at the same time are for the database to tell apart. */

@@ -6,7 +6,8 @@
 import { useEffect, useState } from 'react';
 import { useI18n, useTheme } from '@brix-sdk/runtime-sdk-react';
 import type { DesignTokens } from '@brix-sdk/runtime-sdk-api-web';
-import { I18N_KEYS, I18N_NAMESPACE, makeT } from '../i18n';
+import { I18N_NAMESPACE, makeT } from '../i18n';
+import { failureText } from '../internal/failure-text';
 import { useUIStrict } from '../internal/ui-kit';
 import { useFirstOwnerInvitation } from '../hooks/useFirstOwnerInvitation';
 import type { FirstOwnerInvitationDto, PlatformTenantDto } from '../types';
@@ -94,17 +95,8 @@ export function FirstOwnerInvitationDialog(
       message.success?.('FIRST_OWNER invitation sent');
       props.onChanged?.(invitation);
     } catch (e) {
-      message.error?.(whatToDo(e));
+      message.error?.(failureText(e, tt));
     }
-  }
-
-  /** The person who invites can do something about a refused address; any other failure says itself what it is. */
-  function whatToDo(failure: unknown): string {
-    const { response } = (failure ?? {}) as { response?: { errorCode?: unknown } | null };
-    if (response?.errorCode === 'platform-tenant.first_owner_invitee_identity_not_eligible') {
-      return tt(I18N_KEYS.tenant.inviteeNotEligible);
-    }
-    return failure instanceof Error ? failure.message : String(failure);
   }
 
   async function handleRevoke() {
@@ -114,7 +106,7 @@ export function FirstOwnerInvitationDialog(
       message.success?.('FIRST_OWNER invitation revoked');
       props.onChanged?.(null);
     } catch (e) {
-      message.error?.(e instanceof Error ? e.message : String(e));
+      message.error?.(failureText(e, tt));
     }
   }
 
@@ -171,7 +163,7 @@ export function FirstOwnerInvitationDialog(
 
         {error ? (
           <Alert severity="error" data-testid="platform-tenant-first-owner-error">
-            {whatToDo(error)}
+            {failureText(error, tt)}
           </Alert>
         ) : null}
 

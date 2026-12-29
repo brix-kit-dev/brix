@@ -9,6 +9,7 @@
 
 import { useI18n, useTheme } from '@brix-sdk/runtime-sdk-react';
 import type { DesignTokens } from '@brix-sdk/runtime-sdk-api-web';
+import { failureText } from '../internal/failure-text';
 import { useUIStrict } from '../internal/ui-kit';
 import { useResetPassword } from '../hooks/useResetPassword';
 import { I18N_KEYS, I18N_NAMESPACE, makeT } from '../i18n';
@@ -41,7 +42,7 @@ export function ResetPasswordDialog(
     try {
       await reset(props.admin.id);
     } catch (err) {
-      message.error?.(err instanceof Error ? err.message : String(err));
+      message.error?.(failureText(err, tt));
     }
   }
 
@@ -133,7 +134,7 @@ export function ResetPasswordDialog(
                 fontSize: t.typography.bodySmall.fontSize,
               }}
             >
-              {error.message}
+              {failureText(error, tt)}
             </div>
           ) : null}
         </div>

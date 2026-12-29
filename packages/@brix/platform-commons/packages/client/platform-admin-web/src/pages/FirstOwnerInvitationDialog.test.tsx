@@ -89,6 +89,8 @@ describe('FirstOwnerInvitationDialog', () => {
   it('says what to do when the address is a platform administrator\'s', () => {
     invitationMocks.loadCurrent.mockResolvedValue(null);
     invitationMocks.error = Object.assign(new Error('HTTP 409: '), {
+      name: 'HttpError',
+      status: 409,
       response: { errorCode: 'platform-tenant.first_owner_invitee_identity_not_eligible' },
     });
     const dialog = <FirstOwnerInvitationDialog open tenant={tenant()} onClose={vi.fn()} />;
@@ -97,9 +99,9 @@ describe('FirstOwnerInvitationDialog', () => {
     expect(screen.getByText(/belongs to a platform administrator.*invitation already, revoke it first.*invite another address/)).toBeTruthy();
     expect(screen.queryByText(/HTTP 409/)).toBeNull();
 
-    invitationMocks.error = new Error('HTTP 503: ');
+    invitationMocks.error = Object.assign(new Error('HTTP 503: '), { name: 'HttpError', status: 503 });
     rerender(<FirstOwnerInvitationDialog open tenant={{ ...tenant() }} onClose={vi.fn()} />);
-    expect(screen.getByText(/HTTP 503/)).toBeTruthy();
+    expect(screen.getByText(/^The server could not do this\./)).toBeTruthy();
     invitationMocks.error = null;
   });
 
@@ -158,7 +160,6 @@ function tenant(): PlatformTenantDto {
     createdAt: '2026-08-03T00:00:00Z',
     updatedAt: '2026-08-03T00:00:00Z',
     ownerIdentityId: null,
-    memberCount: 0,
     quotaUsed: null,
     quotaLimit: null,
     licenseStatus: null,

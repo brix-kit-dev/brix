@@ -11,6 +11,7 @@
  */
 
 import { useI18n } from '@brix-sdk/runtime-sdk-react';
+import { failureText } from '../internal/failure-text';
 import {
   useUIStrict,
   AdminPageShell,
@@ -133,6 +134,7 @@ export function AuditLogPage(): JSX.Element {
         data={audit.data}
         isEmpty={(d) => d.content.length === 0}
         loadingNode={tt(I18N_KEYS.common.loading)}
+        errorNode={(failure) => failureText(failure, tt)}
         emptyNode={tt(I18N_KEYS.common.empty)}
       >
         {(page) => (

@@ -5,6 +5,7 @@
 
 import { useI18n, useTheme } from '@brix-sdk/runtime-sdk-react';
 import type { DesignTokens } from '@brix-sdk/runtime-sdk-api-web';
+import { failureText } from '../internal/failure-text';
 import {
   AdminPageShell,
   PageHeader,
@@ -48,6 +49,7 @@ export function LicenseQuotaPage(): JSX.Element {
         error={quota.error}
         data={quota.data}
         loadingNode={tt(I18N_KEYS.common.loading)}
+        errorNode={(failure) => failureText(failure, tt)}
         emptyNode={tt(I18N_KEYS.common.empty)}
       >
         {(snapshot) => {

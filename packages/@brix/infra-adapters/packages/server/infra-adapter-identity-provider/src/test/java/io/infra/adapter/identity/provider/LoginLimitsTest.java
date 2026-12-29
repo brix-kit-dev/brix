@@ -130,7 +130,8 @@ class LoginLimitsTest {
             assertThat(password(browser, "a guess")).isEqualTo(401);
         }
         assertThat(password(browser, "a guess")).isEqualTo(429);
-        for (String nonsense : List.of("%%%", base64("no address"), base64("a@" + "b".repeat(3000)))) {
+        for (String nonsense : List.of("%%%", base64("no address"), base64("a@" + "b".repeat(3000)),
+                base64("staff\u0000@example.test"))) {
             browser.cookies.put(IDENTIFIER, nonsense);
             assertThat(password(browser, "a guess")).as(nonsense).isEqualTo(409);
         }

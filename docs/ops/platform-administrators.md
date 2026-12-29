@@ -45,7 +45,8 @@ the [deployment guide](../../website/docs/guides/deployment.md#who-may-change-so
    | `429` `PLATFORM_SETUP_BUSY` | Two others are being sent just now. Call again in a minute. |
    | `503` | It did not work out, and the log says why. When it names a setting or the mail server, put that right first. Then call again. A mail may have gone out all the same, so tell the administrator that only the newest one counts. |
 
-   The answer has a `traceId`. The log and the platform audit have the request under the same number.
+   The answer has a `traceId`. The platform audit has the request under the same number, and each line of the log that
+   belongs to it begins with the number in brackets, after the time and the thread.
 
 The link works for 12 hours, once, and takes the place of every setup link sent before. Until the administrator has
 completed the setup, their passkeys and recovery codes work as before. Then those stop working, and the sessions they

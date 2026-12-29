@@ -18,7 +18,6 @@ import {
   type VerifiedSession,
 } from '@brix-sdk/runtime-sdk-api-web';
 import { PlatformAuthGuard } from './PlatformAuthGuard';
-import { TenantAuthGuard } from './TenantAuthGuard';
 import { BootstrapOnlyGuard } from './BootstrapOnlyGuard';
 
 const bootstrapMock = vi.hoisted(() => ({
@@ -98,29 +97,6 @@ describe('platform-admin route guards', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(says);
     expect(screen.queryByText('platform-ok')).toBeNull();
     expect(screen.queryByText('somewhere else')).toBeNull();
-  });
-
-  it('rejects platform context from tenant routes without switching to platform dashboard', async () => {
-    renderGuard(
-      <Routes>
-        <Route
-          path="/tenant"
-          element={(
-            <TenantAuthGuard>
-              <span>tenant-ok</span>
-            </TenantAuthGuard>
-          )}
-        />
-        <Route path="/login" element={<span>tenant-login</span>} />
-        <Route path="/platform" element={<span>platform-dashboard</span>} />
-      </Routes>,
-      platformContext(),
-      '/tenant',
-      false,
-    );
-
-    expect(await screen.findByText('tenant-login')).toBeTruthy();
-    expect(screen.queryByText('platform-dashboard')).toBeNull();
   });
 
   it('allows bootstrap in Stage A when the browser still has a stale platform context', async () => {

@@ -186,7 +186,6 @@ export interface PlatformTenantDto {
   createdAt: string;
   updatedAt: string;
   ownerIdentityId: string | null;
-  memberCount: number;
   /** Installation-level tenant quota currently used, when exposed by backend. */
   quotaUsed: number | null;
   /** Installation-level tenant quota limit, when exposed by backend. */
@@ -218,8 +217,8 @@ export interface UpdateTenantStatusRequest {
  * - `code` must match `^[a-z][a-z0-9]*(-[a-z0-9]+)*$` (2–64 chars).
  * - `name` is the human-readable display name (1–256 chars).
  *
- * Tenant is created in PENDING_ACTIVATION status; use
- * UpdateTenantStatusRequest to activate it.
+ * The tenant is created in PENDING_ACTIVATION status and becomes active when
+ * its first owner accepts the invitation.
  */
 export interface CreatePlatformTenantRequest {
   code: string;

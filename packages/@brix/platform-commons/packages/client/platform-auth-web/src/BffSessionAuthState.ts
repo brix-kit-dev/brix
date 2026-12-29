@@ -44,7 +44,7 @@ export interface BffSessionAuthStateOptions {
   /** @default 'X-Brix-CSRF' */
   readonly csrfHeaderName?: string;
   readonly fetchFn?: typeof fetch;
-  /** Full-page navigation; defaults to `window.location.assign`. */
+  /** Full-page navigation; defaults to `window.location.assign`, and to `window.location.replace` for the login. */
   readonly navigate?: (url: string) => void;
   /** This console's origin; redirects elsewhere are refused. Defaults to `window.location.origin`. */
   readonly origin?: string;
@@ -129,6 +129,8 @@ export function createBffSessionAuthState(options: BffSessionAuthStateOptions = 
   const csrfHeaderName = options.csrfHeaderName ?? 'X-Brix-CSRF';
   const fetchFn = options.fetchFn ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   const navigate = options.navigate ?? ((url: string) => window.location.assign(url));
+  // The login takes this page's place in the history: whoever came back to the page would be sent to the login again.
+  const openLogin = options.navigate ?? ((url: string) => window.location.replace(url));
   const handlers = new Set<AuthChangeHandler>();
   let state: InternalAuthState = { ...ANONYMOUS, loading: true };
   let csrf: string | null = null;
@@ -150,7 +152,7 @@ export function createBffSessionAuthState(options: BffSessionAuthStateOptions = 
   }
 
   function redirectToLogin(returnTo: string): void {
-    navigate(`${loginUrl}?returnTo=${encodeURIComponent(returnTo)}`);
+    openLogin(`${loginUrl}?returnTo=${encodeURIComponent(returnTo)}`);
   }
 
   async function ask(url: string, init: RequestInit): Promise<BffAnswer> {

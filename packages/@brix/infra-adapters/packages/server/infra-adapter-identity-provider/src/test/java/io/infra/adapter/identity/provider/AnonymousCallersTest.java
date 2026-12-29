@@ -186,6 +186,19 @@ class AnonymousCallersTest {
         return state.get("step").asString();
     }
 
+    /** A database refuses the first of these, so the login would look broken; and no account has any of them. */
+    @Test
+    void anAddressWithAControlCharacterIsNoAddress() {
+        Browser browser = new Browser();
+        stepOf(browser, "");
+        for (String character : List.of("\\u0000", "\\u0007", "\\u007f")) {
+            Browser.Response answer = browser.post(ISSUER + "/auth/api/identify",
+                    "{\"identifier\":\"staff" + character + "@example.test\"}", "X-CSRF-TOKEN", browser.csrf);
+            assertThat(answer.status()).as(character).isEqualTo(400);
+            assertThat(answer.json().get("error").asString()).as(character).isEqualTo("invalid_identifier");
+        }
+    }
+
     @Test
     void aBodyLongerThanASignInNeedsIsNotReadToItsEnd() {
         // Standard-link plan §11.1, point 4b of the 22, D400: Spring reads the body before the controller sees who calls.

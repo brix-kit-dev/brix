@@ -14,6 +14,7 @@
 import { useState } from 'react';
 import { useAuth, useI18n, useTheme } from '@brix-sdk/runtime-sdk-react';
 import type { DesignTokens } from '@brix-sdk/runtime-sdk-api-web';
+import { failureText } from '../internal/failure-text';
 import {
   useUIStrict,
   AdminPageShell,
@@ -146,10 +147,6 @@ export function PlatformTenantListPage(): JSX.Element {
   const suspendedCount = tenantsOnPage.filter(
     (tenant) => tenant.status === PLATFORM_TENANT_STATUS.SUSPENDED,
   ).length;
-  const memberCount = tenantsOnPage.reduce(
-    (total, tenant) => total + tenant.memberCount,
-    0,
-  );
   const quotaUsage = formatInstallationQuotaUsage(installationQuota.data);
   const quotaFull = isInstallationQuotaFull(installationQuota.data);
   const licenseCount = tenantsOnPage.filter(
@@ -203,11 +200,6 @@ export function PlatformTenantListPage(): JSX.Element {
             label: tt(I18N_KEYS.tenant.summarySuspended),
             value: suspendedCount,
             tone: suspendedCount > 0 ? 'warning' : 'neutral',
-          },
-          {
-            label: tt(I18N_KEYS.tenant.summaryMembers),
-            value: memberCount,
-            tone: 'info',
           },
           {
             label: '配额使用',
@@ -268,6 +260,7 @@ export function PlatformTenantListPage(): JSX.Element {
         data={list.data}
         isEmpty={(d) => d.content.length === 0}
         loadingNode={tt(I18N_KEYS.common.loading)}
+        errorNode={(failure) => failureText(failure, tt)}
         emptyNode={tt(I18N_KEYS.common.empty)}
       >
         {(page) => (
@@ -304,11 +297,6 @@ export function PlatformTenantListPage(): JSX.Element {
                     ) : null}
                   </div>
                 ),
-              },
-              {
-                key: 'members',
-                header: tt(I18N_KEYS.tenant.colMembers),
-                render: (r) => r.memberCount,
               },
               {
                 key: 'quota',

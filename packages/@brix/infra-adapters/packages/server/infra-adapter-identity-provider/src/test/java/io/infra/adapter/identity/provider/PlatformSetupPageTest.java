@@ -8,7 +8,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,7 +23,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
-import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -670,29 +668,81 @@ class PlatformSetupPageTest {
         assertThat(new Page().recover(TestCapabilities.ADMIN_EMAIL, CODE).status()).as("from elsewhere").isEqualTo(200);
     }
 
+    /** A guess counts from its beginning, not when it is judged. */
     @Test
     void recoveryCodesThatAreGuessedAtTheSameTimeAreCountedToo() throws Exception {
-        int limit = 20;
-        CountDownLatch judged = new CountDownLatch(limit);
-        identities.whileALinkIsAskedFor = () -> {
-            judged.countDown();
-            assertThat(arrived(judged)).as("the others").isTrue();
-        };
         Browser browser = new Browser("198.51.100." + ADDRESSES.incrementAndGet());
-        ExecutorService threads = Executors.newFixedThreadPool(limit + 5);
-        try {
-            List<Future<Integer>> answers = IntStream.range(0, limit + 5).mapToObj(i -> threads.submit(
-                    () -> new Page(new Browser(browser.address)).recover(TestCapabilities.ADMIN_EMAIL, "guess-" + i)
-                            .status())).toList();
-            List<Integer> statuses = new ArrayList<>();
-            for (Future<Integer> answer : answers) {
-                statuses.add(answer.get(30, TimeUnit.SECONDS));
-            }
-            assertThat(statuses).containsOnly(401, 429);
-            assertThat(Collections.frequency(statuses, 401)).isEqualTo(limit);
-        } finally {
-            threads.shutdownNow();
+        for (int i = 0; i < 19; i++) {
+            assertThat(new Page(browser).recover(TestCapabilities.ADMIN_EMAIL, "guess-" + i).status()).isEqualTo(401);
         }
+        CountDownLatch judging = new CountDownLatch(1);
+        CountDownLatch answered = new CountDownLatch(1);
+        identities.whileALinkIsAskedFor = () -> {
+            judging.countDown();
+            assertThat(arrived(answered)).as("the other guess was judged too").isTrue();
+        };
+        ExecutorService other = Executors.newSingleThreadExecutor();
+        try {
+            Future<Integer> last = other.submit(() -> new Page(new Browser(browser.address))
+                    .recover(TestCapabilities.ADMIN_EMAIL, "guess-20").status());
+            assertThat(arrived(judging)).isTrue();
+            assertThat(new Page(browser).recover(TestCapabilities.ADMIN_EMAIL, "guess-21").status()).isEqualTo(429);
+            answered.countDown();
+            assertThat(last.get(30, TimeUnit.SECONDS)).isEqualTo(401);
+        } finally {
+            answered.countDown();
+            other.shutdownNow();
+        }
+    }
+
+    /** Each link that is on its way holds a connection to the database, and so does who waits for the same person. */
+    @Test
+    void onlyTwoLinksAreSentAtATime(CapturedOutput output) throws Exception {
+        identities.adminStatus = "ACTIVE";
+        List<String> codes = List.of(CODE, "BBBBB-FGHJK-MNPQR-STVWX-YZ012", "CCCCC-FGHJK-MNPQR-STVWX-YZ012");
+        identities.recoveryCodes.addAll(codes);
+        CountDownLatch both = new CountDownLatch(2);
+        CountDownLatch mailServer = new CountDownLatch(1);
+        identities.whileALinkIsAskedFor = () -> {
+            both.countDown();
+            assertThat(arrived(mailServer)).as("the mail server's answer").isTrue();
+        };
+        Page third = new Page();
+        ExecutorService others = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<Integer>> first = codes.subList(0, 2).stream().map(code -> others.submit(
+                    () -> new Page().recover(TestCapabilities.ADMIN_EMAIL, code).status())).toList();
+            assertThat(arrived(both)).isTrue();
+            for (int i = 0; i < 21; i++) {
+                assertUnavailable(third.recover(TestCapabilities.ADMIN_EMAIL, codes.get(2)));
+            }
+            assertThat(identities.platformAudit).as("the identity owner is not asked").isEmpty();
+            assertThat(output.getAll()).contains("event=identity.platform_recovery.busy source="
+                    + third.browser.address);
+            mailServer.countDown();
+            for (Future<Integer> sent : first) {
+                assertThat(sent.get(30, TimeUnit.SECONDS)).isEqualTo(200);
+            }
+        } finally {
+            mailServer.countDown();
+            others.shutdownNow();
+        }
+        assertThat(third.recover(TestCapabilities.ADMIN_EMAIL, codes.get(2)).status())
+                .as("the code still works, and no try has counted").isEqualTo(200);
+    }
+
+    /** More of them than there are places. */
+    @Test
+    void aLinkThatCannotBeSentMakesRoomForTheNext() {
+        identities.adminStatus = "ACTIVE";
+        Page page = new Page();
+        identities.unavailable = true;
+        for (int i = 0; i < 3; i++) {
+            assertUnavailable(page.recover(TestCapabilities.ADMIN_EMAIL, CODE));
+        }
+        identities.unavailable = false;
+
+        assertThat(page.recover(TestCapabilities.ADMIN_EMAIL, CODE).status()).isEqualTo(200);
     }
 
     /** Whoever can only open the mailbox does not try codes without end, in however many browsers. */

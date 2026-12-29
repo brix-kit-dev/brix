@@ -73,7 +73,7 @@ describe('PlatformBootstrapPage', () => {
     [409, { errorCode: 'endpoint.idempotency_in_progress' }, /nobody is created twice/],
     [504, { errorCode: 'endpoint.deadline_exceeded' }, /nobody is created twice/],
     [undefined, undefined, /nobody is created twice/],
-    [400, { errorCode: 'endpoint.invalid_request' }, /^HTTP 400$/],
+    [400, { errorCode: 'endpoint.invalid_request' }, /did not accept this\. \(endpoint\.invalid_request\)$/],
   ])('says what to do when nobody is created: %s %j', async (status, response, text) => {
     repository.session.mockResolvedValue({ csrfToken: 'csrf', expiresIn: 300 });
     repository.createFirstAdmin.mockRejectedValue(refusal(status, response));

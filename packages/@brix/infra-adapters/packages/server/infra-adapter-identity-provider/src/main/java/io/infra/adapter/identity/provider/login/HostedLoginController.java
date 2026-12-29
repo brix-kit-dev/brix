@@ -512,7 +512,8 @@ public class HostedLoginController {
         String value = identifier.trim().toLowerCase(Locale.ROOT);
         int at = value.indexOf('@');
         if (value.length() < 3 || value.length() > MAX_IDENTIFIER_LENGTH || at < 1 || at != value.lastIndexOf('@')
-                || at == value.length() - 1 || value.chars().anyMatch(Character::isWhitespace)) {
+                || at == value.length() - 1
+                || value.chars().anyMatch(c -> Character.isWhitespace(c) || Character.isISOControl(c))) {
             return null;
         }
         return value;

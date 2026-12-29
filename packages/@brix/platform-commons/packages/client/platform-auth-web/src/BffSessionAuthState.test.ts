@@ -22,6 +22,18 @@ function json(body: unknown, status = 200): Response {
 }
 
 describe('createBffSessionAuthState', () => {
+  it('takes the place of the page that sends somebody to the login, so that Back leads past it', async () => {
+    const replace = vi.fn();
+    vi.stubGlobal('window', { location: { pathname: '/platform/tenants', search: '?page=2', replace } });
+    try {
+      await createBffSessionAuthState({ fetchFn: vi.fn(async () => json({ authenticated: false })) }).login();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect(replace.mock.calls).toEqual([['/bff/login?returnTo=%2Fplatform%2Ftenants%3Fpage%3D2']]);
+  });
+
   it('takes identity, context and permissions from the BFF session and holds no token', async () => {
     const fetchFn = vi.fn(async () => json(SESSION));
     const state = createBffSessionAuthState({ fetchFn, navigate: vi.fn() });

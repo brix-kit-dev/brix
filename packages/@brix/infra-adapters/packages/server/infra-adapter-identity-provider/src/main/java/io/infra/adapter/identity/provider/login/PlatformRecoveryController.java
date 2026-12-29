@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.Semaphore;
 
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -44,11 +45,14 @@ public class PlatformRecoveryController {
     static final int MAX_CODE_LENGTH = 128;
     private static final int MAX_EMAIL_LENGTH = 254;
     private static final int MAX_REFUSALS_PER_SOURCE = 20;
+    /** On each host. A link may hold a connection to the database until the mail server has answered. */
+    private static final int AT_A_TIME = 2;
     private static final Logger audit = LoggerFactory.getLogger("brix.identity.audit");
     private static final Logger log = LoggerFactory.getLogger(PlatformRecoveryController.class);
 
     private final IdentityAccountCapability identities;
     private final SourceRateLimiter refusals;
+    private final Semaphore places = new Semaphore(AT_A_TIME);
 
     /**
      * Creates the recovery.
@@ -84,6 +88,11 @@ public class PlatformRecoveryController {
         if (place.isEmpty()) {
             return refuse(HttpStatus.TOO_MANY_REQUESTS, "too_many_attempts");
         }
+        if (!places.tryAcquire()) {
+            place.get().giveBack();
+            audit.warn("event=identity.platform_recovery.busy source={}", request.getRemoteAddr());
+            return refuse(HttpStatus.SERVICE_UNAVAILABLE, "temporarily_unavailable");
+        }
         boolean sent;
         try {
             sent = place.get().judge(() -> identities.sendPlatformSetupLink(email, code, request.getRemoteAddr()),
@@ -94,6 +103,8 @@ public class PlatformRecoveryController {
             log.error("[IdentityProvider] a platform administrator's setup link could not be sent: source={}",
                     request.getRemoteAddr(), e);
             return refuse(HttpStatus.SERVICE_UNAVAILABLE, "temporarily_unavailable");
+        } finally {
+            places.release();
         }
         if (!sent) {
             if (refusals.isExhausted(source)) {

@@ -31,16 +31,14 @@ import io.brix.platform.tenant.entity.Tenant;
  * <h3>Design Rationale</h3>
  * <p>Tenant provisioning is a critical operation that must:
  * <ul>
- *   <li>Create multiple related entities atomically (tenant, member, organization)</li>
- *   <li>Ensure exactly one OWNER member per tenant</li>
- *   <li>Create default organizational structure</li>
+ *   <li>Create the tenant and its root organization, both or neither</li>
  *   <li>Maintain audit trail for compliance</li>
  * </ul>
  *
  * <h3>Transaction Semantics</h3>
  * <p>All operations in this service are transactional:
  * <ul>
- *   <li>{@link #createTenant} - Creates tenant with all related entities atomically</li>
+ *   <li>{@link #createTenant} - Creates the tenant and its root organization</li>
  *   <li>{@link #suspendTenant} - Updates tenant status within transaction</li>
  *   <li>{@link #activateTenant} - Updates tenant status within transaction</li>
  *   <li>{@link #terminateTenant} - Terminates tenant within transaction</li>
@@ -62,16 +60,6 @@ import io.brix.platform.tenant.entity.Tenant;
  *     │    SUSPENDED     │ ─────────┘
  *     └──────────────────┘
  * </pre>
- *
- * <h3>MVP Scope Boundaries</h3>
- * <p>The following features are explicitly OUT OF SCOPE for MVP:
- * <ul>
- *   <li>REST API endpoints for tenant management (deferred to commercial version)</li>
- *   <li>Tenant deletion or soft-delete functionality</li>
- *   <li>Member invitation workflows</li>
- *   <li>Tenant configuration management</li>
- *   <li>Async event publishing (e.g., Kafka)</li>
- * </ul>
  *
  * <h3>Usage Example</h3>
  * <pre>{@code
@@ -100,37 +88,14 @@ import io.brix.platform.tenant.entity.Tenant;
 public interface TenantProvisioningService {
 
     /**
-     * Creates a new tenant with complete provisioning workflow.
+     * Creates a tenant that waits for its owner: the tenant, PENDING_ACTIVATION, and its root organization, both or
+     * neither. The owner comes with the FIRST_OWNER invitation, whose acceptance makes the tenant active.
      *
-     * <p>This method performs the complete tenant provisioning workflow:
-     * <ol>
-     *   <li>Validates the request (code uniqueness, owner identity existence)</li>
-     *   <li>Creates the sys_tenant record with PENDING_ACTIVATION status</li>
-     *   <li>Creates the sys_tenant_member record with OWNER type for the specified identity</li>
-     *   <li>Creates the default sys_organization (root organization for the tenant)</li>
-     * </ol>
-     *
-     * <h4>Transaction Guarantee</h4>
-     * <p>All operations are performed within a single transaction. If any step fails,
-     * the entire operation is rolled back, ensuring no partial tenant data exists.
-     *
-     * <h4>ID Generation</h4>
-     * <p>All entity IDs are generated using the Snowflake algorithm, ensuring
-     * globally unique identifiers suitable for distributed deployments.
-     *
-     * <h4>Validation Rules</h4>
-     * <ul>
-     *   <li>code: Must be unique, non-empty, max 64 characters</li>
-     *   <li>name: Must be non-empty, max 256 characters</li>
-     *   <li>ownerIdentityId: Must reference an existing identity in sys_identity</li>
-     * </ul>
-     *
-     * @param request the tenant creation request containing code, name, and owner identity
+     * @param request the tenant's code, unique and at most 64 characters long, and its name, at most 256
      * @return the created tenant entity with generated ID
-     * @throws IllegalArgumentException if request validation fails
+     * @throws IllegalArgumentException if the code or the name is missing
      * @throws io.brix.platform.tenant.internal.TenantAdministrationException
      *     {@code platform-tenant.tenant_code_exists} if another tenant has the code
-     * @throws io.brix.platform.tenant.exception.InvalidReferenceException if owner identity not found
      */
     Tenant createTenant(CreateTenantRequest request);
 

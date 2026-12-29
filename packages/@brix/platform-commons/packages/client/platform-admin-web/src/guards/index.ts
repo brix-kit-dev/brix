@@ -4,5 +4,4 @@
  */
 
 export { PlatformAuthGuard, type PlatformAuthGuardProps } from './PlatformAuthGuard';
-export { TenantAuthGuard, type TenantAuthGuardProps } from './TenantAuthGuard';
 export { BootstrapOnlyGuard, type BootstrapOnlyGuardProps } from './BootstrapOnlyGuard';

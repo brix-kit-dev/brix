@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router-dom';
 import { useI18n, useTheme } from '@brix-sdk/runtime-sdk-react';
 import type { DesignTokens } from '@brix-sdk/runtime-sdk-api-web';
 import { bootstrapRefusal } from '../internal/bootstrap-refusals';
+import { failureText } from '../internal/failure-text';
 import { AdminPageShell, PageHeader, useUIStrict } from '../internal/ui-kit';
 import { usePlatformBootstrap } from '../hooks/usePlatformBootstrap';
 import { useNoReferrerPolicy } from '../hooks/useNoReferrerPolicy';
@@ -38,7 +39,7 @@ export function PlatformBootstrapPage(): JSX.Element {
   function whatToDo(error: unknown): string {
     const refusal = bootstrapRefusal(error);
     if (refusal) return tt(refusal);
-    return error instanceof Error ? error.message : String(error);
+    return failureText(error, tt);
   }
 
   async function handleSubmit(e: FormEvent) {

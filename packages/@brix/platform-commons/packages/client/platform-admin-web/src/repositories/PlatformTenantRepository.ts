@@ -134,7 +134,6 @@ interface BackendPlatformTenantDto {
   createdAt?: string | number | null;
   updatedAt?: string | number | null;
   ownerIdentityId?: string | null;
-  memberCount?: number;
   quotaUsed?: number | null;
   usedQuota?: number | null;
   quotaLimit?: number | null;
@@ -206,7 +205,6 @@ function normalizeTenantDto(tenant: BackendPlatformTenantDto): PlatformTenantDto
     createdAt,
     updatedAt: normalizeTimestamp(tenant.updatedAt) || createdAt,
     ownerIdentityId: tenant.ownerIdentityId ?? null,
-    memberCount: tenant.memberCount ?? 0,
     quotaUsed: normalizeNullableNumber(tenant.quotaUsed ?? tenant.usedQuota),
     quotaLimit: normalizeNullableNumber(tenant.quotaLimit ?? tenant.tenantQuota),
     licenseStatus: tenant.licenseStatus ?? null,

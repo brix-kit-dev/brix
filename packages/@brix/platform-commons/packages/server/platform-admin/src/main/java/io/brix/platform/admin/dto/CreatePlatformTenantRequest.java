@@ -33,9 +33,8 @@ package io.brix.platform.admin.dto;
  *
  * <h3>Lifecycle</h3>
  * <p>Tenants created via this endpoint are initialised in
- * {@code PENDING_ACTIVATION} status. A platform admin must explicitly
- * activate them ({@code PATCH /api/platform/tenants/{id}/status}) before
- * users of that tenant can log in.
+ * {@code PENDING_ACTIVATION} status and become active when their first owner
+ * accepts the invitation. Before that nobody can log in to the tenant.
  *
  * @param code unique tenant code (URL-safe slug)
  * @param name human-readable display name (1–256 characters)

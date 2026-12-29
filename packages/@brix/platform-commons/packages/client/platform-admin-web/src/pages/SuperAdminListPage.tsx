@@ -17,6 +17,7 @@
 import { useState } from 'react';
 import { useAuth, useI18n, useTheme } from '@brix-sdk/runtime-sdk-react';
 import type { DesignTokens } from '@brix-sdk/runtime-sdk-api-web';
+import { failureText } from '../internal/failure-text';
 import {
   useUIStrict,
   AdminPageShell,
@@ -86,7 +87,7 @@ export function SuperAdminListPage(): JSX.Element {
       setDialog({ kind: 'none' });
       await list.refresh();
     } catch (e) {
-      message.error?.(e instanceof Error ? e.message : String(e));
+      message.error?.(failureText(e, tt));
     }
   }
 
@@ -146,6 +147,7 @@ export function SuperAdminListPage(): JSX.Element {
         data={list.data}
         isEmpty={(d) => d.content.length === 0}
         loadingNode={tt(I18N_KEYS.common.loading)}
+        errorNode={(failure) => failureText(failure, tt)}
         emptyNode={tt(I18N_KEYS.common.empty)}
       >
         {(page) => (
@@ -315,7 +317,7 @@ export function SuperAdminListPage(): JSX.Element {
                   fontSize: t.typography.bodySmall.fontSize,
                 }}
               >
-                {revoke.error.message}
+                {failureText(revoke.error, tt)}
               </div>
             ) : null}
           </div>

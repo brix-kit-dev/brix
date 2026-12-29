@@ -100,7 +100,6 @@ function tenant(status: PlatformTenantStatus): PlatformTenantDto {
     createdAt: '2026-08-03T00:00:00Z',
     updatedAt: '2026-08-03T00:00:00Z',
     ownerIdentityId: null,
-    memberCount: 0,
     quotaUsed: null,
     quotaLimit: null,
     licenseStatus: null,

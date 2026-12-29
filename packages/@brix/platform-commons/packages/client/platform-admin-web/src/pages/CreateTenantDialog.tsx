@@ -7,8 +7,8 @@
  * @file CreateTenantDialog — platform super-admin tenant creation dialog.
  *
  * Creates a new tenant in PENDING_ACTIVATION status via
- * POST /api/platform/tenants. The tenant can be activated afterwards via
- * UpdateTenantStatusDialog.
+ * POST /api/platform/tenants. It becomes active when its first owner accepts
+ * the invitation.
  *
  * Architecture rules (SSOT §11):
  *  - All UI via useUIStrict()          (R-1, R-2)
@@ -20,6 +20,7 @@
 import { useState } from 'react';
 import { useI18n, useTheme } from '@brix-sdk/runtime-sdk-react';
 import type { DesignTokens } from '@brix-sdk/runtime-sdk-api-web';
+import { failureText } from '../internal/failure-text';
 import { useUIStrict } from '../internal/ui-kit';
 import { useCreatePlatformTenant } from '../hooks/useCreatePlatformTenant';
 import { I18N_KEYS, I18N_NAMESPACE, makeT } from '../i18n';
@@ -76,7 +77,7 @@ export function CreateTenantDialog(
       reset();
       props.onCreated?.();
     } catch (e) {
-      message.error?.(e instanceof Error ? e.message : tt(I18N_KEYS.tenant.createFailed));
+      message.error?.(failureText(e, tt));
     }
   }
 
@@ -177,7 +178,7 @@ export function CreateTenantDialog(
 
         {error ? (
           <Alert severity="error" data-testid="platform-tenant-create-error">
-            {error.message}
+            {failureText(error, tt)}
           </Alert>
         ) : null}
       </Stack>

@@ -6,6 +6,9 @@ All notable changes to this package are documented here.
 
 ### Changed
 
+- The pages say in words what has become of a request that failed, with the error's code and, if the answer names it, the
+  trace that an operator finds it by in the log, or with what to do when the person can put it right. They showed the
+  status only, such as `HTTP 404`.
 - ESLint runs the architecture rules on this package's own files through the `configs.ui` preset of
   `@brix-sdk/eslint-config-architecture`, which parses TypeScript itself (standard-link queue item 19, 19b). The
   BrixUI, design token, role literal and test id rules now reach `src/`: they selected files by the path
@@ -47,6 +50,9 @@ All notable changes to this package are documented here.
   `CHANGE_OWN_PASSWORD`, the addresses in `PLATFORM_ADMIN_API` of the endpoints they called and of the logout, their
   request and response types, and the guard policy `setup-only`. The UI Manifest no longer names the permission to change
   one's own password. The package no longer depends on `qrcode`, and has no images of its own.
+- `PlatformTenantDto.memberCount`, with the column and the sum on the tenants' page. The server has never sent it, so the
+  page showed 0.
+- `TenantAuthGuard`: no page used it, and it led to `/login`, which no host has.
 
 ### Fixed
 

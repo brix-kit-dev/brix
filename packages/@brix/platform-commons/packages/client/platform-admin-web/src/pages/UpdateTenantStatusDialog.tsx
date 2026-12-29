@@ -13,6 +13,7 @@
 import { useState } from 'react';
 import { useI18n, useTheme } from '@brix-sdk/runtime-sdk-react';
 import type { DesignTokens } from '@brix-sdk/runtime-sdk-api-web';
+import { failureText } from '../internal/failure-text';
 import { useUIStrict } from '../internal/ui-kit';
 import { useUpdateTenantStatus } from '../hooks/useUpdateTenantStatus';
 import {
@@ -71,7 +72,7 @@ export function UpdateTenantStatusDialog(
       message.success?.('OK');
       props.onUpdated?.();
     } catch (e) {
-      message.error?.(e instanceof Error ? e.message : String(e));
+      message.error?.(failureText(e, tt));
     }
   }
 
@@ -137,7 +138,7 @@ export function UpdateTenantStatusDialog(
             fontSize: t.typography.bodySmall.fontSize,
           }}
         >
-          {error.message}
+          {failureText(error, tt)}
         </div>
       ) : null}
     </Modal>

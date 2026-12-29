@@ -2194,6 +2194,25 @@ All notable changes to Brix Framework are documented here.
 
 ### 🐛 Fixed
 
+- **Small things around the logins and the platform console** (identity-auth M1 slice 4, point 19).
+  - The staff login refuses a mail address with a control character: `400 invalid_identifier`. PostgreSQL does not take
+    one of them, so the login answered as if the database were down.
+  - Each host sends at most two setup links for a recovery code at a time; whoever asks meanwhile gets
+    `503 temporarily_unavailable`, as when the mail server is down, and asks again in a moment. Each request keeps a
+    database connection until the mail server has answered, and there was no limit to how many did.
+  - People are looked up by their mail address through an index, `idx_sys_identity_email_lower`, which
+    platform-identity's migration V013 adds. While it is made, nothing can be written to `sys_identity`; when a change of
+    that table stays uncommitted for 10 seconds, the host stops, and the next start runs the migration again.
+  - The platform console says in words what has become of a request that failed, where it showed `HTTP 404`: with the
+    error's code and, if the answer names it, the trace, or with what to do when the person can put it right. It no
+    longer shows how many members a tenant has: the server never said so, and the page showed 0.
+    `PlatformTenantDto.memberCount` of `@brix-sdk/platform-admin-web` is gone.
+  - The login takes the place of the page that sent somebody to it. Back led to that page, which sent them to the login
+    again. A host that hands `navigate` to `createBffSessionAuthState` decides itself.
+  - To do in a host: nothing, but a test that watches `window.location.assign` for the way to the login has to watch
+    `replace`. The lines that the enterprise host logs while it works on a call begin with the call's trace now (Spring
+    Boot's `logging.pattern.correlation`), which is what the number on the page leads to. An address that no page has
+    says so there; it showed an empty page.
 - **After an invitation is revoked, the console lets somebody else be invited as a tenant's first owner.** Opened again,
   the window took the revoked invitation for one that waits: the address could not be changed, and what it offered, to
   send it again or to revoke it, the server refuses. A host has nothing to do.
