@@ -132,14 +132,6 @@ public class AuthenticatedUser implements Serializable {
      */
     private List<String> allowedActions = new ArrayList<>();
 
-    /**
-    * Platform admin role code (platform_role claim) — e.g. {@code "PLATFORM_SUPER_ADMIN"}.
-     *
-     * <p>Non-null only for Platform Admin tokens. Sourced from
-     * {@code sys_platform_admin.role} via the {@code platform_role} JWT claim.
-     */
-    private String platformRole;
-
     // ========== Getters & Setters ==========
 
     public String getUserId() {
@@ -204,16 +196,6 @@ public class AuthenticatedUser implements Serializable {
 
     public void setPermissions(List<String> permissions) {
         this.permissions = permissions != null ? permissions : new ArrayList<>();
-    }
-
-    // ========== Phase 3 — Platform Admin ==========
-
-    public String getPlatformRole() {
-        return platformRole;
-    }
-
-    public void setPlatformRole(String platformRole) {
-        this.platformRole = platformRole;
     }
 
     // ========== Phase 2 — 双轨 Getters & Setters ==========

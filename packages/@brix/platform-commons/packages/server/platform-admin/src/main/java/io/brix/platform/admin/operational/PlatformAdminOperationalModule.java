@@ -8,22 +8,17 @@ package io.brix.platform.admin.operational;
 
 import java.util.concurrent.atomic.AtomicReference;
 
-import io.brix.platform.admin.handler.CompletePlatformSetupHandler;
 import io.brix.platform.admin.handler.CreateFirstOwnerInvitationHandler;
 import io.brix.platform.admin.handler.CreateFirstAdminHandler;
 import io.brix.platform.admin.handler.CreatePlatformTenantHandler;
 import io.brix.platform.admin.handler.GetBootstrapStatusHandler;
 import io.brix.platform.admin.handler.GetFirstOwnerInvitationStatusHandler;
 import io.brix.platform.admin.handler.GetInstallationQuotaHandler;
-import io.brix.platform.admin.handler.InitPlatformSetupTotpHandler;
 import io.brix.platform.admin.handler.ListPlatformAdminsHandler;
 import io.brix.platform.admin.handler.ListPlatformAuditLogsHandler;
 import io.brix.platform.admin.handler.ListPlatformTenantsHandler;
-import io.brix.platform.admin.handler.PlatformLoginHandler;
-import io.brix.platform.admin.handler.PlatformTotpLoginHandler;
 import io.brix.platform.admin.handler.ResendFirstOwnerInvitationHandler;
 import io.brix.platform.admin.handler.RevokeFirstOwnerInvitationHandler;
-import io.brix.platform.admin.handler.ValidatePlatformSetupHandler;
 import io.runtime.orchestrator.operational.OperationalBootstrapContext;
 import io.runtime.orchestrator.operational.OperationalContext;
 import io.runtime.orchestrator.operational.PlatformOperationalModule;
@@ -52,21 +47,6 @@ public final class PlatformAdminOperationalModule implements PlatformOperational
         bootstrap.bindEndpointHandlerFactory(
             "platform.bootstrap.create-first-admin",
             CreateFirstAdminHandler::new);
-        bootstrap.bindEndpointHandlerFactory(
-            "platform.auth.setup.validate",
-            ValidatePlatformSetupHandler::new);
-        bootstrap.bindEndpointHandlerFactory(
-            "platform.auth.setup.totp.init",
-            InitPlatformSetupTotpHandler::new);
-        bootstrap.bindEndpointHandlerFactory(
-            "platform.auth.setup.complete",
-            CompletePlatformSetupHandler::new);
-        bootstrap.bindEndpointHandlerFactory(
-            "platform.auth.login",
-            PlatformLoginHandler::new);
-        bootstrap.bindEndpointHandlerFactory(
-            "platform.auth.login.totp",
-            PlatformTotpLoginHandler::new);
         bootstrap.bindEndpointHandlerFactory(
             "platform.admins.list",
             ListPlatformAdminsHandler::new);

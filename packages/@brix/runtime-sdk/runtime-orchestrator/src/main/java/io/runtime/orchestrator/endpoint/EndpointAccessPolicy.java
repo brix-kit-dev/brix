@@ -246,13 +246,7 @@ public record EndpointAccessPolicy(
         /** A Runtime-verified principal is required before the handler runs. */
         REQUIRED("required"),
         /** An entry without a verified principal, which {@link ApprovedOpenEndpoints} must list. */
-        ANONYMOUS("anonymous"),
-        /**
-         * Setup-token entry whose one-time token is verified by its Data Owner: the legacy platform setup of
-         * exemption EX-2026-002, whose endpoints identity-auth M1 slice 4 deletes. {@link ApprovedOpenEndpoints} lists
-         * them too, because the runtime verifies no caller here either.
-         */
-        SETUP_TOKEN("setup-token");
+        ANONYMOUS("anonymous");
 
         private final String value;
 
@@ -289,8 +283,6 @@ public record EndpointAccessPolicy(
     public enum TokenPolicy {
         /** None: the platform has approved the endpoint without a verified caller. */
         APPROVED_ANONYMOUS("approved-anonymous", AuthenticationMode.ANONYMOUS),
-        /** A one-time setup token, which the request carries and the identity owner verifies (EX-2026-002). */
-        PLATFORM_SETUP_TOKEN("platform-setup-token", AuthenticationMode.SETUP_TOKEN),
         /** Formal platform access token: role {@code platform-admin}, type {@code access}, scope {@code PLATFORM}. */
         PLATFORM_TOKEN("platform-token", AuthenticationMode.REQUIRED),
         /** Tenant management API: only actor access tokens (role and scope {@code actor}). */
@@ -350,7 +342,7 @@ public record EndpointAccessPolicy(
          */
         public boolean accepts(String tokenRole, String tokenType, String tokenScope) {
             return switch (this) {
-                case APPROVED_ANONYMOUS, PLATFORM_SETUP_TOKEN -> false;
+                case APPROVED_ANONYMOUS -> false;
                 case IDENTITY_TOKEN -> IDENTITY.equals(tokenType) && IDENTITY.equals(tokenScope);
                 // super-admin 4.0.1 SA-7: a bootstrap session is valid only for the bootstrap entries.
                 case BOOTSTRAP_SETUP -> "bootstrap".equals(tokenRole)
@@ -408,11 +400,10 @@ public record EndpointAccessPolicy(
          */
         PUBLIC_DATA("public-data", TokenPolicy.APPROVED_ANONYMOUS, TokenPolicy.TENANT_SUBJECT),
         /**
-         * The credential the request itself carries, such as a password, a setup code or a one-time invitation token:
-         * the data owner checks it and acts on what it was issued for, nothing else.
+         * The credential the request itself carries, such as a one-time invitation token: the data owner checks it and
+         * acts on what it was issued for, nothing else.
          */
-        REQUEST_CREDENTIAL("request-credential", TokenPolicy.APPROVED_ANONYMOUS, TokenPolicy.PLATFORM_SETUP_TOKEN,
-            TokenPolicy.IDENTITY_TOKEN);
+        REQUEST_CREDENTIAL("request-credential", TokenPolicy.APPROVED_ANONYMOUS, TokenPolicy.IDENTITY_TOKEN);
 
         private final String value;
         private final Set<TokenPolicy> tokenPolicies;

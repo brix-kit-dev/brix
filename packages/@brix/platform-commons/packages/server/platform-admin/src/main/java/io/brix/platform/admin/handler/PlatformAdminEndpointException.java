@@ -16,9 +16,7 @@ import io.runtime.sdk.error.ErrorCode;
  * BRX-RS-MANIFEST-022, ERROR-012, ERROR-018, ERROR-019). Each code is the module and the old code's reason in
  * lowercase, and its category gives it the status the old code had; the changelog lists the old names (standard-link
  * queue item 39, 39d, D263). The tenant owner's failures are its own {@code TenantAdministrationException}s (39c), and
- * the bootstrap owner's its own {@code PlatformBootstrapAdministrationException}s (39g, D269); the old platform login,
- * TOTP login and setup endpoints still go through {@link PlatformEndpointErrors} (D262), but for the check of a setup
- * link and the start of the enrollment, which used to answer 500 (D289, convergence list point 45k-1). A request that
+ * the bootstrap owner's its own {@code PlatformBootstrapAdministrationException}s (39g, D269). A request that
  * breaks its schema never reaches a handler: the runtime answers it {@code endpoint.invalid_request} (45k-1).
  */
 final class PlatformAdminEndpointException extends BrixException {
@@ -37,9 +35,7 @@ final class PlatformAdminEndpointException extends BrixException {
          * The operation completed, but its platform audit record could not be written. The target owner's change
          * stays; the same call again, under its key, gets the owner's result without a second write and records it.
          */
-        AUDIT_WRITE_FAILED("platform-admin.audit_write_failed", ErrorCategory.UNAVAILABLE),
-        /** A setup link is wrong, run out or used up: at its check, or when an authenticator's enrollment starts. */
-        SETUP_LINK_INVALID("platform-admin.setup_link_invalid", ErrorCategory.INVALID);
+        AUDIT_WRITE_FAILED("platform-admin.audit_write_failed", ErrorCategory.UNAVAILABLE);
 
         private final String wireCode;
         private final ErrorCategory category;

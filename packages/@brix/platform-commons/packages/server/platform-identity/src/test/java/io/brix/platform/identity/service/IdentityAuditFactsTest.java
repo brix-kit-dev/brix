@@ -68,10 +68,10 @@ class IdentityAuditFactsTest {
     void theClientAddressLeavesAsItsNetworkPrefix() {
         RecordedAuditFacts audit = new RecordedAuditFacts();
 
-        audit.publisher().record(PlatformAuditActions.IDENTITY_LOCKED, 7L, "IDENTITY", "7",
-            IdentityAuditFacts.REASON_LOGIN_FAILURES, "203.0.113.45");
-        audit.publisher().record(PlatformAuditActions.IDENTITY_LOCKED, 8L, "IDENTITY", "8",
-            IdentityAuditFacts.REASON_LOGIN_FAILURES, "not an address");
+        audit.publisher().record(PlatformAuditActions.SETUP_TOKEN_USED, 7L, "SETUP_TOKEN", "7",
+            IdentityAuditFacts.REASON_PLATFORM_SETUP, "203.0.113.45");
+        audit.publisher().record(PlatformAuditActions.SETUP_TOKEN_USED, 8L, "SETUP_TOKEN", "8",
+            IdentityAuditFacts.REASON_PLATFORM_SETUP, "not an address");
 
         assertEquals("203.0.113.0/24", audit.facts().get(0).sourceIp());
         assertNull(audit.facts().get(1).sourceIp());

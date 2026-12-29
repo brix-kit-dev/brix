@@ -17,23 +17,15 @@ import org.springframework.data.domain.Sort;
 import io.brix.platform.identity.entity.Identity;
 import io.brix.platform.identity.entity.PlatformAdmin;
 import io.brix.platform.identity.enums.PlatformAdminStatus;
-import io.brix.platform.identity.internal.CompletePlatformSetupCommand;
 import io.brix.platform.identity.internal.PlatformAdminView;
 import io.brix.platform.identity.internal.PlatformIdentityAdministration;
 import io.brix.platform.identity.internal.PlatformPageRequest;
 import io.brix.platform.identity.internal.PlatformPageView;
-import io.brix.platform.identity.internal.PlatformSetupCompletionView;
-import io.brix.platform.identity.internal.SetupLinkRefusedException;
-import io.brix.platform.identity.internal.SetupTokenView;
-import io.brix.platform.identity.internal.SetupTotpChallengeView;
 import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformAdminRepository;
 
 /**
  * Owner-side implementation of the platform administrators' list.
- *
- * <p>The older setup with a password and TOTP takes no link any more: an administrator sets up on the hosted page, with
- * a passkey (super-admin §15.5, {@link PlatformSetup}). Its three methods go with the older login (EX-2026-002).</p>
  */
 public class PlatformIdentityAdministrationService implements PlatformIdentityAdministration {
 
@@ -50,25 +42,6 @@ public class PlatformIdentityAdministrationService implements PlatformIdentityAd
             PlatformAdminRepository platformAdminRepository) {
         this.identityRepository = identityRepository;
         this.platformAdminRepository = platformAdminRepository;
-    }
-
-    @Override
-    public SetupTokenView validateSetupToken(String setupToken) {
-        throw noLongerHere();
-    }
-
-    @Override
-    public SetupTotpChallengeView initTotp(String setupToken) {
-        throw noLongerHere();
-    }
-
-    @Override
-    public PlatformSetupCompletionView completeSetup(CompletePlatformSetupCommand command) {
-        throw noLongerHere();
-    }
-
-    private static SetupLinkRefusedException noLongerHere() {
-        return new SetupLinkRefusedException("setup token is invalid");
     }
 
     @Override

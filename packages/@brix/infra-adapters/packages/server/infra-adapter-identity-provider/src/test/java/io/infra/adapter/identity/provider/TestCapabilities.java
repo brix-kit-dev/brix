@@ -449,28 +449,8 @@ class TestCapabilities {
         }
 
         @Override
-        public String issuePlatformAdminToken(PlatformAdminTokenRequest request) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public String issuePlatformMfaChallengeToken(PlatformMfaChallengeTokenRequest request) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
         public String issueBootstrapSetupToken(BootstrapSetupTokenRequest request) {
             throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public long getAccessTokenExpirationSeconds() {
-            return MAX_SESSION_ACCESS_TOKEN_SECONDS;
-        }
-
-        @Override
-        public long getIdentityTokenExpirationSeconds() {
-            return 300;
         }
     }
 
@@ -617,23 +597,6 @@ class TestCapabilities {
         @Override
         public long getTokenVersion(Long identityId) {
             return 3L;
-        }
-
-        @Override
-        public PlatformLoginDecision decidePlatformLogin(Long identityId, boolean matched, int maxAttempts,
-                                                         int lockMinutes, String clientIp) {
-            throw new AssertionError("the hosted login counts its own failures, not the platform login's");
-        }
-
-        @Override
-        public PlatformLoginDecision completePlatformLogin(Long identityId, String code, int maxAttempts,
-                                                           int lockMinutes, String clientIp) {
-            throw new AssertionError("the hosted login checks the code itself");
-        }
-
-        @Override
-        public Optional<Instant> platformLoginLockedUntil(Long identityId) {
-            throw new AssertionError("the platform login's lock is none of the hosted login's business");
         }
 
         private void audit(String fact) {

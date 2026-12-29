@@ -7,42 +7,16 @@
 package io.brix.platform.identity.internal;
 
 /**
- * Internal contract for platform identity setup operations.
+ * Internal contract for the platform administrators' list. They set up and sign in at the identity protocol surface
+ * (super-admin §6, §15.5).
  */
 public interface PlatformIdentityAdministration {
 
     /** Stable contract identifier declared in Runtime descriptors. */
     String CONTRACT_ID = "brix.internal.platform.identity-administration";
 
-    /** Contract version; 1.1.0 refuses a setup link with {@link SetupLinkRefusedException}. */
-    String CONTRACT_VERSION = "1.1.0";
-
-    /**
-     * Validates a setup token without consuming it.
-     *
-     * @param setupToken raw setup token
-     * @return validation view
-     * @throws SetupLinkRefusedException when the link does not work, or no longer does
-     */
-    SetupTokenView validateSetupToken(String setupToken);
-
-    /**
-     * Initializes TOTP enrollment for a setup token.
-     *
-     * @param setupToken raw setup token
-     * @return TOTP challenge view
-     * @throws SetupLinkRefusedException when the link does not work, or no longer does
-     */
-    SetupTotpChallengeView initTotp(String setupToken);
-
-    /**
-     * Completes password and TOTP setup.
-     *
-     * @param command setup completion command
-     * @return completion view
-     * @throws SetupLinkRefusedException when the link does not work, or no longer does
-     */
-    PlatformSetupCompletionView completeSetup(CompletePlatformSetupCommand command);
+    /** Contract version; since 2.0.0 nobody sets up through this contract. */
+    String CONTRACT_VERSION = "2.0.0";
 
     /**
      * Lists platform administrators as an owner-side read projection.

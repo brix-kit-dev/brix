@@ -7,9 +7,14 @@ package io.brix.platform.identity.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Duration;
 
+import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,6 +24,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
  * V009 adds the tables of the platform administrators' passkeys and recovery codes, and V010 what a setup link
  * remembers of the recovery code it was asked for with (identity-auth M1 slice 4, points 2 and 8). They change nothing
  * that is there, so the version before them still runs on it. V011 ends the older links to a first setup (point 14).
+ * V012 drops two indexes (point 16).
  */
 @EnabledIfEnvironmentVariable(named = "BRIX_P0_POSTGRES_URL", matches = "jdbc:postgresql:.+")
 class PlatformPasskeyMigrationTest {
@@ -91,6 +97,54 @@ class PlatformPasskeyMigrationTest {
         assertEquals("3 now, 4 before, 5 open, 6 open, 7 open", database.query("SELECT string_agg(id || CASE"
             + " WHEN used_at IS NULL THEN ' open' WHEN used_at < TIMESTAMPTZ '2026-01-02 00:00:00+00' THEN ' before'"
             + " ELSE ' now' END, ', ' ORDER BY id) FROM sys_setup_token"));
+    }
+
+    /** The version before needs what the login with a password kept, and none of the two indexes. */
+    @Test
+    void whatTheOlderLoginKeptStaysWithoutTheIndexesThatNobodyUses() throws SQLException {
+        database.migrate("11");
+        database.execute("UPDATE sys_identity SET email_verified = TRUE, password_must_change = TRUE,"
+            + " failed_login_count = 5, locked_until = TIMESTAMPTZ '2999-01-01 00:00:00+00' WHERE id = 1");
+        String before = rows();
+
+        database.migrate();
+
+        assertEquals(before, rows());
+        assertEquals("idx_sys_identity_locked_until, idx_sys_identity_status, sys_identity_pkey, uk_sys_identity_email",
+            database.query("SELECT string_agg(indexname, ', ' ORDER BY indexname) FROM pg_indexes"
+                + " WHERE schemaname = current_schema() AND tablename = 'sys_identity'"));
+    }
+
+    /** Whoever comes after a migration that waits for its table waits, too: a login no longer than ten seconds. */
+    @Test
+    void theIndexesGoOnceNobodyReadsTheTable() throws SQLException {
+        database.migrate("11");
+        String before = rows();
+        try (Connection backup = database.connect(); Statement statement = backup.createStatement()) {
+            // A migration that waited for it for ever would find it gone after a minute, and fail the test.
+            statement.execute("SET idle_in_transaction_session_timeout = '60s'");
+            backup.setAutoCommit(false);
+            statement.execute("SELECT COUNT(*) FROM sys_identity");
+            long started = System.nanoTime();
+
+            FlywayException stopped = assertThrows(FlywayException.class, database::migrate);
+
+            Duration waited = Duration.ofNanos(System.nanoTime() - started);
+            assertTrue(stopped.getMessage().contains("55P03"), stopped.getMessage());
+            assertTrue(waited.compareTo(Duration.ofSeconds(30)) < 0, "waited " + waited);
+            backup.rollback();
+        }
+        assertEquals("2", unusedIndexes(), "nothing has changed");
+
+        database.migrate();
+
+        assertEquals("0", unusedIndexes());
+        assertEquals(before, rows());
+    }
+
+    private String unusedIndexes() throws SQLException {
+        return database.query("SELECT CAST(COUNT(*) AS TEXT) FROM pg_indexes WHERE schemaname = current_schema()"
+            + " AND indexname IN ('idx_sys_identity_email_verified', 'idx_sys_identity_last_login')");
     }
 
     /** The owner looks first; two requests at the same time are for the database to tell apart. */

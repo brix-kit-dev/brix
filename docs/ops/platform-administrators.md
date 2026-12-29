@@ -2,8 +2,7 @@
 
 For the operators of a host. Platform administrators sign in with a passkey: there is no password to reset and no lock
 to wait for. The rules are in the identity-auth blueprint (`BRX-IA-RECOVERY-001`); how to give an operator a key is in
-the [deployment guide](../../website/docs/guides/deployment.md#who-may-change-something). For now the login of before,
-with a password and a code, is still there as well: see [below](#as-long-as-the-old-login-exists).
+the [deployment guide](../../website/docs/guides/deployment.md#who-may-change-something).
 
 ## Which Way
 
@@ -119,7 +118,7 @@ COMMIT;
   ```
 
 - To take only the platform away, leave `sys_identity` as it is and change their grant instead. Then their platform
-  session ends within 15 minutes, one of the old login within an hour, and they go on working as an employee:
+  session ends within 15 minutes, and they go on working as an employee:
 
   ```sql
   BEGIN;
@@ -157,24 +156,6 @@ afterwards.
   ```
 
 These changes are not in the platform audit. Write down who made them, when and why, for example in the ticket.
-
-## As Long as the Old Login Exists
-
-`/platform/login` still lets an administrator in with their password and the code of an authenticator app. A new setup
-leaves that as it is. So when somebody else may know the password and have the app, for example on a stolen phone, close
-the old login for this administrator as well:
-
-```sql
-BEGIN;
-SELECT id, username, email, status FROM sys_identity WHERE lower(email) = lower('admin@example.com') FOR UPDATE;
-UPDATE sys_identity SET password_hash = NULL, mfa_enabled = FALSE, mfa_secret_encrypted = NULL,
-  token_version = token_version + 1, updated_at = now() WHERE id = <id>;
-COMMIT;
-```
-
-Whoever is signed in with it is out at once; whoever signed in with a passkey may have to sign in once more. Employees
-sign in at their tenant with the same password and the same app. So for an administrator who works for a tenant, too,
-that login is closed with it, and there is no way yet to open it again: talk to them first.
 
 ## Look It Up
 

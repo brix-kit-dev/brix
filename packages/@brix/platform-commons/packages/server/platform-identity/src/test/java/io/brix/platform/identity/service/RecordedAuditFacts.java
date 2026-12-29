@@ -1,22 +1,32 @@
 package io.brix.platform.identity.service;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
+import io.brix.platform.audit.core.repository.PlatformAuditLogRepository;
 import io.brix.platform.audit.core.service.PlatformAuditService;
+import io.brix.platform.audit.internal.PlatformAuditRejectedException;
+import io.brix.platform.audit.internal.RecordPlatformAuditCommand;
 import io.brix.platform.identity.event.IdentityAuditFact;
 import io.brix.platform.identity.event.IdentityAuditFactRecordedEvent;
 import io.runtime.sdk.capability.EventBusCapability;
+import io.runtime.sdk.capability.IdGeneratorCapability;
 import io.runtime.sdk.event.IntegrationEvent;
 
 /**
- * Stands in for the identity owner's outbox: keeps the events a test publishes, in order. A fact with an action that
- * the platform audit owner refuses fails the test: in a host it would never be recorded.
+ * Stands in for the identity owner's outbox: keeps the events a test publishes, in order. A fact that the platform
+ * audit owner refuses, for its action or the form of a field, fails the test: in a host it would never be recorded.
  */
 final class RecordedAuditFacts implements EventBusCapability {
 
+    /** The audit owner's own checks. What passes them is not kept here. */
+    private final PlatformAuditService audit = new PlatformAuditService(
+        mock(PlatformAuditLogRepository.class,
+            call -> "save".equals(call.getMethod().getName()) ? call.getArgument(0) : null),
+        mock(IdGeneratorCapability.class, call -> "1"));
     private final List<IntegrationEvent> published = new ArrayList<>();
     private final IdentityAuditFacts publisher = new IdentityAuditFacts(this);
     /** Whether the outbox takes nothing. */
@@ -54,9 +64,21 @@ final class RecordedAuditFacts implements EventBusCapability {
             throw new IllegalStateException("the outbox takes nothing");
         }
         if (event instanceof IdentityAuditFactRecordedEvent recorded) {
-            assertTrue(PlatformAuditService.IDENTITY_FACTS.contains(recorded.payload().action()),
-                "platform-audit takes no " + recorded.payload().action() + " from platform-identity");
+            takenByTheAudit(recorded);
         }
         published.add(event);
+    }
+
+    /** As platform-audit's handler hands a fact on. */
+    private void takenByTheAudit(IdentityAuditFactRecordedEvent recorded) {
+        IdentityAuditFact fact = recorded.payload();
+        String trace = Objects.requireNonNullElse(fact.traceId(), "trace-of-the-delivery");
+        try {
+            audit.recordIdentityFact(new RecordPlatformAuditCommand(fact.action(), fact.actorIdentityId(),
+                fact.executionIdentity(), fact.targetType(), fact.targetId(), fact.affectedTenants(), fact.success(),
+                fact.reasonCode(), fact.errorCode(), trace, fact.sourceIp(), null), null, recorded.getTimestamp());
+        } catch (PlatformAuditRejectedException refused) {
+            throw new AssertionError("platform-audit does not take " + fact, refused);
+        }
     }
 }

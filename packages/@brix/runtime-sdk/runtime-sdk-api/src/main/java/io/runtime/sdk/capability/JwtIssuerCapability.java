@@ -26,16 +26,13 @@ import io.runtime.sdk.annotation.Since;
 /**
  * Signs the platform's tokens (multi-tenant §8, super-admin §7).
  *
- * <p>The identity protocol surface, the platform console's own login and the bootstrap use it.
- * {@code platform-auth} provides it with RS256. This contract says what a token names; the
- * algorithm, the key and where the key comes from are the implementation's. Each kind of token is
- * issued in one way:</p>
+ * <p>The identity protocol surface and the bootstrap use it. {@code platform-auth} provides it with
+ * RS256. This contract says what a token names; the algorithm, the key and where the key comes from
+ * are the implementation's. Each kind of token is issued in one way:</p>
  * <ul>
  *   <li>an Actor's access token, a platform administrator's and the client's ID token, all with the
  *       authentication event;</li>
  *   <li>the identity token, which says who somebody is and names no tenant;</li>
- *   <li>the access token of the platform console's own login and the challenge between its two
- *       steps, neither with a tenant;</li>
  *   <li>the bootstrap setup session.</li>
  * </ul>
  *
@@ -50,7 +47,6 @@ import io.runtime.sdk.annotation.Since;
  *
  * @author Brix Platform Team
  * @since 3.2.0
- * @see AuthFlowCapability
  */
 @Since("3.2.0")
 public interface JwtIssuerCapability {
@@ -138,8 +134,7 @@ public interface JwtIssuerCapability {
     Map<String, Object> publicJwkSet();
 
     /**
-     * Signs an identity token: who the identity is, without a tenant, valid for
-     * {@link #getIdentityTokenExpirationSeconds()} seconds.
+     * Signs an identity token: who the identity is, without a tenant, valid for a few minutes.
      *
      * <p>It is used inside the authentication service only and never reaches a browser application
      * (identity-auth {@code BRX-IA-SESSION-003}). With it the hosted login proves to the tenant
@@ -150,36 +145,12 @@ public interface JwtIssuerCapability {
      */
     String issueIdentityToken(IdentityTokenRequest request);
 
-    // ========== Platform console and bootstrap (super-admin) ==========
-
-    /**
-     * Signs the access token of a platform administrator who got through both steps of the platform
-     * console's login. It names no tenant, member or principal (super-admin
-     * {@code BRX-SA-AUTH-001}).
-     *
-     * @param request the administrator the token is for
-     * @return signed JWT string
-     * @since 3.2.0
-     */
-    String issuePlatformAdminToken(PlatformAdminTokenRequest request);
-
-    /**
-     * Signs a short-lived MFA challenge token for platform-admin login.
-     *
-     * <p>The token proves that password verification succeeded but must not be accepted as a
-     * PLATFORM access token. It is valid only for the dedicated platform TOTP verification
-     * endpoint.</p>
-     *
-     * @param request MFA challenge token request
-     * @return signed JWT string
-     * @since 3.2.0
-     */
-    String issuePlatformMfaChallengeToken(PlatformMfaChallengeTokenRequest request);
+    // ========== Bootstrap (super-admin) ==========
 
     /**
      * Signs a short-lived Bootstrap Setup token.
      *
-     * <p>This token is not a PLATFORM login token. It is valid only for the dedicated bootstrap
+     * <p>This token is not a platform administrator's. It is valid only for the dedicated bootstrap
      * setup endpoints and must carry the restricted bootstrap permission set.</p>
      *
      * @param request bootstrap setup token request
@@ -187,24 +158,6 @@ public interface JwtIssuerCapability {
      * @since 3.2.0
      */
     String issueBootstrapSetupToken(BootstrapSetupTokenRequest request);
-
-    // ========== Lifetimes ==========
-
-    /**
-     * Returns the configured lifetime of an access token. It holds as it is for
-     * {@link #issuePlatformAdminToken(PlatformAdminTokenRequest)}; every login at the hosted login has
-     * {@link #MAX_SESSION_ACCESS_TOKEN_SECONDS} at most.
-     *
-     * @return lifetime in seconds
-     */
-    long getAccessTokenExpirationSeconds();
-
-    /**
-     * Returns how long an identity token and an MFA challenge are valid.
-     *
-     * @return lifetime in seconds
-     */
-    long getIdentityTokenExpirationSeconds();
 
     // ========== Requests and results ==========
 
@@ -392,60 +345,6 @@ public interface JwtIssuerCapability {
     ) {
         public IdentityTokenRequest {
             Objects.requireNonNull(identityId, "identityId must not be null");
-        }
-    }
-
-    /**
-     * The platform administrator an access token is for.
-     *
-     * @param adminId      platform administrator ({@code sys_platform_admin.id})
-     * @param identityId   the administrator's identity ({@code sys_identity.id}), the token's
-     *                     {@code sub}: the host checks the token version by it
-     * @param email        the identity's email, or {@code null}
-     * @param username     the identity's display name, or {@code null}
-     * @param adminRole    platform role (PLATFORM_SUPER_ADMIN)
-     * @param permissions  permission IDs, possibly none
-     * @param tokenVersion the identity's token version, the token's {@code tv}
-     */
-    record PlatformAdminTokenRequest(
-            Long adminId,
-            Long identityId,
-            String email,
-            String username,
-            String adminRole,
-            List<String> permissions,
-            long tokenVersion
-    ) {
-        public PlatformAdminTokenRequest {
-            Objects.requireNonNull(adminId, "adminId must not be null");
-            Objects.requireNonNull(identityId, "identityId must not be null");
-            adminRole = requireText(adminRole, "adminRole");
-            permissions = List.copyOf(Objects.requireNonNull(permissions, "permissions must not be null"));
-        }
-    }
-
-    /**
-     * Platform-admin MFA challenge token signing request.
-     *
-     * @param adminId      platform-admin ID
-     * @param identityId   the administrator's identity ID
-     * @param email        identity email, or {@code null}
-     * @param username     identity display name, or {@code null}
-     * @param adminRole    platform role code
-     * @param tokenVersion current token version
-     */
-    record PlatformMfaChallengeTokenRequest(
-            Long adminId,
-            Long identityId,
-            String email,
-            String username,
-            String adminRole,
-            long tokenVersion
-    ) {
-        public PlatformMfaChallengeTokenRequest {
-            Objects.requireNonNull(adminId, "adminId must not be null");
-            Objects.requireNonNull(identityId, "identityId must not be null");
-            adminRole = requireText(adminRole, "adminRole");
         }
     }
 

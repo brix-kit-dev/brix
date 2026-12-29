@@ -301,8 +301,7 @@ All notable changes to Brix Framework are documented here.
   and refresh tokens, and neither takes the other's login or code. It takes only the login of a platform administrator
   who used a passkey (`brix:aal2-phr`). Such a login is good for one authorization code within five minutes, so every
   login uses the passkey again. The access token names no tenant, lives 15 minutes at most, and is renewed only while
-  the identity and the administrator's grant are active. The login page and the console's session are not there yet: the
-  console signs in as before.
+  the identity and the administrator's grant are active.
   - `JwtIssuerCapability.issuePlatformAccessToken(PlatformAccessTokenRequest, AuthenticationContext)` signs that token.
     A host with an issuer of its own implements it; the default refuses. An `AuthenticationContext` that is
     `brix:aal2-phr` names the key it was made with in `amr`, `hwk` or `swk`, or cannot be made (root S-19).
@@ -314,8 +313,7 @@ All notable changes to Brix Framework are documented here.
   `GET /bff/platform/login`, `/bff/platform/callback` and `/bff/platform/session` and `POST /bff/platform/logout` do for
   administrators what `/bff/**` does for staff. The browser gets the cookie `__Host-brix-platform-session` and a CSRF
   token, never an access, refresh or ID token. The session ends after 30 minutes without use, and after 12 hours anyway.
-  A logout ends it with its refresh token and its login, and leaves a staff login of the same browser alone. The login
-  page is not there yet: the console signs in as before.
+  A logout ends it with its refresh token and its login, and leaves a staff login of the same browser alone.
   - A browser can be signed in to both consoles, so the path of a request says which session it is of: below
     `/api/platform/` the platform console's, everywhere else the tenant console's. A staff session does not reach
     `/api/platform/**` any more: such a request is answered 401, no longer 403.
@@ -341,8 +339,7 @@ All notable changes to Brix Framework are documented here.
   BRX-IA-FLOW-001, FLOW-005 and §12, super-admin BRX-SA-AUTH-003). `/auth/platform/login` has one button and asks nobody
   who they are: the browser offers the passkeys it has for this site. A challenge works once, within six minutes and in
   the browser that asked for it. Whatever is wrong, the answer is the same, and the platform audit says what it was.
-  After 20 refused answers in 15 minutes one caller has to wait; nobody's account is locked. The console does not use
-  this login yet: that comes next.
+  After 20 refused answers in 15 minutes one caller has to wait; nobody's account is locked.
   - A passkey belongs to a domain: the host name of the issuer, or a domain above it that the new setting
     `brix.identity-provider.platform-console.rp-id` names. A host whose `rp-id` is neither does not start. Whoever
     changes that name later makes every registered passkey useless; see
@@ -377,8 +374,7 @@ All notable changes to Brix Framework are documented here.
     every link that it refuses. An identity module without them takes no link.
   - A completed setup is told by mail (template `platform.admin.notice.setup-completed`), and each passkey that it ends
     is the new audit action `PASSKEY_REMOVED`.
-  - An administrator who is disabled or revoked at the very moment in which they complete a setup stays so, on the setup
-    page of before as well.
+  - An administrator who is disabled or revoked at the very moment in which they complete a setup stays so.
   - Every request to `/auth/**`, `/oauth2/**`, `/.well-known/**` and `/bff/**` has a trace ID of its own in the log
     context (`traceId`), and what the platform audit records of it has the same one. A caller's `traceparent` is not used.
 - **A platform administrator who has no passkey left gets back in with a recovery code** (identity-auth
@@ -472,11 +468,11 @@ All notable changes to Brix Framework are documented here.
   - Only the administrator who was created last can complete the setup. Creating another one takes the grant from the one
     before, who has not finished, and makes their links void. When the bootstrap closes, every link that it has sent
     ends with it.
-  - The three endpoints of the old setup, below `/api/platform/auth/setup/`, refuse every link, and platform-identity's
-    migration V011 ends the links to a first setup that the version before has sent. Who has not finished it when the
-    host is updated gets a new link from an operator, or is created again with another address. Where a host does not
-    run migrations itself, run V011 before the host starts. V011 runs once: whoever goes back to the version before while
-    the bootstrap is open, and updates again later, runs its `UPDATE` by hand before that.
+  - The three endpoints of the old setup, below `/api/platform/auth/setup/`, are gone (see Removed), and
+    platform-identity's migration V011 ends the links to a first setup that the version before has sent. Who has not
+    finished it when the host is updated gets a new link from an operator, or is created again with another address.
+    Where a host does not run migrations itself, run V011 before the host starts. V011 runs once: whoever goes back to
+    the version before while the bootstrap is open, and updates again later, runs its `UPDATE` by hand before that.
   - As long as the bootstrap is open, do not run hosts of this version and of the one before on the same database: the
     one before still closes the bootstrap without a passkey, and the two may wait for each other's rows. Whoever goes
     back to the version before needs `brix.platform.bootstrap.super-admin.setup-base-url` again.
@@ -756,9 +752,9 @@ All notable changes to Brix Framework are documented here.
   it is no identity token, and an identity token that names a role. For an identity token,
   `AuthenticatedPrincipal.getTokenRole()` is `null` and `CallerIdentity.principalRole()` empty, where both said
   `actor`; platform-auth's `TokenType.fromValue` and `TokenRole.fromValue` no
-  longer read `null` as `ACCESS` and `ACTOR`. The access, MFA-challenge and bootstrap tokens the platform issues name
-  both, and the identity token its type, as before; the OIDC ID token, which is no bearer token, names neither and is
-  refused, as before.
+  longer read `null` as `ACCESS` and `ACTOR`. The access and bootstrap tokens the platform issues name both, and the
+  identity token its type, as before; the OIDC ID token, which is no bearer token, names neither and is refused, as
+  before.
 - **A handler gets no request header** (standard-link plan §11.1, points 45l and 45u-6). `EndpointInvocation.headers()`
   held every header of the call but credentials and trace headers: among them `x-forwarded-for` and `x-real-ip`, which
   the caller or a proxy writes, and the runtime's own `x-auth-*`; a `setup-token` entry got `Authorization` as well. It
@@ -851,29 +847,20 @@ All notable changes to Brix Framework are documented here.
   - The guides and examples write such handlers: the quick start, the first plugin, plugin development, the hello and
     the CRUD example. The endpoints guide's section on the handlers written before 3.3.0 is gone.
 - **Every endpoint of `platform-admin` has its request and its answer checked against their schemas** (standard-link
-  plan §11.1, point 45k-1). Eight of them read their requests themselves, and the schemas its manifest named for them
-  did not exist: the bootstrap status, the platform login and its second step, the old setup's check of a link, the
-  start of its enrollment and its completion, the installation quota and the platform audit list. Their handlers are
-  typed now: the runtime checks each request before the handler and each answer after it, as for every other endpoint,
-  and every schema is there.
+  plan §11.1, point 45k-1). Three of them read their requests themselves, and the schemas its manifest named for them
+  did not exist: the bootstrap status, the installation quota and the platform audit list. Their handlers are typed now:
+  the runtime checks each request before the handler and each answer after it, as for every other endpoint, and every
+  schema is there.
   - A request that breaks its schema is answered 400 `endpoint.invalid_request` with its violations. It was
-    `PLATFORM_AUTH_INVALID_REQUEST` at the login, `PLATFORM_SETUP_INVALID_REQUEST` at the setup, and
     `platform-admin.audit_query_invalid` for an audit query with a tenant filter, a result other than `SUCCESS` or
     `FAILURE`, a size below 1 or an actor that is no number. A member or a parameter that the schema does not know is
-    refused too, and so are a code of six characters that are not all digits, an audit query sorted otherwise than
-    newest first and a parameter given twice.
+    refused too, and so are an audit query sorted otherwise than newest first and a parameter given twice.
   - Some requests the handlers took or answered otherwise are refused the same way, 400 `endpoint.invalid_request`. A
     value of another type, such as a number where the schema has a text, was read as its text. An empty parameter of
     the audit list, such as `page=` or `result=`, counted as left out, and an empty `tenantId=` was not refused; an
-    empty `action=` still filters nothing, and an empty time is `platform-admin.audit_query_invalid`. The setup's check
-    without a link was 500 `platform.unknown`, the start of its enrollment without a link
-    `platform-admin.setup_link_invalid`.
-  - The old setup's check of a link that is wrong, run out or used up is answered 400
-    `platform-admin.setup_link_invalid`, as the start of the enrollment is. It was 500 `platform.unknown`.
-  - `platform-admin.bootstrap_request_invalid`, `PLATFORM_AUTH_TENANT_CONTEXT_FORBIDDEN` and
-    `PLATFORM_SETUP_TENANT_CONTEXT_FORBIDDEN` are gone. No caller could get the last two: the runtime refuses a tenant
-    context before these handlers, 403 `endpoint.tenant_context_forbidden`. `platform-admin.audit_query_invalid` is
-    left for a time the handler cannot read and a range that does not end after it starts.
+    empty `action=` still filters nothing, and an empty time is `platform-admin.audit_query_invalid`.
+  - `platform-admin.bootstrap_request_invalid` is gone. `platform-admin.audit_query_invalid` is left for a time the
+    handler cannot read and a range that does not end after it starts.
 - **What Spring refuses keeps its status, is answered in JSON and costs the log one line** (standard-link plan §11.1,
   point 45j-4). The platform's `GlobalExceptionHandler` had a method for each refusal it knew of and took any other for
   a failure of the host's. One it did not know is that of an `Accept` header that no answer fits: each such request of
@@ -982,7 +969,7 @@ All notable changes to Brix Framework are documented here.
   - `authentication.policyRef`, always, with the `mode` it belongs to. `identity-token` is new: the identity a login has
     just verified. `authenticated-user` is gone: it took staff and end users alike, so no tenant's endpoint may name it
     (multi-tenant BRX-TENANT-AUTHZ-012); name `tenant-actor` or `tenant-subject`. `mode: anonymous` goes with
-    `approved-anonymous`, `mode: setup-token` with `platform-setup-token`.
+    `approved-anonymous`.
   - `authorization.resourcePolicyRef`, always: `granted-scope` with `permissions` and `decision`, which go together;
     without permissions `public-data`, on a `GET` only, or `request-credential`.
   - `tenantContext.sourcePolicyRef: authenticated-tenant` with the modes `required` and `optional`. Only
@@ -998,7 +985,7 @@ All notable changes to Brix Framework are documented here.
   BRX-RS-SECURITY-001). Any manifest could open an endpoint to everybody with `authentication.mode: anonymous`. The host
   now compares every endpoint whose mode is not `required` with the list `ApprovedOpenEndpoints` of
   `runtime-orchestrator`, by module, id, method, path and mode, and does not start when one is missing there. The list
-  holds six of the platform administration's: the bootstrap status, and the old login and setup.
+  holds one of the platform administration's: the bootstrap status.
 - **The FIRST_OWNER acceptance takes the identity token only.** `POST /api/tenant/first-owner-invitations/accept` also
   took an actor access token, which no caller sends: the login transaction accepts the invitation with the identity token
   it has just obtained (multi-tenant BRX-TENANT-ENTRY-005). Any other token gets 403 `endpoint.token_not_accepted` before
@@ -1286,8 +1273,7 @@ All notable changes to Brix Framework are documented here.
   What the runtime refuses before these handlers, a call without a verified caller or with a tenant context, it answers
   with its `endpoint.*` codes, as it already did; the handlers' own codes for these, `PLATFORM_AUTH_REQUIRED`,
   `PLATFORM_AUTH_INVALID`, `PLATFORM_TENANT_CONTEXT_FORBIDDEN`, `PLATFORM_BOOTSTRAP_TENANT_CONTEXT_FORBIDDEN` and
-  `PLATFORM_BOOTSTRAP_SESSION_REQUIRED`, which no call reached, are gone. The old platform login, TOTP login and setup
-  endpoints, which identity-auth M1 slice 4 removes, keep their codes and statuses.
+  `PLATFORM_BOOTSTRAP_SESSION_REQUIRED`, which no call reached, are gone.
 - **The bootstrap owner's refusals name their module and declare a category** (root BRX-RS-ERROR-007, ERROR-012,
   ERROR-018, ERROR-019; standard-link plan queue item 39, D263, D269). `PlatformBootstrapAdministrationException`
   (platform-identity) is a `BrixException`, and the bootstrap session and the first administrator's creation pass it
@@ -1444,9 +1430,7 @@ All notable changes to Brix Framework are documented here.
   arrive decoded. A plugin route under `/api/platform/**`, or any route under `/oauth2/**`, `/.well-known/**`,
   `/auth/**` or `/bff/**`, stops the host.
 - **Handlers no longer see `Authorization`, `Proxy-Authorization`, `traceparent`, `tracestate`, `baggage` or
-  `x-trace-id`.** `EndpointInvocation.trace()` is the runtime's trace, never the caller's `x-trace-id`. A
-  `setup-token` entry still sees `Authorization`: its handler hands the token to the token's data owner, which verifies
-  and spends it.
+  `x-trace-id`.** `EndpointInvocation.trace()` is the runtime's trace, never the caller's `x-trace-id`.
 - **The first platform administrator is created for a session the runtime verified** (super-admin 4.0.1 §6,
   BRX-SA-BOOT-004). `POST /api/platform/bootstrap/create-first-admin` declares `authentication.mode: required` with
   `policyRef: bootstrap-setup`.
@@ -1464,8 +1448,7 @@ All notable changes to Brix Framework are documented here.
 - **Endpoint idempotency `optional` stops the plugin, and `required` has rules** (root BRX-RS-MANIFEST-018). `required`
   needs a typed write endpoint of an authenticated caller, with its schemas, in a plugin with persistence. An
   operational endpoint also names its write contract, and its owner declares `replayableWrites`. The runtime never
-  acted on the `required` some platform-admin endpoints declared; two of them still declare `not-applicable`: the old
-  setup's `/api/platform/auth/setup/totp/init` and `/complete`, which the hosted setup page replaces.
+  acted on the `required` some platform-admin endpoints declared.
   `POST /api/platform/tenants`,
   `POST /api/platform/tenants/{tenantId}/first-owner-invitations`, its `/resend` and
   `DELETE /api/platform/tenants/{tenantId}/first-owner-invitations/{invitationId}` are typed and replay their answers:
@@ -1511,12 +1494,69 @@ All notable changes to Brix Framework are documented here.
 - `EndpointHandlingException`, for removal in 4.0.0: with it the handler chose the HTTP status, which the runtime
   decides (root BRX-RS-MANIFEST-022). Throw a `BrixException` whose code declares its category; the runtime answers
   with the category's status (see [Failures](../guides/endpoints.md#failures)). Until 4.0.0 the runtime answers it with
-  the status it carries. Brix's own main code no longer throws it but in platform-admin's old platform login, TOTP
-  login and setup endpoints, which identity-auth M1 slice 4 removes; the guard module's
+  the status it carries. Brix's own main code no longer throws it; the guard module's
   `EndpointHandlingExceptionUsersTest` fails the build when another main source of the repository names it.
 
 ### 🗑️ Removed
 
+- **The platform administrators' login with a password** (root S-19 and BRX-RS-SECURITY-001, super-admin
+  BRX-SA-AUTH-003). An administrator signs in at `/auth/platform/login` and sets up at `/auth/platform/setup`, both with
+  a passkey. Nothing changes for staff, who sign in at their tenant with a password and the code of an authenticator
+  app. What other entries say about the platform console's own login, its lock and its setup went with it.
+  - To do before the update, in this order:
+    1. Set `brix.identity-provider.enabled=true` with its issuer, which needs HTTPS and a domain name (see
+       [the deployment guide](../guides/deployment.md#passkeys-belong-to-a-domain)), and run the platform console on its
+       session at the BFF. Without them the host starts, but nobody can sign in to its platform console any more.
+    2. See that every administrator has a passkey and keeps their recovery codes in a safe place. One without a passkey
+       gets a setup link from an operator, see `docs/ops/platform-administrators.md`.
+    3. A version without the page `/auth/platform/setup` has nowhere to register a passkey: its administrators get their
+       links after the update, and nobody is in the platform console until then. So have ready what a link needs: a mail
+       server, `brix.identity.platform-admin-setup.setup-base-url`, an operator's key, and the endpoint `platformsetup`
+       on the management port.
+  - `POST /api/platform/auth/login`, `POST /api/platform/auth/login/totp`, `GET /api/platform/auth/setup/validate`,
+    `POST /api/platform/auth/setup/totp/init` and `POST /api/platform/auth/setup/complete` are gone: they answer 404,
+    as any address that nobody serves, and the code `platform-admin.setup_link_invalid` went with them. Of the endpoints
+    below `/api`, only `GET /api/platform/bootstrap/status` serves callers whom nobody has verified.
+  - The host takes a platform administrator's token only when it comes from a login with a passkey: its `acr` is
+    `brix:aal2-phr`, and its `amr` names the key, `hwk` or `swk`. Any other is an invalid token, 401 where a caller must
+    sign in. So whoever signed in with a password before the update is signed out; a session of the new login goes on.
+    A host of the version before that still runs beside it signs people in with a password, for itself alone.
+  - The platform audit gets no new `IDENTITY_LOCKED`: failed logins lock no administrator any more. Whoever watches for
+    it watches `SUPER_ADMIN_LOGIN_FAILED` instead. The records of before stay.
+  - A script cannot sign in as an administrator any more: a passkey needs its owner.
+  - The version before brings its login back when a host returns to it, with the passwords, the codes and the locks as
+    they were left.
+  - To do in a host: take the module `platform-auth-operational` out of its dependencies, and its id
+    `platform-auth-flow` out of `brix.runtime-shell.required-operational-modules`: a host that still requires it does
+    not start. It is gone, and so are the settings `brix.platform.auth.lockout.*`. `brix.platform.mfa.*` stays: its key
+    encrypts the second factors of staff, and what the hosted login and the consoles' sessions keep.
+  - Access tokens last 15 minutes. A longer `platform.security.jwt.access-token-expiration-seconds` counted for the
+    login with a password alone; its default is 900 now, no longer 3600.
+  - In the SDK, under exemption EX-2026-024 and without a deprecation, as this SDK has never been released:
+    - `AuthFlowCapability`, with `LoginCommand`, `MfaVerifyCommand`, `LoginStatus`, `LoginResult` and
+      `AuthFlowException`. The hosted login takes its place, and nothing in the SDK does.
+    - `IdentityAccountCapability.decidePlatformLogin`, `completePlatformLogin`, `platformLoginLockedUntil` and
+      `PlatformLoginDecision`. A login with a passkey asks `findPlatformPasskey` and `completePlatformPasskeyLogin`, and
+      records a refusal with `recordPlatformLoginRefusal`.
+    - `JwtIssuerCapability.issuePlatformAdminToken` with `PlatformAdminTokenRequest`: use `issuePlatformAccessToken`,
+      which takes the login it is for. `issuePlatformMfaChallengeToken` with `PlatformMfaChallengeTokenRequest`: there
+      is no second step any more. `getAccessTokenExpirationSeconds` and `getIdentityTokenExpirationSeconds`: an
+      `IssuedToken` says itself until when it holds.
+  - In `platform-auth`, the package `io.brix.platform.auth.flow`, `TokenType.MFA_CHALLENGE` and the platform role of
+    `AuthenticatedUser`, which nobody read any more.
+  - An endpoint can no longer declare `authentication.mode: setup-token` with `policyRef: platform-setup-token`, which
+    only the old setup used: such a module does not start. One that takes a one-time token is `anonymous`, with
+    `request-credential`, and needs a place on the platform's list.
+  - The internal contract `brix.internal.platform.auth-flow` is gone.
+    `brix.internal.platform.identity-administration` is 2.0.0 and only lists the administrators.
+  - platform-identity's migration V012 drops the indexes `idx_sys_identity_email_verified` and
+    `idx_sys_identity_last_login` of `sys_identity`. It stops when it waits more than 10 seconds for its table's lock,
+    such as during a backup; then it changes nothing, the host does not start, and it runs again at the next start.
+    Meanwhile every request with a token waits as well, also on a host of the version before: update while no backup runs.
+  - Nothing reads the columns `email_verified`, `password_must_change`, `failed_login_count` and `locked_until` of
+    `sys_identity` any more; they stay for the version before. No version of the platform with this table has set
+    `password_must_change`. If somebody set it by hand to keep an account out, set its `status` to `DISABLED` before the
+    update: the hosted login no longer stops at that column.
 - **`AuthCapability.hasPermission`, `hasAllPermissions` and `hasAnyPermission`** (multi-tenant T-30 and
   BRX-TENANT-CONTRACT-007; standard-link plan item 19 of 22, D415). They read the caller's token, and a tenant caller's
   token names no permission, so a plugin that asked was told no whatever the caller may do. No plugin asked. In a
@@ -1844,8 +1884,8 @@ All notable changes to Brix Framework are documented here.
   changes a password. Nothing called them, and none got as far as such a token any more: each ended in a call to the
   tenant module that names no tenant, which the runtime refuses, or asked for a current tenant, which a host no longer
   has. Staff sign in through the hosted login, which has one-time tickets and refresh tokens of its own. The platform
-  console's own login stays, `loginPlatformAdmin` and `mfaVerify`. The public types are removed without a deprecation,
-  under exemption EX-2026-022.
+  console's own login went later (above). The public types are removed without a deprecation, under exemption
+  EX-2026-022.
   - The methods `login`, `loginActor`, `loginSubject`, `selectTenant`, `selectContext`, `refreshToken` and
     `changePassword`, with `SelectTenantCommand`, `SelectContextCommand`, `RefreshCommand`, `ChangePasswordCommand`,
     `TenantOption`, `LoginStatus.SELECT_TENANT`, the members `refreshToken` and `tenantOptions` of `LoginResult`, and
@@ -1856,9 +1896,6 @@ All notable changes to Brix Framework are documented here.
     constructor that takes a cause, and `STALE_AUTHZ_VERSION`, which nothing used.
   - `platform-auth`'s `RbacResolver`, which it looked up in the host's container for the roles and permissions of a
     tenant login. No module had one.
-  - The internal contract `brix.internal.platform.auth-flow`, whose type `AuthFlowCapability` is, is 3.0.0, and
-    platform-admin requires `>=3.0.0 <4.0.0`. A platform administrator who has to change the password first is answered
-    with `expiresIn` 0, no longer with the lifetime of an identity token that no answer carried.
 - **Sign-in with a Google ID token** (identity-auth BRX-IA-CRED-006; standard-link plan §11.1, point 45q-1).
   `platform-auth` exchanged an ID token from Google for platform tokens through `OAuth2FederationCapability`. No plugin
   or host called it, and it could no longer finish: it found the account's tenants with a call that the runtime refuses
@@ -2093,8 +2130,7 @@ All notable changes to Brix Framework are documented here.
   Fixed). They were public and are removed without a deprecation, under exemption EX-2026-022: this SDK has never been
   released.
   - `IdentityAccountCapability.unlockExpiredLoginLock(Long, Instant)`: a lock after failed logins is no longer a status
-    of the identity, so there is nothing to release. `platformLoginLockedUntil(Long)`, which is new, says until when the
-    platform console's own login is locked; an implementation of the interface provides it instead.
+    of the identity, so there is nothing to release.
   - The constructors `JwtIssuerCapability.IdentityTokenRequest(Long, String, String)` and
     `(Long, String, String, String)`: name the identity's own token version after the user name,
     `IdentityRecord.tokenVersion()`.
@@ -2799,7 +2835,7 @@ All notable changes to Brix Framework are documented here.
     uploads, and `spring.mvc.formcontent.filter.enabled=true` for forms sent with `PUT`, `PATCH` or `DELETE`. Endpoints
     take neither and answer 415 as before. See [Host settings](../guides/endpoints.md#host-settings-and-meters).
 - **A sign-in takes a body of 16 KiB at most** (root BRX-RS-MANIFEST-022; standard-link plan point 4a of 22, D400). So
-  does every endpoint whose `authentication.mode` is `anonymous` or `setup-token`: their requests are a few short fields.
+  does every endpoint whose `authentication.mode` is `anonymous`: their requests are a few short fields.
   So does the hosted sign-in of the identity provider, with its session interface for the console (point 4b).
   No endpoint takes JSON of more than 100,000 tokens any more, and the servlet container takes forms of 64 KB at most
   where Spring Boot let them be 2 MB. A body over a limit is answered 413, as one longer than the host takes.

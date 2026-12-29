@@ -20,14 +20,14 @@ package io.brix.platform.identity.enums;
  *
  * <p>This enum is deliberately independent from tenant membership status. Tenant
  * memberships keep their own membership lifecycle while {@code sys_identity}
- * expresses account setup, login, lockout, and disablement states.</p>
+ * expresses account setup, login, and disablement states.</p>
  *
  * @author Brix Platform Team
  * @since 3.2.0
  */
 public enum IdentityStatus {
 
-    /** Account exists but has not completed password setup and TOTP binding. */
+    /** Account exists but has not set up yet: staff with a password and TOTP, platform administrators with a passkey. */
     PENDING_SETUP,
 
     /** Account is fully activated and may authenticate through its permitted flows. */

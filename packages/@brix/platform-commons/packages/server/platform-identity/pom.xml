@@ -68,8 +68,8 @@
             <scope>test</scope>
         </dependency>
         <!--
-        RecordedAuditFacts checks what platform-identity's tests record against the actions that the platform audit
-        owner takes. platform-identity's own code does not use it.
+        RecordedAuditFacts checks what platform-identity's tests record with the platform audit owner's own checks.
+        platform-identity's own code does not use it.
         -->
         <dependency>
             <groupId>io.brix.platform</groupId>

@@ -2,6 +2,12 @@
 
 All notable changes to the platform-admin server module are documented here.
 
+## Unreleased
+
+The login with a password and a TOTP code, its setup and their endpoints under `/api/platform/auth/**` are gone.
+Administrators sign in with a passkey on the pages of the identity provider. This and every later change is in the
+[changelog of the framework](../../../../../../website/docs/migration/changelog.md).
+
 ## [3.2.0] — 2026-05
 
 ### Added — Platform Super-Admin v2.0

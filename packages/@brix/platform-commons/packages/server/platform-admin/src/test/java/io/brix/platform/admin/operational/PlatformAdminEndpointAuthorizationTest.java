@@ -34,6 +34,7 @@ import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointAccessDeniedException;
 import io.runtime.orchestrator.endpoint.EndpointAccessPolicy;
 import io.runtime.orchestrator.endpoint.EndpointContract;
+import io.runtime.orchestrator.endpoint.EndpointDispatchException;
 import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.EndpointRouteDeclaration;
@@ -194,16 +195,37 @@ class PlatformAdminEndpointAuthorizationTest {
             .map(OperationalModuleDescriptor.EndpointDeclaration::endpointId)
             .collect(Collectors.toCollection(HashSet::new));
 
-        assertEquals(Set.of(
-            "platform.bootstrap.status.v1",
-            "platform.auth.setup.validate.v1",
-            "platform.auth.setup.totp.init.v1",
-            "platform.auth.setup.complete.v1",
-            "platform.auth.login.v1",
-            "platform.auth.login.totp.v1"), publicEndpoints);
+        assertEquals(Set.of("platform.bootstrap.status.v1"), publicEndpoints);
         for (String endpointId : publicEndpoints) {
             assertEquals("handled:" + endpointId, invoke(endpointId, Map.of()));
         }
+    }
+
+    /**
+     * Platform administrators sign in and set up at the identity protocol surface, with a passkey (super-admin §6,
+     * §15.5). The older login with a password and TOTP answers nobody any more, nor does its setup: not even a caller
+     * who has every permission.
+     */
+    @Test
+    void theOlderLoginAndItsSetupAreGone() {
+        Map<String, List<String>> administrator =
+            caller(null, "platform-admin", "access", "PLATFORM", SUPER_ADMIN_PERMISSIONS);
+        for (Map.Entry<String, String> older : List.of(
+                Map.entry("POST", "/api/platform/auth/login"),
+                Map.entry("POST", "/api/platform/auth/login/totp"),
+                Map.entry("GET", "/api/platform/auth/setup/validate"),
+                Map.entry("POST", "/api/platform/auth/setup/totp/init"),
+                Map.entry("POST", "/api/platform/auth/setup/complete"))) {
+            for (Map<String, List<String>> anybody : List.of(Map.<String, List<String>>of(), administrator)) {
+                // Not a refusal: the host answers it 404, like any address that nobody serves.
+                assertEquals(EndpointDispatchException.class, assertThrows(EndpointDispatchException.class,
+                    () -> dispatcher.invoke(older.getKey(), older.getValue(), bodyOf(Map.of()), Map.of(), anybody,
+                        NO_TRACE), older.toString()).getClass(), older.toString());
+            }
+        }
+        assertEquals(List.of(), descriptor.endpoints().values().stream()
+            .map(OperationalModuleDescriptor.EndpointDeclaration::path)
+            .filter(path -> path.startsWith("/api/platform/auth")).toList());
     }
 
     @Test
@@ -216,7 +238,7 @@ class PlatformAdminEndpointAuthorizationTest {
             .filter(endpoint -> !endpoint.accessPolicy().requiresVerifiedPrincipal())
             .map(OperationalModuleDescriptor.EndpointDeclaration::endpointId)
             .toList();
-        assertEquals(6, publicEntries.size(), publicEntries.toString());
+        assertEquals(1, publicEntries.size(), publicEntries.toString());
         for (String endpointId : publicEntries) {
             assertDenied(endpointId, 403, EndpointAccessDeniedException.TENANT_CONTEXT_FORBIDDEN, tenantOnly);
         }

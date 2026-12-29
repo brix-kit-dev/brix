@@ -51,7 +51,7 @@ class SdkSurfaceTest {
 
     @Test
     void theCapabilityPackageHasTheseTypes() throws Exception {
-        assertEquals(List.of("AuthCapability", "AuthFlowCapability", "AuthenticatedPrincipal",
+        assertEquals(List.of("AuthCapability", "AuthenticatedPrincipal",
             "BootstrapSessionCapability", "BrixExternalHttpException", "CommandCapability", "CommandReceipt", "CommandSubmission",
             "CommandSubmitException", "DistributedLock", "EventBusCapability", "EventPublishException",
             "ExternalHttpCapability", "ExternalHttpRequest", "ExternalHttpResponse", "FileStorageCapability",

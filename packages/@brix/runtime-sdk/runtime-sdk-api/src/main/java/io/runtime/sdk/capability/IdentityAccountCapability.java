@@ -16,9 +16,9 @@ import io.runtime.sdk.annotation.Since;
  * Global identity account capability.
  *
  * <p>This narrow contract owns identity credentials and their setup, the version
- * of an identity's tokens, the lock of the platform login, platform administrators'
- * passkeys, and platform-admin grant lookup. It intentionally excludes
- * tenant membership/principalship state.</p>
+ * of an identity's tokens, platform administrators' passkeys and platform-admin
+ * grant lookup. It intentionally excludes tenant membership/principalship
+ * state.</p>
  *
  * @since 3.2.0
  */
@@ -37,59 +37,6 @@ public interface IdentityAccountCapability {
     Optional<IdentityRecord> findIdentityById(Long id);
 
     long getTokenVersion(Long identityId);
-
-    /**
-     * Decides an attempt at the first step of the platform console's own login, the password, which the caller has
-     * checked before: that is slow on purpose and must not hold up others. {@link #completePlatformLogin} decides the
-     * second step. Both share one count of failures: the {@code maxAttempts}-th since the last login that got through
-     * both locks that login for {@code lockMinutes}; once the lock has run out, the count starts anew.
-     *
-     * <p>Attempts of one identity are decided one after the other, so however many arrive together, no more of them are
-     * tried than one by one. The caller answers by the decision alone. While the login is locked, the right password or
-     * code is refused like a wrong one, so the answer does not tell that a guess was right.</p>
-     *
-     * <p>Only that login is locked, see {@link #platformLoginLockedUntil(Long)}. The identity keeps its status and
-     * its token version, so whoever fails there keeps nobody out of the other entries and ends no session (root
-     * {@code BRX-RS-SECURITY-014}).</p>
-     *
-     * @param identityId identity ID
-     * @param matched whether the password was right; if so, the count of failures stays as it is, or whoever knows the
-     *     password could try codes without an end
-     * @param maxAttempts failures that lock the platform login
-     * @param lockMinutes how long the lock lasts
-     * @param clientIp source address for the audit record of a lock, may be {@code null}
-     * @return what the caller answers
-     * @since 3.3.0
-     */
-    PlatformLoginDecision decidePlatformLogin(
-            Long identityId, boolean matched, int maxAttempts, int lockMinutes, String clientIp);
-
-    /**
-     * Checks the code of the second step of the platform console's own login and decides the attempt.
-     * {@link PlatformLoginDecision#PASSED} completes the login: the code is used up, the count of failures that both
-     * steps share starts anew and the login is recorded, all at once. A code that was used before fails like a wrong
-     * one (RFC 6238 §5.2); while the login is locked, no code is used up.
-     *
-     * @param identityId identity ID
-     * @param code user supplied code
-     * @param maxAttempts failures that lock the platform login, as for the first step
-     * @param lockMinutes how long the lock lasts
-     * @param clientIp source address of the login, may be {@code null}
-     * @return what the caller answers
-     * @since 3.3.0
-     */
-    PlatformLoginDecision completePlatformLogin(
-            Long identityId, String code, int maxAttempts, int lockMinutes, String clientIp);
-
-    /**
-     * Until when failed logins keep the identity out of the platform console's own login. The other entries do not
-     * ask: a lock applies only to the entry where the failures happened (root {@code BRX-RS-SECURITY-014}).
-     *
-     * @param identityId identity ID
-     * @return the end of the lock, or empty when that login is not locked now
-     * @since 3.3.0
-     */
-    Optional<Instant> platformLoginLockedUntil(Long identityId);
 
     Optional<PlatformAdminRecord> findActivePlatformAdmin(Long identityId);
 
@@ -480,22 +427,6 @@ public interface IdentityAccountCapability {
             return "IdentityRecord{id=%s,email=%s,username=%s,status=%s,passwordMustChange=%s,tokenVersion=%s}"
                     .formatted(id, email, username, status, passwordMustChange, tokenVersion);
         }
-    }
-
-    /**
-     * What becomes of an attempt at the platform console's own login.
-     *
-     * @since 3.3.0
-     */
-    enum PlatformLoginDecision {
-        /** The password or code was right: the login goes on, or is complete. */
-        PASSED,
-        /** It was wrong and counts as a failure, perhaps as the one that locks the login. */
-        FAILED,
-        /** Failures before it lock the login: it does not count, and the answer must not tell whether it was right. */
-        LOCKED,
-        /** This host cannot check codes, only at the second step: nobody gets through, and it does not count. */
-        UNAVAILABLE
     }
 
     record PlatformAdminRecord(Long adminId, Long identityId, String adminRole, boolean mfaEnabled) {

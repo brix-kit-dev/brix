@@ -15,7 +15,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -97,12 +96,11 @@ class IdentityFirstOwnerInviteeSetupCapabilityImplTest {
         verify(notification, never()).send(any());
     }
 
-    /** Convergence list point 45x-13: an account locked as a whole is no active one, whatever the lock's end. */
+    /** Convergence list point 45x-13: an account locked as a whole is no active one. */
     @Test
     void anInviteeWhoseAccountIsLockedOrDisabledGetsNeitherASetupNorAnInvitation() {
         Identity identity = new Identity("owner@example.com", "owner@example.com");
         identity.setId(10L);
-        identity.setLockedUntil(OffsetDateTime.now().plusMinutes(15));
         when(identityRepository.findByEmail("owner@example.com")).thenReturn(Optional.of(identity));
         when(identityRepository.findById(10L)).thenReturn(Optional.of(identity));
 

@@ -27,7 +27,6 @@ import io.runtime.sdk.error.ErrorCategory;
  * and {@code PLATFORM_AUDIT_WRITE_FAILED} 503. What the bootstrap owner refuses is its own code since contract 3.0.0
  * (39g, D269). Since every handler of the module is typed, the runtime refuses a request that breaks its schema before
  * the handler, so the code for a bootstrap session request that is no JSON object is gone (convergence list point
- * 45k-1). {@code platform-admin.setup_link_invalid} answers what used to be {@code platform.unknown}, 500 (D289,
  * 45k-1).
  */
 class PlatformAdminEndpointExceptionTest {
@@ -37,7 +36,6 @@ class PlatformAdminEndpointExceptionTest {
         Map<String, ErrorCategory> expected = new LinkedHashMap<>();
         expected.put("platform-admin.audit_query_invalid", ErrorCategory.INVALID);
         expected.put("platform-admin.audit_write_failed", ErrorCategory.UNAVAILABLE);
-        expected.put("platform-admin.setup_link_invalid", ErrorCategory.INVALID);
 
         Map<String, ErrorCategory> declared = Arrays.stream(PlatformAdminEndpointException.Code.values())
             .collect(Collectors.toMap(PlatformAdminEndpointException.Code::wireCode,

@@ -34,11 +34,11 @@ class PlatformAdminOperationalDescriptorTest {
         assertEquals("platform-admin", descriptor.identity().moduleId());
         assertEquals("platform-commons", descriptor.identity().owner());
         assertEquals(BrixRange.parse(">=3.0.10 <4.0.0"), descriptor.runtimeRange());
-        assertEquals(16, descriptor.endpoints().size());
+        assertEquals(11, descriptor.endpoints().size());
         assertTrue(descriptor.endpoints().values().stream()
             .allMatch(endpoint -> endpoint.path().startsWith("/api/platform/")));
 
-        assertEquals(5, descriptor.requiredContracts().size());
+        assertEquals(4, descriptor.requiredContracts().size());
         var tenantContract = descriptor.requiredContracts().get(0);
         assertEquals("brix.internal.tenant.administration", tenantContract.contractId());
         assertEquals("io.brix.platform.tenant.internal.TenantAdministration", tenantContract.contractType());
@@ -55,24 +55,18 @@ class PlatformAdminOperationalDescriptorTest {
         // Contract 4.0.0 opens no session any more: the identity protocol surface does (RFC-013).
         assertEquals(BrixRange.parse(">=4.0.0 <5.0.0"), bootstrapContract.versionRange());
         assertTrue(bootstrapContract.versionRange().contains(PlatformBootstrapAdministration.CONTRACT_VERSION));
-        // Standard-link plan point 45c-4, D289: contract 1.1.0 refuses a setup link with an exception of its own.
+        // Contract 2.0.0 is only the list of the administrators: they set up at the identity protocol surface.
         assertTrue(descriptor.requiredContracts().stream()
             .anyMatch(contract -> "brix.internal.platform.identity-administration".equals(contract.contractId())
                 && "io.brix.platform.identity.internal.PlatformIdentityAdministration".equals(contract.contractType())
-                && BrixRange.parse(">=1.1.0 <2.0.0").equals(contract.versionRange())
+                && BrixRange.parse(">=2.0.0 <3.0.0").equals(contract.versionRange())
                 && contract.versionRange().contains(PlatformIdentityAdministration.CONTRACT_VERSION)));
-        // Convergence list point 45q-2, D331: 3.0.0 is only the two steps of the platform console's own login.
-        assertTrue(descriptor.requiredContracts().stream()
-            .anyMatch(contract -> "brix.internal.platform.auth-flow".equals(contract.contractId())
-                && BrixRange.parse(">=3.0.0 <4.0.0").equals(contract.versionRange())));
         // super-admin §5, §6 and multi-tenant T-3: the audit query and the audit of platform-admin's writes.
         assertTrue(descriptor.requiredContracts().stream()
             .anyMatch(contract -> "brix.internal.platform.audit".equals(contract.contractId())
                 && "io.brix.platform.audit.internal.PlatformAuditAdministration".equals(contract.contractType())
                 && "platform-admin.platform-audit".equals(contract.privilegeAllowlistRef())));
         assertTrue(descriptor.endpoints().containsKey("platform.audit-logs.list.v1"));
-        assertTrue(descriptor.endpoints().containsKey("platform.auth.login.v1"));
-        assertTrue(descriptor.endpoints().containsKey("platform.auth.login.totp.v1"));
         assertTrue(descriptor.endpoints().containsKey("platform.admins.list.v1"));
         assertTrue(descriptor.endpoints().containsKey("platform.tenants.list.v1"));
         assertTrue(descriptor.endpoints().containsKey("platform.license.quota.v1"));

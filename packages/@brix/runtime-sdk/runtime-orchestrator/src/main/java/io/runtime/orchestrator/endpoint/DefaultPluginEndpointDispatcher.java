@@ -61,8 +61,8 @@ import io.runtime.sdk.plugin.TraceContext;
  * ({@link EndpointPathTemplate}); each call starts a server span in a new trace ({@link EndpointTracing}), gets the
  * deadline of its endpoint's timeout policy and waits for none of the endpoint's limited permits
  * ({@link EndpointPolicies}). A handler gets no request header: what it may know of the call comes typed, as the
- * runtime verified it, and a {@code setup-token} entry takes its one-time token as a field of its request
- * (convergence list point 45l). A bootstrap entry gets the verified session as its caller (point 10b-7a).</p>
+ * runtime verified it (convergence list point 45l). A bootstrap entry gets the verified session as its caller (point
+ * 10b-7a).</p>
  *
  * <p>A call that does not end by its deadline has its thread interrupted and, two seconds later, its database connections
  * taken back ({@link RunningCall}). It answers 504 when its handler took too long, and 503 {@code persistence.unavailable}
@@ -78,7 +78,7 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
 
     /**
      * How many bytes the body may have of a call to an endpoint that takes callers nobody has verified (standard-link
-     * plan §11.1, point 4a of the 22, D400): those entries, a sign-in's and a setup's, take a few short fields.
+     * plan §11.1, point 4a of the 22, D400): such an entry takes a few short fields, if any.
      */
     private static final int OPEN_BODY_BYTES = 16 * 1024;
 

@@ -5,7 +5,6 @@
  */
 package io.brix.platform.identity.service;
 
-import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Objects;
@@ -303,15 +302,12 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
             }
             OffsetDateTime now = OffsetDateTime.now();
             identity.setPasswordHash(passwordHash);
-            identity.setPasswordMustChange(false);
-            identity.verifyEmail();
             identity.setStatus(IdentityStatus.ACTIVE);
             identity.setMfaEnabled(true);
             identity.setMfaBoundAt(now);
             // RFC 6238 §5.2: the code that completed the setup cannot also sign in.
             identity.setMfaLastUsedStep(step.getAsLong());
             identity.setTokenVersion(identity.getTokenVersion() + 1);
-            identity.clearFailedLogins();
             identityRepository.save(identity);
             SetupToken token = found.get().token();
             token.setUsedAt(now);
@@ -386,7 +382,7 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
             boolean accepted = identityRepository.acceptTotpStep(
                     identityId, step.getAsLong(), OffsetDateTime.now()) == 1;
             if (!accepted) {
-                codeReused(identityId);
+                log.warn("[PlatformIdentity] TOTP code reuse rejected for identity={}", identityId);
             }
             return accepted;
         });
@@ -399,16 +395,6 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
         }
         return totpCapability.get().matchTimeStep(
                 secretEncryptionCapability.get().decryptSecret(identity.getMfaSecretEncrypted()), code);
-    }
-
-    /** Whether the identity still has the second factor that a code was checked against. */
-    private static boolean hasSecondFactorOf(Identity checked, Identity identity) {
-        return identity.getStatus() == IdentityStatus.ACTIVE && hasBoundTotp(identity)
-                && identity.getMfaSecretEncrypted().equals(checked.getMfaSecretEncrypted());
-    }
-
-    private static void codeReused(Long identityId) {
-        log.warn("[PlatformIdentity] TOTP code reuse rejected for identity={}", identityId);
     }
 
     private static boolean hasBoundTotp(Identity identity) {
@@ -431,95 +417,7 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
     public long getTokenVersion(Long identityId) {
         return unitOfWork.readOnly(() -> identityRepository.findById(identityId)
                 .map(Identity::getTokenVersion)
-                .orElseThrow(() -> identityNotFound(identityId)));
-    }
-
-    @Override
-    public PlatformLoginDecision decidePlatformLogin(
-            Long identityId, boolean matched, int maxAttempts, int lockMinutes, String clientIp) {
-        if (identityId == null) {
-            throw new IllegalArgumentException("identityId is required");
-        }
-        return unitOfWork.required(() -> {
-            Identity identity = lockedIdentity(identityId);
-            if (identity.isPlatformLoginLocked()) {
-                return PlatformLoginDecision.LOCKED;
-            }
-            return matched ? PlatformLoginDecision.PASSED : failed(identity, maxAttempts, lockMinutes, clientIp);
-        });
-    }
-
-    /**
-     * The code is checked before the row is locked, like the password: the key of the secret may be in a remote service,
-     * and whoever keeps trying a locked login must not queue up for the row. What the check cannot know is decided
-     * under the lock, in one transaction: a failure that commits between the right code and the new count would
-     * otherwise be forgotten. Both units of work are opened here: in one that has read the identity already, the lock
-     * would show it as it was then.
-     */
-    @Override
-    public PlatformLoginDecision completePlatformLogin(
-            Long identityId, String code, int maxAttempts, int lockMinutes, String clientIp) {
-        if (identityId == null) {
-            throw new IllegalArgumentException("identityId is required");
-        }
-        if (totpCapability.isEmpty() || secretEncryptionCapability.isEmpty()) {
-            log.error("[PlatformIdentity] nobody can complete the platform login, this host cannot check codes:"
-                    + " TotpCapability={} SecretEncryptionCapability={}",
-                    totpCapability.isPresent(), secretEncryptionCapability.isPresent());
-            return PlatformLoginDecision.UNAVAILABLE;
-        }
-        Identity checked = unitOfWork.readOnly(() -> identityRepository.findById(identityId)
-                .orElseThrow(() -> identityNotFound(identityId)));
-        if (checked.isPlatformLoginLocked()) {
-            return PlatformLoginDecision.LOCKED;
-        }
-        OptionalLong step = matchingTimeStep(checked, code);
-        return unitOfWork.required(() -> {
-            Identity identity = lockedIdentity(identityId);
-            if (identity.isPlatformLoginLocked()) {
-                return PlatformLoginDecision.LOCKED;
-            }
-            if (step.isEmpty() || !hasSecondFactorOf(checked, identity)) {
-                return failed(identity, maxAttempts, lockMinutes, clientIp);
-            }
-            if (!identity.useTotpStep(step.getAsLong())) {
-                codeReused(identityId);
-                return failed(identity, maxAttempts, lockMinutes, clientIp);
-            }
-            identity.recordSuccessfulLogin(clientIp);
-            identityRepository.save(identity);
-            return PlatformLoginDecision.PASSED;
-        });
-    }
-
-    /** Counts a failed platform login; the one that locks it is audited. */
-    private PlatformLoginDecision failed(Identity identity, int maxAttempts, int lockMinutes, String clientIp) {
-        identity.recordFailedLogin(maxAttempts, lockMinutes);
-        identityRepository.save(identity);
-        if (identity.isPlatformLoginLocked()) {
-            auditFacts.ifPresent(facts -> facts.record(PlatformAuditActions.IDENTITY_LOCKED, identity.getId(), "IDENTITY",
-                    String.valueOf(identity.getId()), IdentityAuditFacts.REASON_LOGIN_FAILURES, clientIp));
-        }
-        return PlatformLoginDecision.FAILED;
-    }
-
-    /** The identity, its row locked until the unit of work ends. */
-    private Identity lockedIdentity(Long identityId) {
-        return identityRepository.findByIdForUpdate(identityId).orElseThrow(() -> identityNotFound(identityId));
-    }
-
-    private static IllegalArgumentException identityNotFound(Long identityId) {
-        return new IllegalArgumentException("Identity not found: id=" + identityId);
-    }
-
-    @Override
-    public Optional<Instant> platformLoginLockedUntil(Long identityId) {
-        if (identityId == null) {
-            throw new IllegalArgumentException("identityId is required");
-        }
-        return unitOfWork.readOnly(() -> identityRepository.findById(identityId)
-                .filter(Identity::isPlatformLoginLocked)
-                .map(identity -> identity.getLockedUntil().toInstant()));
+                .orElseThrow(() -> new IllegalArgumentException("Identity not found: id=" + identityId)));
     }
 
     @Override
@@ -543,7 +441,8 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
                 identity.getUsername(),
                 identity.getPasswordHash(),
                 identity.getStatus().name(),
-                identity.isPasswordMustChange(),
+                // This owner knows no password that has to be changed first.
+                false,
                 identity.getTokenVersion());
     }
 }

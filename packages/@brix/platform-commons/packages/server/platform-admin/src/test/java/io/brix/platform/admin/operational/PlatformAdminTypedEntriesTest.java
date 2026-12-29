@@ -14,7 +14,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -27,7 +26,6 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,13 +42,7 @@ import io.brix.platform.audit.internal.PlatformAuditPage;
 import io.brix.platform.audit.internal.PlatformAuditQuery;
 import io.brix.platform.auth.api.PermissionCode;
 import io.brix.platform.identity.internal.BootstrapStatusView;
-import io.brix.platform.identity.internal.CompletePlatformSetupCommand;
 import io.brix.platform.identity.internal.PlatformBootstrapAdministration;
-import io.brix.platform.identity.internal.PlatformIdentityAdministration;
-import io.brix.platform.identity.internal.PlatformSetupCompletionView;
-import io.brix.platform.identity.internal.SetupLinkRefusedException;
-import io.brix.platform.identity.internal.SetupTokenView;
-import io.brix.platform.identity.internal.SetupTotpChallengeView;
 import io.brix.platform.tenant.internal.InstallationQuotaView;
 import io.brix.platform.tenant.internal.TenantAdministration;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
@@ -67,17 +59,12 @@ import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptorLoader;
 import io.runtime.orchestrator.operational.OperationalModuleIdentity;
 import io.runtime.orchestrator.operational.RuntimeOperationalView;
-import io.runtime.sdk.capability.AuthFlowCapability;
-import io.runtime.sdk.capability.AuthFlowCapability.LoginResult;
-import io.runtime.sdk.capability.AuthFlowCapability.LoginStatus;
-import io.runtime.sdk.error.BrixException;
-import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.ManagedTask;
 
 /**
  * Every endpoint of platform-admin meets the runtime's rules for a start: its handler names its request type, and the
- * request and response schemas its descriptor names are on the module's class path. The eight entries that used to read
+ * request and response schemas its descriptor names are on the module's class path. The entries that used to read
  * their requests themselves are held to their schemas through the dispatcher: a request the schema refuses never
  * reaches the owner, and the answers are the ones the schemas describe (convergence list point 45k-1; root
  * BRX-RS-MANIFEST-017, MANIFEST-018, MANIFEST-022).
@@ -85,26 +72,17 @@ import io.runtime.sdk.plugin.ManagedTask;
 class PlatformAdminTypedEntriesTest {
 
     private static final String STATUS = "platform.bootstrap.status.v1";
-    private static final String VALIDATE = "platform.auth.setup.validate.v1";
-    private static final String INIT = "platform.auth.setup.totp.init.v1";
-    private static final String COMPLETE = "platform.auth.setup.complete.v1";
-    private static final String LOGIN = "platform.auth.login.v1";
-    private static final String LOGIN_TOTP = "platform.auth.login.totp.v1";
     private static final String QUOTA = "platform.license.quota.v1";
     private static final String AUDIT = "platform.audit-logs.list.v1";
-    private static final Set<String> EIGHT = Set.of(STATUS, VALIDATE, INIT, COMPLETE, LOGIN, LOGIN_TOTP, QUOTA, AUDIT);
+    private static final Set<String> HELD_HERE = Set.of(STATUS, QUOTA, AUDIT);
 
     private static final ObjectMapper JSON = JsonMapper.builder().build();
 
     private final PlatformBootstrapAdministration bootstrap = mock(PlatformBootstrapAdministration.class);
-    private final PlatformIdentityAdministration identity = mock(PlatformIdentityAdministration.class);
-    private final AuthFlowCapability authFlow = mock(AuthFlowCapability.class);
     private final TenantAdministration tenants = mock(TenantAdministration.class);
     private final PlatformAuditAdministration audit = mock(PlatformAuditAdministration.class);
     private final Map<Class<?>, Object> owners = Map.of(
         PlatformBootstrapAdministration.class, bootstrap,
-        PlatformIdentityAdministration.class, identity,
-        AuthFlowCapability.class, authFlow,
         TenantAdministration.class, tenants,
         PlatformAuditAdministration.class, audit);
 
@@ -131,7 +109,7 @@ class PlatformAdminTypedEntriesTest {
         }
 
         assertEquals(List.of(), problems);
-        assertEquals(16, descriptor.endpoints().size(), "the endpoints this test was written for");
+        assertEquals(11, descriptor.endpoints().size(), "the endpoints this test was written for");
     }
 
     @Test
@@ -147,143 +125,6 @@ class PlatformAdminTypedEntriesTest {
         assertFalse(answer.has("completedAt"), "a member without a value is not there");
         assertEquals(2, answer.size());
         verify(bootstrap, times(1)).status();
-    }
-
-    @Test
-    void aSetupLinkIsLookedAtOnlyWhenTheQueryNamesOneAndALinkThatDoesNotWorkIsTheCallersMistake() {
-        when(identity.validateSetupToken("setup-token")).thenReturn(new SetupTokenView(true, 974180454301175808L,
-            "admin@example.invalid", "root-admin", "PLATFORM_ADMIN_SETUP",
-            OffsetDateTime.parse("2026-12-22T06:00:30Z")));
-        when(identity.validateSetupToken("used-token")).thenThrow(new SetupLinkRefusedException("used up"));
-
-        for (Map<String, List<String>> query : List.of(Map.<String, List<String>>of(), Map.of("token", List.of("")),
-                Map.of("token", List.of("   ")), Map.of("token", List.of("setup-token", "setup-token")),
-                Map.of("token", List.of("setup-token"), "email", List.of("admin@example.invalid")))) {
-            refused(VALIDATE, null, query, Map.of());
-        }
-        verify(identity, never()).validateSetupToken(any());
-
-        JsonNode answer = answer(call(VALIDATE, null, Map.of("token", List.of("setup-token")), Map.of()));
-        assertTrue(answer.get("valid").asBoolean());
-        assertEquals("974180454301175808", answer.get("identityId").asString());
-        assertEquals("admin@example.invalid", answer.get("email").asString());
-        assertEquals("root-admin", answer.get("username").asString());
-        assertEquals("PLATFORM_ADMIN_SETUP", answer.get("purpose").asString());
-        assertEquals("2026-12-22T06:00:30Z", answer.get("expiresAt").asString());
-
-        // It used to be 500 platform.unknown, with the refusal's stack in the log: now the enrollment's refusal.
-        BrixException refusal = assertThrows(BrixException.class,
-            () -> call(VALIDATE, null, Map.of("token", List.of("used-token")), Map.of()));
-        assertEquals("platform-admin.setup_link_invalid", refusal.errorCode().wireCode());
-        assertEquals(ErrorCategory.INVALID, refusal.errorCode().category());
-    }
-
-    @Test
-    void theEnrollmentStartsOnlyForARequestThatNamesALink() {
-        when(identity.initTotp("setup-token")).thenReturn(new SetupTotpChallengeView("challenge-1",
-            "otpauth://totp/Brix:root-admin?secret=JBSWY3DPEHPK3PXP&issuer=Brix"));
-
-        for (Object body : List.of(Map.of(), Map.of("token", ""), Map.of("token", "   "),
-                Map.of("setupToken", "setup-token"), Map.of("token", "setup-token", "challengeId", "challenge-1"))) {
-            refused(INIT, body, Map.of(), Map.of());
-        }
-        verify(identity, never()).initTotp(any());
-
-        JsonNode answer = answer(call(INIT, Map.of("token", "setup-token"), Map.of(), Map.of()));
-        assertEquals("challenge-1", answer.get("challengeId").asString());
-        assertTrue(answer.get("otpauthUri").asString().startsWith("otpauth://totp/"));
-        assertEquals(2, answer.size());
-    }
-
-    @Test
-    void theSetupCompletesOnlyForARequestItsSchemaAllows() {
-        when(identity.completeSetup(any())).thenReturn(new PlatformSetupCompletionView(true));
-        Map<String, Object> request = Map.of("token", "setup-token", "challengeId", "challenge-1",
-            "password", "quiet river 4f1c2a", "totpCode", "123456");
-
-        List<Map<String, Object>> bodies = new ArrayList<>();
-        for (String field : request.keySet()) {
-            bodies.add(with(request, field, null));
-            bodies.add(with(request, field, "   "));
-        }
-        for (Object code : List.of("12345", "1234567", "12345a", "123456\n", " 123456", "１２３４５６", 123456)) {
-            bodies.add(with(request, "totpCode", code));
-        }
-        bodies.add(with(request, "notes", "x"));
-        for (Map<String, Object> body : bodies) {
-            refused(COMPLETE, body, Map.of(), Map.of());
-        }
-        verify(identity, never()).completeSetup(any());
-
-        JsonNode answer = answer(call(COMPLETE, request, Map.of(), Map.of()));
-        assertTrue(answer.get("activated").asBoolean());
-        assertEquals(1, answer.size());
-        verify(identity).completeSetup(
-            new CompletePlatformSetupCommand("setup-token", "challenge-1", "quiet river 4f1c2a", "123456"));
-    }
-
-    @Test
-    void aPlatformLoginIsTriedOnlyForARequestItsSchemaAllows() {
-        when(authFlow.loginPlatformAdmin(any())).thenReturn(new LoginResult(LoginStatus.MFA_REQUIRED, null, null,
-            "challenge-token", 42L, "Platform Admin", "admin@example.invalid", "PLATFORM_SUPER_ADMIN",
-            List.of("PLATFORM_SUPER_ADMIN"), List.of("platform:tenant:read"), false, true));
-        Map<String, Object> request = Map.of("loginId", "admin@example.invalid", "password", "Password!2026");
-
-        for (Object body : List.of(with(request, "loginId", null), with(request, "password", null),
-                with(request, "loginId", " "), with(request, "password", ""), with(request, "password", 42),
-                with(request, "tenantId", "910001"), List.of("admin@example.invalid"))) {
-            refused(LOGIN, body, Map.of(), Map.of());
-        }
-        verify(authFlow, never()).loginPlatformAdmin(any());
-
-        JsonNode answer = answer(call(LOGIN, request, Map.of(), Map.of()));
-        assertEquals("MFA_REQUIRED", answer.get("status").asString());
-        assertEquals("challenge-token", answer.get("mfaChallengeToken").asString());
-        assertEquals(0, answer.get("expiresIn").asLong());
-        assertEquals("42", answer.get("identityId").asString());
-        assertFalse(answer.has("accessToken"), "an answer leaves out what it does not have");
-        verify(authFlow).loginPlatformAdmin(any());
-    }
-
-    /** Such an answer said how long an identity token lasts that it did not carry (convergence list point 45q-2). */
-    @Test
-    void whoeverMustChangeThePasswordFirstIsToldSoWithoutAnyToken() {
-        when(authFlow.loginPlatformAdmin(any())).thenReturn(new LoginResult(LoginStatus.PASSWORD_MUST_CHANGE, null,
-            null, null, 42L, "Platform Admin", "admin@example.invalid", null, List.of(), List.of(), true, false));
-
-        JsonNode answer = answer(call(LOGIN, Map.of("loginId", "admin@example.invalid", "password", "Password!2026"),
-            Map.of(), Map.of()));
-
-        assertEquals("PASSWORD_MUST_CHANGE", answer.get("status").asString());
-        assertTrue(answer.get("mustChangePassword").asBoolean());
-        assertEquals(0, answer.get("expiresIn").asLong());
-        assertFalse(answer.has("accessToken"));
-        assertFalse(answer.has("mfaChallengeToken"));
-    }
-
-    @Test
-    void theSecondStepOfALoginIsTriedOnlyForASixDigitCode() {
-        when(authFlow.mfaVerify(any())).thenReturn(new LoginResult(LoginStatus.COMPLETE, "access-token",
-            3600L, null, 42L, "Platform Admin", "admin@example.invalid", "PLATFORM_SUPER_ADMIN",
-            List.of("PLATFORM_SUPER_ADMIN"), List.of("platform:tenant:read", "platform:audit:read"), false, false));
-        Map<String, Object> request = Map.of("mfaChallengeToken", "challenge-token", "totpCode", "123456");
-
-        List<Object> bodies = new ArrayList<>(List.of(with(request, "mfaChallengeToken", null),
-            with(request, "mfaChallengeToken", "  "), with(request, "totpCode", null), with(request, "loginId", "x")));
-        for (Object code : List.of("", "12345", "1234567", "12345a", "123456\n", " 123456", "１２３４５６", 123456)) {
-            bodies.add(with(request, "totpCode", code));
-        }
-        for (Object body : bodies) {
-            refused(LOGIN_TOTP, body, Map.of(), Map.of());
-        }
-        verify(authFlow, never()).mfaVerify(any());
-
-        JsonNode answer = answer(call(LOGIN_TOTP, request, Map.of(), Map.of()));
-        assertEquals("COMPLETE", answer.get("status").asString());
-        assertEquals("access-token", answer.get("accessToken").asString());
-        assertEquals(3600, answer.get("expiresIn").asLong());
-        assertEquals(2, answer.get("permissions").size());
-        assertFalse(answer.has("mfaChallengeToken"));
     }
 
     @Test
@@ -359,16 +200,6 @@ class PlatformAdminTypedEntriesTest {
         return response.body();
     }
 
-    private static Map<String, Object> with(Map<String, Object> request, String field, Object value) {
-        Map<String, Object> changed = new LinkedHashMap<>(request);
-        if (value == null) {
-            changed.remove(field);
-        } else {
-            changed.put(field, value);
-        }
-        return changed;
-    }
-
     private static Map<String, List<String>> platformAdministrator(String permission) {
         return Map.of(
             "x-actor-id", List.of("1001"),
@@ -417,7 +248,7 @@ class PlatformAdminTypedEntriesTest {
 
     private DefaultPluginEndpointDispatcher dispatcher() {
         List<EndpointRoute> routes = new ArrayList<>();
-        for (String endpointId : EIGHT) {
+        for (String endpointId : HELD_HERE) {
             OperationalModuleDescriptor.EndpointDeclaration endpoint = descriptor.endpoints().get(endpointId);
             EndpointContract contract = endpoint.contract();
             routes.add(new EndpointRoute(descriptor.identity().moduleId(), endpointId, endpoint.method(),

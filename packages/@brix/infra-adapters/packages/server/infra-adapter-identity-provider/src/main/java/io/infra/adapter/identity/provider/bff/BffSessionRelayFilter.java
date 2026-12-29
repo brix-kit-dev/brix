@@ -38,8 +38,8 @@ import io.infra.adapter.identity.provider.support.Secrets;
  * token opens the other's endpoints (super-admin {@code BRX-SA-AUTH-002}). The creation of the first
  * administrator has the session of the bootstrap ({@code BRX-SA-BOOT-004}), and nothing else has it.</p>
  *
- * <p>Requests that already carry an {@code Authorization} header keep it (the exempted
- * legacy platform console, EX-2026-002), and that console's login has no session at all.
+ * <p>Requests that already carry an {@code Authorization} header keep it: the host's own calls to
+ * {@code /api/**} do, the BFF's for a session's permissions and the hosted login's for an invitation.
  * Requests without a live session continue without credentials, so protected endpoints answer
  * 401 as before. A request whose session cannot be looked up, or whose access token cannot be
  * renewed for now, is answered 503 here.</p>
@@ -52,8 +52,6 @@ public final class BffSessionRelayFilter extends OncePerRequestFilter {
     private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
     private static final String PLATFORM = "/api/platform/";
     private static final String FIRST_ADMINISTRATOR = "/api/platform/bootstrap/create-first-admin";
-    /** The legacy console's login, whose pages know nothing of a session or its CSRF token. */
-    private static final String LEGACY_PLATFORM_LOGIN = "/api/platform/auth/";
 
     private final ConsoleBff tenant;
     private final ConsoleBff platform;
@@ -78,7 +76,7 @@ public final class BffSessionRelayFilter extends OncePerRequestFilter {
         // Decoded and without empty segments, as the Dispatcher reads it: /api//platform/ is /api/platform/ to both.
         // A slash at the end is nothing to the Dispatcher alone: that creation gets no session here, so it is refused.
         String path = request.getServletPath();
-        if (request.getHeader(HttpHeaders.AUTHORIZATION) != null || path.startsWith(LEGACY_PLATFORM_LOGIN)) {
+        if (request.getHeader(HttpHeaders.AUTHORIZATION) != null) {
             chain.doFilter(request, response);
             return;
         }

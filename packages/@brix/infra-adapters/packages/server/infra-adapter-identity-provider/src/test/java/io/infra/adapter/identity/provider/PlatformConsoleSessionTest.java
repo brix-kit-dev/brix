@@ -207,8 +207,8 @@ class PlatformConsoleSessionTest {
         assertThat(IdentityProviderFlowTest.apiClaims(browser.post(api, "{}", CSRF, csrf(browser))))
                 .containsEntry("scope", "PLATFORM");
 
-        assertThat(IdentityProviderFlowTest.apiClaims(browser.post(ISSUER + "/api/platform/auth/login", "{}")))
-                .as("the legacy login goes on in this browser, without the session").isEmpty();
+        assertThat(browser.post(ISSUER + "/api/platform/auth/login", "{}").status())
+                .as("the address of the older login is like any other below /api/platform/").isEqualTo(403);
     }
 
     /** That creation has a session of its own, and nobody who is signed in stands in for it (super-admin BRX-SA-BOOT-004). */

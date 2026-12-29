@@ -62,7 +62,7 @@ class OlderLoginLockMigrationTest {
             reading.setAutoCommit(false);
             statement.execute("SELECT COUNT(*) FROM sys_identity");
 
-            database.migrate();
+            database.migrate("8");
 
             reading.rollback();
         }

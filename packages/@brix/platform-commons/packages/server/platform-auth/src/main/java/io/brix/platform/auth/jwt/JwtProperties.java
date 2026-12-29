@@ -17,6 +17,8 @@ package io.brix.platform.auth.jwt;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import io.runtime.sdk.capability.JwtIssuerCapability;
+
 /**
  * JWT Configuration Properties
  *
@@ -52,11 +54,12 @@ public class JwtProperties {
     private int clockSkewSeconds = 60;
 
     /**
-     * Access Token lifetime in seconds (default 1 hour).
+     * Access Token lifetime in seconds: 15 minutes, and a longer one counts as 15 (identity-auth
+     * {@code BRX-IA-SESSION-001}).
      *
      * @since 3.2.0
      */
-    private long accessTokenExpirationSeconds = 3600L;
+    private long accessTokenExpirationSeconds = JwtIssuerCapability.MAX_SESSION_ACCESS_TOKEN_SECONDS;
 
     /**
      * Identity Token lifetime in seconds (default 5 minutes).

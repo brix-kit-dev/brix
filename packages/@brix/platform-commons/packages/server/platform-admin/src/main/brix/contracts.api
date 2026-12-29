@@ -18,15 +18,6 @@ schema platform-admin/platform-admin-page 1.0.0 sha256:0259d4d24f087a00759e7a46a
 schema platform-admin/platform-audit-list-request 1.0.0 sha256:c7f3b814770bce87746d83e9085eb2b98a31afa18422cfea2db7d34586308429
 schema platform-admin/platform-audit-log 1.0.0 sha256:9cb286595501663c57498d28dd302deec421ff31f4c6b1289af02cba0c4c71f9
 schema platform-admin/platform-audit-page 1.0.0 sha256:681a4f18c726f2ebd49df287da92e50e1099936bf1d2ea7350711e0f9cd977e5
-schema platform-admin/platform-login-request 1.0.0 sha256:817f48b302dba759ae377a679ebba5fbd038998fefca09288e12d3d925ed207c
-schema platform-admin/platform-login-response 1.0.0 sha256:f74514204874492a841a0df4850cd8e9438b8eee8695160fa054c19748f654c9
-schema platform-admin/platform-login-totp-request 1.0.0 sha256:eca820577e2545ec98d448f327fd45778240b3d11b1398457175fae9db6fa36c
-schema platform-admin/platform-setup-complete-request 1.0.0 sha256:326154ffdeaafba8cdfead9b1af801b0661d235ebf7111c6c24144502864141f
-schema platform-admin/platform-setup-complete-response 1.0.0 sha256:21a1ca68a6f21ebf05bf04c4142fb2356b60b64e0082d685b716c260504c908b
-schema platform-admin/platform-setup-totp-init-request 1.0.0 sha256:349773730ec57073c59808886365228983ca71f2436f682b4bbc53bfb504eda8
-schema platform-admin/platform-setup-totp-init-response 1.0.0 sha256:9b4af02eca664e87d2b83aafff7ab18f32e3f9e0a6ded5397730d1895c937b0a
-schema platform-admin/platform-setup-validate-request 1.0.0 sha256:976e84355ae891da8b30ea5aeea5e9235734d16f92f6ee61b1f428388ff67b8d
-schema platform-admin/platform-setup-validate-response 1.0.0 sha256:88a8e1fb24a36953e033e2c8f116ea40a894eea5d2f8f18a6301d29d15a5dd34
 schema platform-admin/platform-tenant 1.0.0 sha256:ac41b48c556b1066a3c1215e3015c7321951d9d3360cf8e692715d3730ee6de8
 schema platform-admin/platform-tenant-list-request 1.0.0 sha256:9e5829b6206d4d8c222efc4c1aed6c644327a17a5de38b256031ae61bee08564
 schema platform-admin/platform-tenant-page 1.0.0 sha256:e4665c95e4528a1cf1139dd16409c8c163fc9d045f4df4e09ddc870acc755d5f

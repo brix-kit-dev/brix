@@ -150,11 +150,11 @@ class EndpointEntryDispatcherTest {
     }
 
     @Test
-    void aHandlerGetsNoRequestHeaderASetupTokenEntryIncluded() {
+    void aHandlerGetsNoRequestHeaderOneForAnybodyIncluded() {
         // Convergence list point 45l (the 2026-12-19 review's E14; 45c-5's review, item 17): what a handler may know of
         // a call comes typed. A header is the caller's word, a proxy's or the runtime's own, and no plugin parses
-        // credentials, tenant or trace headers (root BRX-RS-MANIFEST-022). A setup-token entry takes its one-time
-        // token as a field of its request. An invocation has no place for headers (45u-6), so the test reads all of it.
+        // credentials, tenant or trace headers (root BRX-RS-MANIFEST-022). An invocation has no place for headers
+        // (45u-6), so the test reads all of it.
         DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher(Duration.ofSeconds(5));
         Map<String, String> seen = new ConcurrentHashMap<>();
         Map<String, Set<String>> allowed = new ConcurrentHashMap<>();
@@ -164,12 +164,12 @@ class EndpointEntryDispatcherTest {
                 allowed.put("plain", invocation.allowedActions());
                 return "ok";
             }),
-            new EndpointRoute("platform-admin", "setup", "GET", "/api/platform/auth/setup/validate",
+            new EndpointRoute("platform-admin", "status", "GET", "/api/platform/bootstrap/status",
                 EndpointAccessPolicy.fromDeclaration(
-                    Map.of("mode", "setup-token", "policyRef", "platform-setup-token"),
-                    Map.of("resourcePolicyRef", "request-credential"), Map.of("mode", "forbidden")),
+                    Map.of("mode", "anonymous", "policyRef", "approved-anonymous"),
+                    Map.of("resourcePolicyRef", "public-data"), Map.of("mode", "forbidden")),
                 TestEndpointHandlers.typed(invocation -> {
-                    seen.put("setup", invocation.toString());
+                    seen.put("status", invocation.toString());
                     return "ok";
                 }), TestEndpointContracts.any())), TenantGrantTable.empty());
         Map<String, List<String>> headers = Map.ofEntries(
@@ -187,11 +187,11 @@ class EndpointEntryDispatcherTest {
             Map.entry("user-agent", List.of("curl/8.5.0")));
 
         dispatcher.invoke("GET", "/api/x/plain", NO_BODY, Map.of(), headers, NO_TRACE);
-        dispatcher.invoke("GET", "/api/platform/auth/setup/validate", NO_BODY, Map.of(), headers, NO_TRACE);
+        dispatcher.invoke("GET", "/api/platform/bootstrap/status", NO_BODY, Map.of(), headers, NO_TRACE);
 
         assertEquals(Set.of("first_owner_accept"), allowed.get("plain"),
             "the actions the controller wrote from the verified token come typed");
-        assertEquals(Set.of("plain", "setup"), seen.keySet());
+        assertEquals(Set.of("plain", "status"), seen.keySet());
         headers.forEach((name, values) -> {
             if (!name.equals("x-auth-allowed-action")) {
                 seen.forEach((entry, invocation) ->

@@ -122,7 +122,6 @@ public class PlatformBootstrapAdministrationService implements PlatformBootstrap
         identity.setStatus(IdentityStatus.PENDING_SETUP);
         identity.setPasswordHash(null);
         identity.setMfaEnabled(false);
-        identity.verifyEmail();
         identity = identityRepository.save(identity);
         identityRepository.flush();
 

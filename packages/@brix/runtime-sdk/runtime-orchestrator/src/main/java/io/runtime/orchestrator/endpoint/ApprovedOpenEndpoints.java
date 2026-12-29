@@ -24,18 +24,11 @@ import io.runtime.orchestrator.endpoint.EndpointAccessPolicy.AuthenticationMode;
  */
 public final class ApprovedOpenEndpoints {
 
-    private static final String PLATFORM_ADMIN = "platform-admin";
-
     private static final Set<EndpointRouteDeclaration> APPROVED = Set.of(
         // super-admin §6: whether the platform still waits for its first administrator, which nobody can have signed in
         // to ask.
-        anonymous("platform.bootstrap.status.v1", "GET", "/api/platform/bootstrap/status"),
-        // EX-2026-002: the legacy platform login and setup, which identity-auth M1 slice 4 deletes.
-        anonymous("platform.auth.login.v1", "POST", "/api/platform/auth/login"),
-        anonymous("platform.auth.login.totp.v1", "POST", "/api/platform/auth/login/totp"),
-        setupToken("platform.auth.setup.validate.v1", "GET", "/api/platform/auth/setup/validate"),
-        setupToken("platform.auth.setup.totp.init.v1", "POST", "/api/platform/auth/setup/totp/init"),
-        setupToken("platform.auth.setup.complete.v1", "POST", "/api/platform/auth/setup/complete"));
+        new EndpointRouteDeclaration("platform-admin", "platform.bootstrap.status.v1", "GET",
+            "/api/platform/bootstrap/status", AuthenticationMode.ANONYMOUS));
 
     private ApprovedOpenEndpoints() {
     }
@@ -47,13 +40,5 @@ public final class ApprovedOpenEndpoints {
      */
     public static Set<EndpointRouteDeclaration> all() {
         return APPROVED;
-    }
-
-    private static EndpointRouteDeclaration anonymous(String endpointId, String method, String path) {
-        return new EndpointRouteDeclaration(PLATFORM_ADMIN, endpointId, method, path, AuthenticationMode.ANONYMOUS);
-    }
-
-    private static EndpointRouteDeclaration setupToken(String endpointId, String method, String path) {
-        return new EndpointRouteDeclaration(PLATFORM_ADMIN, endpointId, method, path, AuthenticationMode.SETUP_TOKEN);
     }
 }

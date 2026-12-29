@@ -51,6 +51,7 @@ import io.jsonwebtoken.io.AbstractDeserializer;
 import io.jsonwebtoken.security.SignatureException;
 import io.runtime.sdk.capability.IdentityAccountCapability;
 import io.runtime.sdk.capability.JwtIssuerCapability;
+import io.runtime.sdk.capability.JwtIssuerCapability.AuthenticationContext;
 import io.runtime.sdk.capability.TenantAccessCapability;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.core.TokenStreamFactory;
@@ -201,13 +202,8 @@ public class JwtValidator {
         boolean bootstrapSession = user.getTokenType() == TokenType.BOOTSTRAP_SETUP;
         if (bootstrapSession) {
             nameTheBootstrapSession(claims, user);
-        } else if (user.getTokenRole() == TokenRole.PLATFORM_ADMIN && namesATenant(claims)) {
-            // Who administers the platform and also works for a tenant signs in there (super-admin BRX-SA-AUTH-001). The
-            // platform signs no such token, so its key was used elsewhere, or the issuer has a defect.
-            logger.warn("A platform administrator's token names a tenant, a member or a principal, sub={}",
-                    claims.getSubject());
-            throw new JwtValidationException("A platform administrator's token names no tenant, member or principal",
-                    JwtValidationException.Reason.INVALID);
+        } else if (user.getTokenRole() == TokenRole.PLATFORM_ADMIN) {
+            requirePlatformLogin(claims);
         }
 
         // Actor claims (mid/mtype)
@@ -237,10 +233,6 @@ public class JwtValidator {
         if (actionsObj instanceof List) {
             user.setAllowedActions((List<String>) actionsObj);
         }
-
-        // P1-5: platform_role claim — present only for Platform Admin tokens.
-        String platformRole = claims.get("platform_role", String.class);
-        user.setPlatformRole(platformRole);
 
         // A3: every token but the bootstrap session names its identity and that identity's token version, which a new
         // password raises. A bootstrap session has no identity behind it (super-admin 4.0.1 BRX-SA-BOOT-003): its
@@ -331,6 +323,29 @@ public class JwtValidator {
                     JwtValidationException.Reason.INVALID);
         }
         user.setUserId(session);
+    }
+
+    /**
+     * A platform administrator's token is for no tenant (super-admin {@code BRX-SA-AUTH-001}): who administers the
+     * platform and also works for a tenant signs in there. And it comes from a login with a passkey, whose key it names
+     * (root S-19, super-admin {@code BRX-SA-AUTH-003}; RFC 8176). The platform signs no other. One that is not so was
+     * signed by the version that still took a password, or the key was used elsewhere, or the issuer has a defect.
+     */
+    private static void requirePlatformLogin(Claims claims) throws JwtValidationException {
+        if (namesATenant(claims)) {
+            logger.warn("A platform administrator's token names a tenant, a member or a principal, sub={}",
+                    claims.getSubject());
+            throw new JwtValidationException("A platform administrator's token names no tenant, member or principal",
+                    JwtValidationException.Reason.INVALID);
+        }
+        boolean namesItsKey = claims.get("amr") instanceof List<?> methods
+                && (methods.contains("hwk") || methods.contains("swk"));
+        if (!namesItsKey || !AuthenticationContext.PHISHING_RESISTANT.equals(claims.get("acr"))) {
+            logger.warn("A platform administrator's token is not from a login with a passkey, sub={}",
+                    claims.getSubject());
+            throw new JwtValidationException("A platform administrator's token is from a login with a passkey",
+                    JwtValidationException.Reason.INVALID);
+        }
     }
 
     private static boolean namesATenant(Claims claims) {

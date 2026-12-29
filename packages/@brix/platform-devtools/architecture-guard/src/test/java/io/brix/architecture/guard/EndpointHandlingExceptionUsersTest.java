@@ -38,12 +38,9 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code BrixException} whose code declares its category, and the runtime answers it by that category (root
  * BRX-RS-MANIFEST-021, BRX-RS-ERROR-018, BRX-RS-ERROR-019).
  *
- * <p>Three main sources name it. The class itself and the runtime's answer to it, which keeps the status its thrower
- * gives, stay until 4.0.0 removes the class (root BRX-RS-CAP-022, BRX-RS-CAP-023). platform-admin's
- * {@code PlatformEndpointErrors} builds it for the old platform login, TOTP login and setup endpoints, whose three
- * handlers are the only other main sources that name that class; identity-auth M1 slice 4 deletes them all
- * (exemption EX-2026-002). Both lists only shrink. Test code may name either class: the runtime's tests answer the
- * exception.</p>
+ * <p>Two main sources name it: the class itself and the runtime's answer to it, which keeps the status its thrower
+ * gives. They stay until 4.0.0 removes the class (root BRX-RS-CAP-022, BRX-RS-CAP-023). The list only shrinks. Test
+ * code may name the class: the runtime's tests answer the exception.</p>
  *
  * <p>The check reads every {@code src/main/java} source of the repository without its comments and strings, like
  * {@link RepositoryGuardProfilesTest}; build output, dependencies and hidden directories hold none. A source names a
@@ -54,46 +51,22 @@ class EndpointHandlingExceptionUsersTest {
 
     private static final String RUNTIME = "packages/@brix/runtime-sdk/";
 
-    private static final String OLD_LOGIN =
-        "packages/@brix/platform-commons/packages/server/platform-admin/src/main/java/io/brix/platform/admin/handler/";
-
     /** The main sources that name {@code EndpointHandlingException}. */
     private static final Set<String> NAME_THE_EXCEPTION = Set.of(
         RUNTIME + "runtime-sdk-api/src/main/java/io/runtime/sdk/plugin/EndpointHandlingException.java",
-        RUNTIME + "runtime-orchestrator/src/main/java/io/runtime/orchestrator/endpoint/EndpointFailures.java",
-        OLD_LOGIN + "PlatformEndpointErrors.java");
-
-    /** The main sources that name {@code PlatformEndpointErrors}: the class and the three handlers it answers for. */
-    private static final Set<String> NAME_THE_OLD_TABLE = Set.of(
-        OLD_LOGIN + "PlatformEndpointErrors.java",
-        OLD_LOGIN + "PlatformLoginHandler.java",
-        OLD_LOGIN + "PlatformTotpLoginHandler.java",
-        OLD_LOGIN + "CompletePlatformSetupHandler.java");
+        RUNTIME + "runtime-orchestrator/src/main/java/io/runtime/orchestrator/endpoint/EndpointFailures.java");
 
     private static final Set<String> NOT_SOURCES = Set.of("target", "node_modules");
 
     @Test
-    @DisplayName("Only the class, the runtime's answer to it and the old login's table name EndpointHandlingException")
-    void onlyTheClassTheRuntimesAnswerAndTheOldLoginsTableNameTheException() {
+    @DisplayName("Only the class and the runtime's answer to it name EndpointHandlingException")
+    void onlyTheClassAndTheRuntimesAnswerNameTheException() {
         assertEquals(new TreeSet<>(NAME_THE_EXCEPTION),
             mainSourcesNaming(RepositoryGuardProfilesTest.repositoryRoot(), "EndpointHandlingException"),
             "EndpointHandlingException is deprecated for removal in 4.0.0 (D264): a handler throws a BrixException "
                 + "whose ErrorCode declares its category, and the runtime answers it by that category (root "
-                + "BRX-RS-MANIFEST-021, BRX-RS-ERROR-019; see the Endpoints guide). Only the class, the runtime's "
-                + "answer to it and the old login's table (D262, EX-2026-002) name it; take a source that stops naming "
-                + "it off this list, which only shrinks");
-    }
-
-    @Test
-    @DisplayName("Only the old platform login, TOTP login and setup handlers use the old login's table")
-    void onlyTheOldLoginTotpLoginAndSetupHandlersUseTheOldTable() {
-        assertEquals(new TreeSet<>(NAME_THE_OLD_TABLE),
-            mainSourcesNaming(RepositoryGuardProfilesTest.repositoryRoot(), "PlatformEndpointErrors"),
-            "PlatformEndpointErrors gives the old platform login, TOTP login and setup endpoints their status "
-                + "until identity-auth M1 slice 4 deletes them (D262, EX-2026-002); every other platform-admin "
-                + "handler throws a BrixException whose code declares its category, such as "
-                + "PlatformAdminEndpointException. Take a source that stops naming it off this list, which only "
-                + "shrinks");
+                + "BRX-RS-MANIFEST-021, BRX-RS-ERROR-019; see the Endpoints guide). Only the class and the runtime's "
+                + "answer to it name it; take a source that stops naming it off this list, which only shrinks");
     }
 
     @Test

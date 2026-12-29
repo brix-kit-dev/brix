@@ -30,8 +30,6 @@ import io.runtime.sdk.capability.JwtIssuerCapability.AuthenticationContext;
 import io.runtime.sdk.capability.JwtIssuerCapability.BootstrapSetupTokenRequest;
 import io.runtime.sdk.capability.JwtIssuerCapability.IdentityTokenRequest;
 import io.runtime.sdk.capability.JwtIssuerCapability.PlatformAccessTokenRequest;
-import io.runtime.sdk.capability.JwtIssuerCapability.PlatformAdminTokenRequest;
-import io.runtime.sdk.capability.JwtIssuerCapability.PlatformMfaChallengeTokenRequest;
 import io.runtime.sdk.capability.TenantAccessCapability.DiscoveryContext;
 import io.runtime.sdk.capability.TenantAccessCapability.DiscoveryContext.Purpose;
 
@@ -65,13 +63,12 @@ class AccessContractsTest {
     void theIdentityModuleTakesNoPasswordOutsideACredentialSetup() {
         assertEquals(List.of("addPlatformPasskey(String, NewPlatformPasskey, String)", "beginTotpEnrollment(String)",
             "completeCredentialSetup(String, String, String)",
-            "completePlatformLogin(Long, String, int, int, String)",
             "completePlatformPasskeyLogin(PlatformPasskeyUse)", "completePlatformSetup(PlatformSetupCompletion)",
-            "decidePlatformLogin(Long, boolean, int, int, String)", "findActivePlatformAdmin(Long)",
+            "findActivePlatformAdmin(Long)",
             "findCredentialSetup(String)", "findIdentityByEmail(String)", "findIdentityById(Long)",
             "findPlatformAccount(String)", "findPlatformPasskey(String)",
             "getTokenVersion(Long)", "isTotpEnabled(Long)", "newPlatformRecoveryCodes()",
-            "openPlatformSetup(String, String, String)", "platformLoginLockedUntil(Long)",
+            "openPlatformSetup(String, String, String)",
             "recordPlatformLoginRefusal(String, PlatformLoginRefusal, String)",
             "recordPlatformSessionEnd(Long, PlatformSessionEnd, String)",
             "rejectNewPassword(Long, String)", "removePlatformPasskey(String, String, String)",
@@ -83,13 +80,11 @@ class AccessContractsTest {
 
     @Test
     void everyKindOfTokenIsIssuedInOneWay() {
-        assertEquals(List.of("getAccessTokenExpirationSeconds()", "getIdentityTokenExpirationSeconds()",
-            "issueActorAccessToken(ActorTokenRequest, AuthenticationContext)",
+        assertEquals(List.of("issueActorAccessToken(ActorTokenRequest, AuthenticationContext)",
             "issueBootstrapSetupToken(BootstrapSetupTokenRequest)", "issueIdentityToken(IdentityTokenRequest)",
             "issueOidcIdToken(OidcIdTokenRequest)",
             "issuePlatformAccessToken(PlatformAccessTokenRequest, AuthenticationContext)",
-            "issuePlatformAdminToken(PlatformAdminTokenRequest)",
-            "issuePlatformMfaChallengeToken(PlatformMfaChallengeTokenRequest)", "publicJwkSet()"),
+            "publicJwkSet()"),
             signatures(JwtIssuerCapability.class));
         assertEquals(List.of("issuePlatformAccessToken"), Arrays.stream(JwtIssuerCapability.class.getMethods())
             .filter(Method::isDefault).map(Method::getName).toList(),
@@ -158,8 +153,6 @@ class AccessContractsTest {
             List.of("identityId", "tenantId", "memberId", "memberType", "roles", "contextId"),
             IdentityTokenRequest.class, List.of("identityId"),
             PlatformAccessTokenRequest.class, List.of("identityId", "platformRole"),
-            PlatformAdminTokenRequest.class, List.of("adminId", "identityId", "adminRole", "permissions"),
-            PlatformMfaChallengeTokenRequest.class, List.of("adminId", "identityId", "adminRole"),
             BootstrapSetupTokenRequest.class, List.of("bootstrapAdminId", "identityId", "permissions", "jti"));
 
         List<String> incomplete = new ArrayList<>();

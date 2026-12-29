@@ -23,16 +23,10 @@ internalContracts:
       privilegeAllowlistRef: platform-admin.bootstrap-administration
     - contractId: brix.internal.platform.identity-administration
       contractType: io.brix.platform.identity.internal.PlatformIdentityAdministration
-      # 1.1.0 (standard-link plan point 45c-4, D289): a setup link that does not work is refused with its own exception.
-      versionRange: ">=1.1.0 <2.0.0"
+      # 2.0.0: only the list of the administrators is left; they set up and sign in at the identity protocol surface.
+      versionRange: ">=2.0.0 <3.0.0"
       required: true
       privilegeAllowlistRef: platform-admin.identity-administration
-    - contractId: brix.internal.platform.auth-flow
-      contractType: io.runtime.sdk.capability.AuthFlowCapability
-      # 3.0.0 (convergence list point 45q-2, D331): only the two steps of the platform console's own login are left.
-      versionRange: ">=3.0.0 <4.0.0"
-      required: true
-      privilegeAllowlistRef: platform-admin.auth-flow
     # super-admin §5, §6 and multi-tenant T-3: the console's audit query and the audit of
     # platform-admin's own writes go through the platform audit owner.
     - contractId: brix.internal.platform.audit
@@ -45,7 +39,6 @@ privileges:
     - platform-admin.tenant-administration
     - platform-admin.bootstrap-administration
     - platform-admin.identity-administration
-    - platform-admin.auth-flow
     - platform-admin.platform-audit
 endpoints:
   provides:
@@ -61,7 +54,7 @@ endpoints:
         schemaRef: brix://schemas/platform-admin/bootstrap-status/2.0.0
       handlerId: platform.bootstrap.status
       # The runtime serves an endpoint without a verified caller only when the platform has approved it (root
-      # BRX-RS-SECURITY-001): its ApprovedOpenEndpoints lists this one and the five below that are not `required`.
+      # BRX-RS-SECURITY-001): its ApprovedOpenEndpoints lists this one alone.
       authentication:
         mode: anonymous
         policyRef: approved-anonymous
@@ -104,112 +97,6 @@ endpoints:
         mode: required
         retentionPolicyRef: idempotency-24h
         writeContract: brix.internal.platform.bootstrap-administration
-    - endpointId: platform.auth.setup.validate.v1
-      transport: http
-      method: GET
-      path: /api/platform/auth/setup/validate
-      # The query names the setup link's token, which the identity owner checks; a link that does not work is the
-      # caller's mistake, 400 platform-admin.setup_link_invalid (convergence list point 45k-1).
-      request:
-        schemaRef: brix://schemas/platform-admin/platform-setup-validate-request/1.0.0
-      response:
-        schemaRef: brix://schemas/platform-admin/platform-setup-validate-response/1.0.0
-      handlerId: platform.auth.setup.validate
-      authentication:
-        mode: setup-token
-        policyRef: platform-setup-token
-      authorization:
-        resourcePolicyRef: request-credential
-      tenantContext:
-        mode: forbidden
-      timeout:
-        policyRef: interactive-read
-      idempotency:
-        mode: not-applicable
-    - endpointId: platform.auth.setup.totp.init.v1
-      transport: http
-      method: POST
-      path: /api/platform/auth/setup/totp/init
-      request:
-        schemaRef: brix://schemas/platform-admin/platform-setup-totp-init-request/1.0.0
-      response:
-        schemaRef: brix://schemas/platform-admin/platform-setup-totp-init-response/1.0.0
-      handlerId: platform.auth.setup.totp.init
-      authentication:
-        mode: setup-token
-        policyRef: platform-setup-token
-      authorization:
-        resourcePolicyRef: request-credential
-      tenantContext:
-        mode: forbidden
-      timeout:
-        policyRef: interactive-write
-      # Operational endpoints have no result replay yet (root BRX-RS-MANIFEST-018; standard-link plan point 10b): the
-      # handler is idempotent by its business key.
-      idempotency:
-        mode: not-applicable
-    - endpointId: platform.auth.setup.complete.v1
-      transport: http
-      method: POST
-      path: /api/platform/auth/setup/complete
-      request:
-        schemaRef: brix://schemas/platform-admin/platform-setup-complete-request/1.0.0
-      response:
-        schemaRef: brix://schemas/platform-admin/platform-setup-complete-response/1.0.0
-      handlerId: platform.auth.setup.complete
-      authentication:
-        mode: setup-token
-        policyRef: platform-setup-token
-      authorization:
-        resourcePolicyRef: request-credential
-      tenantContext:
-        mode: forbidden
-      timeout:
-        policyRef: interactive-write
-      # Operational endpoints have no result replay yet (root BRX-RS-MANIFEST-018; standard-link plan point 10b): the
-      # handler is idempotent by its business key.
-      idempotency:
-        mode: not-applicable
-    - endpointId: platform.auth.login.v1
-      transport: http
-      method: POST
-      path: /api/platform/auth/login
-      request:
-        schemaRef: brix://schemas/platform-admin/platform-login-request/1.0.0
-      response:
-        schemaRef: brix://schemas/platform-admin/platform-login-response/1.0.0
-      handlerId: platform.auth.login
-      authentication:
-        mode: anonymous
-        policyRef: approved-anonymous
-      authorization:
-        resourcePolicyRef: request-credential
-      tenantContext:
-        mode: forbidden
-      timeout:
-        policyRef: interactive-write
-      idempotency:
-        mode: not-applicable
-    - endpointId: platform.auth.login.totp.v1
-      transport: http
-      method: POST
-      path: /api/platform/auth/login/totp
-      request:
-        schemaRef: brix://schemas/platform-admin/platform-login-totp-request/1.0.0
-      response:
-        schemaRef: brix://schemas/platform-admin/platform-login-response/1.0.0
-      handlerId: platform.auth.login.totp
-      authentication:
-        mode: anonymous
-        policyRef: approved-anonymous
-      authorization:
-        resourcePolicyRef: request-credential
-      tenantContext:
-        mode: forbidden
-      timeout:
-        policyRef: interactive-write
-      idempotency:
-        mode: not-applicable
     - endpointId: platform.admins.list.v1
       transport: http
       method: GET

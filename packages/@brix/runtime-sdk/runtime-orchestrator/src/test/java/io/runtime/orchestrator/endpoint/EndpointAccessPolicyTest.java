@@ -81,8 +81,6 @@ class EndpointAccessPolicyTest {
             Arguments.of("authentication.mode", null, PERMISSION, NO_TENANT),
             Arguments.of("authentication.policyRef", Map.of("mode", "required"), PERMISSION, NO_TENANT),
             Arguments.of("authentication.policyRef", Map.of("mode", "anonymous"), PUBLIC_DATA, NO_TENANT),
-            Arguments.of("authentication.policyRef", Map.of("mode", "setup-token"),
-                Map.of("resourcePolicyRef", "request-credential"), NO_TENANT),
             Arguments.of("authorization.decision", PLATFORM_TOKEN,
                 Map.of("permissions", List.of("p"), "resourcePolicyRef", "granted-scope"), NO_TENANT),
             Arguments.of("authorization.permissions", PLATFORM_TOKEN,
@@ -108,6 +106,11 @@ class EndpointAccessPolicyTest {
         return Stream.of(
             Arguments.of("authentication.mode 'requried'", Map.of("mode", "requried", "policyRef", "platform-token"),
                 PERMISSION, NO_TENANT),
+            // The older setup of a platform administrator, which took its one-time token as a field of its request. It
+            // went with identity-auth M1 slice 4: a setup is the identity protocol surface's.
+            Arguments.of("authentication.mode 'setup-token'",
+                Map.of("mode", "setup-token", "policyRef", "platform-setup-token"),
+                Map.of("resourcePolicyRef", "request-credential"), NO_TENANT),
             Arguments.of("authentication.policyRef 'interactive-read'", required("interactive-read"), PERMISSION,
                 NO_TENANT),
             Arguments.of("authentication.policyRef ' platform-token'", required(" platform-token"), PERMISSION,
@@ -158,7 +161,8 @@ class EndpointAccessPolicyTest {
             }
         }
         assertEquals(Set.of(TokenPolicy.APPROVED_ANONYMOUS), policiesOf(AuthenticationMode.ANONYMOUS));
-        assertEquals(Set.of(TokenPolicy.PLATFORM_SETUP_TOKEN), policiesOf(AuthenticationMode.SETUP_TOKEN));
+        assertEquals(List.of(AuthenticationMode.REQUIRED, AuthenticationMode.ANONYMOUS),
+            List.of(AuthenticationMode.values()));
     }
 
     private static Set<TokenPolicy> policiesOf(AuthenticationMode mode) {
@@ -190,8 +194,8 @@ class EndpointAccessPolicyTest {
             ResourcePolicy.GRANTED_SCOPE, Set.of(TokenPolicy.PLATFORM_TOKEN, TokenPolicy.TENANT_ACTOR,
                 TokenPolicy.TENANT_SUBJECT, TokenPolicy.BOOTSTRAP_SETUP),
             ResourcePolicy.PUBLIC_DATA, Set.of(TokenPolicy.APPROVED_ANONYMOUS, TokenPolicy.TENANT_SUBJECT),
-            ResourcePolicy.REQUEST_CREDENTIAL, Set.of(TokenPolicy.APPROVED_ANONYMOUS,
-                TokenPolicy.PLATFORM_SETUP_TOKEN, TokenPolicy.IDENTITY_TOKEN)), accepted);
+            ResourcePolicy.REQUEST_CREDENTIAL, Set.of(TokenPolicy.APPROVED_ANONYMOUS, TokenPolicy.IDENTITY_TOKEN)),
+            accepted);
     }
 
     private static Map<String, Object> tenantContextOf(TokenPolicy token) {

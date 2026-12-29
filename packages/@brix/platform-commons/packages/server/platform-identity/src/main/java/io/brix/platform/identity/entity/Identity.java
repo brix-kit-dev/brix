@@ -51,12 +51,10 @@ import jakarta.persistence.UniqueConstraint;
  *   <li>Password stored as secure hash (bcrypt/Argon2)</li>
  * </ul>
  *
- * <h3>Security Considerations</h3>
- * <ul>
- *   <li>Password hash must use strong algorithm (bcrypt recommended)</li>
- *   <li>Email verification required for activation</li>
- *   <li>Failed login tracking for brute force protection</li>
- * </ul>
+ * <h3>Columns nobody reads any more</h3>
+ * <p>{@code email_verified}, {@code password_must_change}, and {@code failed_login_count} and {@code locked_until} of the
+ * platform administrators' login with a password, which is gone. They stay in the table for the version before this one
+ * (root {@code BRX-RS-HOST-013}).</p>
  *
  * @author Brix Platform Team
  * @since 3.1.0
@@ -69,9 +67,7 @@ import jakarta.persistence.UniqueConstraint;
         @UniqueConstraint(name = "uk_sys_identity_email", columnNames = "email")
     },
     indexes = {
-        @Index(name = "idx_sys_identity_status", columnList = "status"),
-        @Index(name = "idx_sys_identity_email_verified", columnList = "email_verified"),
-        @Index(name = "idx_sys_identity_last_login", columnList = "last_login_at DESC")
+        @Index(name = "idx_sys_identity_status", columnList = "status")
     }
 )
 public class Identity {
@@ -128,23 +124,6 @@ public class Identity {
     private IdentityStatus status = IdentityStatus.PENDING_SETUP;
 
     /**
-     * Whether email has been verified.
-     *
-     * <p>Accounts with unverified email may have limited capabilities.
-     */
-    @Column(name = "email_verified", nullable = false)
-    private boolean emailVerified = false;
-
-    /**
-     * Whether the identity must set a new password before it can log in: while it is {@code true}, the hosted login
-     * and the platform console's login stop after the password. A credential setup clears it. Nothing sets it today.
-     *
-     * @since 3.2.0
-     */
-    @Column(name = "password_must_change", nullable = false)
-    private boolean passwordMustChange = false;
-
-    /**
      * Token version for per-user JWT invalidation (A3 security baseline).
      *
      * <p>Incremented on every password change. The JWT {@code tv} claim must
@@ -157,36 +136,11 @@ public class Identity {
     private long tokenVersion = 1L;
 
     /**
-     * When a login at the platform console last succeeded, see {@link #recordSuccessfulLogin} and
-     * {@link #recordPasskeyLogin}.
-     * Kept for security monitoring; no code decides by it.
+     * When a login at the platform console last succeeded, see {@link #recordPasskeyLogin}. Kept for security
+     * monitoring; no code decides by it.
      */
     @Column(name = "last_login_at")
     private OffsetDateTime lastLoginAt;
-
-    /**
-     * Failed logins at the platform console's own login, by a wrong password or a wrong code, since the last one that
-     * got through both of its steps.
-     *
-     * <p>At the configured threshold (default: 5) that login is locked for a while via {@link #lockedUntil};
-     * once the lock has run out, the count starts anew.
-     *
-     * @since 3.2.0 (V015)
-     */
-    @Column(name = "failed_login_count", nullable = false)
-    private int failedLoginCount = 0;
-
-    /**
-     * Until when the platform console's own login is locked after too many failures.
-     *
-     * <p>NULL means it is not locked. If {@code now() < lockedUntil}, that login MUST be refused, whether the password
-     * or code was right or not. The lock is not a status of the identity: the other entries do not look at it (root
-     * {@code BRX-RS-SECURITY-014}).
-     *
-     * @since 3.2.0 (V015)
-     */
-    @Column(name = "locked_until")
-    private OffsetDateTime lockedUntil;
 
     /**
      * IPv4 or IPv6 address of the last successful login.
@@ -200,7 +154,7 @@ public class Identity {
     private String lastLoginIp;
 
     /**
-     * Encrypted TOTP secret used by platform setup and login flows.
+     * Encrypted TOTP secret of the staff login's second factor.
      *
      * <p>Stored encrypted by the auth capability. Plaintext secrets must never
      * be logged, returned, or exposed through DTOs.</p>
@@ -280,27 +234,7 @@ public class Identity {
     // ========================================================================
 
     /**
-     * Marks email as verified and activates account if pending.
-     */
-    public void verifyEmail() {
-        this.emailVerified = true;
-    }
-
-    /**
-     * Records a platform login that got through both steps, with IP tracking, and clears the failures before it.
-     *
-     * @param ipAddress the remote IP address of the client (may be null)
-     * @since 3.2.0
-     */
-    public void recordSuccessfulLogin(String ipAddress) {
-        this.lastLoginAt = OffsetDateTime.now();
-        this.lastLoginIp = ipAddress;
-        clearFailedLogins();
-    }
-
-    /**
-     * Records a platform login with a passkey, with IP tracking. The failures of the login with the password and its
-     * lock stay: the passkey does not tell who tried those passwords.
+     * Records a platform login with a passkey, with IP tracking.
      *
      * @param ipAddress the remote IP address of the client (may be null)
      * @since 3.4.0
@@ -308,64 +242,6 @@ public class Identity {
     public void recordPasskeyLogin(String ipAddress) {
         this.lastLoginAt = OffsetDateTime.now();
         this.lastLoginIp = ipAddress;
-    }
-
-    /**
-     * Starts the count of failed platform logins anew and ends their lock: after a successful login, and when a setup
-     * gives the identity new credentials, which the failures with the old ones do not concern.
-     *
-     * @since 3.3.0
-     */
-    public void clearFailedLogins() {
-        this.failedLoginCount = 0;
-        this.lockedUntil = null;
-    }
-
-    /**
-     * Returns {@code true} while the platform login is locked after too many failures.
-     *
-     * @since 3.3.0
-     */
-    public boolean isPlatformLoginLocked() {
-        return lockedUntil != null && OffsetDateTime.now().isBefore(lockedUntil);
-    }
-
-    /**
-     * Counts a failed platform login and locks that login when the threshold is reached. The status stays as it is.
-     *
-     * @param maxAttempts  number of failures before the lock (e.g. 5)
-     * @param lockMinutes  how long the lock lasts in minutes (e.g. 15)
-     * @since 3.2.0
-     */
-    public void recordFailedLogin(int maxAttempts, int lockMinutes) {
-        if (status == IdentityStatus.LOCKED) {
-            // An operator has locked the account: a login that was already on its way leaves it as the operator did.
-            return;
-        }
-        if (lockedUntil != null && !isPlatformLoginLocked()) {
-            // The last lock has run out: these failures are over.
-            clearFailedLogins();
-        }
-        this.failedLoginCount++;
-        if (this.failedLoginCount >= maxAttempts) {
-            this.lockedUntil = OffsetDateTime.now().plusMinutes(lockMinutes);
-        }
-    }
-
-    /**
-     * Uses up the time step of a TOTP code (RFC 6238 §5.2): a code works once, and none before it does any more. The
-     * identity's row must be locked, or two uses of one code both find it unused.
-     *
-     * @param step matched RFC 6238 time step
-     * @return whether the step is later than the last one used
-     * @since 3.3.0
-     */
-    public boolean useTotpStep(long step) {
-        if (mfaLastUsedStep != null && step <= mfaLastUsedStep) {
-            return false;
-        }
-        this.mfaLastUsedStep = step;
-        return true;
     }
 
     // ========================================================================
@@ -412,22 +288,6 @@ public class Identity {
         this.status = status;
     }
 
-    public boolean isEmailVerified() {
-        return emailVerified;
-    }
-
-    public void setEmailVerified(boolean emailVerified) {
-        this.emailVerified = emailVerified;
-    }
-
-    public boolean isPasswordMustChange() {
-        return passwordMustChange;
-    }
-
-    public void setPasswordMustChange(boolean passwordMustChange) {
-        this.passwordMustChange = passwordMustChange;
-    }
-
     public long getTokenVersion() {
         return tokenVersion;
     }
@@ -442,22 +302,6 @@ public class Identity {
 
     public void setLastLoginAt(OffsetDateTime lastLoginAt) {
         this.lastLoginAt = lastLoginAt;
-    }
-
-    public int getFailedLoginCount() {
-        return failedLoginCount;
-    }
-
-    public void setFailedLoginCount(int failedLoginCount) {
-        this.failedLoginCount = failedLoginCount;
-    }
-
-    public OffsetDateTime getLockedUntil() {
-        return lockedUntil;
-    }
-
-    public void setLockedUntil(OffsetDateTime lockedUntil) {
-        this.lockedUntil = lockedUntil;
     }
 
     public String getLastLoginIp() {
@@ -540,8 +384,6 @@ public class Identity {
                ", email='" + email + '\'' +
                ", username='" + username + '\'' +
                ", status=" + status +
-               ", emailVerified=" + emailVerified +
-               ", passwordMustChange=" + passwordMustChange +
                '}';
     }
 }

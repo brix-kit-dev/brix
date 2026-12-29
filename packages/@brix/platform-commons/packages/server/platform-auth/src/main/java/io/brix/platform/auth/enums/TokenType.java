@@ -26,7 +26,6 @@ package io.brix.platform.auth.enums;
  *   <li>{@link #ACCESS} — 完整访问令牌，含 tid/mid 或 pid，可访问业务 API</li>
  *   <li>{@link #IDENTITY} — 临时身份令牌（5min），仅含 sub，只在认证服务内部使用</li>
  *   <li>{@link #BOOTSTRAP_SETUP} — dedicated first-admin setup token</li>
- *   <li>{@link #MFA_CHALLENGE} — password-verified platform MFA challenge token</li>
  * </ul>
  *
  * @author Brix Platform Team
@@ -49,11 +48,8 @@ public enum TokenType {
      */
     IDENTITY("identity"),
 
-    /** Dedicated Bootstrap Setup token, not a PLATFORM login token. */
-    BOOTSTRAP_SETUP("BOOTSTRAP_SETUP"),
-
-    /** Short-lived platform-admin MFA challenge token. */
-    MFA_CHALLENGE("mfa_challenge");
+    /** Dedicated Bootstrap Setup token, not a platform administrator's. */
+    BOOTSTRAP_SETUP("BOOTSTRAP_SETUP");
 
     private final String value;
 

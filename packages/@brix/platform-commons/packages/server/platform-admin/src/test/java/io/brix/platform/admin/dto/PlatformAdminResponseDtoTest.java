@@ -34,59 +34,6 @@ class PlatformAdminResponseDtoTest {
     }
 
     @Test
-    void setupValidateResponseCarriesExplicitValidFlagAndNoSetupToken() throws Exception {
-        PlatformSetupValidateResponse response = new PlatformSetupValidateResponse(
-                true,
-                974180454301175808L,
-                "root-admin@example.invalid",
-                "root-admin",
-                "INITIAL_SETUP",
-                OffsetDateTime.parse("2026-05-23T08:58:15.200589Z"));
-
-        JsonNode json = objectMapper.readTree(objectMapper.writeValueAsString(response));
-
-        assertTrue(json.get("valid").asBoolean());
-        assertEquals("974180454301175808", json.get("identityId").asString());
-        assertFalse(json.get("identityId").isNumber());
-        assertFalse(json.has("setupToken"));
-        assertFalse(json.has("setupUrl"));
-        assertFalse(json.has("token"));
-    }
-
-    @Test
-    void setupCompleteResponseContainsOnlyActivationStatus() throws Exception {
-        PlatformSetupCompleteResponse response = new PlatformSetupCompleteResponse(true);
-
-        JsonNode json = objectMapper.readTree(objectMapper.writeValueAsString(response));
-
-        assertTrue(json.get("activated").asBoolean());
-        assertFalse(json.has("setupToken"));
-        assertFalse(json.has("setupUrl"));
-        assertFalse(json.has("token"));
-    }
-
-    @Test
-    void setupRequestDtosUseNeutralTokenJsonField() throws Exception {
-        PlatformSetupTotpInitRequest initRequest = objectMapper.readValue(
-                "{\"token\":\"setup-token\"}",
-                PlatformSetupTotpInitRequest.class);
-        PlatformSetupCompleteRequest completeRequest = objectMapper.readValue(
-                "{\"token\":\"setup-token\",\"challengeId\":\"challenge-id\","
-                        + "\"password\":\"StrongPassword!2026\",\"totpCode\":\"123456\"}",
-                PlatformSetupCompleteRequest.class);
-
-        JsonNode initJson = objectMapper.readTree(objectMapper.writeValueAsString(initRequest));
-        JsonNode completeJson = objectMapper.readTree(objectMapper.writeValueAsString(completeRequest));
-
-        assertEquals("setup-token", initRequest.setupToken());
-        assertEquals("setup-token", completeRequest.setupToken());
-        assertEquals("setup-token", initJson.get("token").asString());
-        assertEquals("setup-token", completeJson.get("token").asString());
-        assertFalse(initJson.has("setupToken"));
-        assertFalse(completeJson.has("setupToken"));
-    }
-
-    @Test
     void platformAdminDtoSerializesSnowflakeIdsAsStrings() throws Exception {
         PlatformAdminDto response = new PlatformAdminDto(
                 976369206184382464L,

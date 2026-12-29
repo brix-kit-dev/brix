@@ -7,10 +7,12 @@
 package io.runtime.orchestrator.endpoint;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -79,23 +81,24 @@ class EndpointRouteValidatorTest {
 
     @Test
     void anEndpointWithoutAVerifiedCallerIsServedOnlyAsThePlatformApprovedIt() {
-        // Root BRX-RS-SECURITY-001, S-1; standard-link plan D300.
-        String login = "platform.auth.login.v1";
-        String path = "/api/platform/auth/login";
-        assertTrue(ApprovedOpenEndpoints.all().contains(
-            new EndpointRouteDeclaration("platform-admin", login, "POST", path, AuthenticationMode.ANONYMOUS)));
+        // Root BRX-RS-SECURITY-001, S-1; standard-link plan D300. One is approved, written out: whether the platform
+        // still waits for its first administrator (super-admin §6). A second one is a security decision.
+        String status = "platform.bootstrap.status.v1";
+        String path = "/api/platform/bootstrap/status";
+        assertEquals(Set.of(
+            new EndpointRouteDeclaration("platform-admin", status, "GET", path, AuthenticationMode.ANONYMOUS)),
+            ApprovedOpenEndpoints.all());
         assertDoesNotThrow(() -> EndpointRouteValidator.validateOpenRoutes(ApprovedOpenEndpoints.all()));
         assertDoesNotThrow(() -> EndpointRouteValidator.validateOpenRoutes(List.of(
             route("plugin-a", "plugin.read", "GET", "/api/items"))));
 
         for (EndpointRouteDeclaration other : List.of(
-                new EndpointRouteDeclaration("plugin-a", login, "POST", path, AuthenticationMode.ANONYMOUS),
-                new EndpointRouteDeclaration("platform-admin", "platform.auth.login.v2", "POST", path,
+                new EndpointRouteDeclaration("plugin-a", status, "GET", path, AuthenticationMode.ANONYMOUS),
+                new EndpointRouteDeclaration("platform-admin", "platform.bootstrap.status.v2", "GET", path,
                     AuthenticationMode.ANONYMOUS),
-                new EndpointRouteDeclaration("platform-admin", login, "PUT", path, AuthenticationMode.ANONYMOUS),
-                new EndpointRouteDeclaration("platform-admin", login, "POST", path + "/{realm}",
-                    AuthenticationMode.ANONYMOUS),
-                new EndpointRouteDeclaration("platform-admin", login, "POST", path, AuthenticationMode.SETUP_TOKEN))) {
+                new EndpointRouteDeclaration("platform-admin", status, "POST", path, AuthenticationMode.ANONYMOUS),
+                new EndpointRouteDeclaration("platform-admin", status, "GET", path + "/{installation}",
+                    AuthenticationMode.ANONYMOUS))) {
             EndpointDispatchException refused = assertThrows(EndpointDispatchException.class,
                 () -> EndpointRouteValidator.validateOpenRoutes(List.of(other)), other.toString());
             assertTrue(refused.getMessage().contains("authentication.mode=" + other.authentication().value()

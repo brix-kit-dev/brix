@@ -71,7 +71,7 @@ import io.runtime.sdk.capability.JwtIssuerCapability;
  * <ul>
  *   <li>{@code private-key-path} — RS256 PKCS#8 PEM (default {@code classpath:keys/private.pem})</li>
  *   <li>{@code issuer} / {@code audience} — standard JWT claims</li>
- *   <li>{@code access-token-expiration-seconds} (default {@code 3600})</li>
+ *   <li>{@code access-token-expiration-seconds} (default {@code 900}, and never more)</li>
  *   <li>{@code identity-token-expiration-seconds} (default {@code 300})</li>
  * </ul>
  *
@@ -104,7 +104,6 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
     private static final String TOKEN_TYPE_ACCESS = "access";
     private static final String TOKEN_TYPE_IDENTITY = "identity";
     private static final String TOKEN_TYPE_BOOTSTRAP_SETUP = "BOOTSTRAP_SETUP";
-    private static final String TOKEN_TYPE_MFA_CHALLENGE = "mfa_challenge";
 
     private static final String ROLE_ACTOR = "actor";
     private static final String ROLE_PLATFORM_ADMIN = "platform-admin";
@@ -139,7 +138,7 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
                 properties.getPrivateKeyPath(), keyId);
         log.info("[JwtIssuerCapability] config: issuer={}, audience={}, accessExp={}s, identityExp={}s",
                 properties.getIssuer(), properties.getAudience(),
-                properties.getAccessTokenExpirationSeconds(),
+                sessionTokenLifetimeSeconds(),
                 properties.getIdentityTokenExpirationSeconds());
     }
 
@@ -237,48 +236,6 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
     }
 
     @Override
-    public String issuePlatformAdminToken(PlatformAdminTokenRequest request) {
-        Map<String, Object> claims = buildBaseClaims(
-                request.identityId(), request.username(), request.email(),
-                request.tokenVersion(), properties.getAudience());
-        claims.put(CLAIM_TOKEN_TYPE, TOKEN_TYPE_ACCESS);
-        claims.put(CLAIM_ROLE, ROLE_PLATFORM_ADMIN);
-        claims.put(CLAIM_SCOPE, SCOPE_PLATFORM);
-        // Platform admin tokens deliberately carry no tid / mid / pid: no tenant, member or principal context.
-        // The runtime refuses a tenant context on the platform's entries (super-admin BRX-SA-AUTH-001,
-        // BRX-SA-TENANT-002).
-        claims.put("admin_id", String.valueOf(request.adminId()));
-        claims.put("admin_role", request.adminRole());
-        // P1-5: Separate platform_role claim — distinct from generic roles list.
-        // Extracted by JwtValidator into AuthenticatedUser.platformRole.
-        claims.put(CLAIM_PLATFORM_ROLE, request.adminRole());
-        claims.put(CLAIM_ROLES, List.of(request.adminRole()));
-        claims.put(CLAIM_MFA, "TOTP");
-        claims.put(CLAIM_PERMISSIONS, request.permissions());
-        return signToken(claims, properties.getAccessTokenExpirationSeconds());
-    }
-
-    @Override
-    public String issuePlatformMfaChallengeToken(PlatformMfaChallengeTokenRequest request) {
-        if (request == null) {
-            throw new IllegalArgumentException("PlatformMfaChallengeTokenRequest must not be null");
-        }
-        Map<String, Object> claims = buildBaseClaims(
-                request.identityId(), request.username(), request.email(),
-                request.tokenVersion(), properties.getAudience());
-        claims.put(CLAIM_TOKEN_TYPE, TOKEN_TYPE_MFA_CHALLENGE);
-        claims.put(CLAIM_ROLE, ROLE_PLATFORM_ADMIN);
-        claims.put(CLAIM_SCOPE, SCOPE_PLATFORM);
-        claims.put("admin_id", String.valueOf(request.adminId()));
-        claims.put("admin_role", request.adminRole());
-        claims.put(CLAIM_PLATFORM_ROLE, request.adminRole());
-        claims.put(CLAIM_MFA, "PENDING");
-        claims.put(CLAIM_ROLES, List.of(request.adminRole()));
-        claims.put(CLAIM_PERMISSIONS, List.of());
-        return signToken(claims, properties.getIdentityTokenExpirationSeconds());
-    }
-
-    @Override
     public String issueBootstrapSetupToken(BootstrapSetupTokenRequest request) {
         if (request == null) {
             throw new IllegalArgumentException("BootstrapSetupTokenRequest must not be null");
@@ -298,16 +255,6 @@ public class JwtIssuerCapabilityImpl implements JwtIssuerCapability {
         claims.put(CLAIM_ROLES, List.of(PlatformPermissions.BOOTSTRAP_ROLE));
         claims.put(CLAIM_PERMISSIONS, request.permissions());
         return signToken(claims, ttlSeconds);
-    }
-
-    @Override
-    public long getAccessTokenExpirationSeconds() {
-        return properties.getAccessTokenExpirationSeconds();
-    }
-
-    @Override
-    public long getIdentityTokenExpirationSeconds() {
-        return properties.getIdentityTokenExpirationSeconds();
     }
 
     // ==================== Internals ====================

@@ -57,8 +57,7 @@ import io.runtime.sdk.capability.TenantAccessCapability.TenantMembershipRecord;
  * identifier step like a known one and fails the password step with the same error after the
  * same password-hash work. Failed attempts are throttled per account and source, and wrong codes
  * also per identity, wherever they come from: only who knows the password is asked for one (root
- * {@code BRX-RS-SECURITY-014}). They never lock the identity elsewhere, and the lock that failures
- * set on the platform console's login does not keep staff out here. Staff always need
+ * {@code BRX-RS-SECURITY-014}). They never lock the identity. Staff always need
  * the second factor ({@code BRX-IA-MFA-002}). One Actor context is selected automatically;
  * with several, the page chooses with one-time selection tickets (multi-tenant 5.1 §9.3); the
  * stable contextId never reaches the page before tokens exist.</p>

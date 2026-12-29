@@ -52,7 +52,6 @@ import io.runtime.sdk.capability.JwtIssuerCapability.IdentityTokenRequest;
 import io.runtime.sdk.capability.JwtIssuerCapability.IssuedToken;
 import io.runtime.sdk.capability.JwtIssuerCapability.OidcIdTokenRequest;
 import io.runtime.sdk.capability.JwtIssuerCapability.PlatformAccessTokenRequest;
-import io.runtime.sdk.capability.JwtIssuerCapability.PlatformAdminTokenRequest;
 import io.runtime.sdk.capability.TenantAccessCapability;
 
 class JwtIssuerCapabilityImplTest {
@@ -60,30 +59,6 @@ class JwtIssuerCapabilityImplTest {
     private static final String RS256 = "{\"alg\":\"RS256\",\"typ\":\"JWT\"}";
 
     private final ObjectMapper objectMapper = new ObjectMapper();
-
-    @Test
-    void issuedPlatformAdminTokenCarriesTheCatalogAndNoTenantClaim(@TempDir Path tempDir) throws Exception {
-        JwtProperties properties = new JwtProperties();
-        TestKeys keys = writeKeys(tempDir);
-        properties.setPrivateKeyPath(keys.privateKeyPath().toUri().toString());
-        JwtIssuerCapabilityImpl issuer = new JwtIssuerCapabilityImpl(properties, objectMapper);
-
-        String token = issuer.issuePlatformAdminToken(new PlatformAdminTokenRequest(
-                11L,
-                42L,
-                "admin@example.invalid",
-                "platform-admin",
-                "PLATFORM_SUPER_ADMIN",
-                PlatformPermissions.defaultPermissionsFor("PLATFORM_SUPER_ADMIN"),
-                7L));
-
-        Map<String, Object> claims = decodePayload(token);
-
-        assertEquals("PLATFORM", claims.get("scope"));
-        assertFalse(claims.containsKey("tid"));
-        assertFalse(claims.containsKey("tenant_id"));
-        assertEquals(PlatformPermissions.defaultPermissionsFor("PLATFORM_SUPER_ADMIN"), claims.get("permissions"));
-    }
 
     @Test
     void tokensNameTheirTenantInTidOnly(@TempDir Path tempDir) throws Exception {
@@ -137,35 +112,6 @@ class JwtIssuerCapabilityImplTest {
     }
 
     @Test
-    void issuedPlatformAdminTokenCanBeValidatedByRuntimeJwtValidator(@TempDir Path tempDir) throws Exception {
-        JwtProperties properties = new JwtProperties();
-        TestKeys keys = writeKeys(tempDir);
-        properties.setPrivateKeyPath(keys.privateKeyPath().toUri().toString());
-        properties.setPublicKeyPath(keys.publicKeyPath().toUri().toString());
-
-        JwtIssuerCapabilityImpl issuer = new JwtIssuerCapabilityImpl(properties, objectMapper);
-        JwtValidator validator = host(properties);
-
-        String token = issuer.issuePlatformAdminToken(new PlatformAdminTokenRequest(
-                11L,
-                42L,
-                "admin@example.invalid",
-                "platform-admin",
-                "PLATFORM_SUPER_ADMIN",
-                List.of("platform:admin:read", "platform:audit:read"),
-                7L));
-
-        AuthenticatedUser user = validator.validate(token);
-
-        assertNotNull(user);
-        assertEquals("42", user.getUserId());
-        assertEquals("PLATFORM", user.getScope());
-        assertEquals("PLATFORM_SUPER_ADMIN", user.getPlatformRole());
-        assertEquals(List.of("PLATFORM_SUPER_ADMIN"), decodePayload(token).get("roles"));
-        assertEquals(List.of("platform:admin:read", "platform:audit:read"), user.getPermissions());
-    }
-
-    @Test
     void identityTokensNameTheIdentityAsTheirVerifiedSubject(@TempDir Path tempDir) throws Exception {
         // Standard-link queue item 39, 39c, D263; plan D300: the FIRST_OWNER acceptance takes the identity token only
         // and reads the identity id from its verified subject, so a subject that is no identity id is the platform's
@@ -202,11 +148,7 @@ class JwtIssuerCapabilityImplTest {
         Map<String, String> tokens = Map.of(
                 "actor", actorToken(issuer),
                 "subject", subjectToken(keys, properties),
-                "platform", issuer.issuePlatformAdminToken(new PlatformAdminTokenRequest(
-                        11L, 42L, "admin@example.invalid", "platform-admin", "PLATFORM_SUPER_ADMIN",
-                        List.of("platform:admin:read"), 7L)),
-                "mfa", issuer.issuePlatformMfaChallengeToken(new JwtIssuerCapability.PlatformMfaChallengeTokenRequest(
-                        11L, 42L, "admin@example.invalid", "platform-admin", "PLATFORM_SUPER_ADMIN", 7L)),
+                "platform", platformToken(issuer),
                 "bootstrap", issuer.issueBootstrapSetupToken(new JwtIssuerCapability.BootstrapSetupTokenRequest(
                         0L, 0L, "bootstrap@local.invalid", "Bootstrap Setup", List.of("bootstrap:status"),
                         1L, 300L, "session-jti")));
@@ -248,22 +190,23 @@ class JwtIssuerCapabilityImplTest {
     }
 
     @Test
-    void aTokenThatCallsItselfARefreshTokenIsRefused(@TempDir Path tempDir) throws Exception {
+    void aTokenOfATypeThatThePlatformSignsNoMoreIsRefused(@TempDir Path tempDir) throws Exception {
         // Convergence list point 45q-3: the platform signs no refresh token, the hosted login's are random values it
-        // keeps itself. The host took a signed token of that type for a verified caller.
+        // keeps itself. The host took a signed token of that type for a verified caller. Nor does it sign the challenge
+        // any more that an administrator got for the right password.
         JwtProperties properties = new JwtProperties();
         TestKeys keys = writeKeys(tempDir);
         properties.setPrivateKeyPath(keys.privateKeyPath().toUri().toString());
         properties.setPublicKeyPath(keys.publicKeyPath().toUri().toString());
         JwtIssuerCapabilityImpl issuer = new JwtIssuerCapabilityImpl(properties, objectMapper);
         JwtValidator validator = host(properties);
-        Map<String, Object> claims = decodePayload(issuer.issuePlatformAdminToken(new PlatformAdminTokenRequest(
-                11L, 42L, "admin@example.invalid", "platform-admin", "PLATFORM_SUPER_ADMIN",
-                List.of("platform:admin:read"), 7L)));
+        Map<String, Object> claims = decodePayload(platformToken(issuer));
 
         assertEquals(TokenType.ACCESS, validator.validate(signed(keys, claims)).getTokenType());
-        claims.put("token_type", "refresh");
-        assertInvalid(validator, signed(keys, claims), "a signed refresh token");
+        for (String gone : List.of("refresh", "mfa_challenge")) {
+            claims.put("token_type", gone);
+            assertInvalid(validator, signed(keys, claims), gone);
+        }
     }
 
     @Test
@@ -322,6 +265,7 @@ class JwtIssuerCapabilityImplTest {
     void sessionAccessTokensCarryTheAuthenticationEventForAtMostFifteenMinutes(@TempDir Path tempDir)
             throws Exception {
         JwtProperties properties = new JwtProperties();
+        assertEquals(Duration.ofMinutes(15), Duration.ofSeconds(properties.getAccessTokenExpirationSeconds()));
         TestKeys keys = writeKeys(tempDir);
         properties.setPrivateKeyPath(keys.privateKeyPath().toUri().toString());
         properties.setPublicKeyPath(keys.publicKeyPath().toUri().toString());
@@ -385,7 +329,6 @@ class JwtIssuerCapabilityImplTest {
         AuthenticatedUser user = host(properties).validate(token.value());
         assertEquals("42", user.getUserId());
         assertEquals(TokenRole.PLATFORM_ADMIN, user.getTokenRole());
-        assertEquals("PLATFORM_SUPER_ADMIN", user.getPlatformRole());
         assertEquals(PlatformPermissions.defaultPermissionsFor("PLATFORM_SUPER_ADMIN"), user.getPermissions());
         assertNull(user.getTenantId());
         assertEquals(List.of(), decodePayload(issuer.issuePlatformAccessToken(new PlatformAccessTokenRequest(
@@ -512,7 +455,7 @@ class JwtIssuerCapabilityImplTest {
         assertEquals(TokenRole.BOOTSTRAP, session.getTokenRole());
         assertEquals("BOOTSTRAP", session.getScope());
         // The role claims, written out: Bootstrap is no platform role, yet the token keeps carrying this value.
-        assertEquals("BOOTSTRAP", session.getPlatformRole());
+        assertEquals("BOOTSTRAP", decodePayload(token).get("platform_role"));
         assertEquals(List.of("BOOTSTRAP"), decodePayload(token).get("roles"));
         assertEquals(300L, ((Number) decodePayload(token).get("exp")).longValue()
                 - ((Number) decodePayload(token).get("iat")).longValue(), "it lasts as long as was asked for");
@@ -520,10 +463,7 @@ class JwtIssuerCapabilityImplTest {
         assertEquals(null, session.getTenantId());
         org.mockito.Mockito.verify(nobody, org.mockito.Mockito.never()).getTokenVersion(org.mockito.ArgumentMatchers.anyLong());
 
-        String platform = issuer.issuePlatformAdminToken(new PlatformAdminTokenRequest(
-                11L, 42L, "admin@example.invalid", "platform-admin", "PLATFORM_SUPER_ADMIN",
-                List.of("platform:admin:read"), 1L));
-        assertThrows(JwtValidator.JwtValidationException.class, () -> validator.validate(platform));
+        assertInvalid(validator, platformToken(issuer), "an administrator whom nobody knows");
     }
 
     @Test
@@ -570,10 +510,46 @@ class JwtIssuerCapabilityImplTest {
                 Map<String, Object> claims = platformClaims(properties);
                 claims.put(claim, value);
                 assertInvalid(validator, signed(keys, claims), claim + "=" + value);
-                claims.put("token_type", "mfa_challenge");
-                assertInvalid(validator, signed(keys, claims), "one-time code, " + claim + "=" + value);
             }
         }
+    }
+
+    @Test
+    void aPlatformAdministratorsTokenWithoutAPasskeyIsRefused(@TempDir Path tempDir) throws Exception {
+        // Root S-19, super-admin BRX-SA-AUTH-003. Whoever signed in with a password and a code got a token that named
+        // neither level nor method, and a host of the version before may have issued one a moment ago.
+        JwtProperties properties = new JwtProperties();
+        TestKeys keys = writeKeys(tempDir);
+        properties.setPublicKeyPath(keys.publicKeyPath().toUri().toString());
+        JwtValidator validator = host(properties);
+
+        for (String key : List.of("hwk", "swk")) {
+            Map<String, Object> passkey = platformClaims(properties);
+            passkey.put("amr", List.of(key, "user"));
+            assertEquals("42", validator.validate(signed(keys, passkey)).getUserId(), key);
+        }
+        Map<String, Object> password = platformClaims(properties);
+        password.keySet().removeAll(List.of("acr", "amr", "auth_time", "sid"));
+        password.put("mfa", "TOTP");
+        assertInvalid(validator, signed(keys, password), "a password and a code");
+        for (String claim : List.of("acr", "amr")) {
+            Map<String, Object> without = platformClaims(properties);
+            without.remove(claim);
+            assertInvalid(validator, signed(keys, without), "without " + claim);
+        }
+        for (Object level : List.of("brix:aal2", "brix:aal1", "phr", "", 2, List.of("brix:aal2-phr"), "BRIX:AAL2-PHR")) {
+            Map<String, Object> weaker = platformClaims(properties);
+            weaker.put("acr", level);
+            assertInvalid(validator, signed(keys, weaker), "acr=" + level);
+        }
+        for (Object methods : List.of(List.of("pwd", "otp"), List.of("user"), List.of(), List.of("HWK"), "hwk",
+                Map.of("hwk", true))) {
+            Map<String, Object> noKey = platformClaims(properties);
+            noKey.put("amr", methods);
+            assertInvalid(validator, signed(keys, noKey), "amr=" + methods);
+        }
+        // Staff sign in with a password and a code: only the platform's tokens ask for a passkey.
+        assertEquals(TokenRole.SUBJECT, validator.validate(subjectToken(keys, properties)).getTokenRole());
     }
 
     @Test
@@ -753,11 +729,7 @@ class JwtIssuerCapabilityImplTest {
                 "subject", subjectToken(keys, properties),
                 "identity", issuer.issueIdentityToken(
                         new IdentityTokenRequest(21L, "owner@example.invalid", "owner", 1L)),
-                "platform", issuer.issuePlatformAdminToken(new PlatformAdminTokenRequest(
-                        11L, 42L, "admin@example.invalid", "platform-admin", "PLATFORM_SUPER_ADMIN",
-                        List.of("platform:admin:read"), 7L)),
-                "mfa", issuer.issuePlatformMfaChallengeToken(new JwtIssuerCapability.PlatformMfaChallengeTokenRequest(
-                        11L, 42L, "admin@example.invalid", "platform-admin", "PLATFORM_SUPER_ADMIN", 7L)));
+                "platform", platformToken(issuer));
 
         for (Map.Entry<String, String> token : tokens.entrySet()) {
             assertNotNull(validator.validate(token.getValue()), token.getKey() + " as issued");
@@ -802,6 +774,13 @@ class JwtIssuerCapabilityImplTest {
                 21L, "staff@example.invalid", "staff", 42L, 7L, "MEMBER",
                 List.of("MEMBER"), 1L, "ctx-actor", 3L),
                 new AuthenticationContext("brix:aal2", List.of("pwd", "otp"), Instant.now(), "sid-1")).value();
+    }
+
+    /** The access token of an administrator who signed in with a passkey, as the hosted login gets it. */
+    private static String platformToken(JwtIssuerCapability issuer) {
+        return issuer.issuePlatformAccessToken(new PlatformAccessTokenRequest(
+                42L, "admin@example.invalid", "platform-admin", "PLATFORM_SUPER_ADMIN", 7L),
+                new AuthenticationContext("brix:aal2-phr", List.of("hwk", "user"), Instant.now(), "sid-1")).value();
     }
 
     /** The same token with one claim changed. */
@@ -850,6 +829,10 @@ class JwtIssuerCapabilityImplTest {
         claims.put("role", "platform-admin");
         claims.put("scope", "PLATFORM");
         claims.put("permissions", List.of("platform:audit:read"));
+        claims.put("acr", "brix:aal2-phr");
+        claims.put("amr", List.of("hwk", "user"));
+        claims.put("auth_time", claims.get("iat"));
+        claims.put("sid", "sid-1");
         return claims;
     }
 

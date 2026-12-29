@@ -98,7 +98,6 @@
         <!-- 平台角色码、权限码的版本化契约（超管 §4；标准链路收尾单向门队列第 4 项，D116） -->
         <module>packages/server/platform-auth-api</module>
         <module>packages/server/platform-auth</module>
-        <module>packages/server/platform-auth-operational</module>
         <module>packages/server/platform-auth-servlet</module>
         <module>packages/server/platform-notification</module>
         <!-- 平台超管服务模块（Phase P-2 — 超管 CRUD / 审计 / 租户视图） -->
@@ -158,11 +157,6 @@
             <dependency>
                 <groupId>io.brix.platform</groupId>
                 <artifactId>platform-auth-servlet</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>io.brix.platform</groupId>
-                <artifactId>platform-auth-operational</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

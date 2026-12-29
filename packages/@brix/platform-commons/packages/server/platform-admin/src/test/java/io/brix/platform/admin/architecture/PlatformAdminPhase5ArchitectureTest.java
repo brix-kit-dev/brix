@@ -56,11 +56,6 @@ class PlatformAdminPhase5ArchitectureTest {
             .should(notDeclareDisabledGrantMembers())
             .because("Phase 5 §5-2 forbids disabled_* platform-admin grant names after REVOKED migration");
 
-    @ArchTest
-    static final ArchRule loginResponsesDoNotExposePlatformAdminBoolean = classes()
-            .should(notExposeMemberNamed("platform" + "Admin" + "Mode"))
-            .because("SSOT R-14 requires platform identity to be derived from scope, never a boolean response flag");
-
     private static ArchCondition<JavaClass> haveFieldType(String fieldName, String expectedType) {
         return new ArchCondition<JavaClass>("declare field " + fieldName + " as " + expectedType) {
             @Override
@@ -103,39 +98,6 @@ class PlatformAdminPhase5ArchitectureTest {
                 }
             }
         };
-    }
-
-    private static ArchCondition<JavaClass> notExposeMemberNamed(String forbiddenName) {
-        return new ArchCondition<JavaClass>("not expose member named " + forbiddenName) {
-            @Override
-            public void check(JavaClass item, ConditionEvents events) {
-                if (!isLoginResponseShape(item)) {
-                    return;
-                }
-                for (JavaField field : item.getFields()) {
-                    if (field.getName().equals(forbiddenName)) {
-                        events.add(SimpleConditionEvent.violated(
-                                field,
-                                item.getFullName() + " declares forbidden field " + forbiddenName));
-                    }
-                }
-                for (JavaMethod method : item.getMethods()) {
-                    if (method.getName().equals(forbiddenName)) {
-                        events.add(SimpleConditionEvent.violated(
-                                method,
-                                item.getFullName() + " declares forbidden accessor " + forbiddenName));
-                    }
-                }
-            }
-        };
-    }
-
-    private static boolean isLoginResponseShape(JavaClass item) {
-        String simpleName = item.getSimpleName();
-        return simpleName.contains("LoginResult")
-                || simpleName.contains("LoginResponse")
-                || simpleName.contains("LoginResponseDto")
-                || simpleName.contains("PlatformLoginResponse");
     }
 
     private static boolean containsDisabledGrantName(String name) {

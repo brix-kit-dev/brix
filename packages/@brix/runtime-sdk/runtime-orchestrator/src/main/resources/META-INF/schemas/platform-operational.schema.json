@@ -150,7 +150,7 @@
       "additionalProperties": false,
       "required": ["mode", "policyRef"],
       "properties": {
-        "mode": { "enum": ["required", "anonymous", "setup-token"] },
+        "mode": { "enum": ["required", "anonymous"] },
         "policyRef": { "type": "string", "minLength": 1 }
       }
     },

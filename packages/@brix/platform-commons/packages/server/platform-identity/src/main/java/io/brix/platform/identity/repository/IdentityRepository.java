@@ -37,7 +37,6 @@ import java.util.Optional;
  * <ul>
  *   <li>Email lookup is used for authentication - must be efficient</li>
  *   <li>Password hash should never be logged or returned in toString</li>
- *   <li>Failed login tracking should use this repository</li>
  * </ul>
  *
  * @author Brix Platform Team

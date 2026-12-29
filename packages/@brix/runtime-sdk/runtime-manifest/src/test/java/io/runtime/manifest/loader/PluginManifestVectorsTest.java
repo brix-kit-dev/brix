@@ -435,9 +435,9 @@ class PluginManifestVectorsTest {
             path + "." + field);
     }
 
-    /** Only a platform operational module has endpoints whose one-time token the Data Owner verifies (EX-2026-002). */
+    /** The runtime verifies whoever calls, or the platform has approved the endpoint for anybody: nothing between. */
     @Test
-    void aPluginDeclaresNoSetupTokenEndpoint() {
+    void anEndpointHasNoOtherWayToKnowItsCaller() {
         assertRefused(with("endpoints.provides[0].authentication", "mode",
             JsonNodeFactory.instance.stringNode("setup-token")), "endpoints.provides[0].authentication.mode");
     }

@@ -103,7 +103,6 @@ never fills one in (root BRX-RS-MANIFEST-017, MANIFEST-018).
 | `required` | `identity-token` | Somebody who has just signed in and not chosen a tenant yet: no permission and no tenant |
 | `required` | `bootstrap-setup` | The bootstrap session of a fresh install ([Operational endpoints](#operational-endpoints)) |
 | `anonymous` | `approved-anonymous` | Whoever sends the request ([Endpoints open to everybody](#endpoints-open-to-everybody)) |
-| `setup-token` | `platform-setup-token` | The same, for the platform's old setup only |
 
 `authorization.resourcePolicyRef` names what decides on which data the caller may act:
 
@@ -111,7 +110,7 @@ never fills one in (root BRX-RS-MANIFEST-017, MANIFEST-018).
 |---|---|---|
 | `granted-scope` | `permissions` and `decision`, which is `all` or `any` | The scope of the permissions the caller holds: the tenant's data or the caller's own. Your handler reads it from `access()` and applies it to its queries. A permission of `platform-token` or `bootstrap-setup` carries no scope: it is not limited to a tenant's data. |
 | `public-data` | `tenant-subject` or `approved-anonymous`, on a `GET` without `permissions` | Nothing: the owner shows this data to everybody. Never personal data. Staff use an endpoint that asks for a permission, and so does whoever changes the data (multi-tenant BRX-TENANT-AUTHZ-011). |
-| `request-credential` | `identity-token`, `approved-anonymous` or `platform-setup-token`, without `permissions` | The credential the request itself carries, such as a one-time invitation token. Your handler checks it and acts on what it was issued for, nothing else. |
+| `request-credential` | `identity-token` or `approved-anonymous`, without `permissions` | The credential the request itself carries, such as a one-time invitation token. Your handler checks it and acts on what it was issued for, nothing else. |
 
 `tenantContext.mode` says whether a call has a tenant, which is always the one in the verified token:
 
@@ -396,8 +395,8 @@ final class PlaceOrder implements EndpointHandler<PlaceOrderRequest, PlacedOrder
   the trace in `trace()` and the caller's address in `callerAddress()`; `allowedActions()` says what an identity token
   allows. A query's invocation names its caller, tenant and trace in the same way. The query parameters of a `POST`,
   `PUT` or `PATCH` are not part of its request, and you do not see them: put what you need in the body or the path. A
-  `setup-token` entry, the platform's old setup that the hosted setup page replaces, takes its one-time token as a field
-  of its request, from the query string or the body, and hands it to the token's data owner to verify and spend.
+  one-time token, such as an invitation's, is a field of the request like any other: hand it to the token's data owner,
+  who verifies and spends it.
 
 ### Failures
 
@@ -526,10 +525,9 @@ reads at most the limit and one byte more, and nothing at all when the request a
 `Content-Length`.
 
 An endpoint has two limits of its own. One that serves callers nobody has verified, whose `authentication.mode` is
-`anonymous` or `setup-token` as the sign-in of the platform's administrators is, takes 16 KiB: its requests are a few
-short fields. And no endpoint takes JSON of more than 100,000 tokens; each name, each value, and the start and the end of
-each object and array is one. Such a body is answered 413 with `endpoint.request_too_large`. The hosted sign-in of the
-identity provider takes 16 KiB of JSON too.
+`anonymous`, takes 16 KiB: its requests are a few short fields. And no endpoint takes JSON of more than 100,000 tokens;
+each name, each value, and the start and the end of each object and array is one. Such a body is answered 413 with
+`endpoint.request_too_large`. The hosted sign-in of the identity provider takes 16 KiB of JSON too.
 
 Bodies longer than 16 KiB take turns: the host reads and checks as many of them at once as it has processors, and the
 others wait, no longer than their deadline. A body has all arrived before it takes its turn, so a slow caller keeps no
