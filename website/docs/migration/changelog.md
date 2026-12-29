@@ -441,6 +441,21 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **What the setup of an invited owner refuses has a category** (root BRX-RS-ERROR-007, BRX-RS-ERROR-012 and
+  BRX-RS-ERROR-018).
+  `FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException` is a `BrixException`. Its `code()` is the enum
+  `IdentitySetupException.Code`, no longer a string in capitals, and each reason has a code of the form
+  `invitee_setup.<reason>` and a category. It is made with a `Code` alone, and its message is that code. What the
+  endpoints of platform-tenant and the platform console answer stays as it was, with platform-tenant's own codes.
+  - Changed without a deprecation, under exemption EX-2026-024, as this SDK has never been released. Whoever compares
+    the string compares the constant: `FIRST_OWNER_IDENTITY_NOT_FOUND` is `IDENTITY_NOT_FOUND`,
+    `FIRST_OWNER_INVITEE_IDENTITY_NOT_ACTIVE` is `INVITEE_NOT_SET_UP` for an account whose setup is not finished,
+    `FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE` is `INVITEE_ADMINISTERS_PLATFORM` for an active platform administrator,
+    and both are `INVITEE_ACCOUNT_CLOSED` for an account that is locked or disabled. `NOTIFICATION_PROVIDER_MISSING`
+    keeps its name, `FIRST_OWNER_SETUP_BASE_URL_NOT_CONFIGURED` is `BASE_URL_NOT_CONFIGURED`, and
+    `FIRST_OWNER_SETUP_BASE_URL_INVALID` is `BASE_URL_INVALID`.
+  - Whoever catches `BrixException` catches this one as well. Where nothing translates it, an endpoint answers by its
+    category and no longer with 500.
 - **Whoever administers the platform is invited to no tenant** (super-admin SA-8 and BRX-SA-TENANT-002, identity-auth
   BRX-IA-ONBOARD-002). Inviting an active platform administrator as a tenant's first owner, sending the invitation again
   and accepting it answer 409 `platform-tenant.first_owner_invitee_identity_not_eligible`. The console and the page of

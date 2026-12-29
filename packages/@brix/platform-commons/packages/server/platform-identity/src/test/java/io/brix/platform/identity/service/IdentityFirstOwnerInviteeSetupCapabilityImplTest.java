@@ -17,6 +17,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
@@ -34,6 +35,8 @@ import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformAdminRepository;
 import io.brix.platform.identity.repository.SetupTokenRepository;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
+import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException;
+import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException.Code;
 import io.runtime.sdk.capability.NotificationCapability;
 import io.runtime.sdk.capability.NotificationRequest;
 import io.runtime.sdk.capability.NotificationTemplateKeys;
@@ -78,28 +81,41 @@ class IdentityFirstOwnerInviteeSetupCapabilityImplTest {
         assertTrue(!setupUrl.contains("?"), "no token in a query string (frontend FE-7)");
     }
 
-    /** The link opens the hosted setup page, never a /platform/** page (identity-auth BRX-IA-ONBOARD-002). */
+    /**
+     * A deployment that cannot send the link says what is missing. The link opens the hosted setup page, never a
+     * /platform/** page (identity-auth BRX-IA-ONBOARD-002), and only its fragment carries the token.
+     */
     @Test
-    void aSetupBaseUrlOnThePlatformConsoleIsRejected() {
-        IdentityFirstOwnerInviteeSetupCapabilityImpl platformPage = new IdentityFirstOwnerInviteeSetupCapabilityImpl(
-            identityRepository,
-            platformAdminRepository,
-            setupTokenRepository,
-            Optional.of(notification),
-            idGenerator,
-            "https://tenant.example.invalid/platform/setup",
-            unitOfWork);
-        when(identityRepository.findIdByEmail("owner@example.com")).thenReturn(Optional.empty());
-        when(identityRepository.save(any(Identity.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(platformAdminRepository.findByIdentityId(any())).thenReturn(Optional.empty());
-        when(idGenerator.nextId()).thenReturn(10L, 11L);
-
-        FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException failure = assertThrows(
-            FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException.class,
-            () -> platformPage.sendSetupIfRequired(5L, "owner@example.com", "platform-identity:1", "en"));
-
-        assertEquals("FIRST_OWNER_SETUP_BASE_URL_INVALID", failure.code());
+    void aDeploymentThatCannotSendTheLinkSaysWhatIsMissing() {
+        invitee(IdentityStatus.PENDING_SETUP);
+        assertEquals(Code.NOTIFICATION_PROVIDER_MISSING, refusalToSend(Optional.empty(), SETUP_BASE_URL));
+        for (String none : Arrays.asList(null, "", " ")) {
+            assertEquals(Code.BASE_URL_NOT_CONFIGURED, refusalToSend(Optional.of(notification), none), "<" + none + ">");
+        }
+        for (String wrong : List.of("/auth/setup", "ftp://tenant.example.invalid/setup", "https:///setup",
+                "https://tenant.example.invalid/setup?token=x", "https://tenant.example.invalid/setup#here",
+                "https://tenant.example.invalid/platform/setup", "https://tenant.example.invalid/a setup")) {
+            assertEquals(Code.BASE_URL_INVALID, refusalToSend(Optional.of(notification), wrong), wrong);
+        }
         verify(notification, never()).send(any());
+    }
+
+    private Code refusalToSend(Optional<NotificationCapability> channel, String setupBaseUrl) {
+        IdentityFirstOwnerInviteeSetupCapabilityImpl deployed = new IdentityFirstOwnerInviteeSetupCapabilityImpl(
+            identityRepository, platformAdminRepository, setupTokenRepository, channel, idGenerator, setupBaseUrl, unitOfWork);
+        return refusal(() -> deployed.sendSetupIfRequired(5L, "owner@example.com", "platform-identity:1", "en"));
+    }
+
+    @Test
+    void nobodyHasTheId() {
+        assertEquals(Code.IDENTITY_NOT_FOUND, refusal(() -> capability.requireIdentityEmail(10L)));
+        assertEquals(Code.IDENTITY_NOT_FOUND, refusal(() -> capability.requireActiveIdentityEmail(10L)));
+    }
+
+    @Test
+    void whoeverHasNotFinishedTheSetupGetsNoInvitationYet() {
+        invitee(IdentityStatus.PENDING_SETUP);
+        assertEquals(Code.INVITEE_NOT_SET_UP, refusal(() -> capability.requireActiveIdentityEmail(10L)));
     }
 
     /** Convergence list point 45x-13: an account locked as a whole is no active one. */
@@ -113,30 +129,33 @@ class IdentityFirstOwnerInviteeSetupCapabilityImplTest {
 
         for (IdentityStatus status : List.of(IdentityStatus.LOCKED, IdentityStatus.DISABLED)) {
             identity.setStatus(status);
-            var setup = assertThrows(FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException.class,
+            var setup = assertThrows(IdentitySetupException.class,
                 () -> capability.sendSetupIfRequired(5L, "owner@example.com", "platform-identity:1", "en"),
                 status.name());
-            assertEquals("FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE", setup.code());
-            var invitation = assertThrows(FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException.class,
+            assertEquals(Code.INVITEE_ACCOUNT_CLOSED, setup.code());
+            var invitation = assertThrows(IdentitySetupException.class,
                 () -> capability.requireActiveIdentityEmail(10L), status.name());
-            assertEquals("FIRST_OWNER_INVITEE_IDENTITY_NOT_ACTIVE", invitation.code());
+            assertEquals(Code.INVITEE_ACCOUNT_CLOSED, invitation.code());
         }
         verify(notification, never()).send(any());
     }
 
-    /** Super-admin BRX-SA-TENANT-002 and SA-8: whoever administers the platform is no tenant's member. */
+    /**
+     * Super-admin BRX-SA-TENANT-002 and SA-8: whoever administers the platform is no tenant's member. That is the reason
+     * also when the account is closed.
+     */
     @Test
     void anAdministratorOfThePlatformIsNeitherInvitedNorAccepts() {
         Identity identity = invitee(IdentityStatus.ACTIVE);
         setStaffCredentials(identity);
         when(platformAdminRepository.findByIdentityId(10L)).thenReturn(Optional.of(admin(PlatformAdminStatus.ACTIVE)));
 
-        for (IdentityStatus status : List.of(IdentityStatus.ACTIVE, IdentityStatus.PENDING_SETUP)) {
+        for (IdentityStatus status : IdentityStatus.values()) {
             identity.setStatus(status);
-            assertEquals("FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE", refusal(
+            assertEquals(Code.INVITEE_ADMINISTERS_PLATFORM, refusal(
                 () -> capability.sendSetupIfRequired(5L, "owner@example.com", "platform-identity:1", "en")), status.name());
         }
-        assertEquals("FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE", refusal(() -> capability.requireIdentityEmail(10L)),
+        assertEquals(Code.INVITEE_ADMINISTERS_PLATFORM, refusal(() -> capability.requireIdentityEmail(10L)),
             "an invitation from before does not count either");
         verify(setupTokenRepository, never()).save(any());
         verify(notification, never()).send(any());
@@ -207,8 +226,8 @@ class IdentityFirstOwnerInviteeSetupCapabilityImplTest {
         return admin;
     }
 
-    private static String refusal(Executable call) {
-        return assertThrows(FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException.class, call).code();
+    private static Code refusal(Executable call) {
+        return assertThrows(IdentitySetupException.class, call).code();
     }
 
     @Test

@@ -28,6 +28,8 @@ import io.brix.platform.identity.repository.PlatformAdminRepository;
 import io.brix.platform.identity.repository.SetupTokenRepository;
 import io.brix.platform.identity.security.SecretHashing;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
+import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException;
+import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException.Code;
 import io.runtime.sdk.capability.NotificationCapability;
 import io.runtime.sdk.capability.NotificationRequest;
 import io.runtime.sdk.capability.NotificationTemplateKeys;
@@ -83,9 +85,7 @@ public class IdentityFirstOwnerInviteeSetupCapabilityImpl implements FirstOwnerI
     public String requireIdentityEmail(Long identityId) {
         return unitOfWork.readOnly(() -> {
             Identity identity = identityRepository.findById(identityId)
-                .orElseThrow(() -> failure(
-                    "FIRST_OWNER_IDENTITY_NOT_FOUND",
-                    "Actor identity was not found"));
+                .orElseThrow(() -> new IdentitySetupException(Code.IDENTITY_NOT_FOUND));
             refuseAdministrator(identityId);
             return identity.getEmail();
         });
@@ -95,13 +95,10 @@ public class IdentityFirstOwnerInviteeSetupCapabilityImpl implements FirstOwnerI
     public String requireActiveIdentityEmail(Long identityId) {
         return unitOfWork.readOnly(() -> {
             Identity identity = identityRepository.findById(identityId)
-                .orElseThrow(() -> failure(
-                    "FIRST_OWNER_IDENTITY_NOT_FOUND",
-                    "Invitee identity was not found"));
+                .orElseThrow(() -> new IdentitySetupException(Code.IDENTITY_NOT_FOUND));
             if (identity.getStatus() != IdentityStatus.ACTIVE) {
-                throw failure(
-                    "FIRST_OWNER_INVITEE_IDENTITY_NOT_ACTIVE",
-                    "FIRST_OWNER invitee identity must complete setup before receiving the invitation");
+                throw new IdentitySetupException(identity.getStatus() == IdentityStatus.PENDING_SETUP
+                    ? Code.INVITEE_NOT_SET_UP : Code.INVITEE_ACCOUNT_CLOSED);
             }
             return normalizeEmail(identity.getEmail());
         });
@@ -115,9 +112,7 @@ public class IdentityFirstOwnerInviteeSetupCapabilityImpl implements FirstOwnerI
         Identity identity = findOrCreateInviteeIdentity(inviteeEmail);
         refuseAdministrator(identity.getId());
         if (identity.getStatus() != IdentityStatus.PENDING_SETUP && identity.getStatus() != IdentityStatus.ACTIVE) {
-            throw failure(
-                "FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE",
-                "FIRST_OWNER invitee identity is not eligible for setup");
+            throw new IdentitySetupException(Code.INVITEE_ACCOUNT_CLOSED);
         }
         if (!identity.needsStaffCredentials()) {
             return false;
@@ -129,9 +124,7 @@ public class IdentityFirstOwnerInviteeSetupCapabilityImpl implements FirstOwnerI
     /** An active platform administrator is no tenant's member (super-admin SA-8, BRX-SA-TENANT-002). */
     private void refuseAdministrator(Long identityId) {
         if (platformAdminRepository.findByIdentityId(identityId).filter(PlatformAdmin::isActive).isPresent()) {
-            throw failure(
-                "FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE",
-                "An active platform administrator cannot belong to a tenant");
+            throw new IdentitySetupException(Code.INVITEE_ADMINISTERS_PLATFORM);
         }
     }
 
@@ -179,16 +172,10 @@ public class IdentityFirstOwnerInviteeSetupCapabilityImpl implements FirstOwnerI
             String rawToken,
             String locale) {
         NotificationCapability notification = notificationCapability.orElseThrow(
-            () -> failure(
-                "NOTIFICATION_PROVIDER_MISSING",
-                "NotificationCapability is required for FIRST_OWNER invitations"));
+            () -> new IdentitySetupException(Code.NOTIFICATION_PROVIDER_MISSING));
         // The token rides in the fragment: browsers never send it to a server or in a Referer, and
         // the hosted setup page reads it into memory only (frontend BRX-FE-ROUTE-004, FE-7).
-        String setupUrl = UriComponentsBuilder.fromUriString(requireBaseUrl(
-                setupBaseUrl,
-                "FIRST_OWNER_SETUP_BASE_URL_NOT_CONFIGURED",
-                "FIRST_OWNER_SETUP_BASE_URL_INVALID",
-                "FIRST_OWNER setup base URL"))
+        String setupUrl = UriComponentsBuilder.fromUriString(requireBaseUrl(setupBaseUrl))
             .fragment("token=" + rawToken)
             .build(true)
             .toUriString();
@@ -200,13 +187,9 @@ public class IdentityFirstOwnerInviteeSetupCapabilityImpl implements FirstOwnerI
             Map.of("setupUrl", setupUrl)));
     }
 
-    private static String requireBaseUrl(
-            String value,
-            String missingCode,
-            String invalidCode,
-            String description) {
+    private static String requireBaseUrl(String value) {
         if (value == null || value.isBlank()) {
-            throw failure(missingCode, description + " is not configured");
+            throw new IdentitySetupException(Code.BASE_URL_NOT_CONFIGURED);
         }
         String normalized = value.trim();
         try {
@@ -218,11 +201,11 @@ public class IdentityFirstOwnerInviteeSetupCapabilityImpl implements FirstOwnerI
                     || containsTokenQuery(uri.getRawQuery())
                     || uri.getRawFragment() != null
                     || isPlatformConsolePath(uri.getPath())) {
-                throw failure(invalidCode, description + " is invalid");
+                throw new IdentitySetupException(Code.BASE_URL_INVALID);
             }
             return normalized;
         } catch (URISyntaxException ex) {
-            throw failure(invalidCode, description + " is invalid");
+            throw new IdentitySetupException(Code.BASE_URL_INVALID);
         }
     }
 
@@ -271,12 +254,6 @@ public class IdentityFirstOwnerInviteeSetupCapabilityImpl implements FirstOwnerI
         SECURE_RANDOM.nextBytes(bytes);
         String raw = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         return new TokenPair(raw, SecretHashing.sha256Base64Url(raw));
-    }
-
-    private static FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException failure(
-            String code,
-            String message) {
-        return new FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException(code, message);
     }
 
     private record TokenPair(String raw, String hash) {

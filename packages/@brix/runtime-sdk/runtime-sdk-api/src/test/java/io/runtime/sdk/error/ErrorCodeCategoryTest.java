@@ -51,6 +51,7 @@ class ErrorCodeCategoryTest {
             "io.runtime.sdk.capability.BrixExternalHttpException$Code",
             "io.runtime.sdk.capability.CommandSubmitException$Code",
             "io.runtime.sdk.capability.EventPublishException$Code",
+            "io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability$IdentitySetupException$Code",
             "io.runtime.sdk.capability.NotificationException$Code",
             "io.runtime.sdk.capability.PersistenceCapabilityException$Code",
             "io.runtime.sdk.error.PolicyAuditException$Code",

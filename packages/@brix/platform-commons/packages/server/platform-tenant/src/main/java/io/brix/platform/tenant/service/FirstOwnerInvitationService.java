@@ -552,19 +552,20 @@ public class FirstOwnerInvitationService {
     }
 
     /**
-     * The tenant's code for a failure of the identity owner's invitee setup: the same reason, now the tenant's
-     * (standard-link queue item 39, 39c, D263). A code the identity owner never raises is the platform's own error.
+     * The tenant's code for a refusal of the identity owner's invitee setup: the same reason, now the tenant's
+     * (standard-link queue item 39, 39c, D263). A code this plugin does not know yet (root BRX-RS-CAP-021) is the
+     * platform's own error.
      */
-    private static Code identitySetupCode(IdentitySetupException failure) {
-        return switch (String.valueOf(failure.code())) {
-            case "FIRST_OWNER_IDENTITY_NOT_FOUND" -> Code.FIRST_OWNER_IDENTITY_NOT_FOUND;
-            case "FIRST_OWNER_INVITEE_IDENTITY_NOT_ACTIVE" -> Code.FIRST_OWNER_INVITEE_IDENTITY_NOT_ACTIVE;
-            case "FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE" -> Code.FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE;
-            case "NOTIFICATION_PROVIDER_MISSING" -> Code.NOTIFICATION_PROVIDER_MISSING;
-            case "FIRST_OWNER_SETUP_BASE_URL_NOT_CONFIGURED" -> Code.FIRST_OWNER_SETUP_BASE_URL_NOT_CONFIGURED;
-            case "FIRST_OWNER_SETUP_BASE_URL_INVALID" -> Code.FIRST_OWNER_SETUP_BASE_URL_INVALID;
+    private static Code identitySetupCode(IdentitySetupException refusal) {
+        return switch (refusal.code()) {
+            case IDENTITY_NOT_FOUND -> Code.FIRST_OWNER_IDENTITY_NOT_FOUND;
+            case INVITEE_NOT_SET_UP -> Code.FIRST_OWNER_INVITEE_IDENTITY_NOT_ACTIVE;
+            case INVITEE_ACCOUNT_CLOSED, INVITEE_ADMINISTERS_PLATFORM -> Code.FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE;
+            case NOTIFICATION_PROVIDER_MISSING -> Code.NOTIFICATION_PROVIDER_MISSING;
+            case BASE_URL_NOT_CONFIGURED -> Code.FIRST_OWNER_SETUP_BASE_URL_NOT_CONFIGURED;
+            case BASE_URL_INVALID -> Code.FIRST_OWNER_SETUP_BASE_URL_INVALID;
             default -> throw new IllegalStateException(
-                "The identity owner raised a setup failure the tenant does not know: " + failure.code(), failure);
+                "The identity owner refuses for a reason the tenant does not know: " + refusal.code().wireCode(), refusal);
         };
     }
 

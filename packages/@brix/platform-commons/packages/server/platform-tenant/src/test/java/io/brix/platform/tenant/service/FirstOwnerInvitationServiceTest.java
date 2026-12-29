@@ -20,7 +20,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.OffsetDateTime;
-import java.util.LinkedHashMap;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -28,6 +29,7 @@ import java.util.Optional;
 import org.springframework.data.domain.PageRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -182,44 +184,46 @@ class FirstOwnerInvitationServiceTest {
 
     @Test
     void theIdentityOwnersSetupFailuresBecomeTheTenantsCodesAndKeepTheirCause() {
-        // Standard-link queue item 39, 39c, D263: the same reason, now the tenant's, so the endpoint answers with its
-        // category. A code the identity owner never raises is the platform's own error.
+        // Standard-link queue item 39, 39c, D263: the same reason, now the tenant's, and the same kind of failure.
         Tenant tenant = pendingTenant(100L);
         when(tenantRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(tenant));
         when(idGenerator.nextId()).thenReturn(200L);
         when(invitationRepository.save(any(TenantInvitation.class))).thenAnswer(inv -> inv.getArgument(0));
-        Map<String, TenantAdministrationException.Code> codes = new LinkedHashMap<>();
-        codes.put("FIRST_OWNER_IDENTITY_NOT_FOUND", TenantAdministrationException.Code.FIRST_OWNER_IDENTITY_NOT_FOUND);
-        codes.put("FIRST_OWNER_INVITEE_IDENTITY_NOT_ACTIVE",
+        Map<IdentitySetupException.Code, TenantAdministrationException.Code> codes =
+            new EnumMap<>(IdentitySetupException.Code.class);
+        codes.put(IdentitySetupException.Code.IDENTITY_NOT_FOUND,
+            TenantAdministrationException.Code.FIRST_OWNER_IDENTITY_NOT_FOUND);
+        codes.put(IdentitySetupException.Code.INVITEE_NOT_SET_UP,
             TenantAdministrationException.Code.FIRST_OWNER_INVITEE_IDENTITY_NOT_ACTIVE);
-        codes.put("FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE",
+        codes.put(IdentitySetupException.Code.INVITEE_ACCOUNT_CLOSED,
             TenantAdministrationException.Code.FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE);
-        codes.put("NOTIFICATION_PROVIDER_MISSING", TenantAdministrationException.Code.NOTIFICATION_PROVIDER_MISSING);
-        codes.put("FIRST_OWNER_SETUP_BASE_URL_NOT_CONFIGURED",
+        codes.put(IdentitySetupException.Code.INVITEE_ADMINISTERS_PLATFORM,
+            TenantAdministrationException.Code.FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE);
+        codes.put(IdentitySetupException.Code.NOTIFICATION_PROVIDER_MISSING,
+            TenantAdministrationException.Code.NOTIFICATION_PROVIDER_MISSING);
+        codes.put(IdentitySetupException.Code.BASE_URL_NOT_CONFIGURED,
             TenantAdministrationException.Code.FIRST_OWNER_SETUP_BASE_URL_NOT_CONFIGURED);
-        codes.put("FIRST_OWNER_SETUP_BASE_URL_INVALID",
+        codes.put(IdentitySetupException.Code.BASE_URL_INVALID,
             TenantAdministrationException.Code.FIRST_OWNER_SETUP_BASE_URL_INVALID);
+        assertEquals(EnumSet.allOf(IdentitySetupException.Code.class), codes.keySet(), "every code is in the table");
         CreateFirstOwnerInvitationCommand command = new CreateFirstOwnerInvitationCommand(
             100L, "Owner@Example.com", "platform-identity:9", "en-US");
-        for (Map.Entry<String, TenantAdministrationException.Code> code : codes.entrySet()) {
-            IdentitySetupException raised = new IdentitySetupException(code.getKey(), "raised by the identity owner");
+        for (Map.Entry<IdentitySetupException.Code, TenantAdministrationException.Code> code : codes.entrySet()) {
+            IdentitySetupException raised = new IdentitySetupException(code.getKey());
             // doThrow: re-stubbing with when() would call the mock, which already throws the previous code
             doThrow(raised).when(inviteeIdentitySetupCapability).sendSetupIfRequired(
                 100L, "Owner@Example.com", "platform-identity:9", "en-US");
+            doThrow(raised).when(inviteeIdentitySetupCapability).requireActiveIdentityEmail(500L);
 
-            TenantAdministrationException failure = assertThrows(
-                TenantAdministrationException.class, () -> service.create(command));
+            for (Executable call : List.<Executable>of(
+                    () -> service.create(command), () -> service.sendPendingInvitationsAfterSetup(500L))) {
+                TenantAdministrationException failure = assertThrows(TenantAdministrationException.class, call);
 
-            assertEquals(code.getValue(), failure.code(), code.getKey());
-            assertSame(raised, failure.getCause(), code.getKey());
+                assertEquals(code.getValue(), failure.code(), code.getKey().wireCode());
+                assertEquals(code.getKey().category(), failure.code().category(), code.getKey().wireCode());
+                assertSame(raised, failure.getCause(), code.getKey().wireCode());
+            }
         }
-        IdentitySetupException unknown = new IdentitySetupException("SOMETHING_NEW", "raised by the identity owner");
-        doThrow(unknown).when(inviteeIdentitySetupCapability).sendSetupIfRequired(
-            100L, "Owner@Example.com", "platform-identity:9", "en-US");
-
-        IllegalStateException invariant = assertThrows(IllegalStateException.class, () -> service.create(command));
-
-        assertSame(unknown, invariant.getCause());
     }
 
     @Test
@@ -507,8 +511,8 @@ class FirstOwnerInvitationServiceTest {
         when(invitationRepository.save(any(TenantInvitation.class))).thenAnswer(inv -> inv.getArgument(0));
         when(tenantRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(pendingTenant(100L)));
         when(idGenerator.nextId()).thenReturn(201L);
-        IdentitySetupException refused = new IdentitySetupException(
-            "FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE", "raised by the identity owner");
+        IdentitySetupException refused =
+            new IdentitySetupException(IdentitySetupException.Code.INVITEE_ADMINISTERS_PLATFORM);
         when(inviteeIdentitySetupCapability.requireIdentityEmail(500L)).thenThrow(refused);
         when(inviteeIdentitySetupCapability.sendSetupIfRequired(
             100L, "owner@example.com", "platform-identity:9", "en-US")).thenThrow(refused);
