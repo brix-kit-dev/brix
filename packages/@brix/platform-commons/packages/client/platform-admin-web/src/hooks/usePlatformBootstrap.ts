@@ -34,11 +34,16 @@ interface BootstrapSession {
   usableUntil: number;
 }
 
+/** Whether the backend may have refused the session. After every other failure it can still have the answer under it. */
+function mayBeOver(error: unknown): boolean {
+  return [400, 401, 403].includes((error as { status?: number } | null)?.status ?? 0);
+}
+
 export function usePlatformBootstrap(autoLoad = true): UsePlatformBootstrapResult {
   const { bootstrap } = useRepositories();
   // Standard-link plan point 10b-7 (D100): the backend keeps the answer under the session and the key, so a retry
-  // keeps both. The session lives only in this memory, until the first admin is created or it is about to end
-  // (super-admin BRX-SA-UI-002, frontend BRX-FE-ROUTE-004); the key changes with the content.
+  // keeps both. The session lives only in this memory, until the first admin is created, it is refused or it is about
+  // to end (super-admin BRX-SA-UI-002, frontend BRX-FE-ROUTE-004); the key changes with the content.
   const sessionRef = useRef<BootstrapSession | null>(null);
   const keys = useRef(createIdempotencyKeys());
   const [status, setStatus] = useState<PlatformBootstrapStatusResponse | null>(null);
@@ -85,7 +90,14 @@ export function usePlatformBootstrap(autoLoad = true): UsePlatformBootstrapResul
         email: req.email,
         notes: req.notes,
       };
-      const res = await bootstrap.createFirstAdmin(admin, session.accessToken, keys.current.keyFor(admin));
+      let res: BootstrapCreateFirstAdminResponse;
+      try {
+        res = await bootstrap.createFirstAdmin(admin, session.accessToken, keys.current.keyFor(admin));
+      } catch (refusal) {
+        // Somebody else may have opened a session, which ends this one: the next attempt opens its own.
+        if (mayBeOver(refusal)) sessionRef.current = null;
+        throw refusal;
+      }
       // The session is spent and the write went through: a new attempt is a new flow.
       sessionRef.current = null;
       keys.current.done();

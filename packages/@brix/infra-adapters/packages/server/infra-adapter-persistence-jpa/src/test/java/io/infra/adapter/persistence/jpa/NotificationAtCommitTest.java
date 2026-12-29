@@ -191,7 +191,7 @@ class NotificationAtCommitTest {
     private static NotificationRequest link(String recipient) {
         return new NotificationRequest(null, recipient + "@example.invalid",
             NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_INITIAL, "en-US",
-            Map.of("setupUrl", "https://setup.example.invalid/#token=raw-secret"));
+            Map.of("setupUrl", "https://setup.example.invalid/#token=raw-secret", "hours", "24", "time", "now"));
     }
 
     /** What the owner's transaction holds, what another connection sees of it, and whether a call is current. */

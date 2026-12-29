@@ -1,5 +1,5 @@
 {
-  "subject": "Complete your Brix platform admin setup",
-  "body": "Hello,\n\nUse the link below to set your password and bind MFA:\n{{setupUrl}}\n\nThis link is single-use and expires shortly.",
-  "variables": ["setupUrl"]
+  "subject": "Set up your Brix platform administrator account",
+  "body": "Hello,\n\nYour Brix platform administrator account has been created. One step is left.\n\nTime: {{time}}\n\nOpen the link below, register a passkey and store your recovery codes:\n{{setupUrl}}\n\nThe link works once, within {{hours}} hour(s). Once it has expired, ask the operators to send another one.\n\nIf you did not expect this, do not open the link and do not forward this email. Contact the operators at once.",
+  "variables": ["setupUrl", "hours", "time"]
 }

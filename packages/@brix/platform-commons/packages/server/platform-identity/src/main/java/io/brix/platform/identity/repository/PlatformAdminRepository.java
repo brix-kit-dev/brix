@@ -122,6 +122,18 @@ public interface PlatformAdminRepository extends JpaRepository<PlatformAdmin, Lo
     long countCompletedFormalSuperAdmins();
 
     /**
+     * The identities of the super administrators whose grant is in force and who have not set up yet. An operator may
+     * have kept one of them out meanwhile.
+     */
+    @Query("SELECT pa.identityId FROM PlatformIdentityPlatformAdmin pa JOIN PlatformIdentityIdentity i "
+           + "ON i.id = pa.identityId "
+           + "WHERE pa.role = io.brix.platform.identity.enums.PlatformAdminRole.PLATFORM_SUPER_ADMIN "
+           + "AND pa.status = io.brix.platform.identity.enums.PlatformAdminStatus.ACTIVE "
+           + "AND i.status <> io.brix.platform.identity.enums.IdentityStatus.ACTIVE AND pa.mfaEnabled = false "
+           + "ORDER BY pa.identityId")
+    List<Long> findUnfinishedSuperAdmins();
+
+    /**
      * Gives a grant its WebAuthn user handle when it has none yet. It writes that column only: somebody may have ended
      * the grant since the caller read it.
      *

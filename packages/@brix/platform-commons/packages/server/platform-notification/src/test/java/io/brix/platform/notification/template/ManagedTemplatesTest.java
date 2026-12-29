@@ -60,6 +60,8 @@ class ManagedTemplatesTest {
     /** What the identity Owner names when it tells an administrator something. */
     @Test
     void theNoticesTakeWhatTheirSenderKnows() {
+        assertEquals(Set.of("setupUrl", "hours", "time"),
+                variables(NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_INITIAL, "zh-CN"));
         assertEquals(Set.of("setupUrl", "hours", "time", "source"),
                 variables(NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_RECOVERY, "zh-CN"));
         assertEquals(Set.of("setupUrl", "hours", "time", "operator"),

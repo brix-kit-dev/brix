@@ -68,7 +68,7 @@ class NotificationApplicationServiceTest {
 
         EmailMessage message = adapter.message.get();
         assertEquals("admin@example.invalid", message.recipientEmail());
-        assertEquals("Complete your Brix platform admin setup", message.subject());
+        assertEquals("Set up your Brix platform administrator account", message.subject());
         assertFalse(message.toString().contains("admin@example.invalid"));
         assertFalse(message.toString().contains("raw-secret"));
     }
@@ -121,7 +121,7 @@ class NotificationApplicationServiceTest {
                         "en-US",
                         Map.of(
                                 "setupUrl", "https://setup.example.invalid/token/raw-secret",
-                                "extra", "value"))));
+                                "hours", "24", "time", "now", "extra", "value"))));
 
         assertEquals(NotificationException.Code.TEMPLATE_INVALID, ex.errorCode());
     }
@@ -192,7 +192,7 @@ class NotificationApplicationServiceTest {
                 "admin@example.invalid",
                 NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_INITIAL,
                 "en-US",
-                Map.of("setupUrl", "https://setup.example.invalid/token/raw-secret"));
+                Map.of("setupUrl", "https://setup.example.invalid/token/raw-secret", "hours", "24", "time", "now"));
     }
 
     private List<String> warnings() {

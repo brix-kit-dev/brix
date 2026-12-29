@@ -36,7 +36,8 @@ public interface SetupTokenRepository extends JpaRepository<SetupToken, Long> {
 
     /**
      * Whose token it is. Whoever locks a token of a platform administrator locks that identity first: setups and their
-     * starts use up the other tokens of the person as well, so they take their turns at the identity.
+     * starts use up the other tokens of the person as well, so they take their turns at the identity. The end of the
+     * bootstrap is the exception, see {@link #useUpOfOthers}.
      */
     @Query("SELECT t.identityId FROM PlatformIdentitySetupToken t WHERE t.tokenHash = :tokenHash")
     Optional<Long> findIdentityIdByTokenHash(@Param("tokenHash") String tokenHash);
@@ -58,6 +59,20 @@ public interface SetupTokenRepository extends JpaRepository<SetupToken, Long> {
     int useUp(@Param("identityId") Long identityId,
               @Param("purposes") Collection<String> purposes,
               @Param("usedAt") OffsetDateTime usedAt);
+
+    /**
+     * Uses up every link for this purpose that still works, but for those of one person. It takes them without the
+     * identities that they belong to: the caller has the row of the bootstrap, and nobody who has one of these links
+     * waits for anything else that the caller has.
+     *
+     * @return how many there were
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE PlatformIdentitySetupToken t SET t.usedAt = :usedAt, t.updatedAt = :usedAt "
+            + "WHERE t.identityId <> :identityId AND t.purpose = :purpose AND t.usedAt IS NULL")
+    int useUpOfOthers(@Param("identityId") Long identityId,
+                      @Param("purpose") String purpose,
+                      @Param("usedAt") OffsetDateTime usedAt);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE PlatformIdentitySetupToken t SET t.usedAt = :usedAt, t.updatedAt = :usedAt "

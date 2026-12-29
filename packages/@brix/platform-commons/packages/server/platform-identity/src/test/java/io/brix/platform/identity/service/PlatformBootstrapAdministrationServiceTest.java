@@ -68,7 +68,6 @@ class PlatformBootstrapAdministrationServiceTest {
         properties = new SuperAdminBootstrapProperties();
         properties.setEnabled(true);
         properties.setSetupCode("setup-code");
-        properties.setSetupBaseUrl("https://platform.example.invalid/platform/setup");
     }
 
     @Test
@@ -166,6 +165,7 @@ class PlatformBootstrapAdministrationServiceTest {
                 identityRepository,
                 platformAdminRepository,
                 setupTokenRepository,
+                links(notification),
                 idGenerator,
                 Optional.empty(),
                 Optional.of(notification),
@@ -188,7 +188,7 @@ class PlatformBootstrapAdministrationServiceTest {
         verify(notification).send(any());
         assertEquals(List.of(PlatformAuditActions.BOOTSTRAP_ADMIN_CREATED, PlatformAuditActions.SETUP_TOKEN_ISSUED), audit.actions());
         List<String> targetTypes = audit.facts().stream().map(fact -> fact.targetType()).toList();
-        assertEquals(List.of("PLATFORM_ADMIN", "SETUP_TOKEN"), targetTypes);
+        assertEquals(List.of("IDENTITY", "IDENTITY"), targetTypes);
         assertEquals(true, audit.facts().stream()
                 .allMatch(fact -> IdentityAuditFacts.REASON_BOOTSTRAP.equals(fact.reasonCode())));
     }
@@ -241,6 +241,11 @@ class PlatformBootstrapAdministrationServiceTest {
         verify(bootstrapStateRepository, never()).save(any(BootstrapState.class));
     }
 
+    private PlatformSetupLinks links(NotificationCapability notification) {
+        return new PlatformSetupLinks(setupTokenRepository, new FixedIdGenerator(), () -> notification,
+                "https://id.example.invalid/auth/platform/setup", audit.publisher());
+    }
+
     private PlatformBootstrapAdministrationService service(
             Optional<JwtIssuerCapability> jwtIssuerCapability,
             Optional<NotificationCapability> notificationCapability) {
@@ -250,6 +255,7 @@ class PlatformBootstrapAdministrationServiceTest {
                 identityRepository,
                 platformAdminRepository,
                 setupTokenRepository,
+                links(null),
                 new FixedIdGenerator(),
                 jwtIssuerCapability,
                 notificationCapability,

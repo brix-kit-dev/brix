@@ -46,7 +46,7 @@ class PlatformNotificationAutoConfigurationTest {
 
             context.getBean(NotificationCapability.class).send(new NotificationRequest(null, "admin@example.invalid",
                     NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_INITIAL, "en-US",
-                    Map.of("setupUrl", "https://setup.example.invalid/token/raw-secret")));
+                    Map.of("setupUrl", "https://setup.example.invalid/token/raw-secret", "hours", "24", "time", "now")));
 
             assertThat(registry.find(MicrometerNotificationMetrics.SENDS)
                     .tags("template", NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_INITIAL, "outcome", "sent")

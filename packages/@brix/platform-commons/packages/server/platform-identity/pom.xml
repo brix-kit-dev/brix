@@ -67,6 +67,16 @@
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
+        <!--
+        RecordedAuditFacts checks what platform-identity's tests record against the actions that the platform audit
+        owner takes. platform-identity's own code does not use it.
+        -->
+        <dependency>
+            <groupId>io.brix.platform</groupId>
+            <artifactId>platform-audit-core</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
         <!-- The event schema check every publisher runs (Kafka design D24) -->
         <dependency>
             <groupId>io.brix</groupId>

@@ -18,7 +18,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 /**
  * V009 adds the tables of the platform administrators' passkeys and recovery codes, and V010 what a setup link
  * remembers of the recovery code it was asked for with (identity-auth M1 slice 4, points 2 and 8). They change nothing
- * that is there, so the version before them still runs on it.
+ * that is there, so the version before them still runs on it. V011 ends the older links to a first setup (point 14).
  */
 @EnabledIfEnvironmentVariable(named = "BRIX_P0_POSTGRES_URL", matches = "jdbc:postgresql:.+")
 class PlatformPasskeyMigrationTest {
@@ -46,7 +46,7 @@ class PlatformPasskeyMigrationTest {
     void whatIsThereStaysAsItIs() throws SQLException {
         String before = rows();
 
-        database.migrate();
+        database.migrate("10");
 
         assertEquals(before, rows());
         assertEquals("0 0 none", database.query("SELECT (SELECT count(*) FROM sys_platform_passkey) || ' '"
@@ -74,6 +74,23 @@ class PlatformPasskeyMigrationTest {
         assertEquals("2 0 2", database.query("SELECT (SELECT count(*) FROM sys_platform_admin) || ' '"
             + " || (SELECT count(*) FROM sys_platform_recovery_code) || ' '"
             + " || (SELECT count(*) FROM sys_setup_token WHERE recovery_code_hash IS NULL)"));
+    }
+
+    /** The version before left them to those who had been replaced, even when the bootstrap was closed. */
+    @Test
+    void theFirstSetupLinksOfTheVersionBeforeOpenNothingAnyMore() throws SQLException {
+        database.migrate("10");
+        database.execute("INSERT INTO sys_setup_token (id, identity_id, purpose, token_hash, expires_at, used_at)"
+            + " VALUES (4, 1, 'INITIAL_SETUP', 'used', now(), TIMESTAMPTZ '2026-01-01 00:00:00+00'),"
+            + " (5, 1, 'OPERATOR_RESET', 'operator', now(), NULL),"
+            + " (6, 1, 'RECOVERY_CODE', 'recovery', now(), NULL),"
+            + " (7, 1, 'TENANT_FIRST_OWNER_SETUP', 'owner', now(), NULL)");
+
+        database.migrate();
+
+        assertEquals("3 now, 4 before, 5 open, 6 open, 7 open", database.query("SELECT string_agg(id || CASE"
+            + " WHEN used_at IS NULL THEN ' open' WHEN used_at < TIMESTAMPTZ '2026-01-02 00:00:00+00' THEN ' before'"
+            + " ELSE ' now' END, ', ' ORDER BY id) FROM sys_setup_token"));
     }
 
     /** The owner looks first; two requests at the same time are for the database to tell apart. */

@@ -153,7 +153,8 @@ class DeliveryAtCommitTest {
             assertEquals(NotificationException.Code.TEMPLATE_NOT_FOUND, missing.errorCode());
             NotificationException extra = assertThrows(NotificationException.class, () -> service.send(
                 new NotificationRequest(null, "a@example.invalid", KEY, "en-US",
-                    Map.of("setupUrl", "https://setup.example.invalid/#token=raw-secret", "extra", "value"))));
+                    Map.of("setupUrl", "https://setup.example.invalid/#token=raw-secret", "hours", "24", "time", "now",
+                        "extra", "value"))));
             assertEquals(NotificationException.Code.TEMPLATE_INVALID, extra.errorCode());
             steps.add("the caller carries on");
         });
@@ -256,7 +257,7 @@ class DeliveryAtCommitTest {
 
     private static NotificationRequest link(String recipient) {
         return new NotificationRequest(null, recipient + "@example.invalid", KEY, "en-US",
-            Map.of("setupUrl", "https://setup.example.invalid/#token=raw-secret"));
+            Map.of("setupUrl", "https://setup.example.invalid/#token=raw-secret", "hours", "24", "time", "now"));
     }
 
     private List<String> warnings() {

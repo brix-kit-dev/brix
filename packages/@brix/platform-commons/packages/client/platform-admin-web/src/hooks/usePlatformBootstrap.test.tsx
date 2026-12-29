@@ -102,6 +102,34 @@ describe('usePlatformBootstrap', () => {
     expect(repository.createFirstAdmin.mock.calls[1][1]).toBe('session-b');
   });
 
+  it.each([400, 401, 403])('opens a new session once the one it holds was refused: %i', async (status) => {
+    // Somebody else has opened one, which ends this one.
+    sessions('session-a', 'session-b');
+    const refusal = Object.assign(new Error(`HTTP ${status}`), { status });
+    repository.createFirstAdmin.mockRejectedValueOnce(refusal).mockResolvedValueOnce(CREATED);
+    const { result } = renderHook(() => usePlatformBootstrap(false));
+
+    await submit(result);
+    expect(result.current.error).toBe(refusal);
+    await submit(result);
+
+    expect(repository.createFirstAdmin.mock.calls.map(([, session]) => session)).toEqual(['session-a', 'session-b']);
+    expect(result.current.result).toEqual(CREATED);
+  });
+
+  it.each([409, 503])('keeps the session when the answer says nothing of it: %i', async (status) => {
+    sessions('session-a');
+    const failure = Object.assign(new Error(`HTTP ${status}`), { status });
+    repository.createFirstAdmin.mockRejectedValueOnce(failure).mockResolvedValueOnce(CREATED);
+    const { result } = renderHook(() => usePlatformBootstrap(false));
+
+    await submit(result);
+    await submit(result);
+
+    expect(repository.session).toHaveBeenCalledTimes(1);
+    expect(repository.createFirstAdmin.mock.calls[1][1]).toBe('session-a');
+  });
+
   it('keeps no session when the setup code opened none', async () => {
     repository.session.mockRejectedValueOnce(new Error('bootstrap setup code is invalid'));
     sessions('session-a');

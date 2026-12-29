@@ -15,6 +15,8 @@
  */
 package io.brix.platform.identity.service;
 
+import java.time.OffsetDateTime;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -27,12 +29,13 @@ import io.brix.platform.identity.enums.PlatformAdminRole;
 import io.brix.platform.identity.repository.BootstrapStateRepository;
 import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformAdminRepository;
+import io.brix.platform.identity.repository.SetupTokenRepository;
 
 /**
  * Closes bootstrap once the first formal super admin has completed setup.
  *
- * <p>A setup calls {@link #completeIfEligible(Long)} in its own unit of work, once the
- * administrator has what they sign in with.</p>
+ * <p>A setup takes the bootstrap's row with {@link #lock()} before any other row. Once the administrator has a passkey
+ * it calls {@link #completeIfEligible(Long)} in the same unit of work.</p>
  */
 public class BootstrapCompletionListener {
 
@@ -41,17 +44,28 @@ public class BootstrapCompletionListener {
     private final BootstrapStateRepository bootstrapStateRepository;
     private final IdentityRepository identityRepository;
     private final PlatformAdminRepository platformAdminRepository;
+    private final SetupTokenRepository setupTokenRepository;
     private final IdentityAuditFacts auditFacts;
 
     public BootstrapCompletionListener(
             BootstrapStateRepository bootstrapStateRepository,
             IdentityRepository identityRepository,
             PlatformAdminRepository platformAdminRepository,
+            SetupTokenRepository setupTokenRepository,
             IdentityAuditFacts auditFacts) {
         this.bootstrapStateRepository = bootstrapStateRepository;
         this.identityRepository = identityRepository;
         this.platformAdminRepository = platformAdminRepository;
+        this.setupTokenRepository = setupTokenRepository;
         this.auditFacts = auditFacts;
+    }
+
+    /**
+     * Lets one setup of an administrator be completed at a time, and none while another first administrator is created:
+     * each of them may end what the other one has begun.
+     */
+    void lock() {
+        bootstrapStateRepository.findByIdForUpdate(BootstrapState.SINGLETON_ID);
     }
 
     public boolean completeIfEligible(Long identityId) {
@@ -68,18 +82,18 @@ public class BootstrapCompletionListener {
         PlatformAdmin admin = platformAdminRepository.findByIdentityId(identityId).orElse(null);
         if (identity == null || admin == null
                 || identity.getStatus() != IdentityStatus.ACTIVE
-                // A platform passkey or, from the older setup, a password with TOTP (super-admin §15.3).
-                || !(admin.isMfaEnabled() || identity.isMfaEnabled())
+                // They have registered a passkey (super-admin §15.3).
+                || !admin.isMfaEnabled()
                 || !admin.isActive()
                 || admin.getRole() != PlatformAdminRole.PLATFORM_SUPER_ADMIN) {
             return false;
         }
 
-        admin.setMfaEnabled(true);
-        platformAdminRepository.save(admin);
         state.complete(identityId);
         bootstrapStateRepository.save(state);
 
+        // Links from before the bootstrap closed make no administrator after it (super-admin BRX-SA-BOOT-006).
+        setupTokenRepository.useUpOfOthers(identityId, SetupTokenPurposes.INITIAL_SETUP, OffsetDateTime.now());
         deactivateBootstrapAnchors(identityId);
         log.warn("Platform bootstrap permanently closed by identity={}", identityId);
         return true;

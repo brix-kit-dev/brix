@@ -8,11 +8,15 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import org.junit.jupiter.api.Test;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.Test;
 
 import io.brix.platform.audit.api.PlatformAuditActions;
 import io.brix.platform.identity.entity.BootstrapState;
@@ -24,6 +28,7 @@ import io.brix.platform.identity.event.IdentityAuditFact;
 import io.brix.platform.identity.repository.BootstrapStateRepository;
 import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformAdminRepository;
+import io.brix.platform.identity.repository.SetupTokenRepository;
 
 class BootstrapCompletionListenerTest {
 
@@ -32,6 +37,7 @@ class BootstrapCompletionListenerTest {
         BootstrapStateRepository stateRepository = mock(BootstrapStateRepository.class);
         IdentityRepository identityRepository = mock(IdentityRepository.class);
         PlatformAdminRepository adminRepository = mock(PlatformAdminRepository.class);
+        SetupTokenRepository links = mock(SetupTokenRepository.class);
         RecordedAuditFacts audit = new RecordedAuditFacts();
 
         BootstrapState state = new BootstrapState();
@@ -45,6 +51,7 @@ class BootstrapCompletionListenerTest {
 
         PlatformAdmin formalAdmin = new PlatformAdmin(2L, PlatformAdminRole.PLATFORM_SUPER_ADMIN);
         formalAdmin.setId(20L);
+        formalAdmin.setMfaEnabled(true);
 
         Identity bootstrapIdentity = new Identity("bootstrap@example.invalid", "Bootstrap");
         bootstrapIdentity.setId(1L);
@@ -76,6 +83,7 @@ class BootstrapCompletionListenerTest {
                 stateRepository,
                 identityRepository,
             adminRepository,
+            links,
             audit.publisher());
 
         assertTrue(listener.completeIfEligible(2L));
@@ -89,8 +97,8 @@ class BootstrapCompletionListenerTest {
         assertEquals(8L, bootstrapIdentity.getTokenVersion());
         assertEquals(IdentityStatus.DISABLED, secondBootstrapIdentity.getStatus());
         assertEquals(5L, secondBootstrapIdentity.getTokenVersion());
-        verify(adminRepository).save(formalAdmin);
         verify(stateRepository).save(state);
+        verify(links).useUpOfOthers(eq(2L), eq(SetupTokenPurposes.INITIAL_SETUP), any());
         verify(identityRepository).save(bootstrapIdentity);
         verify(identityRepository).save(secondBootstrapIdentity);
         verify(identityRepository).findById(1L);
@@ -114,6 +122,7 @@ class BootstrapCompletionListenerTest {
         BootstrapStateRepository stateRepository = mock(BootstrapStateRepository.class);
         IdentityRepository identityRepository = mock(IdentityRepository.class);
         PlatformAdminRepository adminRepository = mock(PlatformAdminRepository.class);
+        SetupTokenRepository links = mock(SetupTokenRepository.class);
         RecordedAuditFacts audit = new RecordedAuditFacts();
 
         BootstrapState state = new BootstrapState();
@@ -136,14 +145,21 @@ class BootstrapCompletionListenerTest {
             stateRepository,
             identityRepository,
             adminRepository,
+            links,
             audit.publisher());
 
+        assertFalse(listener.completeIfEligible(2L));
+
+        // The staff's second factor is none of the platform's (super-admin §15.3).
+        formalIdentity.setStatus(IdentityStatus.ACTIVE);
+        formalIdentity.setMfaEnabled(true);
         assertFalse(listener.completeIfEligible(2L));
 
         assertNull(state.getCompletedAt());
         verify(stateRepository, never()).save(state);
         verify(identityRepository, never()).save(formalIdentity);
         verify(adminRepository, never()).save(formalAdmin);
+        verifyNoInteractions(links);
         assertEquals(List.of(), audit.facts());
     }
 }

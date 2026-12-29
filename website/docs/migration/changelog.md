@@ -448,6 +448,27 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **The first platform administrator sets up with a passkey too** (super-admin BRX-SA-BOOT-005 and BRX-SA-BOOT-006,
+  identity-auth BRX-IA-ONBOARD-003). The mail of the bootstrap leads to `/auth/platform/setup#token=…`, no longer to the
+  console's `/platform/setup?token=…`, and the bootstrap is closed by an administrator who has a passkey. A password
+  with the code of an authenticator app closes it no more. See the runbook `docs/ops/super-admin-bootstrap.md`.
+  - To do in a host: set `brix.identity.platform-admin-setup.setup-base-url` to the issuer and `/auth/platform/setup`.
+    The setting `brix.platform.bootstrap.super-admin.setup-base-url` is gone.
+  - Only the administrator who was created last can complete the setup. Creating another one takes the grant from the one
+    before, who has not finished, and makes their links void. When the bootstrap closes, every link that it has sent
+    ends with it.
+  - The three endpoints of the old setup, below `/api/platform/auth/setup/`, refuse every link, and platform-identity's
+    migration V011 ends the links to a first setup that the version before has sent. Who has not finished it when the
+    host is updated gets a new link from an operator, or is created again with another address. Where a host does not
+    run migrations itself, run V011 before the host starts. V011 runs once: whoever goes back to the version before while
+    the bootstrap is open, and updates again later, runs its `UPDATE` by hand before that.
+  - As long as the bootstrap is open, do not run hosts of this version and of the one before on the same database: the
+    one before still closes the bootstrap without a passkey, and the two may wait for each other's rows. Whoever goes
+    back to the version before needs `brix.platform.bootstrap.super-admin.setup-base-url` again.
+  - The mail template `platform.admin.setup.initial` has the variables `hours` and `time` besides `setupUrl`.
+  - In the platform audit, `BOOTSTRAP_ADMIN_CREATED` and the bootstrap's `SETUP_TOKEN_ISSUED` name the new account
+    (`IDENTITY`) as what they are about, and nobody as the one who acted. Before, the new account was the actor. The one
+    who is replaced has a `SUPER_ADMIN_REVOKED`.
 - **The platform puts the tenant before a plugin's keys, locks and file paths** (multi-tenant §10, T-14; standard-link
   plan item 21 of 22, D417). `StateStoreCapability`, `LockCapability` and `FileStorageCapability` took a name as it was,
   and the SDK's own examples left the tenant out: a plugin that did the same showed one tenant another's value. What a

@@ -647,6 +647,22 @@ host name of `brix.identity-provider.issuer`.
 - An IP address has no passkeys, and neither has an address without HTTPS, except `localhost`. The host logs a warning
   at its start when the issuer is one of these.
 
+### The First Administrator
+
+A new installation has no administrator. Whoever has its setup code creates the first one at `/platform/bootstrap`, and
+a mail brings that person the link to register a passkey. For that the host needs
+
+- a mail server,
+- `brix.identity-provider.enabled: true`, because the setup page is part of the identity provider,
+- `brix.identity.platform-admin-setup.setup-base-url`, the address of that page: the issuer and `/auth/platform/setup`.
+  With none, or with one of another form, the host logs a warning at its start. It does not notice a wrong name;
+- `brix.platform.bootstrap.super-admin.enabled: true`, and as `brix.platform.bootstrap.super-admin.setup-code` a long
+  random secret, made for this installation. Whoever has it decides who the first administrator is. Afterwards set
+  `brix.platform.bootstrap.super-admin.enabled` to `false` and take the secret out of the configuration.
+
+The runbook `docs/ops/super-admin-bootstrap.md` has the steps, and what to do when the mail does not come, the address
+was wrong, or somebody else was faster.
+
 ### Administrators Look After Their Own Passkeys
 
 At `/auth/platform/account` administrators add and remove their passkeys and generate new recovery codes; the page asks
@@ -657,13 +673,9 @@ key: then a lost device is no emergency. Whoever has only one is reminded after 
 
 An administrator who has none of their passkeys left helps themselves with a recovery code: the login page leads to a
 form for the registered mail address and one code, and a mail brings the link to a new setup. For that the host needs
-
-- a mail server, and
-- `brix.identity.platform-admin-setup.setup-base-url`, the address of the setup page: the issuer and
-  `/auth/platform/setup`. With none, or with another one, the host logs a warning at its start.
-
-Without them the form answers that the service is not available, the log says what is missing, and no code is used up.
-Nobody gets back in with the mailbox alone, nor with a code alone.
+the same mail server and address of the setup page as for [the first one](#the-first-administrator). Without them the
+form answers that the service is not available, the log says what is missing, and no code is used up. Nobody gets back in
+with the mailbox alone, nor with a code alone.
 
 A mail whose acceptance takes longer than `brix.infra.email.smtp.read-timeout` (10 seconds) counts as not sent, but may
 arrive all the same, with a link that does not work. For a mail server that is as slow as that, set a longer time.

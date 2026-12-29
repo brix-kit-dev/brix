@@ -10,6 +10,7 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -53,6 +54,8 @@ public class PlatformSetupLinks {
     private static final Duration FOR_A_RECOVERY_CODE = Duration.ofHours(1);
     /** The person that an operator helps may read the mail later; Keycloak gives such links as long. */
     private static final Duration FROM_AN_OPERATOR = Duration.ofHours(12);
+    /** The first administrator does not know that the mail comes. */
+    private static final Duration FROM_THE_BOOTSTRAP = Duration.ofHours(24);
 
     private final SetupTokenRepository links;
     private final IdGenerator ids;
@@ -76,11 +79,29 @@ public class PlatformSetupLinks {
         this.links = Objects.requireNonNull(links, "links must not be null");
         this.ids = Objects.requireNonNull(ids, "ids must not be null");
         this.notifications = Objects.requireNonNull(notifications, "notifications must not be null");
-        this.page = page == null ? "" : page.trim();
+        // Hosts put it together from the issuer, and the identity provider takes one that ends with a slash.
+        this.page = page == null ? "" : page.trim().replace("//auth/platform/setup", "/auth/platform/setup");
         this.auditFacts = Objects.requireNonNull(auditFacts, "auditFacts must not be null");
-        if (!PAGE.matcher(this.page).matches()) {
+        if (!hasPage()) {
             log.warn("[PlatformIdentity] {}", NO_PAGE);
         }
+    }
+
+    /** Whether the host names the page that a link opens; without it no link can be made. */
+    boolean hasPage() {
+        return PAGE.matcher(page).matches();
+    }
+
+    /**
+     * Sends the first administrator the link to their setup (super-admin {@code BRX-SA-BOOT-005}).
+     *
+     * @param person whose link it is, just created
+     */
+    void sendForBootstrap(Identity person) {
+        auditFacts.record(PlatformAuditActions.SETUP_TOKEN_ISSUED, null, "IDENTITY", String.valueOf(person.getId()),
+                IdentityAuditFacts.REASON_BOOTSTRAP);
+        send(person, SetupTokenPurposes.INITIAL_SETUP, null, FROM_THE_BOOTSTRAP,
+                NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_INITIAL, Map.of());
     }
 
     /**
@@ -94,8 +115,8 @@ public class PlatformSetupLinks {
         auditFacts.record(PlatformAuditActions.SETUP_TOKEN_ISSUED, null, "IDENTITY", String.valueOf(person.getId()),
                 IdentityAuditFacts.REASON_RECOVERY_CODE, clientIp);
         send(person, SetupTokenPurposes.RECOVERY_CODE, recoveryCodeHash, FOR_A_RECOVERY_CODE,
-                NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_RECOVERY, "source",
-                Objects.requireNonNullElse(RequestMetadataMasking.maskAddress(clientIp), "-"));
+                NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_RECOVERY,
+                Map.of("source", Objects.requireNonNullElse(RequestMetadataMasking.maskAddress(clientIp), "-")));
     }
 
     /**
@@ -109,13 +130,13 @@ public class PlatformSetupLinks {
                 String.valueOf(person.getId()), IdentityAuditFacts.setupReason(SetupTokenPurposes.OPERATOR_RESET),
                 null, request);
         send(person, SetupTokenPurposes.OPERATOR_RESET, null, FROM_AN_OPERATOR,
-                NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_OPERATOR, "operator", request.operator());
+                NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_OPERATOR, Map.of("operator", request.operator()));
     }
 
     /** Makes a link, which takes the place of all that the person was sent before, and mails it. */
     private void send(Identity person, String purpose, String recoveryCodeHash, Duration lifetime, String template,
-                      String asker, String askedBy) {
-        if (!PAGE.matcher(page).matches()) {
+                      Map<String, String> askedBy) {
+        if (!hasPage()) {
             throw new IllegalStateException(NO_PAGE);
         }
         OffsetDateTime now = OffsetDateTime.now();
@@ -131,12 +152,12 @@ public class PlatformSetupLinks {
         link.setRecoveryCodeHash(recoveryCodeHash);
         link.setExpiresAt(now.plus(lifetime));
         links.save(link);
-        notifications.get().send(new NotificationRequest(null, person.getEmail(), template, null, Map.of(
-                // In the fragment: a browser sends that to no server and names it in no referrer (BRX-IA-ONBOARD-003).
-                "setupUrl", UriComponentsBuilder.fromUriString(page).fragment("token=" + token).build(true)
-                        .toUriString(),
-                "hours", String.valueOf(lifetime.toHours()),
-                "time", SecurityNoticeHandler.timeOf(now.toInstant()),
-                asker, askedBy)));
+        Map<String, String> told = new HashMap<>(askedBy);
+        // In the fragment: a browser sends that to no server and names it in no referrer (BRX-IA-ONBOARD-003).
+        told.put("setupUrl", UriComponentsBuilder.fromUriString(page).fragment("token=" + token).build(true)
+                .toUriString());
+        told.put("hours", String.valueOf(lifetime.toHours()));
+        told.put("time", SecurityNoticeHandler.timeOf(now.toInstant()));
+        notifications.get().send(new NotificationRequest(null, person.getEmail(), template, null, told));
     }
 }

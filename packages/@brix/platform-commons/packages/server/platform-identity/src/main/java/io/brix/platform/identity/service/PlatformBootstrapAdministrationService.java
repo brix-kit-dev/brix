@@ -6,18 +6,14 @@
  */
 package io.brix.platform.identity.service;
 
-import java.security.SecureRandom;
 import java.time.OffsetDateTime;
-import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.web.util.UriComponentsBuilder;
 
 import io.brix.platform.audit.api.PlatformAuditActions;
 import io.brix.platform.identity.bootstrap.SuperAdminBootstrapProperties;
@@ -25,7 +21,6 @@ import io.brix.platform.identity.core.IdGenerator;
 import io.brix.platform.identity.entity.BootstrapState;
 import io.brix.platform.identity.entity.Identity;
 import io.brix.platform.identity.entity.PlatformAdmin;
-import io.brix.platform.identity.entity.SetupToken;
 import io.brix.platform.identity.enums.IdentityStatus;
 import io.brix.platform.identity.enums.PlatformAdminRole;
 import io.brix.platform.identity.enums.PlatformAdminStatus;
@@ -44,8 +39,6 @@ import io.brix.platform.identity.repository.SetupTokenRepository;
 import io.brix.platform.identity.security.SecretHashing;
 import io.runtime.sdk.capability.JwtIssuerCapability;
 import io.runtime.sdk.capability.NotificationCapability;
-import io.runtime.sdk.capability.NotificationRequest;
-import io.runtime.sdk.capability.NotificationTemplateKeys;
 
 /**
  * Owner-side implementation of the Bootstrap administration contract.
@@ -56,20 +49,20 @@ import io.runtime.sdk.capability.NotificationTemplateKeys;
  */
 public class PlatformBootstrapAdministrationService implements PlatformBootstrapAdministration {
 
-    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final List<String> BOOTSTRAP_PERMISSIONS = List.of(
             "bootstrap:status",
             "bootstrap:session",
             "bootstrap:create-first-admin");
     private static final Logger log = LoggerFactory.getLogger(PlatformBootstrapAdministrationService.class);
-    private static final String RESOURCE_TYPE_PLATFORM_ADMIN = resourceType(PlatformAdmin.class);
     private static final String RESOURCE_TYPE_BOOTSTRAP = "BOOTSTRAP";
+    private static final String REPLACED = "Another first administrator was created before this one had set up";
 
     private final SuperAdminBootstrapProperties properties;
     private final BootstrapStateRepository bootstrapStateRepository;
     private final IdentityRepository identityRepository;
     private final PlatformAdminRepository platformAdminRepository;
     private final SetupTokenRepository setupTokenRepository;
+    private final PlatformSetupLinks setupLinks;
     private final IdGenerator idGenerator;
     private final Optional<JwtIssuerCapability> jwtIssuerCapability;
     private final Optional<NotificationCapability> notificationCapability;
@@ -84,6 +77,7 @@ public class PlatformBootstrapAdministrationService implements PlatformBootstrap
             IdentityRepository identityRepository,
             PlatformAdminRepository platformAdminRepository,
             SetupTokenRepository setupTokenRepository,
+            PlatformSetupLinks setupLinks,
             IdGenerator idGenerator,
             Optional<JwtIssuerCapability> jwtIssuerCapability,
             Optional<NotificationCapability> notificationCapability,
@@ -93,6 +87,7 @@ public class PlatformBootstrapAdministrationService implements PlatformBootstrap
         this.identityRepository = identityRepository;
         this.platformAdminRepository = platformAdminRepository;
         this.setupTokenRepository = setupTokenRepository;
+        this.setupLinks = setupLinks;
         this.idGenerator = idGenerator;
         this.jwtIssuerCapability = jwtIssuerCapability;
         this.notificationCapability = notificationCapability;
@@ -171,14 +166,15 @@ public class PlatformBootstrapAdministrationService implements PlatformBootstrap
         if (identityRepository.existsByEmail(command.email())) {
             throw new PlatformBootstrapAdministrationException(Code.BOOTSTRAP_EMAIL_REGISTERED);
         }
-        NotificationCapability notification = notificationCapability.orElseThrow(
-                () -> new PlatformBootstrapAdministrationException(Code.NOTIFICATION_PROVIDER_MISSING));
-        String setupBaseUrl = trimToNull(properties.getSetupBaseUrl());
-        if (setupBaseUrl == null) {
+        if (notificationCapability.isEmpty()) {
+            throw new PlatformBootstrapAdministrationException(Code.NOTIFICATION_PROVIDER_MISSING);
+        }
+        if (!setupLinks.hasPage()) {
             throw new PlatformBootstrapAdministrationException(Code.SETUP_BASE_URL_NOT_CONFIGURED);
         }
+        platformAdminRepository.findUnfinishedSuperAdmins().forEach(this::revoke);
 
-        Identity identity = new Identity(command.email().trim().toLowerCase(), command.username().trim());
+        Identity identity = new Identity(command.email().trim().toLowerCase(Locale.ROOT), command.username().trim());
         identity.setId(idGenerator.nextId());
         identity.setStatus(IdentityStatus.PENDING_SETUP);
         identity.setPasswordHash(null);
@@ -195,25 +191,27 @@ public class PlatformBootstrapAdministrationService implements PlatformBootstrap
         admin = platformAdminRepository.save(admin);
         platformAdminRepository.flush();
 
-        TokenPair token = issueSetupToken(identity.getId(), null);
-        String setupUrl = UriComponentsBuilder.fromUriString(setupBaseUrl)
-                .queryParam("token", token.raw())
-                .build()
-                .toUriString();
-        notification.send(new NotificationRequest(
-                null,
-                identity.getEmail(),
-                NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_INITIAL,
-                null,
-                Map.of("setupUrl", setupUrl)));
+        auditFacts.record(PlatformAuditActions.BOOTSTRAP_ADMIN_CREATED, null, "IDENTITY",
+                String.valueOf(identity.getId()), IdentityAuditFacts.REASON_BOOTSTRAP);
+        setupLinks.sendForBootstrap(identity);
 
         state.consumeSession();
         bootstrapStateRepository.save(state);
-        auditFacts.record(PlatformAuditActions.BOOTSTRAP_ADMIN_CREATED, identity.getId(), RESOURCE_TYPE_PLATFORM_ADMIN, null,
-                IdentityAuditFacts.REASON_BOOTSTRAP);
-        auditFacts.record(PlatformAuditActions.SETUP_TOKEN_ISSUED, identity.getId(), "SETUP_TOKEN", null,
-                IdentityAuditFacts.REASON_BOOTSTRAP);
         return new PlatformAdminCreationView(admin.getId(), identity.getId(), true);
+    }
+
+    /**
+     * Takes the grant and the links from a first administrator who has not set up: only the one who was created last may
+     * (super-admin {@code BRX-SA-BOOT-006}). They cannot finish meanwhile, for a setup needs the row of the bootstrap.
+     */
+    private void revoke(Long identityId) {
+        identityRepository.findByIdForUpdate(identityId);
+        setupTokenRepository.useUp(identityId, SetupTokenPurposes.PLATFORM, OffsetDateTime.now());
+        PlatformAdmin grant = platformAdminRepository.findByIdentityIdForUpdate(identityId).orElseThrow();
+        grant.revoke(null, REPLACED);
+        platformAdminRepository.save(grant);
+        auditFacts.record(PlatformAuditActions.SUPER_ADMIN_REVOKED, null, "IDENTITY", String.valueOf(identityId),
+                IdentityAuditFacts.REASON_BOOTSTRAP);
     }
 
     private BootstrapState lockSingleton() {
@@ -234,40 +232,11 @@ public class PlatformBootstrapAdministrationService implements PlatformBootstrap
         return trimToNull(properties.getSetupCode()) != null;
     }
 
-    private TokenPair issueSetupToken(Long identityId, Long createdBy) {
-        setupTokenRepository.markActiveTokensUsed(identityId, SetupTokenPurposes.INITIAL_SETUP, OffsetDateTime.now());
-        String raw = randomToken();
-        SetupToken token = new SetupToken();
-        token.setId(idGenerator.nextId());
-        token.setIdentityId(identityId);
-        token.setPurpose(SetupTokenPurposes.INITIAL_SETUP);
-        token.setTokenHash(SecretHashing.sha256Base64Url(raw));
-        token.setExpiresAt(OffsetDateTime.now().plusHours(24));
-        token.setCreatedBy(createdBy);
-        setupTokenRepository.save(token);
-        return new TokenPair(raw);
-    }
-
-    private static String randomToken() {
-        byte[] bytes = new byte[32];
-        SECURE_RANDOM.nextBytes(bytes);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-    }
-
     private static String trimToNull(String value) {
         if (value == null) {
             return null;
         }
         String trimmed = value.trim();
         return trimmed.isEmpty() ? null : trimmed;
-    }
-
-    private static String resourceType(Class<?> type) {
-        return type.getSimpleName()
-                .replaceAll("([a-z])([A-Z])", "$1_$2")
-                .toUpperCase(Locale.ROOT);
-    }
-
-    private record TokenPair(String raw) {
     }
 }

@@ -7,15 +7,16 @@
 package io.brix.platform.identity.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
@@ -25,18 +26,16 @@ import io.brix.platform.identity.entity.PlatformAdmin;
 import io.brix.platform.identity.enums.IdentityStatus;
 import io.brix.platform.identity.enums.PlatformAdminRole;
 import io.brix.platform.identity.enums.PlatformAdminStatus;
+import io.brix.platform.identity.internal.CompletePlatformSetupCommand;
 import io.brix.platform.identity.internal.PlatformPageRequest;
+import io.brix.platform.identity.internal.SetupLinkRefusedException;
 import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformAdminRepository;
-import io.brix.platform.identity.repository.SetupTokenRepository;
 
 class PlatformIdentityAdministrationReadServiceTest {
 
-    private final SetupTokenRepository setupTokenRepository = mock(SetupTokenRepository.class);
     private final IdentityRepository identityRepository = mock(IdentityRepository.class);
     private final PlatformAdminRepository platformAdminRepository = mock(PlatformAdminRepository.class);
-    private final BootstrapCompletionListener bootstrapCompletionListener = mock(BootstrapCompletionListener.class);
-    private final RecordedAuditFacts audit = new RecordedAuditFacts();
 
     @Test
     void listPlatformAdminsReturnsIdentityOwnerWhitelistView() {
@@ -90,15 +89,17 @@ class PlatformIdentityAdministrationReadServiceTest {
         verify(platformAdminRepository).findAll(any(org.springframework.data.domain.Pageable.class));
     }
 
+    /** An administrator sets up with a passkey, on the hosted page; no link is looked up here any more. */
+    @Test
+    void theOlderSetupTakesNoLink() {
+        assertThrows(SetupLinkRefusedException.class, () -> service().validateSetupToken("link"));
+        assertThrows(SetupLinkRefusedException.class, () -> service().initTotp("link"));
+        assertThrows(SetupLinkRefusedException.class, () -> service().completeSetup(
+            new CompletePlatformSetupCommand("link", "challenge", "password", "123456")));
+        verifyNoInteractions(identityRepository, platformAdminRepository);
+    }
+
     private PlatformIdentityAdministrationService service() {
-        return new PlatformIdentityAdministrationService(
-            setupTokenRepository,
-            identityRepository,
-            platformAdminRepository,
-            Optional.empty(),
-            Optional.empty(),
-            Optional.empty(),
-            bootstrapCompletionListener,
-            audit.publisher());
+        return new PlatformIdentityAdministrationService(identityRepository, platformAdminRepository);
     }
 }

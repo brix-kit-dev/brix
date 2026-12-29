@@ -6,10 +6,7 @@
  */
 package io.brix.platform.identity.service;
 
-import java.time.OffsetDateTime;
 import java.util.Map;
-import java.util.Optional;
-import java.util.OptionalLong;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -17,11 +14,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 
-import io.brix.platform.audit.api.PlatformAuditActions;
 import io.brix.platform.identity.entity.Identity;
 import io.brix.platform.identity.entity.PlatformAdmin;
-import io.brix.platform.identity.entity.SetupToken;
-import io.brix.platform.identity.enums.IdentityStatus;
 import io.brix.platform.identity.enums.PlatformAdminStatus;
 import io.brix.platform.identity.internal.CompletePlatformSetupCommand;
 import io.brix.platform.identity.internal.PlatformAdminView;
@@ -34,130 +28,47 @@ import io.brix.platform.identity.internal.SetupTokenView;
 import io.brix.platform.identity.internal.SetupTotpChallengeView;
 import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformAdminRepository;
-import io.brix.platform.identity.repository.SetupTokenRepository;
-import io.brix.platform.identity.security.SecretHashing;
-import io.runtime.sdk.capability.PasswordCapability;
-import io.runtime.sdk.capability.SecretEncryptionCapability;
-import io.runtime.sdk.capability.TotpCapability;
 
 /**
- * Owner-side implementation of platform setup identity operations.
+ * Owner-side implementation of the platform administrators' list.
+ *
+ * <p>The older setup with a password and TOTP takes no link any more: an administrator sets up on the hosted page, with
+ * a passkey (super-admin §15.5, {@link PlatformSetup}). Its three methods go with the older login (EX-2026-002).</p>
  */
 public class PlatformIdentityAdministrationService implements PlatformIdentityAdministration {
 
     private static final int MAX_PAGE_SIZE = 200;
 
-    private final SetupTokenRepository setupTokenRepository;
     private final IdentityRepository identityRepository;
     private final PlatformAdminRepository platformAdminRepository;
-    private final Optional<PasswordCapability> passwordCapability;
-    private final Optional<TotpCapability> totpCapability;
-    private final Optional<SecretEncryptionCapability> secretEncryptionCapability;
-    private final BootstrapCompletionListener bootstrapCompletionListener;
-    private final IdentityAuditFacts auditFacts;
 
     /**
      * Creates the platform identity administration service.
      */
     public PlatformIdentityAdministrationService(
-            SetupTokenRepository setupTokenRepository,
             IdentityRepository identityRepository,
-            PlatformAdminRepository platformAdminRepository,
-            Optional<PasswordCapability> passwordCapability,
-            Optional<TotpCapability> totpCapability,
-            Optional<SecretEncryptionCapability> secretEncryptionCapability,
-            BootstrapCompletionListener bootstrapCompletionListener,
-            IdentityAuditFacts auditFacts) {
-        this.setupTokenRepository = setupTokenRepository;
+            PlatformAdminRepository platformAdminRepository) {
         this.identityRepository = identityRepository;
         this.platformAdminRepository = platformAdminRepository;
-        this.passwordCapability = passwordCapability;
-        this.totpCapability = totpCapability;
-        this.secretEncryptionCapability = secretEncryptionCapability;
-        this.bootstrapCompletionListener = bootstrapCompletionListener;
-        this.auditFacts = auditFacts;
     }
 
     @Override
     public SetupTokenView validateSetupToken(String setupToken) {
-        SetupToken token = requireUsableToken(setupToken, false);
-        Identity identity = requireIdentity(token.getIdentityId(), false);
-        return new SetupTokenView(
-                true,
-                identity.getId(),
-                identity.getEmail(),
-                identity.getUsername(),
-                token.getPurpose(),
-                token.getExpiresAt());
+        throw noLongerHere();
     }
 
     @Override
     public SetupTotpChallengeView initTotp(String setupToken) {
-        SetupToken token = requireUsableToken(setupToken, true);
-        Identity identity = requireIdentity(token.getIdentityId(), true);
-        TotpCapability totp = totpCapability.orElseThrow(
-                () -> new IllegalStateException("TotpCapability is required"));
-        SecretEncryptionCapability encryption = secretEncryptionCapability.orElseThrow(
-                () -> new IllegalStateException("SecretEncryptionCapability is required"));
-        String secret = totp.generateSecret();
-        identity.setMfaSecretEncrypted(encryption.encryptSecret(secret));
-        identity.setMfaEnabled(false);
-        identityRepository.save(identity);
-        return new SetupTotpChallengeView(challengeId(setupToken, identity.getId()),
-                totp.buildOtpauthUri(identity.getEmail(), secret));
+        throw noLongerHere();
     }
 
     @Override
     public PlatformSetupCompletionView completeSetup(CompletePlatformSetupCommand command) {
-        SetupToken token = requireUsableToken(command.setupToken(), true);
-        Identity identity = requireIdentity(token.getIdentityId(), true);
-        if (!challengeId(command.setupToken(), identity.getId()).equals(command.challengeId())) {
-            throw new IllegalArgumentException("setup challenge is invalid");
-        }
-        Optional<PlatformAdmin> admin = platformAdminRepository.findByIdentityIdForUpdate(identity.getId())
-                .filter(PlatformAdmin::isActive);
-        if (admin.isEmpty()) {
-            throw new IllegalStateException("platform admin grant is missing");
-        }
-        PasswordCapability password = passwordCapability.orElseThrow(
-                () -> new IllegalStateException("PasswordCapability is required"));
-        TotpCapability totp = totpCapability.orElseThrow(
-                () -> new IllegalStateException("TotpCapability is required"));
-        SecretEncryptionCapability encryption = secretEncryptionCapability.orElseThrow(
-                () -> new IllegalStateException("SecretEncryptionCapability is required"));
-        String encryptedSecret = identity.getMfaSecretEncrypted();
-        if (encryptedSecret == null || encryptedSecret.isBlank()) {
-            throw new IllegalStateException("TOTP enrollment has not been initialized");
-        }
-        OptionalLong step = totp.matchTimeStep(encryption.decryptSecret(encryptedSecret), command.totpCode());
-        if (step.isEmpty()) {
-            throw new IllegalArgumentException("TOTP code is invalid");
-        }
+        throw noLongerHere();
+    }
 
-        identity.setPasswordHash(password.hash(command.password()));
-        identity.setPasswordMustChange(false);
-        identity.verifyEmail();
-        identity.setStatus(IdentityStatus.ACTIVE);
-        identity.setMfaEnabled(true);
-        identity.setMfaBoundAt(OffsetDateTime.now());
-        // RFC 6238 §5.2: the code that completed the setup cannot also sign in.
-        identity.setMfaLastUsedStep(step.getAsLong());
-        identity.setTokenVersion(identity.getTokenVersion() + 1);
-        identity.clearFailedLogins();
-        identityRepository.save(identity);
-        admin.ifPresent(platformAdmin -> {
-            platformAdmin.setMfaEnabled(true);
-            platformAdminRepository.save(platformAdmin);
-        });
-        token.setUsedAt(OffsetDateTime.now());
-        setupTokenRepository.save(token);
-        String reason = IdentityAuditFacts.setupReason(token.getPurpose());
-        auditFacts.record(PlatformAuditActions.IDENTITY_PASSWORD_SET, identity.getId(), "IDENTITY", null, reason);
-        auditFacts.record(PlatformAuditActions.TOTP_BOUND, identity.getId(), "IDENTITY", null, reason);
-        auditFacts.record(PlatformAuditActions.SETUP_TOKEN_USED, identity.getId(), "SETUP_TOKEN", null, reason);
-        auditFacts.record(PlatformAuditActions.IDENTITY_ACTIVATED, identity.getId(), "IDENTITY", null, reason);
-        bootstrapCompletionListener.completeIfEligible(identity.getId());
-        return new PlatformSetupCompletionView(true);
+    private static SetupLinkRefusedException noLongerHere() {
+        return new SetupLinkRefusedException("setup token is invalid");
     }
 
     @Override
@@ -195,53 +106,6 @@ public class PlatformIdentityAdministrationService implements PlatformIdentityAd
         return status == null
                 ? platformAdminRepository.findPlatformAdminPageByTerm(term, pageable)
                 : platformAdminRepository.findPlatformAdminPageByStatusAndTerm(status, term, pageable);
-    }
-
-    /**
-     * The token of a setup link that still works. Whoever goes on to write locks the identity's row and then the
-     * token's, like every setup of an administrator, and reads both after that: of several requests with one link, each
-     * finds what the one before it left, and none comes after the one that finished.
-     */
-    private SetupToken requireUsableToken(String setupToken, boolean forUpdate) {
-        if (setupToken == null || setupToken.isBlank()) {
-            throw new SetupLinkRefusedException("setup token is required");
-        }
-        String hash = SecretHashing.sha256Base64Url(setupToken);
-        if (forUpdate) {
-            setupTokenRepository.findIdentityIdByTokenHash(hash).ifPresent(identityRepository::findByIdForUpdate);
-        }
-        SetupToken token = (forUpdate
-                ? setupTokenRepository.findByTokenHashForUpdate(hash)
-                : setupTokenRepository.findByTokenHash(hash))
-                .orElseThrow(() -> new SetupLinkRefusedException("setup token is invalid"));
-        if (!isSupportedPurpose(token.getPurpose()) || !token.isUsable(OffsetDateTime.now())) {
-            throw new SetupLinkRefusedException("setup token is invalid");
-        }
-        return token;
-    }
-
-    /**
-     * Platform administrators only. FIRST_OWNER invitees set up on the hosted setup page of the
-     * identity protocol surface (identity-auth BRX-IA-ONBOARD-002, M1 slice 3), never here.
-     */
-    private static boolean isSupportedPurpose(String purpose) {
-        return SetupTokenPurposes.INITIAL_SETUP.equals(purpose);
-    }
-
-    /** Whoever goes on to write locks the identity's row, so that an operator who disables it meanwhile is seen. */
-    private Identity requireIdentity(Long identityId, boolean forUpdate) {
-        Identity identity = (forUpdate
-                ? identityRepository.findByIdForUpdate(identityId)
-                : identityRepository.findById(identityId))
-                .orElseThrow(() -> new IllegalArgumentException("identity is missing"));
-        if (identity.getStatus() != IdentityStatus.PENDING_SETUP) {
-            throw new SetupLinkRefusedException("identity is not pending setup");
-        }
-        return identity;
-    }
-
-    private static String challengeId(String setupToken, Long identityId) {
-        return SecretHashing.sha256Base64Url(setupToken + ":" + identityId);
     }
 
     private static PlatformAdminView toView(PlatformAdmin admin, Identity identity) {

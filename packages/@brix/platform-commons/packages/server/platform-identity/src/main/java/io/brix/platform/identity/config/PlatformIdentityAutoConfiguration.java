@@ -42,7 +42,6 @@ import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
 import io.runtime.sdk.capability.IdentityAccountCapability;
 import io.runtime.sdk.capability.JwtIssuerCapability;
 import io.runtime.sdk.capability.NotificationCapability;
-import io.runtime.sdk.capability.PasswordCapability;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.capability.SecretEncryptionCapability;
 import io.runtime.sdk.capability.TotpCapability;
@@ -202,6 +201,7 @@ public class PlatformIdentityAutoConfiguration {
                 persistence.repository(BootstrapStateRepository.class),
                 persistence.repository(IdentityRepository.class),
                 persistence.repository(PlatformAdminRepository.class),
+                persistence.repository(SetupTokenRepository.class),
                 auditFacts);
     }
 
@@ -210,6 +210,7 @@ public class PlatformIdentityAutoConfiguration {
     public PlatformBootstrapAdministration platformBootstrapAdministration(
             SuperAdminBootstrapProperties properties,
             PersistenceCapability persistence,
+            PlatformSetupLinks platformSetupLinks,
             IdGenerator idGenerator,
             ObjectProvider<JwtIssuerCapability> jwtIssuerCapabilityProvider,
             ObjectProvider<NotificationCapability> notificationCapabilityProvider,
@@ -220,6 +221,7 @@ public class PlatformIdentityAutoConfiguration {
                 persistence.repository(IdentityRepository.class),
                 persistence.repository(PlatformAdminRepository.class),
                 persistence.repository(SetupTokenRepository.class),
+                platformSetupLinks,
                 idGenerator,
                 Optional.ofNullable(jwtIssuerCapabilityProvider.getIfAvailable()),
                 Optional.ofNullable(notificationCapabilityProvider.getIfAvailable()),
@@ -228,21 +230,9 @@ public class PlatformIdentityAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(PlatformIdentityAdministration.class)
-    public PlatformIdentityAdministration platformIdentityAdministration(
-            PersistenceCapability persistence,
-            ObjectProvider<PasswordCapability> passwordCapabilityProvider,
-            ObjectProvider<TotpCapability> totpCapabilityProvider,
-            ObjectProvider<SecretEncryptionCapability> secretEncryptionCapabilityProvider,
-            BootstrapCompletionListener bootstrapCompletionListener,
-            IdentityAuditFacts auditFacts) {
+    public PlatformIdentityAdministration platformIdentityAdministration(PersistenceCapability persistence) {
         return new PlatformIdentityAdministrationService(
-                persistence.repository(SetupTokenRepository.class),
                 persistence.repository(IdentityRepository.class),
-                persistence.repository(PlatformAdminRepository.class),
-                Optional.ofNullable(passwordCapabilityProvider.getIfAvailable()),
-                Optional.ofNullable(totpCapabilityProvider.getIfAvailable()),
-                Optional.ofNullable(secretEncryptionCapabilityProvider.getIfAvailable()),
-                bootstrapCompletionListener,
-                auditFacts);
+                persistence.repository(PlatformAdminRepository.class));
     }
 }

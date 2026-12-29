@@ -3,7 +3,6 @@
  * Licensed under the Apache License, Version 2.0 (the "License");
  */
 
-import { useNavigate } from "react-router-dom";
 import { useI18n, useTheme } from "@brix-sdk/runtime-sdk-react";
 import type { DesignTokens } from "@brix-sdk/runtime-sdk-api-web";
 import {
@@ -12,15 +11,25 @@ import {
   PageHeader,
   useUIStrict,
 } from "../internal/ui-kit";
+import { replaceThisPage } from "../internal/replace-this-page";
 import { PLATFORM_ADMIN_ROUTES } from "../constants";
 import { I18N_KEYS, I18N_NAMESPACE, makeT } from "../i18n";
 
-export function PlatformBootstrapSentPage(): JSX.Element {
+export interface PlatformBootstrapSentPageProps {
+  /**
+   * Full-page navigation to the console. The bootstrap pages run without a session at the BFF; a page load gives the
+   * console one, and with it the login with a passkey.
+   */
+  readonly leave?: (url: string) => void;
+}
+
+export function PlatformBootstrapSentPage({
+  leave = replaceThisPage,
+}: PlatformBootstrapSentPageProps): JSX.Element {
   const { Card, Button } = useUIStrict();
   const { tokens } = useTheme();
   const t = tokens as DesignTokens;
   const tt = makeT(useI18n(I18N_NAMESPACE).t);
-  const navigate = useNavigate();
 
   return (
     <AdminPageShell maxWidth={920}>
@@ -144,12 +153,12 @@ export function PlatformBootstrapSentPage(): JSX.Element {
               />
               <MiniStatusCard
                 step="02"
-                label={tt(I18N_KEYS.bootstrap.sentNextSetup)}
+                label={tt(I18N_KEYS.bootstrap.sentNextPasskey)}
                 icon="vpn_key"
               />
               <MiniStatusCard
                 step="03"
-                label={tt(I18N_KEYS.bootstrap.sentNextMfa)}
+                label={tt(I18N_KEYS.bootstrap.sentNextCodes)}
                 icon="security"
               />
             </div>
@@ -158,11 +167,9 @@ export function PlatformBootstrapSentPage(): JSX.Element {
                 data-testid="platform-bootstrap-sent-login"
                 type="button"
                 startIcon="login"
-                onClick={() =>
-                  navigate(PLATFORM_ADMIN_ROUTES.LOGIN, { replace: true })
-                }
+                onClick={() => leave(PLATFORM_ADMIN_ROUTES.DASHBOARD)}
               >
-                {tt(I18N_KEYS.login.submit)}
+                {tt(I18N_KEYS.bootstrap.sentSignIn)}
               </Button>
             </div>
           </section>

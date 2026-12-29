@@ -41,8 +41,8 @@ import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSetupRecord;
  * {@code BRX-IA-ONBOARD-001} and {@code BRX-IA-RECOVERY-001}, super-admin §15.5). What the hosted page collects is
  * kept by the page's own server until the person has confirmed it; here it becomes true in one step.
  *
- * <p>Every method works in the caller's unit of work. Rows are locked in one order: the identity, the link, the grant,
- * the state of the bootstrap. Whoever changes an administrator's row in between waits, or is seen.</p>
+ * <p>Every method works in the caller's unit of work. Rows are locked in one order: the state of the bootstrap, the
+ * identity, the link, the grant. Whoever changes an administrator's row in between waits, or is seen.</p>
  */
 public class PlatformSetup {
 
@@ -124,6 +124,7 @@ public class PlatformSetup {
 
     /** Completes the setup of a link, or changes nothing. */
     PlatformSetupOutcome complete(PlatformSetupCompletion setup) {
+        bootstrap.lock();
         Optional<SetupToken> link = find(setup.setupToken());
         if (link.filter(used -> used.getUsedAt() != null
                 && credentials.areInForce(used.getIdentityId(), setup.passkeys(), setup.recoveryCodes())).isPresent()) {

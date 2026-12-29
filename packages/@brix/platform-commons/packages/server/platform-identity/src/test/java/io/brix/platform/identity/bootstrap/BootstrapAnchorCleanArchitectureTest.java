@@ -29,9 +29,7 @@ class BootstrapAnchorCleanArchitectureTest {
         SuperAdminBootstrapProperties properties = new SuperAdminBootstrapProperties();
         properties.setEnabled(true);
         properties.setSetupCode("setup-code");
-        properties.setSetupBaseUrl("https://platform.example.invalid/platform/setup");
 
         assertNotNull(properties.getSetupCode());
-        assertNotNull(properties.getSetupBaseUrl());
     }
 }

@@ -45,7 +45,7 @@ import io.runtime.sdk.capability.UnitOfWork;
  *
  * <p>It also completes the credential setups of the hosted setup page (identity-auth
  * {@code BRX-IA-ONBOARD-002}): FIRST_OWNER invitees set their password and bind TOTP there, never
- * on a {@code /platform/**} page. Platform administrators keep their own setup until M1 slice 4.</p>
+ * on a {@code /platform/**} page. Platform administrators set up with passkeys, see {@link PlatformSetup}.</p>
  */
 public class IdentityAccountCapabilityImpl implements IdentityAccountCapability {
 

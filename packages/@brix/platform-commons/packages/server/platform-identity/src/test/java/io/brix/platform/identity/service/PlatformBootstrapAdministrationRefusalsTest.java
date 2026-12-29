@@ -14,6 +14,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.OffsetDateTime;
@@ -35,7 +36,6 @@ import io.brix.platform.identity.core.IdGenerator;
 import io.brix.platform.identity.entity.BootstrapState;
 import io.brix.platform.identity.entity.Identity;
 import io.brix.platform.identity.entity.PlatformAdmin;
-import io.brix.platform.identity.entity.SetupToken;
 import io.brix.platform.identity.internal.BootstrapSessionCommand;
 import io.brix.platform.identity.internal.CreateFirstPlatformAdminCommand;
 import io.brix.platform.identity.internal.PlatformBootstrapAdministrationException;
@@ -73,13 +73,13 @@ class PlatformBootstrapAdministrationRefusalsTest {
     private final RecordedAuditFacts audit = new RecordedAuditFacts();
 
     private SuperAdminBootstrapProperties properties;
+    private String setupPage = "https://id.example.invalid/auth/platform/setup";
 
     @BeforeEach
     void setUp() {
         properties = new SuperAdminBootstrapProperties();
         properties.setEnabled(true);
         properties.setSetupCode("setup-code");
-        properties.setSetupBaseUrl("https://platform.example.invalid/platform/setup");
     }
 
     @Test
@@ -168,9 +168,10 @@ class PlatformBootstrapAdministrationRefusalsTest {
                 () -> service(Optional.of(issuer()), Optional.empty()).createFirstAdmin(firstAdmin()));
     }
 
-    @Test
-    void withoutASetupBaseUrlNoAdministratorIsCreated() {
-        properties.setSetupBaseUrl("  ");
+    @ParameterizedTest
+    @ValueSource(strings = {"  ", "https://id.example.invalid/platform/setup"})
+    void withoutTheAddressOfTheSetupPageNoAdministratorIsCreated(String page) {
+        setupPage = page;
         when(bootstrapStateRepository.findByIdForUpdate(BootstrapState.SINGLETON_ID))
                 .thenReturn(Optional.of(usableSession()));
         when(platformAdminRepository.countCompletedFormalSuperAdmins()).thenReturn(0L);
@@ -195,7 +196,7 @@ class PlatformBootstrapAdministrationRefusalsTest {
         verify(bootstrapStateRepository, never()).save(any(BootstrapState.class));
         verify(identityRepository, never()).save(any(Identity.class));
         verify(platformAdminRepository, never()).save(any(PlatformAdmin.class));
-        verify(setupTokenRepository, never()).save(any(SetupToken.class));
+        verifyNoInteractions(setupTokenRepository);
         assertEquals(List.of(), audit.facts());
     }
 
@@ -236,6 +237,8 @@ class PlatformBootstrapAdministrationRefusalsTest {
                 identityRepository,
                 platformAdminRepository,
                 setupTokenRepository,
+                new PlatformSetupLinks(setupTokenRepository, new NoIds(), notificationCapability::orElseThrow, setupPage,
+                        audit.publisher()),
                 new NoIds(),
                 jwtIssuerCapability,
                 notificationCapability,

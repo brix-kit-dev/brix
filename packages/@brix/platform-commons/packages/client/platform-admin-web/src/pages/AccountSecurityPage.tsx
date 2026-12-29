@@ -12,14 +12,11 @@
 
 import { useEffect } from 'react';
 import { PLATFORM_HOSTED_ACCOUNT_PAGE } from '../constants';
+import { replaceThisPage } from '../internal/replace-this-page';
 
 export interface AccountSecurityPageProps {
   /** Full-page navigation. By default it takes this page's place, so that "back" returns to the console. */
   readonly leave?: (url: string) => void;
-}
-
-function replaceThisPage(url: string): void {
-  window.location.replace(url);
 }
 
 export function AccountSecurityPage({ leave = replaceThisPage }: AccountSecurityPageProps): JSX.Element {

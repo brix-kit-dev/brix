@@ -8,7 +8,10 @@ package io.runtime.sdk.capability;
  */
 public final class NotificationTemplateKeys {
 
-    /** Initial setup link for the first or newly created platform administrator. */
+    /**
+     * Setup link for the first or a newly created platform administrator; variables {@code setupUrl}, {@code hours}
+     * and {@code time}.
+     */
     public static final String PLATFORM_ADMIN_SETUP_INITIAL = "platform.admin.setup.initial";
 
     /** Password reset setup link for an existing platform administrator. */

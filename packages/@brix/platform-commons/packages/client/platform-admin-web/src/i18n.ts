@@ -142,26 +142,14 @@ export const I18N_KEYS = Object.freeze({
     displayName: ['bootstrap.displayName', 'Display name'],
     submit: ['bootstrap.submit', 'Create first admin'],
     sentTitle: ['bootstrap.sentTitle', 'Setup Link Sent'],
-    sentSubtitle: ['bootstrap.sentSubtitle', 'The first platform administrator can now finish credential setup.'],
+    sentSubtitle: ['bootstrap.sentSubtitle', 'The first platform administrator can now set up their sign-in.'],
     sentBadge: ['bootstrap.sentBadge', 'Setup link sent'],
     sentBody: ['bootstrap.sentBody', 'The first platform administrator was created and the setup link was sent by email.'],
     sentNextTitle: ['bootstrap.sentNextTitle', 'Next steps'],
-    sentNextMail: ['bootstrap.sentNextMail', 'Open the setup email from Mailpit or the configured mailbox.'],
-    sentNextSetup: ['bootstrap.sentNextSetup', 'Set a compliant password from the setup link.'],
-    sentNextMfa: ['bootstrap.sentNextMfa', 'Bind an authenticator and enter the current 6-digit code.'],
-    sentDeliveryBody: [
-      'bootstrap.sentDeliveryBody',
-      'Delivery happens outside the platform response, preserving setup-token secrecy.',
-    ],
-    sentPasswordBody: [
-      'bootstrap.sentPasswordBody',
-      'The password is created only from the mailed setup link.',
-    ],
-    sentMfaBody: [
-      'bootstrap.sentMfaBody',
-      'Authenticator binding is required before the account becomes active.',
-    ],
-    sentMessage: ['bootstrap.sentMessage', '首位平台超管已创建，初始化设置链接已发送，请前往邮箱完成密码设置。'],
+    sentNextMail: ['bootstrap.sentNextMail', "Open the email in the new administrator's mailbox."],
+    sentNextPasskey: ['bootstrap.sentNextPasskey', 'Follow its link and register a passkey.'],
+    sentNextCodes: ['bootstrap.sentNextCodes', 'Store the recovery codes, then sign in.'],
+    sentSignIn: ['bootstrap.sentSignIn', 'Sign in'],
   },
   // Dashboard
   dashboard: {

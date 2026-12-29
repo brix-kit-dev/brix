@@ -156,7 +156,7 @@ class PlatformSetupTest {
         return new IdentityAccountCapabilityImpl(identities, administrators, Optional.of(audit.publisher()),
             unitOfWork, Optional.empty(), Optional.empty(), null, credentials, new PlatformSetup(links, identities,
                 administrators, credentials, new BootstrapCompletionListener(bootstrap, identities, administrators,
-                    audit.publisher()), new PlatformSetupLinks(links, new SnowflakeIdGenerator(2), () -> this::mail,
+                    links, audit.publisher()), new PlatformSetupLinks(links, new SnowflakeIdGenerator(2), () -> this::mail,
                     page, audit.publisher()), audit.publisher()), null);
     }
 
@@ -332,9 +332,9 @@ class PlatformSetupTest {
         assertFalse(signIn("phone"));
     }
 
-    /** Both are set up, and whoever is first closes the bootstrap. */
+    /** BOOT-006: whoever is first closes the bootstrap, and with it the link of the other. */
     @Test
-    void ofTwoFirstSetupsThatAreCompletedAtTheSameTimeBothAre() throws Exception {
+    void ofTwoFirstSetupsThatAreCompletedAtTheSameTimeOneIs() throws Exception {
         long anchor = administrator("ACTIVE");
         DATABASE.execute("UPDATE sys_platform_admin SET role = 'BOOTSTRAP' WHERE identity_id = " + anchor);
         long one = administrator("PENDING_SETUP");
@@ -342,12 +342,12 @@ class PlatformSetupTest {
         link("one", one, "INITIAL_SETUP");
         link("other", other, "INITIAL_SETUP");
 
-        assertEquals(List.of(PlatformSetupOutcome.COMPLETED, PlatformSetupOutcome.COMPLETED),
+        assertEquals(List.of(PlatformSetupOutcome.COMPLETED, PlatformSetupOutcome.INVALID_TOKEN),
             DATABASE.atTheBootstrap(Stream.of("one", "other").<Callable<PlatformSetupOutcome>>map(
                 link -> () -> complete(link, owner.newPlatformRecoveryCodes(), link)).toList()));
 
         assertEquals("ACTIVE, no password, version 1, closed", state(one));
-        assertEquals("ACTIVE, no password, version 1, closed", state(other));
+        assertEquals("PENDING_SETUP, no password, version 1, closed", state(other));
         assertEquals(String.valueOf(one), DATABASE.query("SELECT completed_by_identity_id FROM sys_bootstrap_state"));
         assertEquals(1, Collections.frequency(audit.actions(), "BOOTSTRAP_ADMIN_DEACTIVATED"));
     }
@@ -581,6 +581,9 @@ class PlatformSetupTest {
         assertTrue(send(administrator, codes.get(1)));
         assertTrue(ownerWithPageAt("http://localhost:3001/auth/platform/setup")
             .sendPlatformSetupLink(email(administrator), codes.get(2), ADDRESS), "on the machine of a developer");
+        assertTrue(ownerWithPageAt("https://id.example.test//auth/platform/setup")
+            .sendPlatformSetupLink(email(administrator), codes.get(3), ADDRESS), "an issuer that ends with a slash");
+        assertTrue(mails.get(mails.size() - 1).variables().get("setupUrl").startsWith(PAGE + "#token="));
     }
 
     @Test
