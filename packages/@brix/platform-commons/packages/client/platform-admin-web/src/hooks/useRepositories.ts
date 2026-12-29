@@ -19,23 +19,17 @@ import type { HttpCapability } from '@brix-sdk/runtime-sdk-api-web';
 import {
   createPlatformAdminRepository,
   createPlatformAuditRepository,
-  createPlatformAuthRepository,
   createPlatformBootstrapRepository,
   createPlatformLicenseRepository,
-  createPlatformSetupRepository,
   createPlatformTenantRepository,
   type PlatformAdminRepository,
   type PlatformAuditRepository,
-  type PlatformAuthRepository,
   type PlatformBootstrapRepository,
   type PlatformLicenseRepository,
-  type PlatformSetupRepository,
   type PlatformTenantRepository,
 } from '../repositories';
 
 export interface PlatformAdminRepositoryBundle {
-  auth: PlatformAuthRepository;
-  setup: PlatformSetupRepository;
   bootstrap: PlatformBootstrapRepository;
   admin: PlatformAdminRepository;
   audit: PlatformAuditRepository;
@@ -50,8 +44,6 @@ export function useRepositories(): PlatformAdminRepositoryBundle {
     // documents intent and avoids leaking the wrapper's surface upstream.
     const cap = http as unknown as HttpCapability;
     return {
-      auth: createPlatformAuthRepository(cap),
-      setup: createPlatformSetupRepository(cap),
       bootstrap: createPlatformBootstrapRepository(cap),
       admin: createPlatformAdminRepository(cap),
       audit: createPlatformAuditRepository(cap),

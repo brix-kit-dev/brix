@@ -18,8 +18,7 @@ export type PlatformAdminHostCapability =
 export type PlatformAdminGuardPolicy =
   | 'bootstrap-only'
   | 'platform-authenticated'
-  | 'public'
-  | 'setup-only';
+  | 'public';
 
 export type PlatformAdminAuthContext =
   | 'anonymous'
@@ -35,14 +34,10 @@ export type PlatformAdminReferrerPolicy =
 export type PlatformAdminRouteComponentExport =
   | 'AccountSecurityPage'
   | 'AuditLogPage'
-  | 'ChangeOwnPasswordPage'
   | 'LicenseQuotaPage'
   | 'PlatformBootstrapPage'
   | 'PlatformBootstrapSentPage'
   | 'PlatformDashboardPage'
-  | 'PlatformLoginPage'
-  | 'PlatformLoginTotpPage'
-  | 'PlatformSetupPage'
   | 'PlatformTenantListPage'
   | 'SuperAdminListPage';
 
@@ -120,14 +115,10 @@ export const PLATFORM_ADMIN_REQUIRED_HOST_CAPABILITIES =
 export const PLATFORM_ADMIN_ROUTE_COMPONENT_EXPORTS = Object.freeze([
   'AccountSecurityPage',
   'AuditLogPage',
-  'ChangeOwnPasswordPage',
   'LicenseQuotaPage',
   'PlatformBootstrapPage',
   'PlatformBootstrapSentPage',
   'PlatformDashboardPage',
-  'PlatformLoginPage',
-  'PlatformLoginTotpPage',
-  'PlatformSetupPage',
   'PlatformTenantListPage',
   'SuperAdminListPage',
 ] as const);
@@ -160,12 +151,7 @@ export const PLATFORM_ADMIN_UI_MANIFEST_SCHEMA = Object.freeze({
   menuRequired: ['menuId', 'title', 'icon', 'order'],
   enums: {
     authContext: ['anonymous', 'bootstrap-setup', 'platform'],
-    guardPolicy: [
-      'bootstrap-only',
-      'platform-authenticated',
-      'public',
-      'setup-only',
-    ],
+    guardPolicy: ['bootstrap-only', 'platform-authenticated', 'public'],
     tenantContext: ['forbidden'],
     referrerPolicy: ['no-referrer', 'strict-origin-when-cross-origin'],
     requiredHostCapabilities: PLATFORM_ADMIN_REQUIRED_HOST_CAPABILITIES,
@@ -205,10 +191,6 @@ export const PLATFORM_ADMIN_UI_MANIFEST = Object.freeze({
       description: 'Reset platform administrator passwords',
     },
     {
-      permissionId: PLATFORM_ADMIN_PERMISSIONS.ADMIN_CHANGE_OWN_PASSWORD,
-      description: 'Change own platform administrator password',
-    },
-    {
       permissionId: PLATFORM_ADMIN_PERMISSIONS.TENANT_READ,
       description: 'Read platform tenant directory',
     },
@@ -230,45 +212,6 @@ export const PLATFORM_ADMIN_UI_MANIFEST = Object.freeze({
     },
   ],
   routes: [
-    {
-      routeId: 'platform-admin.login',
-      pageId: 'platform-admin:login',
-      path: PLATFORM_ADMIN_ROUTES.LOGIN,
-      title: '平台登录',
-      componentExport: 'PlatformLoginPage',
-      guardPolicy: 'public',
-      authContext: 'anonymous',
-      tenantContext: 'forbidden',
-      permissions: [],
-      requiredHostCapabilities: PLATFORM_ADMIN_REQUIRED_HOST_CAPABILITIES,
-      referrerPolicy: 'strict-origin-when-cross-origin',
-    },
-    {
-      routeId: 'platform-admin.login-totp',
-      pageId: 'platform-admin:login-totp',
-      path: PLATFORM_ADMIN_ROUTES.LOGIN_TOTP,
-      title: '平台登录 MFA',
-      componentExport: 'PlatformLoginTotpPage',
-      guardPolicy: 'public',
-      authContext: 'anonymous',
-      tenantContext: 'forbidden',
-      permissions: [],
-      requiredHostCapabilities: PLATFORM_ADMIN_REQUIRED_HOST_CAPABILITIES,
-      referrerPolicy: 'strict-origin-when-cross-origin',
-    },
-    {
-      routeId: 'platform-admin.setup',
-      pageId: 'platform-admin:setup',
-      path: PLATFORM_ADMIN_ROUTES.SETUP,
-      title: '平台初始化',
-      componentExport: 'PlatformSetupPage',
-      guardPolicy: 'setup-only',
-      authContext: 'bootstrap-setup',
-      tenantContext: 'forbidden',
-      permissions: [],
-      requiredHostCapabilities: PLATFORM_ADMIN_REQUIRED_HOST_CAPABILITIES,
-      referrerPolicy: 'no-referrer',
-    },
     {
       routeId: 'platform-admin.bootstrap',
       pageId: 'platform-admin:bootstrap',
@@ -373,19 +316,6 @@ export const PLATFORM_ADMIN_UI_MANIFEST = Object.freeze({
       requiredHostCapabilities: PLATFORM_ADMIN_REQUIRED_HOST_CAPABILITIES,
       referrerPolicy: 'strict-origin-when-cross-origin',
     },
-    {
-      routeId: 'platform-admin.change-own-password',
-      pageId: 'platform-admin:change-own-password',
-      path: PLATFORM_ADMIN_ROUTES.CHANGE_OWN_PASSWORD,
-      title: '修改密码',
-      componentExport: 'ChangeOwnPasswordPage',
-      guardPolicy: 'platform-authenticated',
-      authContext: 'platform',
-      tenantContext: 'forbidden',
-      permissions: [PLATFORM_ADMIN_PERMISSIONS.ADMIN_CHANGE_OWN_PASSWORD],
-      requiredHostCapabilities: PLATFORM_ADMIN_REQUIRED_HOST_CAPABILITIES,
-      referrerPolicy: 'strict-origin-when-cross-origin',
-    },
   ],
   menus: [
     {
@@ -432,14 +362,6 @@ export const PLATFORM_ADMIN_UI_MANIFEST = Object.freeze({
           icon: 'shield',
           order: 5,
           pageId: 'platform-admin:account-security',
-        },
-        {
-          menuId: 'change-password',
-          title: '修改密码',
-          icon: 'lock',
-          order: 6,
-          pageId: 'platform-admin:change-own-password',
-          permission: PLATFORM_ADMIN_PERMISSIONS.ADMIN_CHANGE_OWN_PASSWORD,
         },
       ],
     },
@@ -512,7 +434,7 @@ function validateGuardAndAuth(route: PlatformAdminRouteDeclaration): void {
     ensure(route.authContext === 'platform', `Route ${route.routeId} must use platform auth context`);
     return;
   }
-  if (route.guardPolicy === 'setup-only' || route.guardPolicy === 'bootstrap-only') {
+  if (route.guardPolicy === 'bootstrap-only') {
     ensure(route.authContext === 'bootstrap-setup', `Route ${route.routeId} must use bootstrap-setup context`);
     ensure(route.referrerPolicy === 'no-referrer', `Route ${route.routeId} must use no-referrer`);
     return;

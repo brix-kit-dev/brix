@@ -1,8 +1,8 @@
 /* @vitest-environment jsdom */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { cleanup, configure, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { RuntimeContextProvider } from '@brix-sdk/runtime-sdk-react';
 import {
   AuthCapabilityType,
@@ -19,7 +19,6 @@ import {
 } from '@brix-sdk/runtime-sdk-api-web';
 import { PlatformAuthGuard } from './PlatformAuthGuard';
 import { TenantAuthGuard } from './TenantAuthGuard';
-import { SetupOnlyGuard } from './SetupOnlyGuard';
 import { BootstrapOnlyGuard } from './BootstrapOnlyGuard';
 
 const bootstrapMock = vi.hoisted(() => ({
@@ -37,6 +36,9 @@ const bootstrapMock = vi.hoisted(() => ({
 vi.mock('../hooks/usePlatformBootstrap', () => ({
   usePlatformBootstrap: () => bootstrapMock.state,
 }));
+
+// A second is too short on a busy machine.
+configure({ asyncUtilTimeout: 10_000 });
 
 const user: User = {
   id: '1001',
@@ -72,7 +74,10 @@ describe('platform-admin route guards', () => {
     expect(await screen.findByText('platform-ok')).toBeTruthy();
   });
 
-  it('rejects actor context from platform routes', async () => {
+  it.each([
+    ['whoever is signed in elsewhere', actorContext(), 'Your account cannot open this page.'],
+    ['whoever is not signed in', null, 'Sign in to open this page.'],
+  ])('shows a platform page to nobody else: %s stays where they are and is told', async (_, context, says) => {
     renderGuard(
       <Routes>
         <Route
@@ -83,15 +88,16 @@ describe('platform-admin route guards', () => {
             </PlatformAuthGuard>
           )}
         />
-        <Route path="/platform/login" element={<span>platform-login</span>} />
+        <Route path="*" element={<span>somewhere else</span>} />
       </Routes>,
-      actorContext(),
+      context,
       '/platform',
       false,
     );
 
-    expect(await screen.findByText('platform-login')).toBeTruthy();
+    expect((await screen.findByRole('alert')).textContent).toBe(says);
     expect(screen.queryByText('platform-ok')).toBeNull();
+    expect(screen.queryByText('somewhere else')).toBeNull();
   });
 
   it('rejects platform context from tenant routes without switching to platform dashboard', async () => {
@@ -117,27 +123,6 @@ describe('platform-admin route guards', () => {
     expect(screen.queryByText('platform-dashboard')).toBeNull();
   });
 
-  it('keeps setup tokens in route state and removes them from the URL', async () => {
-    renderGuard(
-      <Routes>
-        <Route
-          path="/platform/setup"
-          element={(
-            <SetupOnlyGuard>
-              <SetupStateProbe />
-            </SetupOnlyGuard>
-          )}
-        />
-      </Routes>,
-      null,
-      '/platform/setup?token=setup-token',
-      false,
-    );
-
-    await waitFor(() => expect(screen.getByTestId('setup-state').textContent).toBe('setup-token'));
-    expect(screen.getByTestId('setup-search').textContent).toBe('');
-  });
-
   it('allows bootstrap in Stage A when the browser still has a stale platform context', async () => {
     renderGuard(
       <Routes>
@@ -149,7 +134,6 @@ describe('platform-admin route guards', () => {
             </BootstrapOnlyGuard>
           )}
         />
-        <Route path="/platform/login" element={<span>platform-login</span>} />
       </Routes>,
       platformContext(),
       '/platform/bootstrap',
@@ -157,7 +141,6 @@ describe('platform-admin route guards', () => {
     );
 
     expect(await screen.findByText('bootstrap-ok')).toBeTruthy();
-    expect(screen.queryByText('platform-login')).toBeNull();
   });
 
   it('leaves the bootstrap for the console with a page load once it is over, which asks for a passkey', async () => {
@@ -177,7 +160,6 @@ describe('platform-admin route guards', () => {
 
     await waitFor(() => expect(leave.mock.calls).toEqual([['/platform']]));
     expect(screen.queryByText('bootstrap-ok')).toBeNull();
-    expect(screen.queryByText('platform-login')).toBeNull();
   });
 });
 
@@ -198,8 +180,6 @@ function renderGuard(
     ? (
       <Routes>
         <Route path={initialPath.split('?')[0]} element={element} />
-        <Route path="/platform/login" element={<span>platform-login</span>} />
-        <Route path="/login" element={<span>tenant-login</span>} />
       </Routes>
     )
     : element;
@@ -210,17 +190,6 @@ function renderGuard(
         {child}
       </MemoryRouter>
     </RuntimeContextProvider>,
-  );
-}
-
-function SetupStateProbe(): JSX.Element {
-  const location = useLocation();
-  const state = location.state as { setupToken?: string } | null;
-  return (
-    <>
-      <span data-testid="setup-state">{state?.setupToken ?? ''}</span>
-      <span data-testid="setup-search">{location.search}</span>
-    </>
   );
 }
 

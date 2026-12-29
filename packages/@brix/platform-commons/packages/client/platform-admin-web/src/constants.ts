@@ -157,9 +157,6 @@ export type PlatformAdminStatus =
  * ======================================================================== */
 
 export const PLATFORM_ADMIN_ROUTES = Object.freeze({
-  LOGIN: '/platform/login',
-  LOGIN_TOTP: '/platform/login/totp',
-  SETUP: '/platform/setup',
   BOOTSTRAP: '/platform/bootstrap',
   BOOTSTRAP_SENT: '/platform/bootstrap/sent',
   DASHBOARD: '/platform',
@@ -168,7 +165,6 @@ export const PLATFORM_ADMIN_ROUTES = Object.freeze({
   LICENSE: '/platform/license',
   TENANTS: '/platform/tenants',
   ACCOUNT_SECURITY: '/platform/me/security',
-  CHANGE_OWN_PASSWORD: '/platform/me/password',
 } as const);
 
 /** Where the identity protocol surface opens the session of the bootstrap; its token stays in the BFF. */
@@ -186,19 +182,12 @@ export type PlatformAdminRoute =
  * ======================================================================== */
 
 export const PLATFORM_ADMIN_API = Object.freeze({
-  AUTH_LOGIN: '/platform/auth/login',
-  AUTH_LOGIN_TOTP: '/platform/auth/login/totp',
-  AUTH_LOGOUT: '/platform/auth/logout',
-  SETUP_VALIDATE: '/platform/auth/setup/validate',
-  SETUP_TOTP_INIT: '/platform/auth/setup/totp/init',
-  SETUP_COMPLETE: '/platform/auth/setup/complete',
   BOOTSTRAP_STATUS: '/platform/bootstrap/status',
   BOOTSTRAP_CREATE_FIRST_ADMIN: '/platform/bootstrap/create-first-admin',
   ADMINS: '/platform/admins',
   ADMIN_REVOKE: (id: string | number) => `/platform/admins/${id}/revoke`,
   ADMIN_RESET_PASSWORD: (id: string | number) =>
     `/platform/admins/${id}/reset-password`,
-  ADMIN_CHANGE_OWN_PASSWORD: '/platform/admins/me/change-password',
   AUDIT_LOGS: '/platform/audit-logs',
   LICENSE_QUOTA: '/platform/license/quota',
   TENANTS: '/platform/tenants',

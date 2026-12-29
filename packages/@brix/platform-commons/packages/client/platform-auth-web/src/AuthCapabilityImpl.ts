@@ -123,7 +123,7 @@ export class AuthCapabilityImpl implements AuthCapability {
       return false;
     }
     // BFF sessions keep tokens on the server (root S-20); the browser only knows the session.
-    // Installed tokens remain for the exempted legacy platform console (EX-2026-002).
+    // A host that keeps a token of its own says so with the token.
     return state.token !== null || state.sessionState === 'authenticated';
   }
   

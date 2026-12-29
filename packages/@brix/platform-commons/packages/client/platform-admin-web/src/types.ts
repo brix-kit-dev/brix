@@ -46,40 +46,6 @@ export interface Page<T> {
 }
 
 /* ======================================================================== *
- * Auth — POST /api/platform/auth/login + /login/totp
- * ======================================================================== */
-
-export interface PlatformLoginRequest {
-  loginId: string;
-  password: string;
-}
-
-export interface PlatformLoginResponse {
-  mfaRequired: true;
-  mfaChallengeToken: string;
-  expiresInSeconds?: number;
-}
-
-export interface PlatformLoginTotpRequest {
-  mfaChallengeToken: string;
-  totpCode: string;
-}
-
-export interface PlatformLoginTotpResponse {
-  accessToken: string;
-  tokenType?: 'Bearer';
-  expiresInSeconds?: number;
-  expiresIn?: number;
-  platformRole: PlatformRoleCode;
-  /** Platform permission codes embedded in the JWT (already de-duplicated). */
-  permissions: readonly string[];
-  identityId?: string;
-  username?: string;
-  email?: string;
-  displayName?: string | null;
-}
-
-/* ======================================================================== *
  * Admin — Platform-admin lifecycle DTOs
  * ======================================================================== */
 
@@ -121,46 +87,6 @@ export interface RevokeAdminRequest {
 
 export interface ResetPasswordResponse {
   setupLinkSent: boolean;
-}
-
-export interface ChangeOwnPasswordRequest {
-  oldPassword: string;
-  newPassword: string;
-  totpCode: string;
-}
-
-/* ======================================================================== *
- * Setup — /api/platform/auth/setup/**
- * ======================================================================== */
-
-export interface PlatformSetupValidateResponse {
-  valid: boolean;
-  identityId?: string;
-  loginId?: string;
-  username?: string;
-  email?: string | null;
-  displayName?: string | null;
-  purpose?: 'INITIAL_SETUP' | 'PASSWORD_RESET' | string;
-  expiresAt?: string;
-}
-
-export interface PlatformSetupTotpInitResponse {
-  challengeId: string;
-  otpauthUri: string;
-  qrCodeDataUri?: string;
-  issuer?: string;
-  accountName?: string;
-}
-
-export interface PlatformSetupCompleteRequest {
-  token: string;
-  challengeId: string;
-  password: string;
-  totpCode: string;
-}
-
-export interface PlatformSetupCompleteResponse {
-  activated: boolean;
 }
 
 /* ======================================================================== *

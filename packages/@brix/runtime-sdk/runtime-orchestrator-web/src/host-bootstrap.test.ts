@@ -53,10 +53,10 @@ const platformSnapshotSource: FrontendHostRouteSnapshotSource = {
   defaultRouteId: 'platform-admin.dashboard',
   routes: [
     {
-      routeId: 'platform-admin.login',
-      pageId: 'platform-admin:login',
-      path: '/platform/login',
-      title: 'Platform Login',
+      routeId: 'platform-admin.bootstrap-sent',
+      pageId: 'platform-admin:bootstrap-sent',
+      path: '/platform/bootstrap/sent',
+      title: 'Setup Link Sent',
       guardPolicy: 'public',
       authContext: 'anonymous',
       tenantContext: 'forbidden',
@@ -223,7 +223,7 @@ describe('frontend host bootstrap', () => {
     });
 
     expect(snapshot.routes.map(route => route.path)).toEqual([
-      '/platform/login',
+      '/platform/bootstrap/sent',
       '/platform',
       '/platform/admins',
     ]);
@@ -237,7 +237,7 @@ describe('frontend host bootstrap', () => {
     const snapshot = publishFrontendRouteSnapshot(snapshotComposition);
 
     expect(snapshot.routes.map(route => route.path)).toEqual([
-      '/platform/login',
+      '/platform/bootstrap/sent',
       '/platform',
       '/platform/admins',
     ]);

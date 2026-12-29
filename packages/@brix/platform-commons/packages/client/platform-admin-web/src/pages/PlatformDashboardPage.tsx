@@ -6,10 +6,11 @@
 /**
  * @file PlatformDashboardPage — landing page after a successful platform login.
  *
- * Renders four navigation cards corresponding to the four operational areas
- * defined in SSOT §9. Each card is gated on the relevant permission via
+ * Renders a navigation card for each of the four operational areas defined in
+ * SSOT §9, gated on the relevant permission via
  * {@link AuthCapability.hasPermission} so the UI matches what the backend
- * will actually authorise.
+ * will actually authorise, and one for everybody: their own passkeys and
+ * recovery codes.
  */
 
 import { useNavigate } from 'react-router-dom';
@@ -84,14 +85,14 @@ export function PlatformDashboardPage(): JSX.Element {
       permission: PLATFORM_ADMIN_PERMISSIONS.TENANT_READ,
     },
     {
-      key: 'change-pw',
-      label: tt(I18N_KEYS.dashboard.cardChangePassword),
-      area: tt(I18N_KEYS.dashboard.cardChangePasswordArea),
-      description: tt(I18N_KEYS.dashboard.cardChangePasswordDescription),
-      route: PLATFORM_ADMIN_ROUTES.CHANGE_OWN_PASSWORD,
+      key: 'account-security',
+      label: tt(I18N_KEYS.dashboard.cardAccountSecurity),
+      area: tt(I18N_KEYS.dashboard.cardAccountSecurityArea),
+      description: tt(I18N_KEYS.dashboard.cardAccountSecurityDescription),
+      route: PLATFORM_ADMIN_ROUTES.ACCOUNT_SECURITY,
       icon: 'vpn_key',
       tone: 'success',
-      // Always visible — every authenticated admin can change their own password.
+      // Always visible: every administrator has passkeys and recovery codes of their own.
     },
   ];
 

@@ -71,6 +71,19 @@ describe('platform-admin UI manifest', () => {
     expect(snapshot.filter(route => route.guardPolicy === 'platform-authenticated')).not.toHaveLength(0);
   });
 
+  it('has these pages and no login or setup of its own (frontend BRX-FE-AUTH-005)', () => {
+    expect(PLATFORM_ADMIN_UI_MANIFEST.routes.map(route => route.path)).toEqual([
+      '/platform/bootstrap',
+      '/platform/bootstrap/sent',
+      '/platform',
+      '/platform/admins',
+      '/platform/tenants',
+      '/platform/audit',
+      '/platform/license',
+      '/platform/me/security',
+    ]);
+  });
+
   it('generates menu snapshots from manifest page references', () => {
     const menuSnapshot = createPlatformAdminMenuSnapshot();
     const generatedMenuPaths = menuSnapshot.flatMap(menu =>
@@ -83,7 +96,6 @@ describe('platform-admin UI manifest', () => {
       '/platform/audit',
       '/platform/license',
       '/platform/me/security',
-      '/platform/me/password',
     ]);
   });
 

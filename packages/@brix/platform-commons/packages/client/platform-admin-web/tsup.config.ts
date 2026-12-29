@@ -28,9 +28,6 @@ export default defineConfig({
   sourcemap: true,
   treeshake: true,
   minify: false,
-  loader: {
-    '.png': 'dataurl',
-  },
   external: [
     'react',
     'react-dom',

@@ -27,17 +27,13 @@ import {
   type ErrorInfo,
 } from 'react';
 
-import { BootstrapOnlyGuard, PlatformAuthGuard, SetupOnlyGuard } from './guards';
+import { BootstrapOnlyGuard, PlatformAuthGuard } from './guards';
 import { AccountSecurityPage } from './pages/AccountSecurityPage';
 import { AuditLogPage } from './pages/AuditLogPage';
-import { ChangeOwnPasswordPage } from './pages/ChangeOwnPasswordPage';
 import { LicenseQuotaPage } from './pages/LicenseQuotaPage';
 import { PlatformBootstrapPage } from './pages/PlatformBootstrapPage';
 import { PlatformBootstrapSentPage } from './pages/PlatformBootstrapSentPage';
 import { PlatformDashboardPage } from './pages/PlatformDashboardPage';
-import { PlatformLoginPage } from './pages/PlatformLoginPage';
-import { PlatformLoginTotpPage } from './pages/PlatformLoginTotpPage';
-import { PlatformSetupPage } from './pages/PlatformSetupPage';
 import { PlatformTenantListPage } from './pages/PlatformTenantListPage';
 import { SuperAdminListPage } from './pages/SuperAdminListPage';
 import {
@@ -254,19 +250,9 @@ export function createPlatformAdminMenuEntries(): ReadonlyArray<PlatformAdminMen
 }
 
 function createRouteElement(route: PlatformAdminRouteDeclaration): ReactNode {
-  if (route.componentExport === 'PlatformLoginTotpPage') {
-    return withSuspenseElement(createElement(PlatformLoginTotpPage), route.path);
-  }
-
   const component = componentFor(route.componentExport);
   if (route.guardPolicy === 'platform-authenticated') {
     return withPlatformAuth(component, route.path);
-  }
-  if (route.guardPolicy === 'setup-only') {
-    return withSuspenseElement(
-      createElement(SetupOnlyGuard, null, createElement(component)),
-      route.path,
-    );
   }
   if (route.guardPolicy === 'bootstrap-only') {
     return withSuspenseElement(
@@ -283,8 +269,6 @@ function componentFor(componentExport: PlatformAdminRouteComponentExport): Compo
       return AccountSecurityPage;
     case 'AuditLogPage':
       return AuditLogPage;
-    case 'ChangeOwnPasswordPage':
-      return ChangeOwnPasswordPage;
     case 'LicenseQuotaPage':
       return LicenseQuotaPage;
     case 'PlatformBootstrapPage':
@@ -293,16 +277,10 @@ function componentFor(componentExport: PlatformAdminRouteComponentExport): Compo
       return PlatformBootstrapSentPage;
     case 'PlatformDashboardPage':
       return PlatformDashboardPage;
-    case 'PlatformLoginPage':
-      return PlatformLoginPage;
-    case 'PlatformSetupPage':
-      return PlatformSetupPage;
     case 'PlatformTenantListPage':
       return PlatformTenantListPage;
     case 'SuperAdminListPage':
       return SuperAdminListPage;
-    case 'PlatformLoginTotpPage':
-      return PlatformLoginTotpPage;
   }
 }
 

@@ -21,7 +21,13 @@ Spring Boot's Maven plugin makes the JAR (`spring-boot-maven-plugin`, goal `repa
 new build of the host; nothing is installed into a host that runs.
 
 The web pages are a build of their own: `pnpm build` makes static files of them. Serve those under the host's address,
-from the proxy in front of it for example, because the login's session cookies belong to one address.
+from the proxy in front of it for example, because the login's session cookies belong to one address:
+
+- `/api`, `/auth`, `/bff`, `/oauth2` and `/.well-known` go to the host.
+- Any other address that names no file gets `index.html`, and the pages find their way from there. Without it nobody can
+  open a page by its address, or load it again.
+- A browser may keep a file that has a hash in its name. It must ask for any other each time, `index.html` before all
+  (`Cache-Control: no-cache`); otherwise it goes on with the pages of the version before.
 
 ## Container Image
 

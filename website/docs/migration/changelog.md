@@ -438,9 +438,6 @@ All notable changes to Brix Framework are documented here.
     may still be there, and leaves the console signed in. Both reject with a `BffError`, whose `status` is that of the
     BFF's answer. A console on the BFF needs the identity provider (`brix.identity-provider.enabled=true`): without it
     there is nobody to ask for a session, and `load()` rejects, with the status 404.
-  - To do in a host that keeps a platform console on installed tokens for a while, as the enterprise host does with
-    `/platform/login`: the browser may have a session of the new login as well, because the menu leads to
-    `/auth/platform/account`. So signing out of that console has to end both.
 
 ### 🔄 Changed
 
@@ -1500,6 +1497,11 @@ All notable changes to Brix Framework are documented here.
 - In TypeScript, for removal in 4.0.0: `AuthCapability.hasRole`, `hasAnyRole` and `hasAllRoles` (web; `hasRole` on
   mobile), `useAuth()`'s `hasRole` and `hasAnyRole`, `PermissionGate`'s `role` and `anyRoles` props, and `useRole`.
   Use `hasPermission`, `hasAnyPermission`, `hasAllPermissions`, the gate's permission props and `usePermission`.
+- In `@brix-sdk/runtime-sdk-api-web`, for removal in 4.0.0: `AuthSessionInstallProvider` and
+  `AuthSessionInstallCredentials`, with which a page that completed a login handed its token to the host. A browser holds
+  no token (root BRX-RS-SECURITY-012): `AuthCapability.login()` leads to the login, and the BFF keeps the session.
+  `LoginResult.mustChangePassword` and the stage `'mfa-challenge'` of `VerifiedBootstrapContext` go with them; no login of
+  Brix sets them.
 - `EndpointHandlingException`, for removal in 4.0.0: with it the handler chose the HTTP status, which the runtime
   decides (root BRX-RS-MANIFEST-022). Throw a `BrixException` whose code declares its category; the runtime answers
   with the category's status (see [Failures](../guides/endpoints.md#failures)). Until 4.0.0 the runtime answers it with
@@ -1529,12 +1531,14 @@ All notable changes to Brix Framework are documented here.
   - The host takes a platform administrator's token only when it comes from a login with a passkey: its `acr` is
     `brix:aal2-phr`, and its `amr` names the key, `hwk` or `swk`. Any other is an invalid token, 401 where a caller must
     sign in. So whoever signed in with a password before the update is signed out; a session of the new login goes on.
+    A page of the console that was open before the update keeps its old code, and to somebody who signed in with a
+    password it only shows `HTTP 401`: tell the administrators to load it again.
     A host of the version before that still runs beside it signs people in with a password, for itself alone.
   - The platform audit gets no new `IDENTITY_LOCKED`: failed logins lock no administrator any more. Whoever watches for
     it watches `SUPER_ADMIN_LOGIN_FAILED` instead. The records of before stay.
   - A script cannot sign in as an administrator any more: a passkey needs its owner.
   - The version before brings its login back when a host returns to it, with the passwords, the codes and the locks as
-    they were left.
+    they were left. The pages of that login are in the console's static files, so return with those as well.
   - To do in a host: take the module `platform-auth-operational` out of its dependencies, and its id
     `platform-auth-flow` out of `brix.runtime-shell.required-operational-modules`: a host that still requires it does
     not start. It is gone, and so are the settings `brix.platform.auth.lockout.*`. `brix.platform.mfa.*` stays: its key
@@ -1553,6 +1557,14 @@ All notable changes to Brix Framework are documented here.
       `IssuedToken` says itself until when it holds.
   - In `platform-auth`, the package `io.brix.platform.auth.flow`, `TokenType.MFA_CHALLENGE` and the platform role of
     `AuthenticatedUser`, which nobody read any more.
+  - In `@brix-sdk/platform-admin-web`, the pages `/platform/login`, `/platform/login/totp`, `/platform/setup` and
+    `/platform/me/password`, with their entries in `PLATFORM_ADMIN_ROUTES` and `PLATFORM_ADMIN_API`, their request and
+    response types and the guard policy `setup-only`. The package has never been on npm. The dashboard's card for one's
+    password leads to `/platform/me/security` now, one's own passkeys and recovery codes.
+  - To do in a host that shows these pages: say where the four addresses lead, as people have them in their bookmarks.
+    The enterprise host leads the last to `/platform/me/security` and the others to `/platform`. Admit whoever opens a
+    page of the policy `platform-authenticated`, and send whoever is not signed in to the login at the BFF: the pages
+    themselves only say that one has to sign in. They no longer lead to `/platform/login`.
   - An endpoint can no longer declare `authentication.mode: setup-token` with `policyRef: platform-setup-token`, which
     only the old setup used: such a module does not start. One that takes a one-time token is `anonymous`, with
     `request-credential`, and needs a place on the platform's list.

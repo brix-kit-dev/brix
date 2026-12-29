@@ -1,10 +1,8 @@
 /**
  * @file Hosted setup page layout
- * @description The layout of the platform administrator setup page (platform-admin-web
- * PlatformSetupPage): a page header, one card with the connected step progress, the account and
- * side-by-side panels. Tenant owners set up their account on a page that looks like the one
- * platform administrators use, rather than on the sign-in card. Rules that need media queries
- * live in styles.css, because the strict CSP of the hosted pages allows no inline style element.
+ * @description The layout of the pages on which staff and platform administrators set up their accounts: a page
+ * header, one card with the connected step progress, the account and side-by-side panels. Rules that need media
+ * queries live in styles.css, because the strict CSP of the hosted pages allows no inline style element.
  */
 
 import type { CSSProperties, ReactNode } from 'react';
@@ -12,7 +10,7 @@ import { useI18n, useUI } from '@brix-sdk/runtime-sdk-react';
 import { HOSTED_LOGIN_NAMESPACE } from '../i18n/messages';
 import { hostedLoginTokens as tokens } from '../theme';
 
-/** A bordered panel inside the setup card, as on the platform setup page. */
+/** A bordered panel inside the setup card. */
 export const setupPanelStyle: CSSProperties = {
   minWidth: 0,
   boxSizing: 'border-box',
@@ -195,7 +193,7 @@ export function SetupSteps({ items, label }: {
   );
 }
 
-/** "OK" once a rule is met, "-" until then, as in the password policy of the platform setup page. */
+/** "OK" once a rule is met, "-" until then. */
 export function RuleBadge({ met }: { readonly met: boolean }) {
   return (
     <span

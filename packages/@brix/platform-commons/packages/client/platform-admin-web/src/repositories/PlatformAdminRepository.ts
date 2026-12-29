@@ -13,7 +13,6 @@
 import type { HttpCapability } from '@brix-sdk/runtime-sdk-api-web';
 import { PLATFORM_ADMIN_API } from '../constants';
 import type {
-  ChangeOwnPasswordRequest,
   CreatePlatformAdminRequest,
   CreatePlatformAdminResponse,
   Page,
@@ -30,7 +29,6 @@ export interface PlatformAdminRepository {
   ): Promise<CreatePlatformAdminResponse>;
   revoke(id: string, req: RevokeAdminRequest): Promise<void>;
   resetPassword(id: string): Promise<ResetPasswordResponse>;
-  changeOwnPassword(req: ChangeOwnPasswordRequest): Promise<void>;
 }
 
 export function createPlatformAdminRepository(
@@ -63,12 +61,6 @@ export function createPlatformAdminRepository(
       return http.post<ResetPasswordResponse>(
         PLATFORM_ADMIN_API.ADMIN_RESET_PASSWORD(id),
         {},
-      );
-    },
-    async changeOwnPassword(req) {
-      await http.post<void>(
-        PLATFORM_ADMIN_API.ADMIN_CHANGE_OWN_PASSWORD,
-        req,
       );
     },
   };

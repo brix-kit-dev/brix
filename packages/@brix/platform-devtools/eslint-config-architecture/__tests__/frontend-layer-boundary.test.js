@@ -163,7 +163,7 @@ ruleTester.run('frontend-layer-boundary', rule, {
     },
     {
       filename: '/repo/enterprise-host/host-shell-standalone-web/src/bootstrap.tsx',
-      code: `import { PlatformLoginPage } from '@brix-sdk/platform-admin-web/src/pages';`,
+      code: `import { PlatformDashboardPage } from '@brix-sdk/platform-admin-web/src/pages';`,
       errors: [{ messageId: 'noHostBusinessLayer' }],
     },
     {

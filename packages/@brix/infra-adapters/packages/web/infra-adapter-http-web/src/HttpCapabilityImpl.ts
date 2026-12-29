@@ -177,7 +177,7 @@ export interface HttpCapabilityImplOptions {
  *   baseURL: '/api/v1',
  *   defaultTimeout: 30000,
  *   retry: { maxRetries: 3 },
- *   authTokenProvider: () => sessionStorage.getItem('token'),
+ *   csrfTokenProvider: () => bffSession.csrfToken(),
  * });
  *
  * // Add interceptor

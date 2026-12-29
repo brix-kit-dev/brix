@@ -53,6 +53,9 @@ export const AuthCapabilityType = Symbol.for('AuthCapability');
  * Host-provided Auth Capability using this provider.</p>
  *
  * @since 3.2.0 Platform MFA session handoff
+ * @deprecated since 3.3.0, removed in 4.0.0: a browser holds no token (root BRX-RS-SECURITY-012, frontend
+ *   BRX-FE-AUTH-002), and no page completes a login. {@link AuthCapability.login} leads to the identity protocol
+ *   surface, and the BFF keeps the session.
  */
 export const AuthSessionInstallProvider = 'brix:auth-session-install' as const;
 
@@ -315,6 +318,8 @@ export interface LoginResult {
    * {@code LoginResponse.mustChangePassword}.
    *
    * @since 3.2.0
+   * @deprecated since 3.3.0, removed in 4.0.0: no login of Brix sets it. The pages of the login on the identity
+   *   protocol surface say themselves what they still need.
    */
   readonly mustChangePassword?: boolean;
 }
@@ -434,6 +439,7 @@ export interface VerifiedSubjectContext extends VerifiedAuthContextBase {
  */
 export interface VerifiedBootstrapContext extends VerifiedAuthContextBase {
   readonly kind: 'bootstrap-setup';
+  /** `'mfa-challenge'` is deprecated since 3.3.0 and removed in 4.0.0: the login of the platform has one step. */
   readonly bootstrapStage: 'setup' | 'bootstrap' | 'mfa-challenge';
 }
 
@@ -456,6 +462,7 @@ export type VerifiedAuthContext =
  * not the feature or endpoint that produced it.</p>
  *
  * @since 3.2.0 Platform MFA session handoff
+ * @deprecated since 3.3.0, removed in 4.0.0, with {@link AuthSessionInstallProvider}
  */
 export interface AuthSessionInstallCredentials extends LoginCredentials {
   readonly provider: typeof AuthSessionInstallProvider;

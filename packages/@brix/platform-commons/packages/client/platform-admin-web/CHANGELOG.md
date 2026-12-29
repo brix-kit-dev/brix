@@ -9,9 +9,9 @@ All notable changes to this package are documented here.
 - ESLint runs the architecture rules on this package's own files through the `configs.ui` preset of
   `@brix-sdk/eslint-config-architecture`, which parses TypeScript itself (standard-link queue item 19, 19b). The
   BrixUI, design token, role literal and test id rules now reach `src/`: they selected files by the path
-  `**/platform-admin-web/src/**`, which never matched when the package linted its own directory. The four action
-  buttons they found get a `data-testid`: `platform-bootstrap-sent-login`, `platform-login-totp-back`,
-  `platform-setup-login` and `platform-setup-totp-secret-copy`. The package no longer depends on `typescript-eslint`.
+  `**/platform-admin-web/src/**`, which never matched when the package linted its own directory. The action button that
+  they found on a page that is still there has the `data-testid` `platform-bootstrap-sent-login`. The package no longer
+  depends on `typescript-eslint`.
 - The License / quota page, its menu entry and its dashboard card check `PLATFORM_ADMIN_PERMISSIONS.TENANT_READ`, as
   the backend's `GET /api/platform/license/quota` now does. `PLATFORM_ADMIN_PERMISSIONS.LICENSE_READ` is removed:
   `platform:license:read` is not in the super-admin permission catalog.
@@ -35,6 +35,18 @@ All notable changes to this package are documented here.
   codes, and "Sign in" leads to `/platform` with a page load, where the login asks for the passkey. The texts
   `bootstrap.sentNextSetup` and `bootstrap.sentNextMfa` are `bootstrap.sentNextPasskey` and `bootstrap.sentNextCodes`
   now; four `bootstrap.sent*` texts that no page used are gone.
+- The dashboard's fifth card leads to `/platform/me/security`, one's own passkeys and recovery codes; it led to the page
+  that changed one's password. Its texts are `dashboard.cardAccountSecurity*`.
+- The guard of the console's pages sends nobody to a login: it says that one has to sign in, or that the account cannot
+  open the page. The host sends people to the login at the BFF before it shows a page.
+
+### Removed
+
+- The login with a password: the pages `/platform/login`, `/platform/login/totp`, `/platform/setup` and
+  `/platform/me/password`, their hooks, repositories and texts, `PLATFORM_ADMIN_ROUTES.LOGIN`, `LOGIN_TOTP`, `SETUP` and
+  `CHANGE_OWN_PASSWORD`, the addresses in `PLATFORM_ADMIN_API` of the endpoints they called and of the logout, their
+  request and response types, and the guard policy `setup-only`. The UI Manifest no longer names the permission to change
+  one's own password. The package no longer depends on `qrcode`, and has no images of its own.
 
 ### Fixed
 
