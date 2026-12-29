@@ -60,7 +60,7 @@ class IdentityFirstOwnerInviteeSetupCapabilityImplTest {
 
     @Test
     void setupForANewInviteeRunsInOneIdentityUnitOfWork() {
-        when(identityRepository.findByEmail("owner@example.com")).thenReturn(Optional.empty());
+        when(identityRepository.findIdByEmail("owner@example.com")).thenReturn(Optional.empty());
         when(identityRepository.save(any(Identity.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(platformAdminRepository.findByIdentityId(any())).thenReturn(Optional.empty());
         when(idGenerator.nextId()).thenReturn(10L, 11L);
@@ -89,7 +89,7 @@ class IdentityFirstOwnerInviteeSetupCapabilityImplTest {
             idGenerator,
             "https://tenant.example.invalid/platform/setup",
             unitOfWork);
-        when(identityRepository.findByEmail("owner@example.com")).thenReturn(Optional.empty());
+        when(identityRepository.findIdByEmail("owner@example.com")).thenReturn(Optional.empty());
         when(identityRepository.save(any(Identity.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(platformAdminRepository.findByIdentityId(any())).thenReturn(Optional.empty());
         when(idGenerator.nextId()).thenReturn(10L, 11L);
@@ -107,7 +107,8 @@ class IdentityFirstOwnerInviteeSetupCapabilityImplTest {
     void anInviteeWhoseAccountIsLockedOrDisabledGetsNeitherASetupNorAnInvitation() {
         Identity identity = new Identity("owner@example.com", "owner@example.com");
         identity.setId(10L);
-        when(identityRepository.findByEmail("owner@example.com")).thenReturn(Optional.of(identity));
+        when(identityRepository.findIdByEmail("owner@example.com")).thenReturn(Optional.of(10L));
+        when(identityRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(identity));
         when(identityRepository.findById(10L)).thenReturn(Optional.of(identity));
 
         for (IdentityStatus status : List.of(IdentityStatus.LOCKED, IdentityStatus.DISABLED)) {
@@ -185,7 +186,8 @@ class IdentityFirstOwnerInviteeSetupCapabilityImplTest {
         Identity identity = new Identity("owner@example.com", "owner@example.com");
         identity.setId(10L);
         identity.setStatus(status);
-        when(identityRepository.findByEmail("owner@example.com")).thenReturn(Optional.of(identity));
+        when(identityRepository.findIdByEmail("owner@example.com")).thenReturn(Optional.of(10L));
+        when(identityRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(identity));
         when(identityRepository.findById(10L)).thenReturn(Optional.of(identity));
         return identity;
     }

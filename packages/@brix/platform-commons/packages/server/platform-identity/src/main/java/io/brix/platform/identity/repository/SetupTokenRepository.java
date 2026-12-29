@@ -35,9 +35,8 @@ public interface SetupTokenRepository extends JpaRepository<SetupToken, Long> {
     Optional<SetupToken> findByTokenHash(String tokenHash);
 
     /**
-     * Whose token it is. Whoever locks a token of a platform administrator locks that identity first: setups and their
-     * starts use up the other tokens of the person as well, so they take their turns at the identity. The end of the
-     * bootstrap is the exception, see {@link #useUpOfOthers}.
+     * Whose token it is. Whoever locks or changes a token locks that identity first, so that all who set the person up or
+     * send them a link take their turns there. The end of the bootstrap is the exception, see {@link #useUpOfOthers}.
      */
     @Query("SELECT t.identityId FROM PlatformIdentitySetupToken t WHERE t.tokenHash = :tokenHash")
     Optional<Long> findIdentityIdByTokenHash(@Param("tokenHash") String tokenHash);

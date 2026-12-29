@@ -2170,6 +2170,12 @@ All notable changes to Brix Framework are documented here.
 - **After an invitation is revoked, the console lets somebody else be invited as a tenant's first owner.** Opened again,
   the window took the revoked invitation for one that waits: the address could not be changed, and what it offered, to
   send it again or to revoke it, the server refuses. A host has nothing to do.
+- **A setup of staff credentials undoes nobody's change of the account** (identity-auth M1 slice 4, point 16b). The setup
+  page of staff read the account before it had locked it, and wrote it back as it was: an account that was disabled at
+  that moment could become active again, or one of the two ended with a deadlock. The setup and the sending of a setup
+  link lock the account first and then its links, as the platform administrators' setup and the operators' guide do. A
+  link goes to the address that is invited, also when the account that had it has just been given another one. To do in a
+  host: nothing.
 - **Plugins get the host's notifications.** `platform-notification` did not say of its `NotificationCapability` that it
   is a capability, so the host's registry did not have it: a plugin that declares it as optional was told that there is
   none, and one that requires it did not start. A host has nothing to do.

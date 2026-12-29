@@ -135,13 +135,18 @@ public class IdentityFirstOwnerInviteeSetupCapabilityImpl implements FirstOwnerI
         }
     }
 
+    /**
+     * The identity with this address, its row locked: before its links' rows, as in every other setup. Whose address has
+     * changed until the lock was free is not the one who is invited.
+     */
     private Identity findOrCreateInviteeIdentity(String inviteeEmail) {
         String email = normalizeEmail(inviteeEmail);
-        Identity identity = identityRepository.findByEmail(email).orElse(null);
-        if (identity != null) {
-            return identity;
+        Optional<Identity> known = identityRepository.findIdByEmail(email).flatMap(identityRepository::findByIdForUpdate)
+            .filter(identity -> email.equals(normalizeEmail(identity.getEmail())));
+        if (known.isPresent()) {
+            return known.get();
         }
-        identity = new Identity(email, email);
+        Identity identity = new Identity(email, email);
         identity.setId(idGenerator.nextId());
         identity.setStatus(IdentityStatus.PENDING_SETUP);
         identity.setPasswordHash(null);

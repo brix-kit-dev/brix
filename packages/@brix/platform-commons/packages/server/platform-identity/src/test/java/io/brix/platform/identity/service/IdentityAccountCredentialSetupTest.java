@@ -94,8 +94,10 @@ class IdentityAccountCredentialSetupTest {
         token.setExpiresAt(OffsetDateTime.now().plusHours(1));
         String hash = SecretHashing.sha256Base64Url(RAW_TOKEN);
         when(setupTokenRepository.findByTokenHash(hash)).thenReturn(Optional.of(token));
+        when(setupTokenRepository.findIdentityIdByTokenHash(hash)).thenReturn(Optional.of(IDENTITY_ID));
         when(setupTokenRepository.findByTokenHashForUpdate(hash)).thenReturn(Optional.of(token));
         when(identityRepository.findById(IDENTITY_ID)).thenReturn(Optional.of(identity));
+        when(identityRepository.findByIdForUpdate(IDENTITY_ID)).thenReturn(Optional.of(identity));
         when(platformAdminRepository.findByIdentityId(IDENTITY_ID)).thenReturn(Optional.empty());
     }
 

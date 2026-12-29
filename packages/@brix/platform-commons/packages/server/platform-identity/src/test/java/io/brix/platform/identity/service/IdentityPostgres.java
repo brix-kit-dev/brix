@@ -92,9 +92,12 @@ final class IdentityPostgres {
         return meeting("SELECT id FROM sys_identity WHERE id = " + identity + " FOR UPDATE", calls);
     }
 
-    /** What the call answers when somebody else's change of the same identity is under way, which commits before it. */
-    <T> T whileItChanges(long identity, String change, Callable<T> call) throws Exception {
-        return meeting("UPDATE sys_identity SET " + change + " WHERE id = " + identity, List.of(call)).get(0);
+    /**
+     * What the call answers when somebody else's change of the same identity is under way, which commits before it. The
+     * rest of what they do runs once the call waits for them.
+     */
+    <T> T whileItChanges(long identity, String change, Callable<T> call, String... rest) throws Exception {
+        return meeting("UPDATE sys_identity SET " + change + " WHERE id = " + identity, List.of(call), rest).get(0);
     }
 
     /** The same for a change of the identity's platform grant. */
@@ -108,7 +111,7 @@ final class IdentityPostgres {
         return meeting("SELECT id FROM sys_bootstrap_state FOR UPDATE", calls);
     }
 
-    private <T> List<T> meeting(String first, List<Callable<T>> calls) throws Exception {
+    private <T> List<T> meeting(String first, List<Callable<T>> calls, String... rest) throws Exception {
         ExecutorService callers = Executors.newFixedThreadPool(calls.size());
         List<Future<T>> answers = new ArrayList<>();
         try (Connection held = connect(); Statement statement = held.createStatement()) {
@@ -117,6 +120,9 @@ final class IdentityPostgres {
             for (Callable<T> call : calls) {
                 answers.add(callers.submit(call));
                 awaitSessionsWaitingForALock(answers.size());
+            }
+            for (String next : rest) {
+                statement.execute(next);
             }
             held.commit();
         } finally {
@@ -130,7 +136,7 @@ final class IdentityPostgres {
         return given;
     }
 
-    /** Returns once PostgreSQL shows this many sessions of the database waiting for a lock. */
+    /** Returns once PostgreSQL shows this many sessions of this test waiting for a lock; other tests may run beside it. */
     void awaitSessionsWaitingForALock(int sessions) throws Exception {
         long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(LIMIT_SECONDS / 2);
         int waiting = -1;
@@ -138,7 +144,8 @@ final class IdentityPostgres {
         try (Connection watcher = connect(); Statement statement = watcher.createStatement()) {
             while (System.nanoTime() < end) {
                 try (ResultSet rows = statement.executeQuery("SELECT count(*) FROM pg_stat_activity"
-                        + " WHERE datname = current_database() AND wait_event_type = 'Lock'")) {
+                        + " WHERE application_name = current_setting('application_name')"
+                        + " AND datname = current_database() AND wait_event_type = 'Lock'")) {
                     rows.next();
                     waiting = rows.getInt(1);
                 }
@@ -153,7 +160,7 @@ final class IdentityPostgres {
 
     private String url() {
         String url = System.getenv("BRIX_P0_POSTGRES_URL");
-        return url + (url.contains("?") ? "&" : "?") + "currentSchema=" + schema;
+        return url + (url.contains("?") ? "&" : "?") + "currentSchema=" + schema + "&ApplicationName=" + schema;
     }
 
     private static String user() {

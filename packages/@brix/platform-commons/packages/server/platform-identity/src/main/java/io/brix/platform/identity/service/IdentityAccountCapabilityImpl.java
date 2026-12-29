@@ -330,13 +330,16 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
 
     /**
      * The setup a raw token opens: a hosted setup purpose, not used, superseded or expired, for an
-     * identity without staff credentials that holds no active platform administrator grant.
+     * identity without staff credentials that holds no active platform administrator grant. For a change the identity's
+     * row is locked first and then the link's, as in every other setup, and nothing is decided from what was read before.
      */
     private Optional<PendingSetup> pendingSetup(String rawToken, boolean forUpdate) {
         String hash = SecretHashing.sha256Base64Url(rawToken);
+        SetupTokenRepository links = credentialSetup.setupTokens();
         Optional<SetupToken> token = forUpdate
-                ? credentialSetup.setupTokens().findByTokenHashForUpdate(hash)
-                : credentialSetup.setupTokens().findByTokenHash(hash);
+                ? links.findIdentityIdByTokenHash(hash).flatMap(identityRepository::findByIdForUpdate)
+                        .flatMap(identity -> links.findByTokenHashForUpdate(hash))
+                : links.findByTokenHash(hash);
         return token
                 .filter(found -> HOSTED_SETUP_PURPOSES.contains(found.getPurpose()))
                 .filter(found -> found.isUsable(OffsetDateTime.now()))
