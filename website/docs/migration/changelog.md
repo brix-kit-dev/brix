@@ -444,6 +444,15 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **Whoever administers the platform is invited to no tenant** (super-admin SA-8 and BRX-SA-TENANT-002, identity-auth
+  BRX-IA-ONBOARD-002). Inviting an active platform administrator as a tenant's first owner, sending the invitation again
+  and accepting it answer 409 `platform-tenant.first_owner_invitee_identity_not_eligible`. The console and the page of
+  the invitation say to invite another address. Before, an administrator who was set up got the invitation. Whoever works
+  in a tenant too has a second account for it. An installation from before may have an administrator in a tenant: the
+  runbook `docs/ops/platform-administrators.md` finds them.
+  - Somebody who is no administrator any more can be invited under the same address. An active account that lacks a
+    password or an authenticator app, as that of somebody who only ever signed in to the platform with a passkey, gets
+    the mail for setting both up first, as a new account does.
 - **The bootstrap's session is opened at the BFF** (RFC-013; super-admin BRX-SA-BOOT-004, identity-auth
   BRX-IA-ONBOARD-004, root S-20). `POST /bff/bootstrap/session` takes the setup code, `{"setupCode": "…"}`, and answers
   `csrfToken` and `expiresIn`. The browser gets the cookie `__Host-brix-bootstrap-session` and never the session's
@@ -2158,6 +2167,9 @@ All notable changes to Brix Framework are documented here.
 
 ### 🐛 Fixed
 
+- **After an invitation is revoked, the console lets somebody else be invited as a tenant's first owner.** Opened again,
+  the window took the revoked invitation for one that waits: the address could not be changed, and what it offered, to
+  send it again or to revoke it, the server refuses. A host has nothing to do.
 - **Plugins get the host's notifications.** `platform-notification` did not say of its `NotificationCapability` that it
   is a capability, so the host's registry did not have it: a plugin that declares it as optional was told that there is
   none, and one that requires it did not start. A host has nothing to do.

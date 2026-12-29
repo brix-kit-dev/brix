@@ -186,7 +186,7 @@ public class HostedLoginController {
         InvitationSummary summary = new InvitationSummary(invitation.tenantName(), identifier);
         Optional<IdentityRecord> identity = identities.findIdentityByEmail(identifier);
         LoginCookie.IDENTIFIER.clear(response);
-        if (identity.isEmpty() || PENDING_SETUP.equals(identity.get().status())) {
+        if (identity.isEmpty() || setsUpFirst(identity.get())) {
             // The invitee sets the account up first; completing that setup sends the link anew.
             endTransaction(request);
             return ResponseEntity.ok(new LoginStep(STEP_INVITATION_SETUP_REQUIRED, null, null, null, null, summary));
@@ -196,6 +196,16 @@ public class HostedLoginController {
                 new LoginTransaction.Invitation(token, invitation.tenantId(), invitation.tenantName())));
         audit.info("event=identity.invitation.opened identity={} tenant={}", identity.get().id(), invitation.tenantId());
         return ResponseEntity.ok(new LoginStep(STEP_PASSWORD, null, null, null, null, summary));
+    }
+
+    /**
+     * Whether the identity Owner sent a setup with the invitation: to an account that is open and lacks a staff
+     * credential. With a closed one the login goes on and fails at the password, like a wrong one.
+     */
+    private boolean setsUpFirst(IdentityRecord identity) {
+        return PENDING_SETUP.equals(identity.status())
+                || ACTIVE.equals(identity.status()) && (identity.passwordHash() == null
+                        || identity.passwordHash().isBlank() || !identities.isTotpEnabled(identity.id()));
     }
 
     /** Takes any identifier for now: whether there is such an account only shows with the password. */

@@ -320,6 +320,21 @@ public class Identity {
         this.mfaSecretEncrypted = mfaSecretEncrypted;
     }
 
+    /** Whether a second factor is bound that the staff login can ask for. */
+    public boolean hasBoundTotp() {
+        return mfaEnabled && mfaSecretEncrypted != null && !mfaSecretEncrypted.isBlank();
+    }
+
+    /**
+     * Whether this account can have staff credentials set up (identity-auth BRX-IA-ONBOARD-002): it is open, and
+     * nobody can sign in with it as staff yet. Somebody who has administered the platform with nothing but a passkey
+     * has such an account, active and without a password.
+     */
+    public boolean needsStaffCredentials() {
+        return status == IdentityStatus.PENDING_SETUP
+            || status == IdentityStatus.ACTIVE && (passwordHash == null || passwordHash.isBlank() || !hasBoundTotp());
+    }
+
     public boolean isMfaEnabled() {
         return mfaEnabled;
     }

@@ -48,7 +48,7 @@ public final class TenantAdministrationException extends BrixException {
         /** The accepting identity's email is not the one invited. */
         FIRST_OWNER_INVITATION_EMAIL_MISMATCH("platform-tenant.first_owner_invitation_email_mismatch",
             ErrorCategory.CONFLICT),
-        /** The invitee's identity is neither active nor pending setup, or is a platform administrator's in setup. */
+        /** The invitee's account is locked or disabled, or it is a platform administrator's, who joins no tenant. */
         FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE("platform-tenant.first_owner_invitee_identity_not_eligible",
             ErrorCategory.CONFLICT),
         /** The invitee's identity has not completed its setup. */

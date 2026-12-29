@@ -205,6 +205,7 @@ const zhCN: Record<string, string> = {
   'invitationError.invitation_taken': '这个租户已经有所有者，邀请不再有效。',
   'invitationError.invitation_quota': '租户数量已达上限，暂时无法激活这个租户。请联系平台管理员。',
   'invitationError.invitation_mismatch': '当前账号不是受邀账号。',
+  'invitationError.invitation_not_eligible': '这个账号属于平台管理员，不能同时加入租户。请联系平台管理员，改为邀请另一个邮箱。',
   'invitationError.too_many_attempts': '尝试次数过多，请稍后再打开邀请链接。',
   'invitationError.default': '暂时无法接受邀请，请稍后重新打开邀请链接。',
   // Setup page: the layout and wording of the platform administrator setup page.
@@ -446,6 +447,7 @@ const enUS: Record<string, string> = {
   'invitationError.invitation_taken': 'This tenant already has an owner, so the invitation no longer applies.',
   'invitationError.invitation_quota': 'The tenant limit has been reached, so this tenant cannot be activated now. Contact the platform administrator.',
   'invitationError.invitation_mismatch': 'This account is not the invited one.',
+  'invitationError.invitation_not_eligible': 'This account is a platform administrator\'s and cannot join a tenant as well. Ask the platform administrator to invite another address.',
   'invitationError.too_many_attempts': 'Too many attempts. Open the invitation link again later.',
   'invitationError.default': 'The invitation cannot be accepted right now. Open the invitation link again later.',
   // Setup page: the layout and wording of the platform administrator setup page.

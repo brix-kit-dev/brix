@@ -120,8 +120,8 @@ public interface IdentityAccountCapability {
 
     /**
      * Completes a credential setup in one Owner transaction: verifies the code against the
-     * enrolled secret, sets the password, binds the TOTP factor, activates the identity and
-     * consumes the token (identity-auth {@code BRX-IA-ONBOARD-002}).
+     * enrolled secret, sets the password, binds the TOTP factor, activates an identity that was
+     * still being set up and consumes the token (identity-auth {@code BRX-IA-ONBOARD-002}).
      *
      * <p>Owners that do not manage setup tokens keep this default and complete nothing.</p>
      *

@@ -73,6 +73,7 @@ class LoginLimitsTest {
         identities.beforeCode = () -> { };
         identities.inviteeStatus = "PENDING_SETUP";
         identities.inviteePasswordHash = null;
+        identities.inviteeHasNoTotp = false;
         passwords.beforeVerification = () -> { };
     }
 

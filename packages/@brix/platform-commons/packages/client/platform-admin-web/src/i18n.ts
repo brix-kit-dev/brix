@@ -408,6 +408,11 @@ export const I18N_KEYS = Object.freeze({
     codeRequired: ['tenant.codeRequired', 'Tenant code is required'],
     codeInvalid: ['tenant.codeInvalid', 'Code must be 2–64 lowercase letters, digits or hyphens, starting with a letter'],
     nameRequired: ['tenant.nameRequired', 'Display name is required'],
+    // Invite the first owner
+    inviteeNotEligible: [
+      'tenant.inviteeNotEligible',
+      'This address cannot be invited. It belongs to a platform administrator, who cannot belong to a tenant as well, or its account is locked or disabled. If there is an invitation already, revoke it first. Then invite another address.',
+    ],
   },
 } as const);
 

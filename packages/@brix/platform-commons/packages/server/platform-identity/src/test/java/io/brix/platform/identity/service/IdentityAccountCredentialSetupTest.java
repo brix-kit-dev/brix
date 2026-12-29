@@ -45,7 +45,7 @@ import io.runtime.sdk.event.identity.FirstOwnerInviteeSetupCompletedEvent;
 
 /**
  * Credential setups of the hosted setup page (identity-auth BRX-IA-ONBOARD-002): only FIRST_OWNER
- * invitees that are still being set up, one Owner transaction, the setup-completed event for the
+ * invitees without staff credentials, one Owner transaction, the setup-completed event for the
  * tenant Owner, and RFC 6238 §5.2 for the code that completes it.
  */
 class IdentityAccountCredentialSetupTest {
@@ -113,28 +113,45 @@ class IdentityAccountCredentialSetupTest {
     @Test
     void otherPurposesUsedOrExpiredTokensAndSetUpIdentitiesOpenNothing() {
         token.setPurpose(SetupTokenPurposes.INITIAL_SETUP);
-        assertTrue(capability.findCredentialSetup(RAW_TOKEN).isEmpty(), "platform administrators set up elsewhere");
+        opensNothing("platform administrators set up elsewhere");
 
         token.setPurpose(SetupTokenPurposes.TENANT_FIRST_OWNER_SETUP);
         token.setUsedAt(OffsetDateTime.now());
-        assertTrue(capability.findCredentialSetup(RAW_TOKEN).isEmpty(), "used");
+        opensNothing("used");
 
         token.setUsedAt(null);
         token.setExpiresAt(OffsetDateTime.now().minusSeconds(1));
-        assertTrue(capability.findCredentialSetup(RAW_TOKEN).isEmpty(), "expired");
+        opensNothing("expired");
 
         token.setExpiresAt(OffsetDateTime.now().plusHours(1));
-        for (IdentityStatus status : List.of(IdentityStatus.ACTIVE, IdentityStatus.LOCKED, IdentityStatus.DISABLED)) {
+        for (IdentityStatus status : List.of(IdentityStatus.LOCKED, IdentityStatus.DISABLED)) {
             identity.setStatus(status);
-            assertTrue(capability.findCredentialSetup(RAW_TOKEN).isEmpty(), "set up already, or closed: " + status);
+            opensNothing("closed: " + status);
         }
+        identity.setStatus(IdentityStatus.ACTIVE);
+        identity.setPasswordHash("hash");
+        identity.setMfaSecretEncrypted("encrypted");
+        identity.setMfaEnabled(true);
+        opensNothing("set up already");
 
-        identity.setStatus(IdentityStatus.PENDING_SETUP);
-        when(platformAdminRepository.findByIdentityId(IDENTITY_ID)).thenReturn(Optional.of(activeAdmin()));
-        assertTrue(capability.findCredentialSetup(RAW_TOKEN).isEmpty(), "holds a platform grant");
+        identity.setPasswordHash(null);
+        for (IdentityStatus status : List.of(IdentityStatus.PENDING_SETUP, IdentityStatus.ACTIVE)) {
+            identity.setStatus(status);
+            when(platformAdminRepository.findByIdentityId(IDENTITY_ID))
+                    .thenReturn(Optional.of(admin(PlatformAdminStatus.ACTIVE)));
+            opensNothing("administers the platform: " + status);
+        }
 
         assertTrue(capability.findCredentialSetup("another-token").isEmpty());
         assertTrue(capability.findCredentialSetup(" ").isEmpty());
+        verify(identityRepository, never()).save(any());
+    }
+
+    /** Neither the page nor the two steps that write, which ask by themselves. */
+    private void opensNothing(String why) {
+        assertTrue(capability.findCredentialSetup(RAW_TOKEN).isEmpty(), why);
+        assertTrue(capability.beginTotpEnrollment(RAW_TOKEN).isEmpty(), why);
+        assertEquals(CredentialSetupOutcome.INVALID_TOKEN, capability.completeCredentialSetup(RAW_TOKEN, "new-hash", "123456"), why);
     }
 
     @Test
@@ -189,6 +206,34 @@ class IdentityAccountCredentialSetupTest {
         assertEquals("new-hash", identity.getPasswordHash());
     }
 
+    /** Whoever administered the platform had a passkey there, and nothing to sign in with as staff. */
+    @Test
+    void anActiveAccountWithoutStaffCredentialsSetsThemUp() {
+        identity.setStatus(IdentityStatus.ACTIVE);
+        when(platformAdminRepository.findByIdentityId(IDENTITY_ID))
+                .thenReturn(Optional.of(admin(PlatformAdminStatus.REVOKED)));
+        when(totp.generateSecret()).thenReturn("SECRET");
+        when(encryption.encryptSecret("SECRET")).thenReturn("encrypted");
+        when(encryption.decryptSecret("encrypted")).thenReturn("SECRET");
+        when(totp.buildOtpauthUri("owner@clinic.test", "SECRET")).thenReturn("otpauth://totp/Brix:owner");
+        when(totp.matchTimeStep("SECRET", "123456")).thenReturn(OptionalLong.of(5_000L));
+
+        long tokenVersion = identity.getTokenVersion();
+
+        assertTrue(capability.findCredentialSetup(RAW_TOKEN).isPresent());
+        assertTrue(capability.beginTotpEnrollment(RAW_TOKEN).isPresent());
+        assertEquals(CredentialSetupOutcome.COMPLETED, capability.completeCredentialSetup(RAW_TOKEN, "new-hash", "123456"));
+
+        assertEquals("new-hash", identity.getPasswordHash());
+        assertTrue(identity.isMfaEnabled());
+        assertEquals(IdentityStatus.ACTIVE, identity.getStatus());
+        assertEquals(tokenVersion + 1, identity.getTokenVersion(), "tokens from before count no more");
+        assertTrue(token.getUsedAt() != null, "the link opens nothing again");
+        assertEquals(List.of(new FirstOwnerInviteeSetupCompletedEvent(IDENTITY_ID)), setupFacts());
+        assertEquals(List.of("IDENTITY_PASSWORD_SET", "TOTP_BOUND", "SETUP_TOKEN_USED"), audit.actions(),
+                "the account was active before");
+    }
+
     @Test
     void aWrongCodeOrNoEnrollmentChangesNothing() {
         assertEquals(CredentialSetupOutcome.INVALID_CODE, capability.completeCredentialSetup(RAW_TOKEN, "new-hash", "123456"),
@@ -218,11 +263,11 @@ class IdentityAccountCredentialSetupTest {
         assertEquals(Optional.of(PasswordRejection.UNAVAILABLE), plain.rejectNewPassword(IDENTITY_ID, "violet kettle harbour"));
     }
 
-    private static PlatformAdmin activeAdmin() {
+    private static PlatformAdmin admin(PlatformAdminStatus status) {
         PlatformAdmin admin = new PlatformAdmin();
         admin.setIdentityId(IDENTITY_ID);
         admin.setRole(PlatformAdminRole.PLATFORM_SUPER_ADMIN);
-        admin.setStatus(PlatformAdminStatus.ACTIVE);
+        admin.setStatus(status);
         return admin;
     }
 

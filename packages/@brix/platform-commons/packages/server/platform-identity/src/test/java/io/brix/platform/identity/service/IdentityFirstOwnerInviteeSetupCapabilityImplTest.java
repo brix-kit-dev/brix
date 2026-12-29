@@ -6,12 +6,14 @@
 package io.brix.platform.identity.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -19,11 +21,15 @@ import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.mockito.ArgumentCaptor;
 
 import io.brix.platform.identity.core.IdGenerator;
 import io.brix.platform.identity.entity.Identity;
+import io.brix.platform.identity.entity.PlatformAdmin;
 import io.brix.platform.identity.enums.IdentityStatus;
+import io.brix.platform.identity.enums.PlatformAdminRole;
+import io.brix.platform.identity.enums.PlatformAdminStatus;
 import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformAdminRepository;
 import io.brix.platform.identity.repository.SetupTokenRepository;
@@ -115,6 +121,92 @@ class IdentityFirstOwnerInviteeSetupCapabilityImplTest {
             assertEquals("FIRST_OWNER_INVITEE_IDENTITY_NOT_ACTIVE", invitation.code());
         }
         verify(notification, never()).send(any());
+    }
+
+    /** Super-admin BRX-SA-TENANT-002 and SA-8: whoever administers the platform is no tenant's member. */
+    @Test
+    void anAdministratorOfThePlatformIsNeitherInvitedNorAccepts() {
+        Identity identity = invitee(IdentityStatus.ACTIVE);
+        setStaffCredentials(identity);
+        when(platformAdminRepository.findByIdentityId(10L)).thenReturn(Optional.of(admin(PlatformAdminStatus.ACTIVE)));
+
+        for (IdentityStatus status : List.of(IdentityStatus.ACTIVE, IdentityStatus.PENDING_SETUP)) {
+            identity.setStatus(status);
+            assertEquals("FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE", refusal(
+                () -> capability.sendSetupIfRequired(5L, "owner@example.com", "platform-identity:1", "en")), status.name());
+        }
+        assertEquals("FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE", refusal(() -> capability.requireIdentityEmail(10L)),
+            "an invitation from before does not count either");
+        verify(setupTokenRepository, never()).save(any());
+        verify(notification, never()).send(any());
+    }
+
+    /** Identity-auth BRX-IA-ONBOARD-002: whoever has no staff credentials sets them up, also with an account that is active. */
+    @Test
+    void whoeverCannotSignInAsStaffGetsASetup() {
+        Identity identity = invitee(IdentityStatus.ACTIVE);
+        when(platformAdminRepository.findByIdentityId(10L)).thenReturn(Optional.of(admin(PlatformAdminStatus.REVOKED)));
+        when(idGenerator.nextId()).thenReturn(11L, 12L, 13L);
+
+        assertTrue(capability.sendSetupIfRequired(5L, "owner@example.com", "platform-identity:1", "en"),
+            "an administrator until yesterday, who only ever had a passkey");
+        identity.setPasswordHash("hash");
+        assertTrue(capability.sendSetupIfRequired(5L, "owner@example.com", "platform-identity:1", "en"),
+            "no second factor: the staff login does not let them in");
+        setStaffCredentials(identity);
+        identity.setPasswordHash(null);
+        assertTrue(capability.sendSetupIfRequired(5L, "owner@example.com", "platform-identity:1", "en"), "no password");
+
+        ArgumentCaptor<NotificationRequest> mails = ArgumentCaptor.forClass(NotificationRequest.class);
+        verify(notification, times(3)).send(mails.capture());
+        for (NotificationRequest mail : mails.getAllValues()) {
+            assertEquals("owner@example.com", mail.recipientEmail());
+            assertEquals(NotificationTemplateKeys.TENANT_OWNER_SETUP_INITIAL, mail.templateKey());
+        }
+        verify(setupTokenRepository, times(3))
+            .markActiveTokensUsed(eq(10L), eq(SetupTokenPurposes.TENANT_FIRST_OWNER_SETUP), any());
+        assertEquals("owner@example.com", capability.requireIdentityEmail(10L), "nothing keeps them from a tenant");
+    }
+
+    @Test
+    void whoeverSignsInAsStaffAlreadyGetsNoSetup() {
+        Identity identity = invitee(IdentityStatus.ACTIVE);
+        setStaffCredentials(identity);
+        for (Optional<PlatformAdmin> grant : List.of(Optional.<PlatformAdmin>empty(),
+                Optional.of(admin(PlatformAdminStatus.REVOKED)))) {
+            when(platformAdminRepository.findByIdentityId(10L)).thenReturn(grant);
+            assertFalse(capability.sendSetupIfRequired(5L, "owner@example.com", "platform-identity:1", "en"));
+        }
+        verify(setupTokenRepository, never()).save(any());
+        verify(notification, never()).send(any());
+    }
+
+    private Identity invitee(IdentityStatus status) {
+        Identity identity = new Identity("owner@example.com", "owner@example.com");
+        identity.setId(10L);
+        identity.setStatus(status);
+        when(identityRepository.findByEmail("owner@example.com")).thenReturn(Optional.of(identity));
+        when(identityRepository.findById(10L)).thenReturn(Optional.of(identity));
+        return identity;
+    }
+
+    private static void setStaffCredentials(Identity identity) {
+        identity.setPasswordHash("hash");
+        identity.setMfaSecretEncrypted("encrypted");
+        identity.setMfaEnabled(true);
+    }
+
+    private static PlatformAdmin admin(PlatformAdminStatus status) {
+        PlatformAdmin admin = new PlatformAdmin();
+        admin.setId(20L);
+        admin.setIdentityId(10L);
+        admin.setRole(PlatformAdminRole.PLATFORM_SUPER_ADMIN);
+        admin.setStatus(status);
+        return admin;
+    }
+
+    private static String refusal(Executable call) {
+        return assertThrows(FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException.class, call).code();
     }
 
     @Test

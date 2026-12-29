@@ -466,6 +466,7 @@ class TestCapabilities {
         /** The FIRST_OWNER invitee being set up through the hosted setup page. */
         volatile String inviteeStatus = "PENDING_SETUP";
         volatile String inviteePasswordHash;
+        volatile boolean inviteeHasNoTotp;
         volatile boolean inviteeEnrolled;
         /** The platform administrator's identity, and the identities with an active grant. */
         volatile String adminStatus = "ACTIVE";
@@ -536,7 +537,7 @@ class TestCapabilities {
         @Override
         public boolean isTotpEnabled(Long identityId) {
             if (Long.valueOf(INVITEE_ID).equals(identityId)) {
-                return "ACTIVE".equals(inviteeStatus);
+                return "ACTIVE".equals(inviteeStatus) && !inviteeHasNoTotp;
             }
             return findIdentityById(identityId).isPresent();
         }

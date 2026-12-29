@@ -4,8 +4,9 @@
  */
 
 import { useEffect, useState } from 'react';
-import { useTheme } from '@brix-sdk/runtime-sdk-react';
+import { useI18n, useTheme } from '@brix-sdk/runtime-sdk-react';
 import type { DesignTokens } from '@brix-sdk/runtime-sdk-api-web';
+import { I18N_KEYS, I18N_NAMESPACE, makeT } from '../i18n';
 import { useUIStrict } from '../internal/ui-kit';
 import { useFirstOwnerInvitation } from '../hooks/useFirstOwnerInvitation';
 import type { FirstOwnerInvitationDto, PlatformTenantDto } from '../types';
@@ -25,6 +26,7 @@ export function FirstOwnerInvitationDialog(
 ): JSX.Element {
   const { Modal, Stack, Input, Alert, Button, message } = useUIStrict();
   const { tokens } = useTheme();
+  const tt = makeT(useI18n(I18N_NAMESPACE).t);
   const t = tokens as DesignTokens;
   const {
     create,
@@ -39,15 +41,17 @@ export function FirstOwnerInvitationDialog(
   const [inviteeEmail, setInviteeEmail] = useState('');
   const [locale, setLocale] = useState('en-US');
   const [submitted, setSubmitted] = useState(false);
-  const currentInvitation = current ?? props.currentInvitation ?? null;
+  const latestInvitation = current ?? props.currentInvitation ?? null;
+  // The server names the latest one whatever became of it; only one that still waits is in the way of another.
+  const waitingInvitation = latestInvitation?.status === 'PENDING' ? latestInvitation : null;
 
   useEffect(() => {
     if (props.open) {
-      setInviteeEmail(currentInvitation?.inviteeEmail ?? '');
+      setInviteeEmail(waitingInvitation?.inviteeEmail ?? '');
       setLocale('en-US');
       setSubmitted(false);
     }
-  }, [currentInvitation?.inviteeEmail, props.open]);
+  }, [waitingInvitation?.inviteeEmail, props.open]);
 
   useEffect(() => {
     if (!props.open) return;
@@ -64,7 +68,6 @@ export function FirstOwnerInvitationDialog(
     };
   }, [loadCurrent, props.open, props.tenant.id]);
 
-  const hasInvitation = Boolean(currentInvitation?.invitationId);
   const emailInvalid =
     !inviteeEmail.trim() || !EMAIL_PATTERN.test(inviteeEmail.trim());
 
@@ -82,7 +85,7 @@ export function FirstOwnerInvitationDialog(
       const payload = {
         locale: locale.trim() || undefined,
       };
-      const invitation = hasInvitation
+      const invitation = waitingInvitation
         ? await resend(props.tenant.id, payload)
         : await create(props.tenant.id, {
             inviteeEmail: inviteeEmail.trim(),
@@ -91,14 +94,23 @@ export function FirstOwnerInvitationDialog(
       message.success?.('FIRST_OWNER invitation sent');
       props.onChanged?.(invitation);
     } catch (e) {
-      message.error?.(e instanceof Error ? e.message : String(e));
+      message.error?.(whatToDo(e));
     }
   }
 
+  /** The person who invites can do something about a refused address; any other failure says itself what it is. */
+  function whatToDo(failure: unknown): string {
+    const { response } = (failure ?? {}) as { response?: { errorCode?: unknown } | null };
+    if (response?.errorCode === 'platform-tenant.first_owner_invitee_identity_not_eligible') {
+      return tt(I18N_KEYS.tenant.inviteeNotEligible);
+    }
+    return failure instanceof Error ? failure.message : String(failure);
+  }
+
   async function handleRevoke() {
-    if (loading || !currentInvitation?.invitationId) return;
+    if (loading || !waitingInvitation) return;
     try {
-      await revoke(props.tenant.id, currentInvitation.invitationId);
+      await revoke(props.tenant.id, waitingInvitation.invitationId);
       message.success?.('FIRST_OWNER invitation revoked');
       props.onChanged?.(null);
     } catch (e) {
@@ -113,7 +125,7 @@ export function FirstOwnerInvitationDialog(
       onClose={handleClose}
       onConfirm={handleCreateOrResend}
       confirmLoading={loading}
-      confirmText={hasInvitation ? 'Resend invitation' : 'Send invitation'}
+      confirmText={waitingInvitation ? 'Resend invitation' : 'Send invitation'}
       cancelText="Close"
       data-testid="platform-tenant-first-owner-dialog"
     >
@@ -133,7 +145,7 @@ export function FirstOwnerInvitationDialog(
           onChange={(e) => setInviteeEmail(e.target.value)}
           required
           fullWidth
-          disabled={hasInvitation || loading}
+          disabled={waitingInvitation !== null || loading}
           error={submitted && emailInvalid}
           helperText={
             submitted && emailInvalid ? 'A valid invitee email is required' : ''
@@ -150,20 +162,20 @@ export function FirstOwnerInvitationDialog(
           data-testid="platform-tenant-first-owner-locale"
         />
 
-        {currentInvitation ? (
+        {latestInvitation ? (
           <Alert severity="success" data-testid="platform-tenant-first-owner-state">
-            Invitation {currentInvitation.status}; expires at{' '}
-            {formatDate(currentInvitation.expiresAt)}
+            Invitation {latestInvitation.status}; expires at{' '}
+            {formatDate(latestInvitation.expiresAt)}
           </Alert>
         ) : null}
 
         {error ? (
           <Alert severity="error" data-testid="platform-tenant-first-owner-error">
-            {error.message}
+            {whatToDo(error)}
           </Alert>
         ) : null}
 
-        {hasInvitation ? (
+        {waitingInvitation ? (
           <Button
             variant="danger"
             onClick={handleRevoke}

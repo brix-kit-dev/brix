@@ -177,6 +177,15 @@ describe('HostedLoginApp', () => {
       expect(document.querySelector('input')).toBeNull();
     });
 
+    it('says that the account of a platform administrator accepts none', async () => {
+      renderApp(repository({
+        openInvitation: vi.fn(async () => ({ step: 'invitation-invalid' as const, error: 'invitation_not_eligible' })),
+      }), '/auth/invitation', '', 'invitation-token-0123456789');
+
+      expect(await screen.findByText(/This account is a platform administrator's.*invite another address/)).toBeTruthy();
+      expect(screen.queryByText(/send it again/)).toBeNull();
+    });
+
     it('asks the invitee to finish the account setup first', async () => {
       renderApp(repository({
         openInvitation: vi.fn(async () => ({ step: 'invitation-setup-required' as const, invitation: INVITATION })),

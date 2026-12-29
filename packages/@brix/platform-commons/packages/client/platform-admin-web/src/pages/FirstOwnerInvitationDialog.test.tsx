@@ -5,27 +5,29 @@
 
 /* @vitest-environment jsdom */
 
-import { render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ChangeEventHandler, ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FirstOwnerInvitationDialog } from './FirstOwnerInvitationDialog';
-import type { PlatformTenantDto } from '../types';
+import type { FirstOwnerInvitationDto, PlatformTenantDto } from '../types';
 
 const invitationMocks = vi.hoisted(() => ({
   loadCurrent: vi.fn<[], Promise<null>>(),
   create: vi.fn(),
   resend: vi.fn(),
   revoke: vi.fn(),
+  error: null as Error | null,
 }));
 
 vi.mock('@brix-sdk/runtime-sdk-react', () => ({
+  useI18n: () => ({ t: (_key: string, fallback: string) => fallback }),
   useTheme: () => ({ tokens: designTokens() }),
 }));
 
 vi.mock('../hooks/useFirstOwnerInvitation', () => ({
   useFirstOwnerInvitation: () => ({
     loading: false,
-    error: null,
+    error: invitationMocks.error,
     current: null,
     loadCurrent: invitationMocks.loadCurrent,
     create: invitationMocks.create,
@@ -36,14 +38,15 @@ vi.mock('../hooks/useFirstOwnerInvitation', () => ({
 
 vi.mock('../internal/ui-kit', () => ({
   useUIStrict: () => ({
-    Modal: ({ open, title, children }: ModalProps) =>
+    Modal: ({ open, title, children, confirmText, onConfirm }: ModalProps) =>
       open ? (
         <section aria-label={title} role="dialog">
           {children}
+          <button type="button" onClick={onConfirm}>{confirmText}</button>
         </section>
       ) : null,
     Stack: ({ children }: ChildrenProps) => <div>{children}</div>,
-    Input: ({ label, value, onChange, type = 'text' }: InputProps) => (
+    Input: ({ label, value, onChange, disabled, type = 'text' }: InputProps) => (
       <label>
         {label}
         <input
@@ -51,6 +54,7 @@ vi.mock('../internal/ui-kit', () => ({
           type={type}
           value={value}
           onChange={onChange}
+          disabled={disabled}
         />
       </label>
     ),
@@ -64,6 +68,8 @@ vi.mock('../internal/ui-kit', () => ({
 }));
 
 describe('FirstOwnerInvitationDialog', () => {
+  afterEach(cleanup);
+
   it('does not ask platform super admins to enter an invitation URL', () => {
     invitationMocks.loadCurrent.mockResolvedValueOnce(null);
 
@@ -79,6 +85,45 @@ describe('FirstOwnerInvitationDialog', () => {
     expect(screen.getByLabelText('Locale')).toBeTruthy();
     expect(screen.queryByLabelText('Invitation entry URL')).toBeNull();
   });
+
+  it('says what to do when the address is a platform administrator\'s', () => {
+    invitationMocks.loadCurrent.mockResolvedValue(null);
+    invitationMocks.error = Object.assign(new Error('HTTP 409: '), {
+      response: { errorCode: 'platform-tenant.first_owner_invitee_identity_not_eligible' },
+    });
+    const dialog = <FirstOwnerInvitationDialog open tenant={tenant()} onClose={vi.fn()} />;
+    const { rerender } = render(dialog);
+    // With an invitation there is no address to type until it is revoked.
+    expect(screen.getByText(/belongs to a platform administrator.*invitation already, revoke it first.*invite another address/)).toBeTruthy();
+    expect(screen.queryByText(/HTTP 409/)).toBeNull();
+
+    invitationMocks.error = new Error('HTTP 503: ');
+    rerender(<FirstOwnerInvitationDialog open tenant={{ ...tenant() }} onClose={vi.fn()} />);
+    expect(screen.getByText(/HTTP 503/)).toBeTruthy();
+    invitationMocks.error = null;
+  });
+
+  it('lets somebody else be invited once the last invitation waits no longer', () => {
+    invitationMocks.loadCurrent.mockResolvedValue(null);
+    const dialog = (status: string) => (
+      <FirstOwnerInvitationDialog open tenant={tenant()} onClose={vi.fn()} currentInvitation={invitation(status)} />
+    );
+    const address = () => screen.getByLabelText<HTMLInputElement>('Invitee email');
+    const { rerender } = render(dialog('PENDING'));
+    expect([address().value, address().disabled]).toEqual(['first@example.test', true]);
+    expect(screen.getByText('Resend invitation')).toBeTruthy();
+    expect(screen.getByText('Revoke current invitation')).toBeTruthy();
+
+    // The server names the latest invitation whatever became of it. An operator who makes somebody an administrator
+    // again ends theirs.
+    rerender(dialog('REVOKED'));
+    expect([address().value, address().disabled]).toEqual(['', false]);
+    expect(screen.queryByText('Revoke current invitation')).toBeNull();
+    fireEvent.change(address(), { target: { value: 'second@example.test' } });
+    fireEvent.click(screen.getByText('Send invitation'));
+    expect(invitationMocks.create).toHaveBeenCalledWith('tenant-42', { inviteeEmail: 'second@example.test', locale: 'en-US' });
+    expect(invitationMocks.resend).not.toHaveBeenCalled();
+  });
 });
 
 interface ChildrenProps {
@@ -88,13 +133,20 @@ interface ChildrenProps {
 interface ModalProps extends ChildrenProps {
   open: boolean;
   title: string;
+  confirmText: string;
+  onConfirm: () => void;
 }
 
 interface InputProps {
   label: string;
   value: string;
   type?: string;
+  disabled?: boolean;
   onChange: ChangeEventHandler<HTMLInputElement>;
+}
+
+function invitation(status: string): FirstOwnerInvitationDto {
+  return { invitationId: '9', tenantId: 'tenant-42', inviteeEmail: 'first@example.test', status, expiresAt: null };
 }
 
 function tenant(): PlatformTenantDto {

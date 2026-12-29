@@ -36,6 +36,11 @@ All notable changes to this package are documented here.
   `bootstrap.sentNextSetup` and `bootstrap.sentNextMfa` are `bootstrap.sentNextPasskey` and `bootstrap.sentNextCodes`
   now; four `bootstrap.sent*` texts that no page used are gone.
 
+### Fixed
+
+- Once a tenant's first owner's invitation is revoked, its window lets another address be invited. Opened again, it took
+  the revoked one for an invitation that waits.
+
 ## [3.2.0] — 2026-05
 
 ### Added — Platform Super-Admin Web v2.0

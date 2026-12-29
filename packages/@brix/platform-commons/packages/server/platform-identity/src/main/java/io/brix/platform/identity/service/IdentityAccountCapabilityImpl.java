@@ -301,6 +301,7 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
                 return CredentialSetupOutcome.INVALID_CODE;
             }
             OffsetDateTime now = OffsetDateTime.now();
+            boolean activated = identity.getStatus() != IdentityStatus.ACTIVE;
             identity.setPasswordHash(passwordHash);
             identity.setStatus(IdentityStatus.ACTIVE);
             identity.setMfaEnabled(true);
@@ -316,7 +317,9 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
             audit(identity.getId(), PlatformAuditActions.IDENTITY_PASSWORD_SET, "IDENTITY", reason);
             audit(identity.getId(), PlatformAuditActions.TOTP_BOUND, "IDENTITY", reason);
             audit(identity.getId(), PlatformAuditActions.SETUP_TOKEN_USED, "SETUP_TOKEN", reason);
-            audit(identity.getId(), PlatformAuditActions.IDENTITY_ACTIVATED, "IDENTITY", reason);
+            if (activated) {
+                audit(identity.getId(), PlatformAuditActions.IDENTITY_ACTIVATED, "IDENTITY", reason);
+            }
             if (SetupTokenPurposes.TENANT_FIRST_OWNER_SETUP.equals(token.getPurpose())) {
                 // Committed with the setup; once delivered the tenant Owner resends the invitation link.
                 credentialSetup.outbox().publishIntegration(new InviteeSetupCompletedEvent(identity.getId()));
@@ -327,7 +330,7 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
 
     /**
      * The setup a raw token opens: a hosted setup purpose, not used, superseded or expired, for an
-     * identity still being set up that holds no platform administrator grant.
+     * identity without staff credentials that holds no active platform administrator grant.
      */
     private Optional<PendingSetup> pendingSetup(String rawToken, boolean forUpdate) {
         String hash = SecretHashing.sha256Base64Url(rawToken);
@@ -338,7 +341,7 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
                 .filter(found -> HOSTED_SETUP_PURPOSES.contains(found.getPurpose()))
                 .filter(found -> found.isUsable(OffsetDateTime.now()))
                 .flatMap(found -> identityRepository.findById(found.getIdentityId())
-                        .filter(identity -> identity.getStatus() == IdentityStatus.PENDING_SETUP)
+                        .filter(Identity::needsStaffCredentials)
                         .filter(identity -> platformAdminRepository.findByIdentityId(identity.getId())
                                 .filter(PlatformAdmin::isActive).isEmpty())
                         .map(identity -> new PendingSetup(found, identity)));
@@ -362,7 +365,7 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
             return false;
         }
         return unitOfWork.readOnly(() -> identityRepository.findById(identityId)
-                .map(IdentityAccountCapabilityImpl::hasBoundTotp)
+                .map(Identity::hasBoundTotp)
                 .orElse(false));
     }
 
@@ -390,17 +393,11 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
 
     /** The time step that the code is right for, if the identity is active and has a second factor. */
     private OptionalLong matchingTimeStep(Identity identity, String code) {
-        if (identity.getStatus() != IdentityStatus.ACTIVE || !hasBoundTotp(identity)) {
+        if (identity.getStatus() != IdentityStatus.ACTIVE || !identity.hasBoundTotp()) {
             return OptionalLong.empty();
         }
         return totpCapability.get().matchTimeStep(
                 secretEncryptionCapability.get().decryptSecret(identity.getMfaSecretEncrypted()), code);
-    }
-
-    private static boolean hasBoundTotp(Identity identity) {
-        return identity.isMfaEnabled()
-                && identity.getMfaSecretEncrypted() != null
-                && !identity.getMfaSecretEncrypted().isBlank();
     }
 
     @Override

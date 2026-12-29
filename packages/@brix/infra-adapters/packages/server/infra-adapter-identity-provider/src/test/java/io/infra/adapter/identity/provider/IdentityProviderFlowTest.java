@@ -13,6 +13,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
@@ -100,6 +101,7 @@ class IdentityProviderFlowTest {
         identities.status = "ACTIVE";
         identities.inviteeStatus = "PENDING_SETUP";
         identities.inviteePasswordHash = null;
+        identities.inviteeHasNoTotp = false;
         identities.inviteeEnrolled = false;
         api.acceptances.clear();
     }
@@ -698,6 +700,37 @@ class IdentityProviderFlowTest {
                 .isEqualTo("invitation-setup-required");
         assertThat(password(browser, csrf, TestCapabilities.STAFF_PASSWORD).status()).isEqualTo(409);
         assertThat(api.acceptances).isEmpty();
+    }
+
+    /** Whom the identity Owner sends a setup: an account that is open and lacks a staff credential. */
+    @Test
+    void anInvitationAsksForTheSetupFirstWhenAStaffCredentialIsMissing() {
+        Browser browser = new Browser();
+        String csrf = startHostedLogin(browser);
+        identities.inviteeStatus = "ACTIVE";
+        assertThat(stepOfTheInvitation(browser, csrf)).as("somebody who administered the platform with a passkey")
+                .isEqualTo("invitation-setup-required");
+
+        identities.inviteePasswordHash = "h:" + TestCapabilities.STAFF_PASSWORD;
+        identities.inviteeHasNoTotp = true;
+        assertThat(stepOfTheInvitation(browser, csrf)).as("a password alone signs nobody in")
+                .isEqualTo("invitation-setup-required");
+
+        identities.inviteeHasNoTotp = false;
+        assertThat(stepOfTheInvitation(browser, csrf)).isEqualTo("password");
+
+        identities.inviteePasswordHash = null;
+        for (String closed : List.of("DISABLED", "LOCKED")) {
+            identities.inviteeStatus = closed;
+            assertThat(stepOfTheInvitation(browser, csrf)).as("no setup is on its way: %s", closed).isEqualTo("password");
+            assertThat(password(browser, csrf, TestCapabilities.STAFF_PASSWORD).status()).as(closed).isEqualTo(401);
+        }
+    }
+
+    private static String stepOfTheInvitation(Browser browser, String csrf) {
+        return browser.post(ISSUER + "/auth/api/invitation",
+                "{\"token\":\"" + TestCapabilities.INVITEE_INVITATION_TOKEN + "\"}", "X-CSRF-TOKEN", csrf)
+                .json().get("step").asString();
     }
 
     @Test

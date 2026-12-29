@@ -20,6 +20,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import io.brix.platform.identity.core.IdGenerator;
 import io.brix.platform.identity.entity.Identity;
+import io.brix.platform.identity.entity.PlatformAdmin;
 import io.brix.platform.identity.entity.SetupToken;
 import io.brix.platform.identity.enums.IdentityStatus;
 import io.brix.platform.identity.repository.IdentityRepository;
@@ -80,11 +81,14 @@ public class IdentityFirstOwnerInviteeSetupCapabilityImpl implements FirstOwnerI
 
     @Override
     public String requireIdentityEmail(Long identityId) {
-        return unitOfWork.readOnly(() -> identityRepository.findById(identityId)
-            .map(Identity::getEmail)
-            .orElseThrow(() -> failure(
-                "FIRST_OWNER_IDENTITY_NOT_FOUND",
-                "Actor identity was not found")));
+        return unitOfWork.readOnly(() -> {
+            Identity identity = identityRepository.findById(identityId)
+                .orElseThrow(() -> failure(
+                    "FIRST_OWNER_IDENTITY_NOT_FOUND",
+                    "Actor identity was not found"));
+            refuseAdministrator(identityId);
+            return identity.getEmail();
+        });
     }
 
     @Override
@@ -109,21 +113,26 @@ public class IdentityFirstOwnerInviteeSetupCapabilityImpl implements FirstOwnerI
             String platformOperatorRef,
             String locale) {
         Identity identity = findOrCreateInviteeIdentity(inviteeEmail);
-        if (identity.getStatus() == IdentityStatus.ACTIVE) {
-            return false;
-        }
-        if (identity.getStatus() != IdentityStatus.PENDING_SETUP) {
+        refuseAdministrator(identity.getId());
+        if (identity.getStatus() != IdentityStatus.PENDING_SETUP && identity.getStatus() != IdentityStatus.ACTIVE) {
             throw failure(
                 "FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE",
                 "FIRST_OWNER invitee identity is not eligible for setup");
         }
-        if (platformAdminRepository.findByIdentityId(identity.getId()).filter(admin -> admin.isActive()).isPresent()) {
-            throw failure(
-                "FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE",
-                "FIRST_OWNER invitee identity must complete platform setup before tenant ownership setup");
+        if (!identity.needsStaffCredentials()) {
+            return false;
         }
         sendSetup(tenantId, identity.getEmail(), issueTenantOwnerSetupToken(identity.getId(), platformOperatorRef), locale);
         return true;
+    }
+
+    /** An active platform administrator is no tenant's member (super-admin SA-8, BRX-SA-TENANT-002). */
+    private void refuseAdministrator(Long identityId) {
+        if (platformAdminRepository.findByIdentityId(identityId).filter(PlatformAdmin::isActive).isPresent()) {
+            throw failure(
+                "FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE",
+                "An active platform administrator cannot belong to a tenant");
+        }
     }
 
     private Identity findOrCreateInviteeIdentity(String inviteeEmail) {

@@ -36,7 +36,8 @@ const LOGIN_ERRORS = new Set([
   'login_expired', 'token_exchange_failed', 'context_unavailable', 'access_denied', 'temporarily_unavailable',
 ]);
 const INVITATION_ERRORS = new Set([
-  'invitation_invalid', 'invitation_taken', 'invitation_quota', 'invitation_mismatch', 'too_many_attempts',
+  'invitation_invalid', 'invitation_taken', 'invitation_quota', 'invitation_mismatch', 'invitation_not_eligible',
+  'too_many_attempts',
 ]);
 
 export function HostedLoginApp({

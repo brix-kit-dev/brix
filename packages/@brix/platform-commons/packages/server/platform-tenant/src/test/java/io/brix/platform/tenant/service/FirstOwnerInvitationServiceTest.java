@@ -494,6 +494,38 @@ class FirstOwnerInvitationServiceTest {
         verify(auditLogRepository, never()).save(any(TenantAuditLog.class));
     }
 
+    /** Super-admin BRX-SA-TENANT-002: the identity owner refuses an active platform administrator. */
+    @Test
+    void whomTheIdentityOwnerRefusesNeitherAcceptsNorIsSentTheInvitationAgain() {
+        String rawToken = "tenant-owner-token";
+        TenantInvitation invitation = firstOwnerInvitation(200L, 100L, "owner@example.com", rawToken);
+        when(invitationRepository.findByTokenHashForUpdate(SecretHashing.sha256Base64Url(rawToken)))
+            .thenReturn(Optional.of(invitation));
+        when(invitationRepository.findLatestByTenantAndPurposeForUpdate(
+                100L, InvitationPurpose.FIRST_OWNER, InvitationStatus.PENDING, PageRequest.of(0, 1)))
+            .thenReturn(List.of(invitation));
+        when(invitationRepository.save(any(TenantInvitation.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(tenantRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(pendingTenant(100L)));
+        when(idGenerator.nextId()).thenReturn(201L);
+        IdentitySetupException refused = new IdentitySetupException(
+            "FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE", "raised by the identity owner");
+        when(inviteeIdentitySetupCapability.requireIdentityEmail(500L)).thenThrow(refused);
+        when(inviteeIdentitySetupCapability.sendSetupIfRequired(
+            100L, "owner@example.com", "platform-identity:9", "en-US")).thenThrow(refused);
+
+        TenantAdministrationException acceptance = assertThrows(TenantAdministrationException.class,
+            () -> service.accept(new AcceptFirstOwnerInvitationCommand(rawToken, 500L)));
+        TenantAdministrationException resend = assertThrows(TenantAdministrationException.class,
+            () -> service.resend(new ResendFirstOwnerInvitationCommand(100L, "platform-identity:9", "en-US")));
+
+        for (TenantAdministrationException failure : List.of(acceptance, resend)) {
+            assertEquals(TenantAdministrationException.Code.FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE, failure.code());
+        }
+        verify(tenantMemberRepository, never()).save(any(TenantMember.class));
+        verify(tenantRepository, never()).save(any(Tenant.class));
+        verify(notificationCapability, never()).send(any(NotificationRequest.class));
+    }
+
     @Test
     void acceptRejectsAlreadyAcceptedInvitationWithoutRepeatingSideEffects() {
         String rawToken = "tenant-owner-token";

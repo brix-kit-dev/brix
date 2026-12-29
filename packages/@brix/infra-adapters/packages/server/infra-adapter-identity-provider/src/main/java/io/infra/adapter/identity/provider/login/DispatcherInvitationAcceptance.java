@@ -46,6 +46,8 @@ public final class DispatcherInvitationAcceptance implements InvitationAcceptanc
     private static final String TENANT_NOT_PENDING = "platform-tenant.tenant_not_pending_activation";
     private static final String OWNER_EXISTS = "platform-tenant.first_owner_already_exists";
     private static final String EMAIL_MISMATCH = "platform-tenant.first_owner_invitation_email_mismatch";
+    /** The account administers the platform (super-admin {@code BRX-SA-TENANT-002}). */
+    private static final String NOT_ELIGIBLE = "platform-tenant.first_owner_invitee_identity_not_eligible";
     /** No tenant slot is left (39g, D269): the tenant Owner answered 500 here before. */
     private static final String QUOTA_EXCEEDED = "platform-tenant.installation_quota_exceeded";
 
@@ -106,6 +108,9 @@ public final class DispatcherInvitationAcceptance implements InvitationAcceptanc
         }
         if (EMAIL_MISMATCH.equals(code)) {
             return "invitation_mismatch";
+        }
+        if (NOT_ELIGIBLE.equals(code)) {
+            return "invitation_not_eligible";
         }
         return status >= 500 ? "unavailable" : "invitation_invalid";
     }

@@ -33,7 +33,7 @@ import io.runtime.sdk.capability.PasswordCapability;
 
 /**
  * Hosted setup API (identity-auth {@code BRX-IA-ONBOARD-002}/{@code -003}): a FIRST_OWNER invitee
- * whose identity is still being set up opens the setup link, sets a password
+ * who has no staff credentials yet opens the setup link, sets a password
  * ({@code BRX-IA-CRED-001}) and binds TOTP; staff always use a second factor
  * ({@code BRX-IA-MFA-002}).
  *

@@ -49,7 +49,7 @@ the [deployment guide](../../website/docs/guides/deployment.md#who-may-change-so
 
 The link works for 12 hours, once, and takes the place of every setup link sent before. Until the administrator has
 completed the setup, their passkeys and recovery codes work as before. Then those stop working, and the sessions they
-opened end within 15 minutes. What the same person uses as an employee of a tenant stays as it is.
+opened end within 15 minutes.
 
 One thing to tell them: a device or password manager that still holds the old passkey replaces it as soon as they
 register there, before the setup is completed. So they should do the setup in one go.
@@ -79,9 +79,8 @@ administrator makes new codes at `/auth/platform/account`.
 
 ## The Mailbox Is Lost Too
 
-Register the new address in the database, then send the link. The address is also the one of their employee login, if
-they have one. Make sure of the person twice as carefully: this and an operator's key are all it takes to become an
-administrator, so let a second operator look on.
+Register the new address in the database, then send the link. Make sure of the person twice as carefully: this and an
+operator's key are all it takes to become an administrator, so let a second operator look on.
 
 ```sql
 BEGIN;
@@ -108,8 +107,7 @@ UPDATE sys_setup_token SET used_at = now(), updated_at = now() WHERE identity_id
 COMMIT;
 ```
 
-- They are out at once, everywhere: at the platform, and at every tenant where they are an employee. Setup links that
-  are still in a mailbox are void.
+- They are out at once, everywhere. Setup links that are still in a mailbox are void.
 - If somebody else may have a passkey or a recovery code of theirs, delete them all before the `COMMIT`:
 
   ```sql
@@ -118,7 +116,9 @@ COMMIT;
   ```
 
 - To take only the platform away, leave `sys_identity` as it is and change their grant instead. Then their platform
-  session ends within 15 minutes, and they go on working as an employee:
+  session ends within 15 minutes. From then on they can be invited to a tenant under the same mail address, which an
+  active administrator cannot. If the account lacks a password or an authenticator app, they first get a mail to set
+  both up. An account from the time when administrators signed in with these has both, and they are the employee login:
 
   ```sql
   BEGIN;
@@ -145,23 +145,42 @@ afterwards.
   COMMIT;
   ```
 
-- After `REVOKED`:
+- After `REVOKED`, as long as they belong to no tenant: an administrator belongs to none. Keep the order. The first
+  `UPDATE` ends the invitations that still wait for them; somebody else can be invited instead. If the last one says
+  `UPDATE 0`, nothing was given back: `ROLLBACK`, and look why. Either `<id>` is not theirs, or their grant is not
+  `REVOKED`, or they have joined a tenant since then. In that last case they need a second account with another mail
+  address for the platform, and nothing can add one yet. After the `COMMIT`, the query below must not find them.
 
   ```sql
   BEGIN;
+  UPDATE sys_tenant_invitation SET status = 'REVOKED', revoked_at = now(), updated_at = now()
+    WHERE lower(invitee_email) = lower('admin@example.com') AND status = 'PENDING';
   SELECT id, username, email, status FROM sys_identity WHERE lower(email) = lower('admin@example.com') FOR UPDATE;
   UPDATE sys_platform_admin SET status = 'ACTIVE', revoked_at = NULL, revoke_reason = NULL, updated_at = now()
-    WHERE identity_id = <id> AND status = 'REVOKED';
-  COMMIT;
+    WHERE identity_id = <id> AND status = 'REVOKED'
+      AND NOT EXISTS (SELECT 1 FROM sys_tenant_member WHERE identity_id = <id> AND status <> 'REVOKED');
+  COMMIT; -- only after UPDATE 1
   ```
 
 These changes are not in the platform audit. Write down who made them, when and why, for example in the ticket.
+
+Earlier versions let an administrator join a tenant. This finds whoever did; nothing else tells you. They should keep
+only what they need. Take the platform away as above only if another administrator can sign in: as long as somebody
+belongs to a tenant, nothing here gives it back to them. If there is no other, leave it until there is one.
+
+```sql
+SELECT i.id, i.email, m.tenant_id, m.member_type, m.status FROM sys_platform_admin a
+  JOIN sys_identity i ON i.id = a.identity_id JOIN sys_tenant_member m ON m.identity_id = a.identity_id
+  WHERE a.status = 'ACTIVE' AND m.status <> 'REVOKED';
+```
 
 ## Look It Up
 
 ```sql
 SELECT created_at, action, resource_id, reason_code, error_code, context FROM sys_platform_audit_log
-  WHERE action IN ('SETUP_TOKEN_ISSUED', 'SETUP_TOKEN_USED') ORDER BY created_at DESC LIMIT 20;
+  WHERE action IN ('SETUP_TOKEN_ISSUED', 'SETUP_TOKEN_USED')
+    AND reason_code IS DISTINCT FROM 'tenant-first-owner-setup' -- the setup of an employee login
+  ORDER BY created_at DESC LIMIT 20;
 ```
 
 A link that an operator had sent has the reason `operator-reset`, and `context` names the operator, their reason and how

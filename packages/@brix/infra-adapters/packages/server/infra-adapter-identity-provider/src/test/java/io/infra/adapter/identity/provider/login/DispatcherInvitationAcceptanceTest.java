@@ -41,6 +41,8 @@ class DispatcherInvitationAcceptanceTest {
                 .isEqualTo("invitation_taken");
         assertThat(DispatcherInvitationAcceptance.reason(409, "platform-tenant.first_owner_invitation_email_mismatch"))
                 .isEqualTo("invitation_mismatch");
+        assertThat(DispatcherInvitationAcceptance.reason(409, "platform-tenant.first_owner_invitee_identity_not_eligible"))
+                .isEqualTo("invitation_not_eligible");
         assertThat(DispatcherInvitationAcceptance.reason(404, "platform-tenant.first_owner_invitation_invalid"))
                 .isEqualTo("invitation_invalid");
         assertThat(DispatcherInvitationAcceptance.reason(403, "platform-tenant.first_owner_actor_identity_required"))
