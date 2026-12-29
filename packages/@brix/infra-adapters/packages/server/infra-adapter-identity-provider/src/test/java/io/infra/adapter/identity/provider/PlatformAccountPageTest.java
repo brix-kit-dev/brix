@@ -30,7 +30,6 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.util.TestSocketUtils;
 
 import io.infra.adapter.identity.provider.authorization.HostedLoginAuthentication;
 import io.infra.adapter.identity.provider.authorization.PlatformLogin;
@@ -48,7 +47,7 @@ import tools.jackson.databind.json.JsonMapper;
 @ExtendWith(OutputCaptureExtension.class)
 class PlatformAccountPageTest {
 
-    private static final int PORT = TestSocketUtils.findAvailableTcpPort();
+    private static final int PORT = IdentityProviderFlowTest.freePort();
     private static final String ISSUER = "http://localhost:" + PORT;
     private static final String LOGIN = ISSUER + "/auth/api/platform/login";
     private static final String ACCOUNT = ISSUER + "/auth/api/platform/account";

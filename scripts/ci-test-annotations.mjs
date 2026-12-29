@@ -9,6 +9,7 @@ import { join } from 'node:path';
 // GitHub keeps at most 10 error annotations per step.
 const MAX_ANNOTATIONS = 10;
 const MAX_MESSAGE = 900;
+const MAX_CAUSE = 300;
 
 const roots = process.argv.length > 2 ? process.argv.slice(2) : ['.'];
 const failures = [];
@@ -75,10 +76,20 @@ function failedTests(xml) {
     const message = attribute(problem[2], 'message') ?? attribute(problem[2], 'type') ?? problem[1];
     failed.push({
       title: `${where}${name}`,
-      message: message.length > MAX_MESSAGE ? `${message.slice(0, MAX_MESSAGE)}…` : message,
+      message: [cut(message, MAX_MESSAGE), ...rootCause(body)].join('\n'),
     });
   }
   return failed;
+}
+
+/** Why it happened, when the stack trace tells: a context that does not start says only that, and its last cause says why. */
+function rootCause(trace) {
+  const causes = trace.match(/^Caused by: .*$/gm) ?? [];
+  return causes.slice(-1).map((line) => cut(unescapeXml(line), MAX_CAUSE));
+}
+
+function cut(text, length) {
+  return text.length > length ? `${text.slice(0, length)}…` : text;
 }
 
 function attribute(attributes, name) {
