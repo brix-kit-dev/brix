@@ -15,6 +15,8 @@
 #     its permission and role constants against the Java catalog, queue item 18, 18c)
 #   - Web runtime tests (runtime-orchestrator-web: a web host's checked composition and what the package exports,
 #     convergence list, point 45d-2; runtime-sdk-api-web: what the web contracts export, point 45w-4)
+#   - Login and console page tests (platform-hosted-login-web, platform-auth-web, platform-admin-web; identity-auth M1
+#     slice 4, point 13)
 #   - Lint of the SDK packages that have an ESLint configuration (16c)
 #   - Typecheck across the SDK packages
 #   - Scaffold smoke of create-brix's governed Phase 7 templates (16f)
@@ -322,6 +324,58 @@ jobs:
       - name: Annotate failed tests
         if: failure()
         run: node scripts/ci-test-annotations.mjs "$RUNNER_TEMP/web-api.xml" "$RUNNER_TEMP/web-runtime.xml"
+
+  page-tests:
+    name: Login and console page tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: 8
+
+      - name: Setup Node.js (LTS)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # ----------------------------------------------------------------------
+      # The hosted login and account pages, the consoles' session at the BFF
+      # and the pages of the platform console: until identity-auth M1 slice 4,
+      # point 13, their tests ran only where somebody thought of it. They load
+      # packages of this repository from dist/, which are built first. The
+      # console's two architecture tests run here again: the job above keeps
+      # its own name for them.
+      # ----------------------------------------------------------------------
+      - name: Build the packages that the tests load
+        run: node scripts/build-type-dependencies.mjs
+        env:
+          CI: true
+
+      # Every package runs, also after one has failed.
+      - name: Run the page tests
+        run: |
+          failed=0
+          for package in platform-hosted-login-web platform-auth-web platform-admin-web; do
+            pnpm --filter "@brix-sdk/$package" --fail-if-no-match run test \
+              --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/$package.xml" || failed=1
+          done
+          exit $failed
+        env:
+          CI: true
+
+      - name: Annotate failed tests
+        if: failure()
+        run: node scripts/ci-test-annotations.mjs "$RUNNER_TEMP"/platform-*-web.xml
 
   lint:
     name: Lint
