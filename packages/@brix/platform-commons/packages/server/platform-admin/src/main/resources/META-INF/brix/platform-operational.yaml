@@ -17,8 +17,8 @@ internalContracts:
       privilegeAllowlistRef: platform-admin.tenant-administration
     - contractId: brix.internal.platform.bootstrap-administration
       contractType: io.brix.platform.identity.internal.PlatformBootstrapAdministration
-      # 3.0.0 (standard-link queue item 39, 39g, D269): the owner's refusals are categorized codes the handlers pass on.
-      versionRange: ">=3.0.0 <4.0.0"
+      # 4.0.0 (RFC-013): the identity protocol surface opens the session, and no endpoint of this module.
+      versionRange: ">=4.0.0 <5.0.0"
       required: true
       privilegeAllowlistRef: platform-admin.bootstrap-administration
     - contractId: brix.internal.platform.identity-administration
@@ -61,7 +61,7 @@ endpoints:
         schemaRef: brix://schemas/platform-admin/bootstrap-status/2.0.0
       handlerId: platform.bootstrap.status
       # The runtime serves an endpoint without a verified caller only when the platform has approved it (root
-      # BRX-RS-SECURITY-001): its ApprovedOpenEndpoints lists this one and the six below that are not `required`.
+      # BRX-RS-SECURITY-001): its ApprovedOpenEndpoints lists this one and the five below that are not `required`.
       authentication:
         mode: anonymous
         policyRef: approved-anonymous
@@ -73,28 +73,6 @@ endpoints:
         policyRef: interactive-read
       idempotency:
         mode: not-applicable
-    - endpointId: platform.bootstrap.session.v1
-      transport: http
-      method: POST
-      path: /api/platform/bootstrap/session
-      request:
-        schemaRef: brix://schemas/platform-admin/bootstrap-session-request/1.0.0
-      response:
-        schemaRef: brix://schemas/platform-admin/bootstrap-session-response/1.0.0
-      handlerId: platform.bootstrap.session
-      authentication:
-        mode: anonymous
-        policyRef: approved-anonymous
-      authorization:
-        resourcePolicyRef: request-credential
-      tenantContext:
-        mode: forbidden
-      timeout:
-        policyRef: interactive-write
-      # Operational endpoints have no result replay yet (root BRX-RS-MANIFEST-018; standard-link plan point 10b): the
-      # handler is idempotent by its business key.
-      idempotency:
-        mode: not-applicable
     - endpointId: platform.bootstrap.create-first-admin.v1
       transport: http
       method: POST
@@ -104,8 +82,9 @@ endpoints:
       response:
         schemaRef: brix://schemas/platform-admin/create-platform-admin-response/1.0.0
       handlerId: platform.bootstrap.create-first-admin
-      # super-admin 4.0.1 §6: the caller is the BOOTSTRAP_SETUP session. The runtime verifies its token before the
-      # handler and hands the handler the session, never the token (standard-link plan point 10b-7a).
+      # super-admin §6: the caller is the BOOTSTRAP_SETUP session, which the identity protocol surface opens and whose
+      # token its BFF adds to the request. The runtime verifies the token before the handler and hands the handler the
+      # session, never the token (standard-link plan point 10b-7a).
       authentication:
         mode: required
         policyRef: bootstrap-setup

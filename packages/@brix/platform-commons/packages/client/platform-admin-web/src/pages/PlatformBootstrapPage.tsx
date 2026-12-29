@@ -7,6 +7,7 @@ import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useI18n, useTheme } from '@brix-sdk/runtime-sdk-react';
 import type { DesignTokens } from '@brix-sdk/runtime-sdk-api-web';
+import { bootstrapRefusal } from '../internal/bootstrap-refusals';
 import { AdminPageShell, PageHeader, useUIStrict } from '../internal/ui-kit';
 import { usePlatformBootstrap } from '../hooks/usePlatformBootstrap';
 import { useNoReferrerPolicy } from '../hooks/useNoReferrerPolicy';
@@ -34,6 +35,12 @@ export function PlatformBootstrapPage(): JSX.Element {
   const usernameInvalid = !USERNAME_RE.test(username);
   const emailInvalid = !EMAIL_RE.test(email);
 
+  function whatToDo(error: unknown): string {
+    const refusal = bootstrapRefusal(error);
+    if (refusal) return tt(refusal);
+    return error instanceof Error ? error.message : String(error);
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setSubmitted(true);
@@ -54,7 +61,7 @@ export function PlatformBootstrapPage(): JSX.Element {
       setNotes('');
       navigate(PLATFORM_ADMIN_ROUTES.BOOTSTRAP_SENT, { replace: true });
     } catch (err) {
-      message.error?.(err instanceof Error ? err.message : String(err));
+      message.error?.(whatToDo(err));
     }
   }
 
@@ -105,6 +112,7 @@ export function PlatformBootstrapPage(): JSX.Element {
                 onChange={(e) => setEmail(e.target.value)}
                 required
                 fullWidth
+                maxLength={256}
                 autoComplete="off"
                 error={submitted && emailInvalid}
                 helperText={submitted && emailInvalid ? tt(I18N_KEYS.admin.invalidEmail) : ''}
@@ -126,7 +134,7 @@ export function PlatformBootstrapPage(): JSX.Element {
           </div>
           {bootstrap.error ? (
             <div role="alert" style={{ marginTop: t.space.md, color: t.colors.status.error }}>
-              {bootstrap.error.message}
+              {whatToDo(bootstrap.error)}
             </div>
           ) : null}
           <div style={{ marginTop: t.space.xl }}>

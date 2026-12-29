@@ -171,6 +171,9 @@ export const PLATFORM_ADMIN_ROUTES = Object.freeze({
   CHANGE_OWN_PASSWORD: '/platform/me/password',
 } as const);
 
+/** Where the identity protocol surface opens the session of the bootstrap; its token stays in the BFF. */
+export const PLATFORM_BOOTSTRAP_SESSION = '/bff/bootstrap/session';
+
 /** Page of the identity protocol surface where administrators manage their passkeys and recovery codes. */
 export const PLATFORM_HOSTED_ACCOUNT_PAGE = '/auth/platform/account';
 
@@ -190,7 +193,6 @@ export const PLATFORM_ADMIN_API = Object.freeze({
   SETUP_TOTP_INIT: '/platform/auth/setup/totp/init',
   SETUP_COMPLETE: '/platform/auth/setup/complete',
   BOOTSTRAP_STATUS: '/platform/bootstrap/status',
-  BOOTSTRAP_SESSION: '/platform/bootstrap/session',
   BOOTSTRAP_CREATE_FIRST_ADMIN: '/platform/bootstrap/create-first-admin',
   ADMINS: '/platform/admins',
   ADMIN_REVOKE: (id: string | number) => `/platform/admins/${id}/revoke`,

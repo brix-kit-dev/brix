@@ -244,8 +244,8 @@ contract must be one its module requires.
 - A handler makes one such write per call. A second one fails the call with `platform.unknown`. A handler that answers
   without reaching its write logs `event=endpoint.idempotency_key_unused`, and nothing is kept.
 
-The bootstrap entries of a fresh install are an operational module's too. Their caller is the short-lived
-BOOTSTRAP_SETUP session, not a platform administrator:
+Creating the first platform administrator of a fresh install is an operational module's entry too. Its caller is the
+short-lived BOOTSTRAP_SETUP session, not a platform administrator:
 
 ```yaml
 # platform-operational.yaml, POST /api/platform/bootstrap/create-first-admin
@@ -261,6 +261,9 @@ tenantContext:
   mode: forbidden
 ```
 
+- The identity protocol surface opens the session: `POST /bff/bootstrap/session` takes the installation's setup code.
+  The browser gets a cookie and a CSRF token, and sends the token as `X-Brix-CSRF` with the call. The session's token
+  stays in the BFF, which adds it to this call and to no other.
 - The host verifies the session's token before the handler and names the session by its `jti`: that is the handler's
   `caller().principalId()`. The handler hands it to the data owner that opened the session, which checks that it is the session it
   opened last, unused and unexpired.

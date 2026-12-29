@@ -9,7 +9,7 @@ Administrators who cannot sign in later have [a runbook of their own](platform-a
 
 | Setting | Value |
 |---------|-------|
-| `brix.identity-provider.enabled` | `true`. The page that the mail leads to is part of it. |
+| `brix.identity-provider.enabled` | `true`. The sessions of these pages and the page that the mail leads to are part of it. |
 | `brix.identity-provider.issuer` | The address of the host under its final name, because a passkey belongs to that name: see the [deployment guide](../../website/docs/guides/deployment.md#passkeys-belong-to-a-domain). |
 | `brix.identity.platform-admin-setup.setup-base-url` | The issuer and `/auth/platform/setup`. With none, or with one of another form, the host logs a warning at its start and creates no administrator. It does not notice a wrong name, and the mail would lead to that host. |
 | `brix.platform.bootstrap.super-admin.enabled` | `true` |
@@ -22,14 +22,15 @@ it over in person or by telephone, not by mail.
 
 ## Create the Administrator
 
-1. Open `/platform/bootstrap`.
+1. Open `/platform/bootstrap` at the address that `brix.identity-provider.issuer` names.
 2. Enter the setup code, and the name and the mail address of the person. The address must be new to the installation,
    and nobody but this person may read that mailbox.
 3. The page says that the mail is out. It never shows the link, and neither does the log or the audit.
 4. The person opens the link within 24 hours, registers a passkey, better two, and stores ten recovery codes. The last
    button completes the setup: now the account is active and the bootstrap is closed. They sign in at `/platform`.
 5. Set `brix.platform.bootstrap.super-admin.enabled` to `false`, and take the setup code out of the configuration. A
-   host that does not start without one gets another random value. The old one opens nothing any more.
+   host that does not start without one gets another random value. The old one opens nothing any more, but as long as
+   the bootstrap is enabled, the host still tells whoever tries a code whether it is the right one.
 
 If the browser is closed or the host stops on the way, nothing is lost. Before the last button the person opens the link
 again and starts from the beginning; it works until its 24 hours are over. After it they sign in at `/platform` with the
@@ -38,16 +39,26 @@ new passkey.
 ## When It Does Not Work
 
 If `/platform/bootstrap` leads to the login, the bootstrap is closed, or it is not enabled, or the host has no setup
-code. Otherwise the page shows the number of the answer; the code is in the answer itself.
+code. Otherwise the page says what to do. The reason stands in the answer itself, as `error` or `errorCode`. The host
+logs a wrong setup code and a page at another address as `event=identity.bff.bootstrap_refused`, with the reason and the
+address of the caller.
 
 | Answer | What to do |
 |--------|------------|
 | `400` `platform-identity.bootstrap_setup_code_invalid` | The setup code is not the one in the host's configuration. |
-| `400` `platform-identity.bootstrap_session_invalid` | Somebody else has entered the setup code meanwhile. Submit the form again. |
+| `429` `too_many_attempts` | From this address came 20 wrong setup codes. Wait 15 minutes. If they were not yours, somebody is guessing: the log has their address. If that is your own proxy's, everybody counts as one caller: [name the proxy](../../website/docs/guides/deployment.md#behind-a-proxy). |
+| `429` `too_many_requests` | Too many requests came from this address. Wait a minute. |
+| `403` `origin_not_allowed` | The page was not opened at the address that `brix.identity-provider.issuer` names. Open it there; the log has it as `expected`. |
+| `404` | The host has just started: submit the form again in a minute. If it has not, `brix.identity-provider.enabled` is not `true`. |
+| `400` `platform-identity.bootstrap_session_invalid` | The five minutes of the page's session are over, or somebody else has entered the setup code meanwhile. Submit the form again. |
+| `401`, or `403` `BFF_CSRF_REJECTED` | The page's session is over, or another tab of this browser has opened one. Submit the form again. If it stays at `401`, the browser does not keep the session's cookie: it needs `https`, or `http://localhost`, where an older Safari does not keep it either. |
 | `409` `platform-identity.bootstrap_email_registered` | There is an account with this address. If it is the administrator you have created last, [have a new link sent](platform-administrators.md#send-a-setup-link) to them. If it is one who was replaced, see [below](#the-address-was-wrong). If it is neither, take another address. |
 | `409` `platform-identity.bootstrap_closed` | An administrator has completed the setup. If it was none of yours, see [below](#somebody-else-was-faster). |
 | `503` `platform-identity.setup_base_url_not_configured` | The address of the setup page is missing or wrong, see above. |
+| `503` `platform-identity.notification_provider_missing` | The host has no module that sends mail, which is `platform-notification`. Waiting does not help. |
+| `503` `temporarily_unavailable`, `persistence.unavailable` or `BFF_SESSION_UNAVAILABLE` | The host does not reach its Redis or its database; the log says which. Afterwards submit the form again. |
 | `503` `notification.delivery.failed` or `notification.delivery.unavailable` | The mail server took no mail, and nobody was created. The log says why. Put it right, then submit the form again. A mail may have arrived all the same: only the link in the last one works. |
+| `409` `endpoint.idempotency_in_progress` or `persistence.lock_timeout`, `500`, `502`, `504`, or no answer | Submit the form again: nobody is created twice. If that does not help, the log says why. |
 
 ### The Mail Did Not Come, or the Link Has Expired
 

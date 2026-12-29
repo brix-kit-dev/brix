@@ -179,9 +179,8 @@ export interface PlatformBootstrapSessionRequest {
 }
 
 export interface PlatformBootstrapSessionResponse {
-  tokenType?: string;
-  accessToken: string;
-  expiresIn?: number;
+  csrfToken: string;
+  expiresIn: number;
 }
 
 export interface CreateFirstPlatformAdminRequest {

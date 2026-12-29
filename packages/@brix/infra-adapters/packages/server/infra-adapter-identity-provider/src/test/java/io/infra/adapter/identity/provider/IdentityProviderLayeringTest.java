@@ -38,6 +38,8 @@ class IdentityProviderLayeringTest {
         classes().should().onlyDependOnClassesThat().resideInAnyPackage(
                         "io.infra.adapter.identity.provider..",
                         "io.runtime.sdk.capability..",
+                        // A refusal of a Layer 2A contract is a BrixException (root BRX-RS-ERROR-007).
+                        "io.runtime.sdk.error..",
                         "java..", "javax.crypto..",
                         "jakarta.servlet..",
                         "org.springframework..",

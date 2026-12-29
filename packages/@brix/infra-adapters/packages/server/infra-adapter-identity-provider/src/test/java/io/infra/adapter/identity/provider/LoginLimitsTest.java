@@ -101,6 +101,13 @@ class LoginLimitsTest {
     }
 
     @Test
+    void guessedSetupCodesOfTheInstallation() {
+        Browser browser = new Browser();
+        assertOneCaller(browser, "2001:db8:5:1", 20, () -> browser.post(ISSUER + "/bff/bootstrap/session",
+                "{\"setupCode\":\"a guess\"}", "Origin", ISSUER).status(), 400);
+    }
+
+    @Test
     void anIpv4AddressIsOneCallerHoweverAProxyWritesIt() {
         Browser browser = atThePassword("198.51.100.9", nobody());
         for (int attempt = 1; attempt <= TRIES; attempt++) {

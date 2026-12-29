@@ -20,7 +20,7 @@ const CREATED = { id: '1', identityId: '2', setupLinkSent: true };
 
 function sessions(...tokens: string[]): void {
   for (const token of tokens) {
-    repository.session.mockResolvedValueOnce({ tokenType: 'BOOTSTRAP_SETUP', accessToken: token, expiresIn: 300 });
+    repository.session.mockResolvedValueOnce({ csrfToken: token, expiresIn: 300 });
   }
 }
 

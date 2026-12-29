@@ -1,3 +1,5 @@
+/* @vitest-environment jsdom */
+
 import { describe, expect, it, vi } from 'vitest';
 import type { HttpCapability } from '@brix-sdk/runtime-sdk-api-web';
 import { createPlatformBootstrapRepository } from './PlatformBootstrapRepository';
@@ -31,28 +33,20 @@ describe('createPlatformBootstrapRepository', () => {
     expect(http.get).toHaveBeenCalledWith('/platform/bootstrap/status');
   });
 
-  it('opens a bootstrap session with the backend token DTO', async () => {
+  it('opens a bootstrap session at the BFF, which keeps the token', async () => {
     const http = createHttpCapabilityMock();
-    vi.mocked(http.post).mockResolvedValueOnce({
-      tokenType: 'BOOTSTRAP_SETUP',
-      accessToken: 'bootstrap-session',
-      expiresIn: 300,
-    });
+    vi.mocked(http.post).mockResolvedValueOnce({ csrfToken: 'csrf-a', expiresIn: 300 });
 
     const repository = createPlatformBootstrapRepository(http);
     const result = await repository.session({ setupCode: 'setup-code' });
 
-    expect(result).toEqual({
-      tokenType: 'BOOTSTRAP_SETUP',
-      accessToken: 'bootstrap-session',
-      expiresIn: 300,
-    });
-    expect(http.post).toHaveBeenCalledWith('/platform/bootstrap/session', {
+    expect(result).toEqual({ csrfToken: 'csrf-a', expiresIn: 300 });
+    expect(http.post).toHaveBeenCalledWith(`${window.location.origin}/bff/bootstrap/session`, {
       setupCode: 'setup-code',
     });
   });
 
-  it('creates the first admin with an in-memory bootstrap session token and the key of the call', async () => {
+  it('creates the first admin with the session\'s CSRF token and the key of the call', async () => {
     const http = createHttpCapabilityMock();
     vi.mocked(http.request).mockResolvedValueOnce({
       data: {
@@ -71,7 +65,7 @@ describe('createPlatformBootstrapRepository', () => {
         username: 'root-admin',
         email: 'root-admin@example.invalid',
       },
-      'bootstrap-session',
+      'csrf-a',
       'key-1',
     );
 
@@ -83,7 +77,7 @@ describe('createPlatformBootstrapRepository', () => {
     expect(http.request).toHaveBeenCalledWith({
       url: '/platform/bootstrap/create-first-admin',
       method: 'POST',
-      headers: { Authorization: 'Bearer bootstrap-session', 'Idempotency-Key': 'key-1' },
+      headers: { 'X-Brix-CSRF': 'csrf-a', 'Idempotency-Key': 'key-1' },
       data: {
         username: 'root-admin',
         email: 'root-admin@example.invalid',

@@ -56,7 +56,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import io.brix.platform.identity.bootstrap.SuperAdminBootstrapProperties;
 import io.brix.platform.identity.core.SnowflakeIdGenerator;
 import io.brix.platform.identity.event.IdentityAuditFact;
-import io.brix.platform.identity.internal.BootstrapSessionCommand;
 import io.brix.platform.identity.internal.CreateFirstPlatformAdminCommand;
 import io.brix.platform.identity.internal.PlatformBootstrapAdministrationException;
 import io.brix.platform.identity.repository.BootstrapStateRepository;
@@ -118,6 +117,7 @@ class FirstAdministratorTest {
     private volatile boolean mailServerDown;
     private UnitOfWork calls;
     private PlatformBootstrapAdministrationService bootstrapping;
+    private BootstrapSessions sessions;
     private IdentityAccountCapabilityImpl owner;
 
     @BeforeAll
@@ -154,7 +154,9 @@ class FirstAdministratorTest {
         properties.setEnabled(true);
         properties.setSetupCode("setup-code");
         bootstrapping = new PlatformBootstrapAdministrationService(properties, bootstrap, identities, administrators,
-            links, mail, ids, Optional.of(issuer), Optional.of(this::mail), audit.publisher());
+            links, mail, ids, Optional.of(this::mail), audit.publisher());
+        sessions = new BootstrapSessions(properties, bootstrap, administrators, Optional.of(issuer), audit.publisher(),
+            calls);
     }
 
     /** Like the managed mail: inside a unit of work it goes out right before the commit, or prevents it. */
@@ -300,7 +302,7 @@ class FirstAdministratorTest {
 
     /** Creates a first administrator under a session of its own, which is open already when this returns. */
     private Callable<String> create(String email) throws SQLException {
-        calls.required(() -> bootstrapping.openSession(new BootstrapSessionCommand("setup-code")));
+        sessions.open("setup-code", null);
         String session = DATABASE.query("SELECT bootstrap_session_jti FROM sys_bootstrap_state");
         return () -> {
             try {

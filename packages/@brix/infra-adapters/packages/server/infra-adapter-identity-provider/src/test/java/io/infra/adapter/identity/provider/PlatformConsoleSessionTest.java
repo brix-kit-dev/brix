@@ -211,6 +211,14 @@ class PlatformConsoleSessionTest {
                 .as("the legacy login goes on in this browser, without the session").isEmpty();
     }
 
+    /** That creation has a session of its own, and nobody who is signed in stands in for it (super-admin BRX-SA-BOOT-004). */
+    @Test
+    void theCreationOfTheFirstAdministratorNeverGetsAnAdministratorsToken() {
+        Browser browser = signedIn();
+        assertThat(IdentityProviderFlowTest.apiClaims(browser.post(
+                ISSUER + "/api/platform/bootstrap/create-first-admin", "{}", CSRF, csrf(browser)))).isEmpty();
+    }
+
     @Test
     void aSessionEndsAfterHalfAnHourWithoutUseAndAfterTwelveHoursAnyway() {
         Browser browser = signedIn();

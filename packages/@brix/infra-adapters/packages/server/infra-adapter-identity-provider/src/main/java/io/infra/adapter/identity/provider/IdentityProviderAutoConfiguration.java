@@ -83,6 +83,8 @@ import io.infra.adapter.identity.provider.bff.BffController;
 import io.infra.adapter.identity.provider.bff.BffSessionRelayFilter;
 import io.infra.adapter.identity.provider.bff.BffSessionStore;
 import io.infra.adapter.identity.provider.bff.BffTokenClient;
+import io.infra.adapter.identity.provider.bff.BootstrapBffController;
+import io.infra.adapter.identity.provider.bff.BootstrapSessionStore;
 import io.infra.adapter.identity.provider.bff.ConsoleBff;
 import io.infra.adapter.identity.provider.bff.PlatformBffController;
 import io.infra.adapter.identity.provider.login.DispatcherInvitationAcceptance;
@@ -103,6 +105,7 @@ import io.infra.adapter.identity.provider.support.OutageFilter;
 import io.infra.adapter.identity.provider.support.ProtocolRateLimitFilter;
 import io.infra.adapter.identity.provider.support.RequestTraceFilter;
 import io.infra.adapter.identity.provider.support.Secrets;
+import io.runtime.sdk.capability.BootstrapSessionCapability;
 import io.runtime.sdk.capability.IdentityAccountCapability;
 import io.runtime.sdk.capability.JwtIssuerCapability;
 import io.runtime.sdk.capability.PasswordCapability;
@@ -537,11 +540,25 @@ public class IdentityProviderAutoConfiguration {
         return new PlatformBffController(bffs.platform(), identities);
     }
 
+    @Bean
+    BootstrapSessionStore identityProviderBootstrapSessions(EncryptedStateStore store) {
+        return new BootstrapSessionStore(store);
+    }
+
+    @Bean
+    BootstrapBffController identityProviderBootstrapBff(BootstrapSessionCapability bootstrap,
+                                                        BootstrapSessionStore sessions,
+                                                        IdentityProviderProperties properties) {
+        return new BootstrapBffController(bootstrap, sessions, properties.requireBrowserOrigin(),
+                properties.getLogin().requireThrottleWindow(), CLOCK);
+    }
+
     /** Runs before the Dispatcher's authentication step ({@code SecurityContextFilter}, order -100). */
     @Bean
-    FilterRegistrationBean<BffSessionRelayFilter> identityProviderBffRelay(ConsoleBffs bffs) {
+    FilterRegistrationBean<BffSessionRelayFilter> identityProviderBffRelay(ConsoleBffs bffs,
+                                                                           BootstrapSessionStore bootstrap) {
         FilterRegistrationBean<BffSessionRelayFilter> registration =
-                new FilterRegistrationBean<>(new BffSessionRelayFilter(bffs.tenant(), bffs.platform()));
+                new FilterRegistrationBean<>(new BffSessionRelayFilter(bffs.tenant(), bffs.platform(), bootstrap));
         registration.addUrlPatterns("/api/*");
         registration.setOrder(-110);
         registration.setName("bffSessionRelayFilter");

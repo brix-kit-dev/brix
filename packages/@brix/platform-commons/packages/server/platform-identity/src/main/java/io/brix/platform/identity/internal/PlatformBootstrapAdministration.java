@@ -6,13 +6,16 @@
  */
 package io.brix.platform.identity.internal;
 
+import java.util.List;
+
 /**
  * Internal contract for Bootstrap Stage A administration.
  *
  * <p>Consumers may only access this contract through Runtime Shell internal
  * contract resolution. The contract exposes stable DTOs and commands only; it
  * never exposes repositories, entities, transactions, setup codes, or raw setup
- * tokens except through the managed bootstrap session response.</p>
+ * tokens. The session that the first administrator is created in is opened at the
+ * identity protocol surface, through {@link io.runtime.sdk.capability.BootstrapSessionCapability}.</p>
  */
 public interface PlatformBootstrapAdministration {
 
@@ -24,9 +27,12 @@ public interface PlatformBootstrapAdministration {
      * runtime-verified bootstrap session instead of carrying its raw token. 3.0.0 (Major, standard-link queue item 39,
      * 39g, D269): every refusal is a {@link PlatformBootstrapAdministrationException} whose code declares its category
      * and is named {@code platform-identity.<reason>}; they were {@code IllegalArgumentException}s and
-     * {@code IllegalStateException}s.
+     * {@code IllegalStateException}s. 4.0.0 (Major, RFC-013): the contract opens no session any more.
      */
-    String CONTRACT_VERSION = "3.0.0";
+    String CONTRACT_VERSION = "4.0.0";
+
+    /** What a bootstrap session may do, and so what its token carries (super-admin {@code BRX-SA-BOOT-004}). */
+    List<String> SESSION_PERMISSIONS = List.of("bootstrap:status", "bootstrap:create-first-admin");
 
     /**
      * Returns the minimum public bootstrap status.
@@ -34,16 +40,6 @@ public interface PlatformBootstrapAdministration {
      * @return status view without secret material
      */
     BootstrapStatusView status();
-
-    /**
-     * Opens a short-lived one-time BOOTSTRAP_SETUP session.
-     *
-     * @param command setup-code command
-     * @return bootstrap session token view
-     * @throws PlatformBootstrapAdministrationException {@code bootstrap_closed}, {@code bootstrap_disabled},
-     *     {@code bootstrap_setup_code_invalid} or {@code jwt_issuer_missing}
-     */
-    BootstrapSessionView openSession(BootstrapSessionCommand command);
 
     /**
      * Creates the first formal platform administrator, and spends the bootstrap session that asked for it.

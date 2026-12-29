@@ -24,9 +24,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import io.brix.platform.admin.dto.BootstrapSessionRequest;
 import io.brix.platform.admin.dto.CreateFirstAdminRequest;
-import io.brix.platform.identity.internal.BootstrapSessionView;
 import io.brix.platform.identity.internal.PlatformAdminCreationView;
 import io.brix.platform.identity.internal.PlatformBootstrapAdministration;
 import io.brix.platform.identity.internal.PlatformBootstrapAdministrationException;
@@ -36,70 +34,18 @@ import io.runtime.orchestrator.operational.RuntimeOperationalView;
 import io.runtime.sdk.plugin.EndpointInvocation;
 
 /**
- * The two bootstrap handlers pass the bootstrap owner's refusals on as it raised them, so the runtime answers each
- * code with its category's status, and no longer guess a status from an exception's type: an
+ * The handler that creates the first administrator passes the bootstrap owner's refusals on as it raised them, so the
+ * runtime answers each code with its category's status, and guesses no status from an exception's type: an
  * {@code IllegalArgumentException} or {@code IllegalStateException} is no refusal but a fault, 500 (contract 3.0.0;
- * standard-link queue item 39, 39g, D269). Both are typed: the runtime has checked their requests against their
- * schemas before them (convergence list point 45k-1, {@code PlatformAdminTypedEntriesTest}), and what it refuses before
- * them is an invariant (39d, D263).
+ * standard-link queue item 39, 39g, D269). It is typed: the runtime has checked its request against its schema before
+ * it (convergence list point 45k-1, {@code PlatformAdminTypedEntriesTest}), and what the runtime refuses before it is
+ * an invariant (39d, D263).
  */
 class BootstrapHandlerErrorMappingTest {
 
     private final PlatformBootstrapAdministration bootstrapAdministration =
             org.mockito.Mockito.mock(PlatformBootstrapAdministration.class);
     private final TestOperationalContext context = new TestOperationalContext(bootstrapAdministration);
-
-    @Test
-    void openSessionDelegatesToBootstrapOwner() {
-        when(bootstrapAdministration.openSession(any()))
-                .thenReturn(new BootstrapSessionView("BOOTSTRAP_SETUP", "bootstrap-token", 300));
-
-        var response = new OpenBootstrapSessionHandler(context)
-                .handle(invocation(new BootstrapSessionRequest("setup-code"), Optional.empty()))
-                .toCompletableFuture().join();
-
-        assertEquals("BOOTSTRAP_SETUP", response.tokenType());
-        assertEquals("bootstrap-token", response.accessToken());
-        assertEquals(300, response.expiresIn());
-    }
-
-    @ParameterizedTest
-    @EnumSource(PlatformBootstrapAdministrationException.Code.class)
-    void openSessionPassesTheOwnersRefusalOn(PlatformBootstrapAdministrationException.Code code) {
-        PlatformBootstrapAdministrationException refused = new PlatformBootstrapAdministrationException(code);
-        when(bootstrapAdministration.openSession(any())).thenThrow(refused);
-
-        PlatformBootstrapAdministrationException ex = assertThrows(
-                PlatformBootstrapAdministrationException.class,
-                () -> new OpenBootstrapSessionHandler(context)
-                        .handle(invocation(new BootstrapSessionRequest("bad-code"), Optional.empty())));
-
-        assertSame(refused, ex);
-    }
-
-    @ParameterizedTest
-    @MethodSource("faults")
-    void openSessionGuessesNoStatusFromAnExceptionsType(RuntimeException fault) {
-        when(bootstrapAdministration.openSession(any())).thenThrow(fault);
-
-        RuntimeException ex = assertThrows(
-                RuntimeException.class,
-                () -> new OpenBootstrapSessionHandler(context)
-                        .handle(invocation(new BootstrapSessionRequest("setup-code"), Optional.empty())));
-
-        assertSame(fault, ex);
-    }
-
-    @Test
-    void openSessionTreatsATenantContextAsAnInvariant() {
-        // The runtime refuses it before the handler (PlatformAdminEndpointAuthorizationTest).
-        assertThrows(
-                IllegalStateException.class,
-                () -> new OpenBootstrapSessionHandler(context).handle(
-                        invocation(new BootstrapSessionRequest("setup-code"), Optional.of("tenant-a"))));
-
-        verify(bootstrapAdministration, never()).openSession(any());
-    }
 
     @Test
     void createFirstAdminDelegatesTheVerifiedSessionToBootstrapOwner() {

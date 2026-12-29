@@ -448,6 +448,21 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **The bootstrap's session is opened at the BFF** (RFC-013; super-admin BRX-SA-BOOT-004, identity-auth
+  BRX-IA-ONBOARD-004, root S-20). `POST /bff/bootstrap/session` takes the setup code, `{"setupCode": "…"}`, and answers
+  `csrfToken` and `expiresIn`. The browser gets the cookie `__Host-brix-bootstrap-session` and never the session's
+  token. `POST /api/platform/bootstrap/create-first-admin` takes the cookie and the header `X-Brix-CSRF`, and no
+  `Authorization` header from a browser any more. `POST /api/platform/bootstrap/session` is gone.
+  - Only this origin's own pages open a session, with a JSON body: a script sends the issuer as `Origin`, in lower case
+    and without the scheme's own port, as browsers do. After 20 wrong codes from one address, an IPv6 network of `/64`
+    counting as one, within the login's throttle window, 15 minutes unless the host sets another, the answer is 429.
+  - A refusal is `{"error": "<code>"}` and no longer the runtime's answer with `errorCode`. The codes are those of the
+    bootstrap owner, `origin_not_allowed` and `too_many_attempts`. Once the bootstrap is over, a wrong setup code still
+    gets 400, and the right one 409; when it is switched off, every one gets 409.
+  - The SDK has `BootstrapSessionCapability`, which `platform-identity` provides for the identity protocol surface. It
+    is not for plugins. A host with the identity provider and an identity owner of its own has to provide it. The
+    internal contract `brix.internal.platform.bootstrap-administration` is 4.0.0 and opens no session any more.
+  - Once the bootstrap is over, `/platform/bootstrap` leads to the login of the platform console.
 - **The first platform administrator sets up with a passkey too** (super-admin BRX-SA-BOOT-005 and BRX-SA-BOOT-006,
   identity-auth BRX-IA-ONBOARD-003). The mail of the bootstrap leads to `/auth/platform/setup#token=…`, no longer to the
   console's `/platform/setup?token=…`, and the bootstrap is closed by an administrator who has a passkey. A password
@@ -836,15 +851,13 @@ All notable changes to Brix Framework are documented here.
   - The guides and examples write such handlers: the quick start, the first plugin, plugin development, the hello and
     the CRUD example. The endpoints guide's section on the handlers written before 3.3.0 is gone.
 - **Every endpoint of `platform-admin` has its request and its answer checked against their schemas** (standard-link
-  plan §11.1, point 45k-1). Nine of its seventeen endpoints read their requests themselves, and fourteen of the schemas
-  its manifest named did not exist: the bootstrap status and session, the platform login and its second step, the old
-  setup's check of a link, the start of its enrollment and its completion, the installation quota and the platform
-  audit list. Their handlers are typed now: the runtime checks each request before the handler and each answer after
-  it, as for every other endpoint, and every schema is there.
+  plan §11.1, point 45k-1). Eight of them read their requests themselves, and the schemas its manifest named for them
+  did not exist: the bootstrap status, the platform login and its second step, the old setup's check of a link, the
+  start of its enrollment and its completion, the installation quota and the platform audit list. Their handlers are
+  typed now: the runtime checks each request before the handler and each answer after it, as for every other endpoint,
+  and every schema is there.
   - A request that breaks its schema is answered 400 `endpoint.invalid_request` with its violations. It was
-    `PLATFORM_AUTH_INVALID_REQUEST` at the login, `PLATFORM_SETUP_INVALID_REQUEST` at the setup,
-    `platform-identity.bootstrap_setup_code_invalid` for a bootstrap session without a setup code,
-    `platform-admin.bootstrap_request_invalid` for one whose body is no JSON object, and
+    `PLATFORM_AUTH_INVALID_REQUEST` at the login, `PLATFORM_SETUP_INVALID_REQUEST` at the setup, and
     `platform-admin.audit_query_invalid` for an audit query with a tenant filter, a result other than `SUCCESS` or
     `FAILURE`, a size below 1 or an actor that is no number. A member or a parameter that the schema does not know is
     refused too, and so are a code of six characters that are not all digits, an audit query sorted otherwise than
@@ -854,9 +867,7 @@ All notable changes to Brix Framework are documented here.
     the audit list, such as `page=` or `result=`, counted as left out, and an empty `tenantId=` was not refused; an
     empty `action=` still filters nothing, and an empty time is `platform-admin.audit_query_invalid`. The setup's check
     without a link was 500 `platform.unknown`, the start of its enrollment without a link
-    `platform-admin.setup_link_invalid`. A bootstrap session without a setup code was 409
-    `platform-identity.bootstrap_closed` or `platform-identity.bootstrap_disabled` once the bootstrap was closed or
-    switched off: the request is checked before the bootstrap is.
+    `platform-admin.setup_link_invalid`.
   - The old setup's check of a link that is wrong, run out or used up is answered 400
     `platform-admin.setup_link_invalid`, as the start of the enrollment is. It was 500 `platform.unknown`.
   - `platform-admin.bootstrap_request_invalid`, `PLATFORM_AUTH_TENANT_CONTEXT_FORBIDDEN` and
@@ -987,7 +998,7 @@ All notable changes to Brix Framework are documented here.
   BRX-RS-SECURITY-001). Any manifest could open an endpoint to everybody with `authentication.mode: anonymous`. The host
   now compares every endpoint whose mode is not `required` with the list `ApprovedOpenEndpoints` of
   `runtime-orchestrator`, by module, id, method, path and mode, and does not start when one is missing there. The list
-  holds seven of the platform administration's: the bootstrap status and session, and the old login and setup.
+  holds six of the platform administration's: the bootstrap status, and the old login and setup.
 - **The FIRST_OWNER acceptance takes the identity token only.** `POST /api/tenant/first-owner-invitations/accept` also
   took an actor access token, which no caller sends: the login transaction accepts the invitation with the identity token
   it has just obtained (multi-tenant BRX-TENANT-ENTRY-005). Any other token gets 403 `endpoint.token_not_accepted` before
@@ -1289,19 +1300,15 @@ All notable changes to Brix Framework are documented here.
   | `PLATFORM_BOOTSTRAP_INVALID_REQUEST` | `platform-identity.bootstrap_setup_code_invalid` | 400 |
   | `PLATFORM_BOOTSTRAP_INVALID_REQUEST` | `platform-identity.bootstrap_session_invalid` | 400 |
   | `PLATFORM_BOOTSTRAP_INVALID_REQUEST` | `platform-identity.bootstrap_email_registered` | 409, was 400 |
-  | `PLATFORM_BOOTSTRAP_INVALID_REQUEST` | `platform-admin.bootstrap_request_invalid` | 400 |
   | `PLATFORM_BOOTSTRAP_NOT_READY` | `platform-identity.bootstrap_closed` | 409 |
   | `PLATFORM_BOOTSTRAP_NOT_READY` | `platform-identity.bootstrap_disabled` | 409 |
   | `PLATFORM_BOOTSTRAP_NOT_READY` | `platform-identity.notification_provider_missing` | 503, was 409 |
   | `PLATFORM_BOOTSTRAP_NOT_READY` | `platform-identity.setup_base_url_not_configured` | 503, was 409 |
   | `PLATFORM_BOOTSTRAP_NOT_READY` | `platform-identity.jwt_issuer_missing` | 503, was 409 |
 
-  A wrong setup code, a missing one and any code when the installation configured none are answered alike:
-  `BootstrapSessionCommand` carries a missing or blank code to the owner, where it threw an `IllegalArgumentException`
-  itself. `platform-admin.bootstrap_request_invalid` is left for a session request whose body is no JSON object. A
-  verified session whose bootstrap state is missing, which only a broken installation has, is 500 `platform.unknown`,
-  where it was 409. The internal contract `PlatformBootstrapAdministration` is 3.0.0 and platform-admin requires
-  `>=3.0.0 <4.0.0`.
+  A wrong setup code, a missing one and any code when the installation configured none are answered alike. A verified
+  session whose bootstrap state is missing, which only a broken installation has, is 500 `platform.unknown`, where it
+  was 409.
 - **The FIRST_OWNER invitation read checks its request and its answer** (root BRX-RS-MANIFEST-022, ERROR-018;
   standard-link plan queue item 39, D270).
   `GET /api/platform/tenants/{tenantId}/first-owner-invitations/current` is typed, as the invitation's creation,
@@ -1452,14 +1459,14 @@ All notable changes to Brix Framework are documented here.
     handler, where it answered 400 `PLATFORM_BOOTSTRAP_INVALID_REQUEST`.
   - `bootstrap-setup` accepts the bootstrap session only, for an operational module's entries under
     `/api/platform/bootstrap/`. Every other token policy refuses the session, including an endpoint that names none.
-  - The internal contract `PlatformBootstrapAdministration` is 2.0.0: `CreateFirstPlatformAdminCommand` names the
-    verified session (`bootstrapSessionId`) instead of carrying its token.
+  - In the internal contract `PlatformBootstrapAdministration`, `CreateFirstPlatformAdminCommand` names the verified
+    session (`bootstrapSessionId`) instead of carrying its token.
 - **Endpoint idempotency `optional` stops the plugin, and `required` has rules** (root BRX-RS-MANIFEST-018). `required`
   needs a typed write endpoint of an authenticated caller, with its schemas, in a plugin with persistence. An
   operational endpoint also names its write contract, and its owner declares `replayableWrites`. The runtime never
-  acted on the `required` some platform-admin endpoints declared; three of them still declare `not-applicable`:
-  `POST /api/platform/bootstrap/session`, whose answer carries the session token, and the old setup's
-  `/api/platform/auth/setup/totp/init` and `/complete`, which the hosted setup page replaces. `POST /api/platform/tenants`,
+  acted on the `required` some platform-admin endpoints declared; two of them still declare `not-applicable`: the old
+  setup's `/api/platform/auth/setup/totp/init` and `/complete`, which the hosted setup page replaces.
+  `POST /api/platform/tenants`,
   `POST /api/platform/tenants/{tenantId}/first-owner-invitations`, its `/resend` and
   `DELETE /api/platform/tenants/{tenantId}/first-owner-invitations/{invitationId}` are typed and replay their answers:
   a caller must send an `Idempotency-Key`, and the platform console does. So does

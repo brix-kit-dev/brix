@@ -34,7 +34,7 @@ class PlatformAdminOperationalDescriptorTest {
         assertEquals("platform-admin", descriptor.identity().moduleId());
         assertEquals("platform-commons", descriptor.identity().owner());
         assertEquals(BrixRange.parse(">=3.0.10 <4.0.0"), descriptor.runtimeRange());
-        assertEquals(17, descriptor.endpoints().size());
+        assertEquals(16, descriptor.endpoints().size());
         assertTrue(descriptor.endpoints().values().stream()
             .allMatch(endpoint -> endpoint.path().startsWith("/api/platform/")));
 
@@ -52,9 +52,8 @@ class PlatformAdminOperationalDescriptorTest {
             .orElseThrow();
         assertEquals("io.brix.platform.identity.internal.PlatformBootstrapAdministration",
             bootstrapContract.contractType());
-        // Standard-link queue item 39, 39g, D269: contract 3.0.0 made the bootstrap owner's refusals categorized codes,
-        // which the two bootstrap handlers pass on instead of guessing a status from the exception's type.
-        assertEquals(BrixRange.parse(">=3.0.0 <4.0.0"), bootstrapContract.versionRange());
+        // Contract 4.0.0 opens no session any more: the identity protocol surface does (RFC-013).
+        assertEquals(BrixRange.parse(">=4.0.0 <5.0.0"), bootstrapContract.versionRange());
         assertTrue(bootstrapContract.versionRange().contains(PlatformBootstrapAdministration.CONTRACT_VERSION));
         // Standard-link plan point 45c-4, D289: contract 1.1.0 refuses a setup link with an exception of its own.
         assertTrue(descriptor.requiredContracts().stream()

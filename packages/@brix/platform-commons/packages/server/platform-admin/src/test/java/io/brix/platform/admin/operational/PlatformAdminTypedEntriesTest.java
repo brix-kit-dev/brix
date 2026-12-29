@@ -43,8 +43,6 @@ import io.brix.platform.audit.internal.PlatformAuditEntryView;
 import io.brix.platform.audit.internal.PlatformAuditPage;
 import io.brix.platform.audit.internal.PlatformAuditQuery;
 import io.brix.platform.auth.api.PermissionCode;
-import io.brix.platform.identity.internal.BootstrapSessionCommand;
-import io.brix.platform.identity.internal.BootstrapSessionView;
 import io.brix.platform.identity.internal.BootstrapStatusView;
 import io.brix.platform.identity.internal.CompletePlatformSetupCommand;
 import io.brix.platform.identity.internal.PlatformBootstrapAdministration;
@@ -79,7 +77,7 @@ import io.runtime.sdk.plugin.ManagedTask;
 
 /**
  * Every endpoint of platform-admin meets the runtime's rules for a start: its handler names its request type, and the
- * request and response schemas its descriptor names are on the module's class path. The nine entries that used to read
+ * request and response schemas its descriptor names are on the module's class path. The eight entries that used to read
  * their requests themselves are held to their schemas through the dispatcher: a request the schema refuses never
  * reaches the owner, and the answers are the ones the schemas describe (convergence list point 45k-1; root
  * BRX-RS-MANIFEST-017, MANIFEST-018, MANIFEST-022).
@@ -87,7 +85,6 @@ import io.runtime.sdk.plugin.ManagedTask;
 class PlatformAdminTypedEntriesTest {
 
     private static final String STATUS = "platform.bootstrap.status.v1";
-    private static final String SESSION = "platform.bootstrap.session.v1";
     private static final String VALIDATE = "platform.auth.setup.validate.v1";
     private static final String INIT = "platform.auth.setup.totp.init.v1";
     private static final String COMPLETE = "platform.auth.setup.complete.v1";
@@ -95,8 +92,7 @@ class PlatformAdminTypedEntriesTest {
     private static final String LOGIN_TOTP = "platform.auth.login.totp.v1";
     private static final String QUOTA = "platform.license.quota.v1";
     private static final String AUDIT = "platform.audit-logs.list.v1";
-    private static final Set<String> NINE = Set.of(STATUS, SESSION, VALIDATE, INIT, COMPLETE, LOGIN, LOGIN_TOTP, QUOTA,
-        AUDIT);
+    private static final Set<String> EIGHT = Set.of(STATUS, VALIDATE, INIT, COMPLETE, LOGIN, LOGIN_TOTP, QUOTA, AUDIT);
 
     private static final ObjectMapper JSON = JsonMapper.builder().build();
 
@@ -135,7 +131,7 @@ class PlatformAdminTypedEntriesTest {
         }
 
         assertEquals(List.of(), problems);
-        assertEquals(17, descriptor.endpoints().size(), "the endpoints this test was written for");
+        assertEquals(16, descriptor.endpoints().size(), "the endpoints this test was written for");
     }
 
     @Test
@@ -151,27 +147,6 @@ class PlatformAdminTypedEntriesTest {
         assertFalse(answer.has("completedAt"), "a member without a value is not there");
         assertEquals(2, answer.size());
         verify(bootstrap, times(1)).status();
-    }
-
-    @Test
-    void aBootstrapSessionOpensOnlyForARequestItsSchemaAllows() {
-        when(bootstrap.openSession(any()))
-            .thenReturn(new BootstrapSessionView("BOOTSTRAP_SETUP", "bootstrap-token", 300));
-        Map<String, Object> noCode = new HashMap<>();
-        noCode.put("setupCode", null);
-
-        for (Object body : List.of(Map.of(), noCode, Map.of("setupCode", ""), Map.of("setupCode", "   "),
-                Map.of("setupCode", 42), Map.of("setupCode", "setup-code", "more", "x"), List.of("setup-code"))) {
-            refused(SESSION, body, Map.of(), Map.of());
-        }
-        verify(bootstrap, never()).openSession(any());
-
-        JsonNode answer = answer(call(SESSION, Map.of("setupCode", "setup-code"), Map.of(), Map.of()));
-        assertEquals("BOOTSTRAP_SETUP", answer.get("tokenType").asString());
-        assertEquals("bootstrap-token", answer.get("accessToken").asString());
-        assertEquals(300, answer.get("expiresIn").asLong());
-        assertEquals(3, answer.size());
-        verify(bootstrap).openSession(new BootstrapSessionCommand("setup-code"));
     }
 
     @Test
@@ -442,7 +417,7 @@ class PlatformAdminTypedEntriesTest {
 
     private DefaultPluginEndpointDispatcher dispatcher() {
         List<EndpointRoute> routes = new ArrayList<>();
-        for (String endpointId : NINE) {
+        for (String endpointId : EIGHT) {
             OperationalModuleDescriptor.EndpointDeclaration endpoint = descriptor.endpoints().get(endpointId);
             EndpointContract contract = endpoint.contract();
             routes.add(new EndpointRoute(descriptor.identity().moduleId(), endpointId, endpoint.method(),

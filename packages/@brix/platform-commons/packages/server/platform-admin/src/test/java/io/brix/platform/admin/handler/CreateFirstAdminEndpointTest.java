@@ -125,7 +125,7 @@ class CreateFirstAdminEndpointTest {
                 "x-auth-token-role", List.of("bootstrap"),
                 "x-auth-token-type", List.of("BOOTSTRAP_SETUP"),
                 "x-auth-token-scope", List.of("BOOTSTRAP"),
-                "x-auth-permission", List.of("bootstrap:status", "bootstrap:session", "bootstrap:create-first-admin")),
+                "x-auth-permission", PlatformBootstrapAdministration.SESSION_PERMISSIONS),
             NO_TRACE);
     }
 

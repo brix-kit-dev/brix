@@ -223,7 +223,7 @@ class EndpointEntryDispatcherTest {
             "x-auth-token-role", List.of("bootstrap"),
             "x-auth-token-type", List.of("BOOTSTRAP_SETUP"),
             "x-auth-token-scope", List.of("BOOTSTRAP"),
-            "x-auth-permission", List.of("bootstrap:status", "bootstrap:session", "bootstrap:create-first-admin"),
+            "x-auth-permission", List.of("bootstrap:status", "bootstrap:create-first-admin"),
             "accept-language", List.of("ja")), NO_TRACE);
 
         assertEquals(1, seen.size());

@@ -23,8 +23,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * <h3>Architectural Position</h3>
  * <p>Layer 2C (platform-identity). Hosts (Layer 3) only contribute values via
  * YAML / environment variables. Bootstrap state changes happen only when the
- * Runtime-published platform-admin endpoint calls the platform-identity Owner
- * internal contract.</p>
+ * identity protocol surface opens a session, when the Runtime-published
+ * platform-admin endpoint creates the first administrator in it, and when an
+ * administrator completes a setup, which ends the bootstrap.</p>
  *
  * <h3>Security</h3>
  * <p>No startup runner, Host initializer, or database Bootstrap user is created.

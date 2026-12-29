@@ -3,46 +3,43 @@
  * Licensed under the Apache License, Version 2.0 (the "License");
  */
 
-import { useMemo, type ReactNode } from 'react';
-import { Navigate } from 'react-router-dom';
-import { AuthCapabilityType, type AuthCapability } from '@brix-sdk/runtime-sdk-api-web';
-import { useRuntimeContext } from '@brix-sdk/runtime-sdk-react';
+import { useEffect, type ReactNode } from 'react';
 import { usePlatformBootstrap } from '../hooks/usePlatformBootstrap';
+import { replaceThisPage } from '../internal/replace-this-page';
 import { PLATFORM_ADMIN_ROUTES } from '../constants';
 
 export interface BootstrapOnlyGuardProps {
   children: ReactNode;
   loadingFallback?: ReactNode;
+  /**
+   * Full-page navigation to the console once the bootstrap is over. These pages run without the console's session; a
+   * page load gives the console one, and with it the login with a passkey.
+   */
+  leave?: (url: string) => void;
 }
 
-export function BootstrapOnlyGuard(props: BootstrapOnlyGuardProps): JSX.Element {
-  const context = useRuntimeContext();
-  const auth = useMemo(
-    () => context.getCapability<AuthCapability>(AuthCapabilityType),
-    [context],
-  );
-  const activeContext = auth?.getActiveContext();
-  const bootstrap = usePlatformBootstrap(true);
-  if (bootstrap.loading && !bootstrap.status) {
-    return <>{props.loadingFallback ?? <GuardLoading />}</>;
-  }
-  if (bootstrap.error) {
+export function BootstrapOnlyGuard({
+  children,
+  loadingFallback,
+  leave = replaceThisPage,
+}: BootstrapOnlyGuardProps): JSX.Element {
+  const { status, error } = usePlatformBootstrap(true);
+  const over = status?.open === false;
+  useEffect(() => {
+    if (over) leave(PLATFORM_ADMIN_ROUTES.DASHBOARD);
+  }, [over, leave]);
+  if (error) {
     return (
       <div role="alert" style={{ padding: 24, color: '#b91c1c', fontFamily: 'system-ui, sans-serif' }}>
-        Bootstrap status is unavailable.
+        The server cannot say for now whether this page is open. Load it again in a minute. If that does not help, the
+        reason is in the server's log.
       </div>
     );
   }
-  if (bootstrap.status && !bootstrap.status.open) {
-    return <Navigate to={PLATFORM_ADMIN_ROUTES.LOGIN} replace />;
+  if (!status || over) {
+    return <>{loadingFallback ?? <GuardLoading />}</>;
   }
-  if (bootstrap.status?.open) {
-    return <>{props.children}</>;
-  }
-  if (activeContext && activeContext.kind !== 'bootstrap-setup') {
-    return <Navigate to={PLATFORM_ADMIN_ROUTES.LOGIN} replace />;
-  }
-  return <>{props.children}</>;
+  return <>{children}</>;
 }
 
 function GuardLoading(): JSX.Element {

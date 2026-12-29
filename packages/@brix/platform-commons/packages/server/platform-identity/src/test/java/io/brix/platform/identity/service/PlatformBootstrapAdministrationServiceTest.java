@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -19,7 +18,6 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -31,8 +29,6 @@ import io.brix.platform.identity.entity.BootstrapState;
 import io.brix.platform.identity.entity.Identity;
 import io.brix.platform.identity.entity.PlatformAdmin;
 import io.brix.platform.identity.entity.SetupToken;
-import io.brix.platform.identity.internal.BootstrapSessionCommand;
-import io.brix.platform.identity.internal.BootstrapSessionView;
 import io.brix.platform.identity.internal.BootstrapStatusView;
 import io.brix.platform.identity.internal.CreateFirstPlatformAdminCommand;
 import io.brix.platform.identity.internal.PlatformBootstrapAdministrationException;
@@ -40,8 +36,6 @@ import io.brix.platform.identity.repository.BootstrapStateRepository;
 import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformAdminRepository;
 import io.brix.platform.identity.repository.SetupTokenRepository;
-import io.brix.platform.identity.security.SecretHashing;
-import io.runtime.sdk.capability.JwtIssuerCapability;
 import io.runtime.sdk.capability.NotificationCapability;
 
 @ExtendWith(MockitoExtension.class)
@@ -76,7 +70,7 @@ class PlatformBootstrapAdministrationServiceTest {
                 .thenReturn(Optional.empty());
         when(platformAdminRepository.countCompletedFormalSuperAdmins()).thenReturn(0L);
 
-        PlatformBootstrapAdministrationService service = service(Optional.empty(), Optional.empty());
+        PlatformBootstrapAdministrationService service = service(Optional.empty());
 
         BootstrapStatusView status = service.status();
 
@@ -84,46 +78,6 @@ class PlatformBootstrapAdministrationServiceTest {
         verify(bootstrapStateRepository, never()).save(any(BootstrapState.class));
         verifyNoInteractions(identityRepository, setupTokenRepository);
         assertEquals(List.of(), audit.facts());
-    }
-
-    @Test
-    void openSessionInitializesSingletonWithoutCreatingBootstrapIdentityOrAdmin() {
-        JwtIssuerCapability issuer = mock(JwtIssuerCapability.class);
-        when(issuer.issueBootstrapSetupToken(any(JwtIssuerCapability.BootstrapSetupTokenRequest.class)))
-                .thenReturn("bootstrap-jwt");
-        when(bootstrapStateRepository.findByIdForUpdate(BootstrapState.SINGLETON_ID))
-                .thenReturn(Optional.empty());
-        when(platformAdminRepository.countCompletedFormalSuperAdmins()).thenReturn(0L);
-        when(bootstrapStateRepository.save(any(BootstrapState.class))).thenAnswer(invocation -> invocation.getArgument(0));
-
-        PlatformBootstrapAdministrationService service = service(Optional.of(issuer), Optional.empty());
-
-        BootstrapSessionView session = service.openSession(new BootstrapSessionCommand("setup-code"));
-
-        assertEquals("BOOTSTRAP_SETUP", session.tokenType());
-        assertEquals("bootstrap-jwt", session.accessToken());
-        ArgumentCaptor<BootstrapState> stateCaptor = ArgumentCaptor.forClass(BootstrapState.class);
-        verify(bootstrapStateRepository).save(stateCaptor.capture());
-        BootstrapState saved = stateCaptor.getValue();
-        assertEquals(BootstrapState.SINGLETON_ID, saved.getId());
-        assertEquals(SecretHashing.sha256Base64Url("setup-code"), saved.getSetupCodeHash());
-        // Point 10b-7a (D99): the singleton keeps the session's jti, which the runtime names after verifying the token.
-        ArgumentCaptor<JwtIssuerCapability.BootstrapSetupTokenRequest> issued =
-                ArgumentCaptor.forClass(JwtIssuerCapability.BootstrapSetupTokenRequest.class);
-        verify(issuer).issueBootstrapSetupToken(issued.capture());
-        assertEquals(issued.getValue().jti(), saved.getBootstrapSessionJti());
-        assertFalse(saved.isCompleted());
-        verify(identityRepository, never()).save(any(Identity.class));
-        verify(platformAdminRepository, never()).save(any(PlatformAdmin.class));
-        verify(setupTokenRepository, never()).save(any(SetupToken.class));
-        verify(issuer).issueBootstrapSetupToken(argThat(request ->
-                request.permissions().equals(List.of(
-                        "bootstrap:status",
-                        "bootstrap:session",
-                        "bootstrap:create-first-admin"))));
-        assertEquals(List.of(PlatformAuditActions.BOOTSTRAP_SESSION_OPENED), audit.actions());
-        assertEquals(null, audit.facts().get(0).actorIdentityId(), "the bootstrap request is anonymous");
-        assertEquals(IdentityAuditFacts.REASON_BOOTSTRAP, audit.facts().get(0).reasonCode());
     }
 
     @Test
@@ -167,7 +121,6 @@ class PlatformBootstrapAdministrationServiceTest {
                 setupTokenRepository,
                 links(notification),
                 idGenerator,
-                Optional.empty(),
                 Optional.of(notification),
                 audit.publisher());
 
@@ -196,7 +149,7 @@ class PlatformBootstrapAdministrationServiceTest {
     @Test
     void createFirstAdminAcceptsOnlyTheUnusedUnexpiredSessionOpenedLast() {
         // Point 10b-7a (D96, D99): the runtime verified a token; the owner still decides whether its session is usable.
-        PlatformBootstrapAdministrationService service = service(Optional.empty(), Optional.of(mock(NotificationCapability.class)));
+        PlatformBootstrapAdministrationService service = service(Optional.of(mock(NotificationCapability.class)));
         when(platformAdminRepository.countCompletedFormalSuperAdmins()).thenReturn(0L);
 
         BootstrapState replaced = new BootstrapState();
@@ -226,29 +179,12 @@ class PlatformBootstrapAdministrationServiceTest {
         assertEquals(List.of(), audit.facts());
     }
 
-    @Test
-    void rejectedSetupCodeWritesNoAuditRowThatTheRollbackWouldDiscard() {
-        when(bootstrapStateRepository.findByIdForUpdate(BootstrapState.SINGLETON_ID))
-                .thenReturn(Optional.empty());
-        when(platformAdminRepository.countCompletedFormalSuperAdmins()).thenReturn(0L);
-
-        PlatformBootstrapAdministrationService service = service(Optional.empty(), Optional.empty());
-
-        PlatformBootstrapAdministrationException rejected = assertThrows(PlatformBootstrapAdministrationException.class,
-                () -> service.openSession(new BootstrapSessionCommand("wrong-code")));
-        assertEquals(PlatformBootstrapAdministrationException.Code.BOOTSTRAP_SETUP_CODE_INVALID, rejected.code());
-        assertEquals(List.of(), audit.facts());
-        verify(bootstrapStateRepository, never()).save(any(BootstrapState.class));
-    }
-
     private PlatformSetupLinks links(NotificationCapability notification) {
         return new PlatformSetupLinks(setupTokenRepository, new FixedIdGenerator(), () -> notification,
                 "https://id.example.invalid/auth/platform/setup", audit.publisher());
     }
 
-    private PlatformBootstrapAdministrationService service(
-            Optional<JwtIssuerCapability> jwtIssuerCapability,
-            Optional<NotificationCapability> notificationCapability) {
+    private PlatformBootstrapAdministrationService service(Optional<NotificationCapability> notificationCapability) {
         return new PlatformBootstrapAdministrationService(
                 properties,
                 bootstrapStateRepository,
@@ -257,7 +193,6 @@ class PlatformBootstrapAdministrationServiceTest {
                 setupTokenRepository,
                 links(null),
                 new FixedIdGenerator(),
-                jwtIssuerCapability,
                 notificationCapability,
                 audit.publisher());
     }

@@ -15,7 +15,8 @@ import io.runtime.sdk.error.ErrorCode;
 /**
  * An expected refusal of the bootstrap administration contract (root BRX-RS-ERROR-007, ERROR-012, ERROR-018). Each code
  * declares its category: the bootstrap endpoints answer with the category's status and the code, and pass it on as the
- * owner raised it. Contract 3.0.0 made them this exception; before, they were {@code IllegalArgumentException}s and
+ * owner raised it. So does the identity protocol surface when it opens a session of the bootstrap. Contract 3.0.0 made
+ * them this exception; before, they were {@code IllegalArgumentException}s and
  * {@code IllegalStateException}s, from which platform-admin guessed a status: 400 for the first, 409 for the second,
  * whether the caller or the installation's configuration was wrong (standard-link queue item 39, 39g, D263, D266,
  * D269).

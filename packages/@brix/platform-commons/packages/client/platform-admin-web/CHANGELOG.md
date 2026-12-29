@@ -24,7 +24,13 @@ All notable changes to this package are documented here.
 - Creating the first platform administrator sends an `Idempotency-Key` too. The backend keeps its answer under the
   bootstrap session and the key, so a retry of the same form keeps both: the bootstrap page holds the session in memory
   until the first admin is created, and opens a new one only when it has none, or the one it has was refused or ends
-  within 15 seconds. `PlatformBootstrapRepository.createFirstAdmin` takes the session token and the key, both required.
+  within 15 seconds. `PlatformBootstrapRepository.createFirstAdmin` takes the session's CSRF token and the key, both
+  required.
+- The bootstrap page opens its session at the BFF, `POST /bff/bootstrap/session`, and never sees its token: it keeps
+  the CSRF token, and the browser the session's cookie. `PlatformBootstrapSessionResponse` is `csrfToken` and
+  `expiresIn`. Once the bootstrap is over, `/platform/bootstrap` leads to `/platform` with a page load, where the login
+  asks for the passkey; it led to `/platform/login`. When the backend refuses the form, the page says what to do, in the
+  new texts `bootstrap.refused*`; it showed the number of the answer.
 - The page after the first administrator was created names the steps of the hosted setup page, a passkey and recovery
   codes, and "Sign in" leads to `/platform` with a page load, where the login asks for the passkey. The texts
   `bootstrap.sentNextSetup` and `bootstrap.sentNextMfa` are `bootstrap.sentNextPasskey` and `bootstrap.sentNextCodes`

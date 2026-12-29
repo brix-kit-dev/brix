@@ -160,31 +160,24 @@ describe('platform-admin route guards', () => {
     expect(screen.queryByText('platform-login')).toBeNull();
   });
 
-  it('redirects bootstrap to platform login after Stage B closes bootstrap', async () => {
+  it('leaves the bootstrap for the console with a page load once it is over, which asks for a passkey', async () => {
     bootstrapMock.state = {
       ...bootstrapMock.state,
       status: { open: false, completedAt: '2026-08-03T13:00:00Z' },
     };
+    const leave = vi.fn();
 
     renderGuard(
-      <Routes>
-        <Route
-          path="/platform/bootstrap"
-          element={(
-            <BootstrapOnlyGuard>
-              <span>bootstrap-ok</span>
-            </BootstrapOnlyGuard>
-          )}
-        />
-        <Route path="/platform/login" element={<span>platform-login</span>} />
-      </Routes>,
+      <BootstrapOnlyGuard leave={leave}>
+        <span>bootstrap-ok</span>
+      </BootstrapOnlyGuard>,
       null,
       '/platform/bootstrap',
-      false,
     );
 
-    expect(await screen.findByText('platform-login')).toBeTruthy();
+    await waitFor(() => expect(leave.mock.calls).toEqual([['/platform']]));
     expect(screen.queryByText('bootstrap-ok')).toBeNull();
+    expect(screen.queryByText('platform-login')).toBeNull();
   });
 });
 

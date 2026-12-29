@@ -30,9 +30,6 @@ public final class ApprovedOpenEndpoints {
         // super-admin §6: whether the platform still waits for its first administrator, which nobody can have signed in
         // to ask.
         anonymous("platform.bootstrap.status.v1", "GET", "/api/platform/bootstrap/status"),
-        // The exchange of the setup code for a bootstrap session, until it moves to the identity protocol surface
-        // (super-admin §6).
-        anonymous("platform.bootstrap.session.v1", "POST", "/api/platform/bootstrap/session"),
         // EX-2026-002: the legacy platform login and setup, which identity-auth M1 slice 4 deletes.
         anonymous("platform.auth.login.v1", "POST", "/api/platform/auth/login"),
         anonymous("platform.auth.login.totp.v1", "POST", "/api/platform/auth/login/totp"),

@@ -44,12 +44,16 @@ import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 
+import io.runtime.sdk.capability.BootstrapSessionCapability;
 import io.runtime.sdk.capability.IdentityAccountCapability;
 import io.runtime.sdk.capability.JwtIssuerCapability;
 import io.runtime.sdk.capability.PasswordCapability;
 import io.runtime.sdk.capability.SecretEncryptionCapability;
 import io.runtime.sdk.capability.StateStoreCapability;
 import io.runtime.sdk.capability.TenantAccessCapability;
+import io.runtime.sdk.error.BrixException;
+import io.runtime.sdk.error.ErrorCategory;
+import io.runtime.sdk.error.ErrorCode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** In-memory Layer 2A capabilities for the identity provider tests. */
@@ -128,6 +132,11 @@ class TestCapabilities {
     }
 
     @Bean
+    FakeBootstrap bootstrap() {
+        return new FakeBootstrap();
+    }
+
+    @Bean
     HostExceptions hostExceptions() {
         return new HostExceptions();
     }
@@ -142,6 +151,69 @@ class TestCapabilities {
                     : failure instanceof HttpMessageNotReadableException ? 400
                     : failure instanceof InvalidParameterException wrong ? wrong.getErrorCode() : 500;
             return ResponseEntity.status(status).body(Map.of("code", "HOST-" + status));
+        }
+    }
+
+    /** An installation whose first administrator is still to be created. */
+    static final class FakeBootstrap implements BootstrapSessionCapability {
+
+        static final String SETUP_CODE = "setup-code-0123456789abcdefghijklmn";
+        /** What the Owner says to a code that is not the installation's, or to any while {@link #refusal} is set. */
+        enum Refusal implements ErrorCode {
+            WRONG_CODE(ErrorCategory.INVALID), OVER(ErrorCategory.CONFLICT), NO_ISSUER(ErrorCategory.UNAVAILABLE),
+            LATE(ErrorCategory.DEADLINE_EXCEEDED);
+
+            private final ErrorCategory category;
+
+            Refusal(ErrorCategory category) {
+                this.category = category;
+            }
+
+            @Override
+            public String wireCode() {
+                return "owner." + name().toLowerCase(Locale.ROOT);
+            }
+
+            @Override
+            public ErrorCategory category() {
+                return category;
+            }
+        }
+
+        final AtomicInteger asked = new AtomicInteger();
+        volatile Runnable beforeAnswer;
+        volatile String clientIp;
+        volatile Refusal refusal;
+        volatile long lastsSeconds;
+        /** The token of the session that was opened last. */
+        volatile String token;
+
+        FakeBootstrap() {
+            clear();
+        }
+
+        void clear() {
+            asked.set(0);
+            beforeAnswer = () -> { };
+            clientIp = null;
+            refusal = null;
+            lastsSeconds = 300;
+            token = null;
+        }
+
+        @Override
+        public BootstrapSession open(String setupCode, String clientIp) {
+            int session = asked.incrementAndGet();
+            this.clientIp = clientIp;
+            beforeAnswer.run();
+            Refusal says = refusal != null ? refusal : SETUP_CODE.equals(setupCode) ? null : Refusal.WRONG_CODE;
+            if (says != null) {
+                throw new BrixException(says, Map.of(), null) {
+                };
+            }
+            token = "header." + Base64.getUrlEncoder().withoutPadding().encodeToString(
+                    ("{\"bootstrap\":" + session + "}").getBytes(StandardCharsets.UTF_8)) + ".signature";
+            return new BootstrapSession(token, lastsSeconds);
         }
     }
 

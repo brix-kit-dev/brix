@@ -98,6 +98,16 @@ public class IdentityProviderProperties {
         return value.endsWith("/") ? value.substring(0, value.length() - 1) : value;
     }
 
+    /**
+     * Returns the issuer's origin as browsers write it in the {@code Origin} header: in lower case, and without the port
+     * when it is the scheme's own. The issuer stays as it is configured, because the tokens carry it.
+     */
+    public String requireBrowserOrigin() {
+        URI uri = URI.create(requireIssuerOrigin());
+        boolean ownPort = uri.getPort() == -1 || uri.getPort() == ("https".equals(uri.getScheme()) ? 443 : 80);
+        return uri.getScheme() + "://" + uri.getHost().toLowerCase(Locale.ROOT) + (ownPort ? "" : ":" + uri.getPort());
+    }
+
     /** The {@code tenant-console} client (identity-auth {@code BRX-IA-CLIENT-001}). */
     public static class TenantConsole {
 

@@ -19,7 +19,6 @@ import io.brix.platform.admin.handler.InitPlatformSetupTotpHandler;
 import io.brix.platform.admin.handler.ListPlatformAdminsHandler;
 import io.brix.platform.admin.handler.ListPlatformAuditLogsHandler;
 import io.brix.platform.admin.handler.ListPlatformTenantsHandler;
-import io.brix.platform.admin.handler.OpenBootstrapSessionHandler;
 import io.brix.platform.admin.handler.PlatformLoginHandler;
 import io.brix.platform.admin.handler.PlatformTotpLoginHandler;
 import io.brix.platform.admin.handler.ResendFirstOwnerInvitationHandler;
@@ -50,9 +49,6 @@ public final class PlatformAdminOperationalModule implements PlatformOperational
         bootstrap.bindEndpointHandlerFactory(
             "platform.bootstrap.status",
             GetBootstrapStatusHandler::new);
-        bootstrap.bindEndpointHandlerFactory(
-            "platform.bootstrap.session",
-            OpenBootstrapSessionHandler::new);
         bootstrap.bindEndpointHandlerFactory(
             "platform.bootstrap.create-first-admin",
             CreateFirstAdminHandler::new);

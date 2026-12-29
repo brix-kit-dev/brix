@@ -503,7 +503,7 @@ class JwtIssuerCapabilityImplTest {
 
         String token = issuer.issueBootstrapSetupToken(new JwtIssuerCapability.BootstrapSetupTokenRequest(
                 0L, 0L, "bootstrap@local.invalid", "Bootstrap Setup",
-                List.of("bootstrap:status", "bootstrap:session", "bootstrap:create-first-admin"),
+                List.of("bootstrap:status", "bootstrap:create-first-admin"),
                 1L, 300L, "session-jti"));
         AuthenticatedUser session = validator.validate(token);
 
@@ -514,8 +514,9 @@ class JwtIssuerCapabilityImplTest {
         // The role claims, written out: Bootstrap is no platform role, yet the token keeps carrying this value.
         assertEquals("BOOTSTRAP", session.getPlatformRole());
         assertEquals(List.of("BOOTSTRAP"), decodePayload(token).get("roles"));
-        assertEquals(List.of("bootstrap:status", "bootstrap:session", "bootstrap:create-first-admin"),
-                session.getPermissions());
+        assertEquals(300L, ((Number) decodePayload(token).get("exp")).longValue()
+                - ((Number) decodePayload(token).get("iat")).longValue(), "it lasts as long as was asked for");
+        assertEquals(List.of("bootstrap:status", "bootstrap:create-first-admin"), session.getPermissions());
         assertEquals(null, session.getTenantId());
         org.mockito.Mockito.verify(nobody, org.mockito.Mockito.never()).getTokenVersion(org.mockito.ArgumentMatchers.anyLong());
 

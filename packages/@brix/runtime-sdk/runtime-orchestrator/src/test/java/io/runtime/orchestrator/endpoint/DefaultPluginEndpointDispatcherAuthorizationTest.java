@@ -348,7 +348,7 @@ class DefaultPluginEndpointDispatcherAuthorizationTest {
 
     private static Map<String, List<String>> bootstrapSession() {
         return caller("session-jti", null, "bootstrap", "BOOTSTRAP_SETUP", "BOOTSTRAP",
-            "bootstrap:status", "bootstrap:session", BOOTSTRAP_CREATE);
+            "bootstrap:status", BOOTSTRAP_CREATE);
     }
 
     private void publish(EndpointAccessPolicy policy) {

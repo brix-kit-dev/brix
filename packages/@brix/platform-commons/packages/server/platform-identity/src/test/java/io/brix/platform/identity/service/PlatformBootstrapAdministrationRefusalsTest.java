@@ -26,7 +26,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -36,7 +35,6 @@ import io.brix.platform.identity.core.IdGenerator;
 import io.brix.platform.identity.entity.BootstrapState;
 import io.brix.platform.identity.entity.Identity;
 import io.brix.platform.identity.entity.PlatformAdmin;
-import io.brix.platform.identity.internal.BootstrapSessionCommand;
 import io.brix.platform.identity.internal.CreateFirstPlatformAdminCommand;
 import io.brix.platform.identity.internal.PlatformBootstrapAdministrationException;
 import io.brix.platform.identity.internal.PlatformBootstrapAdministrationException.Code;
@@ -44,14 +42,13 @@ import io.brix.platform.identity.repository.BootstrapStateRepository;
 import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformAdminRepository;
 import io.brix.platform.identity.repository.SetupTokenRepository;
-import io.runtime.sdk.capability.JwtIssuerCapability;
 import io.runtime.sdk.capability.NotificationCapability;
 
 /**
  * Each refusal of the bootstrap owner is its contract's code, and nothing is written or recorded (contract 3.0.0;
  * standard-link queue item 39, 39g, D266, D269). They were {@code IllegalArgumentException}s and
  * {@code IllegalStateException}s, from which platform-admin answered 400 or 409 whether the caller or the
- * installation's configuration was wrong; a missing setup code was the password hashing's own refusal.
+ * installation's configuration was wrong. {@link BootstrapSessionsTest} has those of the session.
  */
 @ExtendWith(MockitoExtension.class)
 class PlatformBootstrapAdministrationRefusalsTest {
@@ -83,61 +80,6 @@ class PlatformBootstrapAdministrationRefusalsTest {
     }
 
     @Test
-    void aCompletedBootstrapOpensNoSession() {
-        when(bootstrapStateRepository.findByIdForUpdate(BootstrapState.SINGLETON_ID))
-                .thenReturn(Optional.of(completed()));
-
-        assertRefused(Code.BOOTSTRAP_CLOSED, () -> service().openSession(new BootstrapSessionCommand("setup-code")));
-    }
-
-    @Test
-    void aSuperAdministratorWhoCompletedTheSetupClosesTheBootstrap() {
-        when(bootstrapStateRepository.findByIdForUpdate(BootstrapState.SINGLETON_ID)).thenReturn(Optional.empty());
-        when(platformAdminRepository.countCompletedFormalSuperAdmins()).thenReturn(1L);
-
-        assertRefused(Code.BOOTSTRAP_CLOSED, () -> service().openSession(new BootstrapSessionCommand("setup-code")));
-    }
-
-    @Test
-    void aDisabledBootstrapOpensNoSession() {
-        properties.setEnabled(false);
-        when(bootstrapStateRepository.findByIdForUpdate(BootstrapState.SINGLETON_ID)).thenReturn(Optional.empty());
-        when(platformAdminRepository.countCompletedFormalSuperAdmins()).thenReturn(0L);
-
-        assertRefused(Code.BOOTSTRAP_DISABLED, () -> service().openSession(new BootstrapSessionCommand("setup-code")));
-    }
-
-    @ParameterizedTest
-    @NullSource
-    @ValueSource(strings = {"", "   ", "wrong-code"})
-    void aMissingSetupCodeIsRefusedAsAWrongOne(String presented) {
-        when(bootstrapStateRepository.findByIdForUpdate(BootstrapState.SINGLETON_ID)).thenReturn(Optional.empty());
-        when(platformAdminRepository.countCompletedFormalSuperAdmins()).thenReturn(0L);
-
-        assertRefused(Code.BOOTSTRAP_SETUP_CODE_INVALID,
-                () -> service().openSession(new BootstrapSessionCommand(presented)));
-    }
-
-    @Test
-    void anInstallationThatConfiguredNoSetupCodeRefusesEveryCode() {
-        properties.setSetupCode("  ");
-        when(bootstrapStateRepository.findByIdForUpdate(BootstrapState.SINGLETON_ID)).thenReturn(Optional.empty());
-        when(platformAdminRepository.countCompletedFormalSuperAdmins()).thenReturn(0L);
-
-        assertRefused(Code.BOOTSTRAP_SETUP_CODE_INVALID,
-                () -> service().openSession(new BootstrapSessionCommand("setup-code")));
-    }
-
-    @Test
-    void withoutAJwtIssuerNoSessionIsOpened() {
-        when(bootstrapStateRepository.findByIdForUpdate(BootstrapState.SINGLETON_ID)).thenReturn(Optional.empty());
-        when(platformAdminRepository.countCompletedFormalSuperAdmins()).thenReturn(0L);
-
-        assertRefused(Code.JWT_ISSUER_MISSING, () -> service(Optional.empty(), Optional.of(notification()))
-                .openSession(new BootstrapSessionCommand("setup-code")));
-    }
-
-    @Test
     void aCompletedBootstrapCreatesNoAdministrator() {
         when(bootstrapStateRepository.findByIdForUpdate(BootstrapState.SINGLETON_ID))
                 .thenReturn(Optional.of(completed()));
@@ -165,7 +107,7 @@ class PlatformBootstrapAdministrationRefusalsTest {
         when(identityRepository.existsByEmail(EMAIL)).thenReturn(false);
 
         assertRefused(Code.NOTIFICATION_PROVIDER_MISSING,
-                () -> service(Optional.of(issuer()), Optional.empty()).createFirstAdmin(firstAdmin()));
+                () -> service(Optional.empty()).createFirstAdmin(firstAdmin()));
     }
 
     @ParameterizedTest
@@ -182,7 +124,7 @@ class PlatformBootstrapAdministrationRefusalsTest {
 
     @Test
     void aMissingBootstrapStateIsABrokenInvariantAndNoRefusal() {
-        // The runtime verified a session that only openSession signs, after it wrote the state; 500 is right.
+        // The runtime verified a session that nobody gets before the state is written; 500 is right.
         when(bootstrapStateRepository.findByIdForUpdate(BootstrapState.SINGLETON_ID)).thenReturn(Optional.empty());
 
         assertThrows(IllegalStateException.class, () -> service().createFirstAdmin(firstAdmin()));
@@ -216,21 +158,15 @@ class PlatformBootstrapAdministrationRefusalsTest {
         return new CreateFirstPlatformAdminCommand("session-jti", "Owner", EMAIL, null);
     }
 
-    private static JwtIssuerCapability issuer() {
-        return mock(JwtIssuerCapability.class);
-    }
-
     private static NotificationCapability notification() {
         return mock(NotificationCapability.class);
     }
 
     private PlatformBootstrapAdministrationService service() {
-        return service(Optional.of(issuer()), Optional.of(notification()));
+        return service(Optional.of(notification()));
     }
 
-    private PlatformBootstrapAdministrationService service(
-            Optional<JwtIssuerCapability> jwtIssuerCapability,
-            Optional<NotificationCapability> notificationCapability) {
+    private PlatformBootstrapAdministrationService service(Optional<NotificationCapability> notificationCapability) {
         return new PlatformBootstrapAdministrationService(
                 properties,
                 bootstrapStateRepository,
@@ -240,7 +176,6 @@ class PlatformBootstrapAdministrationRefusalsTest {
                 new PlatformSetupLinks(setupTokenRepository, new NoIds(), notificationCapability::orElseThrow, setupPage,
                         audit.publisher()),
                 new NoIds(),
-                jwtIssuerCapability,
                 notificationCapability,
                 audit.publisher());
     }

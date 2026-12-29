@@ -29,8 +29,9 @@ export interface UsePlatformBootstrapResult {
 /** How long before its end a session is no longer used: the request still has to reach the backend in time. */
 export const BOOTSTRAP_SESSION_MARGIN_MS = 15_000;
 
+/** What this page knows of its session: the BFF keeps the token. */
 interface BootstrapSession {
-  accessToken: string;
+  csrfToken: string;
   usableUntil: number;
 }
 
@@ -42,8 +43,9 @@ function mayBeOver(error: unknown): boolean {
 export function usePlatformBootstrap(autoLoad = true): UsePlatformBootstrapResult {
   const { bootstrap } = useRepositories();
   // Standard-link plan point 10b-7 (D100): the backend keeps the answer under the session and the key, so a retry
-  // keeps both. The session lives only in this memory, until the first admin is created, it is refused or it is about
-  // to end (super-admin BRX-SA-UI-002, frontend BRX-FE-ROUTE-004); the key changes with the content.
+  // keeps both. What the page knows of the session lives only in this memory, until the first admin is created, the
+  // session is refused or it is about to end (super-admin BRX-SA-UI-002, frontend BRX-FE-ROUTE-004); the key changes
+  // with the content.
   const sessionRef = useRef<BootstrapSession | null>(null);
   const keys = useRef(createIdempotencyKeys());
   const [status, setStatus] = useState<PlatformBootstrapStatusResponse | null>(null);
@@ -80,8 +82,8 @@ export function usePlatformBootstrap(autoLoad = true): UsePlatformBootstrapResul
       if (!session || Date.now() >= session.usableUntil) {
         const opened = await bootstrap.session({ setupCode: req.setupCode });
         session = {
-          accessToken: opened.accessToken,
-          usableUntil: Date.now() + (opened.expiresIn ?? 0) * 1000 - BOOTSTRAP_SESSION_MARGIN_MS,
+          csrfToken: opened.csrfToken,
+          usableUntil: Date.now() + opened.expiresIn * 1000 - BOOTSTRAP_SESSION_MARGIN_MS,
         };
         sessionRef.current = session;
       }
@@ -92,7 +94,7 @@ export function usePlatformBootstrap(autoLoad = true): UsePlatformBootstrapResul
       };
       let res: BootstrapCreateFirstAdminResponse;
       try {
-        res = await bootstrap.createFirstAdmin(admin, session.accessToken, keys.current.keyFor(admin));
+        res = await bootstrap.createFirstAdmin(admin, session.csrfToken, keys.current.keyFor(admin));
       } catch (refusal) {
         // Somebody else may have opened a session, which ends this one: the next attempt opens its own.
         if (mayBeOver(refusal)) sessionRef.current = null;

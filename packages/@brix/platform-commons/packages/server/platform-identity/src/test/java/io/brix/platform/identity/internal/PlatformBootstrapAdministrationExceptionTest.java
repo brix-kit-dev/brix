@@ -79,10 +79,10 @@ class PlatformBootstrapAdministrationExceptionTest {
     }
 
     @Test
-    void theManifestProvidesTheContractAtThreePointZero() {
-        // D269: the refusals changed their type, which the consumer handles, so the contract is a Major, as D99 and
-        // D267 were.
-        assertEquals("3.0.0", PlatformBootstrapAdministration.CONTRACT_VERSION);
+    void theManifestProvidesTheContractAtFourPointZero() {
+        // RFC-013: the contract no longer opens a session, which its consumer has called, so it is a Major, as D99,
+        // D267 and D269 were.
+        assertEquals("4.0.0", PlatformBootstrapAdministration.CONTRACT_VERSION);
         PluginManifest manifest = new PluginManifestLoader().loadActiveFromClasspath(PlatformIdentityPlugin.class);
         List<String> provided = manifest.getInternalContracts().getProvides().stream()
             .filter(contract -> PlatformBootstrapAdministration.CONTRACT_ID.equals(contract.getContractId()))

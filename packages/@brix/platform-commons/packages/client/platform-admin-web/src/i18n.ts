@@ -141,6 +141,46 @@ export const I18N_KEYS = Object.freeze({
     email: ['bootstrap.email', 'Email'],
     displayName: ['bootstrap.displayName', 'Display name'],
     submit: ['bootstrap.submit', 'Create first admin'],
+    refusedCode: [
+      'bootstrap.refusedCode',
+      'This is not the setup code of this installation. Ask whoever runs the server for it.',
+    ],
+    refusedAddress: [
+      'bootstrap.refusedAddress',
+      'This page works only at the address that the server is configured with. Ask whoever runs the server, and open it there.',
+    ],
+    refusedSession: [
+      'bootstrap.refusedSession',
+      'The time for this form is over, or somebody else has entered the setup code. Submit it again.',
+    ],
+    refusedNoSession: [
+      'bootstrap.refusedNoSession',
+      'The browser did not send what the form needs. Submit it again. If that does not help, open this page with an https address.',
+    ],
+    refusedTooMany: [
+      'bootstrap.refusedTooMany',
+      'Too many attempts came from your network. Wait before you submit the form again: after wrong setup codes, 15 minutes.',
+    ],
+    refusedEmail: [
+      'bootstrap.refusedEmail',
+      'There is an account with this email address already. If you have just created it, look for the mail. If not, use another address.',
+    ],
+    refusedOver: [
+      'bootstrap.refusedOver',
+      'This installation has its administrator already, or its first setup is switched off. Open /platform to sign in.',
+    ],
+    refusedNotThere: [
+      'bootstrap.refusedNotThere',
+      'The server does not offer this. If it has just started, submit the form again in a minute. If not, whoever runs it has to set brix.identity-provider.enabled to true.',
+    ],
+    refusedUnclear: [
+      'bootstrap.refusedUnclear',
+      "There is no clear answer from the server. Submit the form again in a minute: nobody is created twice. If that does not help, the reason is in the server's log.",
+    ],
+    refusedOutage: [
+      'bootstrap.refusedOutage',
+      "The server cannot do this for now, and nobody was created. Submit the form again in a minute. If that does not help, the reason is in the server's log.",
+    ],
     sentTitle: ['bootstrap.sentTitle', 'Setup Link Sent'],
     sentSubtitle: ['bootstrap.sentSubtitle', 'The first platform administrator can now set up their sign-in.'],
     sentBadge: ['bootstrap.sentBadge', 'Setup link sent'],

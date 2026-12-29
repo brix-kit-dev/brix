@@ -28,6 +28,7 @@ import io.brix.platform.identity.repository.PlatformRecoveryCodeRepository;
 import io.brix.platform.identity.repository.SetupTokenRepository;
 import io.brix.platform.identity.security.PasswordPolicy;
 import io.brix.platform.identity.service.BootstrapCompletionListener;
+import io.brix.platform.identity.service.BootstrapSessions;
 import io.brix.platform.identity.service.IdentityAccountCapabilityImpl;
 import io.brix.platform.identity.service.IdentityAuditFacts;
 import io.brix.platform.identity.service.IdentityFirstOwnerInviteeSetupCapabilityImpl;
@@ -37,6 +38,7 @@ import io.brix.platform.identity.service.PlatformCredentials;
 import io.brix.platform.identity.service.PlatformIdentityAdministrationService;
 import io.brix.platform.identity.service.PlatformSetup;
 import io.brix.platform.identity.service.PlatformSetupLinks;
+import io.runtime.sdk.capability.BootstrapSessionCapability;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
 import io.runtime.sdk.capability.IdentityAccountCapability;
@@ -212,7 +214,6 @@ public class PlatformIdentityAutoConfiguration {
             PersistenceCapability persistence,
             PlatformSetupLinks platformSetupLinks,
             IdGenerator idGenerator,
-            ObjectProvider<JwtIssuerCapability> jwtIssuerCapabilityProvider,
             ObjectProvider<NotificationCapability> notificationCapabilityProvider,
             IdentityAuditFacts auditFacts) {
         return new PlatformBootstrapAdministrationService(
@@ -223,9 +224,24 @@ public class PlatformIdentityAutoConfiguration {
                 persistence.repository(SetupTokenRepository.class),
                 platformSetupLinks,
                 idGenerator,
-                Optional.ofNullable(jwtIssuerCapabilityProvider.getIfAvailable()),
                 Optional.ofNullable(notificationCapabilityProvider.getIfAvailable()),
                 auditFacts);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(BootstrapSessionCapability.class)
+    public BootstrapSessionCapability bootstrapSessionCapability(
+            SuperAdminBootstrapProperties properties,
+            PersistenceCapability persistence,
+            ObjectProvider<JwtIssuerCapability> jwtIssuerCapabilityProvider,
+            IdentityAuditFacts auditFacts) {
+        return new BootstrapSessions(
+                properties,
+                persistence.repository(BootstrapStateRepository.class),
+                persistence.repository(PlatformAdminRepository.class),
+                Optional.ofNullable(jwtIssuerCapabilityProvider.getIfAvailable()),
+                auditFacts,
+                persistence.unitOfWork());
     }
 
     @Bean

@@ -28,6 +28,7 @@ import io.brix.platform.admin.TestEndpointCalls;
 import io.brix.platform.auth.PlatformPermissions;
 import io.brix.platform.auth.api.PermissionCode;
 import io.brix.platform.auth.api.RoleCode;
+import io.brix.platform.identity.internal.PlatformBootstrapAdministration;
 import io.runtime.orchestrator.endpoint.ApprovedOpenEndpoints;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.EndpointAccessDeniedException;
@@ -72,7 +73,7 @@ class PlatformAdminEndpointAuthorizationTest {
     private static final String BOOTSTRAP_CREATE_PERMISSION = "bootstrap:create-first-admin";
     /** The permissions the identity owner gives every bootstrap session. */
     private static final List<String> BOOTSTRAP_SESSION_PERMISSIONS =
-        List.of("bootstrap:status", "bootstrap:session", BOOTSTRAP_CREATE_PERMISSION);
+        PlatformBootstrapAdministration.SESSION_PERMISSIONS;
 
     private final OperationalModuleDescriptor descriptor = descriptor();
     private final Map<String, AtomicInteger> handled = new LinkedHashMap<>();
@@ -195,7 +196,6 @@ class PlatformAdminEndpointAuthorizationTest {
 
         assertEquals(Set.of(
             "platform.bootstrap.status.v1",
-            "platform.bootstrap.session.v1",
             "platform.auth.setup.validate.v1",
             "platform.auth.setup.totp.init.v1",
             "platform.auth.setup.complete.v1",
@@ -216,7 +216,7 @@ class PlatformAdminEndpointAuthorizationTest {
             .filter(endpoint -> !endpoint.accessPolicy().requiresVerifiedPrincipal())
             .map(OperationalModuleDescriptor.EndpointDeclaration::endpointId)
             .toList();
-        assertEquals(7, publicEntries.size(), publicEntries.toString());
+        assertEquals(6, publicEntries.size(), publicEntries.toString());
         for (String endpointId : publicEntries) {
             assertDenied(endpointId, 403, EndpointAccessDeniedException.TENANT_CONTEXT_FORBIDDEN, tenantOnly);
         }

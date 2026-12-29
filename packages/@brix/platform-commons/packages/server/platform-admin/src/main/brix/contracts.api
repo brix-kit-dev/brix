@@ -1,5 +1,3 @@
-schema platform-admin/bootstrap-session-request 1.0.0 sha256:aae5f834578a1dfc89a22c33afe91f778a9966d1674dabca7ada919848e94155
-schema platform-admin/bootstrap-session-response 1.0.0 sha256:b35fa18334962b4c71dc0b2e3b6c39d1d6e8622e960013e9f88571c3d542d50e
 schema platform-admin/bootstrap-status 1.0.0 sha256:a1289d4e41efec9d5422c3f9fd7d1b3ca1af60b67fc59de6e89c77b1308994de
 schema platform-admin/bootstrap-status 2.0.0 sha256:f0298deb2e6c74dfe4f5bb0a34603887957642351e7a21cc240caed11654c479
 schema platform-admin/bootstrap-status-request 1.0.0 sha256:b9ec134059464120717eb078fdabab8829f07ea89c3b129128a4270899e2e5f3

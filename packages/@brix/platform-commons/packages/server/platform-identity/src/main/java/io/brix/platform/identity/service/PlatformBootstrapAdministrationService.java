@@ -7,13 +7,8 @@
 package io.brix.platform.identity.service;
 
 import java.time.OffsetDateTime;
-import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.UUID;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import io.brix.platform.audit.api.PlatformAuditActions;
 import io.brix.platform.identity.bootstrap.SuperAdminBootstrapProperties;
@@ -24,8 +19,6 @@ import io.brix.platform.identity.entity.PlatformAdmin;
 import io.brix.platform.identity.enums.IdentityStatus;
 import io.brix.platform.identity.enums.PlatformAdminRole;
 import io.brix.platform.identity.enums.PlatformAdminStatus;
-import io.brix.platform.identity.internal.BootstrapSessionCommand;
-import io.brix.platform.identity.internal.BootstrapSessionView;
 import io.brix.platform.identity.internal.BootstrapStatusView;
 import io.brix.platform.identity.internal.CreateFirstPlatformAdminCommand;
 import io.brix.platform.identity.internal.PlatformAdminCreationView;
@@ -36,25 +29,21 @@ import io.brix.platform.identity.repository.BootstrapStateRepository;
 import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformAdminRepository;
 import io.brix.platform.identity.repository.SetupTokenRepository;
-import io.brix.platform.identity.security.SecretHashing;
-import io.runtime.sdk.capability.JwtIssuerCapability;
 import io.runtime.sdk.capability.NotificationCapability;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
- * Owner-side implementation of the Bootstrap administration contract.
+ * Owner-side implementation of the Bootstrap administration contract. {@link BootstrapSessions} opens the session that
+ * the first administrator is created in.
  *
- * <p>Every refusal is a {@link PlatformBootstrapAdministrationException} whose code declares its category (contract
- * 3.0.0; standard-link queue item 39, 39g, D269). A bootstrap state row that a verified session finds missing is no
- * refusal but a broken invariant: openSession writes it before it signs a session.</p>
+ * <p>Every refusal is a {@link PlatformBootstrapAdministrationException} whose code declares its category
+ * (standard-link queue item 39, 39g, D269). A bootstrap state row that a verified session finds missing is no refusal
+ * but a broken invariant: the transaction that opens a session writes it.</p>
  */
 public class PlatformBootstrapAdministrationService implements PlatformBootstrapAdministration {
 
-    private static final List<String> BOOTSTRAP_PERMISSIONS = List.of(
-            "bootstrap:status",
-            "bootstrap:session",
-            "bootstrap:create-first-admin");
     private static final Logger log = LoggerFactory.getLogger(PlatformBootstrapAdministrationService.class);
-    private static final String RESOURCE_TYPE_BOOTSTRAP = "BOOTSTRAP";
     private static final String REPLACED = "Another first administrator was created before this one had set up";
 
     private final SuperAdminBootstrapProperties properties;
@@ -64,7 +53,6 @@ public class PlatformBootstrapAdministrationService implements PlatformBootstrap
     private final SetupTokenRepository setupTokenRepository;
     private final PlatformSetupLinks setupLinks;
     private final IdGenerator idGenerator;
-    private final Optional<JwtIssuerCapability> jwtIssuerCapability;
     private final Optional<NotificationCapability> notificationCapability;
     private final IdentityAuditFacts auditFacts;
 
@@ -79,7 +67,6 @@ public class PlatformBootstrapAdministrationService implements PlatformBootstrap
             SetupTokenRepository setupTokenRepository,
             PlatformSetupLinks setupLinks,
             IdGenerator idGenerator,
-            Optional<JwtIssuerCapability> jwtIssuerCapability,
             Optional<NotificationCapability> notificationCapability,
             IdentityAuditFacts auditFacts) {
         this.properties = properties;
@@ -89,7 +76,6 @@ public class PlatformBootstrapAdministrationService implements PlatformBootstrap
         this.setupTokenRepository = setupTokenRepository;
         this.setupLinks = setupLinks;
         this.idGenerator = idGenerator;
-        this.jwtIssuerCapability = jwtIssuerCapability;
         this.notificationCapability = notificationCapability;
         this.auditFacts = auditFacts;
     }
@@ -109,50 +95,6 @@ public class PlatformBootstrapAdministrationService implements PlatformBootstrap
     }
 
     @Override
-    public BootstrapSessionView openSession(BootstrapSessionCommand command) {
-        BootstrapState state = lockOrCreateSingleton();
-        if (state.isCompleted() || platformAdminRepository.countCompletedFormalSuperAdmins() > 0) {
-            throw new PlatformBootstrapAdministrationException(Code.BOOTSTRAP_CLOSED);
-        }
-        if (!properties.isEnabled()) {
-            throw new PlatformBootstrapAdministrationException(Code.BOOTSTRAP_DISABLED);
-        }
-        String configuredCode = trimToNull(properties.getSetupCode());
-        String presentedCode = command.setupCode();
-        // A missing code is refused as a wrong one, before it is hashed: hashing refuses a blank secret.
-        if (configuredCode == null || presentedCode == null || presentedCode.isBlank()
-                || !SecretHashing.sha256Base64Url(configuredCode)
-                        .equals(SecretHashing.sha256Base64Url(presentedCode))) {
-            log.warn("[PlatformIdentity] security event action={} resourceType={} success=false",
-                    PlatformAuditActions.SETUP_TOKEN_INVALID, RESOURCE_TYPE_BOOTSTRAP);
-            throw new PlatformBootstrapAdministrationException(Code.BOOTSTRAP_SETUP_CODE_INVALID);
-        }
-        JwtIssuerCapability issuer = jwtIssuerCapability.orElseThrow(
-                () -> new PlatformBootstrapAdministrationException(Code.JWT_ISSUER_MISSING));
-        long ttlSeconds = Math.max(30L, properties.getBootstrapSessionTtlSeconds());
-        long setupCodeTtlSeconds = Math.max(60L, properties.getSetupCodeTtlSeconds());
-        OffsetDateTime now = OffsetDateTime.now();
-        String jti = UUID.randomUUID().toString();
-        String token = issuer.issueBootstrapSetupToken(new JwtIssuerCapability.BootstrapSetupTokenRequest(
-                0L,
-                0L,
-                "bootstrap@local.invalid",
-                "Bootstrap Setup",
-                BOOTSTRAP_PERMISSIONS,
-                1L,
-                ttlSeconds,
-                jti));
-        state.openSetupCode(SecretHashing.sha256Base64Url(configuredCode), now.plusSeconds(setupCodeTtlSeconds));
-        // Point 10b-7a (D99): the runtime verifies the token and names its session by the jti; a newer session
-        // replaces this one.
-        state.activateSession(jti, now.plusSeconds(ttlSeconds));
-        bootstrapStateRepository.save(state);
-        auditFacts.record(PlatformAuditActions.BOOTSTRAP_SESSION_OPENED, null, RESOURCE_TYPE_BOOTSTRAP, null,
-                IdentityAuditFacts.REASON_BOOTSTRAP);
-        return new BootstrapSessionView("BOOTSTRAP_SETUP", token, ttlSeconds);
-    }
-
-    @Override
     public PlatformAdminCreationView createFirstAdmin(CreateFirstPlatformAdminCommand command) {
         BootstrapState state = lockSingleton();
         if (state.isCompleted() || platformAdminRepository.countCompletedFormalSuperAdmins() > 0) {
@@ -167,6 +109,7 @@ public class PlatformBootstrapAdministrationService implements PlatformBootstrap
             throw new PlatformBootstrapAdministrationException(Code.BOOTSTRAP_EMAIL_REGISTERED);
         }
         if (notificationCapability.isEmpty()) {
+            log.error("[PlatformIdentity] no first administrator is created: this host has no module that sends mail");
             throw new PlatformBootstrapAdministrationException(Code.NOTIFICATION_PROVIDER_MISSING);
         }
         if (!setupLinks.hasPage()) {
@@ -219,24 +162,7 @@ public class PlatformBootstrapAdministrationService implements PlatformBootstrap
                 .orElseThrow(() -> new IllegalStateException("bootstrap state singleton is missing"));
     }
 
-    private BootstrapState lockOrCreateSingleton() {
-        return bootstrapStateRepository.findByIdForUpdate(BootstrapState.SINGLETON_ID)
-                .orElseGet(() -> {
-                    BootstrapState created = new BootstrapState();
-                    created.setId(BootstrapState.SINGLETON_ID);
-                    return created;
-                });
-    }
-
     private boolean bootstrapConfigured() {
-        return trimToNull(properties.getSetupCode()) != null;
-    }
-
-    private static String trimToNull(String value) {
-        if (value == null) {
-            return null;
-        }
-        String trimmed = value.trim();
-        return trimmed.isEmpty() ? null : trimmed;
+        return properties.getSetupCode() != null && !properties.getSetupCode().isBlank();
     }
 }
