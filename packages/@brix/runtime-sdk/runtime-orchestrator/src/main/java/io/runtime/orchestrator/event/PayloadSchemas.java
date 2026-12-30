@@ -21,6 +21,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -242,6 +243,21 @@ public final class PayloadSchemas {
         JsonNode schema = readSchema(iri, text);
         int64ByDefault(schema);
         return schema.toString();
+    }
+
+    /**
+     * Reads a schema document as its file has it.
+     *
+     * @param classes the class path that holds the schemas
+     * @param schemaRef its {@code brix://schemas/...} reference
+     * @return the document, or empty when the reference names no schema on the class path, or one that names itself
+     *     otherwise
+     * @throws RuntimeException when the file cannot be read or is not JSON
+     */
+    static Optional<JsonNode> document(ClassLoader classes, String schemaRef) {
+        return Optional.ofNullable(source(classes, schemaRef))
+            .map(text -> readSchema(schemaRef, text))
+            .filter(schema -> schemaRef.equals(schema.path("$id").asString("")));
     }
 
     private static String source(ClassLoader classes, String iri) {

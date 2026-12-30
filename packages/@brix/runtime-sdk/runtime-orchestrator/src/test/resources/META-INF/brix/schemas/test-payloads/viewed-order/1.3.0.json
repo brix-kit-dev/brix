@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/test-payloads/viewed-order/1.1.0",
+  "title": "HostMessageViewTest: a file that lies in the place of another schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["orderId"],
+  "properties": {
+    "orderId": { "type": "integer", "x-brix-classification": "internal-identifier" },
+    "customer": { "type": "string", "x-brix-classification": "operational" }
+  }
+}

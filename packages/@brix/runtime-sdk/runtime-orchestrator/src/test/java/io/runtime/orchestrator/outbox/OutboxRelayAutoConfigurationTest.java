@@ -447,7 +447,7 @@ class OutboxRelayAutoConfigurationTest {
 
         @Override
         public OutboxBacklogSnapshot readBacklog(OffsetDateTime now) {
-            return new OutboxBacklogSnapshot(appended.size(), 0L, 0L, Duration.ZERO);
+            return new OutboxBacklogSnapshot(appended.size(), 0L, 0L, Duration.ZERO, Duration.ZERO);
         }
 
         @Override

@@ -1297,7 +1297,7 @@ class OutboxRelayTest {
             long pending = records.values().stream().filter(record -> "PENDING".equals(record.status)).count();
             long inFlight = records.values().stream().filter(record -> "IN_FLIGHT".equals(record.status)).count();
             long parked = records.values().stream().filter(record -> "PARKED".equals(record.status)).count();
-            return new OutboxBacklogSnapshot(pending, inFlight, parked, Duration.ZERO);
+            return new OutboxBacklogSnapshot(pending, inFlight, parked, Duration.ZERO, Duration.ZERO);
         }
 
         @Override

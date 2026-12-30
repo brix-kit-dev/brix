@@ -37,6 +37,9 @@ import io.runtime.orchestrator.idempotency.RequestFingerprint;
  */
 public final class CommandMessages {
 
+    /** The member that holds the typed payload, which is all the request schema describes. */
+    public static final String PAYLOAD = "payload";
+
     private CommandMessages() {
     }
 
@@ -51,7 +54,7 @@ public final class CommandMessages {
      */
     public static String encode(Object payload, String idempotencyKey, String actorId) {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("payload", payload);
+        body.put(PAYLOAD, payload);
         body.put("idempotencyKey", Objects.requireNonNull(idempotencyKey, "idempotencyKey must not be null"));
         if (actorId != null && !actorId.isBlank()) {
             body.put("actorId", actorId);
@@ -73,13 +76,13 @@ public final class CommandMessages {
             // (standard-link plan point 8, D231).
             JsonNode body = MessagePayloads.tree(column);
             String key = body.path("idempotencyKey").asString();
-            if (key == null || key.isBlank() || !body.has("payload")) {
+            if (key == null || key.isBlank() || !body.has(PAYLOAD)) {
                 throw new IllegalArgumentException("a command carries its payload and idempotency key");
             }
             JsonNode actor = body.get("actorId");
             String actorId = actor == null || actor.isNull() ? null : actor.asString();
-            return new Decoded(MessagePayloads.read(body.get("payload"), payloadType), key,
-                actorId == null || actorId.isBlank() ? null : actorId, RequestFingerprint.of(body.get("payload")));
+            return new Decoded(MessagePayloads.read(body.get(PAYLOAD), payloadType), key,
+                actorId == null || actorId.isBlank() ? null : actorId, RequestFingerprint.of(body.get(PAYLOAD)));
         } catch (JacksonException invalid) {
             throw new IllegalArgumentException("the command payload does not decode to " + payloadType.getSimpleName(),
                 invalid);

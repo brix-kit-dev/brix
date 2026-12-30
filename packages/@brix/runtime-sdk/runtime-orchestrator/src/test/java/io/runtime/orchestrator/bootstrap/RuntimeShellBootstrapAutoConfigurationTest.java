@@ -74,6 +74,7 @@ import io.runtime.orchestrator.external.ExternalHttpTransport;
 import io.runtime.orchestrator.external.ExternalServiceDeclaration;
 import io.runtime.orchestrator.invocation.MicrometerCallMetrics;
 import io.runtime.orchestrator.invocation.RunningCall;
+import io.runtime.orchestrator.operational.RuntimeMessageView;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
 import io.runtime.orchestrator.plugin.ServiceLoadedTestPlugin;
@@ -141,6 +142,23 @@ class RuntimeShellBootstrapAutoConfigurationTest {
 
             assertEquals("brix.runtime-shell.fatal-exit-code must be from 1 to 255", NestedExceptionUtils
                 .getMostSpecificCause(assertThrows(BeanCreationException.class, host::refresh)).getMessage());
+        }
+    }
+
+    @Test
+    void aHostWithoutARelayStartsAndHasNoMessagesToShow() {
+        // Root BRX-RS-HOST-025: where the messages are kept is looked up when an operator looks, so nothing has to be there.
+        try (AnnotationConfigApplicationContext host = new AnnotationConfigApplicationContext()) {
+            host.registerBean(CapabilityRegistry.class, () -> new DefaultCapabilityRegistry());
+            host.registerBean(RuntimeShellFatalAction.class, () -> failure -> { });
+            host.register(RuntimeShellBootstrapAutoConfiguration.class);
+            host.refresh();
+
+            RuntimeMessageView.Overview overview =
+                host.getBean(HostRuntimeOperationalView.class).messages().overview(RuntimeMessageView.Search.LATEST);
+
+            assertEquals(List.of(), overview.messages());
+            assertEquals(0, overview.backlog().waiting());
         }
     }
 

@@ -28,7 +28,9 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxBacklogSnapshot;
 import io.runtime.orchestrator.outbox.OutboxMessageState;
 import io.runtime.orchestrator.outbox.OutboxMessageStore;
+import io.runtime.orchestrator.outbox.OutboxSearch;
 import io.runtime.orchestrator.outbox.ParkedOutboxMessage;
+import io.runtime.orchestrator.outbox.StoredOutboxMessage;
 
 /**
  * JDBC-backed canonical outbox store for the L2B relay.
@@ -355,17 +357,23 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
         Long pending = countStatus(STATUS_PENDING);
         Long inFlight = countStatus(STATUS_IN_FLIGHT);
         Long parked = countStatus(STATUS_PARKED);
-        OffsetDateTime oldest = jdbcTemplate.query("""
-            SELECT MIN(created_at)
-              FROM %s
-             WHERE status = ?
-            """.formatted(tableName), rs -> rs.next() ? offsetDateTime(rs, 1) : null, STATUS_PENDING);
-        Duration oldestAge = oldest == null ? Duration.ZERO : Duration.between(oldest, now);
+        Duration oldestPending = oldestAge(STATUS_PENDING, now);
+        Duration oldestInFlight = oldestAge(STATUS_IN_FLIGHT, now);
         return new OutboxBacklogSnapshot(
             pending != null ? pending : 0L,
             inFlight != null ? inFlight : 0L,
             parked != null ? parked : 0L,
-            oldestAge);
+            oldestPending,
+            oldestPending.compareTo(oldestInFlight) > 0 ? oldestPending : oldestInFlight);
+    }
+
+    private Duration oldestAge(String status, OffsetDateTime now) {
+        OffsetDateTime oldest = jdbcTemplate.query("""
+            SELECT MIN(created_at)
+              FROM %s
+             WHERE status = ?
+            """.formatted(tableName), rs -> rs.next() ? offsetDateTime(rs, 1) : null, status);
+        return oldest == null ? Duration.ZERO : Duration.between(oldest, now);
     }
 
     @Override
@@ -422,6 +430,75 @@ public final class JdbcOutboxMessageStore implements OutboxMessageStore {
             rs -> rs.next()
                 ? Optional.of(new OutboxMessageState(rs.getString(1), offsetDateTime(rs, 2)))
                 : Optional.<OutboxMessageState>empty(),
+            eventId);
+    }
+
+    @Override
+    public String ownerId() {
+        return ownerId;
+    }
+
+    @Override
+    public List<StoredOutboxMessage> latest(OutboxSearch search, int limit) {
+        Objects.requireNonNull(search, "search must not be null");
+        if (limit <= 0) {
+            throw new IllegalArgumentException("limit must be positive");
+        }
+        List<String> conditions = new ArrayList<>();
+        List<Object> arguments = new ArrayList<>();
+        if (search.messageType() != null) {
+            conditions.add("message_type = ?");
+            arguments.add(search.messageType());
+        }
+        if (!search.statuses().isEmpty()) {
+            conditions.add("status IN (" + String.join(", ", Collections.nCopies(search.statuses().size(), "?")) + ")");
+            arguments.addAll(search.statuses());
+        }
+        if (search.eventId() != null) {
+            conditions.add("event_id = ?");
+            arguments.add(search.eventId());
+        }
+        if (search.createdBefore() != null) {
+            conditions.add("created_at < ?");
+            arguments.add(timestamp(search.createdBefore()));
+        }
+        if (search.seqBelow() != null) {
+            conditions.add("seq < ?");
+            arguments.add(search.seqBelow());
+        }
+        arguments.add(limit);
+        return jdbcTemplate.query("""
+            SELECT seq, event_id, message_kind, message_type, schema_version, producer_plugin_id, tenant_id, status,
+                   created_at, published_at, available_at, attempt_count, last_error_code, traceparent
+              FROM %s
+             %s
+             ORDER BY seq DESC
+             LIMIT ?
+            """.formatted(tableName, conditions.isEmpty() ? "" : "WHERE " + String.join(" AND ", conditions)),
+            (rs, rowNum) -> new StoredOutboxMessage(
+                rs.getLong("seq"),
+                rs.getString("event_id"),
+                rs.getString("message_kind"),
+                rs.getString("message_type"),
+                rs.getString("schema_version"),
+                rs.getString("producer_plugin_id"),
+                tenantId(rs),
+                rs.getString("status"),
+                offsetDateTime(rs, "created_at"),
+                offsetDateTime(rs, "published_at"),
+                offsetDateTime(rs, "available_at"),
+                rs.getInt("attempt_count"),
+                rs.getString("last_error_code"),
+                rs.getString("traceparent")),
+            arguments.toArray());
+    }
+
+    @Override
+    public Optional<String> payload(String eventId) {
+        requireText(eventId, "eventId");
+        return jdbcTemplate.query("SELECT payload FROM %s WHERE event_id = ? ORDER BY seq DESC LIMIT 1"
+                .formatted(tableName),
+            rs -> rs.next() ? Optional.of(rs.getString(1)) : Optional.<String>empty(),
             eventId);
     }
 

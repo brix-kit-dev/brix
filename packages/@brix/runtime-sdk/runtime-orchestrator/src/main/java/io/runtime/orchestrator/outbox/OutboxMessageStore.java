@@ -158,6 +158,33 @@ public interface OutboxMessageStore {
     Optional<OutboxMessageState> find(String eventId);
 
     /**
+     * Returns the plugin whose messages the outbox holds.
+     *
+     * @return the owner's plugin id
+     */
+    String ownerId();
+
+    /**
+     * Lists messages, the last written first, without their payloads and partition keys, for the operational message
+     * view (root BRX-RS-HOST-025). It goes by the numbers the database gave them, which are unique and have an index;
+     * times are neither, and two transactions that write at the same moment may get theirs in another order.
+     *
+     * @param search which messages
+     * @param limit maximum number of messages
+     * @return the messages
+     */
+    List<StoredOutboxMessage> latest(OutboxSearch search, int limit);
+
+    /**
+     * Reads the payload of the message with this event id, for the operational message view, which leaves out what must
+     * not be shown (root BRX-RS-HOST-025).
+     *
+     * @param eventId the event or command id
+     * @return its JSON as the outbox holds it, or empty when the outbox does not hold the message
+     */
+    Optional<String> payload(String eventId);
+
+    /**
      * Discards a parked message: it stays as DISCARDED until the retention removes it, and is never sent (D33).
      *
      * @param eventId the parked message's event id

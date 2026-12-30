@@ -392,6 +392,34 @@ public final class PluginRuntimeManager {
         return ownerOf(descriptor -> descriptor.eventPublications().containsKey(eventType));
     }
 
+    /**
+     * Returns the schema a manifest declares for the payloads of an event type, as its publisher's, or for the requests of
+     * a command type, as its provider's. Earlier versions of it are beside it on the same class path, since a published
+     * contract keeps them.
+     *
+     * @param messageType event or command type
+     * @param command whether it is a command type
+     * @return the schema, or empty when none or several plugins declare the type
+     */
+    public synchronized Optional<DeclaredSchema> declaredSchema(String messageType, boolean command) {
+        return (command ? ownerOf(descriptor -> descriptor.providedCommands().containsKey(messageType))
+                : publisherOf(messageType))
+            .map(plugin -> new DeclaredSchema(plugin.id(), command
+                    ? plugin.descriptor.providedCommands().get(messageType).requestSchemaRef()
+                    : plugin.descriptor.eventPublications().get(messageType).schemaRef(),
+                plugin.provider.getClass().getClassLoader()));
+    }
+
+    /**
+     * A schema a plugin's manifest names.
+     *
+     * @param pluginId the plugin that declares it
+     * @param schemaRef its {@code brix://schemas/...} reference
+     * @param classes the class path that holds it
+     */
+    public record DeclaredSchema(String pluginId, String schemaRef, ClassLoader classes) {
+    }
+
     /** The only plugin that declares it. One that was left out counts only when no other does. */
     private Optional<ManagedPlugin> ownerOf(Predicate<PluginRuntimeDescriptor> declares) {
         List<ManagedPlugin> declaring =
@@ -788,6 +816,16 @@ public final class PluginRuntimeManager {
             throw new PluginRuntimeException("Plugin '" + plugin.id()
                 + "' binds no handler factory for its event subscription(s) " + unbound);
         }
+    }
+
+    /**
+     * Returns what every plugin of this host declares, also one it left out, for the operational message view (root
+     * BRX-RS-HOST-025): that one's messages wait all the same, and another host may run it.
+     *
+     * @return the descriptors
+     */
+    public synchronized List<PluginRuntimeDescriptor> descriptors() {
+        return plugins.values().stream().map(plugin -> plugin.descriptor).toList();
     }
 
     /**

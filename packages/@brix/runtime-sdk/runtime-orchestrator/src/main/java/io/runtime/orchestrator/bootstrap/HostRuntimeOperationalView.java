@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
+import io.runtime.orchestrator.operational.RuntimeMessageView;
 import io.runtime.orchestrator.operational.RuntimeOperationalView;
 
 /**
@@ -25,13 +26,15 @@ public final class HostRuntimeOperationalView implements RuntimeOperationalView 
     private final AtomicLong entryGeneration = new AtomicLong();
     private final AtomicBoolean ready = new AtomicBoolean();
     private final Set<String> requiredModuleIds;
+    private final RuntimeMessageView messages;
 
     /**
      * Creates a Host Runtime view.
      *
      * @param requiredModuleIds required Plugin and Operational module ids
+     * @param messages the view of this host's messages
      */
-    public HostRuntimeOperationalView(Collection<String> requiredModuleIds) {
+    public HostRuntimeOperationalView(Collection<String> requiredModuleIds, RuntimeMessageView messages) {
         this.requiredModuleIds = requiredModuleIds == null
             ? Set.of()
             : requiredModuleIds.stream()
@@ -39,6 +42,7 @@ public final class HostRuntimeOperationalView implements RuntimeOperationalView 
                 .map(String::trim)
                 .filter(value -> !value.isEmpty())
                 .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        this.messages = Objects.requireNonNull(messages, "messages must not be null");
     }
 
     @Override
@@ -54,6 +58,11 @@ public final class HostRuntimeOperationalView implements RuntimeOperationalView 
     @Override
     public Set<String> requiredModuleIds() {
         return requiredModuleIds;
+    }
+
+    @Override
+    public RuntimeMessageView messages() {
+        return messages;
     }
 
     void published() {

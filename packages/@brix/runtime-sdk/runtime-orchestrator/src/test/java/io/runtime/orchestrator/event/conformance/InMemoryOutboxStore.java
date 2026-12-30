@@ -20,7 +20,9 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxBacklogSnapshot;
 import io.runtime.orchestrator.outbox.OutboxMessageState;
 import io.runtime.orchestrator.outbox.OutboxMessageStore;
+import io.runtime.orchestrator.outbox.OutboxSearch;
 import io.runtime.orchestrator.outbox.ParkedOutboxMessage;
+import io.runtime.orchestrator.outbox.StoredOutboxMessage;
 import io.runtime.sdk.event.EventReliability;
 
 /**
@@ -33,7 +35,23 @@ public final class InMemoryOutboxStore implements OutboxMessageStore {
 
     private enum Status { PENDING, IN_FLIGHT, PUBLISHED, PARKED, DISCARDED }
 
+    private final String ownerId;
     private final List<Row> rows = new ArrayList<>();
+    private long numbered;
+
+    /** Creates the outbox of an owner whose name does not matter. */
+    public InMemoryOutboxStore() {
+        this("in-memory");
+    }
+
+    /**
+     * Creates an owner's outbox.
+     *
+     * @param ownerId the owner
+     */
+    public InMemoryOutboxStore(String ownerId) {
+        this.ownerId = ownerId;
+    }
 
     /**
      * Holds a message, as the owner's bus writes it in the owner's unit of work. A BEST_EFFORT event has no row: the
@@ -45,7 +63,7 @@ public final class InMemoryOutboxStore implements OutboxMessageStore {
         if (EventReliability.BEST_EFFORT.name().equals(message.reliability())) {
             throw new IllegalArgumentException("a BEST_EFFORT event goes to its sender without an outbox");
         }
-        rows.add(new Row(message));
+        rows.add(new Row(message, ++numbered));
     }
 
     /** Whether no message was ever written here. */
@@ -137,12 +155,16 @@ public final class InMemoryOutboxStore implements OutboxMessageStore {
         long pending = rows.stream().filter(row -> row.status == Status.PENDING).count();
         long inFlight = rows.stream().filter(row -> row.status == Status.IN_FLIGHT).count();
         long parked = rows.stream().filter(row -> row.status == Status.PARKED).count();
-        Duration oldest = rows.stream()
-            .filter(row -> row.status == Status.PENDING)
+        return new OutboxBacklogSnapshot(pending, inFlight, parked, oldest(Set.of(Status.PENDING), now),
+            oldest(Set.of(Status.PENDING, Status.IN_FLIGHT), now));
+    }
+
+    private Duration oldest(Set<Status> statuses, OffsetDateTime now) {
+        return rows.stream()
+            .filter(row -> statuses.contains(row.status))
             .map(row -> Duration.between(row.message.occurredAt(), now))
             .max(Duration::compareTo)
             .orElse(Duration.ZERO);
-        return new OutboxBacklogSnapshot(pending, inFlight, parked, oldest);
     }
 
     @Override
@@ -175,6 +197,36 @@ public final class InMemoryOutboxStore implements OutboxMessageStore {
             .filter(row -> row.message.eventId().equals(eventId))
             .reduce((first, last) -> last)
             .map(row -> new OutboxMessageState(row.status.name(), row.publishedAt));
+    }
+
+    @Override
+    public String ownerId() {
+        return ownerId;
+    }
+
+    @Override
+    public synchronized List<StoredOutboxMessage> latest(OutboxSearch search, int limit) {
+        return rows.stream()
+            .sorted(Comparator.comparingLong((Row row) -> row.seq).reversed())
+            .filter(row -> search.messageType() == null || search.messageType().equals(row.message.messageType()))
+            .filter(row -> search.statuses().isEmpty() || search.statuses().contains(row.status.name()))
+            .filter(row -> search.eventId() == null || search.eventId().equals(row.message.eventId()))
+            .filter(row -> search.createdBefore() == null || row.message.occurredAt().isBefore(search.createdBefore()))
+            .filter(row -> search.seqBelow() == null || row.seq < search.seqBelow())
+            .limit(limit)
+            .map(row -> new StoredOutboxMessage(row.seq, row.message.eventId(), row.message.messageKind(),
+                row.message.messageType(), row.message.schemaVersion(), row.message.producerPluginId(),
+                row.message.tenantId(), row.status.name(), row.message.occurredAt(), row.publishedAt, row.availableAt,
+                row.attempts, row.errorCode, row.message.traceparent()))
+            .toList();
+    }
+
+    @Override
+    public synchronized Optional<String> payload(String eventId) {
+        return rows.stream()
+            .filter(row -> row.message.eventId().equals(eventId))
+            .reduce((first, last) -> last)
+            .map(row -> row.message.payload());
     }
 
     @Override
@@ -278,6 +330,7 @@ public final class InMemoryOutboxStore implements OutboxMessageStore {
     private static final class Row {
 
         private final CanonicalOutboxMessage message;
+        private final long seq;
         private Status status = Status.PENDING;
         private OffsetDateTime availableAt = OffsetDateTime.MIN;
         private OffsetDateTime claimUntil;
@@ -286,8 +339,9 @@ public final class InMemoryOutboxStore implements OutboxMessageStore {
         private int attempts;
         private OffsetDateTime publishedAt;
 
-        private Row(CanonicalOutboxMessage message) {
+        private Row(CanonicalOutboxMessage message, long seq) {
             this.message = message;
+            this.seq = seq;
         }
 
         private CanonicalOutboxMessage claimed() {

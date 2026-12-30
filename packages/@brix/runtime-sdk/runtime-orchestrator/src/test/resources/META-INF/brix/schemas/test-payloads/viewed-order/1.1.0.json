@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/test-payloads/viewed-order/1.1.0",
+  "title": "HostMessageViewTest: a payload with its customer's number",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["orderId"],
+  "properties": {
+    "orderId": { "type": "integer", "x-brix-classification": "internal-identifier" },
+    "customer": { "type": "string", "x-brix-classification": "internal-identifier" }
+  }
+}

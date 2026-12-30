@@ -21,6 +21,8 @@ internalContracts:
 privileges:
   allowlist:
     - sample-operations.order-administration
+    # The view of the host's messages (root BRX-RS-HOST-025).
+    - runtime.message-view
 endpoints:
   provides:
     - endpointId: sample-operations.adjust-quantity.v1

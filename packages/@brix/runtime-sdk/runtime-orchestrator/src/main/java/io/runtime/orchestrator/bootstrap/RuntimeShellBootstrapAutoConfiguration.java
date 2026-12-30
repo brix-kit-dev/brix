@@ -43,7 +43,9 @@ import io.runtime.orchestrator.endpoint.PluginEndpointDispatcher;
 import io.runtime.orchestrator.endpoint.RequestAdmissionFilter;
 import io.runtime.orchestrator.endpoint.RequestBodyLimitFilter;
 import io.runtime.orchestrator.endpoint.RuntimeShellEndpointController;
+import io.runtime.orchestrator.event.EventInboxStore;
 import io.runtime.orchestrator.event.EventSubscriptionTransport;
+import io.runtime.orchestrator.event.HostMessageView;
 import io.runtime.orchestrator.external.ExternalHttpGateway;
 import io.runtime.orchestrator.external.ExternalHttpMetrics;
 import io.runtime.orchestrator.external.ExternalHttpProperties;
@@ -69,6 +71,7 @@ import io.runtime.orchestrator.query.QueryTracing;
 import io.runtime.orchestrator.operational.OperationalModuleRuntimeManager;
 import io.runtime.orchestrator.operational.ServiceLoaderOperationalModuleDiscovery;
 import io.runtime.orchestrator.outbox.OutboxRelayGroup;
+import io.runtime.orchestrator.outbox.OutboxStoreRegistry;
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
 import io.runtime.orchestrator.internalcontract.ServiceLoaderInternalContractProviderDiscovery;
 import io.runtime.sdk.capability.AuthCapability;
@@ -285,17 +288,34 @@ public class RuntimeShellBootstrapAutoConfiguration {
     }
 
     /**
-     * Creates the read-only Host Runtime operational view.
+     * Creates the read-only Host Runtime operational view, with that of the host's messages (root BRX-RS-HOST-025). Where
+     * the messages are kept is looked up when somebody looks at them.
      *
      * @param properties bootstrap properties
+     * @param plugins the plugins, whose manifests say who publishes and takes which messages
+     * @param ownerPersistence the owners' persistence
+     * @param outboxes the owners' outboxes
+     * @param inboxes the owners' inboxes
+     * @param commandIdempotency the providers' records of commands
+     * @param subscriptions the broker transport, which knows what is parked and what is not finished yet
      * @return Runtime view
      */
     @Bean
     @ConditionalOnMissingBean
-    public HostRuntimeOperationalView hostRuntimeOperationalView(RuntimeShellBootstrapProperties properties) {
+    public HostRuntimeOperationalView hostRuntimeOperationalView(
+            RuntimeShellBootstrapProperties properties,
+            ObjectProvider<PluginRuntimeManager> plugins,
+            ObjectProvider<OwnerPersistenceProvider> ownerPersistence,
+            ObjectProvider<OutboxStoreRegistry> outboxes,
+            ObjectProvider<EventInboxStore> inboxes,
+            ObjectProvider<OwnerCommandIdempotency> commandIdempotency,
+            ObjectProvider<EventSubscriptionTransport> subscriptions) {
         java.util.List<String> required = new java.util.ArrayList<>(properties.getRequiredPlugins());
         required.addAll(properties.getRequiredOperationalModules());
-        return new HostRuntimeOperationalView(required);
+        return new HostRuntimeOperationalView(required, new HostMessageView(plugins::getObject,
+            () -> ownerPersistence.getIfAvailable(OwnerPersistenceProvider::none), outboxes::getIfAvailable,
+            inboxes::getIfAvailable, commandIdempotency::getIfAvailable, subscriptions::getIfAvailable,
+            java.time.Clock.systemUTC()));
     }
 
     /**

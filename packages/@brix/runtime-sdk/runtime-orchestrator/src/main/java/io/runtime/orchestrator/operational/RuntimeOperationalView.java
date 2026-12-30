@@ -36,4 +36,16 @@ public interface RuntimeOperationalView {
      * @return immutable required identifiers
      */
     Set<String> requiredModuleIds();
+
+    /**
+     * Returns the view of this host's messages (root BRX-RS-HOST-025).
+     *
+     * @return the view
+     * @throws OperationalRuntimeException when the module's descriptor does not list
+     *     {@link RuntimeMessageView#PRIVILEGE}; a view that does not say otherwise gives it to nobody
+     */
+    default RuntimeMessageView messages() {
+        throw new OperationalRuntimeException("runtime_view.privilege_denied",
+            "The view of the messages needs the privilege " + RuntimeMessageView.PRIVILEGE);
+    }
 }

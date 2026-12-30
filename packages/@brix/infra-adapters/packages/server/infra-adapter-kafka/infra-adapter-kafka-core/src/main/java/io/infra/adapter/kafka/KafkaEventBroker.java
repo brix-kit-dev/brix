@@ -15,8 +15,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
@@ -30,6 +32,7 @@ import org.apache.kafka.clients.admin.CreateTopicsResult;
 import org.apache.kafka.clients.admin.DescribeAclsOptions;
 import org.apache.kafka.clients.admin.DescribeClusterOptions;
 import org.apache.kafka.clients.admin.DescribeTopicsOptions;
+import org.apache.kafka.clients.admin.ListConsumerGroupOffsetsOptions;
 import org.apache.kafka.clients.admin.ListOffsetsOptions;
 import org.apache.kafka.clients.admin.ListOffsetsResult;
 import org.apache.kafka.clients.admin.ListTopicsOptions;
@@ -295,20 +298,54 @@ public final class KafkaEventBroker implements AutoCloseable {
      * @return the offset after each partition's last record
      */
     CompletionStage<Map<TopicPartition, Long>> ends(String topic) {
-        int timeout = (int) settings.adminTimeout().toMillis();
+        return offsets(topic, OffsetSpec.latest(), settings.adminTimeout());
+    }
+
+    private CompletionStage<Map<TopicPartition, Long>> offsets(String topic, OffsetSpec where, Duration within) {
+        int timeout = (int) within.toMillis();
         return admin.describeTopics(List.of(topic), new DescribeTopicsOptions().timeoutMs(timeout)).allTopicNames()
             .toCompletionStage()
             .thenCompose(described -> {
-                Map<TopicPartition, OffsetSpec> latest = new HashMap<>();
+                Map<TopicPartition, OffsetSpec> wanted = new HashMap<>();
                 described.get(topic).partitions().forEach(partition ->
-                    latest.put(new TopicPartition(topic, partition.partition()), OffsetSpec.latest()));
-                return admin.listOffsets(latest, new ListOffsetsOptions().timeoutMs(timeout)).all().toCompletionStage();
+                    wanted.put(new TopicPartition(topic, partition.partition()), where));
+                return admin.listOffsets(wanted, new ListOffsetsOptions().timeoutMs(timeout)).all().toCompletionStage();
             })
             .thenApply(found -> {
-                Map<TopicPartition, Long> ends = new HashMap<>();
-                found.forEach((partition, end) -> ends.put(partition, end.offset()));
-                return ends;
+                Map<TopicPartition, Long> offsets = new HashMap<>();
+                found.forEach((partition, info) -> offsets.put(partition, info.offset()));
+                return offsets;
             });
+    }
+
+    /**
+     * Counts what a subscription's consumer group has not finished: from where it stands in each partition to the
+     * partition's end. It asks as an operator's tool does, joins no group and moves none. Nobody waits here for the
+     * answer.
+     * <p>A group stands at the first record it has not finished, so records it finished after that one are counted too.
+     * A partition where it has no position yet is read from its oldest record, as a consumer does.</p>
+     *
+     * @param subscription the subscription
+     * @return the number, at most; empty when the group has no position at all, since then nobody knows where it starts
+     */
+    CompletionStage<Optional<Long>> unfinished(ConsumedSubscription subscription) {
+        String topic = topics.topicOf(subscription);
+        // The positions first: what is sent and finished between two answers then counts, instead of making up for others.
+        return admin.listConsumerGroupOffsets(topics.consumerGroup(subscription),
+                new ListConsumerGroupOffsetsOptions().timeoutMs((int) PROBE_TIMEOUT.toMillis()))
+            .partitionsToOffsetAndMetadata().toCompletionStage()
+            .thenCompose(positions -> positions.values().stream().allMatch(Objects::isNull)
+                ? CompletableFuture.completedFuture(Optional.<Long>empty())
+                : offsets(topic, OffsetSpec.earliest(), PROBE_TIMEOUT)
+                    .thenCombine(offsets(topic, OffsetSpec.latest(), PROBE_TIMEOUT),
+                        (oldest, ends) -> Optional.of(ends.entrySet().stream()
+                            .mapToLong(end -> {
+                                OffsetAndMetadata position = positions.get(end.getKey());
+                                long from = Math.max(oldest.getOrDefault(end.getKey(), 0L),
+                                    position == null ? 0 : position.offset());
+                                return Math.max(0, end.getValue() - from);
+                            })
+                            .sum())));
     }
 
     /**

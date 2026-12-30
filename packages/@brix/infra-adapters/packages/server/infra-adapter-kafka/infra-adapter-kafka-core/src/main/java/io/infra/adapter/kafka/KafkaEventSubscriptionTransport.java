@@ -9,17 +9,24 @@ package io.infra.adapter.kafka;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.CooperativeStickyAssignor;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.serialization.StringDeserializer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 
 import tools.jackson.databind.ObjectMapper;
@@ -38,6 +45,11 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
  * (Kafka design §14 K15). Plugins never see any of it.</p>
  */
 public final class KafkaEventSubscriptionTransport implements EventSubscriptionTransport, AutoCloseable {
+
+    private static final Logger log = LoggerFactory.getLogger(KafkaEventSubscriptionTransport.class);
+
+    /** How long a look at the messages waits for what Kafka tells of the subscriptions; it gives up itself after three. */
+    private static final Duration COUNTING = Duration.ofSeconds(2);
 
     private final KafkaEventBroker broker;
     private final KafkaEventTopics topics;
@@ -133,6 +145,24 @@ public final class KafkaEventSubscriptionTransport implements EventSubscriptionT
     @Override
     public void release(ConsumedSubscription subscription, String eventId) {
         parking.release(subscription, eventId);
+    }
+
+    @Override
+    public CompletionStage<Map<String, Long>> unfinished(Collection<ConsumedSubscription> subscriptions) {
+        Map<String, Long> counts = new ConcurrentHashMap<>();
+        CompletableFuture<?>[] answers = subscriptions.stream()
+            .map(subscription -> broker.unfinished(subscription).handle((count, failure) -> {
+                if (failure != null) {
+                    log.debug("event=kafka.unfinished_not_told subscription={}", subscription.name(), failure);
+                } else {
+                    count.ifPresent(known -> counts.put(subscription.name(), known));
+                }
+                return null;
+            }).toCompletableFuture())
+            .toArray(CompletableFuture[]::new);
+        // A group or a partition whose broker is slow keeps nobody from what the others have told by then.
+        return CompletableFuture.allOf(answers).completeOnTimeout(null, COUNTING.toMillis(), TimeUnit.MILLISECONDS)
+            .thenApply(answered -> Map.copyOf(counts));
     }
 
     @Override

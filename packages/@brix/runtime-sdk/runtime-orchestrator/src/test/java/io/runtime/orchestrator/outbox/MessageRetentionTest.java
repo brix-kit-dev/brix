@@ -181,7 +181,7 @@ class MessageRetentionTest {
 
     private MessageRetention retention(Expiring outbox, Expiring inbox, Expiring idempotency) {
         OutboxStoreRegistry outboxes = () -> Map.of("platform_tenant_outbox", outbox.asOutbox());
-        EventInboxStore inboxes = new EventInboxStore() {
+        EventInboxStore inboxes = new TestStores.Inbox() {
             @Override
             public boolean insertProcessed(String ownerId, String handlerId, CanonicalOutboxMessage message) {
                 throw new UnsupportedOperationException("the retention only cleans");

@@ -18,6 +18,7 @@ package io.infra.adapter.persistence.jpa;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -61,9 +62,7 @@ final class JdbcEventInboxStore implements EventInboxStore {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("The inbox of " + ownerId + " is written only inside the owner's transaction");
         }
-        String table = owners.inboxOf(ownerId)
-            .filter(name -> TABLE.matcher(name).matches())
-            .orElseThrow(() -> new IllegalStateException(ownerId + " declares no data.inbox for its deliveries"));
+        String table = inboxOf(ownerId);
         Timestamp now = Timestamp.from(clock.instant());
         // Without ON CONFLICT a duplicate would abort the whole transaction on PostgreSQL.
         return jdbc.update("INSERT INTO " + table + " (handler_id, message_id, message_kind, message_type, schema_version,"
@@ -71,6 +70,21 @@ final class JdbcEventInboxStore implements EventInboxStore {
                 + " ON CONFLICT DO NOTHING",
             handlerId, message.eventId(), message.messageKind(), message.messageType(), message.schemaVersion(),
             message.tenantId(), now, now) > 0;
+    }
+
+    @Override
+    public Optional<OffsetDateTime> processedAt(String ownerId, String handlerId, String eventId) {
+        return jdbc.query("SELECT processed_at FROM " + inboxOf(ownerId) + " WHERE handler_id = ? AND message_id = ?",
+            row -> row.next()
+                ? Optional.of(OffsetDateTime.ofInstant(row.getTimestamp(1).toInstant(), ZoneOffset.UTC))
+                : Optional.<OffsetDateTime>empty(),
+            handlerId, eventId);
+    }
+
+    private String inboxOf(String ownerId) {
+        return owners.inboxOf(ownerId)
+            .filter(name -> TABLE.matcher(name).matches())
+            .orElseThrow(() -> new IllegalStateException(ownerId + " declares no data.inbox for its deliveries"));
     }
 
     @Override

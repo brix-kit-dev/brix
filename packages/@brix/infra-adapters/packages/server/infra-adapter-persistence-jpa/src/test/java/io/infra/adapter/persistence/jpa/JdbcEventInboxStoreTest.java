@@ -96,6 +96,18 @@ class JdbcEventInboxStoreTest {
     }
 
     @Test
+    void anInboxTellsWhenAnEventReachedAHandler() {
+        delivered("projection.v1", "event-5");
+
+        assertThat(inbox.processedAt("test-owner", "projection.v1", "event-5"))
+            .contains(OffsetDateTime.parse("2026-10-28T09:00:00Z"));
+        assertThat(inbox.processedAt("test-owner", "audit.v1", "event-5")).as("another handler").isEmpty();
+        assertThat(inbox.processedAt("test-owner", "projection.v1", "event-6")).as("another event").isEmpty();
+        assertThatThrownBy(() -> inbox.processedAt("unknown-owner", "projection.v1", "event-5"))
+            .isInstanceOf(IllegalStateException.class).hasMessageContaining("data.inbox");
+    }
+
+    @Test
     void theRetentionCleansTheOwnersInboxesAndNoOtherTable() {
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         OffsetDateTime cutoff = OffsetDateTime.parse("2026-10-01T00:00:00Z");

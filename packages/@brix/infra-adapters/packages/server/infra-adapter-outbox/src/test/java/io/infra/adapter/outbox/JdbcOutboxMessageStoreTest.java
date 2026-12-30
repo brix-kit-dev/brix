@@ -43,7 +43,9 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxBacklogSnapshot;
 import io.runtime.orchestrator.outbox.OutboxMessageState;
 import io.runtime.orchestrator.outbox.OutboxMessageStore;
+import io.runtime.orchestrator.outbox.OutboxSearch;
 import io.runtime.orchestrator.outbox.ParkedOutboxMessage;
+import io.runtime.orchestrator.outbox.StoredOutboxMessage;
 
 /**
  * The JDBC outbox store, on H2 in PostgreSQL mode, or on PostgreSQL itself when {@code BRIX_P0_POSTGRES_URL},
@@ -690,6 +692,62 @@ class JdbcOutboxMessageStoreTest {
     }
 
     @Test
+    void messagesAreListedByTheirNumbersTheLastWrittenFirst() {
+        // Message page design §2, root HOST-025. Of two transactions that write at the same moment, the one that gets the
+        // later number may have the earlier time.
+        insert("a", "PENDING", 0, NOW, null, "key-1", NOW.minusSeconds(30));
+        insert("b", "PENDING", 0, NOW, null, "key-2", NOW.minusSeconds(10));
+        insert("c", "PENDING", 0, NOW, null, "key-3", NOW.minusSeconds(20));
+
+        List<StoredOutboxMessage> all = store.latest(new OutboxSearch(null, null, null, null, null), 10);
+
+        assertEquals(List.of("event-c", "event-b", "event-a"), ids(all));
+        assertEquals(List.of("event-c", "event-b"), ids(store.latest(new OutboxSearch(null, null, null, null, null), 2)));
+        assertEquals(List.of("event-a"),
+            ids(store.latest(new OutboxSearch(null, null, null, null, all.get(1).seq()), 10)), "below a number, without it");
+        assertThrows(IllegalArgumentException.class,
+            () -> store.latest(new OutboxSearch(null, null, null, null, null), 0));
+        assertEquals("platform-tenant", store.ownerId());
+    }
+
+    @Test
+    void messagesAreFoundByTypeStatusNumberAndTime() {
+        insertTyped("a", "Placed", "key-1", NOW.minusSeconds(40));
+        insert("b", "IN_FLIGHT", 1, NOW, NOW.plusSeconds(30), "key-2", NOW.minusSeconds(30));
+        insert("c", "PARKED", 5, NOW, null, "key-3", NOW.minusSeconds(20));
+        insert("d", "DISCARDED", 5, NOW, null, "key-4", NOW.minusSeconds(10));
+        jdbcTemplate.update("UPDATE " + table + " SET created_at = occurred_at");
+
+        assertEquals(List.of("event-a"), ids(found("Placed", Set.of(), null, null)));
+        assertEquals(List.of("event-b", "event-a"), ids(found(null, Set.of("PENDING", "IN_FLIGHT"), null, null)));
+        assertEquals(List.of("event-d"), ids(found(null, Set.of("DISCARDED"), null, null)));
+        assertEquals(List.of(), ids(found(null, Set.of("PUBLISHED"), null, null)));
+        assertEquals(List.of("event-c"), ids(found(null, Set.of(), "event-c", null)));
+        assertEquals(List.of("event-b", "event-a"), ids(found(null, Set.of(), null, NOW.minusSeconds(20))),
+            "before a time, without it");
+        assertEquals(List.of(), ids(found("Placed", Set.of("PARKED"), null, null)));
+        assertEquals(List.of(), ids(found("Placed' OR '1'='1", Set.of("PENDING' OR '1'='1"), "x' OR '1'='1", null)));
+    }
+
+    @Test
+    void aListedMessageSaysWhatBecameOfItAndHoldsNoPayload() {
+        insert("a", "PENDING", 0, NOW.minusSeconds(5), null, "a-business-number", NOW.minusSeconds(30));
+        store.claimDue("relay-a", NOW, Duration.ofSeconds(30), 1, Set.of());
+        store.markPublished("relay-a", "a", NOW.plusSeconds(1));
+        jdbcTemplate.update("UPDATE " + table + " SET payload = ?, traceparent = ?, tenant_id = ? WHERE message_id = 'a'",
+            "{\"name\": \"a secret\"}", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01", 9_223_372_036_854_775_807L);
+
+        StoredOutboxMessage listed = store.latest(OutboxSearch.forId("event-a"), 1).get(0);
+
+        assertEquals(new StoredOutboxMessage(listed.seq(), "event-a", "EVENT", "TenantFirstOwnerAccepted", "1.0.0",
+            "platform-tenant", 9_223_372_036_854_775_807L, "PUBLISHED", NOW.minusSeconds(60), NOW.plusSeconds(1),
+            NOW.minusSeconds(5), 1, null, "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"), listed);
+        assertFalse(listed.toString().contains("a-business-number"), listed.toString());
+        assertEquals(Optional.of("{\"name\": \"a secret\"}"), store.payload("event-a"));
+        assertEquals(Optional.empty(), store.payload("a"), "a payload goes by the event id");
+    }
+
+    @Test
     void backlogSnapshotReportsPendingInFlightParkedAndOldestAge() {
         insert("m-6", "PENDING", 0, NOW.minusSeconds(60), null);
         insert("m-7", "IN_FLIGHT", 1, NOW.minusSeconds(20), NOW.plusSeconds(30));
@@ -701,6 +759,21 @@ class JdbcOutboxMessageStoreTest {
         assertEquals(1, snapshot.inFlightCount());
         assertEquals(1, snapshot.parkedCount());
         assertEquals(Duration.ofSeconds(60), snapshot.oldestPendingAge());
+        assertEquals(Duration.ofSeconds(60), snapshot.oldestWaitingAge());
+    }
+
+    @Test
+    void theOldestThatWaitsMayBeOnItsWay() {
+        OffsetDateTime written = NOW.minusSeconds(90);
+        insert("m-1", "IN_FLIGHT", 1, NOW.minusSeconds(20), NOW.plusSeconds(30));
+        jdbcTemplate.update("UPDATE " + table + " SET created_at = ? WHERE message_id = 'm-1'", timestamp(written));
+        assertEquals(Duration.ZERO, store.readBacklog(NOW).oldestPendingAge(), "none is pending");
+        assertEquals(Duration.ofSeconds(90), store.readBacklog(NOW).oldestWaitingAge());
+
+        insert("m-2", "PENDING", 0, NOW.minusSeconds(5), null);
+        jdbcTemplate.update("UPDATE " + table + " SET created_at = ? WHERE message_id = 'm-2'",
+            timestamp(written.minusSeconds(30)));
+        assertEquals(Duration.ofSeconds(120), store.readBacklog(NOW).oldestWaitingAge());
     }
 
     private List<String> claimedAt(OffsetDateTime now) {
@@ -772,6 +845,14 @@ class JdbcOutboxMessageStoreTest {
         } catch (InterruptedException interrupted) {
             throw new AssertionError(interrupted);
         }
+    }
+
+    private List<StoredOutboxMessage> found(String type, Set<String> statuses, String eventId, OffsetDateTime before) {
+        return store.latest(new OutboxSearch(type, statuses, eventId, before, null), 10);
+    }
+
+    private static List<String> ids(List<StoredOutboxMessage> messages) {
+        return messages.stream().map(StoredOutboxMessage::eventId).toList();
     }
 
     private void insert(

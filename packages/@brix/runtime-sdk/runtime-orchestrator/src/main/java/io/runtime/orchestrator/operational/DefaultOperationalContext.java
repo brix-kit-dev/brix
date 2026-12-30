@@ -7,6 +7,7 @@
 package io.runtime.orchestrator.operational;
 
 import java.util.Objects;
+import java.util.Set;
 
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
 
@@ -27,7 +28,7 @@ final class DefaultOperationalContext implements OperationalContext {
             RuntimeOperationalView runtimeView,
             InternalContractBinder internalContracts) {
         this.descriptor = Objects.requireNonNull(descriptor, "descriptor must not be null");
-        this.runtimeView = Objects.requireNonNull(runtimeView, "runtimeView must not be null");
+        this.runtimeView = new AllowedView(descriptor, Objects.requireNonNull(runtimeView, "runtimeView must not be null"));
         this.internalContracts = Objects.requireNonNull(internalContracts, "internalContracts must not be null");
     }
 
@@ -57,5 +58,34 @@ final class DefaultOperationalContext implements OperationalContext {
                 "Operational module privilege is not allowlisted");
         }
         return internalContracts.require(requirement, contractType);
+    }
+
+    /** The host's view, whose messages only a module gets that its descriptor gives the privilege (root BRX-RS-HOST-025). */
+    private record AllowedView(OperationalModuleDescriptor descriptor, RuntimeOperationalView host)
+            implements RuntimeOperationalView {
+
+        @Override
+        public long entryGeneration() {
+            return host.entryGeneration();
+        }
+
+        @Override
+        public boolean ready() {
+            return host.ready();
+        }
+
+        @Override
+        public Set<String> requiredModuleIds() {
+            return host.requiredModuleIds();
+        }
+
+        @Override
+        public RuntimeMessageView messages() {
+            if (!descriptor.privilegeAllowlist().contains(RuntimeMessageView.PRIVILEGE)) {
+                throw new OperationalRuntimeException("runtime_view.privilege_denied", "Operational module '"
+                    + descriptor.identity().moduleId() + "' does not list the privilege " + RuntimeMessageView.PRIVILEGE);
+            }
+            return host.messages();
+        }
     }
 }

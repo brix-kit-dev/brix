@@ -13,6 +13,26 @@ All notable changes to Brix Framework are documented here.
 
 ### ✨ Added
 
+- **A read-only view of the host's messages for platform operational modules** (root BRX-RS-HOST-025, runtime-shell
+  3.8.0). A module that lists `runtime.message-view` under `privileges.allowlist` of its `platform-operational.yaml`
+  gets `context.runtimeView().messages()`, a `RuntimeMessageView`. Without the privilege the call fails with
+  `runtime_view.privilege_denied`; a business plugin does not reach the interface at all.
+  - `overview` tells how many messages wait in their outboxes, are not finished by the modules that take them and have
+    stopped, lists what has stopped with its reason, and pages through the latest messages by type, status, id and time.
+    `way` follows one message from its outbox to each module that takes it, or a command to its result. `content` gives
+    the payload of one message.
+  - The overview and the way hold neither a payload nor a partition key. The content leaves out every value that its
+    schema does not class as `operational`, as one of the identifiers or as `personal-masked`, also a value without a
+    class; a payload whose schema version the host does not have is left out whole.
+  - It sends, replays and discards nothing, joins no consumer group and moves none. While Kafka does not answer, what
+    only Kafka knows is `null`, and the rest is told. A module whose outbox cannot be read is named in `unread`; a database
+    that is out of reach or too slow fails the call with `persistence.unavailable` or `persistence.timeout`. A search or a
+    number that no message can have fails with `runtime_view.search_invalid`.
+  - The module records each look in the platform audit before it gives anything of it away.
+  - Code that makes a `HostRuntimeOperationalView` itself hands it a `RuntimeMessageView`, too. Authors of an
+    `OutboxMessageStore` of their own implement `ownerId`, `latest` and `payload`, and give `OutboxBacklogSnapshot` the
+    `oldestWaitingAge`; authors of an `EventInboxStore` implement `processedAt`. A transport that does not implement
+    `EventSubscriptionTransport.unfinished` tells no numbers.
 - **One event and command chain for every plugin.** Integration events and commands travel the same path: the
   publisher's outbox, the relay, Kafka, and the subscriber's inbox. Everything is declared in
   `META-INF/brix/plugin-manifest.yaml`. See [Events and Commands](../guides/events-and-commands.md).

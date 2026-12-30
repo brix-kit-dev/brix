@@ -7,10 +7,13 @@
 package io.runtime.orchestrator.event;
 
 import java.time.Duration;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 
@@ -88,6 +91,19 @@ public interface EventSubscriptionTransport {
      * @param eventId the event id, as listed
      */
     void release(ConsumedSubscription subscription, String eventId);
+
+    /**
+     * Asks the broker how many messages each subscription has not finished, for the operational message view (root
+     * BRX-RS-HOST-025). Nobody joins the subscription for it, and nothing moves where it stands. That is at the first
+     * message it has not finished; it may have finished later ones, so the number is the most there can be.
+     *
+     * @param subscriptions the subscriptions
+     * @return the numbers by subscription name, within two seconds or so; a subscription the broker has not told of by then
+     *     is left out, and takes none of the others with it. The default is for a transport that cannot tell of any
+     */
+    default CompletionStage<Map<String, Long>> unfinished(Collection<ConsumedSubscription> subscriptions) {
+        return CompletableFuture.completedFuture(Map.of());
+    }
 
     /**
      * How long the broker keeps a published message for subscriptions that have not consumed it yet (Kafka design

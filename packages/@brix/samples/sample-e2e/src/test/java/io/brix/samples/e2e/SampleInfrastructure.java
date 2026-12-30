@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -33,10 +34,12 @@ import java.util.function.BooleanSupplier;
 
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
+import org.apache.kafka.clients.admin.GroupListing;
 import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -119,6 +122,51 @@ final class SampleInfrastructure implements BeforeAllCallback {
             if (kafka != null) {
                 kafka.destroy();
             }
+        }
+    }
+
+    /** Stops the broker for good, as an outage that the host lives through; the class ends without it. */
+    void stopKafka() {
+        kafka.destroy();
+        kafka = null;
+    }
+
+    /** Where every consumer group stands, and where every topic ends. */
+    Map<String, Object> positions() throws Exception {
+        try (Admin admin = Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBrokersAsString()))) {
+            Map<String, Object> positions = new TreeMap<>();
+            for (GroupListing group : admin.listGroups().all().get(WAIT.toSeconds(), TimeUnit.SECONDS)) {
+                positions.put("group " + group.groupId(), admin.listConsumerGroupOffsets(group.groupId())
+                    .partitionsToOffsetAndMetadata().get(WAIT.toSeconds(), TimeUnit.SECONDS));
+            }
+            Map<TopicPartition, OffsetSpec> ends = new HashMap<>();
+            admin.describeTopics(admin.listTopics().names().get(WAIT.toSeconds(), TimeUnit.SECONDS)).allTopicNames()
+                .get(WAIT.toSeconds(), TimeUnit.SECONDS).forEach((topic, described) -> described.partitions()
+                    .forEach(each -> ends.put(new TopicPartition(topic, each.partition()), OffsetSpec.latest())));
+            admin.listOffsets(ends).all().get(WAIT.toSeconds(), TimeUnit.SECONDS)
+                .forEach((partition, end) -> positions.put("end of " + partition, end.offset()));
+            return positions;
+        }
+    }
+
+    /** Whether so many records are parked by now, and every consumer group stands at the end of its topic. */
+    boolean parkedAndAllElseFinished(long parked) {
+        try {
+            Map<String, Object> positions = positions();
+            long parkedByNow = 0;
+            for (Map.Entry<String, Object> each : positions.entrySet()) {
+                if (each.getKey().startsWith("end of " + topic("brix.parked."))) {
+                    parkedByNow += (Long) each.getValue();
+                }
+                if (each.getValue() instanceof Map<?, ?> group && !group.entrySet().stream().allMatch(stands ->
+                        stands.getValue() instanceof OffsetAndMetadata at
+                            && positions.get("end of " + stands.getKey()).equals(at.offset()))) {
+                    return false;
+                }
+            }
+            return parkedByNow == parked;
+        } catch (Exception notTold) {
+            throw new IllegalStateException(notTold);
         }
     }
 

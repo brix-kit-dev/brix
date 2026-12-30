@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/sample-orders/sample-order-placed/1.1.0",
+  "title": "SampleMessageViewEndToEndTest: a later version, only in these tests, that names who ordered",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tenantId", "orderId", "customer", "note"],
+  "properties": {
+    "tenantId": { "type": "integer", "x-brix-classification": "internal-identifier" },
+    "orderId": { "type": "string", "maxLength": 32, "x-brix-classification": "internal-identifier" },
+    "customer": { "type": "string", "maxLength": 64, "x-brix-classification": "personal" },
+    "note": { "type": "string", "maxLength": 64 }
+  }
+}

@@ -42,6 +42,7 @@ import io.runtime.orchestrator.external.JdkExternalHttpTransport;
 import io.runtime.orchestrator.internalcontract.InternalContractBinder;
 import io.runtime.orchestrator.internalcontract.TestInternalContracts;
 import io.runtime.orchestrator.operational.OperationalModuleRuntimeManager;
+import io.runtime.orchestrator.operational.RuntimeMessageView;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.query.QueryRuntime;
 import io.runtime.orchestrator.task.TaskProperties;
@@ -149,9 +150,14 @@ public final class TestPluginRuntimes {
         return host(plugins, dispatcher, reason -> { });
     }
 
+    /** What the operational modules see of a host whose messages nobody looks at. */
+    public static HostRuntimeOperationalView view(Collection<String> required) {
+        return new HostRuntimeOperationalView(required, mock(RuntimeMessageView.class));
+    }
+
     private static HostBootstrapCoordinator host(PluginRuntimeManager plugins, PluginEndpointDispatcher dispatcher,
             RuntimeShellFatalAction end) {
-        HostRuntimeOperationalView view = new HostRuntimeOperationalView(List.of());
+        HostRuntimeOperationalView view = view(List.of());
         return new HostBootstrapCoordinator(plugins, new OperationalModuleRuntimeManager(List::of, List::of,
             TestInternalContracts.binder(new DefaultCapabilityRegistry()), view, List.of()), dispatcher, view,
             end, ModuleMetrics.NOOP);

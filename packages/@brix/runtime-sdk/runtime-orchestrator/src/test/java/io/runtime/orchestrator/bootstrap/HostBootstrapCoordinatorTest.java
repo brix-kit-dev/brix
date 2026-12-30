@@ -299,7 +299,7 @@ class HostBootstrapCoordinatorTest {
             registry,
             List.of());
         HostRuntimeOperationalView runtimeView =
-            new HostRuntimeOperationalView(List.of("runtime-test-operational"));
+            TestPluginRuntimes.view(List.of("runtime-test-operational"));
         OperationalModuleRuntimeManager operational = new OperationalModuleRuntimeManager(
             discovery,
             List::of,

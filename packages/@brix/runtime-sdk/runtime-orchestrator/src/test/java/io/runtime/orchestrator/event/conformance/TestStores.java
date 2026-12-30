@@ -33,7 +33,9 @@ import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.outbox.OutboxBacklogSnapshot;
 import io.runtime.orchestrator.outbox.OutboxMessageState;
 import io.runtime.orchestrator.outbox.OutboxMessageStore;
+import io.runtime.orchestrator.outbox.OutboxSearch;
 import io.runtime.orchestrator.outbox.ParkedOutboxMessage;
+import io.runtime.orchestrator.outbox.StoredOutboxMessage;
 import io.runtime.orchestrator.persistence.OwnerPersistenceProvider;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.orchestrator.plugin.PluginRuntimeManager;
@@ -114,6 +116,21 @@ public final class TestStores {
         }
 
         @Override
+        default String ownerId() {
+            throw unused();
+        }
+
+        @Override
+        default List<StoredOutboxMessage> latest(OutboxSearch search, int limit) {
+            throw unused();
+        }
+
+        @Override
+        default Optional<String> payload(String eventId) {
+            throw unused();
+        }
+
+        @Override
         default boolean discardParked(String eventId, OffsetDateTime now) {
             throw unused();
         }
@@ -132,6 +149,11 @@ public final class TestStores {
     /** The owners' inboxes, of which the retention cleans none. */
     @FunctionalInterface
     public interface Inbox extends EventInboxStore {
+
+        @Override
+        default Optional<OffsetDateTime> processedAt(String ownerId, String handlerId, String eventId) {
+            throw unused();
+        }
 
         @Override
         default List<String> tables() {

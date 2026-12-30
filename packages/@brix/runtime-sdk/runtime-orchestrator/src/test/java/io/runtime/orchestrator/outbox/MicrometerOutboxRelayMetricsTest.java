@@ -25,9 +25,9 @@ class MicrometerOutboxRelayMetricsTest {
         OutboxRelayMetricsFactory factory = MicrometerOutboxRelayMetrics.factory(() -> registry);
 
         factory.forOutbox("platform_tenant_outbox")
-            .recordBacklog(new OutboxBacklogSnapshot(3, 1, 2, Duration.ofSeconds(90)));
+            .recordBacklog(new OutboxBacklogSnapshot(3, 1, 2, Duration.ofSeconds(90), Duration.ofSeconds(300)));
         factory.forOutbox("platform_identity_outbox")
-            .recordBacklog(new OutboxBacklogSnapshot(0, 0, 0, Duration.ZERO));
+            .recordBacklog(new OutboxBacklogSnapshot(0, 0, 0, Duration.ZERO, Duration.ZERO));
 
         assertEquals(3, rows("platform_tenant_outbox", "pending"));
         assertEquals(1, rows("platform_tenant_outbox", "in_flight"));
@@ -64,7 +64,7 @@ class MicrometerOutboxRelayMetricsTest {
         OutboxRelayMetrics first = factory.forOutbox("platform_tenant_outbox");
 
         OutboxRelayMetrics again = factory.forOutbox("platform_tenant_outbox");
-        again.recordBacklog(new OutboxBacklogSnapshot(0, 0, 4, Duration.ZERO));
+        again.recordBacklog(new OutboxBacklogSnapshot(0, 0, 4, Duration.ZERO, Duration.ZERO));
 
         assertSame(first, again);
         assertEquals(4, rows("platform_tenant_outbox", "parked"));

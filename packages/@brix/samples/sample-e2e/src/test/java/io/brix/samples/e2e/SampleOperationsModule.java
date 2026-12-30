@@ -22,6 +22,7 @@ import io.brix.samples.orders.internal.SampleOrderAdministrationException;
 import io.runtime.orchestrator.operational.OperationalBootstrapContext;
 import io.runtime.orchestrator.operational.OperationalContext;
 import io.runtime.orchestrator.operational.PlatformOperationalModule;
+import io.runtime.orchestrator.operational.RuntimeMessageView;
 import io.runtime.sdk.plugin.BrixHealth;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
@@ -42,6 +43,9 @@ public final class SampleOperationsModule implements PlatformOperationalModule {
     /** Makes the handler work this long after the owner committed, so that it can answer after its deadline. */
     static final AtomicReference<Duration> PAUSE_AFTER_THE_WRITE = new AtomicReference<>(Duration.ZERO);
 
+    /** The view of the host's messages, which the module gets since its descriptor lists the privilege for it. */
+    static final AtomicReference<RuntimeMessageView> MESSAGES = new AtomicReference<>();
+
     private static final String ADJUST_QUANTITY = "sample-operations.adjust-quantity.v1";
 
     @Override
@@ -52,6 +56,7 @@ public final class SampleOperationsModule implements PlatformOperationalModule {
 
     @Override
     public void onStart(OperationalContext context) {
+        MESSAGES.set(context.runtimeView().messages());
     }
 
     @Override

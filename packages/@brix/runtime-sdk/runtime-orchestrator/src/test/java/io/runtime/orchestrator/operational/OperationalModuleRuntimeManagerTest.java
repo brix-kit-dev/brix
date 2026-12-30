@@ -10,11 +10,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -38,6 +40,7 @@ import io.runtime.orchestrator.internalcontract.InternalContractBinder;
 import io.runtime.orchestrator.internalcontract.TestInternalContracts;
 import io.runtime.orchestrator.invocation.Undeclared;
 import io.runtime.orchestrator.persistence.RecordingPersistence;
+import io.runtime.orchestrator.plugin.TestPluginRuntimes;
 import io.runtime.orchestrator.plugin.TestRanges;
 import io.runtime.sdk.internalcontract.InternalContractProvider;
 import io.runtime.sdk.plugin.BrixHealth;
@@ -462,7 +465,7 @@ class OperationalModuleRuntimeManagerTest {
             () -> List.of(discovered),
             List::of,
             contracts,
-            new HostRuntimeOperationalView(List.of("replaying-test")),
+            TestPluginRuntimes.view(List.of("replaying-test")),
             List.of("replaying-test"));
     }
 
@@ -512,6 +515,87 @@ class OperationalModuleRuntimeManagerTest {
             descriptor,
             provider.getClass().getProtectionDomain().getCodeSource().getLocation());
         return manager(() -> List.of(discovered), List.of("typed-test"));
+    }
+
+    @Test
+    void onlyAModuleThatListsThePrivilegeGetsTheViewOfTheMessages() {
+        // Root BRX-RS-HOST-025 item 1: a privilege that platform-operational.yaml does not name is refused.
+        RuntimeMessageView messages = mock(RuntimeMessageView.class);
+        List<RuntimeMessageView> given = new ArrayList<>();
+
+        startLookingAtTheMessages(Set.of("runtime.message-view"), messages, given);
+        assertEquals(List.of(messages), given);
+
+        for (Set<String> others : List.of(Set.<String>of(),
+                Set.of("runtime.message-views", "RUNTIME.MESSAGE-VIEW", "*"))) {
+            assertEquals("runtime_view.privilege_denied", assertThrows(OperationalRuntimeException.class,
+                () -> startLookingAtTheMessages(others, messages, given)).diagnosticCode());
+        }
+        assertEquals(1, given.size(), "a module that is refused gets nothing, and does not start");
+    }
+
+    /** Starts a module that takes the view of the messages when its endpoint's handler is created. */
+    private static void startLookingAtTheMessages(Set<String> privileges, RuntimeMessageView messages,
+            List<RuntimeMessageView> given) {
+        var endpoint = new OperationalModuleDescriptor.EndpointDeclaration("runtime.status.v1", "GET",
+            "/api/platform/runtime/status", "runtime.status", TestEndpointAccessPolicies.platform("platform:runtime:read"),
+            new EndpointContract("brix://schemas/test-endpoints/no-request/1.0.0",
+                "brix://schemas/test-endpoints/thing/1.0.0", 200));
+        var descriptor = new OperationalModuleDescriptor(
+            new OperationalModuleIdentity("looking-test", "3.2.0", "runtime-tests"), TestRanges.RUNTIME, List.of(),
+            List.of(), privileges, Map.of(endpoint.endpointId(), endpoint), Map.of());
+        PlatformOperationalModule module = new PlatformOperationalModule() {
+            @Override
+            public void configure(OperationalBootstrapContext bootstrap) {
+                bootstrap.bindEndpointHandlerFactory("runtime.status", context -> {
+                    given.add(context.runtimeView().messages());
+                    return new CloseableEndpoint(new ArrayList<>(), "endpoint");
+                });
+            }
+
+            @Override
+            public void onStart(OperationalContext context) {
+            }
+
+            @Override
+            public void onStop() {
+            }
+
+            @Override
+            public io.runtime.sdk.plugin.BrixHealth health() {
+                return io.runtime.sdk.plugin.BrixHealth.up();
+            }
+        };
+        var discovered = new ServiceLoaderOperationalModuleDiscovery.DiscoveredOperationalModule(module, descriptor,
+            module.getClass().getProtectionDomain().getCodeSource().getLocation());
+        OperationalModuleRuntimeManager manager = new OperationalModuleRuntimeManager(() -> List.of(discovered),
+            List::of, TestInternalContracts.binder(new DefaultCapabilityRegistry()),
+            new HostRuntimeOperationalView(List.of("looking-test"), messages), List.of("looking-test"));
+        manager.prepare();
+        manager.startPrepared();
+    }
+
+    @Test
+    void aViewThatDoesNotSpeakOfMessagesGivesThemToNobody() {
+        RuntimeOperationalView silent = new RuntimeOperationalView() {
+            @Override
+            public long entryGeneration() {
+                return 1;
+            }
+
+            @Override
+            public boolean ready() {
+                return true;
+            }
+
+            @Override
+            public Set<String> requiredModuleIds() {
+                return Set.of();
+            }
+        };
+
+        assertEquals("runtime_view.privilege_denied",
+            assertThrows(OperationalRuntimeException.class, silent::messages).diagnosticCode());
     }
 
     @Test
@@ -579,7 +663,7 @@ class OperationalModuleRuntimeManagerTest {
             () -> List.of(discovered),
             () -> List.of(first, second),
             TestInternalContracts.binder(registry),
-            new HostRuntimeOperationalView(List.of("provider-duplicate")),
+            TestPluginRuntimes.view(List.of("provider-duplicate")),
             List.of("provider-duplicate"));
 
         OperationalRuntimeException failure =
@@ -625,7 +709,7 @@ class OperationalModuleRuntimeManagerTest {
             () -> List.of(discovered),
             () -> List.of(provider),
             TestInternalContracts.binder(registry),
-            new HostRuntimeOperationalView(List.of("provider-owner-capability")),
+            TestPluginRuntimes.view(List.of("provider-owner-capability")),
             List.of("provider-owner-capability"));
 
         var states = manager.prepare();
@@ -685,7 +769,7 @@ class OperationalModuleRuntimeManagerTest {
             () -> List.of(discovered),
             () -> List.of(provider),
             TestInternalContracts.binder(registry, persistence),
-            new HostRuntimeOperationalView(List.of("provider-owner-capability")),
+            TestPluginRuntimes.view(List.of("provider-owner-capability")),
             List.of("provider-owner-capability"));
 
         OperationalRuntimeException refused = assertThrows(OperationalRuntimeException.class, manager::prepare);
@@ -704,7 +788,7 @@ class OperationalModuleRuntimeManagerTest {
             discovery,
             List::of,
             TestInternalContracts.binder(registry),
-            new HostRuntimeOperationalView(required),
+            TestPluginRuntimes.view(required),
             required);
     }
 
