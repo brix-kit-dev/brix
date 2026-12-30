@@ -21,6 +21,7 @@ export * from './constants';
 export * from './types';
 export * from './ui-manifest';
 export { I18N_NAMESPACE, I18N_KEYS, makeT, type I18nTuple } from './i18n';
+export { PLATFORM_ADMIN_ZH_CN } from './locales/zh-CN';
 export {
   createPlatformAdminMenuEntries,
   createPlatformAdminRouteSnapshot,

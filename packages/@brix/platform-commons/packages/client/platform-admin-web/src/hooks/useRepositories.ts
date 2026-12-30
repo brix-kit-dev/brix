@@ -21,11 +21,13 @@ import {
   createPlatformAuditRepository,
   createPlatformBootstrapRepository,
   createPlatformLicenseRepository,
+  createPlatformMessageRepository,
   createPlatformTenantRepository,
   type PlatformAdminRepository,
   type PlatformAuditRepository,
   type PlatformBootstrapRepository,
   type PlatformLicenseRepository,
+  type PlatformMessageRepository,
   type PlatformTenantRepository,
 } from '../repositories';
 
@@ -34,6 +36,7 @@ export interface PlatformAdminRepositoryBundle {
   admin: PlatformAdminRepository;
   audit: PlatformAuditRepository;
   license: PlatformLicenseRepository;
+  message: PlatformMessageRepository;
   tenant: PlatformTenantRepository;
 }
 
@@ -48,6 +51,7 @@ export function useRepositories(): PlatformAdminRepositoryBundle {
       admin: createPlatformAdminRepository(cap),
       audit: createPlatformAuditRepository(cap),
       license: createPlatformLicenseRepository(cap),
+      message: createPlatformMessageRepository(cap),
       tenant: createPlatformTenantRepository(cap),
     };
   }, [http]);

@@ -27,8 +27,12 @@ const BARE_STATUS = /^HTTP \d{3}\b/;
  * What a page says of a request that failed. An answer names a stable code, and one of the runtime the call's trace as
  * well, by which an operator finds the call in the log; its message is for them, too. What the web host has said of the
  * failure in words stays: it knows more, such as that the session is another one by now.
+ *
+ * @param own what this page says of a code that means something of its own here
  */
-export function failureText(failure: unknown, tt: (text: I18nTuple) => string): string {
+export function failureText(
+  failure: unknown, tt: (text: I18nTuple) => string, own: Readonly<Record<string, I18nTuple>> = {},
+): string {
   const { name, message = '', status = 0, response } = (failure ?? {}) as {
     name?: string; message?: string; status?: number; response?: unknown;
   };
@@ -41,7 +45,7 @@ export function failureText(failure: unknown, tt: (text: I18nTuple) => string): 
   const answer = (response ?? {}) as { errorCode?: string; code?: string; traceId?: string };
   // The runtime's name for it, and the host's own.
   const code = answer.errorCode ?? answer.code;
-  const known = code === undefined ? undefined : BY_CODE[code];
+  const known = code === undefined ? undefined : own[code] ?? BY_CODE[code];
   if (known) {
     return tt(known);
   }

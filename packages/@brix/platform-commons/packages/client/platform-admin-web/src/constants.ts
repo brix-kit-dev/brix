@@ -169,6 +169,7 @@ export const PLATFORM_ADMIN_ROUTES = Object.freeze({
   DASHBOARD: '/platform',
   ADMINS: '/platform/admins',
   AUDIT: '/platform/audit',
+  MESSAGES: '/platform/messages',
   LICENSE: '/platform/license',
   TENANTS: '/platform/tenants',
   ACCOUNT_SECURITY: '/platform/me/security',
@@ -196,6 +197,9 @@ export const PLATFORM_ADMIN_API = Object.freeze({
   ADMIN_RESET_PASSWORD: (id: string | number) =>
     `/platform/admins/${id}/reset-password`,
   AUDIT_LOGS: '/platform/audit-logs',
+  MESSAGES: '/platform/messages',
+  MESSAGE: (id: string) => `/platform/messages/${encodeURIComponent(id)}`,
+  MESSAGE_PAYLOAD: (id: string) => `/platform/messages/${encodeURIComponent(id)}/payload`,
   LICENSE_QUOTA: '/platform/license/quota',
   TENANTS: '/platform/tenants',
   TENANT_STATUS: (id: string | number) => `/platform/tenants/${id}/status`,

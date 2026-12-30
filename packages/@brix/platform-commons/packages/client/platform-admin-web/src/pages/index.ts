@@ -17,6 +17,8 @@ export {
 } from './ResetPasswordDialog';
 export { AccountSecurityPage, type AccountSecurityPageProps } from './AccountSecurityPage';
 export { AuditLogPage } from './AuditLogPage';
+export { PlatformMessagesPage } from './PlatformMessagesPage';
+export { PlatformMessageDialog, type PlatformMessageDialogProps } from './PlatformMessageDialog';
 export { LicenseQuotaPage } from './LicenseQuotaPage';
 export { PlatformTenantListPage } from './PlatformTenantListPage';
 export {

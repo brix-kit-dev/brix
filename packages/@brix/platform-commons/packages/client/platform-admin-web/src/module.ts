@@ -34,6 +34,7 @@ import { LicenseQuotaPage } from './pages/LicenseQuotaPage';
 import { PlatformBootstrapPage } from './pages/PlatformBootstrapPage';
 import { PlatformBootstrapSentPage } from './pages/PlatformBootstrapSentPage';
 import { PlatformDashboardPage } from './pages/PlatformDashboardPage';
+import { PlatformMessagesPage } from './pages/PlatformMessagesPage';
 import { PlatformTenantListPage } from './pages/PlatformTenantListPage';
 import { SuperAdminListPage } from './pages/SuperAdminListPage';
 import {
@@ -277,6 +278,8 @@ function componentFor(componentExport: PlatformAdminRouteComponentExport): Compo
       return PlatformBootstrapSentPage;
     case 'PlatformDashboardPage':
       return PlatformDashboardPage;
+    case 'PlatformMessagesPage':
+      return PlatformMessagesPage;
     case 'PlatformTenantListPage':
       return PlatformTenantListPage;
     case 'SuperAdminListPage':

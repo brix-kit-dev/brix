@@ -241,3 +241,107 @@ export interface CreateFirstOwnerInvitationRequest {
 export interface ResendFirstOwnerInvitationRequest {
   locale?: string;
 }
+
+/* ======================================================================== *
+ * Messages between modules (super-admin BRX-SA-OWNER-006). Numbers of messages
+ * and tenants are text: a JavaScript number would change the last digits. A
+ * member that is not there has no value now; it does not mean 0.
+ * ======================================================================== */
+
+/** An event, or a command that asks one other module to do something. */
+export type PlatformMessageKind = 'EVENT' | 'COMMAND';
+
+/** How far a message has come: not at Kafka yet, at Kafka, could not be sent, or given up by an operator. */
+export type PlatformMessageStatus = 'WAITING' | 'SENT' | 'PARKED' | 'DISCARDED';
+
+export interface PlatformMessageDto {
+  messageId: string;
+  kind: PlatformMessageKind;
+  messageType: string;
+  /** The module that sent it. */
+  publisher: string;
+  /** Not there for a message of the platform. */
+  tenantId?: string;
+  writtenAt: string;
+  status: PlatformMessageStatus;
+  sentAt?: string;
+  /** When it was parked or discarded. */
+  stoppedAt?: string;
+  attempts: number;
+  reasonCode?: string;
+  traceId?: string;
+}
+
+export interface PlatformMessageSubscriptionDto {
+  moduleId: string;
+  kind: PlatformMessageKind;
+  messageType: string;
+  /** At most: while one is not finished, those after it count as well. Not there while Kafka does not tell. */
+  unfinished?: number;
+  /** Not there while the host does not know it. */
+  parked?: number;
+}
+
+export interface PlatformStoppedMessageDto {
+  /** In the outbox of the module that sends it, or at a module that takes it. */
+  place: 'OUTBOX' | 'SUBSCRIPTION';
+  moduleId: string;
+  /** Not there for a record at Kafka that is no message. */
+  messageId?: string;
+  messageType?: string;
+  tenantId?: string;
+  reasonCode?: string;
+  attempts: number;
+  since: string;
+}
+
+export interface PlatformMessageOverviewDto {
+  readAt: string;
+  /** Each number is there only while the host knows it of every module. */
+  backlog: {
+    waiting?: number;
+    waitingSince?: string;
+    unfinished?: number;
+    parkedInOutboxes?: number;
+    parkedAtSubscriptions?: number;
+  };
+  subscriptions: PlatformMessageSubscriptionDto[];
+  stopped: PlatformStoppedMessageDto[];
+  messages: PlatformMessageDto[];
+  /** Asks for the page after this one, as `olderThan`; not there after the last one. */
+  older?: string;
+  messageTypes: string[];
+  /** The modules whose outbox could not be read: what waits there is not in the answer. */
+  unread: string[];
+}
+
+/** Which messages the list holds; the numbers above it are always about all. */
+export interface PlatformMessageQuery {
+  messageType?: string;
+  status?: PlatformMessageStatus;
+  messageId?: string;
+  /** ISO-8601 with an offset. */
+  writtenBefore?: string;
+  olderThan?: string;
+}
+
+/** What a module did with a message. RECORDED does not say that it succeeded: a discarded event leaves a record, too. */
+export type PlatformMessageHandling =
+  | 'RECORDED' | 'SUCCEEDED' | 'DUPLICATE' | 'CONFLICT' | 'REJECTED' | 'DISCARDED' | 'PARKED' | 'NONE' | 'UNKNOWN';
+
+export interface PlatformMessageWayDto {
+  message: PlatformMessageDto;
+  subscribers: Array<{
+    moduleId: string;
+    handling: PlatformMessageHandling;
+    at?: string;
+    reasonCode?: string;
+    attempts: number;
+  }>;
+}
+
+/** What a message says: JSON text in pieces, to show as they are. A piece is text, or stands for a value not shown. */
+export interface PlatformMessagePayloadDto {
+  messageId: string;
+  parts: Array<{ text?: string; masked?: string }>;
+}

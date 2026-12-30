@@ -4,8 +4,21 @@ All notable changes to this package are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- The page of the host's messages, `/platform/messages` (`PLATFORM_ADMIN_ROUTES.MESSAGES`), with an entry in the menu and
+  a card on the first page for who holds `platform:message:read`: how many messages wait and have stopped, what each
+  module has before it, the latest messages by type, status, id and time, and one message on its way to the modules that
+  take it. What a message says takes a click of its own and `platform:message:read-payload`; it is shown as the text the
+  server gives, and where the server left a value out the page says so. The page changes nothing and asks again only when
+  somebody does: each look is in the platform audit.
+- `PLATFORM_ADMIN_ZH_CN`, the Chinese texts of that page and of the errors, for a host to hand to its i18n capability.
+  Without it they are in English, as the other pages are.
+
 ### Changed
 
+- The audit log names the first tenant of a record that concerns many, says how many more there are, and unfolds them:
+  one look at messages may see those of a hundred.
 - The pages say in words what has become of a request that failed, with the error's code and, if the answer names it, the
   trace that an operator finds it by in the log, or with what to do when the person can put it right. They showed the
   status only, such as `HTTP 404`.

@@ -74,6 +74,16 @@ export function PlatformDashboardPage(): JSX.Element {
       permission: PLATFORM_ADMIN_PERMISSIONS.AUDIT_READ,
     },
     {
+      key: 'messages',
+      label: tt(I18N_KEYS.dashboard.cardMessages),
+      area: tt(I18N_KEYS.dashboard.cardMessagesArea),
+      description: tt(I18N_KEYS.dashboard.cardMessagesDescription),
+      route: PLATFORM_ADMIN_ROUTES.MESSAGES,
+      icon: 'mail',
+      tone: 'info',
+      permission: PLATFORM_ADMIN_PERMISSIONS.MESSAGE_READ,
+    },
+    {
       key: 'license',
       label: tt(I18N_KEYS.dashboard.cardLicense),
       area: tt(I18N_KEYS.dashboard.cardLicenseArea),

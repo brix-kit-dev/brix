@@ -38,6 +38,7 @@ export type PlatformAdminRouteComponentExport =
   | 'PlatformBootstrapPage'
   | 'PlatformBootstrapSentPage'
   | 'PlatformDashboardPage'
+  | 'PlatformMessagesPage'
   | 'PlatformTenantListPage'
   | 'SuperAdminListPage';
 
@@ -119,6 +120,7 @@ export const PLATFORM_ADMIN_ROUTE_COMPONENT_EXPORTS = Object.freeze([
   'PlatformBootstrapPage',
   'PlatformBootstrapSentPage',
   'PlatformDashboardPage',
+  'PlatformMessagesPage',
   'PlatformTenantListPage',
   'SuperAdminListPage',
 ] as const);
@@ -210,6 +212,14 @@ export const PLATFORM_ADMIN_UI_MANIFEST = Object.freeze({
       permissionId: PLATFORM_ADMIN_PERMISSIONS.AUDIT_READ,
       description: 'Read platform audit events',
     },
+    {
+      permissionId: PLATFORM_ADMIN_PERMISSIONS.MESSAGE_READ,
+      description: 'See how far the messages between modules have come',
+    },
+    {
+      permissionId: PLATFORM_ADMIN_PERMISSIONS.MESSAGE_READ_PAYLOAD,
+      description: 'See what one message says',
+    },
   ],
   routes: [
     {
@@ -291,6 +301,19 @@ export const PLATFORM_ADMIN_UI_MANIFEST = Object.freeze({
       referrerPolicy: 'strict-origin-when-cross-origin',
     },
     {
+      routeId: 'platform-admin.messages',
+      pageId: 'platform-admin:messages',
+      path: PLATFORM_ADMIN_ROUTES.MESSAGES,
+      title: '消息',
+      componentExport: 'PlatformMessagesPage',
+      guardPolicy: 'platform-authenticated',
+      authContext: 'platform',
+      tenantContext: 'forbidden',
+      permissions: [PLATFORM_ADMIN_PERMISSIONS.MESSAGE_READ],
+      requiredHostCapabilities: PLATFORM_ADMIN_REQUIRED_HOST_CAPABILITIES,
+      referrerPolicy: 'strict-origin-when-cross-origin',
+    },
+    {
       routeId: 'platform-admin.license',
       pageId: 'platform-admin:license',
       path: PLATFORM_ADMIN_ROUTES.LICENSE,
@@ -349,10 +372,18 @@ export const PLATFORM_ADMIN_UI_MANIFEST = Object.freeze({
           permission: PLATFORM_ADMIN_PERMISSIONS.AUDIT_READ,
         },
         {
+          menuId: 'messages',
+          title: '消息',
+          icon: 'mail',
+          order: 4,
+          pageId: 'platform-admin:messages',
+          permission: PLATFORM_ADMIN_PERMISSIONS.MESSAGE_READ,
+        },
+        {
           menuId: 'license-quota',
           title: 'License / 配额',
           icon: 'shield',
-          order: 4,
+          order: 5,
           pageId: 'platform-admin:license',
           permission: PLATFORM_ADMIN_PERMISSIONS.TENANT_READ,
         },
@@ -360,7 +391,7 @@ export const PLATFORM_ADMIN_UI_MANIFEST = Object.freeze({
           menuId: 'account-security',
           title: '账号安全',
           icon: 'shield',
-          order: 5,
+          order: 6,
           pageId: 'platform-admin:account-security',
         },
       ],

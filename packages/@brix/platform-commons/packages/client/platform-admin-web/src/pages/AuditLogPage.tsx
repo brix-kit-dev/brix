@@ -23,7 +23,7 @@ import {
   StatusBadge,
 } from '../internal/ui-kit';
 import { useAuditLog } from '../hooks/useAuditLog';
-import { I18N_KEYS, I18N_NAMESPACE, makeT } from '../i18n';
+import { I18N_KEYS, I18N_NAMESPACE, makeT, type I18nTuple } from '../i18n';
 import { PLATFORM_AUDIT_ACTIONS } from '../constants';
 
 const ACTION_OPTIONS = [
@@ -167,7 +167,7 @@ export function AuditLogPage(): JSX.Element {
               {
                 key: 'tenant',
                 header: tt(I18N_KEYS.audit.colTenant),
-                render: (r) => r.tenantId ?? '—',
+                render: (r) => <Tenants ids={r.tenantId?.split(',') ?? []} tt={tt} />,
               },
               {
                 key: 'result',
@@ -199,5 +199,18 @@ export function AuditLogPage(): JSX.Element {
         )}
       </TriState>
     </AdminPageShell>
+  );
+}
+
+/** One look at messages may have seen those of a hundred tenants; they would leave no room for the other columns. */
+function Tenants(props: {
+  ids: readonly string[]; tt: (text: I18nTuple, vars: Record<string, unknown>) => string;
+}): JSX.Element {
+  const [first = '—', ...others] = props.ids;
+  return others.length === 0 ? <>{first}</> : (
+    <details>
+      <summary>{props.tt(I18N_KEYS.audit.manyTenants, { first, n: others.length })}</summary>
+      {others.join(', ')}
+    </details>
   );
 }

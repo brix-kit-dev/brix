@@ -20,6 +20,10 @@ export {
   type PlatformLicenseRepository,
 } from './PlatformLicenseRepository';
 export {
+  createPlatformMessageRepository,
+  type PlatformMessageRepository,
+} from './PlatformMessageRepository';
+export {
   createPlatformTenantRepository,
   type PlatformTenantRepository,
 } from './PlatformTenantRepository';
