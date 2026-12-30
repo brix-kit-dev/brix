@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/platform-message-request/1.0.0",
+  "title": "The path variable of GET /api/platform/messages/{messageId} and of its payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["messageId"],
+  "properties": {
+    "messageId": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,64}$" }
+  }
+}

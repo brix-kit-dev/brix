@@ -62,7 +62,7 @@ class PlatformAuthSeedMigrationTest {
         migrate(null);
 
         assertSeedIsTheCatalog();
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7"), versions());
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8"), versions());
     }
 
     @Test
@@ -104,13 +104,14 @@ class PlatformAuthSeedMigrationTest {
         gone.removeAll(tables());
         assertEquals(List.of("auth_context_selection_ticket", "auth_refresh_token"), gone);
 
-        // A host died after the drops and before Flyway had noted them: the next one runs them again.
+        // A host died after these and before Flyway had noted them: the next one runs them again.
         try (Statement statement = connection.createStatement()) {
-            statement.execute("DELETE FROM flyway_schema_history_platform_auth WHERE version IN ('6', '7')");
+            statement.execute("DELETE FROM flyway_schema_history_platform_auth WHERE version IN ('6', '7', '8')");
         }
         migrate(null);
 
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7"), versions());
+        assertSeedIsTheCatalog();
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8"), versions());
     }
 
     /** The versions that ran, in order; Flyway also records creating the schema, with no version. */

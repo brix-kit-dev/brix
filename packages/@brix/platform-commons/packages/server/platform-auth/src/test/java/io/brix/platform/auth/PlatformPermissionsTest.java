@@ -38,7 +38,8 @@ class PlatformPermissionsTest {
                 "platform:tenant:first-owner-invite",
                 "platform:admin:read", "platform:admin:create", "platform:admin:revoke", "platform:admin:reset-password",
                 "platform:admin:change-own-password",
-                "platform:audit:read"),
+                "platform:audit:read",
+                "platform:message:read", "platform:message:read-payload"),
             PlatformPermissions.defaultPermissionsFor(RoleCode.PLATFORM_SUPER_ADMIN));
         // A bootstrap setup session gets its permissions from the identity owner when it is opened, not from a role.
         assertEquals(List.of(), PlatformPermissions.defaultPermissionsFor(PlatformPermissions.BOOTSTRAP_ROLE));

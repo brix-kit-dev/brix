@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/platform-message-list-request/1.0.0",
+  "title": "The query of GET /api/platform/messages: which messages the page holds. The numbers above it are always about all",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "messageType": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Messages of this type"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["WAITING", "SENT", "PARKED", "DISCARDED"],
+      "description": "Messages that have come this far"
+    },
+    "messageId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The message with this number"
+    },
+    "writtenBefore": {
+      "type": "string",
+      "format": "date-time",
+      "maxLength": 64,
+      "description": "Messages written to their outbox before this time: an ISO-8601 date and time with an offset"
+    },
+    "olderThan": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "description": "The page after the one whose answer gave this as older, as it was given; the other members stay as they were"
+    }
+  }
+}

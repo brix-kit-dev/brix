@@ -45,7 +45,7 @@ class MaskedPayloadTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"personal", "personal-contact", "financial", "health", "secret", "credential", "confidential",
-        "Operational", "operational ", "", "a-class-of-tomorrow"})
+        "Operational", "operational ", "a-class-of-tomorrow"})
     @DisplayName("Any other class leaves a gap, also one nobody knows and one that is spelled otherwise")
     void aValueOfAnyOtherClassIsAGap(String classification) {
         assertEquals("""
@@ -53,6 +53,15 @@ class MaskedPayloadTest {
               "name": <%s>
             }""".formatted(classification),
             shown("{\"name\":\"" + SECRET + "\"}", "{\"name\":" + classed("string", classification) + "}"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " "})
+    void aClassOfBlanksIsNone(String classification) {
+        assertEquals("""
+            {
+              "name": <unclassified>
+            }""", shown("{\"name\":\"" + SECRET + "\"}", "{\"name\":" + classed("string", classification) + "}"));
     }
 
     @Test

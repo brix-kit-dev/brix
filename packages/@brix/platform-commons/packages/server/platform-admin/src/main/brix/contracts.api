@@ -18,6 +18,12 @@ schema platform-admin/platform-admin-page 1.0.0 sha256:0259d4d24f087a00759e7a46a
 schema platform-admin/platform-audit-list-request 1.0.0 sha256:c7f3b814770bce87746d83e9085eb2b98a31afa18422cfea2db7d34586308429
 schema platform-admin/platform-audit-log 1.0.0 sha256:9cb286595501663c57498d28dd302deec421ff31f4c6b1289af02cba0c4c71f9
 schema platform-admin/platform-audit-page 1.0.0 sha256:681a4f18c726f2ebd49df287da92e50e1099936bf1d2ea7350711e0f9cd977e5
+schema platform-admin/platform-message 1.0.0 sha256:f35fc03a85fa1ad860f6a88b55590b09c99933b4b0e690b970e94d9072e1a9e4
+schema platform-admin/platform-message-list-request 1.0.0 sha256:4bcbfe3f85b89ddc95bd9f68359c57d25a604ade4c6b03934ca4caaeaf89df3a
+schema platform-admin/platform-message-overview 1.0.0 sha256:67da876a9149fb89777c11a5eeea58163588805a2929e07228249117b669c56e
+schema platform-admin/platform-message-payload 1.0.0 sha256:b6e031602e0d2d3d360126ccdfcdf670caf3d0676e6e5f0ce6ebfe3885c7e3ca
+schema platform-admin/platform-message-request 1.0.0 sha256:47804c76118f95c3ee53bac4f75d5fca09f559ad831a1befa3d0ea0384f9d0db
+schema platform-admin/platform-message-way 1.0.0 sha256:552380776dd2c04aff9f83079b9a773d5630b495aa10e2c97a9e631bb0482acd
 schema platform-admin/platform-tenant 1.0.0 sha256:ac41b48c556b1066a3c1215e3015c7321951d9d3360cf8e692715d3730ee6de8
 schema platform-admin/platform-tenant-list-request 1.0.0 sha256:9e5829b6206d4d8c222efc4c1aed6c644327a17a5de38b256031ae61bee08564
 schema platform-admin/platform-tenant-page 1.0.0 sha256:e4665c95e4528a1cf1139dd16409c8c163fc9d045f4df4e09ddc870acc755d5f

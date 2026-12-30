@@ -71,6 +71,12 @@ public final class PlatformAuditActions {
     /** A platform administrator revoked a FIRST_OWNER invitation (super-admin §5; contract 1.1.0). */
     public static final String FIRST_OWNER_INVITATION_REVOKED = "FIRST_OWNER_INVITATION_REVOKED";
 
+    /** A platform administrator looked at the messages of all tenants, or at one of them (super-admin §5; contract 1.2.0). */
+    public static final String MESSAGES_VIEWED = "MESSAGES_VIEWED";
+
+    /** A platform administrator looked at what one message says (super-admin §5; contract 1.2.0). */
+    public static final String MESSAGE_PAYLOAD_VIEWED = "MESSAGE_PAYLOAD_VIEWED";
+
     /** Login-time Actor discovery (multi-tenant §6.3, §6.4 P-1). Written only by the runtime custodian. */
     public static final String LOGIN_TENANT_DISCOVERY = "LOGIN_TENANT_DISCOVERY";
 
@@ -90,7 +96,8 @@ public final class PlatformAuditActions {
         RECOVERY_CODE_USED,
         IDENTITY_ACTIVATED, IDENTITY_DISABLED, IDENTITY_LOCKED,
         TENANT_CREATED, TENANT_STATUS_CHANGED,
-        FIRST_OWNER_INVITATION_CREATED, FIRST_OWNER_INVITATION_RESENT, FIRST_OWNER_INVITATION_REVOKED);
+        FIRST_OWNER_INVITATION_CREATED, FIRST_OWNER_INVITATION_RESENT, FIRST_OWNER_INVITATION_REVOKED,
+        MESSAGES_VIEWED, MESSAGE_PAYLOAD_VIEWED);
 
     /** Every action id in the catalog. */
     public static final Set<String> ALL = Stream.concat(OWNER_RECORDED.stream(), POLICY_USES.stream())

@@ -53,16 +53,19 @@ import tools.jackson.databind.JsonNode;
 class PlatformAdminEndpointAuthorizationTest {
 
     /** Each endpoint's permission, all from the super-admin catalog (standard-link plan queue item 18, D157). */
-    private static final Map<String, String> CATALOG_PERMISSIONS = Map.of(
-        "platform.admins.list.v1", PermissionCode.PLATFORM_ADMIN_READ,
-        "platform.tenants.list.v1", PermissionCode.PLATFORM_TENANT_READ,
-        "platform.license.quota.v1", PermissionCode.PLATFORM_TENANT_READ,
-        "platform.tenants.create.v1", PermissionCode.PLATFORM_TENANT_CREATE,
-        "platform.tenants.first-owner-invitations.create.v1", PermissionCode.PLATFORM_TENANT_FIRST_OWNER_INVITE,
-        "platform.tenants.first-owner-invitations.current.v1", PermissionCode.PLATFORM_TENANT_FIRST_OWNER_INVITE,
-        "platform.tenants.first-owner-invitations.resend.v1", PermissionCode.PLATFORM_TENANT_FIRST_OWNER_INVITE,
-        "platform.tenants.first-owner-invitations.revoke.v1", PermissionCode.PLATFORM_TENANT_FIRST_OWNER_INVITE,
-        "platform.audit-logs.list.v1", PermissionCode.PLATFORM_AUDIT_READ);
+    private static final Map<String, String> CATALOG_PERMISSIONS = Map.ofEntries(
+        Map.entry("platform.admins.list.v1", PermissionCode.PLATFORM_ADMIN_READ),
+        Map.entry("platform.tenants.list.v1", PermissionCode.PLATFORM_TENANT_READ),
+        Map.entry("platform.license.quota.v1", PermissionCode.PLATFORM_TENANT_READ),
+        Map.entry("platform.tenants.create.v1", PermissionCode.PLATFORM_TENANT_CREATE),
+        Map.entry("platform.tenants.first-owner-invitations.create.v1", PermissionCode.PLATFORM_TENANT_FIRST_OWNER_INVITE),
+        Map.entry("platform.tenants.first-owner-invitations.current.v1", PermissionCode.PLATFORM_TENANT_FIRST_OWNER_INVITE),
+        Map.entry("platform.tenants.first-owner-invitations.resend.v1", PermissionCode.PLATFORM_TENANT_FIRST_OWNER_INVITE),
+        Map.entry("platform.tenants.first-owner-invitations.revoke.v1", PermissionCode.PLATFORM_TENANT_FIRST_OWNER_INVITE),
+        Map.entry("platform.audit-logs.list.v1", PermissionCode.PLATFORM_AUDIT_READ),
+        Map.entry("platform.messages.list.v1", PermissionCode.PLATFORM_MESSAGE_READ),
+        Map.entry("platform.messages.get.v1", PermissionCode.PLATFORM_MESSAGE_READ),
+        Map.entry("platform.messages.payload.v1", PermissionCode.PLATFORM_MESSAGE_READ_PAYLOAD));
 
     private static final List<String> SUPER_ADMIN_PERMISSIONS =
         PlatformPermissions.defaultPermissionsFor(RoleCode.PLATFORM_SUPER_ADMIN);

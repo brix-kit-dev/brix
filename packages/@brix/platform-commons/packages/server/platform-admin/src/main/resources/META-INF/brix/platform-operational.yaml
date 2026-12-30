@@ -31,7 +31,8 @@ internalContracts:
     # platform-admin's own writes go through the platform audit owner.
     - contractId: brix.internal.platform.audit
       contractType: io.brix.platform.audit.internal.PlatformAuditAdministration
-      versionRange: ">=1.1.0 <2.0.0"
+      # 1.2.0: it takes a record of who looked at messages.
+      versionRange: ">=1.2.0 <2.0.0"
       required: true
       privilegeAllowlistRef: platform-admin.platform-audit
 privileges:
@@ -40,6 +41,8 @@ privileges:
     - platform-admin.bootstrap-administration
     - platform-admin.identity-administration
     - platform-admin.platform-audit
+    # super-admin BRX-SA-OWNER-006: the runtime's read-only view of the host's messages (root BRX-RS-HOST-025).
+    - runtime.message-view
 endpoints:
   provides:
     - endpointId: platform.bootstrap.status.v1
@@ -331,6 +334,77 @@ endpoints:
       authorization:
         permissions:
           - platform:audit:read
+        decision: all
+        resourcePolicyRef: granted-scope
+      tenantContext:
+        mode: forbidden
+      timeout:
+        policyRef: interactive-read
+      idempotency:
+        mode: not-applicable
+    - endpointId: platform.messages.list.v1
+      transport: http
+      method: GET
+      path: /api/platform/messages
+      # super-admin BRX-SA-OWNER-006: this one and the next answer neither a payload nor a partition key, and each look is
+      # in the platform audit before it is answered. Whoever may see what a message says needs a permission of its own.
+      request:
+        schemaRef: brix://schemas/platform-admin/platform-message-list-request/1.0.0
+      response:
+        schemaRef: brix://schemas/platform-admin/platform-message-overview/1.0.0
+      handlerId: platform.messages.list
+      authentication:
+        mode: required
+        policyRef: platform-token
+      authorization:
+        permissions:
+          - platform:message:read
+        decision: all
+        resourcePolicyRef: granted-scope
+      tenantContext:
+        mode: forbidden
+      timeout:
+        policyRef: interactive-read
+      idempotency:
+        mode: not-applicable
+    - endpointId: platform.messages.get.v1
+      transport: http
+      method: GET
+      path: /api/platform/messages/{messageId}
+      request:
+        schemaRef: brix://schemas/platform-admin/platform-message-request/1.0.0
+      response:
+        schemaRef: brix://schemas/platform-admin/platform-message-way/1.0.0
+      handlerId: platform.messages.get
+      authentication:
+        mode: required
+        policyRef: platform-token
+      authorization:
+        permissions:
+          - platform:message:read
+        decision: all
+        resourcePolicyRef: granted-scope
+      tenantContext:
+        mode: forbidden
+      timeout:
+        policyRef: interactive-read
+      idempotency:
+        mode: not-applicable
+    - endpointId: platform.messages.payload.v1
+      transport: http
+      method: GET
+      path: /api/platform/messages/{messageId}/payload
+      request:
+        schemaRef: brix://schemas/platform-admin/platform-message-request/1.0.0
+      response:
+        schemaRef: brix://schemas/platform-admin/platform-message-payload/1.0.0
+      handlerId: platform.messages.payload
+      authentication:
+        mode: required
+        policyRef: platform-token
+      authorization:
+        permissions:
+          - platform:message:read-payload
         decision: all
         resourcePolicyRef: granted-scope
       tenantContext:

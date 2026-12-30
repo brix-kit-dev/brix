@@ -63,7 +63,9 @@ class PinnedAuditActionsTest {
             "TENANT_STATUS_CHANGED",
             "FIRST_OWNER_INVITATION_CREATED",
             "FIRST_OWNER_INVITATION_RESENT",
-            "FIRST_OWNER_INVITATION_REVOKED");
+            "FIRST_OWNER_INVITATION_REVOKED",
+            "MESSAGES_VIEWED",
+            "MESSAGE_PAYLOAD_VIEWED");
     }
 
     /** Only the runtime writes these: an action that left this set could be written through the internal contract. */

@@ -166,7 +166,7 @@ final class MaskedPayload {
                 return null;
             }
             JsonNode own = schema.get(CLASSIFICATION);
-            if (own != null && !own.isString()) {
+            if (own != null && (!own.isString() || own.asString().isBlank())) {
                 return null;
             }
             if (own != null && (classified == null || SHOWN.contains(classified))) {

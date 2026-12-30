@@ -34,8 +34,13 @@ final class PlatformAdminEndpointException extends BrixException {
         /**
          * The operation completed, but its platform audit record could not be written. The target owner's change
          * stays; the same call again, under its key, gets the owner's result without a second write and records it.
+         * A look that could not be recorded gives nothing away, and may be asked for again.
          */
-        AUDIT_WRITE_FAILED("platform-admin.audit_write_failed", ErrorCategory.UNAVAILABLE);
+        AUDIT_WRITE_FAILED("platform-admin.audit_write_failed", ErrorCategory.UNAVAILABLE),
+        /** The console asks for messages as none can be, such as those before a time that cannot be read. */
+        MESSAGE_QUERY_INVALID("platform-admin.message_query_invalid", ErrorCategory.INVALID),
+        /** No outbox of this host holds the message, such as one sent longer ago than the outboxes keep it. */
+        MESSAGE_NOT_FOUND("platform-admin.message_not_found", ErrorCategory.NOT_FOUND);
 
         private final String wireCode;
         private final ErrorCategory category;

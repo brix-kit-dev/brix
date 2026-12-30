@@ -43,6 +43,12 @@ public final class PermissionCode {
     public static final String PLATFORM_TENANT_UPDATE_STATUS = "platform:tenant:update-status";
     public static final String PLATFORM_TENANT_FIRST_OWNER_INVITE = "platform:tenant:first-owner-invite";
 
+    /** Sees which messages went where, of all tenants, but not what they say. */
+    public static final String PLATFORM_MESSAGE_READ = "platform:message:read";
+
+    /** Sees what one message says, without the values the runtime never shows. */
+    public static final String PLATFORM_MESSAGE_READ_PAYLOAD = "platform:message:read-payload";
+
     private PermissionCode() {
     }
 }

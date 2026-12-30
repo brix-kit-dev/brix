@@ -15,6 +15,7 @@ import java.util.ServiceLoader;
 
 import org.junit.jupiter.api.Test;
 
+import io.brix.platform.audit.internal.PlatformAuditAdministration;
 import io.brix.platform.identity.internal.PlatformBootstrapAdministration;
 import io.brix.platform.identity.internal.PlatformIdentityAdministration;
 import io.brix.platform.tenant.internal.TenantAdministration;
@@ -34,7 +35,7 @@ class PlatformAdminOperationalDescriptorTest {
         assertEquals("platform-admin", descriptor.identity().moduleId());
         assertEquals("platform-commons", descriptor.identity().owner());
         assertEquals(BrixRange.parse(">=3.0.10 <4.0.0"), descriptor.runtimeRange());
-        assertEquals(11, descriptor.endpoints().size());
+        assertEquals(14, descriptor.endpoints().size());
         assertTrue(descriptor.endpoints().values().stream()
             .allMatch(endpoint -> endpoint.path().startsWith("/api/platform/")));
 
@@ -61,16 +62,29 @@ class PlatformAdminOperationalDescriptorTest {
                 && "io.brix.platform.identity.internal.PlatformIdentityAdministration".equals(contract.contractType())
                 && BrixRange.parse(">=2.0.0 <3.0.0").equals(contract.versionRange())
                 && contract.versionRange().contains(PlatformIdentityAdministration.CONTRACT_VERSION)));
-        // super-admin §5, §6 and multi-tenant T-3: the audit query and the audit of platform-admin's writes.
+        // super-admin §5, §6 and multi-tenant T-3: the audit query, and the audit of platform-admin's writes and looks. An
+        // audit owner before contract 1.2.0 does not know the actions of a look at messages, and would refuse each.
         assertTrue(descriptor.requiredContracts().stream()
             .anyMatch(contract -> "brix.internal.platform.audit".equals(contract.contractId())
                 && "io.brix.platform.audit.internal.PlatformAuditAdministration".equals(contract.contractType())
-                && "platform-admin.platform-audit".equals(contract.privilegeAllowlistRef())));
+                && "platform-admin.platform-audit".equals(contract.privilegeAllowlistRef())
+                && BrixRange.parse(">=1.2.0 <2.0.0").equals(contract.versionRange())
+                && contract.versionRange().contains(PlatformAuditAdministration.CONTRACT_VERSION)));
         assertTrue(descriptor.endpoints().containsKey("platform.audit-logs.list.v1"));
         assertTrue(descriptor.endpoints().containsKey("platform.admins.list.v1"));
         assertTrue(descriptor.endpoints().containsKey("platform.tenants.list.v1"));
         assertTrue(descriptor.endpoints().containsKey("platform.license.quota.v1"));
         assertTrue(descriptor.endpoints().containsKey("platform.tenants.first-owner-invitations.revoke.v1"));
+    }
+
+    @Test
+    void aLookAtMessagesHasTheTimeOfARead() {
+        // Ten seconds: the runtime reads for five of them at most, and the record of the look comes after that.
+        assertEquals(List.of("interactive-read", "interactive-read", "interactive-read"),
+            new OperationalModuleDescriptorLoader().load(getClass().getClassLoader().getResource(
+                    OperationalModuleDescriptorLoader.DESCRIPTOR_RESOURCE)).endpoints().values().stream()
+                .filter(endpoint -> endpoint.path().startsWith("/api/platform/messages"))
+                .map(endpoint -> endpoint.contract().timeoutPolicyRef()).toList());
     }
 
     @Test

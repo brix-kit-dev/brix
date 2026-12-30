@@ -138,6 +138,23 @@ class RuntimeShellEndpointControllerTest {
     }
 
     @Test
+    void noAnswerIsKeptByABrowserOrByAnythingOnItsWay() throws Exception {
+        // Super-admin BRX-SA-OWNER-006: what a page of messages answered must not come out of a cache the next time.
+        CapturingDispatcher dispatcher = new CapturingDispatcher();
+        RuntimeShellEndpointController controller = TestEndpointCalls.controller(
+            dispatcher, () -> new TestAuthCapability("1001", null));
+        ResponseEntity<Object> found = controller.dispatch(request(Map.of()));
+        dispatcher.answer = new EndpointResponse(204, null);
+        ResponseEntity<Object> empty = controller.dispatch(request(Map.of()));
+
+        for (ResponseEntity<Object> answer : List.of(found, empty,
+                dispatchThrowing(new EndpointAccessDeniedException(403, EndpointAccessDeniedException.PERMISSION_DENIED, "e", "denied")),
+                dispatchThrowing(new IllegalStateException("anything")))) {
+            assertEquals("no-store", answer.getHeaders().getCacheControl(), answer.toString());
+        }
+    }
+
+    @Test
     void dispatchRemovesClientActorHeaderWhenNoVerifiedPrincipalExists() throws Exception {
         CapturingDispatcher dispatcher = new CapturingDispatcher();
         RuntimeShellEndpointController controller = TestEndpointCalls.controller(

@@ -52,6 +52,10 @@ export const PLATFORM_ADMIN_PERMISSIONS = Object.freeze({
 
   /** Audit */
   AUDIT_READ: 'platform:audit:read',
+
+  /** Messages between modules: where they went, and what one says */
+  MESSAGE_READ: 'platform:message:read',
+  MESSAGE_READ_PAYLOAD: 'platform:message:read-payload',
 } as const);
 
 export type PlatformAdminPermission =
@@ -104,6 +108,9 @@ export const PLATFORM_AUDIT_ACTIONS = Object.freeze({
   FIRST_OWNER_INVITATION_CREATED: 'FIRST_OWNER_INVITATION_CREATED',
   FIRST_OWNER_INVITATION_RESENT: 'FIRST_OWNER_INVITATION_RESENT',
   FIRST_OWNER_INVITATION_REVOKED: 'FIRST_OWNER_INVITATION_REVOKED',
+  // The looks at messages (contract 1.2.0).
+  MESSAGES_VIEWED: 'MESSAGES_VIEWED',
+  MESSAGE_PAYLOAD_VIEWED: 'MESSAGE_PAYLOAD_VIEWED',
   // Cross-tenant policy uses, written by the runtime (multi-tenant §6.4).
   LOGIN_TENANT_DISCOVERY: 'LOGIN_TENANT_DISCOVERY',
   FIRST_OWNER_INVITEE_SETUP_FANOUT: 'FIRST_OWNER_INVITEE_SETUP_FANOUT',

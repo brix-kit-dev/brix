@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/platform-message-payload/1.0.0",
+  "title": "A message's payload without the values its schema does not class as fit to show (root BRX-RS-HOST-025, SECURITY-009)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["messageId", "parts"],
+  "properties": {
+    "messageId": { "type": "string", "minLength": 1 },
+    "parts": {
+      "type": "array",
+      "description": "The payload as JSON text in pieces, in their order, to show as they are: a piece is text, or stands for a value that is not shown",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "maxProperties": 1,
+        "properties": {
+          "text": { "type": "string" },
+          "masked": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Why the value is not shown: its class, such as personal, or unclassified, or schema-unknown for a payload whose schema this host does not have"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/platform-message-overview/1.0.0",
+  "title": "What GET /api/platform/messages answers: how many messages wait and have stopped, and a page of the latest. No member holds a payload or a partition key (root BRX-RS-HOST-025)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["readAt", "backlog", "subscriptions", "stopped", "messages", "messageTypes", "unread"],
+  "properties": {
+    "readAt": { "type": "string", "format": "date-time" },
+    "backlog": {
+      "type": "object",
+      "description": "A number is left out while the host does not know it of every module: it is not 0",
+      "additionalProperties": false,
+      "properties": {
+        "waiting": { "type": "integer", "minimum": 0, "description": "Messages in an outbox that are not at Kafka yet" },
+        "waitingSince": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the one that waits longest was written; left out when none waits, too"
+        },
+        "unfinished": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Messages at Kafka that the modules taking them have not finished, at most"
+        },
+        "parkedInOutboxes": { "type": "integer", "minimum": 0, "description": "Messages that could not be sent" },
+        "parkedAtSubscriptions": { "type": "integer", "minimum": 0, "description": "Messages their modules could not handle" }
+      }
+    },
+    "subscriptions": {
+      "type": "array",
+      "description": "What each module takes, by module and type",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["moduleId", "kind", "messageType"],
+        "properties": {
+          "moduleId": { "type": "string", "minLength": 1 },
+          "kind": { "type": "string", "enum": ["EVENT", "COMMAND"] },
+          "messageType": { "type": "string", "minLength": 1 },
+          "unfinished": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Messages it has not finished, at most; left out while Kafka does not tell"
+          },
+          "parked": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Messages it could not handle; left out while the host does not know it"
+          }
+        }
+      }
+    },
+    "stopped": {
+      "type": "array",
+      "description": "What waits for an operator, the longest first, at most 100 at each place",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["place", "moduleId", "attempts", "since"],
+        "properties": {
+          "place": {
+            "type": "string",
+            "enum": ["OUTBOX", "SUBSCRIPTION"],
+            "description": "In the outbox of the module that sends it, or at a module that takes it"
+          },
+          "moduleId": { "type": "string", "minLength": 1 },
+          "messageId": { "type": "string", "description": "Left out for a record at Kafka that is no message" },
+          "messageType": { "type": "string", "description": "Left out for a record at Kafka that is no message" },
+          "tenantId": { "type": "string", "description": "Its tenant; left out for a message of the platform" },
+          "reasonCode": { "type": "string", "description": "Left out for a record at Kafka that does not say" },
+          "attempts": { "type": "integer", "minimum": 0 },
+          "since": { "type": "string", "format": "date-time" }
+        }
+      }
+    },
+    "messages": {
+      "type": "array",
+      "maxItems": 100,
+      "description": "The latest first; those of one moment by their numbers",
+      "items": { "$ref": "brix://schemas/platform-admin/platform-message/1.0.0" }
+    },
+    "older": { "type": "string", "description": "Asks for the page after this one as olderThan; left out after the last one" },
+    "messageTypes": {
+      "type": "array",
+      "description": "The types this host's modules send and carry out",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "unread": {
+      "type": "array",
+      "description": "The modules whose outbox the host could not read, such as one it refused to start: what waits there is not in the answer",
+      "items": { "type": "string", "minLength": 1 }
+    }
+  }
+}

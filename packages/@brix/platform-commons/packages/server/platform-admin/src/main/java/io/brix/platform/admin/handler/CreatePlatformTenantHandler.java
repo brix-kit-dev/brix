@@ -6,6 +6,7 @@
  */
 package io.brix.platform.admin.handler;
 
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
@@ -52,7 +53,7 @@ public final class CreatePlatformTenantHandler
         Long actorId = PlatformOperationalInvocationSupport.requirePlatformActorId(invocation);
         CreatePlatformTenantRequest request = invocation.body();
         TenantAdministrationTenant tenant = audit.run(invocation, actorId, PlatformAuditActions.TENANT_CREATED,
-            new PlatformOperationAudit.Target("TENANT", null, null),
+            new PlatformOperationAudit.Target("TENANT", null, List.of()),
             created -> new PlatformOperationAudit.Target("TENANT", created.id(), created.id()),
             () -> tenantAdministration.createPendingTenant(
                 new CreatePendingTenantCommand(request.code(), request.name(), actorId)));

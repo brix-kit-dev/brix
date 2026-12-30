@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/platform-message/1.0.0",
+  "title": "A message in the outbox of the module that sent it, without its payload and its partition key (root BRX-RS-HOST-025); members it has no value for are left out",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["messageId", "kind", "messageType", "publisher", "writtenAt", "status", "attempts"],
+  "properties": {
+    "messageId": { "type": "string", "minLength": 1 },
+    "kind": { "type": "string", "enum": ["EVENT", "COMMAND"] },
+    "messageType": { "type": "string", "minLength": 1 },
+    "publisher": { "type": "string", "minLength": 1, "description": "The module that sent it" },
+    "tenantId": { "type": "string", "minLength": 1, "description": "Its tenant; left out for a message of the platform" },
+    "writtenAt": { "type": "string", "format": "date-time" },
+    "status": { "type": "string", "enum": ["WAITING", "SENT", "PARKED", "DISCARDED"] },
+    "sentAt": { "type": "string", "format": "date-time", "description": "When it reached Kafka" },
+    "stoppedAt": { "type": "string", "format": "date-time", "description": "When it was parked or discarded in the outbox" },
+    "attempts": { "type": "integer", "minimum": 0, "description": "How often it was tried to send it" },
+    "reasonCode": { "type": "string", "description": "Why the last try to send it failed, or REPUBLISHED while a message waits that an operator has sent again" },
+    "traceId": { "type": "string", "description": "The trace under which the logs have it" }
+  }
+}

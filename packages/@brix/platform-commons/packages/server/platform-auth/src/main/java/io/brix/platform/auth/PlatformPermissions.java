@@ -81,7 +81,9 @@ public final class PlatformPermissions {
                 PermissionCode.PLATFORM_ADMIN_REVOKE, PermissionCode.PLATFORM_ADMIN_RESET_PASSWORD,
                 PermissionCode.PLATFORM_ADMIN_CHANGE_OWN_PASSWORD,
                 // audit
-                PermissionCode.PLATFORM_AUDIT_READ);
+                PermissionCode.PLATFORM_AUDIT_READ,
+                // messages
+                PermissionCode.PLATFORM_MESSAGE_READ, PermissionCode.PLATFORM_MESSAGE_READ_PAYLOAD);
     }
 
     private PlatformPermissions() {

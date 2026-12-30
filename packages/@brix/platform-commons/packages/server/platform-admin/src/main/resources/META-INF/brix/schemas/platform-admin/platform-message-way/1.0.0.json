@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/platform-message-way/1.0.0",
+  "title": "A message and what the modules of this host did with it, without its payload (root BRX-RS-HOST-025)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["message", "subscribers"],
+  "properties": {
+    "message": { "$ref": "brix://schemas/platform-admin/platform-message/1.0.0" },
+    "subscribers": {
+      "type": "array",
+      "description": "The modules that take the event, or the one that carries out the command; empty when none does here",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["moduleId", "handling", "attempts"],
+        "properties": {
+          "moduleId": { "type": "string", "minLength": 1 },
+          "handling": {
+            "type": "string",
+            "enum": ["RECORDED", "SUCCEEDED", "DUPLICATE", "CONFLICT", "REJECTED", "DISCARDED", "PARKED", "NONE", "UNKNOWN"],
+            "description": "RECORDED: the module has a record of the event, since it handled it or an operator discarded it there. SUCCEEDED to DISCARDED: what became of a command. PARKED: it could not handle it. NONE: nothing yet. UNKNOWN: the host cannot tell now"
+          },
+          "at": { "type": "string", "format": "date-time" },
+          "reasonCode": { "type": "string" },
+          "attempts": { "type": "integer", "minimum": 0, "description": "How often it tried a message it parked" }
+        }
+      }
+    }
+  }
+}

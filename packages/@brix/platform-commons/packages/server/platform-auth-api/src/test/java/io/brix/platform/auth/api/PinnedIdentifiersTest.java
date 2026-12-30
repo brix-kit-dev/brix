@@ -54,6 +54,8 @@ class PinnedIdentifiersTest {
                 entry("PLATFORM_ADMIN_RESET_PASSWORD", "platform:admin:reset-password"),
                 entry("PLATFORM_ADMIN_CHANGE_OWN_PASSWORD", "platform:admin:change-own-password"),
                 entry("PLATFORM_AUDIT_READ", "platform:audit:read"),
+                entry("PLATFORM_MESSAGE_READ", "platform:message:read"),
+                entry("PLATFORM_MESSAGE_READ_PAYLOAD", "platform:message:read-payload"),
                 entry("PLATFORM_TENANT_READ", "platform:tenant:read"),
                 entry("PLATFORM_TENANT_CREATE", "platform:tenant:create"),
                 entry("PLATFORM_TENANT_UPDATE_STATUS", "platform:tenant:update-status"),

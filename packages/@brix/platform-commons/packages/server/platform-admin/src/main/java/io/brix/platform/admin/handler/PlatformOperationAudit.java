@@ -20,6 +20,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,7 +33,8 @@ import io.runtime.sdk.plugin.EndpointInvocation;
 
 /**
  * Writes platform-admin's own writes to the platform audit once the target owner has returned
- * (super-admin §5, multi-tenant §6.4 row 4 and T-3; platform audit design §14.2 D7).
+ * (super-admin §5, multi-tenant §6.4 row 4 and T-3; platform audit design §14.2 D7), and each look at the messages of
+ * all tenants before anything of it is given away ({@link #look}; root BRX-RS-HOST-025).
  *
  * <p>The target owner commits in its own transaction and the record commits in the platform audit
  * owner's; the runtime never lets the two share one (root HOST-020, DATA-029). A failed operation is
@@ -49,6 +51,9 @@ final class PlatformOperationAudit {
     /** Stable reason: a platform administrator's targeted operation (multi-tenant §6.4 row 4). */
     static final String REASON = "platform-operation";
 
+    /** Stable reason: a platform administrator's look at messages, by its name in the register (multi-tenant §6.4). */
+    static final String LOOK_REASON = "platform-message-view";
+
     private static final String OPERATION_FAILED = "platform.operation_failed";
     private static final Logger log = LoggerFactory.getLogger(PlatformOperationAudit.class);
 
@@ -63,13 +68,30 @@ final class PlatformOperationAudit {
     }
 
     /**
-     * What an operation acts on.
+     * What an operation acts on, or a look sees.
      *
      * @param type audit target type, such as {@code TENANT} or {@code INVITATION}
-     * @param id target id, or {@code null} while it does not exist yet
-     * @param tenantId tenant the operation reaches, or {@code null} while it does not exist yet
+     * @param id target id, or {@code null} while it does not exist yet and for a list
+     * @param tenants the tenants the operation reaches or the look sees; empty while the tenant does not exist yet
      */
-    record Target(String type, Object id, Long tenantId) {
+    record Target(String type, Object id, List<Long> tenants) {
+
+        /** What an operation of one tenant acts on. */
+        Target(String type, Object id, Long tenantId) {
+            this(type, id, tenantId == null ? List.of() : List.of(tenantId));
+        }
+
+        /**
+         * What a look at messages sees. A message of the platform has no tenant, and one that another program left at the
+         * broker may name any number: the platform audit takes ids of tenants only.
+         *
+         * @param messageId the message, or {@code null} for a list
+         * @param tenants the tenants of the messages it saw
+         */
+        static Target message(String messageId, Stream<Long> tenants) {
+            return new Target("MESSAGE", messageId,
+                tenants.filter(tenant -> tenant != null && tenant > 0).distinct().sorted().toList());
+        }
     }
 
     /**
@@ -97,7 +119,7 @@ final class PlatformOperationAudit {
             result = operation.get();
         } catch (RuntimeException failure) {
             try {
-                audit.record(command(action, actorId, before, false, errorCode(failure), traceId));
+                audit.record(command(action, actorId, before, REASON, errorCode(failure), traceId));
             } catch (RuntimeException auditFailure) {
                 log.error("event=platform.audit.operation_write_failed action={} outcome=failure trace={}",
                     action, traceId, auditFailure);
@@ -106,7 +128,7 @@ final class PlatformOperationAudit {
             throw failure;
         }
         try {
-            audit.record(command(action, actorId, after.apply(result), true, null, traceId));
+            audit.record(command(action, actorId, after.apply(result), REASON, null, traceId));
         } catch (RuntimeException auditFailure) {
             log.error("event=platform.audit.operation_write_failed action={} outcome=success trace={}",
                 action, traceId, auditFailure);
@@ -116,17 +138,66 @@ final class PlatformOperationAudit {
         return result;
     }
 
+    /**
+     * Looks at messages and records the look, whatever came of it, before the caller gets anything (root
+     * BRX-RS-HOST-025 item 4, super-admin BRX-SA-OWNER-006). An operation that failed answers with its own error even
+     * when it could not be recorded; a look that cannot be recorded answers nothing but that, since its error says
+     * something too, such as that there is no such message.
+     *
+     * @param invocation the request, for its trace id
+     * @param actorId platform administrator who looks
+     * @param action audit action id
+     * @param before what is looked at, recorded when the look fails
+     * @param after what was seen, recorded when it succeeds
+     * @param reading the call that reads it
+     * @param <T> what is read
+     * @return what was read
+     */
+    <T> T look(
+            EndpointInvocation<?> invocation,
+            Long actorId,
+            String action,
+            Target before,
+            Function<? super T, Target> after,
+            Supplier<T> reading) {
+        String traceId = invocation.trace().traceId();
+        T seen;
+        try {
+            seen = reading.get();
+        } catch (RuntimeException | Error failure) {
+            try {
+                recordLook(command(action, actorId, before, LOOK_REASON, errorCode(failure), traceId));
+            } catch (PlatformAdminEndpointException unrecorded) {
+                unrecorded.addSuppressed(failure);
+                throw unrecorded;
+            }
+            throw failure;
+        }
+        recordLook(command(action, actorId, after.apply(seen), LOOK_REASON, null, traceId));
+        return seen;
+    }
+
+    private void recordLook(RecordPlatformAuditCommand look) {
+        try {
+            audit.record(look);
+        } catch (RuntimeException unwritten) {
+            log.error("event=platform.audit.look_write_failed action={} outcome={} trace={}", look.action(),
+                look.success() ? "success" : "failure", look.traceId(), unwritten);
+            throw new PlatformAdminEndpointException(PlatformAdminEndpointException.Code.AUDIT_WRITE_FAILED, unwritten);
+        }
+    }
+
     private static RecordPlatformAuditCommand command(
-            String action, Long actorId, Target target, boolean success, String errorCode, String traceId) {
+            String action, Long actorId, Target target, String reason, String errorCode, String traceId) {
         return new RecordPlatformAuditCommand(
             action,
             actorId,
             EXECUTION_IDENTITY,
             target.type(),
             target.id() == null ? null : String.valueOf(target.id()),
-            target.tenantId() == null ? List.of() : List.of(target.tenantId()),
-            success,
-            REASON,
+            target.tenants(),
+            errorCode == null,
+            reason,
             errorCode,
             traceId,
             null,

@@ -36,6 +36,8 @@ class PlatformAdminEndpointExceptionTest {
         Map<String, ErrorCategory> expected = new LinkedHashMap<>();
         expected.put("platform-admin.audit_query_invalid", ErrorCategory.INVALID);
         expected.put("platform-admin.audit_write_failed", ErrorCategory.UNAVAILABLE);
+        expected.put("platform-admin.message_query_invalid", ErrorCategory.INVALID);
+        expected.put("platform-admin.message_not_found", ErrorCategory.NOT_FOUND);
 
         Map<String, ErrorCategory> declared = Arrays.stream(PlatformAdminEndpointException.Code.values())
             .collect(Collectors.toMap(PlatformAdminEndpointException.Code::wireCode,

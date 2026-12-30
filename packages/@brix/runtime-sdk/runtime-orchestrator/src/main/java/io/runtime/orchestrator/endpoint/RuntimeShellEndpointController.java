@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -197,8 +198,12 @@ public class RuntimeShellEndpointController {
      * An answer in JSON, whatever the caller's {@code Accept} header says (convergence list point 45k-2c): with its
      * content type set, Spring writes the body as JSON and does not read the header. An answer without a body, such
      * as a {@code 204}, has no content type.
+     *
+     * <p>No answer is kept by a browser or by anything between it and the host: each is for this caller, and says what
+     * is so now (super-admin BRX-SA-OWNER-006).</p>
      */
     private static ResponseEntity<Object> json(ResponseEntity.BodyBuilder answer, Object body) {
+        answer.cacheControl(CacheControl.noStore());
         return body == null ? answer.build() : answer.contentType(MediaType.APPLICATION_JSON).body(body);
     }
 

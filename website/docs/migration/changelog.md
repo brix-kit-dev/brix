@@ -33,6 +33,21 @@ All notable changes to Brix Framework are documented here.
     `OutboxMessageStore` of their own implement `ownerId`, `latest` and `payload`, and give `OutboxBacklogSnapshot` the
     `oldestWaitingAge`; authors of an `EventInboxStore` implement `processedAt`. A transport that does not implement
     `EventSubscriptionTransport.unfinished` tells no numbers.
+- **The platform console's endpoints for the messages of the host** (super-admin BRX-SA-OWNER-006, super-admin 5.2.0).
+  `GET /api/platform/messages` answers what waits, what has stopped and the latest messages, by type, status, id and
+  time. `GET /api/platform/messages/{messageId}` follows one message to the modules that take it.
+  `GET /api/platform/messages/{messageId}/payload` gives the payload of one message as text in pieces, and says where the
+  runtime left a value out.
+  - The first two need `platform:message:read`, the last `platform:message:read-payload`. platform-auth's migration V8
+    adds both and grants them to `PLATFORM_SUPER_ADMIN`; a token that a host of this version issues holds them.
+  - Each look is one record of the platform audit, `MESSAGES_VIEWED` or `MESSAGE_PAYLOAD_VIEWED`, with the tenants that
+    its answer names and the reason `platform-message-view`, also when the look failed. It is written first: when it
+    cannot be, the answer is `platform-admin.audit_write_failed` (503) and nothing else. The internal contract
+    `brix.internal.platform.audit` is 1.2.0 with the two actions.
+  - `platform-admin.message_query_invalid` (400) and `platform-admin.message_not_found` (404) are new. A search that takes
+    too long answers `persistence.timeout` (504).
+- **No browser keeps what an endpoint answers**: the runtime sends `Cache-Control: no-store` with whatever an endpoint of
+  a plugin or of an operational module answers, and with each error in the runtime's form (`errorCode`, `message`).
 - **One event and command chain for every plugin.** Integration events and commands travel the same path: the
   publisher's outbox, the relay, Kafka, and the subscriber's inbox. Everything is declared in
   `META-INF/brix/plugin-manifest.yaml`. See [Events and Commands](../guides/events-and-commands.md).

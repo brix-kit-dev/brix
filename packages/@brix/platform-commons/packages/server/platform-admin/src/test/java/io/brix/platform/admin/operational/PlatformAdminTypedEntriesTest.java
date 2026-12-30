@@ -58,6 +58,7 @@ import io.runtime.orchestrator.operational.OperationalHandlerFactory;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptor;
 import io.runtime.orchestrator.operational.OperationalModuleDescriptorLoader;
 import io.runtime.orchestrator.operational.OperationalModuleIdentity;
+import io.runtime.orchestrator.operational.RuntimeMessageView;
 import io.runtime.orchestrator.operational.RuntimeOperationalView;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.ManagedTask;
@@ -109,7 +110,7 @@ class PlatformAdminTypedEntriesTest {
         }
 
         assertEquals(List.of(), problems);
-        assertEquals(11, descriptor.endpoints().size(), "the endpoints this test was written for");
+        assertEquals(14, descriptor.endpoints().size(), "the endpoints this test was written for");
     }
 
     @Test
@@ -285,6 +286,11 @@ class PlatformAdminTypedEntriesTest {
                 @Override
                 public Set<String> requiredModuleIds() {
                     return Set.of("platform-admin");
+                }
+
+                @Override
+                public RuntimeMessageView messages() {
+                    return mock(RuntimeMessageView.class);
                 }
             };
         }
