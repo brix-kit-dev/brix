@@ -719,6 +719,24 @@ scrape_configs:
       - targets: ['brix-app:9081'] # the management port
 ```
 
+### Where a Message Is
+
+The platform console has a page for this, **Messages** (`/platform/messages`): how many messages wait or have stopped,
+what each plugin has before it, the latest messages, and the way of one of them from its publisher to each plugin that
+takes it. The latest messages are those of the outboxes: what waits or has stopped there, and 14 days of what was sent.
+A BEST_EFFORT event is in no outbox, so it is not among them.
+
+- The page changes nothing. Replay and discard at the management port, with the key of an operator
+  ([Operating](./events-and-commands.md#operating)).
+- Seeing it takes the permission `platform:message:read`, and what a message says `platform:message:read-payload` as
+  well. `PLATFORM_SUPER_ADMIN` has both. After an upgrade the menu shows the entry once the host has issued a new token:
+  at the next sign-in, or by itself when the token of before has run out, 15 minutes at most.
+- What a message says comes without personal data, health data and secrets, but with what its publisher has masked
+  itself. A member whose schema gives it no class is left out, too.
+- Each look is a record of the platform audit, with the tenants whose messages it showed. While the audit cannot be
+  written, the page shows nothing.
+- While Kafka does not answer, the page opens all the same and says which numbers it does not know.
+
 ### A Plugin the Host Leaves Out
 
 A host that names a plugin under `brix.runtime-shell.required-plugins` does not start without it. Any other plugin that
