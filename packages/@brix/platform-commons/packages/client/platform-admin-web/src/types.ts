@@ -4,21 +4,12 @@
  */
 
 /**
- * DTO type definitions for `@brix-sdk/platform-admin-web`.
- *
- * Mirrors the backend DTOs under
- * `io.brix.platform.admin.dto` (server module `platform-admin`).
- *
- * Keep field names in 1-to-1 alignment with the Jackson-serialised JSON
- * produced by the Spring controllers; a backend rename without a sync
- * here is a contract break (covered by E2E test §14 acceptance #6).
- *
- * @module @brix-sdk/platform-admin-web/types
+ * @file What the console sends to the endpoints of `platform-admin`, and what they answer. The names are those of the JSON
+ * Schemas in that module, `META-INF/brix/schemas/platform-admin`.
  */
 
 import type {
   PlatformAdminStatus,
-  PlatformRoleCode,
   PlatformTenantStatus,
 } from './constants';
 
@@ -49,29 +40,26 @@ export interface Page<T> {
  * Admin — Platform-admin lifecycle DTOs
  * ======================================================================== */
 
+/** A platform administrator; what has no value is left out. */
 export interface PlatformAdminDto {
-  id: string;
+  adminId: string;
   identityId: string;
   username: string;
-  email: string | null;
-  displayName: string | null;
-  role: PlatformRoleCode;
+  email: string;
+  /** Whether they are an administrator, or have been revoked. */
   status: PlatformAdminStatus;
-  identityStatus?: 'PENDING_SETUP' | 'ACTIVE' | 'LOCKED' | 'REVOKED';
-  createdAt: string;
-  createdBy: string | null;
-  revokedAt: string | null;
-  revokedBy: string | null;
-  revokeReason: string | null;
-  lastLoginAt: string | null;
-  lastLoginIp: string | null;
+  /** Whether their account is open: an operator may keep somebody out and leave the rest as it is. */
+  identityStatus?: 'PENDING_SETUP' | 'ACTIVE' | 'LOCKED' | 'DISABLED';
+  /** Whether they have a passkey, without which nobody signs in. */
+  mfaEnabled: boolean;
+  notes?: string;
+  createdAt?: string;
+  lastLoginAt?: string;
 }
 
 export interface CreatePlatformAdminRequest {
   username: string;
   email: string;
-  displayName?: string;
-  role: PlatformRoleCode;
   notes?: string;
 }
 
@@ -81,12 +69,15 @@ export interface CreatePlatformAdminResponse {
   setupLinkSent: boolean;
 }
 
-export interface RevokeAdminRequest {
+/** Why another administrator sets up again, and how one has made sure of them. The platform audit keeps both. */
+export interface ResetPasswordRequest {
   reason: string;
+  confirmation: string;
 }
 
-export interface ResetPasswordResponse {
-  setupLinkSent: boolean;
+/** Why another one is an administrator no more. The platform audit keeps it. */
+export interface RevokeAdminRequest {
+  reason: string;
 }
 
 /* ======================================================================== *

@@ -16,10 +16,10 @@ public interface PlatformIdentityAdministration {
     String CONTRACT_ID = "brix.internal.platform.identity-administration";
 
     /**
-     * Contract version; since 2.0.0 nobody sets up through this contract, 2.1.0 adds administrators, and 2.2.0 resets
-     * and revokes them.
+     * Contract version; since 2.0.0 nobody sets up through this contract, 2.1.0 adds administrators, 2.2.0 resets and
+     * revokes them, and 2.3.0 lists the state of their account and their last login.
      */
-    String CONTRACT_VERSION = "2.2.0";
+    String CONTRACT_VERSION = "2.3.0";
 
     /**
      * Lists platform administrators as an owner-side read projection.

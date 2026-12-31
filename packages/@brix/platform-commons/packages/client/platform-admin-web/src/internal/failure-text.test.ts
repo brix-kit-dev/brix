@@ -63,6 +63,29 @@ describe('failureText', () => {
     expect(failureText(timeout, english)).toMatch(/^The server did not answer\./);
   });
 
+  it('says of a write that nobody knows, unless the answer does', () => {
+    const unclear: I18nTuple = ['unclear', 'Nobody knows. Press again.'];
+    const own = { 'a.mail': ['mail', 'No mail went out. Ask the operators.'], 'a.name': ['name', 'Taken.'] } as const;
+    const said = (failure: unknown): string => failureText(failure, english, own, unclear);
+
+    expect(said(Object.assign(new Error('Failed to fetch'), { name: 'HttpError' }))).toBe('Nobody knows. Press again.');
+    expect(said(answered(504, { errorCode: 'endpoint.deadline_exceeded', traceId: 't' })))
+      .toBe('Nobody knows. Press again. (endpoint.deadline_exceeded, trace t)');
+    expect(said(Object.assign(answered(503, { errorCode: 'persistence.unavailable' }), { message: 'Not now.' })))
+      .toBe('Nobody knows. Press again. (persistence.unavailable)');
+    expect(said(answered(503, { errorCode: 'a.mail', traceId: 't' })), 'operators look for the trace')
+      .toBe('No mail went out. Ask the operators. (a.mail, trace t)');
+    expect(said(answered(409, { errorCode: 'a.name', traceId: 't' })), 'the person puts it right').toBe('Taken.');
+    expect(said(answered(422)), 'refused, so not done').toBe('The server did not accept this. (HTTP 422)');
+  });
+
+  it('shows nobody the message of a fault', () => {
+    const fault = new TypeError("Cannot read properties of undefined (reading 'map')");
+
+    expect(failureText(fault, english)).toBe('The server could not do this. Try again in a moment.');
+    expect(failureText(fault, english, {}, ['unclear', 'Nobody knows.'])).toBe('Nobody knows.');
+  });
+
   it('leaves what the page itself refuses as it is', () => {
     expect(failureText(new Error('The setup link was not sent'), english)).toBe('The setup link was not sent');
     expect(failureText('nothing chosen', english)).toBe('nothing chosen');

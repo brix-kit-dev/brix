@@ -6,9 +6,11 @@
  */
 package io.brix.platform.identity.service;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -201,14 +203,14 @@ public class PlatformIdentityAdministrationService implements PlatformIdentityAd
             platformAdminStatus(request.status()),
             searchTerm(request.query()),
             pageable(request, adminSortProperty(request.sortBy())));
-        Map<Long, Identity> identities = identityRepository.findAllById(page.getContent().stream()
-                .map(PlatformAdmin::getIdentityId)
-                .toList())
-            .stream()
+        List<Long> people = page.getContent().stream().map(PlatformAdmin::getIdentityId).toList();
+        Map<Long, Identity> identities = identityRepository.findAllById(people).stream()
             .collect(Collectors.toMap(Identity::getId, Function.identity()));
+        Set<Long> withAPasskey = credentials.withAPasskey(people);
         return new PlatformPageView<>(
             page.getContent().stream()
-                .map(admin -> toView(admin, identities.get(admin.getIdentityId())))
+                .map(admin -> toView(admin, identities.get(admin.getIdentityId()),
+                    withAPasskey.contains(admin.getIdentityId())))
                 .toList(),
             page.getNumber(),
             page.getSize(),
@@ -232,7 +234,7 @@ public class PlatformIdentityAdministrationService implements PlatformIdentityAd
                 : platformAdminRepository.findPlatformAdminPageByStatusAndTerm(status, term, pageable);
     }
 
-    private static PlatformAdminView toView(PlatformAdmin admin, Identity identity) {
+    private static PlatformAdminView toView(PlatformAdmin admin, Identity identity, boolean withAPasskey) {
         String role = admin.getRole() == null ? null : admin.getRole().name();
         String status = admin.getStatus() == null ? null : admin.getStatus().name();
         return new PlatformAdminView(
@@ -242,9 +244,11 @@ public class PlatformIdentityAdministrationService implements PlatformIdentityAd
             identity == null ? "" : identity.getEmail(),
             role,
             status,
-            admin.isMfaEnabled(),
+            withAPasskey,
             admin.getNotes(),
-            admin.getCreatedAt());
+            admin.getCreatedAt(),
+            identity == null ? null : identity.getStatus().name(),
+            identity == null ? null : identity.getLastLoginAt());
     }
 
     private static Pageable pageable(PlatformPageRequest request, String sortProperty) {

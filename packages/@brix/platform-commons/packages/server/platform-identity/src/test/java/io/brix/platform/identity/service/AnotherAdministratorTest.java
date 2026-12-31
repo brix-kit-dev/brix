@@ -33,6 +33,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -64,7 +65,9 @@ import io.brix.platform.identity.core.SnowflakeIdGenerator;
 import io.brix.platform.identity.event.IdentityAuditFact;
 import io.brix.platform.identity.internal.CreatePlatformAdminCommand;
 import io.brix.platform.identity.internal.PlatformAdminCreationView;
+import io.brix.platform.identity.internal.PlatformAdminView;
 import io.brix.platform.identity.internal.PlatformIdentityAdministrationException;
+import io.brix.platform.identity.internal.PlatformPageRequest;
 import io.brix.platform.identity.internal.ResetPlatformAdminCommand;
 import io.brix.platform.identity.internal.RevokePlatformAdminCommand;
 import io.brix.platform.identity.repository.BootstrapStateRepository;
@@ -278,6 +281,19 @@ class AnotherAdministratorTest {
         assertTrue(signIn("passkey-of-new"));
         assertTrue(signIn("passkey-" + ACTOR), "and whoever added them still does");
         assertEquals("added", add(identity(NEW), "third@example.invalid").call(), "they add others themselves");
+    }
+
+    /**
+     * The grant of whoever had set up with a password and an authenticator app says that they have a second factor, and so
+     * does that of somebody whose passkeys an operator has deleted. Neither of them can sign in.
+     */
+    @Test
+    void theListSaysWhoHasAPasskeyWhateverTheirGrantSays() throws Exception {
+        assertEquals("added", add(ACTOR, NEW).call());
+        DATABASE.execute("DELETE FROM sys_platform_passkey WHERE identity_id = " + COLLEAGUE);
+
+        assertEquals(Map.of(ACTOR, true, COLLEAGUE, false, identity(NEW), false), havePasskeys("ACTIVE"));
+        assertEquals(Map.of(), havePasskeys("REVOKED"), "a page with nobody on it");
     }
 
     /** The mail says so: whoever lets the link expire asks the operators for another. */
@@ -750,6 +766,12 @@ class AnotherAdministratorTest {
             "another-passkey", "attestation-object", List.of("internal"), 0, true, true, "Phone")),
             owner.newPlatformRecoveryCodes(), ADDRESS);
         return () -> owner.completePlatformSetup(setup).name();
+    }
+
+    private Map<Long, Boolean> havePasskeys(String status) {
+        return calls.required(() -> administration.listPlatformAdmins(
+                new PlatformPageRequest(0, 20, "createdAt", true, status, null)))
+            .content().stream().collect(Collectors.toMap(PlatformAdminView::identityId, PlatformAdminView::mfaEnabled));
     }
 
     private static long grant(String email) throws SQLException {

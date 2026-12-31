@@ -4,10 +4,8 @@
  */
 
 /**
- * @file PlatformAdminRepository — CRUD over platform super-admin accounts.
- *
- * Mirrors Runtime Shell endpoints provided by server module `platform-admin`.
- * All endpoints listed in SSOT §6.
+ * @file PlatformAdminRepository — who administers the platform, and what one administrator does to another (super-admin
+ * §6, §8.2).
  */
 
 import type { HttpCapability } from '@brix-sdk/runtime-sdk-api-web';
@@ -18,17 +16,19 @@ import type {
   Page,
   PageRequest,
   PlatformAdminDto,
+  ResetPasswordRequest,
   RevokeAdminRequest,
-  ResetPasswordResponse,
 } from '../types';
 
+/**
+ * The key of a write tells a retry from another one: the backend gives a repeated call the first answer. A write that
+ * somebody else has answered, such as a gateway with a page of its own, rejects like one without an answer.
+ */
 export interface PlatformAdminRepository {
-  list(query?: PageRequest): Promise<Page<PlatformAdminDto>>;
-  create(
-    req: CreatePlatformAdminRequest,
-  ): Promise<CreatePlatformAdminResponse>;
-  revoke(id: string, req: RevokeAdminRequest): Promise<void>;
-  resetPassword(id: string): Promise<ResetPasswordResponse>;
+  list(query: PageRequest): Promise<Page<PlatformAdminDto>>;
+  create(req: CreatePlatformAdminRequest, idempotencyKey: string): Promise<CreatePlatformAdminResponse>;
+  resetPassword(id: string, req: ResetPasswordRequest, idempotencyKey: string): Promise<void>;
+  revoke(id: string, req: RevokeAdminRequest, idempotencyKey: string): Promise<void>;
 }
 
 export function createPlatformAdminRepository(
@@ -36,96 +36,52 @@ export function createPlatformAdminRepository(
 ): PlatformAdminRepository {
   return {
     async list(query) {
-      // Admin-management data must always be authoritative: bypass the HTTP-layer
-      // GET cache so explicit Refresh and post-mutation reloads see server state.
-      const queryObj = (query as Record<string, unknown> | undefined) ?? {};
-      const response = await http.get<unknown>(
+      // Who may sign in is never told from a cache.
+      const { content, page, size, totalElements, totalPages, first, last } = await http.get<Page<PlatformAdminDto>>(
         PLATFORM_ADMIN_API.ADMINS,
-        { ...queryObj, headers: { 'Cache-Control': 'no-cache' } },
+        { ...query, headers: { 'Cache-Control': 'no-cache' } },
       );
-      return normalizeAdminPage(response, query);
+      return { content: content.map(administrator), page, size, totalElements, totalPages, first, last };
     },
-    async create(req) {
-      return http.post<CreatePlatformAdminResponse>(
-        PLATFORM_ADMIN_API.ADMINS,
-        req,
-      );
+    async create(req, idempotencyKey) {
+      const response = await http.request<CreatePlatformAdminResponse>({
+        url: PLATFORM_ADMIN_API.ADMINS,
+        method: 'POST',
+        data: req,
+        headers: { 'Idempotency-Key': idempotencyKey },
+      });
+      const { id, identityId, setupLinkSent } = response.data;
+      requireOurs(setupLinkSent === true);
+      return { id, identityId, setupLinkSent };
     },
-    async revoke(id, req) {
-      await http.patch<void>(
-        PLATFORM_ADMIN_API.ADMIN_REVOKE(id),
-        req,
-      );
+    async resetPassword(id, req, idempotencyKey) {
+      const { status } = await http.request<void>({
+        url: PLATFORM_ADMIN_API.ADMIN_RESET_PASSWORD(id),
+        method: 'POST',
+        data: req,
+        headers: { 'Idempotency-Key': idempotencyKey },
+      });
+      requireOurs(status === 204);
     },
-    async resetPassword(id) {
-      return http.post<ResetPasswordResponse>(
-        PLATFORM_ADMIN_API.ADMIN_RESET_PASSWORD(id),
-        {},
-      );
+    async revoke(id, req, idempotencyKey) {
+      const { status } = await http.request<void>({
+        url: PLATFORM_ADMIN_API.ADMIN_REVOKE(id),
+        method: 'PATCH',
+        data: req,
+        headers: { 'Idempotency-Key': idempotencyKey },
+      });
+      requireOurs(status === 204);
     },
   };
 }
 
-interface BackendPlatformAdminDto extends Omit<Partial<PlatformAdminDto>, 'createdAt'> {
-  adminId?: string | number;
-  createdAt?: string | number | null;
+function requireOurs(answer: boolean): void {
+  if (!answer) throw new TypeError('not the answer of the platform');
 }
 
-function normalizeAdminPage(
-  response: unknown,
-  query?: PageRequest,
-): Page<PlatformAdminDto> {
-  if (Array.isArray(response)) {
-    const content = response.map(normalizeAdminDto);
-    return {
-      content,
-      page: query?.page ?? 0,
-      size: query?.size ?? content.length,
-      totalElements: content.length,
-      totalPages: 1,
-      first: true,
-      last: true,
-    };
-  }
-
-  const page = response as Partial<Page<BackendPlatformAdminDto>>;
-  const content = Array.isArray(page.content)
-    ? page.content.map(normalizeAdminDto)
-    : [];
-  return {
-    content,
-    page: page.page ?? query?.page ?? 0,
-    size: page.size ?? query?.size ?? content.length,
-    totalElements: page.totalElements ?? content.length,
-    totalPages: page.totalPages ?? 1,
-    first: page.first ?? true,
-    last: page.last ?? true,
-  };
-}
-
-function normalizeAdminDto(admin: BackendPlatformAdminDto): PlatformAdminDto {
-  const id = String(admin.id ?? admin.adminId ?? admin.identityId ?? '');
-  return {
-    id,
-    identityId: String(admin.identityId ?? id),
-    username: admin.username ?? '',
-    email: admin.email ?? null,
-    displayName: admin.displayName ?? null,
-    role: admin.role as PlatformAdminDto['role'],
-    status: admin.status as PlatformAdminDto['status'],
-    identityStatus: admin.identityStatus,
-    createdAt: normalizeTimestamp(admin.createdAt),
-    createdBy: admin.createdBy ?? null,
-    revokedAt: admin.revokedAt ?? null,
-    revokedBy: admin.revokedBy ?? null,
-    revokeReason: admin.revokeReason ?? null,
-    lastLoginAt: admin.lastLoginAt ?? null,
-    lastLoginIp: admin.lastLoginIp ?? null,
-  };
-}
-
-function normalizeTimestamp(value: string | number | null | undefined): string {
-  if (value === null || value === undefined) return '';
-  if (typeof value === 'number') return new Date(value * 1000).toISOString();
-  return value;
+/** Only what is named here goes on to the page (BRX-SA-UI-001). */
+function administrator({
+  adminId, identityId, username, email, status, identityStatus, mfaEnabled, notes, createdAt, lastLoginAt,
+}: PlatformAdminDto): PlatformAdminDto {
+  return { adminId, identityId, username, email, status, identityStatus, mfaEnabled, notes, createdAt, lastLoginAt };
 }

@@ -12,6 +12,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -145,6 +146,11 @@ public class PlatformCredentials {
         return passkeys.findIdentityIdByCredentialId(credentialId).flatMap(identities::findByIdForUpdate)
                 // Asked again behind the lock: the passkey may have been removed meanwhile.
                 .filter(identity -> passkeys.existsByCredentialId(credentialId));
+    }
+
+    /** Which of these identities have a passkey, without which nobody signs in. */
+    Set<Long> withAPasskey(Collection<Long> identityIds) {
+        return passkeys.findIdentityIdsWithAPasskey(identityIds);
     }
 
     boolean maySignIn(Identity identity) {

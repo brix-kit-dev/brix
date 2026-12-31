@@ -58,6 +58,12 @@ All notable changes to Brix Framework are documented here.
     `SETUP_TOKEN_ISSUED` with the administrator who added them, and `SUPER_ADMIN_CREATED`. When only the second is
     missing, the answer is `platform-admin.audit_write_failed` (503): the same call with the same key writes it.
   - The internal contract `brix.internal.platform.identity-administration` is 2.1.0 with `createAdministrator`.
+  - The console adds, resets and revokes on its page **Platform administrators**, whose forms the server refused. The
+    page says who can sign in, who has not finished their setup, whom an operator keeps out and who has been revoked,
+    warns while only one can sign in, and has Chinese texts in `PLATFORM_ADMIN_ZH_CN`.
+  - An administrator in `GET /api/platform/admins` has `identityStatus`, whether their account is open, and
+    `lastLoginAt`: `platform-admin/platform-admin` and `platform-admin/platform-admin-page` are 1.1.0, and the internal
+    contract is 2.3.0. `mfaEnabled` says whether they have a passkey, without which nobody signs in.
 - **One platform administrator resets or revokes another** (super-admin §8.2, BRX-SA-SEC-006; identity-auth
   BRX-IA-RECOVERY-001). `POST /api/platform/admins/{id}/reset-password` takes `reason` and `confirmation`, needs
   `platform:admin:reset-password` and sends the link to a new setup. `PATCH /api/platform/admins/{id}/revoke` takes
@@ -87,8 +93,8 @@ All notable changes to Brix Framework are documented here.
     setup there leaves the link of a reset working for the rest of its 12 hours.
   - **When you go back to the version before**, links that such a reset has sent do not work there; an operator sends
     another one.
-  - The internal contract `brix.internal.platform.identity-administration` is 2.2.0. The mails have the new templates
-    `platform.admin.setup.administrator` and `platform.admin.notice.revoked`.
+  - The internal contract `brix.internal.platform.identity-administration` is 2.2.0 with both. The mails have the new
+    templates `platform.admin.setup.administrator` and `platform.admin.notice.revoked`.
 - **A recent proof of who it is before the platform's dangerous operations** (root BRX-RS-SECURITY-015, super-admin
   BRX-SA-AUTH-007). A platform administrator who used their passkey more than 5 minutes ago uses it again before they add,
   reset or revoke an administrator, create a tenant, invite its first owner, send that invitation again or revoke it, or

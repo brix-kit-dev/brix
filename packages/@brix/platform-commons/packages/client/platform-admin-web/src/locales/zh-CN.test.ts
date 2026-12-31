@@ -10,10 +10,10 @@ import { PLATFORM_ADMIN_ZH_CN } from './zh-CN';
 const placeholders = (text: string): string[] => (text.match(/\{\{\w+\}\}/g) ?? []).sort();
 
 describe('the Chinese texts', () => {
-  const english = Object.fromEntries(
-    [...Object.values(I18N_KEYS.messages), ...Object.values(I18N_KEYS.failure)].map(([key, text]: I18nTuple) => [key, text]));
+  const english = Object.fromEntries([I18N_KEYS.admins, I18N_KEYS.messages, I18N_KEYS.failure]
+    .flatMap((group) => Object.values(group)).map(([key, text]: I18nTuple) => [key, text]));
 
-  it('has every text of the message page and of a failure, and none that is not there any more', () => {
+  it('has every text of the pages in Chinese and of a failure, and none that is not there any more', () => {
     expect(Object.keys(PLATFORM_ADMIN_ZH_CN.resources).sort()).toEqual(Object.keys(english).sort());
   });
 

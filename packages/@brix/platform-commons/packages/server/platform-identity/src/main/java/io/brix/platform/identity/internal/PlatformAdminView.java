@@ -10,6 +10,11 @@ import java.time.OffsetDateTime;
 
 /**
  * Owner-side read view for a platform administrator.
+ *
+ * @param status whether the grant counts ({@code ACTIVE}) or has been revoked
+ * @param mfaEnabled whether they have a passkey, without which nobody signs in
+ * @param identityStatus whether their account is open; an operator may close it and leave the grant as it is
+ * @param lastLoginAt when they last signed in to the platform, or {@code null} if never
  */
 public record PlatformAdminView(
         Long adminId,
@@ -20,6 +25,8 @@ public record PlatformAdminView(
         String status,
         boolean mfaEnabled,
         String notes,
-        OffsetDateTime createdAt
+        OffsetDateTime createdAt,
+        String identityStatus,
+        OffsetDateTime lastLoginAt
 ) {
 }

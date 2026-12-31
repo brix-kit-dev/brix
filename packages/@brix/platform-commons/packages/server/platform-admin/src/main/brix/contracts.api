@@ -14,8 +14,10 @@ schema platform-admin/installation-quota 2.0.0 sha256:43324cb700501cfa1f46ff941f
 schema platform-admin/installation-quota-request 1.0.0 sha256:e200ad905266466d1ffd40c204712fba865122afff5c4768284b869e6e9c26e3
 schema platform-admin/no-content 1.0.0 sha256:c35179ad3f93e0fe22b5994b44a8c7b78c84bdea4905e86d7078b5be3ce5684c
 schema platform-admin/platform-admin 1.0.0 sha256:c9a438bab686d553df92985f3a52f394b29e76413ca69c881dd4058f23aefbbf
+schema platform-admin/platform-admin 1.1.0 sha256:b5ba3e31da6bf0d38e1e98916ce2c411e0943a0991592061e5fe0dd83bcfe17b
 schema platform-admin/platform-admin-list-request 1.0.0 sha256:194fe3975be0f9aafd273540953c1446852d731ff2b46a4e2f666c691ba7adff
 schema platform-admin/platform-admin-page 1.0.0 sha256:0259d4d24f087a00759e7a46a0ea47b35dca3c2922b18f285277cc4ecdc55d9f
+schema platform-admin/platform-admin-page 1.1.0 sha256:67d43c6db1c86bde930f9b7e3dd5cf1f5beea398c06cdfa3a9c135e399da3153
 schema platform-admin/platform-audit-list-request 1.0.0 sha256:c7f3b814770bce87746d83e9085eb2b98a31afa18422cfea2db7d34586308429
 schema platform-admin/platform-audit-log 1.0.0 sha256:9cb286595501663c57498d28dd302deec421ff31f4c6b1289af02cba0c4c71f9
 schema platform-admin/platform-audit-page 1.0.0 sha256:681a4f18c726f2ebd49df287da92e50e1099936bf1d2ea7350711e0f9cd977e5

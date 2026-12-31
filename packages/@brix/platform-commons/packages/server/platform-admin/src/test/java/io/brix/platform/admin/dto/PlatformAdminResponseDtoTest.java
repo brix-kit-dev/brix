@@ -44,7 +44,9 @@ class PlatformAdminResponseDtoTest {
                 "ACTIVE",
                 false,
                 null,
-                OffsetDateTime.parse("2026-05-18T12:00:00Z"));
+                OffsetDateTime.parse("2026-05-18T12:00:00Z"),
+                "PENDING_SETUP",
+                null);
 
         JsonNode json = objectMapper.readTree(objectMapper.writeValueAsString(response));
 

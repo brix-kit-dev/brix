@@ -17,20 +17,20 @@ the [deployment guide](../../website/docs/guides/deployment.md#who-may-change-so
 
 ## Let Another Administrator Do It
 
-An administrator who can sign in needs no operator to help another one or to end their access. The forms in the console
-do not work yet. `{id}` is the `id` that `GET /api/platform/admins` gives for the other one.
+An administrator who can sign in needs no operator to help another one or to end their access. In the console, the page
+**Platform administrators** (`/platform/admins`) has two buttons in the row of each other one. One whom an operator keeps
+out can only be revoked, and one who has been revoked has no button:
 
-- **Reset**: `POST /api/platform/admins/{id}/reset-password` with `reason` and `confirmation`. The other one's passkeys,
-  recovery codes and sessions at the platform console are over at once, and a mail brings them the link to a new setup.
-  It works for 12 hours. Whoever does this makes sure of the person first, as in step 1 [below](#send-a-setup-link).
-- **Revoke**: `PATCH /api/platform/admins/{id}/revoke` with `reason`. The other one is no administrator any more, their
-  sessions at the platform console are over at once, a setup link that they still have is void, and a mail tells them.
+- **Reset** asks why, and how they made sure of the person. The other one's passkeys, recovery codes and sessions at the
+  platform console are over at once, and a mail brings them the link to a new setup. It works for 12 hours. Whoever does
+  this makes sure of the person first, as in step 1 [below](#send-a-setup-link).
+- **Revoke** asks why. The other one is no administrator any more, their sessions at the platform console are over at
+  once, a setup link that they still have is void, and a mail tells them.
 
 Neither changes what the same person has as an employee of a tenant: password, authenticator app and sessions there
-stay. `reason` and `confirmation` follow the rules of step 2 below. Nobody resets or revokes themselves, so one
-administrator always stays. When two do it to each other at the same time, the second one gets `403`
-`platform-identity.actor_not_active`: they have been revoked, or, after a reset, have no passkey until they have used
-the link in their mail.
+stay. What is typed follows the rules of step 2 below. Nobody resets or revokes themselves, so one administrator always
+stays. When two do it to each other at the same time, the second one gets `403` `platform-identity.actor_not_active`:
+they have been revoked, or, after a reset, have no passkey until they have used the link in their mail.
 
 ## Send a Setup Link
 
@@ -136,7 +136,8 @@ UPDATE sys_setup_token SET used_at = now(), updated_at = now() WHERE identity_id
 COMMIT;
 ```
 
-- They are out at once, everywhere. Setup links that are still in a mailbox are void.
+- They are out at once, everywhere. Setup links that are still in a mailbox are void. The console lists them as **Account
+  closed**: the others can revoke them, but not reset them.
 - If somebody else may have a passkey or a recovery code of theirs, delete them all before the `COMMIT`:
 
   ```sql

@@ -32,10 +32,12 @@ import tools.jackson.databind.ser.std.ToStringSerializer;
  * @param username   display name
  * @param email      login identifier / email address
  * @param role       platform admin role code
- * @param status     account status (ACTIVE / SUSPENDED)
- * @param mfaEnabled whether MFA is currently enabled for this account
- * @param notes      optional administrative notes
- * @param createdAt  account creation timestamp
+ * @param status     whether the grant counts (ACTIVE) or has been revoked (REVOKED)
+ * @param mfaEnabled whether they have a passkey, without which nobody signs in
+ * @param notes      what they are an administrator for, or {@code null}
+ * @param createdAt  when they were added
+ * @param identityStatus whether their account is open; an operator may close it and leave the grant as it is
+ * @param lastLoginAt    when they last signed in to the platform, or {@code null} if never
  * @author Brix Platform Team
  * @since 3.2.0
  */
@@ -50,5 +52,7 @@ public record PlatformAdminDto(
         String status,
         boolean mfaEnabled,
         String notes,
-        OffsetDateTime createdAt
+        OffsetDateTime createdAt,
+        String identityStatus,
+        OffsetDateTime lastLoginAt
 ) {}

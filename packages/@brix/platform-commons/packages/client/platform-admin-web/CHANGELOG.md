@@ -12,11 +12,21 @@ All notable changes to this package are documented here.
   take it. What a message says takes a click of its own and `platform:message:read-payload`; it is shown as the text the
   server gives, and where the server left a value out the page says so. The page changes nothing and asks again only when
   somebody does: each look is in the platform audit.
-- `PLATFORM_ADMIN_ZH_CN`, the Chinese texts of that page and of the errors, for a host to hand to its i18n capability.
-  Without it they are in English, as the other pages are.
+- `PLATFORM_ADMIN_ZH_CN`, the Chinese texts of that page, of the page of the administrators and of the errors, for a host
+  to hand to its i18n capability. Without it they are in English, as the other pages are.
 
 ### Changed
 
+- The page of the administrators, `/platform/admins`, adds, resets and revokes: the server refused what its forms sent. It
+  says who can sign in, who has not finished their setup, whom an operator keeps out and who has been revoked, and when
+  each one last signed in, warns while only one can sign in, and offers no button that would come to nothing. The forms
+  say what happens at once, ask why, and for a reset how one has made sure of the person, and after that show only that
+  the link has been sent, and to which address. Each write has an `Idempotency-Key`, which a retry of the same form keeps:
+  when nobody knows whether it has been done, the form says to press the same button again.
+  - `PlatformAdminDto` is what the server answers: `adminId`, `mfaEnabled` and `notes` are new, `id`, `displayName`,
+    `role`, `createdBy`, `lastLoginIp` and the `revoked…` members are gone. `CreatePlatformAdminRequest` has no
+    `displayName` and `role`, and `ResetPasswordRequest` takes the place of `ResetPasswordResponse`.
+  - The texts are `I18N_KEYS.admins`. Of `I18N_KEYS.admin` only the four that other pages use are left.
 - The audit log names the first tenant of a record that concerns many, says how many more there are, and unfolds them:
   one look at messages may see those of a hundred.
 - The pages say in words what has become of a request that failed, with the error's code and, if the answer names it, the

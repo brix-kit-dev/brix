@@ -190,7 +190,7 @@ export const PLATFORM_ADMIN_UI_MANIFEST = Object.freeze({
     },
     {
       permissionId: PLATFORM_ADMIN_PERMISSIONS.ADMIN_RESET_PASSWORD,
-      description: 'Reset platform administrator passwords',
+      description: 'Let a platform administrator set up again',
     },
     {
       permissionId: PLATFORM_ADMIN_PERMISSIONS.TENANT_READ,

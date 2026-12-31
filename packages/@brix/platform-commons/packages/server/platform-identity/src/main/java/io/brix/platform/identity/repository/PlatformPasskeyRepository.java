@@ -6,8 +6,10 @@
 package io.brix.platform.identity.repository;
 
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -25,6 +27,10 @@ public interface PlatformPasskeyRepository extends JpaRepository<PlatformPasskey
     List<PlatformPasskey> findByIdentityIdOrderById(Long identityId);
 
     boolean existsByIdentityIdAndCreatedAtBefore(Long identityId, OffsetDateTime time);
+
+    /** Which of these identities have a passkey. */
+    @Query("SELECT DISTINCT p.identityId FROM PlatformIdentityPlatformPasskey p WHERE p.identityId IN :identityIds")
+    Set<Long> findIdentityIdsWithAPasskey(@Param("identityIds") Collection<Long> identityIds);
 
     /**
      * Whose passkey this is, without reading the passkey itself: whoever changes one locks its identity's row first,

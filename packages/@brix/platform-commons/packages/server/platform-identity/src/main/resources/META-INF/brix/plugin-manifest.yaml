@@ -80,7 +80,8 @@ internalContracts:
       # 2.0.0: only the list of the platform administrators is left; the setup with a password and TOTP is gone.
       # 2.1.0 (identity-auth M1 slice 4, point 22): it adds an administrator, too.
       # 2.2.0 (point 23): one administrator resets or revokes another.
-      contractVersion: 2.2.0
+      # 2.3.0 (point 24): the list says whether the account is open and when they last signed in.
+      contractVersion: 2.3.0
       providerId: platform-identity.internal.identity-administration
       owner: platform-identity
       # The same as above for another administrator: ids and a delivery marker, no link. The other two return nothing.

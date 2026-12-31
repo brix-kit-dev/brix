@@ -63,6 +63,8 @@ public final class ListPlatformAdminsHandler
             admin.status(),
             admin.mfaEnabled(),
             admin.notes(),
-            admin.createdAt());
+            admin.createdAt(),
+            admin.identityStatus(),
+            admin.lastLoginAt());
     }
 }

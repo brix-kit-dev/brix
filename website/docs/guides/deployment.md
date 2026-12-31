@@ -672,7 +672,8 @@ was wrong, or somebody else was faster.
 ### Another Administrator
 
 Have two administrators at least: when one of them cannot sign in, the other still can. An administrator adds another
-one by name and mail address, with `POST /api/platform/admins`. The form in the console does not work yet.
+one by name and mail address, in the console on the page **Platform administrators** (`/platform/admins`). It lists who
+can sign in, who has not finished their setup, whom an operator keeps out and who has been revoked.
 
 - The new one always gets an account of their own. Somebody who has one already, for example as an employee of a tenant,
   needs another mail address: `409` `platform-identity.email_registered`.
@@ -681,9 +682,9 @@ one by name and mail address, with `POST /api/platform/admins`. The form in the 
   [below](#administrators-who-have-lost-their-passkeys).
 - When the mail server takes no mail, nobody has been added. A mail that arrives all the same has a link that does not
   work.
-- After `503` `platform-admin.audit_write_failed`, `504` or no answer at all, the new one may be there already. Send the
-  same request again within 24 hours, with the same `Idempotency-Key`: nobody is added twice, no second mail goes out,
-  and the audit gets the record that it lacks. With another key you would only hear that the address has an account.
+- After `503` `platform-admin.audit_write_failed`, `504` or no answer at all, the new one may be there already. Press the
+  button of the same form again: nobody is added twice, no second mail goes out, and the audit gets the record that it
+  lacks. In a new form you would only hear that the address has an account.
 - Whoever reads that mailbox becomes an administrator of the whole platform. If the address was wrong, revoke that
   account at once, as [below](#an-administrator-who-leaves), and add the person again with the right one.
 
@@ -725,11 +726,10 @@ with the mailbox alone, nor with a code alone.
 A mail whose acceptance takes longer than `brix.infra.email.smtp.read-timeout` (10 seconds) counts as not sent, but may
 arrive all the same, with a link that does not work. For a mail server that is as slow as that, set a longer time.
 
-One who has no recovery code either is reset by another administrator, with
-`POST /api/platform/admins/{id}/reset-password`; the form in the console does not work yet. Their passkeys, recovery codes
-and sessions at the platform console are over at once, so this is also the way when somebody else has got hold of them. A
-mail brings them the link to a new setup, which works for 12 hours. Whoever resets somebody says why, and how they made
-sure of the person by another way than the mailbox; the platform audit keeps both for good.
+One who has no recovery code either is reset by another administrator, on the page **Platform administrators**. Their
+passkeys, recovery codes and sessions at the platform console are over at once, so this is also the way when somebody else
+has got hold of them. A mail brings them the link to a new setup, which works for 12 hours. Whoever resets somebody says
+why, and how they made sure of the person by another way than the mailbox; the platform audit keeps both for good.
 
 When there is no other administrator who can sign in, an operator has a setup link sent, with their own key on the
 [management port](#who-may-change-something). The runbook `docs/ops/platform-administrators.md` has the call, how to
@@ -739,8 +739,8 @@ administrator is no place for an operator's key, and an operator does not read a
 
 ### An Administrator Who Leaves
 
-Another administrator revokes them with `PATCH /api/platform/admins/{id}/revoke` and says why; the form in the console
-does not work yet. They are out at once, the link of a setup that they have not finished is void, and a mail tells them.
+Another administrator revokes them on the page **Platform administrators** and says why. They are out at once, the link of
+a setup that they have not finished is void, and a mail tells them.
 If they also work for a tenant, nothing changes there. Nobody revokes themselves, so one administrator always stays. Only
 an operator can give somebody the platform back, as the runbook `docs/ops/platform-administrators.md` says.
 

@@ -125,7 +125,10 @@ class PlatformAdminReadOperationalHandlerTest {
         when(tenantAdministration.listTenants(any())).thenReturn(tenantPage(new PlatformTenantView(
             42L, "acme", "Acme", "ACTIVE", createdAt, createdAt, 1, 3, "OPEN_CORE_ACTIVE", "zh-CN", "UTC", "LIGHT")));
         when(identityAdministration.listPlatformAdmins(any())).thenReturn(adminPage(new PlatformAdminView(
-            10L, 100L, "admin", "admin@example.invalid", "PLATFORM_SUPER_ADMIN", "ACTIVE", true, null, createdAt)));
+            10L, 100L, "admin", "admin@example.invalid", "PLATFORM_SUPER_ADMIN", "ACTIVE", true, null, createdAt,
+            "DISABLED", createdAt.plusDays(1)), new PlatformAdminView(
+            11L, 101L, "added", "added@example.invalid", "PLATFORM_SUPER_ADMIN", "ACTIVE", false, "ticket 4711",
+            createdAt, "PENDING_SETUP", null)));
 
         EndpointResponse tenants = tenants(Map.of(
             "page", List.of("0"),
@@ -145,11 +148,16 @@ class PlatformAdminReadOperationalHandlerTest {
         assertEquals(3, tenant.get("quotaLimit").asInt());
         assertEquals("2026-07-28T12:00:00Z", tenant.get("createdAt").asString());
         assertEquals(200, admins.status());
-        assertEquals(1, admins.body().get("totalElements").asInt());
+        assertEquals(2, admins.body().get("totalElements").asInt());
         JsonNode admin = admins.body().get("content").get(0);
         assertEquals("10", admin.get("adminId").asString());
         assertEquals("admin@example.invalid", admin.get("email").asString());
         assertFalse(admin.has("notes"), "a member without a value is not there");
+        assertEquals("DISABLED", admin.get("identityStatus").asString());
+        assertEquals("2026-07-29T12:00:00Z", admin.get("lastLoginAt").asString());
+        JsonNode added = admins.body().get("content").get(1);
+        assertEquals("PENDING_SETUP", added.get("identityStatus").asString());
+        assertFalse(added.has("lastLoginAt"), "somebody who has never signed in");
         assertEquals(new io.brix.platform.tenant.internal.PlatformPageRequest(0, 20, "createdAt", true, "ACTIVE",
             "acme"), tenantRequests().get(0));
         assertEquals(new PlatformPageRequest(0, 20, "createdAt", true, null, null), adminRequests().get(0));
@@ -265,7 +273,7 @@ class PlatformAdminReadOperationalHandlerTest {
         when(tenantAdministration.listTenants(any())).thenReturn(tenantPage(new PlatformTenantView(
             42L, "", "Acme", "ACTIVE", null, null, null, null, null, null, null, null)));
         when(identityAdministration.listPlatformAdmins(any())).thenReturn(adminPage(new PlatformAdminView(
-            10L, 100L, "admin", "admin@example.invalid", "", "ACTIVE", false, null, null)));
+            10L, 100L, "admin", "admin@example.invalid", "", "ACTIVE", false, null, null, "ACTIVE", null)));
 
         assertThrows(EndpointResponseInvalidException.class, () -> tenants(Map.of()));
         assertThrows(EndpointResponseInvalidException.class, () -> admins(Map.of()));
@@ -277,14 +285,14 @@ class PlatformAdminReadOperationalHandlerTest {
             TENANTS, new ListPlatformTenantsHandler(context),
             ADMINS, new ListPlatformAdminsHandler(context));
         Map<String, List<String>> schemas = Map.of(
-            TENANTS, List.of("platform-tenant-list-request", "platform-tenant-page"),
-            ADMINS, List.of("platform-admin-list-request", "platform-admin-page"));
+            TENANTS, List.of("platform-tenant-list-request/1.0.0", "platform-tenant-page/1.0.0"),
+            ADMINS, List.of("platform-admin-list-request/1.0.0", "platform-admin-page/1.1.0"));
 
         for (Map.Entry<String, EndpointHandler<?, ?>> list : handlers.entrySet()) {
             EndpointContract contract = endpoint(list.getKey()).contract();
-            assertEquals("brix://schemas/platform-admin/" + schemas.get(list.getKey()).get(0) + "/1.0.0",
+            assertEquals("brix://schemas/platform-admin/" + schemas.get(list.getKey()).get(0),
                 contract.requestSchemaRef());
-            assertEquals("brix://schemas/platform-admin/" + schemas.get(list.getKey()).get(1) + "/1.0.0",
+            assertEquals("brix://schemas/platform-admin/" + schemas.get(list.getKey()).get(1),
                 contract.responseSchemaRef());
             assertEquals(200, contract.status());
             // An endpoint starts only with both of its schemas on its class path.

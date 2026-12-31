@@ -15,6 +15,7 @@ export {
   ResetPasswordDialog,
   type ResetPasswordDialogProps,
 } from './ResetPasswordDialog';
+export { RevokeSuperAdminDialog, type RevokeSuperAdminDialogProps } from './RevokeSuperAdminDialog';
 export { AccountSecurityPage, type AccountSecurityPageProps } from './AccountSecurityPage';
 export { AuditLogPage } from './AuditLogPage';
 export { PlatformMessagesPage } from './PlatformMessagesPage';

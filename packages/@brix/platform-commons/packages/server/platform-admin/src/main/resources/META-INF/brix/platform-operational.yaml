@@ -23,9 +23,9 @@ internalContracts:
       privilegeAllowlistRef: platform-admin.bootstrap-administration
     - contractId: brix.internal.platform.identity-administration
       contractType: io.brix.platform.identity.internal.PlatformIdentityAdministration
-      # 2.1.0: it adds an administrator; 2.2.0: one resets or revokes another. They set up and sign in at the identity
-      # protocol surface.
-      versionRange: ">=2.2.0 <3.0.0"
+      # 2.1.0: it adds an administrator; 2.2.0: one resets or revokes another; 2.3.0: the list says whether their
+      # account is open and when they last signed in. They set up and sign in at the identity protocol surface.
+      versionRange: ">=2.3.0 <3.0.0"
       required: true
       privilegeAllowlistRef: platform-admin.identity-administration
     # super-admin §5, §6 and multi-tenant T-3: the console's audit query and the audit of
@@ -114,7 +114,7 @@ endpoints:
       request:
         schemaRef: brix://schemas/platform-admin/platform-admin-list-request/1.0.0
       response:
-        schemaRef: brix://schemas/platform-admin/platform-admin-page/1.0.0
+        schemaRef: brix://schemas/platform-admin/platform-admin-page/1.1.0
       handlerId: platform.admins.list
       authentication:
         mode: required

@@ -46,7 +46,8 @@ class PlatformIdentityAdministrationReadServiceTest {
         admin.setCreatedAt(createdAt);
         Identity identity = new Identity("admin@example.invalid", "admin");
         identity.setId(100L);
-        identity.setStatus(IdentityStatus.ACTIVE);
+        identity.setStatus(IdentityStatus.DISABLED);
+        identity.setLastLoginAt(createdAt.plusDays(1));
         identity.setPasswordHash("must-not-leak");
         identity.setMfaSecretEncrypted("must-not-leak");
         when(platformAdminRepository.findPlatformAdminPageByStatusAndTerm(
@@ -67,6 +68,10 @@ class PlatformIdentityAdministrationReadServiceTest {
         assertEquals(100L, page.content().get(0).identityId());
         assertEquals("admin@example.invalid", page.content().get(0).email());
         assertEquals("PLATFORM_SUPER_ADMIN", page.content().get(0).role());
+        // An operator closes the account and leaves the grant as it is: the list must not say that they can sign in.
+        assertEquals("ACTIVE", page.content().get(0).status());
+        assertEquals("DISABLED", page.content().get(0).identityStatus());
+        assertEquals(createdAt.plusDays(1), page.content().get(0).lastLoginAt());
         verify(platformAdminRepository).findPlatformAdminPageByStatusAndTerm(
                 eq(PlatformAdminStatus.ACTIVE), eq("admin"), any());
     }

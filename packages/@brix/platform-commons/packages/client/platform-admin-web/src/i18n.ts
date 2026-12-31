@@ -155,60 +155,10 @@ export const I18N_KEYS = Object.freeze({
   },
   // Admin list
   admin: {
-    listTitle: ['admin.listTitle', 'Platform Super Admins'],
-    listSubtitle: [
-      'admin.listSubtitle',
-      'Control privileged operator access, one-time password flows and audited lifecycle actions.',
-    ],
-    summaryTotal: ['admin.summaryTotal', 'Total admins'],
-    summaryActive: ['admin.summaryActive', 'Active on page'],
-    summaryRevoked: ['admin.summaryRevoked', 'Revoked on page'],
-    summaryPageSize: ['admin.summaryPageSize', '{{count}} shown per page'],
-    create: ['admin.create', 'Create Super Admin'],
-    colUsername: ['admin.colUsername', 'Username'],
-    colEmail: ['admin.colEmail', 'Email'],
-    colRole: ['admin.colRole', 'Role'],
-    colStatus: ['admin.colStatus', 'Status'],
-    colCreatedAt: ['admin.colCreatedAt', 'Created'],
-    colLastLogin: ['admin.colLastLogin', 'Last login'],
-    actionRevoke: ['admin.actionRevoke', 'Revoke'],
-    actionResetPassword: ['admin.actionResetPassword', 'Reset password'],
-    statusActive: ['admin.statusActive', 'Active'],
-    statusRevoked: ['admin.statusRevoked', 'Revoked'],
-
-    createDialogTitle: ['admin.createDialogTitle', 'Create Super Admin'],
-    fieldUsername: ['admin.fieldUsername', 'Username'],
-    fieldEmail: ['admin.fieldEmail', 'Email'],
-    fieldDisplayName: ['admin.fieldDisplayName', 'Display name'],
-    fieldRole: ['admin.fieldRole', 'Role'],
-    fieldNotes: ['admin.fieldNotes', 'Notes'],
-
-    setupLinkTitle: ['admin.setupLinkTitle', 'Setup Link Delivery'],
-    setupLinkInfo: [
-      'admin.setupLinkInfo',
-      'The administrator will complete credential setup and MFA binding from the setup link.',
-    ],
-    setupLinkSent: [
-      'admin.setupLinkSent',
-      'The setup link has been sent to the administrator email address.',
-    ],
     setupLinkPending: [
       'admin.setupLinkPending',
       'Setup link delivery was not accepted. No credentials were returned.',
     ],
-
-    revokeDialogTitle: ['admin.revokeDialogTitle', 'Revoke Super Admin'],
-    revokeReason: ['admin.revokeReason', 'Reason (will be audited)'],
-    revokeConfirm: [
-      'admin.revokeConfirm',
-      'Revoke {{name}}? They will be signed out immediately and cannot sign back in.',
-    ],
-
-    resetConfirm: [
-      'admin.resetConfirm',
-      'Send a setup reset link to {{name}}?',
-    ],
-
     requiredField: ['admin.requiredField', 'This field is required'],
     invalidEmail: ['admin.invalidEmail', 'Invalid email format'],
     invalidUsername: [
@@ -216,7 +166,114 @@ export const I18N_KEYS = Object.freeze({
       'Username must be 3–64 chars: letters, digits, _ . -',
     ],
   },
-  // Audit
+  // The administrators, and what one of them does to another.
+  admins: {
+    title: ['admins.title', 'Platform administrators'],
+    subtitle: [
+      'admins.subtitle',
+      'Who administers the whole platform. Have two of them at least: when one cannot sign in, the other one helps.',
+    ],
+    refresh: ['admins.refresh', 'Refresh'],
+    loading: ['admins.loading', 'Loading…'],
+    none: ['admins.none', 'There is nobody here.'],
+    shownOf: ['admins.shownOf', '{{shown}} of {{all}} are shown, the present administrators first.'],
+    onlyOne: [
+      'admins.onlyOne',
+      'Only one administrator can sign in now. If that one loses their passkeys and recovery codes, nobody but an operator can help. Have a second one: add somebody, or remind whoever has been added to finish their setup.',
+    ],
+    colName: ['admins.colName', 'Name'],
+    colState: ['admins.colState', 'State'],
+    colLastLogin: ['admins.colLastLogin', 'Last login'],
+    colAdded: ['admins.colAdded', 'Added'],
+    colActions: ['admins.colActions', 'Actions'],
+    own: ['admins.own', '{{name}} (you)'],
+    never: ['admins.never', 'Never'],
+    stateReady: ['admins.stateReady', 'Active'],
+    stateSetup: ['admins.stateSetup', 'Setup not finished'],
+    stateClosed: ['admins.stateClosed', 'Account closed'],
+    stateRevoked: ['admins.stateRevoked', 'Revoked'],
+
+    cancel: ['admins.cancel', 'Cancel'],
+    close: ['admins.close', 'Close'],
+    sent: ['admins.sent', 'The link has been sent'],
+    textInvalid: [
+      'admins.textInvalid',
+      'Enter one line of at most 200 characters, without @, :// and hidden characters.',
+    ],
+    emailRegistered: [
+      'admins.emailRegistered',
+      'This address has an account here already; that of an employee of a tenant counts, too. If you have just added them, close this form and look at the list. If not, take another address.',
+    ],
+    cannotSend: ['admins.cannotSend', 'This host cannot send mail yet, so nothing has been done. Tell your operators.'],
+    notSent: [
+      'admins.notSent',
+      'The mail server has not taken the mail, so nothing has changed. If one arrives all the same, its link does not work. Try again in a moment; if that does not help, tell your operators.',
+    ],
+    unrecorded: [
+      'admins.unrecorded',
+      'They may have been added, but the audit log does not have it. Change nothing, and press the button again: nobody is added twice, and no second mail goes out.',
+    ],
+    unclear: [
+      'admins.unclear',
+      'Nobody knows yet whether this has been done. Keep this form open and what is in it as it is, and press the button again in a moment: nothing is done twice. If that does not help, tell your operators.',
+    ],
+
+    add: ['admins.add', 'Add administrator'],
+    addTitle: ['admins.addTitle', 'Add a platform administrator'],
+    addEffect: [
+      'admins.addEffect',
+      'A mail brings them a link, which works for 24 hours, once. Whoever opens it first becomes an administrator of the whole platform, so check the address letter by letter.',
+    ],
+    name: ['admins.name', 'Name'],
+    nameMissing: ['admins.nameMissing', 'Enter a name.'],
+    email: ['admins.email', 'Mail address'],
+    emailHint: ['admins.emailHint', 'One that has no account here yet, not even as an employee of a tenant.'],
+    emailInvalid: ['admins.emailInvalid', 'Enter one mail address, such as name@example.com.'],
+    notes: ['admins.notes', 'Note (optional)'],
+    notesHint: ['admins.notesHint', 'This page shows it: the department, for example, or a ticket number.'],
+    addConfirm: ['admins.addConfirm', 'Add, and send the link'],
+    added: ['admins.added', '{{name}} has been added, and the link is on its way to {{email}}.'],
+    addedNext: [
+      'admins.addedNext',
+      'Until they have registered a passkey, the list says "Setup not finished". If no mail arrives, or the link has expired, reset them: that sends another one. If the address was wrong, revoke them at once.',
+    ],
+
+    reset: ['admins.reset', 'Reset'],
+    resetTitle: ['admins.resetTitle', 'Reset {{name}}'],
+    resetEffect: [
+      'admins.resetEffect',
+      'This works at once: their passkeys, recovery codes and earlier links are void, and they are signed out of the platform console. A mail to {{email}} brings them a link, which works for 12 hours, to register a passkey again.',
+    ],
+    resetReason: ['admins.resetReason', 'Why they are reset'],
+    resetReasonHint: [
+      'admins.resetReasonHint',
+      'The audit log keeps it for good. For example: lost the phone, ticket 4711. No names, telephone numbers, mail addresses or links.',
+    ],
+    confirmation: ['admins.confirmation', 'How you have made sure of the person'],
+    confirmationHint: [
+      'admins.confirmationHint',
+      'Do not rely on a mail: somebody else may read that mailbox. Meet them, or call a number that you already had. The audit log keeps this, too.',
+    ],
+    resetConfirm: ['admins.resetConfirm', 'Reset, and send the link'],
+    resetDone: ['admins.resetDone', '{{name}} has been reset, and the new link is on its way to {{email}}.'],
+    resetNext: [
+      'admins.resetNext',
+      'Until they have registered a passkey, the list says "Setup not finished". If no mail arrives, or the link has expired, reset them once more.',
+    ],
+
+    revoke: ['admins.revoke', 'Revoke'],
+    revokeTitle: ['admins.revokeTitle', 'Revoke {{name}}'],
+    revokeEffect: [
+      'admins.revokeEffect',
+      'This works at once: they are no platform administrator any more, they are signed out of the platform console, and a link that they have not used is void. A mail tells them. Only your operators can undo it.',
+    ],
+    revokeReason: ['admins.revokeReason', 'Why they are revoked'],
+    revokeReasonHint: [
+      'admins.revokeReasonHint',
+      'The audit log keeps it for good. For example: has left the company, ticket 4711. No names, telephone numbers, mail addresses or links.',
+    ],
+    revoked: ['admins.revoked', '{{name}} is no platform administrator any more.'],
+  },
   audit: {
     title: ['audit.title', 'Platform Audit Log'],
     subtitle: [

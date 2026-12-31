@@ -7,8 +7,8 @@ import type { LanguageBundle } from '@brix-sdk/runtime-sdk-api-web';
 import { I18N_NAMESPACE } from '../i18n';
 
 /**
- * The Chinese texts of the message page, and of what any page says of a request that failed. A host that shows its console
- * in Chinese hands them to its i18n capability; what is not here stays English.
+ * The Chinese texts of the pages of the administrators and of the messages, and of what any page says of a request that
+ * failed. A host that shows its console in Chinese hands them to its i18n capability; what is not here stays English.
  */
 export const PLATFORM_ADMIN_ZH_CN: LanguageBundle = Object.freeze({
   locale: 'zh-CN',
@@ -23,6 +23,67 @@ export const PLATFORM_ADMIN_ZH_CN: LanguageBundle = Object.freeze({
     'failure.refused': '服务器没有接受这个请求。',
     'failure.serverFailed': '服务器没有做成。请稍后再试。',
     'failure.noAnswer': '服务器没有回答。请先刷新页面，再试一次。',
+
+    'admins.title': '平台管理员',
+    'admins.subtitle': '谁能管理整个平台。至少要有两位：一位登录不了时，另一位能帮忙。',
+    'admins.refresh': '刷新',
+    'admins.loading': '正在读……',
+    'admins.none': '这里还没有人。',
+    'admins.shownOf': '一共 {{all}} 位，这里显示 {{shown}} 位，在任的排在前面。',
+    'admins.onlyOne': '现在只有一位管理员能登录。万一这一位的 passkey 和恢复码都丢了，只有运维能帮忙。请让第二位也能登录：添加一位，或者提醒已经添加的那位完成设置。',
+    'admins.colName': '姓名',
+    'admins.colState': '状态',
+    'admins.colLastLogin': '上次登录',
+    'admins.colAdded': '添加时间',
+    'admins.colActions': '操作',
+    'admins.own': '{{name}}（您自己）',
+    'admins.never': '还没有登录过',
+    'admins.stateReady': '正常',
+    'admins.stateSetup': '等本人设置',
+    'admins.stateClosed': '账号已停用',
+    'admins.stateRevoked': '已撤销',
+
+    'admins.cancel': '取消',
+    'admins.close': '关闭',
+    'admins.sent': '安全链接已发送',
+    'admins.textInvalid': '请写一行字，最多 200 个，不能有 @、:// 和看不见的特殊字符。',
+    'admins.emailRegistered': '这个邮箱在这里已经有账号了，租户员工的账号也算。如果是您刚刚添加的，请关上这张表单，看一眼列表；不是的话，请换一个邮箱。',
+    'admins.cannotSend': '这台主机还不能寄信，所以什么都没有做。请告诉运维。',
+    'admins.notSent': '邮件服务器没有收下这封信，所以什么都没有改。万一对方还是收到了，里面的链接也用不了。请稍后再试；还是不行，就告诉运维。',
+    'admins.unrecorded': '可能已经添加好了，但是没能记进操作审计。请什么都不要改，再点一次：不会添加两次，也不会再寄一封信。',
+    'admins.unclear': '还不知道做成没有。先不要关这张表单，也不要改内容，过一会儿再点一次：不会做两遍。还是不行，就告诉运维。',
+
+    'admins.add': '添加管理员',
+    'admins.addTitle': '添加平台管理员',
+    'admins.addEffect': '系统会寄一封信给对方，里面有一个链接，24 小时内有效，只能用一次。谁先打开这个链接，谁就成为整个平台的管理员，所以请把邮箱地址逐个字母核对一遍。',
+    'admins.name': '姓名',
+    'admins.nameMissing': '请填姓名。',
+    'admins.email': '邮箱',
+    'admins.emailHint': '要用一个在这里还没有账号的邮箱，租户员工的账号也算。',
+    'admins.emailInvalid': '请填一个邮箱地址，例如 name@example.com。',
+    'admins.notes': '备注（选填）',
+    'admins.notesHint': '会显示在这一页上，例如部门或工单号。',
+    'admins.addConfirm': '添加，并寄出链接',
+    'admins.added': '已经添加 {{name}}，链接已经寄往 {{email}}。',
+    'admins.addedNext': '对方登记好 passkey 以前，列表里写的是“等本人设置”。信没有收到，或者链接过期了，就点“重置”，会再寄一封。发现地址写错了，请马上点“撤销”。',
+
+    'admins.reset': '重置',
+    'admins.resetTitle': '重置 {{name}}',
+    'admins.resetEffect': '点了就马上生效：对方的 passkey、恢复码和以前寄出的链接全部作废，登录着的平台控制台会退出。系统会寄一封信到 {{email}}，里面有一个链接，12 小时内有效，对方用它重新登记 passkey。',
+    'admins.resetReason': '为什么重置',
+    'admins.resetReasonHint': '会永久记进操作审计。例如：手机丢了，工单 4711。不要写姓名、电话、邮箱和网址。',
+    'admins.confirmation': '怎样确认是本人',
+    'admins.confirmationHint': '不要只凭邮件，别人也可能在看那个邮箱。请当面确认，或者打您早就有的电话号码。这一条也会记进操作审计。',
+    'admins.resetConfirm': '重置，并寄出链接',
+    'admins.resetDone': '已经重置 {{name}}，新的链接已经寄往 {{email}}。',
+    'admins.resetNext': '对方登记好 passkey 以前，列表里写的是“等本人设置”。信没有收到，或者链接过期了，就再重置一次。',
+
+    'admins.revoke': '撤销',
+    'admins.revokeTitle': '撤销 {{name}}',
+    'admins.revokeEffect': '点了就马上生效：对方不再是平台管理员，登录着的平台控制台会退出，还没有用的链接也作废。系统会寄信告诉对方。要恢复，只能请运维处理。',
+    'admins.revokeReason': '为什么撤销',
+    'admins.revokeReasonHint': '会永久记进操作审计。例如：已经离职，工单 4711。不要写姓名、电话、邮箱和网址。',
+    'admins.revoked': '已经撤销 {{name}}。',
 
     'messages.title': '消息',
     'messages.subtitle': '模块之间传的消息走到了哪一步。只能看，每次打开都记进操作审计。',

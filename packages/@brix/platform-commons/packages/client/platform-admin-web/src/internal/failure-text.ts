@@ -31,28 +31,35 @@ const BARE_STATUS = /^HTTP \d{3}\b/;
  * failure in words stays: it knows more, such as that the session is another one by now.
  *
  * @param own what this page says of a code that means something of its own here
+ * @param unclear what a write with an Idempotency-Key says when nobody knows whether it has been done: no answer came, or
+ *                the server failed and does not say. Such a write names the code of every failure of the server, since
+ *                the operators may be asked about it
  */
 export function failureText(
-  failure: unknown, tt: (text: I18nTuple) => string, own: Readonly<Record<string, I18nTuple>> = {},
+  failure: unknown, tt: (text: I18nTuple) => string, own: Readonly<Record<string, I18nTuple>> = {}, unclear?: I18nTuple,
 ): string {
   const { name, message = '', status = 0, response } = (failure ?? {}) as {
     name?: string; message?: string; status?: number; response?: unknown;
   };
   if (name !== 'HttpError') {
-    return failure instanceof Error ? failure.message : String(failure);
+    // What a page refuses by itself is a plain error in words of its own. Another one is a fault, whose message says
+    // nothing to whoever reads the page.
+    const fault = failure instanceof Error && name !== 'Error';
+    return fault ? tt(unclear ?? TEXTS.serverFailed) : message || String(failure);
   }
   if (status === 0) {
-    return tt(TEXTS.noAnswer);
+    return tt(unclear ?? TEXTS.noAnswer);
   }
   const answer = (response ?? {}) as { errorCode?: string; code?: string; traceId?: string };
   // The runtime's name for it, and the host's own.
   const code = answer.errorCode ?? answer.code;
   const known = code === undefined ? undefined : own[code] ?? BY_CODE[code];
-  if (known) {
+  const failed = status >= 500;
+  if (known && !(failed && unclear)) {
     return tt(known);
   }
-  const said = BARE_STATUS.test(message)
-    ? tt(BY_STATUS[status] ?? (status >= 500 ? TEXTS.serverFailed : TEXTS.refused))
-    : message;
+  const words = known ?? (failed ? unclear : undefined)
+    ?? (BARE_STATUS.test(message) ? BY_STATUS[status] ?? (failed ? TEXTS.serverFailed : TEXTS.refused) : undefined);
+  const said = words ? tt(words) : message;
   return `${said} (${code ?? `HTTP ${status}`}${answer.traceId ? `, trace ${answer.traceId}` : ''})`;
 }
