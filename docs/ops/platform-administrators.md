@@ -78,6 +78,10 @@ The mail tells an administrator to call you at once when they did not ask for a 
 A link with the reason `recovery-code` was sent by somebody who has one of the administrator's recovery codes. Then the
 administrator makes new codes at `/auth/platform/account`.
 
+A link with the reason `initial-setup` is for a new administrator, whom the one in `operator_identity_id` has added; it
+is empty for the first administrator of a host. Ask that one. If it was not them, somebody else is signed in as them:
+[keep them out](#keep-an-administrator-out-and-let-them-back-in) at once, and everybody who was added in their name.
+
 ## The Mailbox Is Lost Too
 
 Register the new address in the database, then send the link. Make sure of the person twice as carefully: this and an
@@ -116,6 +120,20 @@ COMMIT;
   DELETE FROM sys_platform_recovery_code WHERE identity_id = <id>;
   ```
 
+- If somebody else was signed in as them, look whom they have added meanwhile, and who was added by those. Keep each of
+  them out, too, whom nobody else knows:
+
+  ```sql
+  WITH RECURSIVE added AS (
+    SELECT identity_id FROM sys_platform_admin WHERE created_by = <id>
+    UNION
+    SELECT a.identity_id FROM sys_platform_admin a JOIN added ON a.created_by = added.identity_id
+  )
+  SELECT i.id, i.username, i.email, i.status, a.status AS platform, a.created_by, a.created_at
+    FROM sys_platform_admin a JOIN added ON added.identity_id = a.identity_id JOIN sys_identity i ON i.id = a.identity_id
+    ORDER BY a.created_at;
+  ```
+
 - To take only the platform away, leave `sys_identity` as it is and change their grant instead. Then their platform
   session ends within 15 minutes. From then on they can be invited to a tenant under the same mail address, which an
   active administrator cannot. If the account lacks a password or an authenticator app, they first get a mail to set
@@ -150,7 +168,8 @@ afterwards.
   `UPDATE` ends the invitations that still wait for them; somebody else can be invited instead. If the last one says
   `UPDATE 0`, nothing was given back: `ROLLBACK`, and look why. Either `<id>` is not theirs, or their grant is not
   `REVOKED`, or they have joined a tenant since then. In that last case they need a second account with another mail
-  address for the platform, and nothing can add one yet. After the `COMMIT`, the query below must not find them.
+  address for the platform, which [another administrator](../../website/docs/guides/deployment.md#another-administrator)
+  adds. After the `COMMIT`, the query below must not find them.
 
   ```sql
   BEGIN;
@@ -167,7 +186,8 @@ These changes are not in the platform audit. Write down who made them, when and 
 
 Earlier versions let an administrator join a tenant. This finds whoever did; nothing else tells you. They should keep
 only what they need. Take the platform away as above only if another administrator can sign in: as long as somebody
-belongs to a tenant, nothing here gives it back to them. If there is no other, leave it until there is one.
+belongs to a tenant, nothing here gives it back to them. If there is no other, let them
+[add one](../../website/docs/guides/deployment.md#another-administrator) first.
 
 ```sql
 SELECT i.id, i.email, m.tenant_id, m.member_type, m.status FROM sys_platform_admin a
@@ -178,15 +198,18 @@ SELECT i.id, i.email, m.tenant_id, m.member_type, m.status FROM sys_platform_adm
 ## Look It Up
 
 ```sql
-SELECT created_at, action, resource_id, reason_code, error_code, context FROM sys_platform_audit_log
+SELECT created_at, action, operator_identity_id, resource_id, reason_code, error_code, context
+  FROM sys_platform_audit_log
   WHERE action IN ('SETUP_TOKEN_ISSUED', 'SETUP_TOKEN_USED')
     AND reason_code IS DISTINCT FROM 'tenant-first-owner-setup' -- the setup of an employee login
   ORDER BY created_at DESC LIMIT 20;
 ```
 
 A link that an operator had sent has the reason `operator-reset`, and `context` names the operator, their reason and how
-they made sure of the person. With an `error_code` it is a request that was refused, and no link was sent. The
+they made sure of the person. With an `error_code` it is a request that was refused, and no link was sent. The link of a
+new administrator has the reason `initial-setup`, and `operator_identity_id` is the administrator who added them. The
 administrator also gets a mail when a setup is completed.
 
-This is rare enough for an alarm each time. In Prometheus the mails are counted as
-`brix_notification_sends_seconds_count{template="platform.admin.setup.operator"}`.
+Both are rare enough for an alarm each time, and nobody else tells the other administrators of a new one. In Prometheus
+the mails are counted as `brix_notification_sends_seconds_count`, with the `template` `platform.admin.setup.operator` or
+`platform.admin.setup.initial`.

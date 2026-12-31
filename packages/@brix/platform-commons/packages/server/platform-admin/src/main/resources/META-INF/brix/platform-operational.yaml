@@ -23,8 +23,8 @@ internalContracts:
       privilegeAllowlistRef: platform-admin.bootstrap-administration
     - contractId: brix.internal.platform.identity-administration
       contractType: io.brix.platform.identity.internal.PlatformIdentityAdministration
-      # 2.0.0: only the list of the administrators is left; they set up and sign in at the identity protocol surface.
-      versionRange: ">=2.0.0 <3.0.0"
+      # 2.1.0: it adds an administrator. They set up and sign in at the identity protocol surface.
+      versionRange: ">=2.1.0 <3.0.0"
       required: true
       privilegeAllowlistRef: platform-admin.identity-administration
     # super-admin §5, §6 and multi-tenant T-3: the console's audit query and the audit of
@@ -129,6 +129,36 @@ endpoints:
         policyRef: interactive-read
       idempotency:
         mode: not-applicable
+    - endpointId: platform.admins.create.v1
+      transport: http
+      method: POST
+      path: /api/platform/admins
+      request:
+        schemaRef: brix://schemas/platform-admin/create-platform-admin-request/1.0.0
+      response:
+        schemaRef: brix://schemas/platform-admin/create-platform-admin-response/1.0.0
+      handlerId: platform.admins.create
+      authentication:
+        mode: required
+        policyRef: platform-token
+        stepUp:
+          acr: brix:aal2-phr
+          maxAgePolicyRef: platform-step-up
+      authorization:
+        permissions:
+          - platform:admin:create
+        decision: all
+        resourcePolicyRef: granted-scope
+      tenantContext:
+        mode: forbidden
+      timeout:
+        policyRef: interactive-write
+      # Super-admin §6: required. The identity owner's contract keeps the result with the write, so a call that is
+      # repeated adds nobody and sends no second mail.
+      idempotency:
+        mode: required
+        retentionPolicyRef: idempotency-24h
+        writeContract: brix.internal.platform.identity-administration
     - endpointId: platform.tenants.list.v1
       transport: http
       method: GET

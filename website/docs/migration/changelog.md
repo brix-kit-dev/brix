@@ -46,10 +46,22 @@ All notable changes to Brix Framework are documented here.
     `brix.internal.platform.audit` is 1.2.0 with the two actions.
   - `platform-admin.message_query_invalid` (400) and `platform-admin.message_not_found` (404) are new. A search that takes
     too long answers `persistence.timeout` (504).
+- **Another platform administrator** (super-admin §15.4). `POST /api/platform/admins` takes `username`, `email` and
+  `notes`, needs `platform:admin:create`, a recent proof of who it is and an `Idempotency-Key`, and answers the ids of
+  the new administrator. A mail brings them the link to the setup of their passkey, as for the first one. See
+  [Another administrator](../guides/deployment.md#another-administrator).
+  - The new one always gets an account of their own: an address that has one already is refused with
+    `platform-identity.email_registered` (409). It is the plain address, as a browser's e-mail field takes it, of at most
+    254 characters. Whoever does not administer the platform any more gets `platform-identity.actor_not_active` (403),
+    even while their token still says that they may.
+  - Nobody is added when the mail server takes no mail, or when the record of the link cannot be kept. The audit has
+    `SETUP_TOKEN_ISSUED` with the administrator who added them, and `SUPER_ADMIN_CREATED`. When only the second is
+    missing, the answer is `platform-admin.audit_write_failed` (503): the same call with the same key writes it.
+  - The internal contract `brix.internal.platform.identity-administration` is 2.1.0 with `createAdministrator`.
 - **A recent proof of who it is before the platform's dangerous operations** (root BRX-RS-SECURITY-015, super-admin
-  BRX-SA-AUTH-007). A platform administrator who used their passkey more than 5 minutes ago uses it again before they create
-  a tenant, invite its first owner, send that invitation again or revoke it, or read what a message says. A renewed session
-  is no new proof.
+  BRX-SA-AUTH-007). A platform administrator who used their passkey more than 5 minutes ago uses it again before they add an
+  administrator, create a tenant, invite its first owner, send that invitation again or revoke it, or read what a message
+  says. A renewed session is no new proof.
   - `platform-operational.yaml` takes `authentication.stepUp` for a `platform-token` endpoint. The runtime answers 401
     `auth.step_up_required` with the challenge of RFC 9470, before the body, the `Idempotency-Key` and the handler. See
     [A recent proof of who it is](../guides/endpoints.md#a-recent-proof-of-who-it-is).

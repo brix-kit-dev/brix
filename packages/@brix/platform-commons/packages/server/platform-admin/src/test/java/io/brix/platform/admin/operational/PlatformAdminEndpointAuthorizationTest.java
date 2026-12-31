@@ -57,6 +57,7 @@ class PlatformAdminEndpointAuthorizationTest {
     /** Each endpoint's permission, all from the super-admin catalog (standard-link plan queue item 18, D157). */
     private static final Map<String, String> CATALOG_PERMISSIONS = Map.ofEntries(
         Map.entry("platform.admins.list.v1", PermissionCode.PLATFORM_ADMIN_READ),
+        Map.entry("platform.admins.create.v1", PermissionCode.PLATFORM_ADMIN_CREATE),
         Map.entry("platform.tenants.list.v1", PermissionCode.PLATFORM_TENANT_READ),
         Map.entry("platform.license.quota.v1", PermissionCode.PLATFORM_TENANT_READ),
         Map.entry("platform.tenants.create.v1", PermissionCode.PLATFORM_TENANT_CREATE),
@@ -86,7 +87,6 @@ class PlatformAdminEndpointAuthorizationTest {
 
     /** Those of the list that nobody has built yet. Whoever builds one takes it out, and declares what the list asks. */
     private static final Set<String> NOT_BUILT = Set.of(
-        "POST /api/platform/admins",
         "PATCH /api/platform/admins/{}/revoke",
         "POST /api/platform/admins/{}/reset-password",
         "PATCH /api/platform/tenants/{}/status");

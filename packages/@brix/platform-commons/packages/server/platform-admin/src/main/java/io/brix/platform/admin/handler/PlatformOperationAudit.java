@@ -82,6 +82,16 @@ final class PlatformOperationAudit {
         }
 
         /**
+         * What an operation on a platform administrator acts on: their grant, which belongs to no tenant.
+         *
+         * @param grantId id of the grant, or {@code null} while there is none yet
+         */
+        static Target administrator(Long grantId) {
+            String targetType = "PLATFORM_ADMIN";
+            return new Target(targetType, grantId, List.of());
+        }
+
+        /**
          * What a look at messages sees. A message of the platform has no tenant, and one that another program left at the
          * broker may name any number: the platform audit takes ids of tenants only.
          *

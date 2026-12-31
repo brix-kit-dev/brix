@@ -3,6 +3,7 @@ schema platform-admin/bootstrap-status 2.0.0 sha256:f0298deb2e6c74dfe4f5bb0a3460
 schema platform-admin/bootstrap-status-request 1.0.0 sha256:b9ec134059464120717eb078fdabab8829f07ea89c3b129128a4270899e2e5f3
 schema platform-admin/create-first-admin-request 1.0.0 sha256:5dac0bac6674adfa2fd245f3ecd38a77cee3534c36e07d325e1e0f7c144ebd69
 schema platform-admin/create-first-owner-invitation-request 1.0.0 sha256:7f2b6f845b62335d30593ea06763900373bcde89d61bac5d74c6c5636d848ca1
+schema platform-admin/create-platform-admin-request 1.0.0 sha256:51e2dddd55fc6a3a667a3b2e2426374200e2a77170aa37f4fa7ae3293fd7d317
 schema platform-admin/create-platform-admin-response 1.0.0 sha256:245a544526fee2ff8a6d1347b66bfc1a71d494989b10017d749d433fd09722bf
 schema platform-admin/create-platform-tenant-request 1.0.0 sha256:aab1c166cd5bc284792decc1a006165bb9d4f05b8f2fcc6ecd0345f851d50282
 schema platform-admin/current-first-owner-invitation 1.0.0 sha256:06cf64493ef7355a3108cee6245e6ffb7d02f5fe8cbdbcca84ec630e586ad290

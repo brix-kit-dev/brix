@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/create-platform-admin-request/1.0.0",
+  "title": "Add a platform administrator, who always gets an account of their own",
+  "description": "The address is the plain one, as a browser's e-mail field takes it. The mail library reads more, such as <admin@example.com>, as the same mailbox; the identity owner compares the text, and one mailbox would get two accounts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["username", "email"],
+  "properties": {
+    "username": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "\\S",
+      "x-brix-classification": "personal"
+    },
+    "email": {
+      "type": "string",
+      "maxLength": 254,
+      "pattern": "^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$",
+      "x-brix-classification": "personal"
+    },
+    "notes": { "type": ["string", "null"], "maxLength": 1000, "x-brix-classification": "personal" }
+  }
+}

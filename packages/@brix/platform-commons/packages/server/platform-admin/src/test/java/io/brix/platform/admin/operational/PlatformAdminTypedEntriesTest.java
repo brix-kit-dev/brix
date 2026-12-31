@@ -110,7 +110,7 @@ class PlatformAdminTypedEntriesTest {
         }
 
         assertEquals(List.of(), problems);
-        assertEquals(14, descriptor.endpoints().size(), "the endpoints this test was written for");
+        assertEquals(15, descriptor.endpoints().size(), "the endpoints this test was written for");
     }
 
     @Test

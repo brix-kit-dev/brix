@@ -78,9 +78,13 @@ internalContracts:
     - contractId: brix.internal.platform.identity-administration
       contractType: io.brix.platform.identity.internal.PlatformIdentityAdministration
       # 2.0.0: only the list of the platform administrators is left; the setup with a password and TOTP is gone.
-      contractVersion: 2.0.0
+      # 2.1.0 (identity-auth M1 slice 4, point 22): it adds an administrator, too.
+      contractVersion: 2.1.0
       providerId: platform-identity.internal.identity-administration
       owner: platform-identity
+      # The same as above for another administrator: ids and a delivery marker, no link.
+      replayableWrites:
+        - createAdministrator
 data:
   storageId: platform_identity
   schema: platform-identity

@@ -669,6 +669,25 @@ a mail brings that person the link to register a passkey. For that the host need
 The runbook `docs/ops/super-admin-bootstrap.md` has the steps, and what to do when the mail does not come, the address
 was wrong, or somebody else was faster.
 
+### Another Administrator
+
+Have two administrators at least: when one of them cannot sign in, the other still can. An administrator adds another
+one by name and mail address, with `POST /api/platform/admins`. The form in the console does not work yet.
+
+- The new one always gets an account of their own. Somebody who has one already, for example as an employee of a tenant,
+  needs another mail address: `409` `platform-identity.email_registered`.
+- A mail brings them the link to register a passkey, and nothing else shows it: not the answer, the log or the audit. It
+  works for 24 hours. When it has expired, an operator has another one sent, see
+  [below](#administrators-who-have-lost-their-passkeys).
+- When the mail server takes no mail, nobody has been added. A mail that arrives all the same has a link that does not
+  work.
+- After `503` `platform-admin.audit_write_failed`, `504` or no answer at all, the new one may be there already. Send the
+  same request again within 24 hours, with the same `Idempotency-Key`: nobody is added twice, no second mail goes out,
+  and the audit gets the record that it lacks. With another key you would only hear that the address has an account.
+- Whoever reads that mailbox becomes an administrator of the whole platform. If the address was wrong, an operator
+  registers the right one at once and has another link sent, which makes the first one void. If somebody has completed
+  the setup already, the operator keeps that account out. The runbook `docs/ops/platform-administrators.md` has both.
+
 ### Administrators Look After Their Own Passkeys
 
 At `/auth/platform/account` administrators add and remove their passkeys and generate new recovery codes; the page asks
@@ -677,10 +696,11 @@ key: then a lost device is no emergency. Whoever has only one is reminded after 
 
 ### The Passkey Again, Before Something Dangerous
 
-An administrator who used their passkey more than 5 minutes ago uses it once more before the console creates a tenant,
-invites its first owner, sends that invitation again or revokes it, or shows what a message says. The console asks, and
-opens a small window for it at `/auth/platform/verify`; a browser that blocks windows of this site has to be told to let
-them open. `brix.runtime-shell.endpoints.platform-step-up` sets another time, such as `10m`, and not less than `1m`.
+An administrator who used their passkey more than 5 minutes ago uses it once more before the console adds an
+administrator, creates a tenant, invites its first owner, sends that invitation again or revokes it, or shows what a
+message says. The console asks, and opens a small window for it at `/auth/platform/verify`; a browser that blocks
+windows of this site has to be told to let them open. `brix.runtime-shell.endpoints.platform-step-up` sets another
+time, such as `10m`, and not less than `1m`.
 
 While their session lasts, this is no login: the platform audit has `SUPER_ADMIN_REVERIFIED` for it, and no mail is sent.
 It is the whole proof of a login all the same, so the 12 hours after which an administrator signs in again start anew.

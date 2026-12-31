@@ -428,6 +428,11 @@ public class PlatformCredentials {
                 : Optional.of(GRANT_NOT_ACTIVE);
     }
 
+    /** Locks the identity's row and says whether this administrator is in force: not ended, and with a passkey. */
+    boolean lockedInForce(long identityId) {
+        return lockedObstacle(identityId).isEmpty() && countPasskeys(identityId) > 0;
+    }
+
     /** Whether the identity itself keeps nobody from new credentials; one that was never set up does not, either. */
     static boolean maySetUp(Identity identity) {
         return identity.getStatus() == IdentityStatus.ACTIVE || identity.getStatus() == IdentityStatus.PENDING_SETUP;

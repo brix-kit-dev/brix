@@ -54,8 +54,8 @@ public class PlatformSetupLinks {
     private static final Duration FOR_A_RECOVERY_CODE = Duration.ofHours(1);
     /** The person that an operator helps may read the mail later; Keycloak gives such links as long. */
     private static final Duration FROM_AN_OPERATOR = Duration.ofHours(12);
-    /** The first administrator does not know that the mail comes. */
-    private static final Duration FROM_THE_BOOTSTRAP = Duration.ofHours(24);
+    /** Whoever becomes an administrator does not know that the mail comes. */
+    private static final Duration FOR_A_FIRST_SETUP = Duration.ofHours(24);
 
     private final SetupTokenRepository links;
     private final IdGenerator ids;
@@ -93,14 +93,16 @@ public class PlatformSetupLinks {
     }
 
     /**
-     * Sends the first administrator the link to their setup (super-admin {@code BRX-SA-BOOT-005}).
+     * Sends whoever becomes an administrator the link to their setup (super-admin {@code BRX-SA-BOOT-005}, §15.4).
      *
-     * @param person whose link it is, just created
+     * @param person  whose link it is, just created
+     * @param addedBy the administrator who adds them, or {@code null} for the first one, whom the bootstrap creates
      */
-    void sendForBootstrap(Identity person) {
-        auditFacts.record(PlatformAuditActions.SETUP_TOKEN_ISSUED, null, "IDENTITY", String.valueOf(person.getId()),
-                IdentityAuditFacts.REASON_BOOTSTRAP);
-        send(person, SetupTokenPurposes.INITIAL_SETUP, null, FROM_THE_BOOTSTRAP,
+    void sendForFirstSetup(Identity person, Long addedBy) {
+        auditFacts.record(PlatformAuditActions.SETUP_TOKEN_ISSUED, addedBy, "IDENTITY", String.valueOf(person.getId()),
+                addedBy == null ? IdentityAuditFacts.REASON_BOOTSTRAP
+                        : IdentityAuditFacts.setupReason(SetupTokenPurposes.INITIAL_SETUP));
+        send(person, SetupTokenPurposes.INITIAL_SETUP, null, FOR_A_FIRST_SETUP,
                 NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_INITIAL, Map.of());
     }
 

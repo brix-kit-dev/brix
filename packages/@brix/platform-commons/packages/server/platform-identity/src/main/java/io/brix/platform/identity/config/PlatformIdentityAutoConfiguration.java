@@ -246,9 +246,18 @@ public class PlatformIdentityAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(PlatformIdentityAdministration.class)
-    public PlatformIdentityAdministration platformIdentityAdministration(PersistenceCapability persistence) {
+    public PlatformIdentityAdministration platformIdentityAdministration(
+            PersistenceCapability persistence,
+            PlatformCredentials platformCredentials,
+            PlatformSetupLinks platformSetupLinks,
+            IdGenerator idGenerator,
+            ObjectProvider<NotificationCapability> notificationCapabilityProvider) {
         return new PlatformIdentityAdministrationService(
                 persistence.repository(IdentityRepository.class),
-                persistence.repository(PlatformAdminRepository.class));
+                persistence.repository(PlatformAdminRepository.class),
+                platformCredentials,
+                platformSetupLinks,
+                idGenerator,
+                Optional.ofNullable(notificationCapabilityProvider.getIfAvailable()));
     }
 }

@@ -15,10 +15,12 @@ import static org.mockito.Mockito.when;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
 
+import io.brix.platform.identity.core.IdGenerator;
 import io.brix.platform.identity.entity.Identity;
 import io.brix.platform.identity.entity.PlatformAdmin;
 import io.brix.platform.identity.enums.IdentityStatus;
@@ -86,6 +88,7 @@ class PlatformIdentityAdministrationReadServiceTest {
     }
 
     private PlatformIdentityAdministrationService service() {
-        return new PlatformIdentityAdministrationService(identityRepository, platformAdminRepository);
+        return new PlatformIdentityAdministrationService(identityRepository, platformAdminRepository,
+            mock(PlatformCredentials.class), mock(PlatformSetupLinks.class), mock(IdGenerator.class), Optional.empty());
     }
 }

@@ -135,7 +135,7 @@ public class PlatformBootstrapAdministrationService implements PlatformBootstrap
 
         auditFacts.record(PlatformAuditActions.BOOTSTRAP_ADMIN_CREATED, null, "IDENTITY",
                 String.valueOf(identity.getId()), IdentityAuditFacts.REASON_BOOTSTRAP);
-        setupLinks.sendForBootstrap(identity);
+        setupLinks.sendForFirstSetup(identity, null);
 
         state.consumeSession();
         bootstrapStateRepository.save(state);

@@ -31,6 +31,8 @@ it over in person or by telephone, not by mail.
 5. Set `brix.platform.bootstrap.super-admin.enabled` to `false`, and take the setup code out of the configuration. A
    host that does not start without one gets another random value. The old one opens nothing any more, but as long as
    the bootstrap is enabled, the host still tells whoever tries a code whether it is the right one.
+6. Have them [add another administrator](../../website/docs/guides/deployment.md#another-administrator), so that the
+   platform does not depend on one person.
 
 If the browser is closed or the host stops on the way, nothing is lost. Before the last button the person opens the link
 again and starts from the beginning; it works until its 24 hours are over. After it they sign in at `/platform` with the
