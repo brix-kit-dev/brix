@@ -35,6 +35,17 @@ public final class PlatformIdentityAdministrationException extends BrixException
          * their grant or their account has ended, or they have no passkey left.
          */
         ACTOR_NOT_ACTIVE("platform-identity.actor_not_active", ErrorCategory.DENIED),
+        /** Nobody ever had this grant. */
+        ADMINISTRATOR_NOT_FOUND("platform-identity.administrator_not_found", ErrorCategory.NOT_FOUND),
+        /**
+         * The grant has been revoked already. For a reset, also: an operator has closed the account, which another
+         * administrator does not open again.
+         */
+        ADMINISTRATOR_NOT_ACTIVE("platform-identity.administrator_not_active", ErrorCategory.CONFLICT),
+        /** Nobody resets or revokes themselves (super-admin BRX-SA-SEC-006). */
+        OWN_ACCOUNT("platform-identity.own_account", ErrorCategory.DENIED),
+        /** Nor does the only administrator who is left, whom nobody else can revoke, either. */
+        LAST_ADMINISTRATOR("platform-identity.last_administrator", ErrorCategory.CONFLICT),
         /** This host has no module that sends mail, so nobody would get the setup link. */
         NOTIFICATION_PROVIDER_MISSING("platform-identity.notification_provider_missing", ErrorCategory.UNAVAILABLE),
         /** This host does not name the page that a setup link opens. */

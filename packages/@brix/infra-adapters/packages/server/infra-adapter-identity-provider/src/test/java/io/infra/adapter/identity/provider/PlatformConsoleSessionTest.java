@@ -9,9 +9,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -53,6 +55,7 @@ import io.infra.adapter.identity.provider.bff.BffSession;
 import io.infra.adapter.identity.provider.bff.BffSessionStore;
 import io.infra.adapter.identity.provider.support.LoginSessionRevocations;
 import io.infra.adapter.identity.provider.support.Secrets;
+import io.runtime.sdk.capability.IdentityAccountCapability.PlatformPasskeyRecord;
 
 /**
  * The platform console's session at the BFF (identity-auth §8 and §12, super-admin {@code BRX-SA-SEC-014}, root
@@ -121,6 +124,10 @@ class PlatformConsoleSessionTest {
         identities.administrators.clear();
         identities.administrators.add(TestCapabilities.ADMIN_ID);
         identities.unavailable = false;
+        identities.loginStands = (identityId, authenticatedAt) -> true;
+        identities.passkeys.putIfAbsent(TestCapabilities.ADMIN_PASSKEY, new PlatformPasskeyRecord(
+                TestCapabilities.ADMIN_ID, TestCapabilities.ADMIN_USER_HANDLE, TestCapabilities.ADMIN_PASSKEY, "",
+                List.of(), false));
         stateStore.failing = key -> false;
         issuer.platformPermissions = List.of("platform:tenant:read", "platform:audit:read");
     }
@@ -353,15 +360,79 @@ class PlatformConsoleSessionTest {
         assertThat(browser.cookies).doesNotContainKey(SESSION);
     }
 
+    /**
+     * Another administrator has reset or revoked them, or they have set up again (identity-auth
+     * {@code BRX-IA-RECOVERY-001}): nobody waits for the next renewal. It is over for good, and what the same browser has
+     * at the staff console is not.
+     */
     @Test
-    void anAdministratorWhoseGrantHasEndedIsOutAtTheNextRenewal(CapturedOutput output) {
+    void aSessionIsOverAsSoonAsItsLoginCountsNoMore(CapturedOutput output) {
+        Browser browser = newBrowser();
+        signInAsStaff(browser);
+        Instant used = Instant.now().minus(Duration.ofMinutes(4)).truncatedTo(ChronoUnit.SECONDS);
+        String authorize = browser.get(ISSUER + "/bff/platform/login").location();
+        usePasskey(browser, used);
+        browser.get(browser.get(authorize, "Accept", "text/html").location());
+        String id = browser.cookies.get(SESSION);
+        BffSession session = stored(browser);
+        List<String> asked = new CopyOnWriteArrayList<>();
+        identities.loginStands = (identityId, authenticatedAt) -> {
+            asked.add(identityId + " " + authenticatedAt);
+            return asked.size() < 3;
+        };
+
+        assertThat(callApi(browser)).containsEntry("scope", "PLATFORM");
+        assertThat(browser.get(ISSUER + "/bff/platform/session").json().get("authenticated").asBoolean()).isTrue();
+        assertThat(callApi(browser)).as("its token would have been good for minutes").isEmpty();
+        identities.loginStands = (identityId, authenticatedAt) -> true;
+        assertThat(callApi(browser)).as("and it does not come back").isEmpty();
+
+        assertThat(new HashSet<>(asked)).containsExactly(TestCapabilities.ADMIN_ID + " " + used);
+        assertThat(sessions.find(id)).isEmpty();
+        assertThat(revocations.isRevoked(session.sid())).isTrue();
+        OAuth2Authorization ended = authorizations.findByToken(session.refreshToken(), OAuth2TokenType.REFRESH_TOKEN);
+        assertThat(ended == null || ended.getRefreshToken().isInvalidated()).isTrue();
+        assertThat(output).contains("event=identity.bff.login_over client=platform-console identity="
+                + TestCapabilities.ADMIN_ID);
+        assertThat(whoami(browser)).containsEntry("sub", String.valueOf(TestCapabilities.STAFF_ID));
+    }
+
+    @Test
+    void anAdministratorWhoseGrantHasEndedIsOutAtOnce() {
+        Browser browser = signedIn();
+        assertThat(callApi(browser)).containsEntry("scope", "PLATFORM");
+
+        identities.administrators.clear();
+
+        assertThat(callApi(browser)).isEmpty();
+        assertThat(browser.get(ISSUER + "/bff/platform/session").json().get("authenticated").asBoolean()).isFalse();
+    }
+
+    /** The owner's database does not answer: nobody can say whether the login still counts, so nobody says no. */
+    @Test
+    void aSessionWhoseLoginNobodyCanJudgeForNowIsNotOver() {
+        Browser browser = signedIn();
+        identities.unavailable = true;
+        for (String path : List.of("/bff/platform/session", "/api/platform/probe")) {
+            Browser.Response later = browser.get(ISSUER + path);
+            assertThat(later.status()).as(path).isEqualTo(503);
+            assertThat(later.header("Retry-After")).as(path).isNotNull();
+        }
+
+        identities.unavailable = false;
+        assertThat(callApi(browser)).containsEntry("scope", "PLATFORM");
+    }
+
+    /** They have another passkey that is older than the login, and removed the one that it was made with. */
+    @Test
+    void anAdministratorWhosePasskeyIsGoneIsOutAtTheNextRenewal(CapturedOutput output) {
         Browser browser = signedIn();
         String id = browser.cookies.get(SESSION);
         BffSession before = runOut(browser);
         assertThat(callApi(browser)).containsEntry("scope", "PLATFORM");
         assertThat(stored(browser).refreshToken()).isNotEqualTo(before.refreshToken());
 
-        identities.administrators.clear();
+        identities.passkeys.remove(TestCapabilities.ADMIN_PASSKEY);
         runOut(browser);
         assertThat(callApi(browser)).isEmpty();
         assertThat(sessions.find(id)).isEmpty();

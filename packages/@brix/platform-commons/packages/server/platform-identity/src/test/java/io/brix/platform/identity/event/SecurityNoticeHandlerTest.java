@@ -35,6 +35,7 @@ import org.springframework.core.ResolvableType;
 import io.brix.platform.identity.PlatformIdentityPlugin;
 import io.brix.platform.identity.entity.Identity;
 import io.brix.platform.identity.repository.IdentityRepository;
+import io.brix.platform.identity.repository.PlatformAdminRepository;
 import io.runtime.orchestrator.plugin.ClasspathPluginRuntimeDescriptorResolver;
 import io.runtime.orchestrator.plugin.DefaultPluginBootstrapContext;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
@@ -58,14 +59,16 @@ import io.runtime.sdk.plugin.TraceContext;
 class SecurityNoticeHandlerTest {
 
     private static final long ADMINISTRATOR = 7L;
+    private static final long GRANT = 21L;
     private static final long PASSKEY = 42L;
     private static final Instant AT = Instant.parse("2026-12-28T06:07:42Z");
     private static final String TRACEPARENT = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
 
     private final IdentityRepository identities = mock(IdentityRepository.class);
+    private final PlatformAdminRepository grants = mock(PlatformAdminRepository.class);
     private final List<NotificationRequest> mails = new ArrayList<>();
     private RuntimeException mailServer;
-    private final SecurityNoticeHandler handler = new SecurityNoticeHandler(identities, () -> request -> {
+    private final SecurityNoticeHandler handler = new SecurityNoticeHandler(identities, grants, () -> request -> {
         if (mailServer != null) {
             throw mailServer;
         }
@@ -78,6 +81,7 @@ class SecurityNoticeHandlerTest {
         identity.setId(ADMINISTRATOR);
         identity.setEmail("admin@example.test");
         when(identities.findById(ADMINISTRATOR)).thenReturn(Optional.of(identity));
+        when(grants.findIdentityIdById(GRANT)).thenReturn(Optional.of(ADMINISTRATOR));
     }
 
     @Test
@@ -135,13 +139,29 @@ class SecurityNoticeHandlerTest {
                 Map.of("time", "2026-12-28 06:07 UTC", "source", "203.0.113.0/24"))), mails);
     }
 
-    /** Whoever signs out knows it. A mail for each refused attempt would let strangers fill the mailbox. */
+    /** Whoever cannot sign in any more finds no page that tells them why (super-admin §8.2). */
+    @Test
+    void whomAnotherAdministratorHasRevokedIsTold() {
+        String targetType = "PLATFORM_ADMIN";
+        handler.handle(invocation(revoked(8L, targetType))).toCompletableFuture().join();
+
+        assertEquals(List.of(new NotificationRequest(null, "admin@example.test", "platform.admin.notice.revoked", null,
+            Map.of("time", "2026-12-28 06:07 UTC"))), mails);
+    }
+
+    /**
+     * Whoever signs out knows it, and whoever is reset has the mail with the link. A first administrator who is replaced
+     * before they have set up never was one. A mail for each refused attempt would let strangers fill the mailbox.
+     */
     @Test
     void nothingElseIsTold() {
         handle("SUPER_ADMIN_LOGOUT", "signed-out", null, "203.0.113.0/24");
         handle("SUPER_ADMIN_REVERIFIED", "passkey", null, "203.0.113.0/24");
         handle("SUPER_ADMIN_LOGIN_FAILED", "passkey", "signature-invalid", "203.0.113.0/24");
         handle("IDENTITY_ACTIVATED", "initial-setup", null, null);
+        handle("PASSKEY_REMOVED", "administrator-reset", null, null);
+        handle("SUPER_ADMIN_PASSWORD_RESET", "platform-operation", null, null);
+        handler.handle(invocation(revoked(null, "IDENTITY"))).toCompletableFuture().join();
         handle("PASSKEY_REGISTERED", "platform-account", "passkey-taken", "203.0.113.0/24");
         handle("PASSKEY_REMOVED", "platform-account", "last-passkey", "203.0.113.0/24");
         handle("RECOVERY_CODES_GENERATED", "platform-account", "not-verified", "203.0.113.0/24");
@@ -177,6 +197,7 @@ class SecurityNoticeHandlerTest {
         assertTrue(descriptor.isOptionalCapability(NotificationCapability.class));
         PersistenceCapability persistence = mock(PersistenceCapability.class);
         when(persistence.repository(IdentityRepository.class)).thenReturn(identities);
+        when(persistence.repository(PlatformAdminRepository.class)).thenReturn(grants);
         PluginContext context = mock(PluginContext.class);
         when(context.require(PersistenceCapability.class)).thenReturn(persistence);
         when(context.find(NotificationCapability.class)).thenReturn(Optional.empty(), Optional.of(mails::add));
@@ -204,12 +225,22 @@ class SecurityNoticeHandlerTest {
             && (action.startsWith("PASSKEY_") || "SUPER_ADMIN_LOGIN_SUCCESS".equals(action)
                 || "SUPER_ADMIN_REVERIFIED".equals(action));
         String target = String.valueOf(passkey ? PASSKEY : ADMINISTRATOR);
+        return invocation(new IdentityAuditFact(action,
+            error == null && !"refresh-token-replayed".equals(reason) ? ADMINISTRATOR : null, "platform-identity",
+            passkey ? "PASSKEY" : "IDENTITY", target, passkey ? name : null, List.of(), error == null, reason, error,
+            null, source, null, null));
+    }
+
+    private static IdentityAuditFact revoked(Long actor, String targetType) {
+        return new IdentityAuditFact("SUPER_ADMIN_REVOKED", actor, "platform-identity", targetType,
+            String.valueOf(GRANT), null, List.of(), true, "platform-operation", null, null, null, null,
+            actor == null ? null : new IdentityAuditFact.AdministratorRequest("left the hospital", null));
+    }
+
+    private static EventInvocation<IdentityAuditFact> invocation(IdentityAuditFact fact) {
         EventEnvelope<IdentityAuditFact> envelope = new EventEnvelope<>("1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed",
-            IdentityAuditFactRecordedEvent.EVENT_TYPE, "1.1.0", AT, "platform-identity", EventScope.PLATFORM, null,
-            "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed", null, TRACEPARENT, (passkey ? "PASSKEY:" : "IDENTITY:") + target,
-            new IdentityAuditFact(action, error == null && !"refresh-token-replayed".equals(reason) ? ADMINISTRATOR
-                : null, "platform-identity", passkey ? "PASSKEY" : "IDENTITY", target,
-                passkey ? name : null, List.of(), error == null, reason, error, null, source, null),
+            IdentityAuditFactRecordedEvent.EVENT_TYPE, "1.2.0", AT, "platform-identity", EventScope.PLATFORM, null,
+            "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed", null, TRACEPARENT, fact.targetType() + ":" + fact.targetId(), fact,
             EventReliability.CRITICAL);
         return new EventInvocation<>(envelope, new PublisherDecision("platform-identity", "platform-identity-owner"),
             new TraceContext(TRACEPARENT, null), AT.plusSeconds(15), CancellationSignal.none(), 1);

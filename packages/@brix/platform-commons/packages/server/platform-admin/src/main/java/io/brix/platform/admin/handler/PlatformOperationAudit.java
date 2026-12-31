@@ -124,19 +124,7 @@ final class PlatformOperationAudit {
             Function<? super T, Target> after,
             Supplier<T> operation) {
         String traceId = invocation.trace().traceId();
-        T result;
-        try {
-            result = operation.get();
-        } catch (RuntimeException failure) {
-            try {
-                audit.record(command(action, actorId, before, REASON, errorCode(failure), traceId));
-            } catch (RuntimeException auditFailure) {
-                log.error("event=platform.audit.operation_write_failed action={} outcome=failure trace={}",
-                    action, traceId, auditFailure);
-                failure.addSuppressed(auditFailure);
-            }
-            throw failure;
-        }
+        T result = attempt(traceId, actorId, action, before, operation);
         try {
             audit.record(command(action, actorId, after.apply(result), REASON, null, traceId));
         } catch (RuntimeException auditFailure) {
@@ -146,6 +134,41 @@ final class PlatformOperationAudit {
                 auditFailure);
         }
         return result;
+    }
+
+    /**
+     * Runs one operation that the target owner records itself, in the transaction in which it does it: what one platform
+     * administrator does to another (identity-auth BRX-IA-RECOVERY-001). A refusal changes nothing there and is
+     * recorded here, as that of any other operation.
+     *
+     * @param invocation the request, for its trace id
+     * @param actorId platform administrator who asked for it
+     * @param action audit action id
+     * @param target what it acts on
+     * @param operation the call to the target owner
+     */
+    void runRecordedByItsOwner(EndpointInvocation<?> invocation, Long actorId, String action, Target target,
+                               Runnable operation) {
+        attempt(invocation.trace().traceId(), actorId, action, target, () -> {
+            operation.run();
+            return null;
+        });
+    }
+
+    /** Runs an operation; when it fails it is recorded and answered with its own error, recorded or not. */
+    private <T> T attempt(String traceId, Long actorId, String action, Target target, Supplier<T> operation) {
+        try {
+            return operation.get();
+        } catch (RuntimeException failure) {
+            try {
+                audit.record(command(action, actorId, target, REASON, errorCode(failure), traceId));
+            } catch (RuntimeException auditFailure) {
+                log.error("event=platform.audit.operation_write_failed action={} outcome=failure trace={}",
+                    action, traceId, auditFailure);
+                failure.addSuppressed(auditFailure);
+            }
+            throw failure;
+        }
     }
 
     /**

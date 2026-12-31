@@ -37,8 +37,8 @@ events:
   # is published from P4c on, the invitee setup from P4d on.
   publishes:
     - eventType: IdentityAuditFactRecorded
-      schemaRef: brix://schemas/platform-identity/identity-audit-fact/1.1.0
-      version: 1.1.0
+      schemaRef: brix://schemas/platform-identity/identity-audit-fact/1.2.0
+      version: 1.2.0
       reliability: CRITICAL
     - eventType: FirstOwnerInviteeSetupCompleted
       schemaRef: brix://schemas/platform-identity/first-owner-invitee-setup-completed/1.0.0
@@ -79,12 +79,15 @@ internalContracts:
       contractType: io.brix.platform.identity.internal.PlatformIdentityAdministration
       # 2.0.0: only the list of the platform administrators is left; the setup with a password and TOTP is gone.
       # 2.1.0 (identity-auth M1 slice 4, point 22): it adds an administrator, too.
-      contractVersion: 2.1.0
+      # 2.2.0 (point 23): one administrator resets or revokes another.
+      contractVersion: 2.2.0
       providerId: platform-identity.internal.identity-administration
       owner: platform-identity
-      # The same as above for another administrator: ids and a delivery marker, no link.
+      # The same as above for another administrator: ids and a delivery marker, no link. The other two return nothing.
       replayableWrites:
         - createAdministrator
+        - resetAdministrator
+        - revokeAdministrator
 data:
   storageId: platform_identity
   schema: platform-identity

@@ -5,6 +5,7 @@
  */
 package io.brix.platform.identity.repository;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -22,6 +23,8 @@ public interface PlatformPasskeyRepository extends JpaRepository<PlatformPasskey
     boolean existsByCredentialId(String credentialId);
 
     List<PlatformPasskey> findByIdentityIdOrderById(Long identityId);
+
+    boolean existsByIdentityIdAndCreatedAtBefore(Long identityId, OffsetDateTime time);
 
     /**
      * Whose passkey this is, without reading the passkey itself: whoever changes one locks its identity's row first,

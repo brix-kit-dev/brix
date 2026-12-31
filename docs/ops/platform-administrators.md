@@ -10,9 +10,27 @@ the [deployment guide](../../website/docs/guides/deployment.md#who-may-change-so
 |-----------------------------|---------|
 | a passkey that works | Nothing. They sign in and register another one at `/auth/platform/account`. |
 | a recovery code and their mailbox | Nothing. The login page leads them to a new setup. |
-| their mailbox only, or has never finished their setup | Send a setup link, see below. |
+| their mailbox only, or has never finished their setup | [Another administrator](#let-another-administrator-do-it) resets them. If there is no other who can sign in, send a setup link, see below. |
 | not even their mailbox | Register their new mail address first, then send a setup link. |
 | everything, but got a mail with a setup link that they never asked for | See [below](#when-they-did-not-ask-for-it). |
+| nothing to do here any more, or is not to be trusted | [Another administrator](#let-another-administrator-do-it) revokes them. |
+
+## Let Another Administrator Do It
+
+An administrator who can sign in needs no operator to help another one or to end their access. The forms in the console
+do not work yet. `{id}` is the `id` that `GET /api/platform/admins` gives for the other one.
+
+- **Reset**: `POST /api/platform/admins/{id}/reset-password` with `reason` and `confirmation`. The other one's passkeys,
+  recovery codes and sessions at the platform console are over at once, and a mail brings them the link to a new setup.
+  It works for 12 hours. Whoever does this makes sure of the person first, as in step 1 [below](#send-a-setup-link).
+- **Revoke**: `PATCH /api/platform/admins/{id}/revoke` with `reason`. The other one is no administrator any more, their
+  sessions at the platform console are over at once, a setup link that they still have is void, and a mail tells them.
+
+Neither changes what the same person has as an employee of a tenant: password, authenticator app and sessions there
+stay. `reason` and `confirmation` follow the rules of step 2 below. Nobody resets or revokes themselves, so one
+administrator always stays. When two do it to each other at the same time, the second one gets `403`
+`platform-identity.actor_not_active`: they have been revoked, or, after a reset, have no passkey until they have used
+the link in their mail.
 
 ## Send a Setup Link
 
@@ -50,7 +68,7 @@ the [deployment guide](../../website/docs/guides/deployment.md#who-may-change-so
 
 The link works for 12 hours, once, and takes the place of every setup link sent before. Until the administrator has
 completed the setup, their passkeys and recovery codes work as before. Then those stop working, and the sessions they
-opened end within 15 minutes.
+opened at the platform console are over.
 
 One thing to tell them: a device or password manager that still holds the old passkey replaces it as soon as they
 register there, before the setup is completed. So they should do the setup in one go.
@@ -65,7 +83,7 @@ The mail tells an administrator to call you at once when they did not ask for a 
    BEGIN;
    SELECT id, username, email, status FROM sys_identity WHERE lower(email) = lower('admin@example.com') FOR UPDATE;
    UPDATE sys_setup_token SET used_at = now(), updated_at = now() WHERE identity_id = <id> AND used_at IS NULL
-     AND purpose IN ('INITIAL_SETUP', 'RECOVERY_CODE', 'OPERATOR_RESET');
+     AND purpose IN ('INITIAL_SETUP', 'RECOVERY_CODE', 'OPERATOR_RESET', 'ADMINISTRATOR_RESET');
    COMMIT;
    ```
 
@@ -74,6 +92,11 @@ The mail tells an administrator to call you at once when they did not ask for a 
    [keep them out](#keep-an-administrator-out-and-let-them-back-in) at once, with their passkeys and codes deleted.
 3. **Ask the operator whose name is there.** If it was not them either, somebody else has their key. Take the key away:
    the [deployment guide](../../website/docs/guides/deployment.md#who-may-change-something) says how.
+
+A link with the reason `administrator-reset` comes from the administrator in `operator_identity_id`, who has taken the
+passkeys and recovery codes of the other one at the same time. Ask them. If it was not them, somebody else is signed in
+as them: [keep them out](#keep-an-administrator-out-and-let-them-back-in) at once, with their passkeys and codes
+deleted. Then send the first one a setup link.
 
 A link with the reason `recovery-code` was sent by somebody who has one of the administrator's recovery codes. Then the
 administrator makes new codes at `/auth/platform/account`.
@@ -93,7 +116,7 @@ SELECT id, username, email, status FROM sys_identity
   WHERE lower(email) IN (lower('old@example.com'), lower('new@example.com')) FOR UPDATE;
 UPDATE sys_identity SET email = lower('new@example.com'), updated_at = now() WHERE id = <id>;
 UPDATE sys_setup_token SET used_at = now(), updated_at = now() WHERE identity_id = <id> AND used_at IS NULL
-  AND purpose IN ('INITIAL_SETUP', 'RECOVERY_CODE', 'OPERATOR_RESET');
+  AND purpose IN ('INITIAL_SETUP', 'RECOVERY_CODE', 'OPERATOR_RESET', 'ADMINISTRATOR_RESET');
 COMMIT;
 ```
 
@@ -102,7 +125,8 @@ ask the person for a different address. The last `UPDATE` is for a link that may
 
 ## Keep an Administrator Out, and Let Them Back In
 
-Do this when somebody else may have their passkey or their mailbox, or when they have left.
+Do this when somebody else may have their passkey or their mailbox, or when they have left. If another administrator can
+sign in, [they do it](#let-another-administrator-do-it) sooner, and the platform audit has it.
 
 ```sql
 BEGIN;
@@ -120,8 +144,9 @@ COMMIT;
   DELETE FROM sys_platform_recovery_code WHERE identity_id = <id>;
   ```
 
-- If somebody else was signed in as them, look whom they have added meanwhile, and who was added by those. Keep each of
-  them out, too, whom nobody else knows:
+- If somebody else was signed in as them, [look up](#look-it-up) whom they have reset or revoked meanwhile. Those who
+  were reset need a [setup link](#send-a-setup-link), and those who were revoked get the platform back, as below. Look
+  whom they have added, too, and who was added by those, and keep out each of them whom nobody else knows:
 
   ```sql
   WITH RECURSIVE added AS (
@@ -134,10 +159,11 @@ COMMIT;
     ORDER BY a.created_at;
   ```
 
-- To take only the platform away, leave `sys_identity` as it is and change their grant instead. Then their platform
-  session ends within 15 minutes. From then on they can be invited to a tenant under the same mail address, which an
-  active administrator cannot. If the account lacks a password or an authenticator app, they first get a mail to set
-  both up. An account from the time when administrators signed in with these has both, and they are the employee login:
+- To take only the platform away, leave `sys_identity` as it is and change their grant instead. Another administrator
+  does the same when they [revoke](#let-another-administrator-do-it) them. Their sessions at the platform console are
+  over at once. From then on they can be invited to a tenant under the same mail address, which an active administrator
+  cannot. If the account lacks a password or an authenticator app, they first get a mail to set both up. An account from
+  the time when administrators signed in with these has both, and they are the employee login:
 
   ```sql
   BEGIN;
@@ -145,14 +171,14 @@ COMMIT;
   UPDATE sys_platform_admin SET status = 'REVOKED', revoked_at = now(), revoke_reason = '<why>', updated_at = now()
     WHERE identity_id = <id>;
   UPDATE sys_setup_token SET used_at = now(), updated_at = now() WHERE identity_id = <id> AND used_at IS NULL
-    AND purpose IN ('INITIAL_SETUP', 'RECOVERY_CODE', 'OPERATOR_RESET');
+    AND purpose IN ('INITIAL_SETUP', 'RECOVERY_CODE', 'OPERATOR_RESET', 'ADMINISTRATOR_RESET');
   COMMIT;
   ```
 
 - Before you disable the only administrator who can sign in, make sure that another one can.
 
-To let them back in, undo the one that you did, and only that one. If you deleted their passkeys, send them a setup link
-afterwards.
+To let them back in, undo the one that was done, and only that one. If their passkeys are deleted, send them a
+[setup link](#send-a-setup-link) afterwards.
 
 - After `DISABLED`. Put back the status that the `SELECT` showed then: it is `PENDING_SETUP` for somebody who never
   finished their first setup.
@@ -165,19 +191,23 @@ afterwards.
   ```
 
 - After `REVOKED`, as long as they belong to no tenant: an administrator belongs to none. Keep the order. The first
-  `UPDATE` ends the invitations that still wait for them; somebody else can be invited instead. If the last one says
-  `UPDATE 0`, nothing was given back: `ROLLBACK`, and look why. Either `<id>` is not theirs, or their grant is not
-  `REVOKED`, or they have joined a tenant since then. In that last case they need a second account with another mail
-  address for the platform, which [another administrator](../../website/docs/guides/deployment.md#another-administrator)
-  adds. After the `COMMIT`, the query below must not find them.
+  `UPDATE` ends the invitations that still wait for them; somebody else can be invited instead. The passkeys and
+  recovery codes from before have to go: a revocation leaves them, they would work again, and somebody else may have
+  one. If the last statement says `UPDATE 0`, nothing was given back: `ROLLBACK`, and look why. Either `<id>` is not
+  theirs, or their grant is not `REVOKED`, or they have joined a tenant since then. In that last case they need a second
+  account with another mail address for the platform, which
+  [another administrator](../../website/docs/guides/deployment.md#another-administrator) adds. After the `COMMIT`, the
+  query below must not find them.
 
   ```sql
   BEGIN;
   UPDATE sys_tenant_invitation SET status = 'REVOKED', revoked_at = now(), updated_at = now()
     WHERE lower(invitee_email) = lower('admin@example.com') AND status = 'PENDING';
   SELECT id, username, email, status FROM sys_identity WHERE lower(email) = lower('admin@example.com') FOR UPDATE;
-  UPDATE sys_platform_admin SET status = 'ACTIVE', revoked_at = NULL, revoke_reason = NULL, updated_at = now()
-    WHERE identity_id = <id> AND status = 'REVOKED'
+  DELETE FROM sys_platform_passkey WHERE identity_id = <id>;
+  DELETE FROM sys_platform_recovery_code WHERE identity_id = <id>;
+  UPDATE sys_platform_admin SET status = 'ACTIVE', mfa_enabled = FALSE, revoked_at = NULL, revoked_by = NULL,
+    revoke_reason = NULL, updated_at = now() WHERE identity_id = <id> AND status = 'REVOKED'
       AND NOT EXISTS (SELECT 1 FROM sys_tenant_member WHERE identity_id = <id> AND status <> 'REVOKED');
   COMMIT; -- only after UPDATE 1
   ```
@@ -200,7 +230,7 @@ SELECT i.id, i.email, m.tenant_id, m.member_type, m.status FROM sys_platform_adm
 ```sql
 SELECT created_at, action, operator_identity_id, resource_id, reason_code, error_code, context
   FROM sys_platform_audit_log
-  WHERE action IN ('SETUP_TOKEN_ISSUED', 'SETUP_TOKEN_USED')
+  WHERE action IN ('SETUP_TOKEN_ISSUED', 'SETUP_TOKEN_USED', 'SUPER_ADMIN_PASSWORD_RESET', 'SUPER_ADMIN_REVOKED')
     AND reason_code IS DISTINCT FROM 'tenant-first-owner-setup' -- the setup of an employee login
   ORDER BY created_at DESC LIMIT 20;
 ```
@@ -210,6 +240,17 @@ they made sure of the person. With an `error_code` it is a request that was refu
 new administrator has the reason `initial-setup`, and `operator_identity_id` is the administrator who added them. The
 administrator also gets a mail when a setup is completed.
 
-Both are rare enough for an alarm each time, and nobody else tells the other administrators of a new one. In Prometheus
-the mails are counted as `brix_notification_sends_seconds_count`, with the `template` `platform.admin.setup.operator` or
-`platform.admin.setup.initial`.
+`SUPER_ADMIN_PASSWORD_RESET` and `SUPER_ADMIN_REVOKED` are what one administrator did to another. The one in
+`operator_identity_id` did it, `resource_id` is the `id` of the other one's row in `sys_platform_admin`, and `context`
+has the reason, and for a reset how they made sure of the person. A `SUPER_ADMIN_REVOKED` without an
+`operator_identity_id` is a first administrator who was replaced before the bootstrap was over; its `resource_id` is
+their account.
+
+With an `error_code` it was refused, and nothing has changed. Three kinds do not say that much: those that begin with
+`persistence.`, `endpoint.idempotency_in_progress` and `platform.operation_failed`. It may have been done all the same,
+and then the audit has it once more, without an `error_code`, at about the same time.
+
+All of these are rare enough for an alarm each time, and nobody else tells the other administrators of a new one. In
+Prometheus the mails are counted as `brix_notification_sends_seconds_count`, with the `template`
+`platform.admin.setup.operator`, `platform.admin.setup.initial`, `platform.admin.setup.administrator` or
+`platform.admin.notice.revoked`.

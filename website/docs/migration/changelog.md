@@ -58,10 +58,41 @@ All notable changes to Brix Framework are documented here.
     `SETUP_TOKEN_ISSUED` with the administrator who added them, and `SUPER_ADMIN_CREATED`. When only the second is
     missing, the answer is `platform-admin.audit_write_failed` (503): the same call with the same key writes it.
   - The internal contract `brix.internal.platform.identity-administration` is 2.1.0 with `createAdministrator`.
+- **One platform administrator resets or revokes another** (super-admin §8.2, BRX-SA-SEC-006; identity-auth
+  BRX-IA-RECOVERY-001). `POST /api/platform/admins/{id}/reset-password` takes `reason` and `confirmation`, needs
+  `platform:admin:reset-password` and sends the link to a new setup. `PATCH /api/platform/admins/{id}/revoke` takes
+  `reason` and needs `platform:admin:revoke`. Both need a recent proof of who it is and an `Idempotency-Key`, and answer
+  204. See [Administrators who have lost their passkeys](../guides/deployment.md#administrators-who-have-lost-their-passkeys)
+  and [An administrator who leaves](../guides/deployment.md#an-administrator-who-leaves).
+  - Refused are `platform-identity.administrator_not_found` (404), `platform-identity.administrator_not_active` (409),
+    `platform-identity.own_account` (403) and `platform-identity.last_administrator` (409), and with
+    `platform-identity.actor_not_active` (403) whoever does not administer the platform any more. Nobody is reset where
+    no setup link can be sent: `platform-identity.notification_provider_missing`,
+    `platform-identity.setup_base_url_not_configured`, `notification.delivery.failed` or
+    `notification.delivery.unavailable` (503). `reason` and `confirmation` are one line of at most 200 characters,
+    without mail addresses and links.
+  - **A session at the platform console is over at once** when its administrator is reset or revoked, sets up again, or has
+    their account closed; until now it went on for up to 15 minutes. The host asks for it on each request of the console,
+    with the new `IdentityAccountCapability.platformLoginStands`. Its default says no: an identity module of your own that
+    signs platform administrators in has to implement it, or nobody stays signed in.
+  - Whoever removes every passkey on the account page that is older than their login signs in again at once, too. Keep the
+    clocks of all hosts in step: after a setup on one that is ahead, each session of that administrator is over with its
+    first request until the others have caught up.
+  - The platform audit has `SUPER_ADMIN_PASSWORD_RESET` and `SUPER_ADMIN_REVOKED` with the administrator who did it and
+    why, and for a reset how they made sure of the person. The event `IdentityAuditFactRecorded` is 1.2.0 with
+    `administratorRequest`.
+  - **With more than one host, use both when all of them have this version**: one of before records a revocation without
+    the reason, and parks the event of a reset, which an operator replays when the last host has this version. It may also
+    take the notice of a revocation without sending the mail, which never goes out then. And whoever completes another
+    setup there leaves the link of a reset working for the rest of its 12 hours.
+  - **When you go back to the version before**, links that such a reset has sent do not work there; an operator sends
+    another one.
+  - The internal contract `brix.internal.platform.identity-administration` is 2.2.0. The mails have the new templates
+    `platform.admin.setup.administrator` and `platform.admin.notice.revoked`.
 - **A recent proof of who it is before the platform's dangerous operations** (root BRX-RS-SECURITY-015, super-admin
-  BRX-SA-AUTH-007). A platform administrator who used their passkey more than 5 minutes ago uses it again before they add an
-  administrator, create a tenant, invite its first owner, send that invitation again or revoke it, or read what a message
-  says. A renewed session is no new proof.
+  BRX-SA-AUTH-007). A platform administrator who used their passkey more than 5 minutes ago uses it again before they add,
+  reset or revoke an administrator, create a tenant, invite its first owner, send that invitation again or revoke it, or
+  read what a message says. A renewed session is no new proof.
   - `platform-operational.yaml` takes `authentication.stepUp` for a `platform-token` endpoint. The runtime answers 401
     `auth.step_up_required` with the challenge of RFC 9470, before the body, the `Idempotency-Key` and the handler. See
     [A recent proof of who it is](../guides/endpoints.md#a-recent-proof-of-who-it-is).
@@ -1602,6 +1633,9 @@ All notable changes to Brix Framework are documented here.
   with the category's status (see [Failures](../guides/endpoints.md#failures)). Until 4.0.0 the runtime answers it with
   the status it carries. Brix's own main code no longer throws it; the guard module's
   `EndpointHandlingExceptionUsersTest` fails the build when another main source of the repository names it.
+- `NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_PASSWORD_RESET` and its template `platform.admin.setup.password-reset`,
+  for removal in 4.0.0: a platform administrator has no password, and Brix does not send it. Whom another administrator
+  resets gets `PLATFORM_ADMIN_SETUP_ADMINISTRATOR`.
 
 ### 🗑️ Removed
 

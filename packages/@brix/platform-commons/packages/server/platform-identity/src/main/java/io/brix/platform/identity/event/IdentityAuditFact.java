@@ -20,7 +20,7 @@ import java.util.Objects;
 
 /**
  * Payload of {@link IdentityAuditFactRecordedEvent}, schema
- * {@code brix://schemas/platform-identity/identity-audit-fact/1.1.0} (P4 design §4.2, D14): the typed
+ * {@code brix://schemas/platform-identity/identity-audit-fact/1.2.0} (P4 design §4.2, D14): the typed
  * fields of one platform audit record, nothing else. There is no e-mail address or token (super-admin
  * BRX-SA-AUDIT-001); the client address is its masked network prefix.
  *
@@ -37,6 +37,8 @@ import java.util.Objects;
  * @param traceId trace id of the invocation that made the change, or {@code null} when it had none
  * @param sourceIp masked network prefix of the client address, or {@code null}
  * @param operatorRequest what an operator of the host asked for, or {@code null} when it was nobody of them
+ * @param administratorRequest why the actor did this to another administrator, or {@code null} when it was nothing of
+ *     the kind
  * @since 3.2.0
  */
 public record IdentityAuditFact(
@@ -52,7 +54,8 @@ public record IdentityAuditFact(
         String errorCode,
         String traceId,
         String sourceIp,
-        OperatorRequest operatorRequest) {
+        OperatorRequest operatorRequest,
+        AdministratorRequest administratorRequest) {
 
     /**
      * An operator is no identity of the platform, so the record has their name instead of an actor, and why and how
@@ -64,6 +67,16 @@ public record IdentityAuditFact(
      * @since 3.4.0
      */
     public record OperatorRequest(String operator, String reason, String confirmation) {
+    }
+
+    /**
+     * Why a platform administrator reset or revoked another one, who is the target; the actor is who did it.
+     *
+     * @param reason why
+     * @param confirmation how they made sure of the person before a reset, or {@code null} for a revocation
+     * @since 3.4.0
+     */
+    public record AdministratorRequest(String reason, String confirmation) {
     }
 
     public IdentityAuditFact {

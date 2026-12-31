@@ -38,10 +38,10 @@ class PlatformIdentityInternalContractDescriptorTest {
     }
 
     @Test
-    void theResultThatTheRuntimeKeepsOfAnAdministratorsCreationHoldsNoSecret() throws IOException {
+    void theResultsThatTheRuntimeKeepsHoldNoSecret() throws Exception {
         // Idempotency design D79; standard-link plan point 10b-7: the result holds ids and a delivery marker, no
         // secret, credential, token or link. The first administrator's and any other's (identity-auth M1 slice 4,
-        // point 22) are the same.
+        // point 22) are the same, and of a reset and a revocation (point 23) there is no result at all.
         java.util.List<io.runtime.manifest.model.PluginManifest.ProvidedInternalContract> provided;
         try (var manifest = Thread.currentThread().getContextClassLoader()
                 .getResourceAsStream("META-INF/brix/plugin-manifest.yaml")) {
@@ -52,7 +52,12 @@ class PlatformIdentityInternalContractDescriptorTest {
         provided.forEach(contract -> writes.put(contract.getContractId(), contract.getReplayableWrites()));
 
         assertEquals(java.util.List.of("createFirstAdmin"), writes.get(PlatformBootstrapAdministration.CONTRACT_ID));
-        assertEquals(java.util.List.of("createAdministrator"), writes.get(PlatformIdentityAdministration.CONTRACT_ID));
+        assertEquals(java.util.List.of("createAdministrator", "resetAdministrator", "revokeAdministrator"),
+                writes.get(PlatformIdentityAdministration.CONTRACT_ID));
+        assertEquals(void.class, PlatformIdentityAdministration.class
+                .getMethod("resetAdministrator", ResetPlatformAdminCommand.class).getReturnType());
+        assertEquals(void.class, PlatformIdentityAdministration.class
+                .getMethod("revokeAdministrator", RevokePlatformAdminCommand.class).getReturnType());
         assertEquals(java.util.List.of("id", "identityId", "setupLinkSent"), java.util.Arrays.stream(
                 PlatformAdminCreationView.class.getRecordComponents())
                 .map(java.lang.reflect.RecordComponent::getName).toList());

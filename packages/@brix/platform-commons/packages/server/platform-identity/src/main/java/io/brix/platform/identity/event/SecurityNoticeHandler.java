@@ -27,6 +27,7 @@ import java.util.function.Supplier;
 
 import io.brix.platform.audit.api.PlatformAuditActions;
 import io.brix.platform.identity.repository.IdentityRepository;
+import io.brix.platform.identity.repository.PlatformAdminRepository;
 import io.brix.platform.identity.service.IdentityAuditFacts;
 import io.brix.platform.identity.service.PlatformCredentials;
 import io.runtime.sdk.capability.IdentityAccountCapability.PlatformSessionEnd;
@@ -51,16 +52,20 @@ public final class SecurityNoticeHandler implements EventHandler<IdentityAuditFa
         DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'").withZone(ZoneOffset.UTC);
 
     private final IdentityRepository identities;
+    private final PlatformAdminRepository administrators;
     private final Supplier<NotificationCapability> notifications;
 
     /**
      * Creates the handler.
      *
      * @param identities the owner's identities, for the address of the mail
+     * @param administrators the platform grants: a revoked one is all that the fact names
      * @param notifications sends the mail; asked only when there is one to send
      */
-    public SecurityNoticeHandler(IdentityRepository identities, Supplier<NotificationCapability> notifications) {
+    public SecurityNoticeHandler(IdentityRepository identities, PlatformAdminRepository administrators,
+                                 Supplier<NotificationCapability> notifications) {
         this.identities = Objects.requireNonNull(identities, "identities must not be null");
+        this.administrators = Objects.requireNonNull(administrators, "administrators must not be null");
         this.notifications = Objects.requireNonNull(notifications, "notifications must not be null");
     }
 
@@ -104,6 +109,14 @@ public final class SecurityNoticeHandler implements EventHandler<IdentityAuditFa
                 if (onAccountPage) {
                     send(fact.actorIdentityId(), NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_PASSKEY_REMOVED,
                         withPasskey(when, fact));
+                }
+            }
+            case PlatformAuditActions.SUPER_ADMIN_REVOKED -> {
+                // Without a person who did it, it is a first administrator who was replaced before they had set up: they
+                // never were one, and the target is their account.
+                if (fact.actorIdentityId() != null) {
+                    administrators.findIdentityIdById(Long.valueOf(fact.targetId())).ifPresent(person -> send(person,
+                        NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_REVOKED, Map.of("time", time)));
                 }
             }
             default -> { }

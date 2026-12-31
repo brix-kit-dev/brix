@@ -20,7 +20,7 @@ import java.util.Objects;
 
 /**
  * Payload of platform-identity's {@code IdentityAuditFactRecorded} event, schema
- * {@code brix://schemas/platform-identity/identity-audit-fact/1.1.0} (P4 design §4.2, D14): the typed
+ * {@code brix://schemas/platform-identity/identity-audit-fact/1.2.0} (P4 design §4.2, D14): the typed
  * fields of one platform audit record, nothing else. The schema reference is the contract between the
  * two owners; neither depends on the other's types.
  *
@@ -38,6 +38,8 @@ import java.util.Objects;
  * @param sourceIp masked network prefix of the client address, or {@code null}
  * @param operatorRequest what an operator of the host asked for, or {@code null} when it was nobody of them, as in
  *     every fact of version 1.0.0
+ * @param administratorRequest why the actor did this to another administrator, or {@code null}, as in every fact before
+ *     version 1.2.0
  * @since 3.2.0
  */
 public record IdentityAuditFactPayload(
@@ -53,7 +55,8 @@ public record IdentityAuditFactPayload(
         String errorCode,
         String traceId,
         String sourceIp,
-        OperatorRequest operatorRequest) {
+        OperatorRequest operatorRequest,
+        AdministratorRequest administratorRequest) {
 
     /**
      * What an operator of the host asked for.
@@ -69,6 +72,20 @@ public record IdentityAuditFactPayload(
             Objects.requireNonNull(operator, "operator must not be null");
             Objects.requireNonNull(reason, "reason must not be null");
             Objects.requireNonNull(confirmation, "confirmation must not be null");
+        }
+    }
+
+    /**
+     * Why a platform administrator reset or revoked another one.
+     *
+     * @param reason why
+     * @param confirmation how they made sure of the person, or {@code null} for a revocation
+     * @since 3.4.0
+     */
+    public record AdministratorRequest(String reason, String confirmation) {
+
+        public AdministratorRequest {
+            Objects.requireNonNull(reason, "reason must not be null");
         }
     }
 

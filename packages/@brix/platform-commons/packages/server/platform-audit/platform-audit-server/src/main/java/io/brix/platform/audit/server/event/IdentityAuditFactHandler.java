@@ -64,7 +64,10 @@ public final class IdentityAuditFactHandler implements EventHandler<IdentityAudi
         return CompletableFuture.completedFuture(null);
     }
 
-    /** What no other column has: the target's name, and the operator, who is no identity of the platform (§5). */
+    /**
+     * What no other column has (§5): the target's name, the operator, who is no identity of the platform, and why they or
+     * another administrator asked for it and how they made sure of the person.
+     */
     private static Map<String, String> contextOf(IdentityAuditFactPayload fact) {
         Map<String, String> context = new LinkedHashMap<>();
         if (fact.targetName() != null) {
@@ -74,6 +77,12 @@ public final class IdentityAuditFactHandler implements EventHandler<IdentityAudi
             context.put("operator", fact.operatorRequest().operator());
             context.put("reason", fact.operatorRequest().reason());
             context.put("confirmation", fact.operatorRequest().confirmation());
+        }
+        if (fact.administratorRequest() != null) {
+            context.put("reason", fact.administratorRequest().reason());
+            if (fact.administratorRequest().confirmation() != null) {
+                context.put("confirmation", fact.administratorRequest().confirmation());
+            }
         }
         return context.isEmpty() ? null : context;
     }

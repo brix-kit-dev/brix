@@ -89,6 +89,7 @@ class PlatformIdentityAdministrationReadServiceTest {
 
     private PlatformIdentityAdministrationService service() {
         return new PlatformIdentityAdministrationService(identityRepository, platformAdminRepository,
-            mock(PlatformCredentials.class), mock(PlatformSetupLinks.class), mock(IdGenerator.class), Optional.empty());
+            mock(PlatformCredentials.class), mock(PlatformSetupLinks.class), mock(IdGenerator.class), Optional.empty(),
+            new RecordedAuditFacts().publisher());
     }
 }

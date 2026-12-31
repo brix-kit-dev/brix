@@ -78,18 +78,21 @@ public class PlatformNotificationAutoConfiguration {
          */
         @Bean
         @ConditionalOnMissingBean
+        @SuppressWarnings("removal")
         NotificationMetrics notificationMetrics(ObjectProvider<MeterRegistry> registry) {
             return new MicrometerNotificationMetrics(registry::getIfAvailable, List.of(
                     NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_INITIAL,
                     NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_PASSWORD_RESET,
                     NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_RECOVERY,
                     NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_OPERATOR,
+                    NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_ADMINISTRATOR,
                     NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SIGNED_IN,
                     NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SESSION_ENDED,
                     NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SETUP_COMPLETED,
                     NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_PASSKEY_ADDED,
                     NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_PASSKEY_REMOVED,
                     NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_RECOVERY_CODES_REPLACED,
+                    NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_REVOKED,
                     NotificationTemplateKeys.TENANT_OWNER_INVITATION_INITIAL,
                     NotificationTemplateKeys.TENANT_OWNER_SETUP_INITIAL));
         }

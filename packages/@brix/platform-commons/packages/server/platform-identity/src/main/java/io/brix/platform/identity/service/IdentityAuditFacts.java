@@ -71,6 +71,9 @@ public final class IdentityAuditFacts {
     /** Stable reason: a platform administrator changes their own passkeys or recovery codes. */
     public static final String REASON_PLATFORM_ACCOUNT = "platform-account";
 
+    /** Stable reason: what a platform administrator does to another one (super-admin §8.2). */
+    public static final String REASON_PLATFORM_OPERATION = "platform-operation";
+
     /** Stable error code of the record that stands for the refusals of a minute that have none of their own. */
     public static final String ERROR_FURTHER_REFUSALS = "further-refusals";
 
@@ -141,7 +144,7 @@ public final class IdentityAuditFacts {
             String targetId,
             String reasonCode,
             String clientAddress) {
-        publish(action, actorIdentityId, targetType, targetId, null, reasonCode, null, clientAddress, null);
+        publish(action, actorIdentityId, targetType, targetId, null, reasonCode, null, clientAddress, null, null);
     }
 
     /**
@@ -154,8 +157,35 @@ public final class IdentityAuditFacts {
      * @param clientAddress client address of the request; only its masked network prefix is published
      */
     void recordPasskey(String action, PlatformPasskey passkey, String reasonCode, String clientAddress) {
-        publish(action, passkey.getIdentityId(), "PASSKEY", String.valueOf(passkey.getId()), passkey.getLabel(),
-            reasonCode, null, clientAddress, null);
+        recordPasskey(action, passkey.getIdentityId(), passkey, reasonCode, clientAddress);
+    }
+
+    /**
+     * Publishes what became of somebody's passkey, in the current identity unit of work.
+     *
+     * @param actorIdentityId who did it, which may be another administrator
+     * @see #recordPasskey(String, PlatformPasskey, String, String)
+     */
+    void recordPasskey(String action, Long actorIdentityId, PlatformPasskey passkey, String reasonCode,
+                       String clientAddress) {
+        publish(action, actorIdentityId, "PASSKEY", String.valueOf(passkey.getId()), passkey.getLabel(), reasonCode,
+            null, clientAddress, null, null);
+    }
+
+    /**
+     * Publishes what one platform administrator did to another, in the current identity unit of work: the record has why,
+     * and how they made sure of the person (super-admin §5).
+     *
+     * @param action audit action id
+     * @param actorIdentityId the administrator who did it
+     * @param grantId the platform grant of the other one
+     * @param reason why, in the words of the first; neither a mail address nor a link
+     * @param confirmation how they made sure, likewise, or {@code null} when nothing had to be confirmed
+     */
+    void recordForAdministrator(String action, Long actorIdentityId, Long grantId, String reason, String confirmation) {
+        String targetType = "PLATFORM_ADMIN";
+        publish(action, actorIdentityId, targetType, String.valueOf(grantId), null, REASON_PLATFORM_OPERATION, null,
+            null, null, new IdentityAuditFact.AdministratorRequest(reason, confirmation));
     }
 
     /**
@@ -173,7 +203,7 @@ public final class IdentityAuditFacts {
     void recordForOperator(String action, String targetType, String targetId, String reasonCode, String errorCode,
                            OperatorSetupRequest request) {
         publish(action, null, targetType, targetId, null, reasonCode, errorCode, null,
-            new IdentityAuditFact.OperatorRequest(request.operator(), request.reason(), request.confirmation()));
+            new IdentityAuditFact.OperatorRequest(request.operator(), request.reason(), request.confirmation()), null);
     }
 
     /**
@@ -224,12 +254,14 @@ public final class IdentityAuditFacts {
         int number = refusals.computeIfAbsent(List.of(action, apart), kind -> new Refusals())
             .next(now.getAsLong() / MINUTE);
         if (number <= REFUSALS_ONE_BY_ONE) {
-            publish(action, actorIdentityId, targetType, targetId, null, reasonCode, errorCode, clientAddress, null);
+            publish(action, actorIdentityId, targetType, targetId, null, reasonCode, errorCode, clientAddress, null,
+                null);
         } else if (number == REFUSALS_ONE_BY_ONE + 1) {
             log.warn("[PlatformIdentity] more than {} attempts were refused within a minute: action={}; the platform "
                 + "audit has one record for the others of that minute, and only this log has each",
                 REFUSALS_ONE_BY_ONE, action);
-            publish(action, null, targetType, null, null, reasonCode, ERROR_FURTHER_REFUSALS, clientAddress, null);
+            publish(action, null, targetType, null, null, reasonCode, ERROR_FURTHER_REFUSALS, clientAddress, null,
+                null);
         }
     }
 
@@ -251,7 +283,8 @@ public final class IdentityAuditFacts {
 
     private void publish(String action, Long actorIdentityId, String targetType, String targetId, String targetName,
                          String reasonCode, String errorCode, String clientAddress,
-                         IdentityAuditFact.OperatorRequest operatorRequest) {
+                         IdentityAuditFact.OperatorRequest operatorRequest,
+                         IdentityAuditFact.AdministratorRequest administratorRequest) {
         outbox.publishIntegration(new IdentityAuditFactRecordedEvent(new IdentityAuditFact(
             action,
             actorIdentityId,
@@ -265,7 +298,8 @@ public final class IdentityAuditFacts {
             errorCode,
             currentTraceId(),
             RequestMetadataMasking.maskAddress(clientAddress),
-            operatorRequest)));
+            operatorRequest,
+            administratorRequest)));
     }
 
     private static String currentTraceId() {

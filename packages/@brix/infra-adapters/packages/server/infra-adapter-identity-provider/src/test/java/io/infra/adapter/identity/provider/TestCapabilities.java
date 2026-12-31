@@ -17,6 +17,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 import java.util.stream.IntStream;
 
@@ -473,6 +474,8 @@ class TestCapabilities {
         /** The platform administrator's identity, and the identities with an active grant. */
         volatile String adminStatus = "ACTIVE";
         final Set<Long> administrators = ConcurrentHashMap.newKeySet();
+        /** Whether the login of this identity at this time still counts, for one who is an administrator. */
+        volatile BiPredicate<Long, Instant> loginStands = (identityId, authenticatedAt) -> true;
         /** The administrators' passkeys by their credential ID, in the order in which they came, and their names. */
         final Map<String, PlatformPasskeyRecord> passkeys = Collections.synchronizedMap(new LinkedHashMap<>(Map.of(
                 ADMIN_PASSKEY,
@@ -623,6 +626,15 @@ class TestCapabilities {
                     + use.credentialId() + " count=" + use.signatureCount()
                     + " backed-up=" + use.backedUp() + " " + use.clientIp());
             return right;
+        }
+
+        @Override
+        public boolean platformLoginStands(Long identityId, Instant authenticatedAt) {
+            if (unavailable) {
+                throw new IllegalStateException("The identity cannot be read for now");
+            }
+            return "ACTIVE".equals(adminStatus) && administrators.contains(identityId)
+                    && loginStands.test(identityId, authenticatedAt);
         }
 
         @Override

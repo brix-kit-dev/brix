@@ -1,0 +1,5 @@
+{
+  "subject": "Set up your Brix platform administrator account again",
+  "body": "Hello,\n\nThe platform administrator {{administrator}} has reset your platform administrator account. The passkeys and recovery codes that it had do not work any more, and its sessions at the platform console are over.\n\nTime: {{time}}\n\nIf the two of you agreed on that, open the link below, register a new passkey and store your new recovery codes:\n{{setupUrl}}\n\nThe link works once, within {{hours}} hour(s). Once it has expired, ask another platform administrator or the operators to send another one.\n\nIf you do not know of it, do not open the link and do not forward this email. Contact the operators at once.",
+  "variables": ["setupUrl", "hours", "time", "administrator"]
+}

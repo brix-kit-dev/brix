@@ -7,7 +7,10 @@ package io.brix.platform.identity.service;
 
 import java.security.SecureRandom;
 import java.text.Normalizer;
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
@@ -150,6 +153,20 @@ public class PlatformCredentials {
     }
 
     /**
+     * Whether a login still counts: they may sign in, and have a passkey that they had then, too. A reset and a completed
+     * setup take all passkeys that they had. The exact passkey of the login is asked for when its tokens are renewed.
+     *
+     * @param authenticatedAt when they signed in, in whole seconds, which is all that the tokens have; so a passkey that
+     *                        was made within that second counts as one they had
+     */
+    boolean loginStands(long identityId, Instant authenticatedAt) {
+        OffsetDateTime afterwards = authenticatedAt.truncatedTo(ChronoUnit.SECONDS).plusSeconds(1)
+                .atOffset(ZoneOffset.UTC);
+        return identities.findById(identityId).filter(this::maySignIn).isPresent()
+                && passkeys.existsByIdentityIdAndCreatedAtBefore(identityId, afterwards);
+    }
+
+    /**
      * Decides a login with a passkey whose signature is right, and records it. Whatever the answer, it is audited; the
      * record of a success names the passkey, that of a refusal the identity. Who is signed in already only confirms who
      * they are: the audit says so, and their last login stays as it was.
@@ -279,7 +296,7 @@ public class PlatformCredentials {
         if (credentialIds.stream().anyMatch(passkeys::existsByCredentialId)) {
             return false;
         }
-        passkeys.findByIdentityIdOrderById(identityId).forEach(old -> remove(old, reason, clientIp));
+        passkeys.findByIdentityIdOrderById(identityId).forEach(old -> remove(old, identityId, reason, clientIp));
         registrations.forEach(passkey -> register(identityId, passkey, reason, clientIp));
         replaceRecoveryCodes(identityId, codes, reason, clientIp);
         return true;
@@ -300,13 +317,26 @@ public class PlatformCredentials {
         if (removed.isPresent() && all.size() == 1) {
             return false;
         }
-        removed.ifPresent(passkey -> remove(passkey, reason, clientIp));
+        removed.ifPresent(passkey -> remove(passkey, identityId, reason, clientIp));
         return true;
     }
 
-    private void remove(PlatformPasskey passkey, String reason, String clientIp) {
+    /**
+     * Takes everything from an administrator that they sign in and recover with. Nothing takes its place here: whoever
+     * does this sends them the link to a new setup.
+     *
+     * @param actor the administrator who does it
+     * @param reason stable reason of the audit records
+     */
+    void removeAll(long identityId, Long actor, String reason) {
+        lock(identityId);
+        passkeys.findByIdentityIdOrderById(identityId).forEach(passkey -> remove(passkey, actor, reason, null));
+        recoveryCodes.deleteByIdentityId(identityId);
+    }
+
+    private void remove(PlatformPasskey passkey, Long actor, String reason, String clientIp) {
         passkeys.delete(passkey);
-        auditFacts.recordPasskey(PlatformAuditActions.PASSKEY_REMOVED, passkey, reason, clientIp);
+        auditFacts.recordPasskey(PlatformAuditActions.PASSKEY_REMOVED, actor, passkey, reason, clientIp);
     }
 
     int countPasskeys(long identityId) {

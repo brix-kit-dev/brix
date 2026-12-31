@@ -14,7 +14,13 @@ public final class NotificationTemplateKeys {
      */
     public static final String PLATFORM_ADMIN_SETUP_INITIAL = "platform.admin.setup.initial";
 
-    /** Password reset setup link for an existing platform administrator. */
+    /**
+     * Password reset setup link for an existing platform administrator, who has no password any more.
+     *
+     * @deprecated since 3.4.0, removed in 4.0.0 (root BRX-RS-CAP-022, CAP-023): Brix does not send it. Whom another
+     *     administrator resets gets {@link #PLATFORM_ADMIN_SETUP_ADMINISTRATOR}.
+     */
+    @Deprecated(since = "3.4.0", forRemoval = true)
     public static final String PLATFORM_ADMIN_SETUP_PASSWORD_RESET = "platform.admin.setup.password-reset";
 
     /**
@@ -28,6 +34,12 @@ public final class NotificationTemplateKeys {
      * {@code hours}, {@code time} and {@code operator}.
      */
     public static final String PLATFORM_ADMIN_SETUP_OPERATOR = "platform.admin.setup.operator";
+
+    /**
+     * Setup link that another platform administrator had sent, who has reset what this one signed in with; variables
+     * {@code setupUrl}, {@code hours}, {@code time} and {@code administrator}.
+     */
+    public static final String PLATFORM_ADMIN_SETUP_ADMINISTRATOR = "platform.admin.setup.administrator";
 
     /** Tells a platform administrator of a login; variables {@code time}, {@code source} and {@code passkey}. */
     public static final String PLATFORM_ADMIN_NOTICE_SIGNED_IN = "platform.admin.notice.signed-in";
@@ -47,6 +59,9 @@ public final class NotificationTemplateKeys {
     /** Tells a platform administrator of new recovery codes; variables {@code time} and {@code source}. */
     public static final String PLATFORM_ADMIN_NOTICE_RECOVERY_CODES_REPLACED =
             "platform.admin.notice.recovery-codes-replaced";
+
+    /** Tells somebody that another administrator has ended their access to the platform; variable {@code time}. */
+    public static final String PLATFORM_ADMIN_NOTICE_REVOKED = "platform.admin.notice.revoked";
 
     /** Initial invitation link for the first tenant owner. */
     public static final String TENANT_OWNER_INVITATION_INITIAL = "tenant.owner.invitation.initial";

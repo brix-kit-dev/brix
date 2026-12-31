@@ -52,7 +52,7 @@ class IdentityAuditFactHandlerTest {
 
         handler.handle(invocation(new IdentityAuditFactPayload(PlatformAuditActions.IDENTITY_ACTIVATED, 7L,
             "platform-identity", "IDENTITY", "7", null, null, true, "tenant-first-owner-setup", null,
-            "4bf92f3577b34da6a3ce929d0e0e4736", null, null))).toCompletableFuture().join();
+            "4bf92f3577b34da6a3ce929d0e0e4736", null, null, null))).toCompletableFuture().join();
 
         PlatformAuditEntryView view = saved().toView();
         assertThat(view.id()).isEqualTo(374829105938497541L);
@@ -75,7 +75,7 @@ class IdentityAuditFactHandlerTest {
         when(records.save(any())).thenAnswer(call -> call.getArgument(0));
 
         handler.handle(invocation(new IdentityAuditFactPayload(PlatformAuditActions.BOOTSTRAP_SESSION_OPENED, null,
-            "platform-identity", "BOOTSTRAP", null, null, List.of(), true, "bootstrap", null, null, null, null)))
+            "platform-identity", "BOOTSTRAP", null, null, List.of(), true, "bootstrap", null, null, null, null, null)))
             .toCompletableFuture().join();
 
         PlatformAuditEntryView view = saved().toView();
@@ -87,29 +87,32 @@ class IdentityAuditFactHandlerTest {
     void aFactTheOwnerRefusesFailsTheDelivery() {
         assertThatThrownBy(() -> handler.handle(invocation(new IdentityAuditFactPayload(PlatformAuditActions.TENANT_CREATED,
                 7L, "platform-identity", "TENANT", "910001", null, List.of(910001L), true, "bootstrap", null, null,
-                null, null))))
+                null, null, null))))
             .isInstanceOfSatisfying(PlatformAuditRejectedException.class,
                 rejected -> assertThat(rejected.code()).isEqualTo(PlatformAuditRejectedException.ACTION_REFUSED));
         verify(records, never()).save(any());
     }
 
     @Test
-    void thePayloadHasExactlyTheFieldsOfSchemaOnePointOne() {
-        // brix://schemas/platform-identity/identity-audit-fact/1.1.0; platform-identity publishes the same names.
+    void thePayloadHasExactlyTheFieldsOfSchemaOnePointTwo() {
+        // brix://schemas/platform-identity/identity-audit-fact/1.2.0; platform-identity publishes the same names.
         assertThat(Arrays.stream(IdentityAuditFactPayload.class.getRecordComponents()).map(RecordComponent::getName))
             .containsExactly("action", "actorIdentityId", "executionIdentity", "targetType", "targetId", "targetName",
-                "affectedTenants", "success", "reasonCode", "errorCode", "traceId", "sourceIp", "operatorRequest");
+                "affectedTenants", "success", "reasonCode", "errorCode", "traceId", "sourceIp", "operatorRequest",
+                "administratorRequest");
         assertThat(Arrays.stream(IdentityAuditFactPayload.OperatorRequest.class.getRecordComponents())
             .map(RecordComponent::getName)).containsExactly("operator", "reason", "confirmation");
+        assertThat(Arrays.stream(IdentityAuditFactPayload.AdministratorRequest.class.getRecordComponents())
+            .map(RecordComponent::getName)).containsExactly("reason", "confirmation");
     }
 
     @Test
     void aPayloadWithoutItsRequiredFieldsDoesNotDecode() {
         assertThatThrownBy(() -> new IdentityAuditFactPayload(PlatformAuditActions.IDENTITY_ACTIVATED, 7L,
-                "platform-identity", "IDENTITY", "7", null, List.of(), null, "initial-setup", null, null, null, null))
+                "platform-identity", "IDENTITY", "7", null, List.of(), null, "initial-setup", null, null, null, null, null))
             .isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> new IdentityAuditFactPayload(null, 7L,
-                "platform-identity", "IDENTITY", "7", null, List.of(), true, "initial-setup", null, null, null, null))
+                "platform-identity", "IDENTITY", "7", null, List.of(), true, "initial-setup", null, null, null, null, null))
             .isInstanceOf(NullPointerException.class);
     }
 

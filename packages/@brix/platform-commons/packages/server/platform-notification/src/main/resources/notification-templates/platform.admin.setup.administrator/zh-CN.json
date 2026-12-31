@@ -1,0 +1,5 @@
+{
+  "subject": "重新设置您的 Brix 平台管理员账号",
+  "body": "您好，\n\n平台管理员 {{administrator}} 重置了您的平台管理员账号。原来的 passkey 和恢复码已经作废，在平台控制台的登录也已经结束。\n\n时间：{{time}}\n\n如果这是和您说好的，请打开下面的链接，登记新的 passkey，并存好新的恢复码：\n{{setupUrl}}\n\n链接 {{hours}} 小时内有效，只能用一次。过期了，请找另一位平台管理员或运维人员再寄一次。\n\n如果您不知道这件事，请不要打开链接，也不要转发这封邮件，马上联系运维人员。",
+  "variables": ["setupUrl", "hours", "time", "administrator"]
+}

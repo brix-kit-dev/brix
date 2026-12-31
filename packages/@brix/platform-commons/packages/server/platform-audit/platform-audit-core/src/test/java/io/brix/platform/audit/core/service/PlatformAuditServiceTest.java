@@ -198,6 +198,9 @@ class PlatformAuditServiceTest {
     @Test
     void onlyIdentityActionsArriveAsIdentityFacts() {
         assertThat(PlatformAuditActions.OWNER_RECORDED).containsAll(PlatformAuditService.IDENTITY_FACTS);
+        // What one administrator does to another commits with its record; adding one is recorded after it is done.
+        assertThat(PlatformAuditService.IDENTITY_FACTS).contains(PlatformAuditActions.SUPER_ADMIN_PASSWORD_RESET,
+            PlatformAuditActions.SUPER_ADMIN_REVOKED);
         for (String action : Arrays.asList(PlatformAuditActions.TENANT_CREATED,
                 PlatformAuditActions.FIRST_OWNER_INVITATION_CREATED, PlatformAuditActions.SUPER_ADMIN_CREATED,
                 PlatformAuditActions.LOGIN_TENANT_DISCOVERY, "SOMETHING_ELSE", null)) {

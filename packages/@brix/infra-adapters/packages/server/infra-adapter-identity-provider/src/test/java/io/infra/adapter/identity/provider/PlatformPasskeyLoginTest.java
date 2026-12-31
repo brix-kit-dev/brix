@@ -84,6 +84,7 @@ class PlatformPasskeyLoginTest {
         identities.administrators.clear();
         identities.administrators.add(TestCapabilities.ADMIN_ID);
         identities.unavailable = false;
+        identities.loginStands = (identityId, authenticatedAt) -> true;
         identities.platformAuditFails = false;
         identities.platformAudit.clear();
         store.failing = key -> false;
@@ -198,6 +199,13 @@ class PlatformPasskeyLoginTest {
         }
         assertThat(answer(anotherPersons, anotherPersons.get(LOGIN).json(), anothers).status()).isEqualTo(200);
         assertThat(identities.platformAudit).last().asString().startsWith("login " + anothers.credentialId);
+
+        // Reset by another administrator, they have a new passkey; the session of the old one is no session any more.
+        Browser reset = newBrowser();
+        signIn(reset, passkey);
+        identities.loginStands = (identityId, authenticatedAt) -> false;
+        assertThat(answer(reset, reset.get(LOGIN).json(), passkey).status()).isEqualTo(200);
+        assertThat(identities.platformAudit).last().asString().startsWith("login " + passkey.credentialId);
     }
 
     /** Whoever opens the login page by itself gets to the console all the same. */

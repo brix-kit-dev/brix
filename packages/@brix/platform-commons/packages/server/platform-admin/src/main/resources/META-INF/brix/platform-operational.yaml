@@ -23,8 +23,9 @@ internalContracts:
       privilegeAllowlistRef: platform-admin.bootstrap-administration
     - contractId: brix.internal.platform.identity-administration
       contractType: io.brix.platform.identity.internal.PlatformIdentityAdministration
-      # 2.1.0: it adds an administrator. They set up and sign in at the identity protocol surface.
-      versionRange: ">=2.1.0 <3.0.0"
+      # 2.1.0: it adds an administrator; 2.2.0: one resets or revokes another. They set up and sign in at the identity
+      # protocol surface.
+      versionRange: ">=2.2.0 <3.0.0"
       required: true
       privilegeAllowlistRef: platform-admin.identity-administration
     # super-admin §5, §6 and multi-tenant T-3: the console's audit query and the audit of
@@ -155,6 +156,66 @@ endpoints:
         policyRef: interactive-write
       # Super-admin §6: required. The identity owner's contract keeps the result with the write, so a call that is
       # repeated adds nobody and sends no second mail.
+      idempotency:
+        mode: required
+        retentionPolicyRef: idempotency-24h
+        writeContract: brix.internal.platform.identity-administration
+    - endpointId: platform.admins.revoke.v1
+      transport: http
+      method: PATCH
+      path: /api/platform/admins/{id}/revoke
+      request:
+        schemaRef: brix://schemas/platform-admin/revoke-platform-admin-request/1.0.0
+      response:
+        schemaRef: brix://schemas/platform-admin/no-content/1.0.0
+        status: 204
+      handlerId: platform.admins.revoke
+      authentication:
+        mode: required
+        policyRef: platform-token
+        stepUp:
+          acr: brix:aal2-phr
+          maxAgePolicyRef: platform-step-up
+      authorization:
+        permissions:
+          - platform:admin:revoke
+        decision: all
+        resourcePolicyRef: granted-scope
+      tenantContext:
+        mode: forbidden
+      timeout:
+        policyRef: interactive-write
+      # Super-admin §6: required. A repeated call is answered as the first one was, not that there is nobody to revoke.
+      idempotency:
+        mode: required
+        retentionPolicyRef: idempotency-24h
+        writeContract: brix.internal.platform.identity-administration
+    - endpointId: platform.admins.reset-password.v1
+      transport: http
+      method: POST
+      path: /api/platform/admins/{id}/reset-password
+      request:
+        schemaRef: brix://schemas/platform-admin/reset-platform-admin-request/1.0.0
+      response:
+        schemaRef: brix://schemas/platform-admin/no-content/1.0.0
+        status: 204
+      handlerId: platform.admins.reset-password
+      authentication:
+        mode: required
+        policyRef: platform-token
+        stepUp:
+          acr: brix:aal2-phr
+          maxAgePolicyRef: platform-step-up
+      authorization:
+        permissions:
+          - platform:admin:reset-password
+        decision: all
+        resourcePolicyRef: granted-scope
+      tenantContext:
+        mode: forbidden
+      timeout:
+        policyRef: interactive-write
+      # Super-admin §6: required. A repeated call takes nothing of the new setup away and sends no second mail.
       idempotency:
         mode: required
         retentionPolicyRef: idempotency-24h

@@ -3,6 +3,7 @@ package io.infra.adapter.identity.provider;
 import java.text.ParseException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.Map;
@@ -507,6 +508,7 @@ public class IdentityProviderAutoConfiguration {
     @Bean
     ConsoleBffs identityProviderConsoleBffs(IdentityProviderProperties properties, ConsoleSecrets secrets,
                                             EncryptedStateStore store, LoginSessionRevocations revocations,
+                                            IdentityAccountCapability identities,
                                             JWKSource<SecurityContext> jwkSource, Environment environment) {
         String issuer = properties.requireIssuerOrigin();
         Supplier<String> ownUrl = internalBaseUrl(properties, environment);
@@ -521,12 +523,13 @@ public class IdentityProviderAutoConfiguration {
                                 CLOCK),
                         new BffTokenClient(issuer, ConsoleClient.TENANT, secrets.of(ConsoleClient.TENANT), ownUrl,
                                 jwkSource, asking),
-                        revocations, CLOCK),
+                        revocations, session -> true, CLOCK),
                 new ConsoleBff(ConsoleClient.PLATFORM, issuer, platform.getAppPath(), platform.requireAbsoluteTimeout(),
                         new BffSessionStore(store, "bff:platform:", platform.requireIdleTimeout(), revocations, CLOCK),
                         new BffTokenClient(issuer, ConsoleClient.PLATFORM, secrets.of(ConsoleClient.PLATFORM), ownUrl,
                                 jwkSource, asking),
-                        revocations, CLOCK));
+                        revocations, session -> identities.platformLoginStands(Long.valueOf(session.subject()),
+                                Instant.ofEpochSecond(session.authTime())), CLOCK));
     }
 
     @Bean

@@ -66,6 +66,16 @@ public interface PlatformAdminRepository extends JpaRepository<PlatformAdmin, Lo
     Optional<PlatformAdmin> findByIdentityIdForUpdate(@Param("identityId") Long identityId);
 
     /**
+     * Whose grant this is, without reading the grant: whoever changes one locks its identity's row first and has to read
+     * the grant behind that lock.
+     *
+     * @param id the grant
+     * @return the identity ID, empty when there is no such grant
+     */
+    @Query("SELECT pa.identityId FROM PlatformIdentityPlatformAdmin pa WHERE pa.id = :id")
+    Optional<Long> findIdentityIdById(@Param("id") Long id);
+
+    /**
      * Finds all platform admins with a specific role.
      *
      * @param role the platform admin role

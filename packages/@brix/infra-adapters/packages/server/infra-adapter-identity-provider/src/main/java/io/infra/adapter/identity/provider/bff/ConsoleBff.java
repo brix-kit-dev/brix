@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -57,6 +58,7 @@ public final class ConsoleBff {
     private final BffTokenClient tokens;
     private final BffTokenRefresher refresher;
     private final LoginSessionRevocations revocations;
+    private final Predicate<BffSession> loginStands;
     private final Clock clock;
 
     /**
@@ -70,11 +72,13 @@ public final class ConsoleBff {
      * @param sessions       the console's sessions
      * @param tokens         the console's client of the authorization server
      * @param revocations    the login sessions that have ended
+     * @param loginStands    whether the login that a session was made of still counts; asked each time that the session
+     *                       is used
      * @param clock          the clock
      */
     public ConsoleBff(ConsoleClient console, String issuer, String appPath, Duration longestSession,
                       BffSessionStore sessions, BffTokenClient tokens, LoginSessionRevocations revocations,
-                      Clock clock) {
+                      Predicate<BffSession> loginStands, Clock clock) {
         this.console = Objects.requireNonNull(console, "console must not be null");
         this.issuer = Objects.requireNonNull(issuer, "issuer must not be null");
         this.appPath = Objects.requireNonNull(appPath, "appPath must not be null");
@@ -83,6 +87,7 @@ public final class ConsoleBff {
         this.tokens = Objects.requireNonNull(tokens, "tokens must not be null");
         this.refresher = new BffTokenRefresher(sessions, tokens, clock);
         this.revocations = Objects.requireNonNull(revocations, "revocations must not be null");
+        this.loginStands = Objects.requireNonNull(loginStands, "loginStands must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -192,7 +197,7 @@ public final class ConsoleBff {
 
     /** Whose session of the console the browser has, as an identity ID; nobody's when it or its login is over. */
     public Optional<Long> signedInAs(HttpServletRequest request) {
-        return stored(request).filter(session -> !revocations.isRevoked(session.sid()))
+        return stored(request).filter(session -> !revocations.isRevoked(session.sid()) && loginStands.test(session))
                 .map(session -> Long.valueOf(session.subject()));
     }
 
@@ -202,8 +207,9 @@ public final class ConsoleBff {
     }
 
     /**
-     * The browser's session with a usable access token. One that has ended leaves its cookie, which opens nothing: an
-     * answer that is late would take the cookie of the session that the browser has got meanwhile.
+     * The browser's session with a usable access token; none when the login behind it counts no more. One that has ended
+     * leaves its cookie, which opens nothing: an answer that is late would take the cookie of the session that the
+     * browser has got meanwhile.
      *
      * @throws BffTokenRefresher.RenewalUnavailableException when the session lives, but cannot be renewed for now
      */
@@ -213,7 +219,21 @@ public final class ConsoleBff {
 
     /** What {@link #stored} found, with a usable access token, as {@link #current} gives it. */
     Optional<BffSession> usable(BffSession stored, HttpServletRequest request) {
-        return BffCookies.read(request, sessionCookie()).flatMap(id -> refresher.currentTokens(id, stored));
+        Optional<String> id = BffCookies.read(request, sessionCookie());
+        if (id.isPresent() && !loginStands.test(stored)) {
+            end(id.get(), stored);
+            audit.info("event=identity.bff.login_over client={} identity={}", console.clientId(), stored.subject());
+            return Optional.empty();
+        }
+        return id.flatMap(value -> refresher.currentTokens(value, stored));
+    }
+
+    /** Ends a session, its refresh token and the login session behind it. */
+    private void end(String id, BffSession session) {
+        // The login first: no refresh token of it works then, whatever fails after this.
+        revocations.revoke(session.sid());
+        sessions.end(id);
+        revokeQuietly(session.refreshToken());
     }
 
     /** What a console may know of its session: nothing of the tokens. */
@@ -250,10 +270,7 @@ public final class ConsoleBff {
             if (!Secrets.matches(found.get().csrfToken(), request.getHeader(BffController.CSRF_HEADER))) {
                 return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "csrf_invalid"));
             }
-            // The login first: no refresh token of it works then, whatever fails after this.
-            revocations.revoke(found.get().sid());
-            sessions.end(id.get());
-            revokeQuietly(found.get().refreshToken());
+            end(id.get(), found.get());
             audit.info("event=identity.bff.logout client={} identity={}", console.clientId(), found.get().subject());
         }
         id.ifPresent(value -> BffCookies.clear(response, sessionCookie(), "Strict"));

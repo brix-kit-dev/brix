@@ -29,6 +29,10 @@ class PlatformIdentityAdministrationExceptionTest {
         assertEquals(Map.of(
             "platform-identity.email_registered", ErrorCategory.CONFLICT,
             "platform-identity.actor_not_active", ErrorCategory.DENIED,
+            "platform-identity.administrator_not_found", ErrorCategory.NOT_FOUND,
+            "platform-identity.administrator_not_active", ErrorCategory.CONFLICT,
+            "platform-identity.own_account", ErrorCategory.DENIED,
+            "platform-identity.last_administrator", ErrorCategory.CONFLICT,
             "platform-identity.notification_provider_missing", ErrorCategory.UNAVAILABLE,
             "platform-identity.setup_base_url_not_configured", ErrorCategory.UNAVAILABLE),
             Arrays.stream(PlatformIdentityAdministrationException.Code.values()).collect(Collectors.toMap(

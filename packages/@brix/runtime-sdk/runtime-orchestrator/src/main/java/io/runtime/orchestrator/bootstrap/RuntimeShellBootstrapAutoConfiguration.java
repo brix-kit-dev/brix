@@ -523,8 +523,8 @@ public class RuntimeShellBootstrapAutoConfiguration {
 
         /**
          * Bounds what a request to an endpoint reads from the database before the endpoint is called (waits and
-         * connections design §3.1, D387). It comes right before the filter that checks the caller's token, whose order
-         * is -100.
+         * connections design §3.1, D387). It comes before the filters that read there: the one that makes the token of a
+         * console's session, whose order is -110, and the one that checks the caller's token, whose order is -100.
          *
          * @return the filter, for the endpoints' paths
          */
@@ -535,7 +535,7 @@ public class RuntimeShellBootstrapAutoConfiguration {
                 new FilterRegistrationBean<>(new RequestAdmissionFilter());
             registration.setName("runtimeShellRequestAdmission");
             registration.addUrlPatterns("/api/*");
-            registration.setOrder(-101);
+            registration.setOrder(-111);
             return registration;
         }
     }

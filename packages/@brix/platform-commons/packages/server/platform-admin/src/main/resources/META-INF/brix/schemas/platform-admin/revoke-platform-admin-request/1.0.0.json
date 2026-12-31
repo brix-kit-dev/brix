@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/revoke-platform-admin-request/1.0.0",
+  "title": "End another administrator's access to the platform",
+  "description": "The text goes into the platform audit: one line, without hidden characters, a mail address or a link.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "reason"],
+  "properties": {
+    "id": { "type": "integer", "minimum": 1 },
+    "reason": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "\\S",
+      "not": { "pattern": "[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Zl}\\p{Zp}@]|://" },
+      "x-brix-classification": "personal"
+    }
+  }
+}

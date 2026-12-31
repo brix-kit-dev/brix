@@ -23,6 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.sql.SQLException;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -63,6 +65,8 @@ import io.brix.platform.identity.event.IdentityAuditFact;
 import io.brix.platform.identity.internal.CreatePlatformAdminCommand;
 import io.brix.platform.identity.internal.PlatformAdminCreationView;
 import io.brix.platform.identity.internal.PlatformIdentityAdministrationException;
+import io.brix.platform.identity.internal.ResetPlatformAdminCommand;
+import io.brix.platform.identity.internal.RevokePlatformAdminCommand;
 import io.brix.platform.identity.repository.BootstrapStateRepository;
 import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformAdminRepository;
@@ -81,9 +85,10 @@ import io.runtime.sdk.capability.PersistenceCapabilityException;
 import io.runtime.sdk.capability.UnitOfWork;
 
 /**
- * Another platform administrator, added by one who is there already (super-admin §15.4, {@code BRX-SA-TENANT-002},
- * {@code BRX-SA-NOTIFY-001}; identity-auth M1 slice 4, point 22): on PostgreSQL, because it is about what one
- * transaction changes and about requests that meet.
+ * Another platform administrator, added, reset and revoked by one who is there already (super-admin §8.2, §15.4,
+ * {@code BRX-SA-SEC-006}, {@code BRX-SA-TENANT-002}, {@code BRX-SA-NOTIFY-001}; identity-auth
+ * {@code BRX-IA-RECOVERY-001}; M1 slice 4, points 22 and 23): on PostgreSQL, because it is about what one transaction
+ * changes and about requests that meet.
  */
 @ExtendWith(OutputCaptureExtension.class)
 @EnabledIfEnvironmentVariable(named = "BRIX_P0_POSTGRES_URL", matches = "jdbc:postgresql:.+")
@@ -100,7 +105,14 @@ class AnotherAdministratorTest {
     private static final long ACTOR = 10;
     private static final long COLLEAGUE = 20;
     private static final long EMPLOYEE = 30;
+    private static final long THIRD = 40;
+    private static final long ACTORS_GRANT = 11;
+    private static final long COLLEAGUES_GRANT = 21;
+    private static final long THIRDS_GRANT = 41;
+    private static final String COLLEAGUES_ADDRESS = "admin-20@example.invalid";
     private static final String NEW = "new@example.invalid";
+    private static final String WHY = "lost the phone";
+    private static final String HOW = "called them on their extension";
 
     @Autowired
     private IdentityRepository identities;
@@ -151,15 +163,8 @@ class AnotherAdministratorTest {
     @BeforeEach
     void people() throws SQLException {
         DATABASE.execute("DELETE FROM sys_identity");
-        for (long id : List.of(ACTOR, COLLEAGUE)) {
-            DATABASE.execute("INSERT INTO sys_identity (id, username, email, status) VALUES (" + id + ", 'Admin', 'admin-"
-                + id + "@example.invalid', 'ACTIVE')");
-            DATABASE.execute("INSERT INTO sys_platform_admin (id, identity_id, role, mfa_enabled) VALUES (" + (id + 1)
-                + ", " + id + ", 'PLATFORM_SUPER_ADMIN', TRUE)");
-            DATABASE.execute("INSERT INTO sys_platform_passkey (id, identity_id, credential_id, attestation_object,"
-                + " transports, signature_count, backup_eligible, backed_up, label, created_at) VALUES (" + (id + 2) + ", "
-                + id + ", 'passkey-" + id + "', 'attestation-object', 'internal', 0, TRUE, TRUE, 'Laptop', now())");
-        }
+        administrator(ACTOR);
+        administrator(COLLEAGUE);
         DATABASE.execute("INSERT INTO sys_identity (id, username, email, status, password_hash) VALUES (" + EMPLOYEE
             + ", 'Employee', 'Employee@example.invalid', 'ACTIVE', 'hash')");
         calls = new TransactionTemplateUnitOfWork(transactions, IdentityPostgres.LIMIT_SECONDS);
@@ -170,7 +175,20 @@ class AnotherAdministratorTest {
         owner = new IdentityAccountCapabilityImpl(identities, administrators, Optional.of(audit.publisher()), calls,
             Optional.empty(), Optional.empty(), null, credentials, new PlatformSetup(links, identities, administrators,
                 credentials, new BootstrapCompletionListener(bootstrap, identities, administrators, links,
-                    audit.publisher()), mail, audit.publisher()), null);
+                    audit.publisher()), mail, audit.publisher()),
+            new PlatformAccount(credentials, links, audit.publisher()));
+    }
+
+    /** One who has set up an hour ago and can sign in. */
+    private static void administrator(long id) throws SQLException {
+        DATABASE.execute("INSERT INTO sys_identity (id, username, email, status) VALUES (" + id + ", 'Admin', 'admin-" + id
+            + "@example.invalid', 'ACTIVE')");
+        DATABASE.execute("INSERT INTO sys_platform_admin (id, identity_id, role, mfa_enabled) VALUES (" + (id + 1) + ", "
+            + id + ", 'PLATFORM_SUPER_ADMIN', TRUE)");
+        DATABASE.execute("INSERT INTO sys_platform_passkey (id, identity_id, credential_id, attestation_object,"
+            + " transports, signature_count, backup_eligible, backed_up, label, created_at) VALUES (" + (id + 2) + ", "
+            + id + ", 'passkey-" + id + "', 'attestation-object', 'internal', 0, TRUE, TRUE, 'Laptop',"
+            + " now() - INTERVAL '1 hour')");
     }
 
     private PlatformSetupLinks linksTo(String page) {
@@ -180,7 +198,7 @@ class AnotherAdministratorTest {
     private PlatformIdentityAdministrationService administration(PlatformSetupLinks setupLinks,
             Optional<NotificationCapability> notifications) {
         return new PlatformIdentityAdministrationService(asTheHostGivesThem(identities), administrators, credentials,
-            setupLinks, ids, notifications);
+            setupLinks, ids, notifications, audit.publisher());
     }
 
     /** A plugin gets a violated constraint as the platform's own failure, not as Spring's. */
@@ -293,7 +311,9 @@ class AnotherAdministratorTest {
 
     /** A token says for some minutes more what somebody may; the rows say whether they still administer the platform. */
     @Test
-    void whoeverIsNoAdministratorAnyMoreAddsNobody() throws Exception {
+    void whoeverIsNoAdministratorAnyMoreAddsResetsAndRevokesNobody() throws Exception {
+        assertEquals("added", add(COLLEAGUE, "third@example.invalid").call());
+        long third = grant("third@example.invalid");
         assertEquals("ACTOR_NOT_ACTIVE", DATABASE.whileItChanges(ACTOR, "status = 'DISABLED'", add(ACTOR, NEW)),
             "an operator keeps them out at this very moment");
         DATABASE.execute("UPDATE sys_identity SET status = 'LOCKED' WHERE id = " + ACTOR);
@@ -302,11 +322,15 @@ class AnotherAdministratorTest {
         DATABASE.execute("UPDATE sys_platform_admin SET status = 'REVOKED' WHERE identity_id = " + ACTOR);
         DATABASE.execute("DELETE FROM sys_platform_passkey WHERE identity_id = " + COLLEAGUE);
 
+        String before = everything();
         for (long nobody : List.of(ACTOR, COLLEAGUE, EMPLOYEE, 99L)) {
-            assertEquals("ACTOR_NOT_ACTIVE", add(nobody, NEW).call(), String.valueOf(nobody));
+            for (Callable<String> call : List.of(add(nobody, NEW), reset(nobody, third), revoke(nobody, third))) {
+                assertEquals("ACTOR_NOT_ACTIVE", call.call(), String.valueOf(nobody));
+            }
         }
 
-        assertEquals("3 0", DATABASE.query("SELECT count(*) FROM sys_identity") + " " + mails.size());
+        assertEquals(before, everything());
+        assertEquals(1, mails.size());
     }
 
     @Test
@@ -354,6 +378,301 @@ class AnotherAdministratorTest {
         assertEquals(before, everything());
     }
 
+    /**
+     * BRX-IA-RECOVERY-001, the second way: what they signed in and recovered with is over at once. What the same person
+     * has as an employee stays (super-admin §8.2).
+     */
+    @Test
+    void whoIsResetHasALinkAndNothingElseButStaysTheEmployeeThatTheyAre(CapturedOutput log) throws Exception {
+        String code = theColleagueIsAnEmployeeTooAndHasAskedForALinkWithTheOtherOfTwoCodes();
+        String linkBefore = token(COLLEAGUES_ADDRESS);
+        String employee = employee(COLLEAGUE);
+        int factsBefore = audit.facts().size();
+
+        assertEquals("done", reset(ACTOR, COLLEAGUES_GRANT).call());
+
+        assertEquals("ACTIVE false, 0 passkeys, 0 codes", DATABASE.query("SELECT status || ' ' || mfa_enabled || ', '"
+            + " || (SELECT count(*) FROM sys_platform_passkey WHERE identity_id = 20) || ' passkeys, '"
+            + " || (SELECT count(*) FROM sys_platform_recovery_code WHERE identity_id = 20) || ' codes'"
+            + " FROM sys_platform_admin WHERE identity_id = 20"));
+        assertEquals("ADMINISTRATOR_RESET true", DATABASE.query("SELECT string_agg(purpose || ' ' || (expires_at"
+            + " BETWEEN now() + INTERVAL '719 minutes' AND now() + INTERVAL '12 hours'), ',') FROM sys_setup_token"
+            + " WHERE identity_id = 20 AND used_at IS NULL"));
+        NotificationRequest mail = mails.get(mails.size() - 1);
+        assertEquals(COLLEAGUES_ADDRESS + " platform.admin.setup.administrator 12 Admin", mail.recipientEmail() + " "
+            + mail.templateKey() + " " + mail.variables().get("hours") + " " + mail.variables().get("administrator"));
+        assertEquals(Set.of("setupUrl", "hours", "time", "administrator"), mail.variables().keySet());
+
+        List<IdentityAuditFact> facts = audit.facts().subList(factsBefore, audit.facts().size());
+        assertEquals(List.of(
+            "SUPER_ADMIN_PASSWORD_RESET 10 PLATFORM_ADMIN 21 null platform-operation " + WHY + ", " + HOW,
+            "PASSKEY_REMOVED 10 PASSKEY 22 Laptop administrator-reset",
+            "SETUP_TOKEN_ISSUED 10 IDENTITY 20 null administrator-reset"), facts.stream().map(this::told).toList());
+        String token = token(COLLEAGUES_ADDRESS);
+        assertFalse((facts + everything() + log.getAll()).contains(token), "the link is in the mail and nowhere else");
+        assertFalse(log.getAll().contains(COLLEAGUES_ADDRESS), log.getAll());
+
+        assertFalse(signIn("passkey-20"));
+        assertFalse(owner.sendPlatformSetupLink(COLLEAGUES_ADDRESS, code, ADDRESS), "the other code");
+        assertEquals(Optional.empty(), owner.openPlatformSetup(linkBefore, null, ADDRESS));
+        assertEquals(employee, employee(COLLEAGUE));
+
+        PlatformSetupRecord opened = owner.openPlatformSetup(token(COLLEAGUES_ADDRESS), null, ADDRESS).orElseThrow();
+        assertEquals("false false", opened.firstSetup() + " " + opened.recoveryCodeNeeded());
+        assertEquals(PlatformSetupOutcome.COMPLETED, complete(COLLEAGUES_ADDRESS));
+        assertTrue(signIn("passkey-of-admin-20"));
+        assertEquals(employee, employee(COLLEAGUE));
+        assertTrue(signIn("passkey-10"), "and nothing of whoever asked for it has changed");
+    }
+
+    /** The mail did not arrive, or the link expired: another administrator has another one sent. */
+    @Test
+    void whoNeverFinishedTheFirstSetupGetsAnotherLink() throws Exception {
+        assertEquals("added", add(ACTOR, NEW).call());
+        String first = token(NEW);
+
+        assertEquals("done", reset(COLLEAGUE, grant(NEW)).call());
+
+        assertEquals("PENDING_SETUP ACTIVE", state(NEW));
+        assertEquals(Optional.empty(), owner.openPlatformSetup(first, null, ADDRESS));
+        assertEquals(PlatformSetupOutcome.COMPLETED, complete(NEW));
+        assertEquals("ACTIVE ACTIVE", state(NEW));
+    }
+
+    /** The mail names whoever asked for it. Any text may be a name, and a mail takes no control characters. */
+    @Test
+    void whoeverHasANameThatNoMailTakesResetsOthersToo() throws Exception {
+        DATABASE.execute("UPDATE sys_identity SET username = 'Ada' || chr(9) || 'L.' || chr(133) || 'K.' WHERE id = 10");
+        assertEquals("done", reset(ACTOR, COLLEAGUES_GRANT).call());
+        DATABASE.execute("UPDATE sys_identity SET username = chr(7) WHERE id = 10");
+        assertEquals("done", reset(ACTOR, COLLEAGUES_GRANT).call());
+
+        assertEquals(List.of("Ada L. K.", "-"),
+            mails.stream().map(mail -> mail.variables().get("administrator")).toList());
+    }
+
+    /** ERROR-017 and RECOVERY-001: they lose nothing when the link cannot be sent or the audit does not have it. */
+    @Test
+    void withoutTheMailOrTheRecordNobodyIsReset() throws Exception {
+        String before = everything();
+
+        mailServerDown = true;
+        assertThrows(IllegalStateException.class, () -> reset(ACTOR, COLLEAGUES_GRANT).call());
+        mailServerDown = false;
+        assertEquals(before, everything());
+        for (String action : List.of("SUPER_ADMIN_PASSWORD_RESET", "PASSKEY_REMOVED", "SETUP_TOKEN_ISSUED")) {
+            audit.failingAction = action;
+            assertThrows(IllegalStateException.class, () -> reset(ACTOR, COLLEAGUES_GRANT).call());
+            assertEquals(before, everything(), action);
+        }
+        audit.failingAction = null;
+        administration = administration(linksTo(PAGE), Optional.empty());
+        assertEquals("NOTIFICATION_PROVIDER_MISSING", reset(ACTOR, COLLEAGUES_GRANT).call());
+        administration = administration(linksTo("https://id.example.test/auth/setup"), Optional.of(this::mail));
+        assertEquals("SETUP_BASE_URL_NOT_CONFIGURED", reset(ACTOR, COLLEAGUES_GRANT).call());
+
+        assertEquals(before, everything());
+        assertEquals(0, mails.size());
+        assertTrue(signIn("passkey-20"));
+    }
+
+    /** Super-admin §8.2 and acceptance 13. It takes neither the mail server nor a finished setup. */
+    @Test
+    void whoIsRevokedAdministersNothingAnyMoreAndStaysTheEmployeeThatTheyAre() throws Exception {
+        String code = theColleagueIsAnEmployeeTooAndHasAskedForALinkWithTheOtherOfTwoCodes();
+        String linkBefore = token(COLLEAGUES_ADDRESS);
+        String employee = employee(COLLEAGUE);
+        assertEquals("added", add(ACTOR, NEW).call());
+        int factsBefore = audit.facts().size();
+        int mailsBefore = mails.size();
+        mailServerDown = true;
+
+        assertEquals("done", revoke(ACTOR, COLLEAGUES_GRANT).call());
+        assertEquals("done", revoke(ACTOR, grant(NEW)).call());
+
+        assertEquals("REVOKED 10 " + WHY + " true", DATABASE.query("SELECT status || ' ' || revoked_by || ' '"
+            + " || revoke_reason || ' ' || (revoked_at > now() - INTERVAL '1 minute') FROM sys_platform_admin"
+            + " WHERE identity_id = 20"));
+        assertEquals(List.of("SUPER_ADMIN_REVOKED 10 PLATFORM_ADMIN 21 null platform-operation " + WHY,
+            "SUPER_ADMIN_REVOKED 10 PLATFORM_ADMIN " + grant(NEW) + " null platform-operation " + WHY),
+            audit.facts().subList(factsBefore, audit.facts().size()).stream().map(this::told).toList());
+        assertEquals(mailsBefore, mails.size(), "what tells them of it goes out after the commit");
+        assertFalse(signIn("passkey-20"));
+        assertFalse(owner.sendPlatformSetupLink(COLLEAGUES_ADDRESS, code, ADDRESS), "the other code");
+        assertFalse(owner.sendPlatformSetupLink(new OperatorSetupRequest(COLLEAGUES_ADDRESS, "alice", WHY, HOW)));
+        assertEquals(Optional.empty(), owner.openPlatformSetup(linkBefore, null, ADDRESS));
+        assertEquals("0", DATABASE.query("SELECT count(*) FROM sys_setup_token WHERE used_at IS NULL"));
+        assertEquals(employee, employee(COLLEAGUE));
+        assertEquals("PENDING_SETUP REVOKED", state(NEW));
+        assertEquals("ACTOR_NOT_ACTIVE", add(COLLEAGUE, "third@example.invalid").call());
+    }
+
+    @Test
+    void withoutTheRecordNobodyIsRevoked() throws Exception {
+        assertTrue(owner.sendPlatformSetupLink(new OperatorSetupRequest(COLLEAGUES_ADDRESS, "alice", WHY, HOW)));
+        String before = everything();
+
+        audit.failing = true;
+        assertThrows(IllegalStateException.class, () -> revoke(ACTOR, COLLEAGUES_GRANT).call());
+        audit.failing = false;
+
+        assertEquals(before, everything());
+        assertTrue(signIn("passkey-20"));
+    }
+
+    /** BRX-SA-SEC-006. */
+    @Test
+    void nobodyDoesItToThemselvesAndTheLastOneStays() throws Exception {
+        String before = everything();
+        assertEquals("OWN_ACCOUNT", reset(ACTOR, ACTORS_GRANT).call());
+        assertEquals("OWN_ACCOUNT", revoke(ACTOR, ACTORS_GRANT).call());
+        assertEquals(before, everything());
+        assertEquals("done", revoke(COLLEAGUE, ACTORS_GRANT).call());
+        String alone = everything();
+
+        assertEquals("LAST_ADMINISTRATOR", revoke(COLLEAGUE, COLLEAGUES_GRANT).call());
+        assertEquals("OWN_ACCOUNT", reset(COLLEAGUE, COLLEAGUES_GRANT).call());
+
+        assertEquals(alone, everything());
+        assertEquals(List.of("SUPER_ADMIN_REVOKED"), audit.actions());
+        assertTrue(signIn("passkey-20"));
+    }
+
+    @Test
+    void whoeverCannotSignInAnyMoreIsNotResetAndNobodyIsRevokedTwice() throws Exception {
+        assertEquals("ADMINISTRATOR_NOT_FOUND ADMINISTRATOR_NOT_FOUND",
+            reset(ACTOR, 99).call() + " " + revoke(ACTOR, 99).call());
+        for (String status : List.of("DISABLED", "LOCKED")) {
+            assertEquals("ADMINISTRATOR_NOT_ACTIVE", DATABASE.whileItChanges(COLLEAGUE, "status = '" + status + "'",
+                reset(ACTOR, COLLEAGUES_GRANT)), status);
+        }
+        DATABASE.execute("UPDATE sys_identity SET status = 'ACTIVE' WHERE id = 20");
+        assertEquals("ADMINISTRATOR_NOT_ACTIVE", DATABASE.whileItsGrantChanges(COLLEAGUE, "status = 'REVOKED'",
+            reset(ACTOR, COLLEAGUES_GRANT)), "an operator ends the grant at this very moment");
+        assertEquals("REVOKED true", DATABASE.query("SELECT status || ' ' || mfa_enabled FROM sys_platform_admin"
+            + " WHERE identity_id = 20"));
+        DATABASE.execute("UPDATE sys_platform_admin SET status = 'ACTIVE' WHERE identity_id = 20");
+        DATABASE.execute("UPDATE sys_identity SET status = 'LOCKED' WHERE id = 20");
+        assertEquals("done", revoke(ACTOR, COLLEAGUES_GRANT).call(), "an operator kept them out at once");
+        String before = everything();
+
+        assertEquals("ADMINISTRATOR_NOT_ACTIVE", revoke(ACTOR, COLLEAGUES_GRANT).call());
+        assertEquals("ADMINISTRATOR_NOT_ACTIVE", reset(ACTOR, COLLEAGUES_GRANT).call());
+
+        assertEquals(before, everything());
+        assertEquals("1 0", audit.facts().size() + " " + mails.size());
+    }
+
+    /** Each has their own row and wants the other's: they take turns, and whoever comes second finds that they are out. */
+    @Test
+    void ofTwoWhoDoItToEachOtherAtTheSameTimeOneStays() throws Exception {
+        assertEquals(List.of("done", "ACTOR_NOT_ACTIVE"),
+            DATABASE.together(ACTOR, List.of(revoke(ACTOR, COLLEAGUES_GRANT), revoke(COLLEAGUE, ACTORS_GRANT))));
+        assertTrue(signIn("passkey-10"));
+
+        people();
+        assertEquals(List.of("done", "ACTOR_NOT_ACTIVE"),
+            DATABASE.together(ACTOR, List.of(reset(COLLEAGUE, ACTORS_GRANT), revoke(ACTOR, COLLEAGUES_GRANT))));
+        assertTrue(signIn("passkey-20"));
+
+        people();
+        assertEquals(List.of("done", "ACTOR_NOT_ACTIVE"),
+            DATABASE.together(ACTOR, List.of(reset(COLLEAGUE, ACTORS_GRANT), reset(ACTOR, COLLEAGUES_GRANT))));
+        assertTrue(signIn("passkey-20"));
+        assertEquals("ACTIVE ACTIVE", state("admin-10@example.invalid"), "is one still, and has a link to a new setup");
+    }
+
+    /** The first revokes the second, the second the third, the third the first. */
+    @Test
+    void ofThreeInARingOneStays() throws Exception {
+        administrator(THIRD);
+
+        assertEquals(List.of("done", "ACTOR_NOT_ACTIVE", "done"), DATABASE.together(COLLEAGUE, List.of(
+            revoke(ACTOR, COLLEAGUES_GRANT), revoke(COLLEAGUE, THIRDS_GRANT), revoke(THIRD, ACTORS_GRANT))));
+
+        assertEquals("40", DATABASE.query("SELECT string_agg(CAST(identity_id AS TEXT), ',') FROM sys_platform_admin"
+            + " WHERE status = 'ACTIVE'"));
+        assertTrue(signIn("passkey-40"));
+    }
+
+    @Test
+    void ofTwoLinksThatTwoOthersAskForAtTheSameTimeTheLastOneWorks() throws Exception {
+        administrator(THIRD);
+
+        assertEquals(List.of("done", "done"),
+            DATABASE.together(COLLEAGUE, List.of(reset(ACTOR, COLLEAGUES_GRANT), reset(THIRD, COLLEAGUES_GRANT))));
+
+        assertEquals(2, mails.size());
+        String first = mails.get(0).variables().get("setupUrl");
+        assertEquals(Optional.empty(),
+            owner.openPlatformSetup(first.substring(first.indexOf('=') + 1), null, ADDRESS));
+        assertEquals(PlatformSetupOutcome.COMPLETED, complete(COLLEAGUES_ADDRESS));
+    }
+
+    @Test
+    void whatTheyWereDoingWhenItHappenedIsOver() throws Exception {
+        assertEquals(List.of("done", "false"), DATABASE.together(COLLEAGUE,
+            List.of(revoke(ACTOR, COLLEAGUES_GRANT), () -> String.valueOf(signIn("passkey-20")))));
+
+        people();
+        assertEquals(List.of("done", "false"), DATABASE.together(COLLEAGUE,
+            List.of(reset(ACTOR, COLLEAGUES_GRANT), () -> String.valueOf(signIn("passkey-20")))));
+
+        people();
+        String code = theColleagueIsAnEmployeeTooAndHasAskedForALinkWithTheOtherOfTwoCodes();
+        assertEquals(List.of("done", "false"), DATABASE.together(COLLEAGUE, List.of(reset(ACTOR, COLLEAGUES_GRANT),
+            () -> String.valueOf(owner.sendPlatformSetupLink(COLLEAGUES_ADDRESS, code, ADDRESS)))));
+
+        people();
+        assertEquals(List.of("done", "ACTOR_NOT_ACTIVE"),
+            DATABASE.together(COLLEAGUE, List.of(revoke(ACTOR, COLLEAGUES_GRANT), add(COLLEAGUE, NEW))));
+        assertEquals("0", DATABASE.query("SELECT count(*) FROM sys_identity WHERE email = '" + NEW + "'"));
+
+        people();
+        assertEquals(List.of("done", "NOT_VERIFIED"), DATABASE.together(COLLEAGUE,
+            List.of(reset(ACTOR, COLLEAGUES_GRANT), () -> owner.addPlatformPasskey("passkey-20", new NewPlatformPasskey(
+                "a-stranger's", "attestation-object", List.of("usb"), 0, false, false, "Key"), ADDRESS).name())),
+            "somebody has their account page open");
+
+        people();
+        assertTrue(owner.sendPlatformSetupLink(new OperatorSetupRequest(COLLEAGUES_ADDRESS, "alice", WHY, HOW)));
+        owner.openPlatformSetup(token(COLLEAGUES_ADDRESS), null, ADDRESS);
+        assertEquals(List.of("done", "INVALID_TOKEN"), DATABASE.together(COLLEAGUE,
+            List.of(reset(ACTOR, COLLEAGUES_GRANT), setUp(token(COLLEAGUES_ADDRESS)))));
+
+        people();
+        assertTrue(owner.sendPlatformSetupLink(new OperatorSetupRequest(COLLEAGUES_ADDRESS, "alice", WHY, HOW)));
+        owner.openPlatformSetup(token(COLLEAGUES_ADDRESS), null, ADDRESS);
+        assertEquals(List.of("COMPLETED", "done"), DATABASE.together(COLLEAGUE,
+            List.of(setUp(token(COLLEAGUES_ADDRESS)), reset(ACTOR, COLLEAGUES_GRANT))));
+        assertEquals("0", DATABASE.query("SELECT count(*) FROM sys_platform_passkey WHERE identity_id = 20"));
+    }
+
+    /** What the console asks before it uses a session. The time of a login has no fractions of a second. */
+    @Test
+    void aLoginStandsUntilItIsResetReplacedOrRevoked() throws Exception {
+        Instant login = Instant.now().minusSeconds(5).truncatedTo(ChronoUnit.SECONDS);
+        assertTrue(owner.platformLoginStands(COLLEAGUE, login));
+        assertFalse(owner.platformLoginStands(COLLEAGUE, login.minusSeconds(3600)), "none of their passkeys is so old");
+        assertFalse(owner.platformLoginStands(EMPLOYEE, login));
+
+        assertEquals("done", reset(ACTOR, COLLEAGUES_GRANT).call());
+        assertFalse(owner.platformLoginStands(COLLEAGUE, login));
+        assertEquals(PlatformSetupOutcome.COMPLETED, complete(COLLEAGUES_ADDRESS));
+        assertFalse(owner.platformLoginStands(COLLEAGUE, login), "not again, either");
+        assertTrue(owner.platformLoginStands(COLLEAGUE, Instant.now().truncatedTo(ChronoUnit.SECONDS)),
+            "but the login with the new passkey, also in the second in which it was made");
+        assertTrue(owner.platformLoginStands(ACTOR, login));
+
+        for (String status : List.of("DISABLED", "LOCKED")) {
+            DATABASE.execute("UPDATE sys_identity SET status = '" + status + "' WHERE id = 10");
+            assertFalse(owner.platformLoginStands(ACTOR, login), status);
+        }
+        DATABASE.execute("UPDATE sys_identity SET status = 'ACTIVE' WHERE id = 10");
+        assertEquals("done", revoke(COLLEAGUE, ACTORS_GRANT).call());
+        assertFalse(owner.platformLoginStands(ACTOR, login));
+    }
+
     private Callable<String> add(long actor, String email) {
         return () -> {
             try {
@@ -378,6 +697,66 @@ class AnotherAdministratorTest {
         return owner.completePlatformPasskeyLogin(new PlatformPasskeyUse(passkey, 0, true, ADDRESS, null));
     }
 
+    /** They have a password and a second factor for the staff console, and two recovery codes; one is used for a link. */
+    private String theColleagueIsAnEmployeeTooAndHasAskedForALinkWithTheOtherOfTwoCodes() throws SQLException {
+        DATABASE.execute("UPDATE sys_identity SET password_hash = 'hash', mfa_enabled = TRUE, mfa_secret_encrypted ="
+            + " 'secret', mfa_bound_at = now(), token_version = 7 WHERE id = 20");
+        List<String> codes = owner.newPlatformRecoveryCodes();
+        calls.required(() -> credentials.replaceRecoveryCodes(COLLEAGUE, codes, "platform-account", ADDRESS));
+        assertTrue(owner.sendPlatformSetupLink(COLLEAGUES_ADDRESS, codes.get(0), ADDRESS));
+        return codes.get(1);
+    }
+
+    /** Everything of the identity itself, without its last login, which signing in changes. */
+    private static String employee(long identity) throws SQLException {
+        return DATABASE.query("SELECT CAST(to_jsonb(i) - 'last_login_at' - 'last_login_ip' - 'updated_at' AS TEXT)"
+            + " FROM sys_identity i WHERE id = " + identity);
+    }
+
+    private String told(IdentityAuditFact fact) {
+        String request = fact.administratorRequest() == null ? "" : " " + fact.administratorRequest().reason()
+            + (fact.administratorRequest().confirmation() == null ? ""
+                : ", " + fact.administratorRequest().confirmation());
+        assertTrue(fact.success());
+        return fact.action() + " " + fact.actorIdentityId() + " " + fact.targetType() + " " + fact.targetId() + " "
+            + fact.targetName() + " " + fact.reasonCode() + request;
+    }
+
+    private Callable<String> reset(long actor, long administrator) {
+        return done(() -> administration.resetAdministrator(
+            new ResetPlatformAdminCommand(actor, administrator, WHY, HOW)));
+    }
+
+    private Callable<String> revoke(long actor, long administrator) {
+        return done(() -> administration.revokeAdministrator(
+            new RevokePlatformAdminCommand(actor, administrator, WHY)));
+    }
+
+    private Callable<String> done(Runnable change) {
+        return () -> {
+            try {
+                return calls.required(() -> {
+                    change.run();
+                    return "done";
+                });
+            } catch (PlatformIdentityAdministrationException refused) {
+                return refused.code().name();
+            }
+        };
+    }
+
+    private Callable<String> setUp(String token) {
+        PlatformSetupCompletion setup = new PlatformSetupCompletion(token, null, List.of(new NewPlatformPasskey(
+            "another-passkey", "attestation-object", List.of("internal"), 0, true, true, "Phone")),
+            owner.newPlatformRecoveryCodes(), ADDRESS);
+        return () -> owner.completePlatformSetup(setup).name();
+    }
+
+    private static long grant(String email) throws SQLException {
+        return Long.parseLong(DATABASE.query("SELECT a.id FROM sys_platform_admin a JOIN sys_identity i"
+            + " ON i.id = a.identity_id WHERE i.email = '" + email + "'"));
+    }
+
     /** The token of the last mail to this person, which is in the link's fragment and nowhere else. */
     private String token(String email) {
         String url = mails.stream().filter(mail -> email.equals(mail.recipientEmail()))
@@ -396,11 +775,15 @@ class AnotherAdministratorTest {
             + " ON a.identity_id = i.id WHERE i.email = '" + email + "'");
     }
 
-    /** Every row that adding an administrator may write. */
+    /** Every row that adding, resetting or revoking an administrator may write. */
     private static String everything() throws SQLException {
-        return DATABASE.query("SELECT (SELECT string_agg(CAST(to_jsonb(i) AS TEXT), ',' ORDER BY id) FROM sys_identity i)"
-            + " || (SELECT string_agg(CAST(to_jsonb(a) AS TEXT), ',' ORDER BY id) FROM sys_platform_admin a)"
-            + " || (SELECT coalesce(string_agg(CAST(to_jsonb(t) AS TEXT), ',' ORDER BY id), '') FROM sys_setup_token t)");
+        StringBuilder rows = new StringBuilder();
+        for (String table : List.of("sys_identity", "sys_platform_admin", "sys_platform_passkey",
+                "sys_platform_recovery_code", "sys_setup_token")) {
+            rows.append(DATABASE.query("SELECT coalesce(string_agg(CAST(to_jsonb(r) AS TEXT), ',' ORDER BY id), '')"
+                + " FROM " + table + " r")).append('\n');
+        }
+        return rows.toString();
     }
 
     @SpringBootConfiguration

@@ -342,13 +342,13 @@ class RuntimeShellBootstrapAutoConfigurationTest {
     }
 
     @Test
-    void whatARequestToAnEndpointReadsBeforeItIsBoundedFromTheTokensCheckOn() throws Exception {
-        // Waits and connections design §3.1, D387: the filter that checks the token has the order -100, and what is
-        // below /api alone is an endpoint.
+    void whatARequestToAnEndpointReadsBeforeItIsBounded() throws Exception {
+        // Waits and connections design §3.1, D387. What is below /api alone is an endpoint. The filter that makes the
+        // token of a console's session has the order -110, the one that checks a token -100, and both read.
         FilterRegistrationBean<RequestAdmissionFilter> registration =
             new RuntimeShellBootstrapAutoConfiguration.RuntimeShellWebConfiguration().runtimeShellRequestAdmission();
         assertEquals(List.of("/api/*"), List.copyOf(registration.getUrlPatterns()));
-        assertEquals(-101, registration.getOrder());
+        assertEquals(-111, registration.getOrder());
 
         AtomicReference<Duration> left = new AtomicReference<>();
         registration.getFilter().doFilter(new MockHttpServletRequest("GET", "/api/orders"), new MockHttpServletResponse(),

@@ -161,6 +161,32 @@ class PlatformAuditIdentityFactInboxE2ETest {
         assertEquals(Map.of("operator", "alice", "reason", "lost the \"blue\" key", "confirmation", "本人在场"), context());
     }
 
+    /** Super-admin §5: who reset or revoked another administrator is the actor; why, and how they made sure, is here. */
+    @Test
+    void whatOneAdministratorDidToAnotherIsRecordedWithWhy() {
+        String targetType = "PLATFORM_ADMIN";
+        for (Map<String, String> request : List.of(Map.of("reason", "手机丢了", "confirmation", "本人在场"),
+                Map.of("reason", "left the hospital"))) {
+            records.deleteAll();
+
+            transport().publish(message(UUID.randomUUID().toString(), "1.2.0", MessagePayloads.write(Map.of(
+                "action", request.size() == 2 ? PlatformAuditActions.SUPER_ADMIN_PASSWORD_RESET
+                    : PlatformAuditActions.SUPER_ADMIN_REVOKED,
+                "actorIdentityId", 7L,
+                "executionIdentity", "platform-identity",
+                "targetType", targetType,
+                "targetId", "21",
+                "affectedTenants", List.of(),
+                "success", true,
+                "reasonCode", "platform-operation",
+                "administratorRequest", request))));
+
+            PlatformAuditEntryView row = records.findAll().get(0).toView();
+            assertEquals("7 " + targetType + " 21", row.actorIdentityId() + " " + row.targetType() + " " + row.targetId());
+            assertEquals(request, context());
+        }
+    }
+
     /** Once a passkey is removed, nothing else says any more which one it was. */
     @Test
     void theNameOfARemovedPasskeyIsKept() {

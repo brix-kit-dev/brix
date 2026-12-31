@@ -22,7 +22,9 @@ import io.brix.platform.admin.handler.ListPlatformAuditLogsHandler;
 import io.brix.platform.admin.handler.ListPlatformMessagesHandler;
 import io.brix.platform.admin.handler.ListPlatformTenantsHandler;
 import io.brix.platform.admin.handler.ResendFirstOwnerInvitationHandler;
+import io.brix.platform.admin.handler.ResetPlatformAdminHandler;
 import io.brix.platform.admin.handler.RevokeFirstOwnerInvitationHandler;
+import io.brix.platform.admin.handler.RevokePlatformAdminHandler;
 import io.runtime.orchestrator.operational.OperationalBootstrapContext;
 import io.runtime.orchestrator.operational.OperationalContext;
 import io.runtime.orchestrator.operational.PlatformOperationalModule;
@@ -57,6 +59,12 @@ public final class PlatformAdminOperationalModule implements PlatformOperational
         bootstrap.bindEndpointHandlerFactory(
             "platform.admins.create",
             CreatePlatformAdminHandler::new);
+        bootstrap.bindEndpointHandlerFactory(
+            "platform.admins.revoke",
+            RevokePlatformAdminHandler::new);
+        bootstrap.bindEndpointHandlerFactory(
+            "platform.admins.reset-password",
+            ResetPlatformAdminHandler::new);
         bootstrap.bindEndpointHandlerFactory(
             "platform.tenants.list",
             ListPlatformTenantsHandler::new);

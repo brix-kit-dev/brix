@@ -58,6 +58,8 @@ class PlatformAdminEndpointAuthorizationTest {
     private static final Map<String, String> CATALOG_PERMISSIONS = Map.ofEntries(
         Map.entry("platform.admins.list.v1", PermissionCode.PLATFORM_ADMIN_READ),
         Map.entry("platform.admins.create.v1", PermissionCode.PLATFORM_ADMIN_CREATE),
+        Map.entry("platform.admins.revoke.v1", PermissionCode.PLATFORM_ADMIN_REVOKE),
+        Map.entry("platform.admins.reset-password.v1", PermissionCode.PLATFORM_ADMIN_RESET_PASSWORD),
         Map.entry("platform.tenants.list.v1", PermissionCode.PLATFORM_TENANT_READ),
         Map.entry("platform.license.quota.v1", PermissionCode.PLATFORM_TENANT_READ),
         Map.entry("platform.tenants.create.v1", PermissionCode.PLATFORM_TENANT_CREATE),
@@ -86,10 +88,7 @@ class PlatformAdminEndpointAuthorizationTest {
         "DELETE /api/platform/tenants/{}/first-owner-invitations/{}");
 
     /** Those of the list that nobody has built yet. Whoever builds one takes it out, and declares what the list asks. */
-    private static final Set<String> NOT_BUILT = Set.of(
-        "PATCH /api/platform/admins/{}/revoke",
-        "POST /api/platform/admins/{}/reset-password",
-        "PATCH /api/platform/tenants/{}/status");
+    private static final Set<String> NOT_BUILT = Set.of("PATCH /api/platform/tenants/{}/status");
 
     /** All the others that an administrator calls: they show what the console shows anyway, and change nothing. */
     private static final Set<String> WITHOUT_CONFIRMING = Set.of(

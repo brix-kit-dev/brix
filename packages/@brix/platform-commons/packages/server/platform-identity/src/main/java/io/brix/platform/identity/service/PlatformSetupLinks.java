@@ -52,8 +52,8 @@ public class PlatformSetupLinks {
     private static final SecureRandom RANDOM = new SecureRandom();
     /** The person who asks with a recovery code waits for the mail. */
     private static final Duration FOR_A_RECOVERY_CODE = Duration.ofHours(1);
-    /** The person that an operator helps may read the mail later; Keycloak gives such links as long. */
-    private static final Duration FROM_AN_OPERATOR = Duration.ofHours(12);
+    /** Whom an operator or another administrator helps may read the mail later; Keycloak gives such links as long. */
+    private static final Duration FROM_SOMEBODY_ELSE = Duration.ofHours(12);
     /** Whoever becomes an administrator does not know that the mail comes. */
     private static final Duration FOR_A_FIRST_SETUP = Duration.ofHours(24);
 
@@ -131,8 +131,37 @@ public class PlatformSetupLinks {
         auditFacts.recordForOperator(PlatformAuditActions.SETUP_TOKEN_ISSUED, "IDENTITY",
                 String.valueOf(person.getId()), IdentityAuditFacts.setupReason(SetupTokenPurposes.OPERATOR_RESET),
                 null, request);
-        send(person, SetupTokenPurposes.OPERATOR_RESET, null, FROM_AN_OPERATOR,
+        send(person, SetupTokenPurposes.OPERATOR_RESET, null, FROM_SOMEBODY_ELSE,
                 NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_OPERATOR, Map.of("operator", request.operator()));
+    }
+
+    /**
+     * Sends an administrator the link that another administrator asks for, who has just taken what they signed in with.
+     *
+     * @param person whose link it is; the caller has locked the row, so of two links one is the last
+     * @param actor  the administrator who asks; the mail names them
+     */
+    void sendForAdministrator(Identity person, Identity actor) {
+        auditFacts.record(PlatformAuditActions.SETUP_TOKEN_ISSUED, actor.getId(), "IDENTITY",
+                String.valueOf(person.getId()), IdentityAuditFacts.setupReason(SetupTokenPurposes.ADMINISTRATOR_RESET));
+        send(person, SetupTokenPurposes.ADMINISTRATOR_RESET, null, FROM_SOMEBODY_ELSE,
+                NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_ADMINISTRATOR,
+                Map.of("administrator", inAMail(actor.getUsername())));
+    }
+
+    /** Somebody's name as a mail takes it: any text may be one, and a mail takes no control characters. */
+    private static String inAMail(String name) {
+        String shown = name.replaceAll("\\p{Cc}+", " ").strip();
+        return shown.isEmpty() ? "-" : shown;
+    }
+
+    /**
+     * Makes every link useless that a person was sent and has not used.
+     *
+     * @param identityId whose links; the caller has locked the row, so no link is on its way meanwhile
+     */
+    void withdraw(long identityId) {
+        links.useUp(identityId, SetupTokenPurposes.PLATFORM, OffsetDateTime.now());
     }
 
     /** Makes a link, which takes the place of all that the person was sent before, and mails it. */

@@ -171,6 +171,24 @@ public interface IdentityAccountCapability {
     }
 
     /**
+     * Whether a platform login still counts that a session was made of. It does as long as the administrator may sign
+     * in and has a passkey that they had then, too. So the session is over at once when another administrator resets or
+     * revokes them, when they set up again, and when their account is closed (identity-auth
+     * {@code BRX-IA-RECOVERY-001}, {@code BRX-IA-SESSION-004}). Whoever keeps the session asks each time that it is
+     * used.
+     *
+     * <p>Owners that keep no passkeys keep this default: no such login counts.</p>
+     *
+     * @param identityId who signed in
+     * @param authenticatedAt when they used their passkey, in whole seconds, as the tokens have it
+     * @return whether the session goes on
+     * @since 3.4.0
+     */
+    default boolean platformLoginStands(Long identityId, Instant authenticatedAt) {
+        return false;
+    }
+
+    /**
      * Records that the platform's login page refused a login by itself, so that {@link #completePlatformPasskeyLogin}
      * was not asked (identity-auth {@code BRX-IA-AUDIT-001}). The refusal is in the platform audit, or this throws.
      *

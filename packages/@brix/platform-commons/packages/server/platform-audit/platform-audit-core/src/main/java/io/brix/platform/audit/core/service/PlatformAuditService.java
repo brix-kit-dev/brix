@@ -47,10 +47,11 @@ import io.runtime.sdk.security.RequestMetadataMasking;
  * The platform audit owner's write rules and restricted query (super-admin §5, AUDIT-001).
  *
  * <p>Every field is checked against a closed pattern, so free text, credentials, full e-mail
- * addresses and URLs cannot get in. The exception is what an operator of the host wrote when they asked
- * the identity owner for something, which has kept addresses and links out of it. The client address
- * keeps its network prefix only. A refused record fails with a stable code; nothing is swallowed. The
- * runtime calls this inside the owner's own unit of work, after suspending the caller's transaction.</p>
+ * addresses and URLs cannot get in. The exception is what an operator of the host or a platform
+ * administrator wrote when they let somebody set up again or revoked them: whoever took it has kept
+ * addresses and links out of it. The client address keeps its network prefix only. A refused record
+ * fails with a stable code; nothing is swallowed. The runtime calls this inside the owner's own unit
+ * of work, after suspending the caller's transaction.</p>
  *
  * <p>Ids come from {@link IdGeneratorCapability} (root BRX-RS-DATA-024). The table's id is a BIGINT,
  * so the Host's generator must produce numeric ids.</p>
@@ -65,13 +66,15 @@ public final class PlatformAuditService implements PlatformAuditAdministration {
 
     /**
      * Actions platform-identity records as identity audit facts: authentication and the identity lifecycle
-     * (identity-auth BRX-IA-AUDIT-001, super-admin §5). Platform administrators' operations come through
-     * the internal contract, and policy uses only from the runtime custodian.
+     * (identity-auth BRX-IA-AUDIT-001, super-admin §5), which includes what one platform administrator does to
+     * another. Their other operations come through the internal contract, and policy uses only from the runtime
+     * custodian.
      */
     public static final Set<String> IDENTITY_FACTS = Set.of(
         PlatformAuditActions.SUPER_ADMIN_LOGIN_SUCCESS, PlatformAuditActions.SUPER_ADMIN_LOGIN_FAILED,
         PlatformAuditActions.SUPER_ADMIN_REVERIFIED, PlatformAuditActions.SUPER_ADMIN_LOGOUT,
-        PlatformAuditActions.SUPER_ADMIN_PASSWORD_CHANGED, PlatformAuditActions.SUPER_ADMIN_REVOKED,
+        PlatformAuditActions.SUPER_ADMIN_PASSWORD_CHANGED, PlatformAuditActions.SUPER_ADMIN_PASSWORD_RESET,
+        PlatformAuditActions.SUPER_ADMIN_REVOKED,
         PlatformAuditActions.BOOTSTRAP_SESSION_OPENED, PlatformAuditActions.BOOTSTRAP_ADMIN_CREATED,
         PlatformAuditActions.BOOTSTRAP_ADMIN_DEACTIVATED,
         PlatformAuditActions.SETUP_TOKEN_ISSUED, PlatformAuditActions.SETUP_TOKEN_USED,
@@ -114,8 +117,9 @@ public final class PlatformAuditService implements PlatformAuditAdministration {
      * The runtime calls this in the owner's unit of work, together with the inbox receipt of the event.
      *
      * @param fact typed record fields of the fact; the address arrives as its masked network prefix
-     * @param context what the record says beyond its other columns: the name of the target, or which operator of the
-     *     host asked for it, why, and how they made sure of the person (super-admin §5); {@code null} when nothing
+     * @param context what the record says beyond its other columns: the name of the target, or why somebody
+     *     asked for it, how they made sure of the person, and which operator of the host it was (super-admin
+     *     §5); {@code null} when nothing
      * @param occurredAt server time of the fact, from the event envelope
      * @return the record id
      * @throws PlatformAuditRejectedException when the action is not an identity fact or a field breaks the

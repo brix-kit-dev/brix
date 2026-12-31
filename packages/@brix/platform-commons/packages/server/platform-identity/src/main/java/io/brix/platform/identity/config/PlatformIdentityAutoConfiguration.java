@@ -251,13 +251,15 @@ public class PlatformIdentityAutoConfiguration {
             PlatformCredentials platformCredentials,
             PlatformSetupLinks platformSetupLinks,
             IdGenerator idGenerator,
-            ObjectProvider<NotificationCapability> notificationCapabilityProvider) {
+            ObjectProvider<NotificationCapability> notificationCapabilityProvider,
+            IdentityAuditFacts auditFacts) {
         return new PlatformIdentityAdministrationService(
                 persistence.repository(IdentityRepository.class),
                 persistence.repository(PlatformAdminRepository.class),
                 platformCredentials,
                 platformSetupLinks,
                 idGenerator,
-                Optional.ofNullable(notificationCapabilityProvider.getIfAvailable()));
+                Optional.ofNullable(notificationCapabilityProvider.getIfAvailable()),
+                auditFacts);
     }
 }

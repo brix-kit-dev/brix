@@ -1,0 +1,5 @@
+{
+  "subject": "You are no longer a Brix platform administrator",
+  "body": "Hello,\n\nAnother platform administrator has ended your platform administrator access. You cannot sign in to the platform console any more, and your sessions there are over. If you also work for a tenant, nothing has changed there.\n\nTime: {{time}}\n\nIf you do not know why, ask another platform administrator or the operators.",
+  "variables": ["time"]
+}

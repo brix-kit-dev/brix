@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-identity/identity-audit-administrator-request/1.0.0",
+  "title": "What a platform administrator did to another one, in their own words",
+  "description": "Why they did it and, when the other one sets up again, how they made sure of the person. The two texts are personal data: the endpoints refuse what looks like a mail address or a link, but what else somebody writes there stays. x-brix-classification marks each field (root BRX-RS-SECURITY-008, DATA-046).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "reason"
+  ],
+  "properties": {
+    "reason": { "type": "string", "maxLength": 200, "x-brix-classification": "personal" },
+    "confirmation": { "type": "string", "maxLength": 200, "x-brix-classification": "personal" }
+  }
+}

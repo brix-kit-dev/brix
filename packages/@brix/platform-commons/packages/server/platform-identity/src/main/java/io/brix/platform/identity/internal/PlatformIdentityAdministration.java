@@ -7,16 +7,19 @@
 package io.brix.platform.identity.internal;
 
 /**
- * Internal contract for the platform administrators: who they are, and who is added. They set up and sign in at the
- * identity protocol surface (super-admin §6, §15.5).
+ * Internal contract for the platform administrators: who they are, who is added, and what one of them does to another.
+ * They set up and sign in at the identity protocol surface (super-admin §6, §15.5).
  */
 public interface PlatformIdentityAdministration {
 
     /** Stable contract identifier declared in Runtime descriptors. */
     String CONTRACT_ID = "brix.internal.platform.identity-administration";
 
-    /** Contract version; since 2.0.0 nobody sets up through this contract, and 2.1.0 adds administrators. */
-    String CONTRACT_VERSION = "2.1.0";
+    /**
+     * Contract version; since 2.0.0 nobody sets up through this contract, 2.1.0 adds administrators, and 2.2.0 resets
+     * and revokes them.
+     */
+    String CONTRACT_VERSION = "2.2.0";
 
     /**
      * Lists platform administrators as an owner-side read projection.
@@ -38,4 +41,30 @@ public interface PlatformIdentityAdministration {
      * @since 3.4.0
      */
     PlatformAdminCreationView createAdministrator(CreatePlatformAdminCommand command);
+
+    /**
+     * Lets another administrator set up again (super-admin §8.2; identity-auth {@code BRX-IA-RECOVERY-001}, the second
+     * way): their passkeys, recovery codes, platform sessions and earlier setup links are over at once, and a mail brings
+     * them a new link. What the same person has as an employee stays. When the link cannot be sent, or the platform audit
+     * cannot have it, they keep everything.
+     *
+     * @param command who sets up again, who asks for it, why, and how they made sure of the person
+     * @throws PlatformIdentityAdministrationException when it is their own account, there is no such administrator or
+     *         none any more, whoever asks is no administrator any more, or this host sends no setup links
+     * @since 3.4.0
+     */
+    void resetAdministrator(ResetPlatformAdminCommand command);
+
+    /**
+     * Ends another administrator's access to the platform (super-admin §8.2, {@code BRX-SA-SEC-006}): their platform
+     * sessions are over at once, and none of their passkeys, recovery codes and setup links lets them in again. Their
+     * account stays, with what they are as an employee, and they hear of it by mail. One administrator always stays:
+     * nobody revokes themselves, and of two who revoke each other at the same time one does.
+     *
+     * @param command who is revoked, by whom, and why
+     * @throws PlatformIdentityAdministrationException when it is their own account, there is no such administrator or
+     *         none any more, or whoever asks is no administrator any more
+     * @since 3.4.0
+     */
+    void revokeAdministrator(RevokePlatformAdminCommand command);
 }

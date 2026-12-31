@@ -1,6 +1,8 @@
 event FirstOwnerInviteeSetupCompleted major 1 payload platform-identity/first-owner-invitee-setup-completed
 event IdentityAuditFactRecorded major 1 payload platform-identity/identity-audit-fact
 schema platform-identity/first-owner-invitee-setup-completed 1.0.0 sha256:0648ad77497e2efde89c5cfc87921bbf364ba33de48f3f0d78cad816d29d2864
+schema platform-identity/identity-audit-administrator-request 1.0.0 sha256:7113ec27412d81b9e4daf5674666d550fe2cead128e18d892a41e249e36e2bfa
 schema platform-identity/identity-audit-fact 1.0.0 sha256:a9baf6b4f8d99fad2b3e5a85c6c818e6771b33cbb9005560db8ba484c1937ecc
 schema platform-identity/identity-audit-fact 1.1.0 sha256:0e67b10cb14ab49211e9155c2b4539119901d22f9bc596f889a3ee00af4f2f71
+schema platform-identity/identity-audit-fact 1.2.0 sha256:86ea1dfded6a114ab1857c744c86328f61c747b56fe250e3f06fff72a778bba2
 schema platform-identity/identity-audit-operator-request 1.0.0 sha256:bd53f317553ffd9a7c1b4fa2720db14402510a9e27cefebd3f9a06ff9c4986fc

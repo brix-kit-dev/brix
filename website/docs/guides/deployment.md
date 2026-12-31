@@ -677,16 +677,15 @@ one by name and mail address, with `POST /api/platform/admins`. The form in the 
 - The new one always gets an account of their own. Somebody who has one already, for example as an employee of a tenant,
   needs another mail address: `409` `platform-identity.email_registered`.
 - A mail brings them the link to register a passkey, and nothing else shows it: not the answer, the log or the audit. It
-  works for 24 hours. When it has expired, an operator has another one sent, see
+  works for 24 hours. When it has expired, another administrator resets them, or an operator has another link sent, see
   [below](#administrators-who-have-lost-their-passkeys).
 - When the mail server takes no mail, nobody has been added. A mail that arrives all the same has a link that does not
   work.
 - After `503` `platform-admin.audit_write_failed`, `504` or no answer at all, the new one may be there already. Send the
   same request again within 24 hours, with the same `Idempotency-Key`: nobody is added twice, no second mail goes out,
   and the audit gets the record that it lacks. With another key you would only hear that the address has an account.
-- Whoever reads that mailbox becomes an administrator of the whole platform. If the address was wrong, an operator
-  registers the right one at once and has another link sent, which makes the first one void. If somebody has completed
-  the setup already, the operator keeps that account out. The runbook `docs/ops/platform-administrators.md` has both.
+- Whoever reads that mailbox becomes an administrator of the whole platform. If the address was wrong, revoke that
+  account at once, as [below](#an-administrator-who-leaves), and add the person again with the right one.
 
 ### Administrators Look After Their Own Passkeys
 
@@ -694,11 +693,15 @@ At `/auth/platform/account` administrators add and remove their passkeys and gen
 for the passkey first. Each of them should have two passkeys in different places, for example a laptop and a security
 key: then a lost device is no emergency. Whoever has only one is reminded after every login.
 
+A session that was opened with a passkey goes on for up to 15 minutes after that passkey was removed. If somebody else may
+have used it, removing it is not enough: another administrator [resets](#administrators-who-have-lost-their-passkeys)
+them, and everything is over at once.
+
 ### The Passkey Again, Before Something Dangerous
 
-An administrator who used their passkey more than 5 minutes ago uses it once more before the console adds an
-administrator, creates a tenant, invites its first owner, sends that invitation again or revokes it, or shows what a
-message says. The console asks, and opens a small window for it at `/auth/platform/verify`; a browser that blocks
+An administrator who used their passkey more than 5 minutes ago uses it once more before the console adds, resets or
+revokes an administrator, creates a tenant, invites its first owner, sends that invitation again or revokes it, or shows
+what a message says. The console asks, and opens a small window for it at `/auth/platform/verify`; a browser that blocks
 windows of this site has to be told to let them open. `brix.runtime-shell.endpoints.platform-step-up` sets another
 time, such as `10m`, and not less than `1m`.
 
@@ -708,7 +711,8 @@ It is the whole proof of a login all the same, so the 12 hours after which an ad
 Keep the clocks of all hosts in step, as NTP does. A host whose clock is ahead by the time above refuses administrators
 who have just used their passkey, and the console asks them in vain. The log names each refusal, with the endpoint and the
 administrator: `event=endpoint.step_up_required`. Many for one administrator who knows nothing of them mean that somebody
-else has their session.
+else has their session. After a setup on a host whose clock is ahead, each session of that administrator is over with its
+first request, until the other hosts have caught up; the log has `event=identity.bff.login_over`.
 
 ### Administrators Who Have Lost Their Passkeys
 
@@ -721,11 +725,24 @@ with the mailbox alone, nor with a code alone.
 A mail whose acceptance takes longer than `brix.infra.email.smtp.read-timeout` (10 seconds) counts as not sent, but may
 arrive all the same, with a link that does not work. For a mail server that is as slow as that, set a longer time.
 
-For one who has no recovery code either, an operator has a setup link sent, with their own key on the
+One who has no recovery code either is reset by another administrator, with
+`POST /api/platform/admins/{id}/reset-password`; the form in the console does not work yet. Their passkeys, recovery codes
+and sessions at the platform console are over at once, so this is also the way when somebody else has got hold of them. A
+mail brings them the link to a new setup, which works for 12 hours. Whoever resets somebody says why, and how they made
+sure of the person by another way than the mailbox; the platform audit keeps both for good.
+
+When there is no other administrator who can sign in, an operator has a setup link sent, with their own key on the
 [management port](#who-may-change-something). The runbook `docs/ops/platform-administrators.md` has the call, how to
 make sure of the person first, and what to do when the mailbox is lost as well. With this, whoever holds an operator's
 key and can read an administrator's mailbox can become that administrator. So keep the two apart: the mailbox of an
 administrator is no place for an operator's key, and an operator does not read an administrator's mail.
+
+### An Administrator Who Leaves
+
+Another administrator revokes them with `PATCH /api/platform/admins/{id}/revoke` and says why; the form in the console
+does not work yet. They are out at once, the link of a setup that they have not finished is void, and a mail tells them.
+If they also work for a tenant, nothing changes there. Nobody revokes themselves, so one administrator always stays. Only
+an operator can give somebody the platform back, as the runbook `docs/ops/platform-administrators.md` says.
 
 ### Environment Variables
 

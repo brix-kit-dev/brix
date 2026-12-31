@@ -5,6 +5,7 @@
  */
 package io.brix.platform.identity.service;
 
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Objects;
@@ -145,6 +146,12 @@ public class IdentityAccountCapabilityImpl implements IdentityAccountCapability 
     @Override
     public boolean completePlatformPasskeyLogin(PlatformPasskeyUse use) {
         return platformCredentials != null && unitOfWork.required(() -> platformCredentials.signIn(use));
+    }
+
+    @Override
+    public boolean platformLoginStands(Long identityId, Instant authenticatedAt) {
+        return platformCredentials != null
+                && unitOfWork.readOnly(() -> platformCredentials.loginStands(identityId, authenticatedAt));
     }
 
     @Override
