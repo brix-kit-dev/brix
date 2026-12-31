@@ -17,6 +17,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
@@ -249,12 +250,16 @@ class RuntimeShellEndpointControllerTest {
             "X-Auth-Token-Role", List.of("platform-admin"),
             "X-Auth-Token-Type", List.of("access"),
             "X-Auth-Token-Scope", List.of("PLATFORM"),
-            "X-Auth-Permission", List.of("platform:tenant:create"))));
+            "X-Auth-Permission", List.of("platform:tenant:create"),
+            "X-Auth-Acr", List.of("brix:aal2-phr"),
+            "X-Auth-Time", List.of(Instant.now().toString()))));
 
         assertFalse(dispatcher.headers.containsKey("x-auth-token-role"));
         assertFalse(dispatcher.headers.containsKey("x-auth-token-type"));
         assertFalse(dispatcher.headers.containsKey("x-auth-token-scope"));
         assertFalse(dispatcher.headers.containsKey("x-auth-permission"));
+        assertFalse(dispatcher.headers.containsKey("x-auth-acr"));
+        assertFalse(dispatcher.headers.containsKey("x-auth-time"));
     }
 
     @Test

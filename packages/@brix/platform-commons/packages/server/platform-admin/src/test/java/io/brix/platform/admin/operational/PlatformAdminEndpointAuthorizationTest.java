@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -66,6 +68,38 @@ class PlatformAdminEndpointAuthorizationTest {
         Map.entry("platform.messages.list.v1", PermissionCode.PLATFORM_MESSAGE_READ),
         Map.entry("platform.messages.get.v1", PermissionCode.PLATFORM_MESSAGE_READ),
         Map.entry("platform.messages.payload.v1", PermissionCode.PLATFORM_MESSAGE_READ_PAYLOAD));
+
+    /**
+     * The list of super-admin BRX-SA-AUTH-007: whoever calls one of these has proven at most five minutes ago who they
+     * are. It names the invitations of a tenant's first owner in words. Point 21 of identity-auth M1 slice 4.
+     */
+    private static final Set<String> CONFIRMED_LATELY = Set.of(
+        "POST /api/platform/admins",
+        "PATCH /api/platform/admins/{}/revoke",
+        "POST /api/platform/admins/{}/reset-password",
+        "POST /api/platform/tenants",
+        "PATCH /api/platform/tenants/{}/status",
+        "GET /api/platform/messages/{}/payload",
+        "POST /api/platform/tenants/{}/first-owner-invitations",
+        "POST /api/platform/tenants/{}/first-owner-invitations/resend",
+        "DELETE /api/platform/tenants/{}/first-owner-invitations/{}");
+
+    /** Those of the list that nobody has built yet. Whoever builds one takes it out, and declares what the list asks. */
+    private static final Set<String> NOT_BUILT = Set.of(
+        "POST /api/platform/admins",
+        "PATCH /api/platform/admins/{}/revoke",
+        "POST /api/platform/admins/{}/reset-password",
+        "PATCH /api/platform/tenants/{}/status");
+
+    /** All the others that an administrator calls: they show what the console shows anyway, and change nothing. */
+    private static final Set<String> WITHOUT_CONFIRMING = Set.of(
+        "GET /api/platform/admins",
+        "GET /api/platform/tenants",
+        "GET /api/platform/license/quota",
+        "GET /api/platform/tenants/{}/first-owner-invitations/current",
+        "GET /api/platform/audit-logs",
+        "GET /api/platform/messages",
+        "GET /api/platform/messages/{}");
 
     private static final List<String> SUPER_ADMIN_PERMISSIONS =
         PlatformPermissions.defaultPermissionsFor(RoleCode.PLATFORM_SUPER_ADMIN);
@@ -187,8 +221,48 @@ class PlatformAdminEndpointAuthorizationTest {
         assertEquals(0, handled.get(endpointId).get());
 
         assertEquals("handled:" + endpointId,
-            invoke(endpointId, caller(null, "platform-admin", "access", "PLATFORM", allPermissions)));
+            invoke(endpointId, administrator(Instant.now())));
         assertEquals(1, handled.get(endpointId).get());
+    }
+
+    /**
+     * Super-admin BRX-SA-AUTH-007, root BRX-RS-SECURITY-015: a session of hours, however often it was renewed, does
+     * none of these until the administrator has used their passkey again, and the handler never hears of it.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("authenticatedEndpointIds")
+    void whatIsOnTheListIsDoneOnlyByWhoConfirmedLatelyWhoTheyAre(String endpointId) {
+        Map<String, List<String>> signedInLongAgo = administrator(Instant.now().minus(Duration.ofHours(11)));
+
+        if (CONFIRMED_LATELY.contains(listed(descriptor.endpoints().get(endpointId)))) {
+            assertDenied(endpointId, 401, "auth.step_up_required", signedInLongAgo);
+            assertDenied(endpointId, 401, "auth.step_up_required",
+                administrator(Instant.now().minus(Duration.ofMinutes(5)).minusSeconds(1)));
+            assertEquals(0, handled.get(endpointId).get());
+        } else {
+            assertEquals("handled:" + endpointId, invoke(endpointId, signedInLongAgo));
+        }
+    }
+
+    /**
+     * Whoever adds an endpoint for administrators decides whether they confirm who they are, also when it only shows
+     * something: it is on neither list until then. One that is built is no longer among those that are not.
+     */
+    @Test
+    void everyEndpointOfAnAdministratorIsOnOneOfTheTwoLists() {
+        Set<String> ofAdministrators = descriptor.endpoints().values().stream()
+            .filter(endpoint -> endpoint.accessPolicy().tokenPolicy() == EndpointAccessPolicy.TokenPolicy.PLATFORM_TOKEN)
+            .map(PlatformAdminEndpointAuthorizationTest::listed).collect(Collectors.toSet());
+        Set<String> listed = new HashSet<>(CONFIRMED_LATELY);
+        listed.removeAll(NOT_BUILT);
+        listed.addAll(WITHOUT_CONFIRMING);
+
+        assertEquals(listed, ofAdministrators);
+    }
+
+    /** An endpoint as the list writes it, whatever its path variables are called. */
+    private static String listed(OperationalModuleDescriptor.EndpointDeclaration endpoint) {
+        return endpoint.method() + " " + endpoint.path().replaceAll("\\{[^/]+}", "{}");
     }
 
     @Test
@@ -338,6 +412,11 @@ class PlatformAdminEndpointAuthorizationTest {
         return new OperationalModuleDescriptorLoader().load(
             PlatformAdminEndpointAuthorizationTest.class.getClassLoader().getResource(
                 OperationalModuleDescriptorLoader.DESCRIPTOR_RESOURCE));
+    }
+
+    /** An administrator with every permission, who used their passkey at this time. */
+    private static Map<String, List<String>> administrator(Instant confirmedAt) {
+        return TestEndpointCalls.administrator(confirmedAt, SUPER_ADMIN_PERMISSIONS);
     }
 
     private static Map<String, List<String>> caller(

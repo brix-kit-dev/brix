@@ -20,6 +20,9 @@ import type {
   VerifiedAuthContext,
 } from '@brix-sdk/runtime-sdk-api-web';
 import type { AuthCapabilityConfig } from './AuthCapabilityImpl';
+import { createIdentityConfirmation, type IdentityConfirmation } from './IdentityConfirmation';
+
+export type { ConfirmationStep, IdentityConfirmation } from './IdentityConfirmation';
 
 /** An Actor context of the signed-in identity, as the BFF session lists it. */
 export interface BffContextOption {
@@ -41,6 +44,8 @@ export interface BffSessionAuthStateOptions {
   readonly loginUrl?: string;
   /** @default '/bff/logout' */
   readonly logoutUrl?: string;
+  /** The page at which somebody who is signed in confirms who they are; without one the console asks nobody to. */
+  readonly confirmUrl?: string;
   /** @default 'X-Brix-CSRF' */
   readonly csrfHeaderName?: string;
   readonly fetchFn?: typeof fetch;
@@ -57,6 +62,18 @@ export interface BffSessionAuthState extends AuthCapabilityConfig {
    * work either. `logout()` rejects with `BFF_LOGOUT_FAILED` when the session may still be there.
    */
   load(): Promise<boolean>;
+  /**
+   * Goes on with the session that the browser has now: another tab, or the window of the {@link confirmation}, may have
+   * opened a new one, which has another CSRF token. Resolves to when its person has last proved who they are, in
+   * milliseconds, or to `null`, and leaves everything as it is, when the browser has no session any more or one of
+   * somebody else or in another tenant. Rejects as {@link load} does.
+   */
+  renew(): Promise<number | null>;
+  /**
+   * Asks who is signed in to confirm who they are; `null` when the console has no page for it. When somebody else has
+   * signed in by the time of the answer, or nobody is any more, the browser loads the page anew.
+   */
+  readonly confirmation: IdentityConfirmation | null;
   /** CSRF token of the current session for state-changing API requests. */
   csrfToken(): string | null;
   /** Sends the browser to the BFF login; it returns to `returnTo` on this console afterwards. */
@@ -91,6 +108,14 @@ interface BffAnswer {
   readonly status: number;
   /** `null` when it is no JSON, as when somebody else answers with a page. */
   readonly body: unknown;
+}
+
+/** What the BFF says of a session. */
+interface BffSessionRecord {
+  readonly state: InternalAuthState;
+  readonly csrfToken: string | null;
+  readonly contexts: readonly BffContextOption[];
+  readonly provedAt: number;
 }
 
 interface BffSessionBody {
@@ -168,6 +193,43 @@ export function createBffSessionAuthState(options: BffSessionAuthStateOptions = 
     }
   }
 
+  /** The browser's session, or `null` when it has none. */
+  async function read(): Promise<BffSessionRecord | null> {
+    const answer = await ask(sessionUrl, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+    });
+    const body = answer.ok ? answer.body as BffSessionBody | null : null;
+    const next = body?.authenticated === true ? fromSession(body) : null;
+    if (!next && body?.authenticated !== false) {
+      throw new BffError('BFF_SESSION_UNAVAILABLE', answer.status);
+    }
+    return next && {
+      state: next,
+      csrfToken: readText(body?.csrfToken) ?? null,
+      contexts: readContexts(body?.contexts),
+      provedAt: Date.parse(readText(body?.authentication?.authTime) ?? '') || 0,
+    };
+  }
+
+  function takeOver(session: BffSessionRecord | null): void {
+    csrf = session?.csrfToken ?? null;
+    contexts = session?.contexts ?? [];
+    publish(session?.state ?? ANONYMOUS);
+  }
+
+  async function renew(): Promise<number | null> {
+    const session = await read();
+    if (!session || !isSameContext(state.activeContext, session.state.activeContext)) {
+      return null;
+    }
+    if (session.csrfToken !== csrf) {
+      takeOver(session);
+    }
+    return session.provedAt;
+  }
+
   return {
     getAuthState: () => state,
     subscribeAuthChange: (handler) => {
@@ -177,21 +239,19 @@ export function createBffSessionAuthState(options: BffSessionAuthStateOptions = 
       };
     },
     async load(): Promise<boolean> {
-      const answer = await ask(sessionUrl, {
-        method: 'GET',
-        cache: 'no-store',
-        headers: { Accept: 'application/json' },
-      });
-      const body = answer.ok ? answer.body as BffSessionBody | null : null;
-      const next = body?.authenticated === true ? fromSession(body) : null;
-      if (!next && body?.authenticated !== false) {
-        throw new BffError('BFF_SESSION_UNAVAILABLE', answer.status);
-      }
-      csrf = next ? readText(body?.csrfToken) ?? null : null;
-      contexts = next ? readContexts(body?.contexts) : [];
-      publish(next ?? ANONYMOUS);
-      return next !== null;
+      const session = await read();
+      takeOver(session);
+      return session !== null;
     },
+    renew,
+    confirmation: options.confirmUrl
+      ? createIdentityConfirmation({
+        url: options.confirmUrl,
+        provedAt: renew,
+        // Loaded anew, the page finds the way to the login.
+        leave: () => navigate(window.location.pathname + window.location.search),
+      })
+      : null,
     csrfToken: () => csrf,
     redirectToLogin,
     contexts: () => contexts,
@@ -272,6 +332,12 @@ function fromSession(body: BffSessionBody): InternalAuthState | null {
     activeContext,
     sessionState: 'authenticated',
   };
+}
+
+/** Whether both are the same person, in the same tenant if in any. */
+function isSameContext(one: VerifiedAuthContext | null | undefined, other: VerifiedAuthContext | null | undefined): boolean {
+  return !!one && !!other && one.kind === other.kind && one.subjectId === other.subjectId
+    && one.sessionId === other.sessionId;
 }
 
 function readContexts(value: readonly Partial<BffContextOption>[] | undefined): readonly BffContextOption[] {

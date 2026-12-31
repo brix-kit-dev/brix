@@ -24,6 +24,8 @@ import java.security.NoSuchAlgorithmException;
 import java.security.PublicKey;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.X509EncodedKeySpec;
+import java.time.DateTimeException;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.List;
@@ -186,7 +188,9 @@ public class JwtValidator {
         user.setTokenVersion(claims.get("tv", Long.class));
         user.setJti(claims.get("jti", String.class));
         user.setScope(claims.get("scope", String.class));
-        
+        user.setAcr(claims.get("acr", String.class));
+        user.setAuthTime(authTime(claims));
+
         Object permissionsObj = claims.get("permissions");
         if (permissionsObj instanceof List) {
             user.setPermissions((List<String>) permissionsObj);
@@ -243,6 +247,21 @@ public class JwtValidator {
         validateContextAuthzVersion(claims, user);
 
         return user;
+    }
+
+    /**
+     * When the token's holder proved who they are. A token that does not say, or whose time is none, stays valid: where
+     * an endpoint asks for a recent proof, the runtime asks its holder (root BRX-RS-SECURITY-015).
+     */
+    private static Instant authTime(Claims claims) {
+        if (!(claims.get("auth_time") instanceof Number seconds)) {
+            return null;
+        }
+        try {
+            return Instant.ofEpochSecond(seconds.longValue());
+        } catch (DateTimeException noTime) {
+            return null;
+        }
     }
 
     /**

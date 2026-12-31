@@ -35,6 +35,8 @@ class EndpointOwnRefusalsTest {
         assertEquals("endpoint.tenant_context_forbidden", EndpointAccessDeniedException.TENANT_CONTEXT_FORBIDDEN);
         assertEquals("endpoint.tenant_context_required", EndpointAccessDeniedException.TENANT_CONTEXT_REQUIRED);
         assertEquals("endpoint.permission_denied", EndpointAccessDeniedException.PERMISSION_DENIED);
+        // The one of root BRX-RS-SECURITY-015, which the console answers by asking for the passkey.
+        assertEquals("auth.step_up_required", EndpointAccessDeniedException.STEP_UP_REQUIRED);
     }
 
     @Test
@@ -52,11 +54,13 @@ class EndpointOwnRefusalsTest {
             EndpointAccessDeniedException.PERMISSION_DENIED, "demo.read.v1", "Permission denied"));
 
         assertEquals(new EndpointFailures.Failure(401, "endpoint.authentication_required", "Authentication is required",
-            List.of(), false), unauthenticated);
+            List.of(), null, false), unauthenticated);
         assertEquals(new EndpointFailures.Failure(403, "endpoint.permission_denied", "Permission denied", List.of(),
-            false), forbidden);
+            null, false), forbidden);
         assertEquals("denied", EndpointFailures.outcome(unauthenticated.status(), unauthenticated.code()));
         assertEquals("denied", EndpointFailures.outcome(forbidden.status(), forbidden.code()));
+        // Part of the usual way of an administrator, so it is not counted with those who may not.
+        assertEquals("step_up_required", EndpointFailures.outcome(401, EndpointAccessDeniedException.STEP_UP_REQUIRED));
     }
 
     @Test
@@ -102,7 +106,7 @@ class EndpointOwnRefusalsTest {
 
             assertEquals(code, refused.errorCode());
             assertEquals(code.wireCode(), refused.getMessage());
-            assertEquals(new EndpointFailures.Failure(status, code.wireCode(), code.wireCode(), List.of(), false),
+            assertEquals(new EndpointFailures.Failure(status, code.wireCode(), code.wireCode(), List.of(), null, false),
                 EndpointFailures.of(refused));
         });
     }
@@ -113,6 +117,7 @@ class EndpointOwnRefusalsTest {
         EndpointFailures.Failure answer = EndpointFailures.of(
             new EndpointHandlingException(409, "orders.taken", "The order is taken"));
 
-        assertEquals(new EndpointFailures.Failure(409, "orders.taken", "The order is taken", List.of(), false), answer);
+        assertEquals(new EndpointFailures.Failure(409, "orders.taken", "The order is taken", List.of(), null, false),
+            answer);
     }
 }

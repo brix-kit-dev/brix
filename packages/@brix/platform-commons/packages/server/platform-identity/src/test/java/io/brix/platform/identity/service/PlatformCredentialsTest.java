@@ -312,6 +312,28 @@ class PlatformCredentialsTest {
         assertEquals("PASSKEY Laptop", login.targetType() + " " + login.targetName(), "which of their passkeys it was");
     }
 
+    /** Before a sensitive operation, whoever is signed in uses their passkey once more (super-admin BRX-SA-AUTH-007). */
+    @Test
+    void whoIsSignedInAlreadyOnlyConfirmsWhoTheyAre() throws SQLException {
+        long administrator = administrator();
+        long other = administrator();
+        String credentialId = passkey(administrator, 5);
+
+        assertTrue(signIn(credentialId, 6, administrator));
+        assertEquals("SUPER_ADMIN_REVERIFIED " + administrator + " " + passkeyOf(administrator, "id")
+            + " true passkey null " + MASKED_ADDRESS, summary(audit.facts().get(1)));
+        assertEquals("PASSKEY Laptop", audit.facts().get(1).targetType() + " " + audit.facts().get(1).targetName());
+        assertEquals("6", passkeyOf(administrator, "signature_count"));
+        assertEquals("never", lastLogin(administrator), "it is no login");
+
+        assertFalse(signIn(credentialId, 6, administrator));
+        assertEquals("SUPER_ADMIN_LOGIN_FAILED null " + administrator + " false passkey signature-counter "
+            + MASKED_ADDRESS, summary(audit.facts().get(2)), "what is refused is refused as at a login");
+
+        assertTrue(signIn(credentialId, 7, other));
+        assertEquals("SUPER_ADMIN_LOGIN_SUCCESS", audit.facts().get(3).action(), "somebody else was signed in");
+    }
+
     /** WebAuthn Level 3 §7.2: a counter that does not grow may come from a copy of the passkey. */
     @Test
     void aSignatureCounterThatDoesNotGrowIsRefused() throws SQLException {
@@ -430,7 +452,7 @@ class PlatformCredentialsTest {
             new IdentityAccountCapabilityImpl(identities, administrators, Optional.empty(), unitOfWork);
 
         assertEquals(Optional.empty(), without.findPlatformPasskey("credential"));
-        assertFalse(without.completePlatformPasskeyLogin(new PlatformPasskeyUse("credential", 0, false, ADDRESS)));
+        assertFalse(without.completePlatformPasskeyLogin(new PlatformPasskeyUse("credential", 0, false, ADDRESS, null)));
         assertThrows(UnsupportedOperationException.class, () -> without.recordPlatformLoginRefusal("credential",
             PlatformLoginRefusal.PASSKEY_UNKNOWN, ADDRESS), "what nobody records must not look recorded");
         assertThrows(UnsupportedOperationException.class, () -> without.recordPlatformSessionEnd(7L,
@@ -604,7 +626,12 @@ class PlatformCredentialsTest {
     }
 
     private boolean signIn(String credentialId, long signatureCount) {
-        return owner.completePlatformPasskeyLogin(new PlatformPasskeyUse(credentialId, signatureCount, true, ADDRESS));
+        return signIn(credentialId, signatureCount, null);
+    }
+
+    private boolean signIn(String credentialId, long signatureCount, Long signedInAs) {
+        return owner.completePlatformPasskeyLogin(
+            new PlatformPasskeyUse(credentialId, signatureCount, true, ADDRESS, signedInAs));
     }
 
     private boolean use(long administrator, String code) {

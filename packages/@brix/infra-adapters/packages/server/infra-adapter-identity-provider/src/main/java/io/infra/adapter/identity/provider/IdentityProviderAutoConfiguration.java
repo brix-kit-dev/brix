@@ -441,7 +441,7 @@ public class IdentityProviderAutoConfiguration {
     }
 
     @Bean
-    PlatformLoginController identityProviderPlatformLogin(IdentityAccountCapability identities,
+    PlatformLoginController identityProviderPlatformLogin(IdentityAccountCapability identities, ConsoleBffs bffs,
                                                           EncryptedStateStore store,
                                                           IdentityProviderProperties properties) {
         String issuer = properties.requireIssuerOrigin();
@@ -450,7 +450,7 @@ public class IdentityProviderAutoConfiguration {
             log.warn("[IdentityProvider] no browser uses a passkey at {}, so platform administrators cannot sign in: "
                     + "brix.identity-provider.issuer needs https and a domain name", issuer);
         }
-        return new PlatformLoginController(identities, store, issuer, rpId,
+        return new PlatformLoginController(identities, bffs.platform(), store, issuer, rpId,
                 properties.getLogin().requireThrottleWindow(), CLOCK);
     }
 

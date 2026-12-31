@@ -360,18 +360,20 @@ export class HttpCapabilityImpl implements HttpCapability {
       response = await withRetry(executeRequest, this.retryOptions);
     } catch (error) {
       // Apply response error interceptors
+      let failure = error;
       for (const interceptor of this.responseInterceptors) {
         if (interceptor.onResponseError) {
           try {
-            response = (await interceptor.onResponseError(error)) as HttpResponse<T>;
+            response = (await interceptor.onResponseError(failure)) as HttpResponse<T>;
             break;
-          } catch {
-            // Continue to next interceptor
+          } catch (thrown) {
+            // The next interceptor, and at last the caller, hears of what this one makes of it.
+            failure = thrown;
           }
         }
       }
       if (!response!) {
-        throw error;
+        throw failure;
       }
     }
 

@@ -16,6 +16,7 @@ export const PLATFORM_ADMIN_ZH_CN: LanguageBundle = Object.freeze({
   resources: Object.freeze({
     'failure.signedOut': '登录已经结束。请刷新页面，重新登录。',
     'failure.notAllowed': '您没有做这件事的权限。',
+    'failure.notConfirmed': '没有确认是您本人，所以没有做。请再试一次，并用 passkey 确认；如果刚才已经确认过，请告诉运维。',
     'failure.notThere': '这里没有它，或者已经不在了。请刷新页面。',
     'failure.changed': '按现在的情况做不了。请刷新页面，再看一眼。',
     'failure.tooMany': '请求太多了。请等一分钟再试。',

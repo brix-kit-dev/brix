@@ -37,6 +37,11 @@ export const I18N_KEYS = Object.freeze({
   failure: {
     signedOut: ['failure.signedOut', 'Your session has ended. Reload the page to sign in again.'],
     notAllowed: ['failure.notAllowed', 'You are not allowed to do this.'],
+    notConfirmed: [
+      'failure.notConfirmed',
+      'This has not been done, because nobody has confirmed that it is you. Try again, and confirm with your passkey.'
+        + ' If you have just done that, tell your operators.',
+    ],
     notThere: ['failure.notThere', 'This is not there, or not any more. Refresh the page.'],
     changed: ['failure.changed', 'This is not possible as things are now. Refresh the page and look again.'],
     tooMany: ['failure.tooMany', 'Too many requests. Wait a minute and try again.'],

@@ -15,8 +15,9 @@
 #     its permission and role constants against the Java catalog, queue item 18, 18c)
 #   - Web runtime tests (runtime-orchestrator-web: a web host's checked composition and what the package exports,
 #     convergence list, point 45d-2; runtime-sdk-api-web: what the web contracts export, point 45w-4)
-#   - Login and console page tests (platform-hosted-login-web, platform-auth-web, platform-admin-web; identity-auth M1
-#     slice 4, point 13)
+#   - Login and console page tests (platform-hosted-login-web, platform-auth-web, platform-admin-web, and what the
+#     pages stand on: infra-adapter-http-web for their calls and infra-adapter-ui-native for their dialogs; identity-auth
+#     M1 slice 4, points 13 and 21)
 #   - Lint of the SDK packages that have an ESLint configuration (16c)
 #   - Typecheck across the SDK packages
 #   - Scaffold smoke of create-brix's governed Phase 7 templates (16f)
@@ -365,7 +366,8 @@ jobs:
       - name: Run the page tests
         run: |
           failed=0
-          for package in platform-hosted-login-web platform-auth-web platform-admin-web; do
+          for package in platform-hosted-login-web platform-auth-web platform-admin-web infra-adapter-http-web \
+              infra-adapter-ui-native; do
             pnpm --filter "@brix-sdk/$package" --fail-if-no-match run test \
               --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/$package.xml" || failed=1
           done
@@ -375,7 +377,7 @@ jobs:
 
       - name: Annotate failed tests
         if: failure()
-        run: node scripts/ci-test-annotations.mjs "$RUNNER_TEMP"/platform-*-web.xml
+        run: node scripts/ci-test-annotations.mjs "$RUNNER_TEMP"/*-web.xml "$RUNNER_TEMP/infra-adapter-ui-native.xml"
 
   lint:
     name: Lint

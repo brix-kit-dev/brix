@@ -14,6 +14,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -79,6 +81,36 @@ class OperationalModuleDescriptorTest {
         assertEquals(EndpointAccessPolicy.TokenPolicy.PLATFORM_TOKEN, policy.tokenPolicy());
         assertEquals(java.util.Set.of("platform:runtime:read"), policy.permissions());
         assertEquals(EndpointAccessPolicy.TenantContextMode.FORBIDDEN, policy.tenantContext());
+    }
+
+    /** Root BRX-RS-SECURITY-015; super-admin BRX-SA-AUTH-007. */
+    @Test
+    void anEndpointMayAskItsCallerToHaveConfirmedLatelyWhoTheyAre(@TempDir Path directory) throws Exception {
+        String asking = PLATFORM_ACCESS.replace("    policyRef: platform-token\n", """
+                policyRef: platform-token
+                stepUp:
+                  acr: brix:aal2-phr
+                  maxAgePolicyRef: platform-step-up
+            """);
+
+        assertEquals(Optional.of(new EndpointAccessPolicy.StepUp("brix:aal2-phr", "platform-step-up")),
+            accessPolicy(load(directory, asking)).stepUp());
+        assertEquals(Optional.empty(), accessPolicy(load(directory, PLATFORM_ACCESS)).stepUp());
+        for (String broken : List.of(
+                asking.replace("      acr: brix:aal2-phr\n", ""),
+                asking.replace("      maxAgePolicyRef: platform-step-up\n", ""),
+                asking.replace("platform-step-up", "whenever"),
+                asking.replace("brix:aal2-phr", "brix:aal1"),
+                asking.replace("maxAgePolicyRef: platform-step-up", "maxAge: PT5M"))) {
+            OperationalRuntimeException refused =
+                assertThrows(OperationalRuntimeException.class, () -> load(directory, broken), broken);
+            assertEquals("operational.descriptor.invalid", refused.diagnosticCode(), broken);
+            assertTrue(refused.getMessage().contains("step"), refused.getMessage());
+        }
+    }
+
+    private static EndpointAccessPolicy accessPolicy(OperationalModuleDescriptor descriptor) {
+        return descriptor.endpoints().values().iterator().next().accessPolicy();
     }
 
     @Test

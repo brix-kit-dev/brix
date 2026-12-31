@@ -8,6 +8,7 @@ package io.brix.platform.auth.servlet;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 
@@ -79,6 +80,20 @@ class SimpleAuthContextCapabilityTest {
         AuthenticatedPrincipal platformPrincipal = (AuthenticatedPrincipal) capability.getCurrentPrincipal();
         assertThat(platformPrincipal.getTenantRoleType()).isNull();
         assertThat(platformPrincipal.getTenantRefId()).isNull();
+    }
+
+    @Test
+    void principalSaysHowAndWhenTheCallerProvedWhoTheyAre() {
+        AuthenticatedUser user = new AuthenticatedUser();
+        user.setUserId("1001");
+        user.setAcr("brix:aal2-phr");
+        user.setAuthTime(Instant.parse("2026-12-31T01:44:00Z"));
+        holder.setCurrentUser(user);
+
+        AuthenticatedPrincipal principal = (AuthenticatedPrincipal) capability.getCurrentPrincipal();
+
+        assertThat(principal.getAcr()).isEqualTo("brix:aal2-phr");
+        assertThat(principal.getAuthTime()).isEqualTo(Instant.parse("2026-12-31T01:44:00Z"));
     }
 
     @Test

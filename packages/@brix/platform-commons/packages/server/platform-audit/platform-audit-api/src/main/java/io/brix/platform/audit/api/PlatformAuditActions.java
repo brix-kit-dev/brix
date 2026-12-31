@@ -30,6 +30,10 @@ public final class PlatformAuditActions {
 
     public static final String SUPER_ADMIN_LOGIN_SUCCESS = "SUPER_ADMIN_LOGIN_SUCCESS";
     public static final String SUPER_ADMIN_LOGIN_FAILED = "SUPER_ADMIN_LOGIN_FAILED";
+
+    /** A platform administrator who was signed in confirmed who they are, by their passkey (super-admin §5). */
+    public static final String SUPER_ADMIN_REVERIFIED = "SUPER_ADMIN_REVERIFIED";
+
     public static final String SUPER_ADMIN_LOGOUT = "SUPER_ADMIN_LOGOUT";
     public static final String SUPER_ADMIN_CREATED = "SUPER_ADMIN_CREATED";
     public static final String SUPER_ADMIN_REVOKED = "SUPER_ADMIN_REVOKED";
@@ -88,8 +92,8 @@ public final class PlatformAuditActions {
 
     /** Actions the owner itself records through the internal contract. */
     public static final Set<String> OWNER_RECORDED = Set.of(
-        SUPER_ADMIN_LOGIN_SUCCESS, SUPER_ADMIN_LOGIN_FAILED, SUPER_ADMIN_LOGOUT, SUPER_ADMIN_CREATED,
-        SUPER_ADMIN_REVOKED, SUPER_ADMIN_PASSWORD_RESET, SUPER_ADMIN_PASSWORD_CHANGED,
+        SUPER_ADMIN_LOGIN_SUCCESS, SUPER_ADMIN_LOGIN_FAILED, SUPER_ADMIN_REVERIFIED, SUPER_ADMIN_LOGOUT,
+        SUPER_ADMIN_CREATED, SUPER_ADMIN_REVOKED, SUPER_ADMIN_PASSWORD_RESET, SUPER_ADMIN_PASSWORD_CHANGED,
         BOOTSTRAP_SESSION_OPENED, BOOTSTRAP_ADMIN_CREATED, BOOTSTRAP_ADMIN_DEACTIVATED,
         SETUP_TOKEN_ISSUED, SETUP_TOKEN_USED, SETUP_TOKEN_INVALID,
         IDENTITY_PASSWORD_SET, TOTP_BOUND, PASSKEY_REGISTERED, PASSKEY_REMOVED, RECOVERY_CODES_GENERATED,

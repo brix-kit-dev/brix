@@ -36,5 +36,7 @@ export {
   type BffContextOption,
   type BffSessionAuthState,
   type BffSessionAuthStateOptions,
+  type ConfirmationStep,
+  type IdentityConfirmation,
 } from './BffSessionAuthState';
 export { createBffTenantCapability } from './BffTenantCapability';

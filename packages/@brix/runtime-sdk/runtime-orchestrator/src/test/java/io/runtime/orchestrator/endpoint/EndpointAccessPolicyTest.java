@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -58,8 +59,9 @@ class EndpointAccessPolicyTest {
             NO_TENANT);
 
         assertEquals(new EndpointAccessPolicy(AuthenticationMode.REQUIRED, TokenPolicy.PLATFORM_TOKEN,
-            Set.of("platform:tenant:create", "platform:tenant:read"), Optional.of(PermissionDecision.ANY),
-            ResourcePolicy.GRANTED_SCOPE, TenantContextMode.FORBIDDEN, Optional.empty()), policy);
+            Optional.empty(), Set.of("platform:tenant:create", "platform:tenant:read"),
+            Optional.of(PermissionDecision.ANY), ResourcePolicy.GRANTED_SCOPE, TenantContextMode.FORBIDDEN,
+            Optional.empty()), policy);
         assertTrue(policy.requiresVerifiedPrincipal());
         assertTrue(policy.permits(Set.of("platform:tenant:read")));
         assertFalse(policy.permits(Set.of("platform:admin:read")));
@@ -69,8 +71,8 @@ class EndpointAccessPolicyTest {
     void anEndpointWithoutPermissionsSaysWhyItNeedsNone() {
         EndpointAccessPolicy policy = EndpointAccessPolicy.fromDeclaration(ANONYMOUS, PUBLIC_DATA, NO_TENANT);
 
-        assertEquals(new EndpointAccessPolicy(AuthenticationMode.ANONYMOUS, TokenPolicy.APPROVED_ANONYMOUS, Set.of(),
-            Optional.empty(), ResourcePolicy.PUBLIC_DATA, TenantContextMode.FORBIDDEN, Optional.empty()), policy);
+        assertEquals(new EndpointAccessPolicy(AuthenticationMode.ANONYMOUS, TokenPolicy.APPROVED_ANONYMOUS,
+            Optional.empty(), Set.of(), Optional.empty(), ResourcePolicy.PUBLIC_DATA, TenantContextMode.FORBIDDEN, Optional.empty()), policy);
         assertFalse(policy.requiresVerifiedPrincipal());
         assertTrue(policy.permits(Set.of()));
     }
@@ -138,6 +140,48 @@ class EndpointAccessPolicyTest {
     void aNameTheRuntimeDoesNotKnowIsRefused(String named, Map<String, Object> authentication,
             Map<String, Object> authorization, Map<String, Object> tenantContext) {
         assertRefused(named, authentication, authorization, tenantContext);
+    }
+
+    @Test
+    void whatAnEndpointAsksOfItsCallersProofIsNamedInFullAndKnownToTheRuntime() {
+        // Root BRX-RS-SECURITY-015; super-admin BRX-SA-AUTH-007. Nothing stands in for what is left out, and an
+        // endpoint whose word the runtime does not know does not start without the check.
+        Map<String, Object> asked = Map.of("acr", "brix:aal2-phr", "maxAgePolicyRef", "platform-step-up");
+        assertEquals(Optional.of(new EndpointAccessPolicy.StepUp("brix:aal2-phr", "platform-step-up")),
+            EndpointAccessPolicy.fromDeclaration(askingFor("platform-token", asked), PERMISSION, NO_TENANT).stepUp());
+        assertEquals(Optional.empty(),
+            EndpointAccessPolicy.fromDeclaration(PLATFORM_TOKEN, PERMISSION, NO_TENANT).stepUp());
+
+        Map<Object, String> refused = new LinkedHashMap<>();
+        refused.put(Map.of("maxAgePolicyRef", "platform-step-up"), "authentication.stepUp.acr");
+        refused.put(Map.of("acr", "brix:aal2-phr"), "endpoint step-up policy ''");
+        refused.put(Map.of("acr", "brix:aal2", "maxAgePolicyRef", "platform-step-up"),
+            "authentication.stepUp.acr 'brix:aal2'");
+        refused.put(Map.of("acr", "brix:aal2-phr", "maxAgePolicyRef", "PT5M"), "endpoint step-up policy 'PT5M'");
+        refused.put(Map.of("acr", "brix:aal2-phr", "maxAgePolicyRef", 300), "maxAgePolicyRef must be a string");
+        refused.put("brix:aal2-phr", "authentication.stepUp must be a section");
+        refused.put(Map.of(), "authentication.stepUp.acr");
+        refused.forEach((stepUp, reason) ->
+            assertRefused(reason, askingFor("platform-token", stepUp), PERMISSION, NO_TENANT));
+    }
+
+    @Test
+    void onlyAPlatformAdministratorIsAskedToConfirmWhoTheyAre() {
+        // The staff of a tenant are asked by a policy of their own, 15 minutes, with identity-auth M2.
+        Map<String, Object> asked = Map.of("acr", "brix:aal2-phr", "maxAgePolicyRef", "platform-step-up");
+
+        for (String token : List.of("tenant-actor", "tenant-subject")) {
+            assertRefused("authentication.stepUp", askingFor(token, asked), PERMISSION, TOKENS_TENANT);
+        }
+        assertRefused("authentication.stepUp", askingFor("bootstrap-setup", asked), PERMISSION, NO_TENANT);
+        assertRefused("authentication.stepUp", askingFor("identity-token", asked),
+            Map.of("resourcePolicyRef", "request-credential"), NO_TENANT);
+        assertRefused("authentication.stepUp",
+            Map.of("mode", "anonymous", "policyRef", "approved-anonymous", "stepUp", asked), PUBLIC_DATA, NO_TENANT);
+    }
+
+    private static Map<String, Object> askingFor(String tokenPolicy, Object stepUp) {
+        return Map.of("mode", "required", "policyRef", tokenPolicy, "stepUp", stepUp);
     }
 
     @Test

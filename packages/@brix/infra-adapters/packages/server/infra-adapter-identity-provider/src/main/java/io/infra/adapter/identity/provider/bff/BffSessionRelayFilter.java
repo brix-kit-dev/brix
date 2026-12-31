@@ -88,7 +88,7 @@ public final class BffSessionRelayFilter extends OncePerRequestFilter {
                     ? bootstrap.find(request).map(found -> new Held(found.csrfToken(),
                             () -> Optional.of(found.accessToken())))
                     : bff.stored(request).map(stored -> new Held(stored.csrfToken(),
-                            () -> bff.usable(stored, request, response).map(BffSession::accessToken)));
+                            () -> bff.usable(stored, request).map(BffSession::accessToken)));
             if (session.isPresent() && !SAFE_METHODS.contains(request.getMethod())
                     && !Secrets.matches(session.get().csrfToken(), request.getHeader(BffController.CSRF_HEADER))) {
                 response.setStatus(HttpServletResponse.SC_FORBIDDEN);

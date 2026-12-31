@@ -43,6 +43,8 @@ describe('failureText', () => {
 
     expect(failureText(taken, english)).toBe('Another tenant has this code already. Choose another one.');
     expect(failureText(administrator, english)).toMatch(/^This address cannot be invited\./);
+    expect(failureText(answered(401, { errorCode: 'auth.step_up_required' }), english))
+      .toMatch(/^This has not been done, because nobody has confirmed that it is you\./);
   });
 
   it('leaves what the host has said of it', () => {

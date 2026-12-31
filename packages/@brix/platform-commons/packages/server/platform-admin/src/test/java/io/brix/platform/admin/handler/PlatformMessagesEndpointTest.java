@@ -95,12 +95,6 @@ class PlatformMessagesEndpointTest {
     private static final Instant WRITTEN = Instant.parse("2026-12-30T10:26:29.123456Z");
     /** The last digit of a number like this changes when it passes through a floating point number. */
     private static final long TENANT = 1057243065040769025L;
-    private static final Map<String, List<String>> ADMINISTRATOR = Map.of(
-        "x-actor-id", List.of("1001"),
-        "x-auth-token-role", List.of("platform-admin"),
-        "x-auth-token-type", List.of("access"),
-        "x-auth-token-scope", List.of("PLATFORM"),
-        "x-auth-permission", List.of(PermissionCode.PLATFORM_MESSAGE_READ, PermissionCode.PLATFORM_MESSAGE_READ_PAYLOAD));
 
     private final RuntimeMessageView messages = mock(RuntimeMessageView.class);
     private final PlatformAuditAdministration audit = mock(PlatformAuditAdministration.class);
@@ -453,12 +447,18 @@ class PlatformMessagesEndpointTest {
     }
 
     private EndpointResponse list(Map<String, List<String>> query) {
-        return dispatcher.invoke("GET", "/api/platform/messages", NO_BODY, query, ADMINISTRATOR, traces::add);
+        return dispatcher.invoke("GET", "/api/platform/messages", NO_BODY, query, administrator(), traces::add);
     }
 
     private EndpointResponse one(String endpointId, String messageId) {
         String path = descriptor.endpoints().get(endpointId).path().replace("{messageId}", messageId);
-        return dispatcher.invoke("GET", path, NO_BODY, Map.of(), ADMINISTRATOR, traces::add);
+        return dispatcher.invoke("GET", path, NO_BODY, Map.of(), administrator(), traces::add);
+    }
+
+    /** Has used their passkey just now. */
+    private static Map<String, List<String>> administrator() {
+        return TestEndpointCalls.administrator(PermissionCode.PLATFORM_MESSAGE_READ,
+            PermissionCode.PLATFORM_MESSAGE_READ_PAYLOAD);
     }
 
     /** The answer as whoever reads its text has it. */

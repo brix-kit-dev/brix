@@ -139,6 +139,7 @@ class SecurityNoticeHandlerTest {
     @Test
     void nothingElseIsTold() {
         handle("SUPER_ADMIN_LOGOUT", "signed-out", null, "203.0.113.0/24");
+        handle("SUPER_ADMIN_REVERIFIED", "passkey", null, "203.0.113.0/24");
         handle("SUPER_ADMIN_LOGIN_FAILED", "passkey", "signature-invalid", "203.0.113.0/24");
         handle("IDENTITY_ACTIVATED", "initial-setup", null, null);
         handle("PASSKEY_REGISTERED", "platform-account", "passkey-taken", "203.0.113.0/24");
@@ -200,7 +201,8 @@ class SecurityNoticeHandlerTest {
                                                                  String source, String name) {
         // As the owner records them: a login or a change of a passkey names the passkey, everything else the identity.
         boolean passkey = error == null
-            && (action.startsWith("PASSKEY_") || "SUPER_ADMIN_LOGIN_SUCCESS".equals(action));
+            && (action.startsWith("PASSKEY_") || "SUPER_ADMIN_LOGIN_SUCCESS".equals(action)
+                || "SUPER_ADMIN_REVERIFIED".equals(action));
         String target = String.valueOf(passkey ? PASSKEY : ADMINISTRATOR);
         EventEnvelope<IdentityAuditFact> envelope = new EventEnvelope<>("1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed",
             IdentityAuditFactRecordedEvent.EVENT_TYPE, "1.1.0", AT, "platform-identity", EventScope.PLATFORM, null,

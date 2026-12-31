@@ -54,7 +54,8 @@ final class EndpointFailures {
     static Failure of(Throwable failure) {
         if (failure instanceof EndpointAccessDeniedException denied) {
             // Root BRX-RS-MANIFEST-022, ERROR-019 item 3: the Dispatcher's own refusal, 401 or 403, with its own code.
-            return new Failure(denied.status(), denied.errorCode(), denied.getMessage(), List.of(), false);
+            return new Failure(denied.status(), denied.errorCode(), denied.getMessage(), List.of(), denied.challenge(),
+                false);
         }
         if (failure instanceof EndpointIdempotencyRefusedException refused) {
             // The Dispatcher's own refusal too (idempotency design D75), at its own status, not that of its category.
@@ -63,7 +64,7 @@ final class EndpointFailures {
         if (failure instanceof EndpointHandlingException handling) {
             // Deprecated since 3.3.0, removed in 4.0.0 (standard-link plan queue item 39, D264): a handler written
             // before then may still choose its status, and is answered with it until the class is gone.
-            return new Failure(handling.status(), handling.errorCode(), handling.getMessage(), List.of(), false);
+            return new Failure(handling.status(), handling.errorCode(), handling.getMessage(), List.of(), null, false);
         }
         if (failure instanceof BrixQueryException query && query.is(BrixQueryException.Code.PROVIDER_FAILED)) {
             if (TRANSIENT.equals(query.safeParameters().get(REASON))) {
@@ -78,7 +79,7 @@ final class EndpointFailures {
         if (failure instanceof EndpointRequestInvalidException invalid) {
             // Standard-link plan L7.2: the paths and rules the request breaks, never its values.
             return new Failure(400, EndpointRequestInvalidException.CODE, EndpointRequestInvalidException.CODE,
-                invalid.violations(), false);
+                invalid.violations(), null, false);
         }
         if (failure instanceof EndpointMediaTypeUnsupportedException) {
             // Standard-link plan queue item 10, Q10b, D132: the host writes the answer; the span and meters record it.
@@ -107,7 +108,7 @@ final class EndpointFailures {
             return known(status(brix), brix.errorCode().wireCode());
         }
         // Root BRX-RS-MANIFEST-022, ERROR-012: anything else is platform.unknown, with the cause in the log only.
-        return new Failure(500, UNKNOWN, UNKNOWN, List.of(), true);
+        return new Failure(500, UNKNOWN, UNKNOWN, List.of(), null, true);
     }
 
     /**
@@ -180,7 +181,8 @@ final class EndpointFailures {
             return "ok";
         }
         return switch (status) {
-            case 401, 403 -> "denied";
+            case 401, 403 ->
+                EndpointAccessDeniedException.STEP_UP_REQUIRED.equals(code) ? "step_up_required" : "denied";
             case 404 -> "not_found";
             case 409 -> "conflict";
             case 503 -> EndpointRejectedException.CODE.equals(code) ? "rejected" : "unavailable";
@@ -190,7 +192,7 @@ final class EndpointFailures {
     }
 
     private static Failure known(int status, String code) {
-        return new Failure(status, code, code, List.of(), false);
+        return new Failure(status, code, code, List.of(), null, false);
     }
 
     /**
@@ -200,9 +202,10 @@ final class EndpointFailures {
      * @param code the wire code
      * @param message the message of the error envelope
      * @param violations the request's schema violations, for {@code endpoint.invalid_request}
+     * @param challenge the {@code WWW-Authenticate} header of {@code auth.step_up_required}, otherwise {@code null}
      * @param unexpected whether the cause belongs in the log
      */
-    record Failure(int status, String code, String message, List<Map<String, String>> violations,
+    record Failure(int status, String code, String message, List<Map<String, String>> violations, String challenge,
             boolean unexpected) {
     }
 }

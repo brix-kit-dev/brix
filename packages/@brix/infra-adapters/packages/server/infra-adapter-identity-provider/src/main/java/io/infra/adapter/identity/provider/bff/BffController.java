@@ -142,8 +142,8 @@ public class BffController {
     }
 
     @GetMapping(path = "/session", produces = MediaType.APPLICATION_JSON_VALUE)
-    public Map<String, Object> session(HttpServletRequest request, HttpServletResponse response) {
-        Optional<BffSession> found = bff.current(request, response);
+    public Map<String, Object> session(HttpServletRequest request) {
+        Optional<BffSession> found = bff.current(request);
         if (found.isEmpty()) {
             return Map.of("authenticated", false);
         }

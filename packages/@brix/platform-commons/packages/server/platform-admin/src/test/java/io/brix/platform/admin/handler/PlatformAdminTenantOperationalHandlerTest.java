@@ -395,12 +395,8 @@ class PlatformAdminTenantOperationalHandlerTest {
             endpoint.path(), endpoint.accessPolicy(), handler,
             new EndpointContract(contract.requestSchemaRef(), contract.responseSchemaRef(), contract.status(),
                 contract.timeoutPolicyRef()))), TenantGrantTable.empty());
-        return dispatcher.invoke(endpoint.method(), path, bodyOf(request), query, Map.of(
-            "x-actor-id", List.of("1001"),
-            "x-auth-token-role", List.of("platform-admin"),
-            "x-auth-token-type", List.of("access"),
-            "x-auth-token-scope", List.of("PLATFORM"),
-            "x-auth-permission", List.of(permission)), NO_TRACE);
+        return dispatcher.invoke(endpoint.method(), path, bodyOf(request), query,
+            TestEndpointCalls.administrator(permission), NO_TRACE);
     }
 
     private OperationalModuleDescriptor.EndpointDeclaration endpoint(String endpointId) {

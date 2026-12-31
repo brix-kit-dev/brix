@@ -23,7 +23,11 @@ import java.util.Set;
  * is answered 503 {@code endpoint.rejected} at once. Quotas per tenant or per caller belong to the entry gateway.</p>
  * <p>An endpoint whose results the runtime replays names how long they are kept in
  * {@code idempotency.retentionPolicyRef}: {@value #RETENTION_DAY}, for now the only name (standard-link plan point 10a;
- * idempotency design D73, changed by D300). A name the runtime does not know, or none, stops the host at startup.</p>
+ * idempotency design D73, changed by D300).</p>
+ * <p>An endpoint that asks its caller to have proven lately who they are names how lately in
+ * {@code authentication.stepUp.maxAgePolicyRef} (root BRX-RS-SECURITY-015): {@value #STEP_UP_PLATFORM}, for a platform
+ * administrator, 5 minutes unless the host sets another (identity-auth §12).</p>
+ * <p>A name the runtime does not know, or none, stops the host at startup.</p>
  *
  * @author Runtime SDK Team
  * @since 3.3.0
@@ -41,6 +45,9 @@ public final class EndpointPolicies {
 
     /** Keeps an endpoint's result for a day. */
     public static final String RETENTION_DAY = "idempotency-24h";
+
+    /** How long ago at most a platform administrator has used their passkey. */
+    public static final String STEP_UP_PLATFORM = "platform-step-up";
 
     private static final Duration RETENTION = Duration.ofHours(24);
 
@@ -81,14 +88,35 @@ public final class EndpointPolicies {
     }
 
     /**
+     * Checks a declared step-up policy.
+     *
+     * @param policyRef the declared {@code authentication.stepUp.maxAgePolicyRef}
+     * @return the policy
+     * @throws IllegalArgumentException when the runtime does not know it
+     */
+    static String stepUp(String policyRef) {
+        if (!STEP_UP_PLATFORM.equals(policyRef)) {
+            throw new IllegalArgumentException("unknown endpoint step-up policy '" + policyRef + "'; the runtime knows "
+                + STEP_UP_PLATFORM);
+        }
+        return policyRef;
+    }
+
+    /**
      * The host's limits on endpoints.
      *
      * @param maxDeadline the deadline of {@value #TIMEOUT_DEFAULT}, and the cap on the others
      * @param interactiveRead the deadline of {@value #TIMEOUT_INTERACTIVE_READ}
      * @param interactiveWrite the deadline of {@value #TIMEOUT_INTERACTIVE_WRITE}
      * @param concurrency how many calls each endpoint runs at once
+     * @param platformStepUp how long ago at most the caller of an endpoint with {@value #STEP_UP_PLATFORM} has proven
+     *        who they are
      */
-    public record Limits(Duration maxDeadline, Duration interactiveRead, Duration interactiveWrite, int concurrency) {
+    public record Limits(Duration maxDeadline, Duration interactiveRead, Duration interactiveWrite, int concurrency,
+            Duration platformStepUp) {
+
+        /** Whoever has just used their passkey needs the time to do what they were asked it for. */
+        private static final Duration SHORTEST_STEP_UP = Duration.ofMinutes(1);
 
         /**
          * Checks the limits.
@@ -102,18 +130,23 @@ public final class EndpointPolicies {
             if (concurrency < 1) {
                 throw new IllegalArgumentException("concurrency must be at least 1");
             }
+            if (platformStepUp == null || platformStepUp.compareTo(SHORTEST_STEP_UP) < 0) {
+                throw new IllegalArgumentException("platformStepUp must be at least " + SHORTEST_STEP_UP + ", not "
+                    + platformStepUp);
+            }
         }
 
         /**
          * Returns the defaults under the host's endpoint deadline.
          *
          * @param maxDeadline the host's endpoint deadline
-         * @return interactive reads 10 s and writes 15 s, each no longer than the deadline, and 64 calls at once
+         * @return interactive reads 10 s and writes 15 s, each no longer than the deadline, 64 calls at once, and a
+         *         platform administrator's passkey used at most 5 minutes ago where an endpoint asks for it
          */
         public static Limits defaults(Duration maxDeadline) {
             requirePositive(maxDeadline, "maxDeadline");
             return new Limits(maxDeadline, atMost(Duration.ofSeconds(10), maxDeadline),
-                atMost(Duration.ofSeconds(15), maxDeadline), 64);
+                atMost(Duration.ofSeconds(15), maxDeadline), 64, Duration.ofMinutes(5));
         }
 
         /**
@@ -128,6 +161,17 @@ public final class EndpointPolicies {
                 case TIMEOUT_INTERACTIVE_WRITE -> interactiveWrite;
                 default -> maxDeadline;
             };
+        }
+
+        /**
+         * Returns how long ago at most the caller has proven who they are.
+         *
+         * @param policy a policy {@link EndpointPolicies#stepUp(String)} accepted, so far the platform's only
+         * @return how long ago
+         */
+        Duration maxAge(String policy) {
+            stepUp(policy);
+            return platformStepUp;
         }
 
         private static Duration atMost(Duration value, Duration cap) {

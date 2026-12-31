@@ -123,6 +123,34 @@ never fills one in (root BRX-RS-MANIFEST-017, MANIFEST-018).
 There is one exception: an entry whose request resolves its tenant through a cross-tenant access the platform has
 registered names that access with `forbidden`. Only `platform-tenant`, which owns these, may declare one.
 
+### A recent proof of who it is
+
+Some operations do great harm in the wrong hands, such as creating a tenant with the session that somebody has left open.
+Their callers prove who they are again when they last did so more than a few minutes ago (root BRX-RS-SECURITY-015). An
+operational module declares it for an endpoint that takes a `platform-token`; a plugin's manifest does not have it yet:
+
+```yaml title="platform-operational.yaml"
+authentication:
+  mode: required
+  policyRef: platform-token
+  stepUp:
+    acr: brix:aal2-phr
+    maxAgePolicyRef: platform-step-up
+```
+
+- The time runs from the moment the administrator used their passkey, 5 minutes unless the host sets another time. A
+  session that is renewed is no new proof.
+- The runtime checks it last of all that concerns access, after the permissions, and before it reads the body or takes the
+  `Idempotency-Key`. Whoever has no recent proof gets 401 `auth.step_up_required`, with the challenge of RFC 9470 in
+  `WWW-Authenticate`: the `acr_values` and the `max_age` that would do. Nothing has been done. The log says
+  `event=endpoint.step_up_required`, with the endpoint and the caller as `actor`.
+- The platform console asks for the passkey in a small window and sends the same call once more, with the same key. The
+  page stays as it is, and does nothing for this itself. A script that acts with a console session signs in again first.
+
+Which endpoints of the platform declare it is a list of the super-admin blueprint (BRX-SA-AUTH-007).
+`PlatformAdminEndpointAuthorizationTest` has a copy of it, and a list of the platform administrators' other endpoints. It
+fails for a new endpoint that is on neither: whoever adds one decides whether its callers prove who they are.
+
 ### Endpoints open to everybody
 
 An endpoint whose `mode` is not `required` reaches its handler with whoever sends the request, so a manifest does not
@@ -480,6 +508,7 @@ A call first has to pass the access checks, then its request is checked (root BR
 | Code | Status | When |
 |---|---|---|
 | `endpoint.authentication_required` | 401 | The entry requires a verified caller and the call has none: no token, or one the host could not verify |
+| `auth.step_up_required` | 401 | The entry asks for [a recent proof of who it is](#a-recent-proof-of-who-it-is), and the caller's is too long ago, or is of another kind |
 | `endpoint.authentication_unavailable` | 503 | The call has a token that the host cannot check now, as its database is out of reach or too slow. The caller may well be signed in: try again, and do not ask them to sign in. The host answers it before it looks up the entry, also one that needs no caller, and `brix.endpoint.calls` does not count it |
 | `endpoint.token_not_accepted`, `endpoint.tenant_context_forbidden`, `endpoint.tenant_context_required`, `endpoint.permission_denied` | 403 | The entry does not take the caller's token, its tenant context does not fit the entry, or it lacks a permission the manifest names |
 
@@ -512,6 +541,7 @@ With the OpenTelemetry adapter, the server span is named after the method and th
 | `brix.runtime-shell.endpoints.interactive-read` | `PT10S` |
 | `brix.runtime-shell.endpoints.interactive-write` | `PT15S` |
 | `brix.runtime-shell.endpoints.concurrency` | `64` calls at once, for each endpoint |
+| `brix.runtime-shell.endpoints.platform-step-up` | `PT5M`: how long a platform administrator's passkey counts as [a recent proof](#a-recent-proof-of-who-it-is); 1 minute at least |
 | `brix.runtime-shell.max-request-body-size` | `1MB` for a request body that the host reads as a stream, see below |
 | `brix.runtime-shell.request-body-timeout` | `30s` that the host waits for a request body in all, see below |
 | `brix.runtime-shell.trusted-proxies` | none: the proxies whose word the host takes for a caller's address, see [Behind a Proxy](./deployment.md#behind-a-proxy) |
@@ -606,7 +636,7 @@ whole body before it passes a request on, as [A Slow Caller](deployment.md#a-slo
 
 | Meter | What |
 |---|---|
-| `brix.endpoint.calls` | Calls and how long the runtime took to answer, by `module`, `endpoint` and `outcome`: `ok`, `replayed`, `invalid`, `denied`, `not_found`, `conflict`, `rejected`, `unavailable`, `deadline_exceeded` or `failed` |
+| `brix.endpoint.calls` | Calls and how long the runtime took to answer, by `module`, `endpoint` and `outcome`: `ok`, `replayed`, `invalid`, `denied`, `step_up_required`, `not_found`, `conflict`, `rejected`, `unavailable`, `deadline_exceeded` or `failed` |
 | `brix.endpoint.in_flight` | Calls whose handler is running, by `module` and `endpoint` |
 | `brix.call.taken_back` | Calls of endpoints and queries whose database connections were taken back after their deadline, by `module`, `kind` (`http`, `query`; `audit` for an audit record, `admission` for the check of a token) and `entry` |
 | `brix.call.threads.stuck` | Threads that have not come back from such a call, by the same labels: see [A Handler That Does Not Return](deployment.md#a-handler-that-does-not-return) |

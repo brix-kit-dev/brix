@@ -39,6 +39,7 @@ class PinnedAuditActionsTest {
         assertThat(PlatformAuditActions.OWNER_RECORDED).containsExactlyInAnyOrder(
             "SUPER_ADMIN_LOGIN_SUCCESS",
             "SUPER_ADMIN_LOGIN_FAILED",
+            "SUPER_ADMIN_REVERIFIED",
             "SUPER_ADMIN_LOGOUT",
             "SUPER_ADMIN_CREATED",
             "SUPER_ADMIN_REVOKED",

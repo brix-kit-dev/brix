@@ -64,7 +64,8 @@ public final class ConsoleBff {
      *
      * @param console        the console
      * @param issuer         the issuer, which is the console's origin
-     * @param appPath        the console's path; the login lands there or below it
+     * @param appPath        the console's path; the login lands there or below it, or at
+     *                       {@link ConsoleClient#verifiedPath()}
      * @param longestSession after which time the user signs in again, however busy the session was
      * @param sessions       the console's sessions
      * @param tokens         the console's client of the authorization server
@@ -101,7 +102,7 @@ public final class ConsoleBff {
     /**
      * Starts a login in this browser.
      *
-     * @param returnTo        where in the console the login lands
+     * @param returnTo        where the login lands, in the console or at {@link ConsoleClient#verifiedPath()}
      * @param targetContextId the tenant context to switch to without a new login, or {@code null}
      * @param response        takes the cookie that binds the login to the browser
      * @return where the browser goes next
@@ -163,13 +164,9 @@ public final class ConsoleBff {
             revokeQuietly(tokenSet.refreshToken());
             return failure("context_unavailable");
         }
-        // The new session replaces this browser's previous one; its token family ends with it.
-        Optional<String> previousId = BffCookies.read(request, sessionCookie());
-        Optional<BffSession> previous = previousId.flatMap(sessions::find);
-        previousId.ifPresent(sessions::end);
-        previous.ifPresent(replaced -> revokeQuietly(replaced.refreshToken()));
         BffSession session = BffSession.of(tokenSet, context.get(), clock.instant(), longestSession);
         Optional<String> id = sessions.create(session);
+        endPrevious(request);
         if (id.isEmpty()) {
             // Signed out in another tab meanwhile, which ended the login for this one too.
             return failure("login_expired");
@@ -182,34 +179,41 @@ public final class ConsoleBff {
         return redirect(issuer + pending.get().returnTo());
     }
 
+    /**
+     * Ends the browser's previous session, which the new one replaces, and its token family. The session itself comes
+     * last: a page that is open in another window goes on with it until the browser has the new cookie.
+     */
+    private void endPrevious(HttpServletRequest request) {
+        BffCookies.read(request, sessionCookie()).ifPresent(id -> {
+            sessions.find(id).ifPresent(replaced -> revokeQuietly(replaced.refreshToken()));
+            sessions.end(id);
+        });
+    }
+
+    /** Whose session of the console the browser has, as an identity ID; nobody's when it or its login is over. */
+    public Optional<Long> signedInAs(HttpServletRequest request) {
+        return stored(request).filter(session -> !revocations.isRevoked(session.sid()))
+                .map(session -> Long.valueOf(session.subject()));
+    }
+
     /** The browser's session as it is stored. */
     Optional<BffSession> stored(HttpServletRequest request) {
         return BffCookies.read(request, sessionCookie()).flatMap(sessions::find);
     }
 
     /**
-     * The browser's session with a usable access token; the cookie of one that has ended is taken back.
+     * The browser's session with a usable access token. One that has ended leaves its cookie, which opens nothing: an
+     * answer that is late would take the cookie of the session that the browser has got meanwhile.
      *
      * @throws BffTokenRefresher.RenewalUnavailableException when the session lives, but cannot be renewed for now
      */
-    Optional<BffSession> current(HttpServletRequest request, HttpServletResponse response) {
-        Optional<BffSession> stored = stored(request);
-        if (stored.isPresent()) {
-            return usable(stored.get(), request, response);
-        }
-        BffCookies.read(request, sessionCookie())
-                .ifPresent(stale -> BffCookies.clear(response, sessionCookie(), "Strict"));
-        return stored;
+    Optional<BffSession> current(HttpServletRequest request) {
+        return stored(request).flatMap(stored -> usable(stored, request));
     }
 
     /** What {@link #stored} found, with a usable access token, as {@link #current} gives it. */
-    Optional<BffSession> usable(BffSession stored, HttpServletRequest request, HttpServletResponse response) {
-        Optional<BffSession> usable = BffCookies.read(request, sessionCookie())
-                .flatMap(id -> refresher.currentTokens(id, stored));
-        if (usable.isEmpty()) {
-            BffCookies.clear(response, sessionCookie(), "Strict");
-        }
-        return usable;
+    Optional<BffSession> usable(BffSession stored, HttpServletRequest request) {
+        return BffCookies.read(request, sessionCookie()).flatMap(id -> refresher.currentTokens(id, stored));
     }
 
     /** What a console may know of its session: nothing of the tokens. */
@@ -275,8 +279,11 @@ public final class ConsoleBff {
         }
     }
 
-    /** Return paths stay on this origin, under the console path (no open redirect). */
+    /** Return paths stay on this origin, under the console path (no open redirect), but for the one page by name. */
     private String safeReturnTo(String returnTo) {
+        if (returnTo != null && returnTo.equals(console.verifiedPath())) {
+            return returnTo;
+        }
         if (returnTo == null || returnTo.isBlank() || returnTo.length() > 512 || returnTo.startsWith("//")
                 || returnTo.contains("\\") || !SAFE_PATH.matcher(returnTo).matches()) {
             return appPath;

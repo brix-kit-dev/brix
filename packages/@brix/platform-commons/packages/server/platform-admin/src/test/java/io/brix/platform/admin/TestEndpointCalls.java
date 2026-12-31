@@ -7,6 +7,9 @@
 package io.brix.platform.admin;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 import tools.jackson.databind.DeserializationFeature;
@@ -50,6 +53,35 @@ public final class TestEndpointCalls {
         }
         String text = JSON.writeValueAsString(value);
         return longest -> JSON.reader().with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readTree(text);
+    }
+
+    /**
+     * Returns what the runtime's controller passes on for an administrator of the platform who has just used their
+     * passkey, which the endpoints of super-admin BRX-SA-AUTH-007 ask for.
+     *
+     * @param permissions the permissions of their token
+     * @return the caller, as the dispatcher reads them
+     */
+    public static Map<String, List<String>> administrator(String... permissions) {
+        return administrator(Instant.now(), List.of(permissions));
+    }
+
+    /**
+     * Returns such an administrator who used their passkey at some time.
+     *
+     * @param confirmedAt when
+     * @param permissions the permissions of their token
+     * @return the caller, as the dispatcher reads them
+     */
+    public static Map<String, List<String>> administrator(Instant confirmedAt, List<String> permissions) {
+        return Map.of(
+            "x-actor-id", List.of("1001"),
+            "x-auth-token-role", List.of("platform-admin"),
+            "x-auth-token-type", List.of("access"),
+            "x-auth-token-scope", List.of("PLATFORM"),
+            "x-auth-permission", permissions,
+            "x-auth-acr", List.of("brix:aal2-phr"),
+            "x-auth-time", List.of(confirmedAt.toString()));
     }
 
     /**

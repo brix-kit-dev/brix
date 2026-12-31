@@ -34,6 +34,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import io.infra.adapter.identity.provider.support.LoginSessionRevocations;
 import io.infra.adapter.identity.provider.support.Secrets;
 import tools.jackson.databind.JsonNode;
 
@@ -72,6 +73,9 @@ class PlatformPasskeyLoginTest {
     @Autowired
     IdentityProviderAutoConfiguration.ConsoleBffs bffs;
 
+    @Autowired
+    LoginSessionRevocations revocations;
+
     private TestPasskey passkey;
 
     @BeforeEach
@@ -83,6 +87,7 @@ class PlatformPasskeyLoginTest {
         identities.platformAuditFails = false;
         identities.platformAudit.clear();
         store.failing = key -> false;
+        store.unreadable = key -> false;
         passkey = registered(TestPasskey.SYNCHRONIZED);
     }
 
@@ -131,6 +136,68 @@ class PlatformPasskeyLoginTest {
                 .isEqualTo("[\"hwk\",\"user\"]");
         assertThat(identities.platformAudit).containsExactly("login " + securityKey.credentialId
                 + " count=41 backed-up=false " + browser.address);
+    }
+
+    /**
+     * A sensitive operation asks an administrator to use their passkey once more (root BRX-RS-SECURITY-015). They do it
+     * in a small window, which ends at a page that says so, and the console has a session of now.
+     */
+    @Test
+    void whoIsSignedInHereOnlyConfirmsWhoTheyAre() throws Exception {
+        Browser browser = newBrowser();
+        signIn(browser, passkey);
+        JsonNode before = browser.get(ISSUER + "/bff/platform/session").json();
+        Instant signedIn = Instant.parse(before.at("/authentication/authTime").asString());
+        String id = browser.cookies.get(SESSION);
+        // The tokens name whole seconds.
+        while (Instant.now().isBefore(signedIn.plusSeconds(1))) {
+            Thread.sleep(50);
+        }
+
+        assertThat(answer(browser, browser.get(LOGIN).json(), passkey).status()).isEqualTo(200);
+        Browser.Response landed = browser.get(browser.get(browser.get(
+                ISSUER + "/bff/platform/login?returnTo=/auth/platform/verified").location(), "Accept", "text/html")
+                .location());
+
+        assertThat(landed.location()).isEqualTo(ISSUER + "/auth/platform/verified");
+        JsonNode after = browser.get(ISSUER + "/bff/platform/session").json();
+        assertThat(after.get("identity")).isEqualTo(before.get("identity"));
+        assertThat(after.get("csrfToken")).as("it is another session").isNotEqualTo(before.get("csrfToken"));
+        assertThat(Instant.parse(after.at("/authentication/authTime").asString())).isAfter(signedIn);
+        browser.cookies.put(SESSION, id);
+        assertThat(browser.get(ISSUER + "/bff/platform/session").json().get("authenticated").asBoolean())
+                .as("the one before is over").isFalse();
+        assertThat(identities.platformAudit).containsExactly(
+                "login " + passkey.credentialId + " count=0 backed-up=true " + browser.address,
+                "confirmation " + passkey.credentialId + " count=0 backed-up=true " + browser.address);
+    }
+
+    /** Only a session that this browser has now, and of the same person, makes a confirmation of it. */
+    @Test
+    void whoIsNotSignedInHereSignsInHoweverTheyGotToThePage() {
+        Browser signedOut = newBrowser();
+        signIn(signedOut, passkey);
+        String session = signedOut.cookies.get(SESSION);
+        signOut(signedOut);
+        signedOut.cookies.put(SESSION, session);
+        Browser unknown = newBrowser();
+        unknown.cookies.put(SESSION, "no-session-of-ours");
+        Browser revoked = newBrowser();
+        signIn(revoked, passkey);
+        revocations.revoke(bffs.platform().sessions().find(revoked.cookies.get(SESSION)).orElseThrow().sid());
+        TestPasskey anothers = new TestPasskey("localhost", ISSUER, TestPasskey.SYNCHRONIZED);
+        identities.passkeys.put(anothers.credentialId, anothers.registeredFor(TestCapabilities.STAFF_ID));
+        identities.administrators.add(TestCapabilities.STAFF_ID);
+        Browser anotherPersons = newBrowser();
+        signIn(anotherPersons, passkey);
+        identities.platformAudit.clear();
+
+        for (Browser browser : List.of(newBrowser(), signedOut, unknown, revoked)) {
+            assertThat(answer(browser, browser.get(LOGIN).json(), passkey).status()).isEqualTo(200);
+            assertThat(identities.platformAudit).last().asString().startsWith("login " + passkey.credentialId);
+        }
+        assertThat(answer(anotherPersons, anotherPersons.get(LOGIN).json(), anothers).status()).isEqualTo(200);
+        assertThat(identities.platformAudit).last().asString().startsWith("login " + anothers.credentialId);
     }
 
     /** Whoever opens the login page by itself gets to the console all the same. */
@@ -290,6 +357,13 @@ class PlatformPasskeyLoginTest {
         assertThat(browser.get(LOGIN).status()).isEqualTo(503);
         store.failing = key -> false;
 
+        signIn(browser, passkey);
+        JsonNode again = browser.get(LOGIN).json();
+        store.unreadable = key -> key.contains("bff:platform:session:");
+        assertThat(answer(browser, again, passkey).status()).as("nobody knows whether they are signed in")
+                .isEqualTo(503);
+        store.unreadable = key -> false;
+
         assertThat(answer(browser, browser.get(LOGIN).json(), passkey).status()).isEqualTo(200);
     }
 
@@ -393,7 +467,8 @@ class PlatformPasskeyLoginTest {
 
     @Test
     void theLoginPagesAreThePlatformsOwn() {
-        for (String page : List.of("/auth/platform/login", "/auth/platform/error")) {
+        for (String page : List.of("/auth/platform/login", "/auth/platform/error", "/auth/platform/verify",
+                "/auth/platform/verified")) {
             Browser.Response response = newBrowser().get(ISSUER + page, "Accept", "text/html");
             assertThat(response.status()).as(page).isIn(200, 503);
             assertThat(response.header("content-type")).as(page).startsWith("text/");

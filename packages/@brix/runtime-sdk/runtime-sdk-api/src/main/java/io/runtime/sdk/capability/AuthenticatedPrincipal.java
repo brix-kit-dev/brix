@@ -7,6 +7,7 @@
 package io.runtime.sdk.capability;
 
 import java.security.Principal;
+import java.time.Instant;
 import java.util.Set;
 
 /**
@@ -118,6 +119,31 @@ public interface AuthenticatedPrincipal extends Principal {
      * @since 3.2.0
      */
     default String getTenantRefId() {
+        return null;
+    }
+
+    /**
+     * Returns how strongly the caller was authenticated: the token's {@code acr}, such as
+     * {@link JwtIssuerCapability.AuthenticationContext#PHISHING_RESISTANT}.
+     *
+     * @return the authentication context class, or {@code null} when the token names none
+     * @since 3.4.0
+     */
+    default String getAcr() {
+        return null;
+    }
+
+    /**
+     * Returns when the caller proved who they are: the token's {@code auth_time}. A renewed session keeps it.
+     *
+     * <p>Runtime endpoint dispatchers compare it with the age an endpoint allows (root BRX-RS-SECURITY-015).
+     * Implementations that cannot provide it keep the default, for which such an endpoint asks everybody to confirm who
+     * they are.</p>
+     *
+     * @return the time of the authentication, or {@code null} when the token names none
+     * @since 3.4.0
+     */
+    default Instant getAuthTime() {
         return null;
     }
 }

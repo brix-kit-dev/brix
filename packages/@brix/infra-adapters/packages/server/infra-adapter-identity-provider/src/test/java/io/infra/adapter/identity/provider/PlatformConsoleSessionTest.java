@@ -297,6 +297,45 @@ class PlatformConsoleSessionTest {
                 .doesNotContain("REFRESH_TOKEN_REPLAYED");
     }
 
+    /**
+     * An administrator confirms in a small window who they are, and the console's page stays open meanwhile (root
+     * BRX-RS-SECURITY-015): whatever that page asks before the new cookie is there, somebody is signed in.
+     */
+    @Test
+    void theSessionBeforeGoesOnUntilTheNewLoginIsDone() {
+        Browser smallWindow = signedIn();
+        Browser page = newBrowser();
+        page.cookies.putAll(smallWindow.cookies);
+        String authorize = smallWindow.get(ISSUER + "/bff/platform/login").location();
+        usePasskey(smallWindow);
+        String callback = smallWindow.get(authorize, "Accept", "text/html").location();
+        List<Boolean> answers = new ArrayList<>();
+        stateStore.failing = key -> {
+            answers.add(page.get(ISSUER + "/bff/platform/session").json().get("authenticated").asBoolean());
+            return false;
+        };
+
+        smallWindow.get(callback);
+
+        stateStore.failing = key -> false;
+        assertThat(answers).as("at each step of the login").hasSizeGreaterThan(3).doesNotContain(false);
+        assertThat(callApi(smallWindow)).containsEntry("scope", "PLATFORM");
+        assertThat(callApi(page)).as("and then it is over").isEmpty();
+    }
+
+    /** It may arrive after the cookie of the new login, and would take that one. */
+    @Test
+    void theAnswerToACallOfTheSessionBeforeTakesNoCookie() {
+        Browser browser = signedIn();
+        Browser late = newBrowser();
+        late.cookies.putAll(browser.cookies);
+        signIn(browser);
+
+        assertThat(late.get(ISSUER + "/bff/platform/session").json().get("authenticated").asBoolean()).isFalse();
+        assertThat(callApi(late)).isEmpty();
+        assertThat(late.setCookieLines).isEmpty();
+    }
+
     /** Its user has to see that, and signs out again. */
     @Test
     void aLogoutThatTheStoreDoesNotRecordChangesNothing() {
@@ -325,7 +364,6 @@ class PlatformConsoleSessionTest {
         identities.administrators.clear();
         runOut(browser);
         assertThat(callApi(browser)).isEmpty();
-        assertThat(browser.cookies).doesNotContainKey(SESSION);
         assertThat(sessions.find(id)).isEmpty();
         assertThat(output).contains("event=identity.bff.refresh_failed client=platform-console identity="
                 + TestCapabilities.ADMIN_ID);
@@ -427,7 +465,8 @@ class PlatformConsoleSessionTest {
     @ParameterizedTest
     @ValueSource(strings = {"/tenant/members", "/platform/../tenant", "/platformer", "//elsewhere.example/platform",
             "https://elsewhere.example/platform", "/platform/%2e%2e/tenant", "/platform/.%2E", "/platform/%zz",
-            "/platform/%2"})
+            "/platform/%2", "/auth/platform/login", "/auth/platform/verified?next=/platform",
+            "/auth/platform/verified/", "/auth/platform/verified/../account", "/Auth/platform/verified"})
     void aLoginLandsNowhereButInThePlatformConsole(String returnTo) {
         Browser browser = newBrowser();
         String authorize = browser.get(ISSUER + "/bff/platform/login?returnTo="
@@ -435,6 +474,29 @@ class PlatformConsoleSessionTest {
         usePasskey(browser);
         assertThat(browser.get(browser.get(authorize, "Accept", "text/html").location()).location())
                 .isEqualTo(ISSUER + "/platform");
+    }
+
+    /**
+     * A sensitive operation asks how long ago the passkey was used (root BRX-RS-SECURITY-015). A console that is in use
+     * gets new tokens all the time: they say when its user signed in, not when they were made.
+     */
+    @Test
+    void aRenewedSessionStillSaysWhenItsPasskeyWasUsed() {
+        Instant used = Instant.now().minus(Duration.ofMinutes(4)).truncatedTo(ChronoUnit.SECONDS);
+        Browser browser = newBrowser();
+        String authorize = browser.get(ISSUER + "/bff/platform/login").location();
+        usePasskey(browser, used);
+        browser.get(browser.get(authorize, "Accept", "text/html").location());
+
+        for (int renewals = 0; renewals < 3; renewals++) {
+            assertThat(callApi(browser)).containsEntry("acr", "brix:aal2-phr").extractingByKey("auth_time").asString()
+                    .as("after " + renewals + " renewals").isEqualTo(String.valueOf(used.getEpochSecond()));
+            assertThat(browser.get(ISSUER + "/bff/platform/session").json().at("/authentication/authTime").asString())
+                    .isEqualTo(used.toString());
+            String token = runOut(browser).accessToken();
+            callApi(browser);
+            assertThat(stored(browser).accessToken()).as("it was renewed").isNotEqualTo(token);
+        }
     }
 
     @Test
@@ -470,8 +532,12 @@ class PlatformConsoleSessionTest {
     }
 
     private void usePasskey(Browser browser) {
+        usePasskey(browser, Instant.now());
+    }
+
+    private void usePasskey(Browser browser, Instant at) {
         passkey.login = HostedLoginAuthentication.platform(TestCapabilities.ADMIN_ID, "admin",
-                TestCapabilities.ADMIN_EMAIL, "brix:aal2-phr", List.of("hwk", "user"), Instant.now(),
+                TestCapabilities.ADMIN_EMAIL, "brix:aal2-phr", List.of("hwk", "user"), at,
                 UUID.randomUUID().toString(), TestCapabilities.ADMIN_PASSKEY);
         assertThat(browser.get(ISSUER + "/auth/platform/stand-in").status()).isEqualTo(200);
     }

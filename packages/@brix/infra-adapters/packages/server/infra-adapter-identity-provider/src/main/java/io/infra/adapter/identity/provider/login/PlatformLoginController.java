@@ -29,6 +29,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import io.infra.adapter.identity.provider.authorization.ConsoleClient;
 import io.infra.adapter.identity.provider.authorization.HostedLoginAuthentication;
 import io.infra.adapter.identity.provider.authorization.PlatformLogin;
+import io.infra.adapter.identity.provider.bff.ConsoleBff;
 import io.infra.adapter.identity.provider.support.CallerSource;
 import io.infra.adapter.identity.provider.support.EncryptedStateStore;
 import io.infra.adapter.identity.provider.support.LoginCookie;
@@ -55,6 +56,10 @@ import io.runtime.sdk.capability.JwtIssuerCapability.AuthenticationContext;
  * <p>Failures are limited per source. They lock nobody out: a wrong signature says nothing about the person whose
  * passkey it claims to be.</p>
  *
+ * <p>Whoever is signed in uses their passkey here again before a sensitive operation (root
+ * {@code BRX-RS-SECURITY-015}). Everything is judged as at a login; the identity Owner hears whose session this browser
+ * has, and records it as what it is.</p>
+ *
  * @since 3.4.0
  */
 @RestController
@@ -71,6 +76,7 @@ public class PlatformLoginController {
     private static final Logger log = LoggerFactory.getLogger(PlatformLoginController.class);
 
     private final IdentityAccountCapability identities;
+    private final ConsoleBff console;
     private final EncryptedStateStore store;
     private final String issuer;
     private final String rpId;
@@ -82,15 +88,18 @@ public class PlatformLoginController {
      * Creates the login.
      *
      * @param identities     the identity Owner, which keeps the passkeys and records the logins
+     * @param console        the platform console, whose session says who is signed in already
      * @param store          keeps the challenges that have no answer yet
      * @param issuer         the issuer, which is the origin of the login page
      * @param rpId           the domain that the passkeys are for
      * @param throttleWindow the time in which the refusals of a source are counted
      * @param clock          the clock
      */
-    public PlatformLoginController(IdentityAccountCapability identities, EncryptedStateStore store, String issuer,
-                                   String rpId, Duration throttleWindow, Clock clock) {
+    public PlatformLoginController(IdentityAccountCapability identities, ConsoleBff console,
+                                   EncryptedStateStore store, String issuer, String rpId, Duration throttleWindow,
+                                   Clock clock) {
         this.identities = Objects.requireNonNull(identities, "identities must not be null");
+        this.console = Objects.requireNonNull(console, "console must not be null");
         this.store = Objects.requireNonNull(store, "store must not be null");
         this.issuer = Objects.requireNonNull(issuer, "issuer must not be null");
         this.rpId = Objects.requireNonNull(rpId, "rpId must not be null");
@@ -178,7 +187,7 @@ public class PlatformLoginController {
                 .filter(account -> account.passkeys().size() == 1).isPresent();
         Instant now = clock.instant();
         if (!identities.completePlatformPasskeyLogin(new PlatformPasskeyUse(answer.credentialId(),
-                signed.get().counter(), signed.get().backedUp(), caller))) {
+                signed.get().counter(), signed.get().backedUp(), caller, console.signedInAs(request).orElse(null)))) {
             return Optional.empty();
         }
         return Optional.of(new SignedIn(HostedLoginAuthentication.platform(identity.id(), identity.username(),

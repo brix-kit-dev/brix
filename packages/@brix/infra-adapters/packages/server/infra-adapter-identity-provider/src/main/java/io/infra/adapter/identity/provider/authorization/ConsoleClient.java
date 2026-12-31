@@ -16,11 +16,11 @@ import io.runtime.sdk.capability.JwtIssuerCapability.AuthenticationContext;
 public enum ConsoleClient {
 
     /** Staff of the tenants, in the tenant that the login selected, always with two factors. */
-    TENANT("tenant-console", "/bff", "/auth/login", "/auth/error", HostedLoginAuthentication.CONTEXT_ACTOR,
+    TENANT("tenant-console", "/bff", "/auth/login", "/auth/error", null, HostedLoginAuthentication.CONTEXT_ACTOR,
             Set.of("brix:aal2", AuthenticationContext.PHISHING_RESISTANT)),
     /** The platform's administrators, in no tenant, every time with a phishing-resistant authenticator. */
     PLATFORM("platform-console", "/bff/platform", "/auth/platform/login", "/auth/platform/error",
-            HostedLoginAuthentication.CONTEXT_PLATFORM, Set.of(AuthenticationContext.PHISHING_RESISTANT));
+            "/auth/platform/verified", HostedLoginAuthentication.CONTEXT_PLATFORM, Set.of(AuthenticationContext.PHISHING_RESISTANT));
 
     private static final String AUTHORIZATION = "/oauth2/authorize";
 
@@ -28,15 +28,17 @@ public enum ConsoleClient {
     private final String bffPath;
     private final String loginPath;
     private final String errorPath;
+    private final String verifiedPath;
     private final String contextKind;
     private final Set<String> levels;
 
-    ConsoleClient(String clientId, String bffPath, String loginPath, String errorPath, String contextKind,
-                  Set<String> levels) {
+    ConsoleClient(String clientId, String bffPath, String loginPath, String errorPath, String verifiedPath,
+                  String contextKind, Set<String> levels) {
         this.clientId = clientId;
         this.bffPath = bffPath;
         this.loginPath = loginPath;
         this.errorPath = errorPath;
+        this.verifiedPath = verifiedPath;
         this.contextKind = contextKind;
         this.levels = levels;
     }
@@ -76,6 +78,15 @@ public enum ConsoleClient {
     /** The page that tells why the console's login did not succeed and starts it again. */
     public String errorPath() {
         return errorPath;
+    }
+
+    /**
+     * The page at which a login ends that only confirmed who is signed in, as before a sensitive operation (root
+     * {@code BRX-RS-SECURITY-015}), so that the console's page stays as it is; {@code null} when no operation of the
+     * console asks for that.
+     */
+    public String verifiedPath() {
+        return verifiedPath;
     }
 
     /** Whether the login is for this console and was strong enough for it. */

@@ -16,6 +16,7 @@
 package io.brix.platform.auth.context;
 
 import java.io.Serializable;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -131,6 +132,15 @@ public class AuthenticatedUser implements Serializable {
      * （例如 "first_owner_accept"）。
      */
     private List<String> allowedActions = new ArrayList<>();
+
+    /** How strongly the caller was authenticated (acr claim); {@code null} when the token does not say. */
+    private String acr;
+
+    /**
+     * When the caller proved who they are (auth_time claim), which renewing a session does not change; {@code null}
+     * when the token does not say.
+     */
+    private Instant authTime;
 
     // ========== Getters & Setters ==========
 
@@ -254,6 +264,22 @@ public class AuthenticatedUser implements Serializable {
 
     public void setAllowedActions(List<String> allowedActions) {
         this.allowedActions = allowedActions != null ? allowedActions : new ArrayList<>();
+    }
+
+    public String getAcr() {
+        return acr;
+    }
+
+    public void setAcr(String acr) {
+        this.acr = acr;
+    }
+
+    public Instant getAuthTime() {
+        return authTime;
+    }
+
+    public void setAuthTime(Instant authTime) {
+        this.authTime = authTime;
     }
 
     @Override

@@ -456,9 +456,13 @@ public interface IdentityAccountCapability {
      * @param signatureCount the authenticator's signature counter
      * @param backedUp whether the authenticator has copied the passkey to other devices
      * @param clientIp source address for the audit record, may be {@code null}
+     * @param signedInAs whose session of the platform console the browser has already, {@code null} when it has none.
+     *        When it is the passkey's owner, they only confirm who they are, as before a sensitive operation (root
+     *        BRX-RS-SECURITY-015), and that is no login
      * @since 3.4.0
      */
-    record PlatformPasskeyUse(String credentialId, long signatureCount, boolean backedUp, String clientIp) {
+    record PlatformPasskeyUse(String credentialId, long signatureCount, boolean backedUp, String clientIp,
+                              Long signedInAs) {
     }
 
     /**

@@ -23,6 +23,8 @@
 import {
   useEffect,
   useCallback,
+  useId,
+  useRef,
   type FC,
   type CSSProperties,
 } from 'react';
@@ -44,6 +46,17 @@ const SIZE_WIDTHS: Record<ModalSize, string> = {
   large: '900px',
   fullscreen: '100vw',
 };
+
+// ============================================================================
+// One Dialog on Top of Another
+// ============================================================================
+
+/** The dialogs that are open, the one on top last: the keyboard belongs to that one alone. */
+const openDialogs: HTMLElement[] = [];
+
+function dialogOnTop(): HTMLElement | undefined {
+  return openDialogs[openDialogs.length - 1];
+}
 
 // ============================================================================
 // Component Implementation
@@ -78,9 +91,53 @@ export const NativeModal: FC<ModalProps> = ({
   'data-testid': dataTestId,
   children,
 }) => {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  // Looked up while the dialog is rendered: its content may take the focus as soon as it is there.
+  const focusedBefore = useRef<Element | null>(null);
+  if (!open) {
+    focusedBefore.current = null;
+  } else if (!focusedBefore.current && typeof document !== 'undefined') {
+    focusedBefore.current = document.activeElement;
+  }
+
+  // The dialog on top has the focus until it closes, and gives it back then
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!open || !dialog) {
+      return undefined;
+    }
+    const before = focusedBefore.current;
+    const keepFocus = () => {
+      if (dialogOnTop() === dialog && !dialog.contains(document.activeElement)) {
+        dialog.focus();
+      }
+    };
+    openDialogs.push(dialog);
+    keepFocus();
+    document.addEventListener('focusin', keepFocus);
+    // Prevent body scroll when modal is open
+    document.body.style.overflow = 'hidden';
+
+    return () => {
+      document.removeEventListener('focusin', keepFocus);
+      openDialogs.splice(openDialogs.indexOf(dialog), 1);
+      document.body.style.overflow = openDialogs.length > 0 ? 'hidden' : '';
+      if (before instanceof HTMLElement) {
+        before.focus();
+      }
+      if (document.activeElement === document.body) {
+        // What had it is gone or disabled by now.
+        dialogOnTop()?.focus();
+      }
+    };
+  }, [open]);
+
   // Handle escape key press
   const handleKeyDown = useCallback((event: KeyboardEvent) => {
-    if (closeOnEscape && event.key === 'Escape') {
+    if (closeOnEscape && event.key === 'Escape' && dialogOnTop() === dialogRef.current) {
+      // The next dialog is on top as soon as this one has closed, and the key was not for that one.
+      event.stopImmediatePropagation();
       onClose();
     }
   }, [closeOnEscape, onClose]);
@@ -89,15 +146,12 @@ export const NativeModal: FC<ModalProps> = ({
   useEffect(() => {
     if (open) {
       document.addEventListener('keydown', handleKeyDown);
-      // Prevent body scroll when modal is open
-      document.body.style.overflow = 'hidden';
       // Call afterOpen callback
       afterOpen?.();
     }
 
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = '';
       if (!open) {
         afterClose?.();
       }
@@ -139,6 +193,7 @@ export const NativeModal: FC<ModalProps> = ({
     padding: centered ? '0' : '72px 16px 16px',
     zIndex: 1300,
     overflow: 'auto',
+    outline: 'none',
   };
 
   // Modal content style
@@ -248,11 +303,13 @@ export const NativeModal: FC<ModalProps> = ({
   // Create portal to render modal at document body
   const modalContent = (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       style={overlayStyle}
       onClick={handleOverlayClick}
       role="dialog"
       aria-modal="true"
-      aria-labelledby={title ? 'modal-title' : undefined}
+      aria-labelledby={title ? titleId : undefined}
       data-testid={dataTestId}
     >
       <div style={contentStyle} className={className} onClick={handleContentClick}>
@@ -261,7 +318,7 @@ export const NativeModal: FC<ModalProps> = ({
           <div style={headerStyle}>
             {title && (
               typeof title === 'string'
-                ? <h2 id="modal-title" style={titleStyle}>{title}</h2>
+                ? <h2 id={titleId} style={titleStyle}>{title}</h2>
                 : title
             )}
             {showCloseButton && (

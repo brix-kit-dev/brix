@@ -305,8 +305,10 @@ public class RuntimeShellBootstrapProperties implements InitializingBean {
 
     /**
      * Returns the endpoint limits these properties describe.
-     * @return the deadlines of the three timeout policies and the per-endpoint concurrency
-     * @throws IllegalArgumentException when a deadline is not positive or exceeds the endpoint deadline
+     * @return the deadlines of the three timeout policies, the per-endpoint concurrency, and how long ago at most a
+     *     platform administrator has used their passkey where an endpoint asks for it
+     * @throws IllegalArgumentException when a deadline is not positive or exceeds the endpoint deadline, or that time
+     *     is shorter than a minute
      */
     public io.runtime.orchestrator.endpoint.EndpointPolicies.Limits endpointLimits() {
         java.time.Duration cap = java.time.Duration.ofMillis(endpointDeadlineMillis);
@@ -316,7 +318,8 @@ public class RuntimeShellBootstrapProperties implements InitializingBean {
         return new io.runtime.orchestrator.endpoint.EndpointPolicies.Limits(cap,
             configured.getInteractiveRead() != null ? configured.getInteractiveRead() : defaults.interactiveRead(),
             configured.getInteractiveWrite() != null ? configured.getInteractiveWrite() : defaults.interactiveWrite(),
-            configured.getConcurrency() != null ? configured.getConcurrency() : defaults.concurrency());
+            configured.getConcurrency() != null ? configured.getConcurrency() : defaults.concurrency(),
+            configured.getPlatformStepUp() != null ? configured.getPlatformStepUp() : defaults.platformStepUp());
     }
 
     /**
@@ -332,6 +335,9 @@ public class RuntimeShellBootstrapProperties implements InitializingBean {
 
         /** How many calls each endpoint runs at once; 64. */
         private Integer concurrency;
+
+        /** The length of step-up policy {@code platform-step-up}; 5 minutes, at least one. */
+        private java.time.Duration platformStepUp;
 
         /**
          * Returns the deadline of {@code interactive-read}.
@@ -379,6 +385,22 @@ public class RuntimeShellBootstrapProperties implements InitializingBean {
          */
         public void setConcurrency(Integer concurrency) {
             this.concurrency = concurrency;
+        }
+
+        /**
+         * Returns how long ago at most a platform administrator has used their passkey where an endpoint asks for it.
+         * @return the time, or {@code null} for the default
+         */
+        public java.time.Duration getPlatformStepUp() {
+            return platformStepUp;
+        }
+
+        /**
+         * Sets how long ago at most a platform administrator has used their passkey where an endpoint asks for it.
+         * @param platformStepUp the time
+         */
+        public void setPlatformStepUp(java.time.Duration platformStepUp) {
+            this.platformStepUp = platformStepUp;
         }
     }
 

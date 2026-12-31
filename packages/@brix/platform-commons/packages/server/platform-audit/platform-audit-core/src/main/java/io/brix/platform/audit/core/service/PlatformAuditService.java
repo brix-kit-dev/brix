@@ -70,8 +70,8 @@ public final class PlatformAuditService implements PlatformAuditAdministration {
      */
     public static final Set<String> IDENTITY_FACTS = Set.of(
         PlatformAuditActions.SUPER_ADMIN_LOGIN_SUCCESS, PlatformAuditActions.SUPER_ADMIN_LOGIN_FAILED,
-        PlatformAuditActions.SUPER_ADMIN_LOGOUT, PlatformAuditActions.SUPER_ADMIN_PASSWORD_CHANGED,
-        PlatformAuditActions.SUPER_ADMIN_REVOKED,
+        PlatformAuditActions.SUPER_ADMIN_REVERIFIED, PlatformAuditActions.SUPER_ADMIN_LOGOUT,
+        PlatformAuditActions.SUPER_ADMIN_PASSWORD_CHANGED, PlatformAuditActions.SUPER_ADMIN_REVOKED,
         PlatformAuditActions.BOOTSTRAP_SESSION_OPENED, PlatformAuditActions.BOOTSTRAP_ADMIN_CREATED,
         PlatformAuditActions.BOOTSTRAP_ADMIN_DEACTIVATED,
         PlatformAuditActions.SETUP_TOKEN_ISSUED, PlatformAuditActions.SETUP_TOKEN_USED,

@@ -224,6 +224,8 @@ class TestCapabilities {
         final Map<String, Entry> entries = new ConcurrentHashMap<>();
         /** The keys whose values the store does not take for now. */
         volatile Predicate<String> failing = key -> false;
+        /** The keys whose values cannot be read for now. */
+        volatile Predicate<String> unreadable = key -> false;
         /** Nothing can be read or written. */
         volatile boolean down;
 
@@ -232,7 +234,7 @@ class TestCapabilities {
 
         @Override
         public <T> Optional<T> get(String key, Class<T> type) {
-            answer(false);
+            answer(unreadable.test(key));
             Entry entry = entries.get(key);
             if (entry == null || (entry.expiresAt() != null && Instant.now().isAfter(entry.expiresAt()))) {
                 entries.remove(key);
@@ -617,7 +619,8 @@ class TestCapabilities {
         public boolean completePlatformPasskeyLogin(PlatformPasskeyUse use) {
             Long identityId = passkeys.get(use.credentialId()).identityId();
             boolean right = "ACTIVE".equals(adminStatus) && administrators.contains(identityId);
-            audit((right ? "login " : "refused by the Owner ") + use.credentialId() + " count=" + use.signatureCount()
+            audit((!right ? "refused by the Owner " : identityId.equals(use.signedInAs()) ? "confirmation " : "login ")
+                    + use.credentialId() + " count=" + use.signatureCount()
                     + " backed-up=" + use.backedUp() + " " + use.clientIp());
             return right;
         }

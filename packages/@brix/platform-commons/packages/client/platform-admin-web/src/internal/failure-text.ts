@@ -8,6 +8,8 @@ import { I18N_KEYS, type I18nTuple } from '../i18n';
 const TEXTS = I18N_KEYS.failure;
 
 const BY_CODE: Readonly<Record<string, I18nTuple>> = {
+  // The console has asked for it already: this is what the page hears when nobody did.
+  'auth.step_up_required': TEXTS.notConfirmed,
   'platform-tenant.tenant_code_exists': I18N_KEYS.tenant.codeExists,
   'platform-tenant.first_owner_invitee_identity_not_eligible': I18N_KEYS.tenant.inviteeNotEligible,
 };

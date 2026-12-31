@@ -675,6 +675,21 @@ At `/auth/platform/account` administrators add and remove their passkeys and gen
 for the passkey first. Each of them should have two passkeys in different places, for example a laptop and a security
 key: then a lost device is no emergency. Whoever has only one is reminded after every login.
 
+### The Passkey Again, Before Something Dangerous
+
+An administrator who used their passkey more than 5 minutes ago uses it once more before the console creates a tenant,
+invites its first owner, sends that invitation again or revokes it, or shows what a message says. The console asks, and
+opens a small window for it at `/auth/platform/verify`; a browser that blocks windows of this site has to be told to let
+them open. `brix.runtime-shell.endpoints.platform-step-up` sets another time, such as `10m`, and not less than `1m`.
+
+While their session lasts, this is no login: the platform audit has `SUPER_ADMIN_REVERIFIED` for it, and no mail is sent.
+It is the whole proof of a login all the same, so the 12 hours after which an administrator signs in again start anew.
+
+Keep the clocks of all hosts in step, as NTP does. A host whose clock is ahead by the time above refuses administrators
+who have just used their passkey, and the console asks them in vain. The log names each refusal, with the endpoint and the
+administrator: `event=endpoint.step_up_required`. Many for one administrator who knows nothing of them mean that somebody
+else has their session.
+
 ### Administrators Who Have Lost Their Passkeys
 
 An administrator who has none of their passkeys left helps themselves with a recovery code: the login page leads to a

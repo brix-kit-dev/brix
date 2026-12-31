@@ -12,6 +12,7 @@ import { PlatformAccountPage } from './PlatformAccount';
 import { PlatformLoginErrorPage, PlatformLoginPage, PlatformSignedOutPage } from './PlatformLogin';
 import { PlatformRecoveryPage } from './PlatformRecovery';
 import { PlatformSetupFlow } from './PlatformSetupFlow';
+import { PlatformVerifiedPage, PlatformVerifyPage } from './PlatformVerify';
 
 export interface PlatformServices extends PlatformAccountServices {
   readonly recovery: PlatformRecoveryRepository;
@@ -40,6 +41,12 @@ export function PlatformPages({ services, location, navigate, linkToken, loginEr
   }
   if (location.pathname.startsWith('/auth/platform/signed-out')) {
     return <PlatformSignedOutPage navigate={navigate} />;
+  }
+  if (location.pathname.startsWith('/auth/platform/verified')) {
+    return <PlatformVerifiedPage />;
+  }
+  if (location.pathname.startsWith('/auth/platform/verify')) {
+    return <PlatformVerifyPage repository={login} askPasskey={askPasskey} navigate={navigate} />;
   }
   if (location.pathname.startsWith('/auth/platform/recovery')) {
     return <PlatformRecoveryPage repository={recovery} navigate={navigate} />;

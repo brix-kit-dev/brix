@@ -236,6 +236,10 @@ export interface HttpResponseInterceptor {
   onResponse<T>(
     response: HttpResponse<T>
   ): HttpResponse<T> | Promise<HttpResponse<T>>;
+  /**
+   * Hears of a request that failed. Returns the response that the caller gets in its place, such as that of the
+   * request sent once more, or throws the failure that the next interceptor and then the caller get.
+   */
   onResponseError?(
     error: unknown
   ): HttpResponse<unknown> | Promise<HttpResponse<unknown>>;

@@ -132,7 +132,7 @@ class PlatformAdminTypedEntriesTest {
     void theQuotaTakesNoParameterAndIsAnsweredAsItsSchemaSays() {
         when(tenants.installationQuota()).thenReturn(new InstallationQuotaView("default", 3, 3, "OPEN_CORE_ACTIVE",
             null, false, "TENANT_QUOTA_EXCEEDED", OffsetDateTime.parse("2026-12-21T06:00:30Z")));
-        Map<String, List<String>> caller = platformAdministrator(PermissionCode.PLATFORM_TENANT_READ);
+        Map<String, List<String>> caller = TestEndpointCalls.administrator(PermissionCode.PLATFORM_TENANT_READ);
 
         refused(QUOTA, null, Map.of("page", List.of("0")), caller);
         JsonNode answer = answer(call(QUOTA, null, Map.of(), caller));
@@ -154,7 +154,7 @@ class PlatformAdminTypedEntriesTest {
             "platform-operation", "platform-tenant.tenant_not_found", "0af7651916cd43dd8448eb211c80319c", null, null,
             "platform-audit", Instant.parse("2026-10-28T07:22:30Z"));
         when(audit.query(any())).thenReturn(new PlatformAuditPage(List.of(refusedInvitation), 45, 2, 20));
-        Map<String, List<String>> caller = platformAdministrator(PermissionCode.PLATFORM_AUDIT_READ);
+        Map<String, List<String>> caller = TestEndpointCalls.administrator(PermissionCode.PLATFORM_AUDIT_READ);
 
         for (Map<String, List<String>> query : List.of(Map.of("tenantId", List.of("910001")),
                 Map.of("result", List.of("MAYBE")), Map.of("size", List.of("0")), Map.of("page", List.of("-1")),
@@ -199,15 +199,6 @@ class PlatformAdminTypedEntriesTest {
     private static JsonNode answer(EndpointResponse response) {
         assertEquals(200, response.status());
         return response.body();
-    }
-
-    private static Map<String, List<String>> platformAdministrator(String permission) {
-        return Map.of(
-            "x-actor-id", List.of("1001"),
-            "x-auth-token-role", List.of("platform-admin"),
-            "x-auth-token-type", List.of("access"),
-            "x-auth-token-scope", List.of("PLATFORM"),
-            "x-auth-permission", List.of(permission));
     }
 
     /** The {@code $id} of the schema file a reference names, or {@code null} when the class path has none. */

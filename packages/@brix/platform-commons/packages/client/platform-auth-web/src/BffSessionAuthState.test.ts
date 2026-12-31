@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthCapabilityImpl } from './AuthCapabilityImpl';
 import { createBffSessionAuthState } from './BffSessionAuthState';
 import { createBffTenantCapability } from './BffTenantCapability';
@@ -204,5 +204,91 @@ describe('createBffSessionAuthState', () => {
     expect(tenants.getCurrentContext?.()).toMatchObject({ role: 'actor', contextId: 'ctx-1', refId: '7', roleType: 'MEMBER' });
     expect(tenants.getAvailableContexts?.().map((context) => context.tenant.name)).toEqual(['Clinic', 'Hospital']);
     expect(changes).toHaveBeenCalledWith(expect.objectContaining({ tenantId: '42' }));
+  });
+});
+
+describe('going on with another session of the same person', () => {
+  const ADMINISTRATOR = {
+    ...SESSION,
+    context: { kind: 'platform' },
+    contexts: undefined,
+    authentication: { acr: 'brix:aal2-phr', amr: ['hwk', 'user'], authTime: '2026-12-31T01:00:00Z' },
+  };
+  const AGAIN = {
+    ...ADMINISTRATOR, csrfToken: 'csrf-2',
+    authentication: { ...ADMINISTRATOR.authentication, authTime: '2026-12-31T01:06:00Z' },
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function loadedWith(session: unknown, confirmUrl?: string) {
+    vi.stubGlobal('window', {
+      location: { pathname: '/platform/tenants', search: '?page=2' },
+      addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    });
+    const fetchFn = vi.fn(async () => json(session));
+    const navigate = vi.fn();
+    const state = createBffSessionAuthState({ fetchFn, navigate, confirmUrl });
+    await state.load();
+    const changes = vi.fn();
+    state.subscribeAuthChange(changes);
+    return { state, fetchFn, navigate, changes };
+  }
+
+  it('takes over the CSRF token and says when they have proved who they are', async () => {
+    const { state, fetchFn, changes } = await loadedWith(ADMINISTRATOR);
+    expect(await state.renew()).toBe(Date.parse('2026-12-31T01:00:00Z'));
+    expect(changes, 'it is the same session').not.toHaveBeenCalled();
+
+    fetchFn.mockImplementation(async () => json(AGAIN));
+
+    expect(await state.renew()).toBe(Date.parse('2026-12-31T01:06:00Z'));
+    expect(state.csrfToken()).toBe('csrf-2');
+    expect(changes).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['of somebody else', ADMINISTRATOR, { ...AGAIN, identity: { id: '22' } }],
+    ['of the same person in another tenant', SESSION, {
+      ...SESSION, csrfToken: 'csrf-2', context: { ...SESSION.context, tenantId: '43', contextId: 'ctx-2' },
+    }],
+    ['of nobody', ADMINISTRATOR, { authenticated: false }],
+  ])('takes over no session %s', async (_, before, after) => {
+    const { state, fetchFn, navigate, changes } = await loadedWith(before);
+    fetchFn.mockImplementation(async () => json(after));
+
+    expect(await state.renew()).toBeNull();
+
+    expect(state.csrfToken()).toBe('csrf-1');
+    expect(changes).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('stays as it is while the BFF says nothing', async () => {
+    const { state, fetchFn } = await loadedWith(ADMINISTRATOR);
+    fetchFn.mockImplementation(async () => json({ error: 'temporarily_unavailable' }, 503));
+
+    await expect(state.renew()).rejects.toThrow('BFF_SESSION_UNAVAILABLE');
+
+    expect(state.csrfToken()).toBe('csrf-1');
+  });
+
+  it('asks somebody to confirm who they are only at a console that has a page for it', () => {
+    expect(createBffSessionAuthState().confirmation).toBeNull();
+    expect(createBffSessionAuthState({ confirmUrl: '/auth/platform/verify' }).confirmation?.step()).toBeNull();
+  });
+
+  it.each([
+    ['somebody else', { ...AGAIN, identity: { id: '22' } }],
+    ['nobody', { authenticated: false }],
+  ])('loads the page anew when %s is signed in by the time of the answer', async (_, after) => {
+    const { state, fetchFn, navigate } = await loadedWith(ADMINISTRATOR, '/auth/platform/verify');
+    fetchFn.mockImplementation(async () => json(after));
+
+    expect(await state.confirmation?.ask()).toBe(false);
+
+    expect(navigate.mock.calls).toEqual([['/platform/tenants?page=2']]);
   });
 });

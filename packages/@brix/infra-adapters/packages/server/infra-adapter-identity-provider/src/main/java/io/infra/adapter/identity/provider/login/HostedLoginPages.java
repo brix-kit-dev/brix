@@ -54,7 +54,7 @@ public class HostedLoginPages {
      */
     @GetMapping({"/auth", "/auth/login", "/auth/error", "/auth/signed-out", "/auth/setup", "/auth/invitation",
             "/auth/platform/login", "/auth/platform/account", "/auth/platform/recovery", "/auth/platform/setup",
-            "/auth/platform/error", "/auth/platform/signed-out"})
+            "/auth/platform/error", "/auth/platform/signed-out", "/auth/platform/verify", "/auth/platform/verified"})
     public ResponseEntity<String> page() throws IOException {
         Resource index = new ClassPathResource(ROOT + "index.html");
         if (!index.exists()) {

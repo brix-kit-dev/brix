@@ -331,8 +331,32 @@ class JwtIssuerCapabilityImplTest {
         assertEquals(TokenRole.PLATFORM_ADMIN, user.getTokenRole());
         assertEquals(PlatformPermissions.defaultPermissionsFor("PLATFORM_SUPER_ADMIN"), user.getPermissions());
         assertNull(user.getTenantId());
+        assertEquals("brix:aal2-phr", user.getAcr());
+        assertEquals(authTime, user.getAuthTime());
         assertEquals(List.of(), decodePayload(issuer.issuePlatformAccessToken(new PlatformAccessTokenRequest(
                 42L, null, null, "BOOTSTRAP", 7L), passkey).value()).get("permissions"), "no role of the catalog");
+    }
+
+    @Test
+    void aTokenThatDoesNotSayWhenItsHolderProvedWhoTheyAreNamesNoTime(@TempDir Path tempDir) throws Exception {
+        // Root BRX-RS-SECURITY-015: the runtime then asks them to confirm who they are. The token itself stays valid.
+        JwtProperties properties = new JwtProperties();
+        TestKeys keys = writeKeys(tempDir);
+        properties.setPublicKeyPath(keys.publicKeyPath().toUri().toString());
+        JwtValidator validator = host(properties);
+
+        Map<String, Object> without = platformClaims(properties);
+        without.remove("auth_time");
+        assertNull(validator.validate(signed(keys, without)).getAuthTime());
+        for (Object unreadable : List.of("lately", "1767052800", List.of(1767052800L), Long.MAX_VALUE, 1.5e300)) {
+            Map<String, Object> claims = platformClaims(properties);
+            claims.put("auth_time", unreadable);
+            assertNull(validator.validate(signed(keys, claims)).getAuthTime(), String.valueOf(unreadable));
+        }
+        // A tenant's token says both as well.
+        AuthenticatedUser subject = validator.validate(subjectToken(keys, properties));
+        assertEquals("brix:aal2", subject.getAcr());
+        assertNotNull(subject.getAuthTime());
     }
 
     @Test

@@ -31,6 +31,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -81,6 +82,8 @@ public class RuntimeShellEndpointController {
     private static final String TENANT_ROLE_TYPE_HEADER = "x-auth-tenant-role-type";
     private static final String TENANT_REF_HEADER = "x-auth-tenant-ref-id";
     private static final String ALLOWED_ACTION_HEADER = "x-auth-allowed-action";
+    private static final String ACR_HEADER = "x-auth-acr";
+    private static final String AUTH_TIME_HEADER = "x-auth-time";
     /** Where the dispatcher reads {@link io.runtime.sdk.plugin.EndpointInvocation#callerAddress()} (point 45c-5). */
     private static final String CALLER_ADDRESS_HEADER = "x-caller-address";
     private static final String COOKIE_HEADER = "cookie";
@@ -178,7 +181,7 @@ public class RuntimeShellEndpointController {
 
     /**
      * Writes the error envelope: the code, the message, the violations of an invalid request, and the call's trace id
-     * (root BRX-RS-ERROR-013).
+     * (root BRX-RS-ERROR-013). A caller who has to confirm first who they are is told so in the header, too (RFC 9470).
      */
     private static ResponseEntity<Object> failure(EndpointFailures.Failure failure, String traceId) {
         Map<String, Object> body = new LinkedHashMap<>();
@@ -191,7 +194,11 @@ public class RuntimeShellEndpointController {
         if (traceId != null) {
             body.put("traceId", traceId);
         }
-        return json(ResponseEntity.status(HttpStatusCode.valueOf(failure.status())), body);
+        ResponseEntity.BodyBuilder answer = ResponseEntity.status(HttpStatusCode.valueOf(failure.status()));
+        if (failure.challenge() != null) {
+            answer.header(HttpHeaders.WWW_AUTHENTICATE, failure.challenge());
+        }
+        return json(answer, body);
     }
 
     /**
@@ -224,6 +231,8 @@ public class RuntimeShellEndpointController {
         result.remove(TENANT_ROLE_TYPE_HEADER);
         result.remove(TENANT_REF_HEADER);
         result.remove(ALLOWED_ACTION_HEADER);
+        result.remove(ACR_HEADER);
+        result.remove(AUTH_TIME_HEADER);
         result.remove(CALLER_ADDRESS_HEADER);
         // Browser cookies carry the BFF session ID (root BRX-RS-SECURITY-012); handlers get the
         // verified principal instead and never see session credentials.
@@ -250,6 +259,9 @@ public class RuntimeShellEndpointController {
         principal.map(AuthenticatedPrincipal::getAllowedActions)
             .filter(actions -> !actions.isEmpty())
             .ifPresent(actions -> result.put(ALLOWED_ACTION_HEADER, List.copyOf(actions)));
+        principal.flatMap(p -> nonBlank(p.getAcr())).ifPresent(acr -> result.put(ACR_HEADER, List.of(acr)));
+        principal.map(AuthenticatedPrincipal::getAuthTime)
+            .ifPresent(at -> result.put(AUTH_TIME_HEADER, List.of(at.toString())));
         return Map.copyOf(result);
     }
 

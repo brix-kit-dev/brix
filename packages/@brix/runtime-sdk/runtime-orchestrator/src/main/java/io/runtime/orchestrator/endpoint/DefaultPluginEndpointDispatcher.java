@@ -17,6 +17,7 @@ package io.runtime.orchestrator.endpoint;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -91,6 +92,8 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
     private static final String TENANT_ROLE_TYPE_HEADER = "x-auth-tenant-role-type";
     private static final String TENANT_REF_HEADER = "x-auth-tenant-ref-id";
     private static final String ALLOWED_ACTION_HEADER = "x-auth-allowed-action";
+    private static final String ACR_HEADER = "x-auth-acr";
+    private static final String AUTH_TIME_HEADER = "x-auth-time";
     private static final String CALLER_ADDRESS_HEADER = "x-caller-address";
     private static final String TRACEPARENT_HEADER = "traceparent";
     private static final String MDC_TRACEPARENT = "traceparent";
@@ -250,7 +253,10 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
             firstHeader(headers, TOKEN_SCOPE_HEADER),
             headerValues(headers, PERMISSION_HEADER),
             firstHeader(headers, TENANT_ROLE_TYPE_HEADER),
-            firstHeader(headers, TENANT_REF_HEADER)), current.grants());
+            firstHeader(headers, TENANT_REF_HEADER),
+            firstHeader(headers, ACR_HEADER),
+            firstHeader(headers, AUTH_TIME_HEADER).flatMap(DefaultPluginEndpointDispatcher::instant)),
+            current.grants(), limits);
 
         // Root BRX-RS-MANIFEST-022: only then is the request normalized, its body read first (queue item 10, Q10b, D130):
         // a body that is not JSON text is an invalid request (D131), one of another content type is not read (D132).
@@ -447,6 +453,15 @@ public final class DefaultPluginEndpointDispatcher implements PluginEndpointDisp
             return Optional.empty();
         }
         return Optional.of(values.get(0));
+    }
+
+    /** A time that cannot be read is none: whoever asks for one refuses the call. */
+    private static Optional<Instant> instant(String value) {
+        try {
+            return Optional.of(Instant.parse(value));
+        } catch (DateTimeParseException unreadable) {
+            return Optional.empty();
+        }
     }
 
     private static Set<String> headerValues(Map<String, List<String>> headers, String name) {

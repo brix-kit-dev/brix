@@ -16,6 +16,7 @@
 package io.runtime.orchestrator.endpoint;
 
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
@@ -25,6 +26,7 @@ import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 import io.runtime.orchestrator.persistence.TenantAccessPolicy;
+import io.runtime.sdk.capability.JwtIssuerCapability.AuthenticationContext;
 
 /**
  * Who may call one manifest-declared endpoint, on which data and in which tenant. The Dispatcher enforces it before the
@@ -39,11 +41,12 @@ import io.runtime.orchestrator.persistence.TenantAccessPolicy;
  * endpoint without permissions says why it needs none: its resource policy is {@link ResourcePolicy#PUBLIC_DATA} or
  * {@link ResourcePolicy#REQUEST_CREDENTIAL}.</p>
  *
- * <p>This Dispatcher does not enforce step-up re-verification ({@code acr}/{@code max_age}, BRX-RS-SECURITY-015) yet,
- * so a declaration has no field to ask for it.</p>
+ * <p>{@code authentication.stepUp} asks that the caller has proven lately who they are (root BRX-RS-SECURITY-015). A
+ * plugin's manifest has no such field yet: only the platform's own administrators are asked.</p>
  *
  * @param authentication declared authentication mode
  * @param tokenPolicy the token the endpoint takes
+ * @param stepUp what the caller has proven lately; empty when a login of any age will do
  * @param permissions permission IDs the verified principal must hold
  * @param decision combination rule for {@code permissions}; empty when there are none
  * @param resourcePolicy what decides on which data the caller may act
@@ -56,6 +59,7 @@ import io.runtime.orchestrator.persistence.TenantAccessPolicy;
 public record EndpointAccessPolicy(
         AuthenticationMode authentication,
         TokenPolicy tokenPolicy,
+        Optional<StepUp> stepUp,
         Set<String> permissions,
         Optional<PermissionDecision> decision,
         ResourcePolicy resourcePolicy,
@@ -71,6 +75,7 @@ public record EndpointAccessPolicy(
     public EndpointAccessPolicy {
         authentication = Objects.requireNonNull(authentication, "authentication must not be null");
         tokenPolicy = Objects.requireNonNull(tokenPolicy, "tokenPolicy must not be null");
+        stepUp = Objects.requireNonNull(stepUp, "stepUp must not be null");
         Objects.requireNonNull(permissions, "permissions must not be null");
         for (String permission : permissions) {
             if (permission == null || permission.isBlank()) {
@@ -85,6 +90,10 @@ public record EndpointAccessPolicy(
         if (tokenPolicy.mode() != authentication) {
             throw new IllegalArgumentException("authentication.policyRef '" + tokenPolicy.value()
                 + "' requires authentication.mode=" + tokenPolicy.mode().value());
+        }
+        if (stepUp.isPresent() && tokenPolicy != TokenPolicy.PLATFORM_TOKEN) {
+            throw new IllegalArgumentException("authentication.stepUp is for authentication.policyRef '"
+                + TokenPolicy.PLATFORM_TOKEN.value() + "', not for '" + tokenPolicy.value() + "'");
         }
         if (decision.isPresent() == permissions.isEmpty()) {
             throw new IllegalArgumentException(
@@ -146,6 +155,7 @@ public record EndpointAccessPolicy(
         return new EndpointAccessPolicy(
             AuthenticationMode.fromValue(text(authentication, "authentication", "mode")),
             TokenPolicy.fromValue(text(authentication, "authentication", "policyRef")),
+            stepUp(authentication),
             permissions(authorization),
             decision.isEmpty() ? Optional.empty() : Optional.of(PermissionDecision.fromValue(decision)),
             ResourcePolicy.fromValue(text(authorization, "authorization", "resourcePolicyRef")),
@@ -168,6 +178,20 @@ public record EndpointAccessPolicy(
                 + ": an endpoint that changes public data asks for a permission");
         }
         return this;
+    }
+
+    private static Optional<StepUp> stepUp(Map<String, ?> authentication) {
+        Object declared = authentication == null ? null : authentication.get("stepUp");
+        if (declared == null) {
+            return Optional.empty();
+        }
+        if (!(declared instanceof Map<?, ?> fields)) {
+            throw new IllegalArgumentException("authentication.stepUp must be a section");
+        }
+        Map<String, Object> section = new LinkedHashMap<>();
+        fields.forEach((name, value) -> section.put(String.valueOf(name), value));
+        return Optional.of(new StepUp(text(section, "authentication.stepUp", "acr"),
+            text(section, "authentication.stepUp", "maxAgePolicyRef")));
     }
 
     private static Optional<TenantAccessPolicy> tenantSourcePolicy(TenantContextMode mode, String reference) {
@@ -237,6 +261,30 @@ public record EndpointAccessPolicy(
             result.add(permission.toString());
         }
         return result;
+    }
+
+    /**
+     * What a caller has proven lately, declared by {@code authentication.stepUp} (root BRX-RS-SECURITY-015). The
+     * Dispatcher answers {@code auth.step_up_required} to whoever has not, and the console asks them to confirm who they
+     * are and sends the call again.
+     *
+     * @param acr how strongly, compared as a whole: {@code brix:aal2-phr}, a passkey or a hardware security key, is the
+     *        only level the runtime takes here
+     * @param maxAgePolicyRef how long ago at most: {@value EndpointPolicies#STEP_UP_PLATFORM}, whose length the host's
+     *        security profile sets
+     */
+    public record StepUp(String acr, String maxAgePolicyRef) {
+
+        /**
+         * Checks that the runtime knows both.
+         */
+        public StepUp {
+            if (!AuthenticationContext.PHISHING_RESISTANT.equals(acr)) {
+                throw new IllegalArgumentException("authentication.stepUp.acr '" + acr + "' is not "
+                    + AuthenticationContext.PHISHING_RESISTANT);
+            }
+            maxAgePolicyRef = EndpointPolicies.stepUp(maxAgePolicyRef);
+        }
     }
 
     /**

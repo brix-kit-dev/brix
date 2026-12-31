@@ -151,7 +151,8 @@ public class PlatformCredentials {
 
     /**
      * Decides a login with a passkey whose signature is right, and records it. Whatever the answer, it is audited; the
-     * record of a success names the passkey, that of a refusal the identity.
+     * record of a success names the passkey, that of a refusal the identity. Who is signed in already only confirms who
+     * they are: the audit says so, and their last login stays as it was.
      *
      * @return whether the administrator is signed in
      */
@@ -176,10 +177,13 @@ public class PlatformCredentials {
         }
         used.recordUse(use.signatureCount(), use.backedUp(), OffsetDateTime.now());
         passkeys.save(used);
-        identity.get().recordPasskeyLogin(use.clientIp());
-        identities.save(identity.get());
-        auditFacts.recordPasskey(PlatformAuditActions.SUPER_ADMIN_LOGIN_SUCCESS, used,
-                IdentityAuditFacts.REASON_PASSKEY, use.clientIp());
+        boolean login = !identityId.equals(use.signedInAs());
+        if (login) {
+            identity.get().recordPasskeyLogin(use.clientIp());
+            identities.save(identity.get());
+        }
+        auditFacts.recordPasskey(login ? PlatformAuditActions.SUPER_ADMIN_LOGIN_SUCCESS
+                : PlatformAuditActions.SUPER_ADMIN_REVERIFIED, used, IdentityAuditFacts.REASON_PASSKEY, use.clientIp());
         return true;
     }
 

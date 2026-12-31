@@ -44,6 +44,8 @@ privileges:
     # super-admin BRX-SA-OWNER-006: the runtime's read-only view of the host's messages (root BRX-RS-HOST-025).
     - runtime.message-view
 endpoints:
+  # authentication.stepUp: the list of super-admin BRX-SA-AUTH-007. The runtime opens these only to an administrator who
+  # has used their passkey lately (root BRX-RS-SECURITY-015).
   provides:
     - endpointId: platform.bootstrap.status.v1
       transport: http
@@ -191,6 +193,9 @@ endpoints:
       authentication:
         mode: required
         policyRef: platform-token
+        stepUp:
+          acr: brix:aal2-phr
+          maxAgePolicyRef: platform-step-up
       authorization:
         permissions:
           - platform:tenant:create
@@ -218,6 +223,9 @@ endpoints:
       authentication:
         mode: required
         policyRef: platform-token
+        stepUp:
+          acr: brix:aal2-phr
+          maxAgePolicyRef: platform-step-up
       authorization:
         permissions:
           - platform:tenant:first-owner-invite
@@ -271,6 +279,9 @@ endpoints:
       authentication:
         mode: required
         policyRef: platform-token
+        stepUp:
+          acr: brix:aal2-phr
+          maxAgePolicyRef: platform-step-up
       authorization:
         permissions:
           - platform:tenant:first-owner-invite
@@ -300,6 +311,9 @@ endpoints:
       authentication:
         mode: required
         policyRef: platform-token
+        stepUp:
+          acr: brix:aal2-phr
+          maxAgePolicyRef: platform-step-up
       authorization:
         permissions:
           - platform:tenant:first-owner-invite
@@ -402,6 +416,9 @@ endpoints:
       authentication:
         mode: required
         policyRef: platform-token
+        stepUp:
+          acr: brix:aal2-phr
+          maxAgePolicyRef: platform-step-up
       authorization:
         permissions:
           - platform:message:read-payload

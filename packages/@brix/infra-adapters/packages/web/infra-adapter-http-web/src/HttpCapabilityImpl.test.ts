@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { HttpCapabilityImpl } from './HttpCapabilityImpl';
-import { HttpError } from './interface';
+import { HttpError, HttpErrorCode, type HttpResponse } from './interface';
 
 describe('HttpCapabilityImpl error metadata', () => {
   afterEach(() => {
@@ -109,5 +109,47 @@ describe('HttpCapabilityImpl BFF session requests', () => {
     await http.post('/tenant/members', {});
 
     expect((fetchMock.mock.calls[0]?.[1] as RequestInit).headers).not.toHaveProperty('X-Brix-CSRF');
+  });
+});
+
+describe('HttpCapabilityImpl response interceptors', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const conflict = new HttpError('HTTP 409: ', HttpErrorCode.SERVER_ERROR, { status: 409 });
+
+  function answering(...interceptors: ((error: unknown) => HttpResponse<unknown>)[]) {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', {
+      status: 401, headers: { 'Content-Type': 'application/json' },
+    })));
+    const http = new HttpCapabilityImpl({ baseURL: '/api' });
+    for (const onResponseError of interceptors) {
+      http.addResponseInterceptor({ onResponse: (response) => response, onResponseError });
+    }
+    return http;
+  }
+
+  it('gives the caller what an interceptor has put in the place of a failure', async () => {
+    const http = answering(() => ({ data: { id: '7' }, status: 200, statusText: '', headers: {} }));
+
+    expect(await http.get('/platform/tenants')).toEqual({ id: '7' });
+  });
+
+  it('gives the caller the failure of an interceptor that tried, and the next interceptor hears of that one', async () => {
+    const heard: unknown[] = [];
+    const http = answering(
+      () => { throw conflict; },
+      (error) => { heard.push(error); throw error; },
+    );
+
+    await expect(http.post('/platform/tenants', {})).rejects.toBe(conflict);
+    expect(heard).toEqual([conflict]);
+  });
+
+  it('gives the caller the failure itself when no interceptor can do anything', async () => {
+    const http = answering((error) => { throw error; });
+
+    await expect(http.get('/platform/tenants')).rejects.toMatchObject({ status: 401 });
   });
 });

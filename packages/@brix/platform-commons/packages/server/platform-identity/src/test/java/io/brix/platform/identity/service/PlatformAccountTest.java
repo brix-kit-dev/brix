@@ -409,7 +409,7 @@ class PlatformAccountTest {
     }
 
     private boolean signIn(String credentialId) {
-        return owner.completePlatformPasskeyLogin(new PlatformPasskeyUse(credentialId, 0, true, ADDRESS));
+        return owner.completePlatformPasskeyLogin(new PlatformPasskeyUse(credentialId, 0, true, ADDRESS, null));
     }
 
     private boolean use(long administrator, String code) {

@@ -15,6 +15,8 @@
  */
 package io.runtime.orchestrator.endpoint;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -33,7 +35,8 @@ import io.runtime.sdk.plugin.AccessScope;
  * runs.
  *
  * <p>Implements the authentication, tenant context and permission steps of the
- * Dispatcher interception order, in that order. Every check is fail-closed:
+ * Dispatcher interception order, in that order, and last what the endpoint asks
+ * of the caller's proof (root BRX-RS-SECURITY-015). Every check is fail-closed:
  * missing verified attributes deny the invocation.</p>
  *
  * <p>Tenant actor and subject callers get their effective permissions only
@@ -48,6 +51,9 @@ final class EndpointAccessGuard {
 
     private static final Logger log = LoggerFactory.getLogger(EndpointAccessGuard.class);
 
+    /** How far the clock of the host that signed the caller in may be ahead of this one's. */
+    private static final Duration CLOCK_SKEW = Duration.ofMinutes(1);
+
     private EndpointAccessGuard() {
     }
 
@@ -58,10 +64,20 @@ final class EndpointAccessGuard {
      * @param route matched route
      * @param caller Runtime-verified caller attributes
      * @param grants grant table of the published entry generation
+     * @param limits the host's limits, which say how long ago at most a caller has proven who they are
      * @return authorization result handed to the handler
      * @throws EndpointAccessDeniedException when the policy is not satisfied
      */
-    static AccessDecision enforce(EndpointRoute route, Caller caller, TenantGrantTable grants) {
+    static AccessDecision enforce(EndpointRoute route, Caller caller, TenantGrantTable grants,
+            EndpointPolicies.Limits limits) {
+        AccessDecision held = authorize(route, caller, grants);
+        // Last: whoever may not call the endpoint at all is told so, and not asked to confirm who they are first.
+        route.accessPolicy().stepUp().ifPresent(asked ->
+            requireStepUp(route, asked, caller, limits.maxAge(asked.maxAgePolicyRef())));
+        return held;
+    }
+
+    private static AccessDecision authorize(EndpointRoute route, Caller caller, TenantGrantTable grants) {
         EndpointAccessPolicy policy = route.accessPolicy();
         if (policy.requiresVerifiedPrincipal()) {
             if (caller.actorId().isEmpty()) {
@@ -128,6 +144,20 @@ final class EndpointAccessGuard {
         }
     }
 
+    /** A token that does not say how strongly or when its holder proved who they are is taken for a too old one. */
+    private static void requireStepUp(EndpointRoute route, EndpointAccessPolicy.StepUp asked, Caller caller,
+            Duration maxAge) {
+        Instant now = Instant.now();
+        boolean strongly = caller.acr().filter(asked.acr()::equals).isPresent();
+        boolean lately = caller.authTime()
+            .filter(at -> !at.isBefore(now.minus(maxAge)) && !at.isAfter(now.plus(CLOCK_SKEW))).isPresent();
+        if (!strongly || !lately) {
+            log.info("event=endpoint.step_up_required plugin={} endpoint={} actor={}", route.pluginId(),
+                route.endpointId(), caller.actorId().orElse(null));
+            throw EndpointAccessDeniedException.stepUpRequired(route.endpointId(), asked.acr(), maxAge);
+        }
+    }
+
     private static EndpointAccessDeniedException deny(
             EndpointRoute route,
             int status,
@@ -154,6 +184,8 @@ final class EndpointAccessGuard {
      * @param permissions verified permission IDs of a platform token; ignored for tenant users
      * @param tenantRoleType verified member type of an actor or principal type of a subject
      * @param tenantRefId verified member id of an actor or principal id of a subject
+     * @param acr how strongly the caller was authenticated, as the verified token says
+     * @param authTime when the caller proved who they are, as the verified token says
      */
     record Caller(
             Optional<String> actorId,
@@ -163,7 +195,9 @@ final class EndpointAccessGuard {
             Optional<String> tokenScope,
             Set<String> permissions,
             Optional<String> tenantRoleType,
-            Optional<String> tenantRefId) {
+            Optional<String> tenantRefId,
+            Optional<String> acr,
+            Optional<Instant> authTime) {
 
         /**
          * Defensively copies caller attributes.
@@ -177,6 +211,8 @@ final class EndpointAccessGuard {
             permissions = Set.copyOf(Objects.requireNonNull(permissions, "permissions must not be null"));
             tenantRoleType = Objects.requireNonNull(tenantRoleType, "tenantRoleType must not be null");
             tenantRefId = Objects.requireNonNull(tenantRefId, "tenantRefId must not be null");
+            acr = Objects.requireNonNull(acr, "acr must not be null");
+            authTime = Objects.requireNonNull(authTime, "authTime must not be null");
         }
 
         /**

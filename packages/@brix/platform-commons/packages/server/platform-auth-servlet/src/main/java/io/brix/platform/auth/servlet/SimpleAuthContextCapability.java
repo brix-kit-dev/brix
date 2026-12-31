@@ -16,6 +16,7 @@
 package io.brix.platform.auth.servlet;
 
 import java.security.Principal;
+import java.time.Instant;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -165,6 +166,16 @@ public class SimpleAuthContextCapability implements AuthCapability {
                 return user.getPrincipalId();
             }
             return null;
+        }
+
+        @Override
+        public String getAcr() {
+            return user.getAcr();
+        }
+
+        @Override
+        public Instant getAuthTime() {
+            return user.getAuthTime();
         }
 
         @Override

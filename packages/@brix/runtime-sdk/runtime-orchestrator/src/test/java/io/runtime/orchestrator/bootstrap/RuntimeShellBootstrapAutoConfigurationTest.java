@@ -264,6 +264,27 @@ class RuntimeShellBootstrapAutoConfigurationTest {
     }
 
     @Test
+    void anAdministratorsPasskeyCountsForFiveMinutesUnlessTheHostSetsAnotherTime() {
+        // Root BRX-RS-SECURITY-015, identity-auth §12: the length comes from the host's security profile.
+        assertEquals(Duration.ofMinutes(5), stepUp(Map.of()));
+        assertEquals(Duration.ofMinutes(5), stepUp(Map.of("brix.runtime-shell.endpoints.platform-step-up", "")));
+        assertEquals(Duration.ofMinutes(2), stepUp(Map.of("brix.runtime-shell.endpoints.platform-step-up", "2m")));
+        // Spring reads a number alone as milliseconds: 300 would refuse everybody, a second after they confirmed.
+        for (String tooShort : List.of("300", "0s", "-5m", "59s")) {
+            IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                () -> stepUp(Map.of("brix.runtime-shell.endpoints.platform-step-up", tooShort)), tooShort);
+            assertTrue(refused.getMessage().contains("platformStepUp must be at least PT1M"), refused.getMessage());
+        }
+    }
+
+    private static Duration stepUp(Map<String, String> settings) {
+        RuntimeShellBootstrapProperties properties = new RuntimeShellBootstrapProperties();
+        new Binder(new MapConfigurationPropertySource(settings))
+            .bind("brix.runtime-shell", Bindable.ofInstance(properties));
+        return properties.endpointLimits().platformStepUp();
+    }
+
+    @Test
     void theHostDropsAsMuchOfAnUnreadBodyAsTheServletContainerWould() throws Exception {
         // Spring Boot's server.tomcat.max-swallow-size, 2 MiB unless set; a negative size drops all of it.
         assertEquals(2 * 1024 * 1024, dropped(new MockEnvironment(), 3 * 1024 * 1024));

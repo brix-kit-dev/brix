@@ -85,8 +85,8 @@ public class PlatformBffController {
     }
 
     @GetMapping(path = "/session", produces = MediaType.APPLICATION_JSON_VALUE)
-    public Map<String, Object> session(HttpServletRequest request, HttpServletResponse response) {
-        return bff.current(request, response)
+    public Map<String, Object> session(HttpServletRequest request) {
+        return bff.current(request)
                 .map(session -> ConsoleBff.describe(session, Map.of("kind", session.contextKind()),
                         permissions(session)))
                 .orElseGet(() -> Map.of("authenticated", false));

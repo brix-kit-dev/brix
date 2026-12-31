@@ -46,6 +46,39 @@ All notable changes to Brix Framework are documented here.
     `brix.internal.platform.audit` is 1.2.0 with the two actions.
   - `platform-admin.message_query_invalid` (400) and `platform-admin.message_not_found` (404) are new. A search that takes
     too long answers `persistence.timeout` (504).
+- **A recent proof of who it is before the platform's dangerous operations** (root BRX-RS-SECURITY-015, super-admin
+  BRX-SA-AUTH-007). A platform administrator who used their passkey more than 5 minutes ago uses it again before they create
+  a tenant, invite its first owner, send that invitation again or revoke it, or read what a message says. A renewed session
+  is no new proof.
+  - `platform-operational.yaml` takes `authentication.stepUp` for a `platform-token` endpoint. The runtime answers 401
+    `auth.step_up_required` with the challenge of RFC 9470, before the body, the `Idempotency-Key` and the handler. See
+    [A recent proof of who it is](../guides/endpoints.md#a-recent-proof-of-who-it-is).
+  - `brix.runtime-shell.endpoints.platform-step-up` sets another time than 5 minutes, 1 minute at least.
+  - **A script or test that calls these endpoints with a console session signs in again first** when its login is older.
+  - `AuthenticatedPrincipal` has `getAcr()` and `getAuthTime()`, `null` where the authentication adapter does not say. An
+    adapter of your own that gives platform administrators their identity implements both: these endpoints refuse everybody
+    otherwise.
+  - The console asks in a dialog and opens the hosted page `/auth/platform/verify` in a small window. After the passkey it
+    sends the same call once more, with the same key; the page and what was typed there stay. A person who gives up gets
+    the refusal, and nothing has been done.
+  - Whoever is signed in and uses their passkey again confirms who they are, and does not sign in: the platform audit has
+    `SUPER_ADMIN_REVERIFIED` for it, the last login stays, and no mail tells of a login. A host of the version before does
+    not know that action: while one runs beside the new hosts, it may park the event. When all hosts have this version,
+    look at `GET /actuator/events` and replay it.
+  - A refused call is counted in `brix.endpoint.calls` as `step_up_required`, no longer as `denied`, and the log says
+    `event=endpoint.step_up_required` with the endpoint and the caller.
+  - Both consoles go on when another tab of the same person, staff in the same tenant, has opened a new session: a write
+    that was refused for its CSRF token is sent once more with the new one. Until now the page said that the login had
+    changed.
+  - A login that takes the place of a session in the same browser ends that one when the new one is there. An answer that
+    finds no session leaves the cookie, which opens nothing; it used to take the cookie back, and a late answer could take
+    the new one.
+  - Of two dialogs of `infra-adapter-ui-native` on top of each other only the upper one takes Escape. A dialog takes the
+    focus when it opens, keeps it and gives it back, and has its own title for its name.
+  - For web hosts: `createBffSessionAuthState` takes a `confirmUrl` and has `confirmation`, which asks, and `renew()`,
+    which goes on with the session that another window of the same person has opened.
+  - For web hosts with interceptors of their own: what `onResponseError` of one interceptor throws goes on to the next one and
+    to the caller of `HttpCapability`. Until now the caller got the first error, whatever the interceptors had made of it.
 - **No browser keeps what an endpoint answers**: the runtime sends `Cache-Control: no-store` with whatever an endpoint of
   a plugin or of an operational module answers, and with each error in the runtime's form (`errorCode`, `message`).
 - **One event and command chain for every plugin.** Integration events and commands travel the same path: the

@@ -172,3 +172,73 @@ describe('login of the platform administrators', () => {
     expect(document.body.textContent).not.toMatch(/员工|platform\.[a-zA-Z]/);
   });
 });
+
+describe('the small window that confirms who is signed in', () => {
+  const CONFIRM = 'Confirm with a passkey';
+  const verify = { pathname: '/auth/platform/verify' };
+
+  it('asks for the passkey when its button is pressed, and ends at the page that says so', async () => {
+    const { platform, passkey, navigate } = open(verify);
+    expect(screen.getByText('Confirm that it is you')).toBeTruthy();
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([CONFIRM]);
+    expect(platform.challenge).not.toHaveBeenCalled();
+
+    await press(CONFIRM);
+
+    expect(passkey).toHaveBeenCalledWith(REQUEST);
+    expect(platform.signIn).toHaveBeenCalledWith(ANSWER);
+    // Not where the login would go on: that may be the console, and this window is not for it.
+    expect(navigate.mock.calls).toEqual([['/bff/platform/login?returnTo=/auth/platform/verified']]);
+  });
+
+  it('reminds nobody of a second passkey: somebody waits to go on with their work', async () => {
+    const { navigate } = open({
+      ...verify, repository: { signIn: async () => ({ continueUrl: `${ORIGIN}/platform`, onlyPasskey: true }) },
+    });
+
+    await press(CONFIRM);
+
+    expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['cancelled', 'login_refused', 'network'] as const)('may be tried again after %s', async (failure) => {
+    const signIn = vi.fn<[PasskeyAnswer], ReturnType<PlatformLoginRepository['signIn']>>()
+      .mockResolvedValue({ continueUrl: `${ORIGIN}/platform`, onlyPasskey: false });
+    const askPasskey = vi.fn<[PasskeyRequest], ReturnType<AskPasskey>>().mockResolvedValue(ANSWER);
+    if (failure === 'cancelled') {
+      askPasskey.mockResolvedValueOnce(failure);
+    } else {
+      signIn.mockResolvedValueOnce(failure);
+    }
+    const { navigate } = open({ ...verify, repository: { signIn }, askPasskey });
+
+    await press(CONFIRM);
+    expect(screen.getByRole('alert').textContent).not.toMatch(/platform\.[a-zA-Z]|^$/);
+    expect(navigate).not.toHaveBeenCalled();
+
+    await press(CONFIRM);
+    expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes when that is done, and says how to go on in case the browser keeps it open', () => {
+    const close = vi.spyOn(window, 'close').mockImplementation(() => undefined);
+
+    open({ pathname: '/auth/platform/verified' });
+
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Confirmed')).toBeTruthy();
+    expect(document.body.textContent).toMatch(/close this window and go on in the platform console/);
+    expect(document.querySelector('button, a, input')).toBeNull();
+    close.mockRestore();
+  });
+
+  it.each(['/auth/platform/verify', '/auth/platform/verified'])('has all its texts in Chinese as well: %s', (pathname) => {
+    const close = vi.spyOn(window, 'close').mockImplementation(() => undefined);
+
+    open({ pathname, language: 'zh-CN' });
+
+    expect(document.body.textContent).toMatch(/确认/);
+    expect(document.body.textContent).not.toMatch(/员工|platform\.[a-zA-Z]/);
+    close.mockRestore();
+  });
+});

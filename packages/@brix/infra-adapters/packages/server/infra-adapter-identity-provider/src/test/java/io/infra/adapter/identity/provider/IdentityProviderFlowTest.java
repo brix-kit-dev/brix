@@ -305,13 +305,12 @@ class IdentityProviderFlowTest {
         sessions.save(sessionId, expire(sessions.find(sessionId).orElseThrow()));
         assertThat(apiClaims(browser.get(ISSUER + "/api/test/whoami"))).isEmpty();
         assertThat(sessions.find(sessionId)).isEmpty();
-        assertThat(browser.cookies).doesNotContainKey(BffCookies.SESSION);
     }
 
     @Test
     void returnPathsStayInsideTheConsole() {
         for (String target : new String[] {"https://attacker.example/", "//attacker.example", "/\\attacker.example",
-                "/platform/tenants", "/tenant/../platform"}) {
+                "/platform/tenants", "/tenant/../platform", "/auth/platform/verified"}) {
             Browser browser = new Browser();
             Browser.Response start = browser.get(ISSUER + "/bff/login?returnTo=" + target.replace("\\", "%5C"));
             browser.get(start.location(), "Accept", "text/html");
