@@ -293,19 +293,15 @@ class PlatformCredentialsTest {
     void aLoginRecordsItselfAndTheUseOfThePasskey() throws SQLException {
         long administrator = administrator();
         String credentialId = passkey(administrator, 5);
-        DATABASE.execute("UPDATE sys_identity SET failed_login_count = 5, locked_until = now() + interval '1 hour'"
-            + " WHERE id = " + administrator);
 
         assertTrue(signIn(credentialId, 6));
 
         assertEquals("6 true true", DATABASE.query("SELECT concat_ws(' ', signature_count,"
             + " CASE WHEN backed_up THEN 'true' ELSE 'false' END, CASE WHEN last_used_at > now() - interval '1 minute'"
             + " THEN 'true' ELSE 'false' END) FROM sys_platform_passkey WHERE identity_id = " + administrator));
-        assertEquals(ADDRESS + " today, 5 failures of the old login, locked, version 1", DATABASE.query(
-            "SELECT last_login_ip || CASE WHEN last_login_at > now() - interval '1 minute' THEN ' today, ' ELSE ' ' END"
-            + " || failed_login_count || ' failures of the old login, '"
-            + " || CASE WHEN locked_until > now() THEN 'locked' ELSE 'open' END || ', version ' || token_version"
-            + " FROM sys_identity WHERE id = " + administrator), "the login with the password keeps its own lock");
+        assertEquals(ADDRESS + " today, version 1", DATABASE.query(
+            "SELECT last_login_ip || CASE WHEN last_login_at > now() - interval '1 minute' THEN ' today' ELSE '' END"
+            + " || ', version ' || token_version FROM sys_identity WHERE id = " + administrator));
         IdentityAuditFact login = audit.facts().get(1);
         assertEquals("SUPER_ADMIN_LOGIN_SUCCESS " + administrator + " " + passkeyOf(administrator, "id")
             + " true passkey null " + MASKED_ADDRESS, summary(login));

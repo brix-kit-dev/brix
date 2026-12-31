@@ -48,7 +48,6 @@ import jakarta.persistence.UniqueConstraint;
  * <h3>Roles</h3>
  * <ul>
  *   <li>PLATFORM_SUPER_ADMIN - formal super administrator</li>
- *   <li>BOOTSTRAP - passwordless first-admin setup anchor</li>
  * </ul>
  *
  * <h3>Best Practices</h3>

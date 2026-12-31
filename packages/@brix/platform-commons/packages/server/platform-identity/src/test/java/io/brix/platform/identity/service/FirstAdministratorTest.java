@@ -146,8 +146,8 @@ class FirstAdministratorTest {
             ids, audit.publisher());
         owner = new IdentityAccountCapabilityImpl(identities, administrators, Optional.of(audit.publisher()), calls,
             Optional.empty(), Optional.empty(), null, credentials, new PlatformSetup(links, identities, administrators,
-                credentials, new BootstrapCompletionListener(bootstrap, identities, administrators, links,
-                    audit.publisher()), mail, audit.publisher()), null);
+                credentials, new BootstrapCompletionListener(bootstrap, identities, administrators, links), mail,
+                audit.publisher()), null);
         JwtIssuerCapability issuer = mock(JwtIssuerCapability.class);
         when(issuer.issueBootstrapSetupToken(any())).thenReturn("token");
         SuperAdminBootstrapProperties properties = new SuperAdminBootstrapProperties();

@@ -79,7 +79,7 @@ class OlderLoginLockMigrationTest {
         try (Connection login = database.connect(); Statement statement = login.createStatement()) {
             login.setAutoCommit(false);
             statement.execute("SELECT id FROM sys_identity WHERE id = 1 FOR UPDATE");
-            CompletableFuture<Void> migration = CompletableFuture.runAsync(database::migrate);
+            CompletableFuture<Void> migration = CompletableFuture.runAsync(() -> database.migrate("8"));
             database.awaitSessionsWaitingForALock(1);
 
             statement.execute("UPDATE sys_identity SET failed_login_count = 6 WHERE id = 1");
@@ -99,7 +99,7 @@ class OlderLoginLockMigrationTest {
             statement.execute("SELECT id FROM sys_identity WHERE id = 4 FOR UPDATE");
             long started = System.nanoTime();
 
-            FlywayException stopped = assertThrows(FlywayException.class, database::migrate);
+            FlywayException stopped = assertThrows(FlywayException.class, () -> database.migrate("8"));
 
             Duration waited = Duration.ofNanos(System.nanoTime() - started);
             assertTrue(stopped.getMessage().contains("55P03"), stopped.getMessage());
@@ -109,7 +109,7 @@ class OlderLoginLockMigrationTest {
         }
         assertEquals(BEFORE, identities(), "nothing has changed");
 
-        database.migrate();
+        database.migrate("8");
 
         assertEquals(AFTER, identities());
     }

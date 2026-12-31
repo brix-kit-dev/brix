@@ -20,7 +20,6 @@ import java.time.OffsetDateTime;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import io.brix.platform.audit.api.PlatformAuditActions;
 import io.brix.platform.identity.entity.BootstrapState;
 import io.brix.platform.identity.entity.Identity;
 import io.brix.platform.identity.entity.PlatformAdmin;
@@ -45,19 +44,16 @@ public class BootstrapCompletionListener {
     private final IdentityRepository identityRepository;
     private final PlatformAdminRepository platformAdminRepository;
     private final SetupTokenRepository setupTokenRepository;
-    private final IdentityAuditFacts auditFacts;
 
     public BootstrapCompletionListener(
             BootstrapStateRepository bootstrapStateRepository,
             IdentityRepository identityRepository,
             PlatformAdminRepository platformAdminRepository,
-            SetupTokenRepository setupTokenRepository,
-            IdentityAuditFacts auditFacts) {
+            SetupTokenRepository setupTokenRepository) {
         this.bootstrapStateRepository = bootstrapStateRepository;
         this.identityRepository = identityRepository;
         this.platformAdminRepository = platformAdminRepository;
         this.setupTokenRepository = setupTokenRepository;
-        this.auditFacts = auditFacts;
     }
 
     /**
@@ -94,32 +90,7 @@ public class BootstrapCompletionListener {
 
         // Links from before the bootstrap closed make no administrator after it (super-admin BRX-SA-BOOT-006).
         setupTokenRepository.useUpOfOthers(identityId, SetupTokenPurposes.INITIAL_SETUP, OffsetDateTime.now());
-        deactivateBootstrapAnchors(identityId);
         log.warn("Platform bootstrap permanently closed by identity={}", identityId);
         return true;
-    }
-
-    private void deactivateBootstrapAnchors(Long completedByIdentityId) {
-        for (PlatformAdmin bootstrapAdmin : platformAdminRepository.findByRole(PlatformAdminRole.BOOTSTRAP)) {
-            Long bootstrapIdentityId = bootstrapAdmin.getIdentityId();
-            if (bootstrapIdentityId == null) {
-                continue;
-            }
-
-            identityRepository.findById(bootstrapIdentityId).ifPresent(bootstrapIdentity -> {
-                bootstrapIdentity.setStatus(IdentityStatus.DISABLED);
-                bootstrapIdentity.setPasswordHash(null);
-                bootstrapIdentity.setMfaEnabled(false);
-                bootstrapIdentity.setMfaSecretEncrypted(null);
-                bootstrapIdentity.setTokenVersion(bootstrapIdentity.getTokenVersion() + 1);
-                identityRepository.save(bootstrapIdentity);
-
-                String anchor = String.valueOf(bootstrapIdentity.getId());
-                auditFacts.record(PlatformAuditActions.BOOTSTRAP_ADMIN_DEACTIVATED, completedByIdentityId, "BOOTSTRAP", anchor,
-                        IdentityAuditFacts.REASON_BOOTSTRAP_COMPLETED);
-                auditFacts.record(PlatformAuditActions.IDENTITY_DISABLED, completedByIdentityId, "IDENTITY", anchor,
-                        IdentityAuditFacts.REASON_BOOTSTRAP_COMPLETED);
-            });
-        }
     }
 }

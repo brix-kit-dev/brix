@@ -24,7 +24,6 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
-import jakarta.persistence.Index;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
@@ -51,11 +50,6 @@ import jakarta.persistence.UniqueConstraint;
  *   <li>Password stored as secure hash (bcrypt/Argon2)</li>
  * </ul>
  *
- * <h3>Columns nobody reads any more</h3>
- * <p>{@code email_verified}, {@code password_must_change}, and {@code failed_login_count} and {@code locked_until} of the
- * platform administrators' login with a password, which is gone. They stay in the table for the version before this one
- * (root {@code BRX-RS-HOST-013}).</p>
- *
  * @author Brix Platform Team
  * @since 3.1.0
  * @see IdentityStatus
@@ -65,9 +59,6 @@ import jakarta.persistence.UniqueConstraint;
     name = "sys_identity",
     uniqueConstraints = {
         @UniqueConstraint(name = "uk_sys_identity_email", columnNames = "email")
-    },
-    indexes = {
-        @Index(name = "idx_sys_identity_status", columnList = "status")
     }
 )
 public class Identity {

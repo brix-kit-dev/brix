@@ -156,8 +156,8 @@ class PlatformSetupTest {
         return new IdentityAccountCapabilityImpl(identities, administrators, Optional.of(audit.publisher()),
             unitOfWork, Optional.empty(), Optional.empty(), null, credentials, new PlatformSetup(links, identities,
                 administrators, credentials, new BootstrapCompletionListener(bootstrap, identities, administrators,
-                    links, audit.publisher()), new PlatformSetupLinks(links, new SnowflakeIdGenerator(2), () -> this::mail,
-                    page, audit.publisher()), audit.publisher()), null);
+                    links), new PlatformSetupLinks(links, new SnowflakeIdGenerator(2), () -> this::mail, page,
+                    audit.publisher()), audit.publisher()), null);
     }
 
     /** Like the managed mail: inside a unit of work it goes out right before the commit, or prevents it. */
@@ -335,8 +335,6 @@ class PlatformSetupTest {
     /** BOOT-006: whoever is first closes the bootstrap, and with it the link of the other. */
     @Test
     void ofTwoFirstSetupsThatAreCompletedAtTheSameTimeOneIs() throws Exception {
-        long anchor = administrator("ACTIVE");
-        DATABASE.execute("UPDATE sys_platform_admin SET role = 'BOOTSTRAP' WHERE identity_id = " + anchor);
         long one = administrator("PENDING_SETUP");
         long other = administrator("PENDING_SETUP");
         link("one", one, "INITIAL_SETUP");
@@ -349,7 +347,6 @@ class PlatformSetupTest {
         assertEquals("ACTIVE, no password, version 1, closed", state(one));
         assertEquals("PENDING_SETUP, no password, version 1, closed", state(other));
         assertEquals(String.valueOf(one), DATABASE.query("SELECT completed_by_identity_id FROM sys_bootstrap_state"));
-        assertEquals(1, Collections.frequency(audit.actions(), "BOOTSTRAP_ADMIN_DEACTIVATED"));
     }
 
     /**

@@ -16,7 +16,6 @@
 package io.brix.platform.identity.repository;
 
 import io.brix.platform.identity.entity.PlatformAdmin;
-import io.brix.platform.identity.enums.PlatformAdminRole;
 import io.brix.platform.identity.enums.PlatformAdminStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
@@ -76,14 +75,6 @@ public interface PlatformAdminRepository extends JpaRepository<PlatformAdmin, Lo
     Optional<Long> findIdentityIdById(@Param("id") Long id);
 
     /**
-     * Finds all platform admins with a specific role.
-     *
-     * @param role the platform admin role
-     * @return list of platform admins with the role
-     */
-    List<PlatformAdmin> findByRole(PlatformAdminRole role);
-
-    /**
      * Lists platform admin grants by status.
      *
      * @param status grant status
@@ -123,12 +114,16 @@ public interface PlatformAdminRepository extends JpaRepository<PlatformAdmin, Lo
             @Param("term") String term,
             Pageable pageable);
 
+    /**
+     * How many super administrators have set up and are not kept out: their grant is in force and says that they have,
+     * and their account is open. What they have as an employee, such as an authenticator app, does not count.
+     */
     @Query("SELECT COUNT(pa) FROM PlatformIdentityPlatformAdmin pa JOIN PlatformIdentityIdentity i "
            + "ON i.id = pa.identityId "
            + "WHERE pa.role = io.brix.platform.identity.enums.PlatformAdminRole.PLATFORM_SUPER_ADMIN "
            + "AND pa.status = io.brix.platform.identity.enums.PlatformAdminStatus.ACTIVE "
            + "AND i.status = io.brix.platform.identity.enums.IdentityStatus.ACTIVE "
-           + "AND (i.mfaEnabled = true OR pa.mfaEnabled = true)")
+           + "AND pa.mfaEnabled = true")
     long countCompletedFormalSuperAdmins();
 
     /**

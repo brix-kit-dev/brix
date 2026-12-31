@@ -164,7 +164,8 @@ COMMIT;
   does the same when they [revoke](#let-another-administrator-do-it) them. Their sessions at the platform console are
   over at once. From then on they can be invited to a tenant under the same mail address, which an active administrator
   cannot. If the account lacks a password or an authenticator app, they first get a mail to set both up. An account from
-  the time when administrators signed in with these has both, and they are the employee login:
+  the time when administrators signed in with these has both, unless they were [cleared](#clear-the-old-passwords), and
+  they are the employee login:
 
   ```sql
   BEGIN;
@@ -198,7 +199,7 @@ To let them back in, undo the one that was done, and only that one. If their pas
   theirs, or their grant is not `REVOKED`, or they have joined a tenant since then. In that last case they need a second
   account with another mail address for the platform, which
   [another administrator](../../website/docs/guides/deployment.md#another-administrator) adds. After the `COMMIT`, the
-  query below must not find them.
+  query below must not find them. Then [clear the password](#clear-the-old-passwords) that they may still have.
 
   ```sql
   BEGIN;
@@ -225,6 +226,32 @@ SELECT i.id, i.email, m.tenant_id, m.member_type, m.status FROM sys_platform_adm
   JOIN sys_identity i ON i.id = a.identity_id JOIN sys_tenant_member m ON m.identity_id = a.identity_id
   WHERE a.status = 'ACTIVE' AND m.status <> 'REVOKED';
 ```
+
+## Clear the Old Passwords
+
+Administrators once signed in with a password and an authenticator app. They use passkeys now, and nothing asks for the
+others any more, but an update leaves them where they are. This clears them for every administrator. Whoever belongs to a
+tenant as well keeps theirs, because they sign in there with them:
+
+```sql
+BEGIN;
+SELECT i.id FROM sys_identity i JOIN sys_platform_admin a ON a.identity_id = i.id WHERE a.status = 'ACTIVE'
+  ORDER BY i.id FOR UPDATE OF i;
+UPDATE sys_identity i SET password_hash = NULL, mfa_secret_encrypted = NULL, mfa_enabled = FALSE, mfa_bound_at = NULL,
+  mfa_last_used_step = NULL, updated_at = now()
+  WHERE (i.password_hash IS NOT NULL OR i.mfa_secret_encrypted IS NOT NULL OR i.mfa_enabled)
+    AND EXISTS (SELECT 1 FROM sys_platform_admin a WHERE a.identity_id = i.id AND a.status = 'ACTIVE')
+    AND NOT EXISTS (SELECT 1 FROM sys_tenant_member m WHERE m.identity_id = i.id AND m.status <> 'REVOKED')
+    AND NOT EXISTS (SELECT 1 FROM sys_tenant_principal p WHERE p.identity_id = i.id AND p.status <> 'REVOKED')
+  RETURNING i.id, i.username, i.email, i.status;
+```
+
+The last table names everybody whose are cleared. If they are the right ones, `COMMIT`, otherwise `ROLLBACK`, and do not
+wait long: until then no administrator can sign in. After the `COMMIT` there is no way back but a backup. This is not in
+the platform audit either, so write it down as above.
+
+Do it once every host is on a version without that login. Do it again after an administrator has left their last tenant,
+and after you have let somebody back in whose grant was `REVOKED`: they may still have theirs from before.
 
 ## Look It Up
 

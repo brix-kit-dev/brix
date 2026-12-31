@@ -16,12 +16,10 @@
 package io.brix.platform.identity.enums;
 
 /**
- * Platform administrator roles allowed by the v2.0 super-admin model.
+ * The roles of a platform grant.
  *
- * <p>The MVP intentionally keeps only two roles: the formal platform super
- * administrator and the passwordless bootstrap anchor. Additional historical
- * roles are removed by migration and must not be reintroduced without an SSoT
- * revision.</p>
+ * <p>There is one. The bootstrap is a kind of session, not a role (super-admin §3.3), and another role needs a revision of
+ * the SSoT.</p>
  *
  * @author Brix Platform Team
  * @since 3.2.0
@@ -29,10 +27,7 @@ package io.brix.platform.identity.enums;
 public enum PlatformAdminRole {
 
     /** Formal platform super administrator. */
-    PLATFORM_SUPER_ADMIN("Platform Super Administrator", "Formal platform super administrator", 100),
-
-    /** Passwordless bootstrap anchor used only during first-admin setup. */
-    BOOTSTRAP("Bootstrap", "Passwordless first-admin setup anchor", 10);
+    PLATFORM_SUPER_ADMIN("Platform Super Administrator", "Formal platform super administrator", 100);
 
     private final String displayName;
     private final String description;

@@ -56,9 +56,6 @@ public final class IdentityAuditFacts {
     /** Stable reason: the platform bootstrap with the configured setup code. */
     public static final String REASON_BOOTSTRAP = "bootstrap";
 
-    /** Stable reason: the first formal platform super administrator completed setup and closed the bootstrap. */
-    public static final String REASON_BOOTSTRAP_COMPLETED = "bootstrap-completed";
-
     /** Stable reason: a platform login with a passkey. */
     public static final String REASON_PASSKEY = "passkey";
 

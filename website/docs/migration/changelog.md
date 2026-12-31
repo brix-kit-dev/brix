@@ -1673,7 +1673,8 @@ All notable changes to Brix Framework are documented here.
     it watches `SUPER_ADMIN_LOGIN_FAILED` instead. The records of before stay.
   - A script cannot sign in as an administrator any more: a passkey needs its owner.
   - The version before brings its login back when a host returns to it, with the passwords, the codes and the locks as
-    they were left. The pages of that login are in the console's static files, so return with those as well.
+    they were left, as long as migration V014 (below) has not run. After V014 it needs a backup of the database from
+    before. The pages of that login are in the console's static files, so return with those as well.
   - To do in a host: take the module `platform-auth-operational` out of its dependencies, and its id
     `platform-auth-flow` out of `brix.runtime-shell.required-operational-modules`: a host that still requires it does
     not start. It is gone, and so are the settings `brix.platform.auth.lockout.*`. `brix.platform.mfa.*` stays: its key
@@ -1710,9 +1711,21 @@ All notable changes to Brix Framework are documented here.
     such as during a backup; then it changes nothing, the host does not start, and it runs again at the next start.
     Meanwhile every request with a token waits as well, also on a host of the version before: update while no backup runs.
   - Nothing reads the columns `email_verified`, `password_must_change`, `failed_login_count` and `locked_until` of
-    `sys_identity` any more; they stay for the version before. No version of the platform with this table has set
-    `password_must_change`. If somebody set it by hand to keep an account out, set its `status` to `DISABLED` before the
-    update: the hosted login no longer stops at that column.
+    `sys_identity` any more. No version of the platform with this table has set `password_must_change`. If somebody set it
+    by hand to keep an account out, set its `status` to `DISABLED` before the update: the hosted login no longer stops at
+    that column.
+  - platform-identity's migration V014 drops these four columns, `idx_sys_identity_locked_until` with the last one, and
+    `idx_sys_identity_status`, which no query uses. A version that has the login with a password does not run on the
+    result: go back to one with a backup of the database from before. V014 waits for its table as V012 does.
+  - The passwords and the authenticator apps with which administrators signed in stay in `sys_identity`. To do after the
+    update: clear them as the runbook `docs/ops/platform-administrators.md` says. Whoever is an employee of a tenant as
+    well keeps theirs, because they sign in there with them.
+  - The code does not know the role `BOOTSTRAP` of a platform grant any more. No version with this table's present
+    migrations has made such a grant. If `SELECT id, identity_id FROM sys_platform_admin WHERE role = 'BOOTSTRAP'` finds
+    one all the same, delete it before the update: the console's list of the administrators does not open while it is
+    there. No new administrator can have the mail address of its account in `sys_identity`.
+    Nothing writes the audit actions `BOOTSTRAP_ADMIN_DEACTIVATED` and `IDENTITY_DISABLED` any more; they stay for old
+    records.
 - **`AuthCapability.hasPermission`, `hasAllPermissions` and `hasAnyPermission`** (multi-tenant T-30 and
   BRX-TENANT-CONTRACT-007; standard-link plan item 19 of 22, D415). They read the caller's token, and a tenant caller's
   token names no permission, so a plugin that asked was told no whatever the caller may do. No plugin asked. In a
@@ -2649,12 +2662,10 @@ All notable changes to Brix Framework are documented here.
   - Before the upgrade, look at `SELECT id, email, locked_until FROM sys_identity WHERE status = 'LOCKED'`. V008 makes
     those with an end (`locked_until`) active, as the version before read them. If an operator locked one of them on
     purpose, empty its `locked_until`: an identity that is `LOCKED` without an end stays as it is.
-  - From then on the status `LOCKED` closes every login, whatever `locked_until` says, until an operator writes another
-    one; nothing but an operator's own SQL writes it. Empty `locked_until` and set `failed_login_count` to 0 in the same
-    statement: the version before reads a lock that has an end as one of the platform login, and so does V008 when it
-    runs again because the host died before its run was recorded; and an account that is active again starts without the
-    failures of before. To end the sessions that are open, too, raise `token_version` by one. An operator who closes an
-    account for good writes the status `DISABLED`, and raises `token_version` as well.
+  - From then on the status `LOCKED` closes every login until an operator writes another one; nothing but an operator's
+    own SQL writes it. To end the sessions that are open, too, raise `token_version` by one. An operator who closes an
+    account for good writes the status `DISABLED`, and raises `token_version` as well. The columns of the older lock,
+    `failed_login_count` and `locked_until`, are gone after V014: leave them out of such a statement.
   - A host built before this change must not run beside one of this version: it locks the whole identity as before, and
     nothing here releases it.
   - The audit action `IDENTITY_LOCKED` keeps its name and now says that the platform console's login was locked; in the

@@ -728,7 +728,9 @@ The scripts are Flyway versioned SQL files (`V1__description.sql`, `V2__...`) on
 the samples keep them in the server artifact. The platform runs them before the plugin starts, and keeps their
 history apart from other plugins'. A script that fails, or that changed after it ran, stops the host, whether the host
 requires the plugin or not. A host whose schema somebody else creates sets `brix.infra.database.migration.enabled` to
-`false`.
+`false`. Whoever runs the scripts then runs each one in a transaction of its own, as the host does, and stops at the
+first that fails, for example with `psql -v ON_ERROR_STOP=1 -1 -f`: some set how long they wait for a lock, and that
+holds only within a transaction.
 
 Give the plugin a directory of its own, and keep it even while it has no script: a host does not start when the location
 is missing. Flyway reads every directory below a location, so a host does not start with a location that takes in

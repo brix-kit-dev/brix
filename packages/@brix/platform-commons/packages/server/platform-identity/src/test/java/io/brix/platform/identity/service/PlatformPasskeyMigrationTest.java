@@ -32,7 +32,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 @EnabledIfEnvironmentVariable(named = "BRIX_P0_POSTGRES_URL", matches = "jdbc:postgresql:.+")
 class PlatformPasskeyMigrationTest {
 
-    /** Of sys_identity, after all of them. */
+    /** Of sys_identity, after V013. */
     private static final String INDEXES = "idx_sys_identity_email_lower, idx_sys_identity_locked_until,"
         + " idx_sys_identity_status, sys_identity_pkey, uk_sys_identity_email";
 
@@ -114,7 +114,7 @@ class PlatformPasskeyMigrationTest {
             + " failed_login_count = 5, locked_until = TIMESTAMPTZ '2999-01-01 00:00:00+00' WHERE id = 1");
         String before = rows();
 
-        database.migrate();
+        database.migrate("13");
 
         assertEquals(before, rows());
         assertEquals(INDEXES, indexes());
@@ -134,7 +134,7 @@ class PlatformPasskeyMigrationTest {
             statement.execute(whatKeepsIt);
             long started = System.nanoTime();
 
-            FlywayException stopped = assertThrows(FlywayException.class, database::migrate);
+            FlywayException stopped = assertThrows(FlywayException.class, () -> database.migrate("13"));
 
             Duration waited = Duration.ofNanos(System.nanoTime() - started);
             assertTrue(stopped.getMessage().contains("55P03"), stopped.getMessage());
@@ -143,7 +143,7 @@ class PlatformPasskeyMigrationTest {
         }
         assertEquals(indexes, indexes(), "nothing has changed");
 
-        database.migrate();
+        database.migrate("13");
 
         assertEquals(INDEXES, indexes());
         assertEquals(before, rows());

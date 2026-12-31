@@ -54,8 +54,7 @@ public final class PlatformPermissions {
      * Role claim of a bootstrap setup session token.
      *
      * <p>Bootstrap is the type and scope of a short-lived setup session, not a platform role
-     * (super-admin §3.3), so it is not in {@link RoleCode}. Matches
-     * {@code io.brix.platform.identity.enums.PlatformAdminRole.BOOTSTRAP.name()}.
+     * (super-admin §3.3), so it is not in {@link RoleCode}.
      */
     public static final String BOOTSTRAP_ROLE = "BOOTSTRAP";
 

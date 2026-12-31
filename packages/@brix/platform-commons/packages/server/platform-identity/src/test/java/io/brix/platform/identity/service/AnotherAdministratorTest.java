@@ -177,8 +177,8 @@ class AnotherAdministratorTest {
         administration = administration(mail, Optional.of(this::mail));
         owner = new IdentityAccountCapabilityImpl(identities, administrators, Optional.of(audit.publisher()), calls,
             Optional.empty(), Optional.empty(), null, credentials, new PlatformSetup(links, identities, administrators,
-                credentials, new BootstrapCompletionListener(bootstrap, identities, administrators, links,
-                    audit.publisher()), mail, audit.publisher()),
+                credentials, new BootstrapCompletionListener(bootstrap, identities, administrators, links), mail,
+                audit.publisher()),
             new PlatformAccount(credentials, links, audit.publisher()));
     }
 
@@ -294,6 +294,16 @@ class AnotherAdministratorTest {
 
         assertEquals(Map.of(ACTOR, true, COLLEAGUE, false, identity(NEW), false), havePasskeys("ACTIVE"));
         assertEquals(Map.of(), havePasskeys("REVOKED"), "a page with nobody on it");
+    }
+
+    @Test
+    void whoHasNotSetUpForThePlatformDoesNotCountWhateverTheyHaveAsAnEmployee() throws Exception {
+        assertEquals(2, administrators.countCompletedFormalSuperAdmins());
+        DATABASE.execute("UPDATE sys_platform_admin SET mfa_enabled = FALSE WHERE id = " + COLLEAGUES_GRANT);
+        DATABASE.execute("UPDATE sys_identity SET password_hash = 'hash', mfa_enabled = TRUE, mfa_secret_encrypted ="
+            + " 'encrypted' WHERE id = " + COLLEAGUE);
+
+        assertEquals(1, administrators.countCompletedFormalSuperAdmins());
     }
 
     /** The mail says so: whoever lets the link expire asks the operators for another. */
