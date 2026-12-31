@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RuntimeContextProvider } from '@brix-sdk/runtime-sdk-react';
 import { HostedLoginApp } from './HostedLoginApp';
@@ -10,6 +10,9 @@ import type { HostedSetupRepository } from '../repositories/HostedSetupRepositor
 import type {
   PlatformAccountReply, PlatformAccountRepository, PlatformPasskey,
 } from '../repositories/PlatformAccountRepository';
+
+// Nothing with a role is hidden on this page, and asking jsdom for the style of all that surrounds it takes seconds.
+configure({ defaultHidden: true });
 
 const ORIGIN = 'https://platform.example.test';
 const REQUEST = { challenge: 'Y2hhbGxlbmdl' } as PasskeyRequest;
