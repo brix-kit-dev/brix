@@ -21,6 +21,7 @@ import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 import CloseIcon from '@mui/icons-material/Close';
 import type { DrawerProps } from '@brix-sdk/runtime-sdk-api-web';
+import { testIdOf } from './MuiModal';
 
 const WIDTH = { default: 378, large: 736 };
 const HEIGHT = { default: 256, large: 400 };
@@ -71,11 +72,11 @@ export const MuiDrawer: FC<DrawerProps> = ({
           }
         },
       })}
-      data-testid={testId}
       sx={{ zIndex }}
       slotProps={{
         transition: { onEntered: () => afterOpenChange?.(true), onExited: () => afterOpenChange?.(false) },
         paper: {
+          ...testIdOf(testId),
           role: 'dialog',
           'aria-labelledby': title ? titleId : undefined,
           className,

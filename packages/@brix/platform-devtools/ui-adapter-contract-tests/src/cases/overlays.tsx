@@ -183,6 +183,20 @@ const sharedCases: readonly ContractCase[] = OVERLAYS.flatMap(({ member, draw })
 
 const modalCases: readonly ContractCase[] = [
   {
+    name: 'Modal: its test id is on the dialog itself',
+    run: (ui) => {
+      show(ui, <ui.Modal open title="Delete" onClose={vi.fn()} data-testid="it" />);
+      expect(screen.getByTestId('it')).toBe(screen.getByRole('dialog', { name: 'Delete' }));
+    },
+  },
+  {
+    name: 'Drawer: its test id is on the dialog itself',
+    run: (ui) => {
+      show(ui, <ui.Drawer open title="Filter" onClose={vi.fn()} data-testid="it" />);
+      expect(screen.getByTestId('it')).toBe(screen.getByRole('dialog', { name: 'Filter' }));
+    },
+  },
+  {
     name: 'Modal: its own buttons confirm and cancel',
     run: (ui) => {
       const [close, confirm, cancel] = [vi.fn(), vi.fn(), vi.fn()];

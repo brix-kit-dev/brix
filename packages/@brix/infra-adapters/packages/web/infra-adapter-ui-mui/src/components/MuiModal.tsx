@@ -28,6 +28,9 @@ import { MuiButton } from './MuiButton';
 /** 444, 600 and 900 pixels. */
 const MAX_WIDTH = { small: 'xs', medium: 'sm', large: 'md', fullscreen: false } as const;
 
+/** The test id belongs to the element with the role and the focus; the one around it covers the whole page. */
+export const testIdOf = (testId: string | undefined) => ({ 'data-testid': testId });
+
 /** What is left beside a dialog: MUI leaves 32 px on each side, too much of a phone. */
 const ON_A_PHONE = (theme: Theme) => ({
   [theme.breakpoints.down('sm')]: { margin: '16px', width: 'calc(100% - 32px)', maxHeight: 'calc(100% - 32px)' },
@@ -71,11 +74,11 @@ export const MuiModal: FC<ModalProps> = ({
       fullScreen={fullScreen}
       fullWidth={!fullScreen}
       maxWidth={MAX_WIDTH[size]}
-      data-testid={testId}
       sx={centered ? undefined : { '& .MuiDialog-container': { alignItems: 'flex-start' } }}
       slotProps={{
         transition: { onEntered: () => afterOpen?.(), onExited: () => afterClose?.() },
         paper: {
+          ...testIdOf(testId),
           className,
           style: { ...(width === undefined ? undefined : { width, maxWidth: 'calc(100% - 32px)' }), ...style },
           sx: fullScreen ? undefined : ON_A_PHONE,
