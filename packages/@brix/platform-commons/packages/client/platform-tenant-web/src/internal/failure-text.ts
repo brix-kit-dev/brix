@@ -11,19 +11,37 @@ const BY_STATUS: Readonly<Record<number, string>> = {
   429: '请求太多了。请等一分钟再试。',
 };
 
+/** The message of an answer that nobody has put into words. */
+const BARE_STATUS = /^HTTP \d{3}\b/;
+
 /**
  * What went wrong, for whoever reads the page, in the words of the platform console. The code and the trace number
- * behind it are for the operators, who find the call with them.
+ * behind it are for the operators, who find the call with them. What the console itself has said of the failure stays:
+ * it knows more, such as that the session is another one by now.
+ *
+ * @param own what this page says of a code that it knows
+ * @param unclear what it says of a change when nobody knows whether it has been done: no answer came, or the server
+ *                failed and does not say
  */
-export function failureText(failure: unknown): string {
-  const { name, status = 0, response } = (failure ?? {}) as { name?: string; status?: number; response?: unknown };
+export function failureText(
+  failure: unknown, own: Readonly<Record<string, string>> = {}, unclear?: string,
+): string {
+  const { name, message = '', status = 0, response } = (failure ?? {}) as {
+    name?: string; message?: string; status?: number; response?: unknown;
+  };
   if (name !== 'HttpError') {
-    return SERVER_FAILED;
+    return unclear ?? SERVER_FAILED;
   }
   if (status === 0) {
-    return '服务器没有回答。请先刷新页面，再试一次。';
+    return unclear ?? '服务器没有回答。请先刷新页面，再试一次。';
   }
   const { errorCode, traceId } = (response ?? {}) as { errorCode?: string; traceId?: string };
-  const words = BY_STATUS[status] ?? (status >= 500 ? SERVER_FAILED : '服务器没有接受这个请求。');
+  const failed = status >= 500;
+  const known = errorCode === undefined ? undefined : own[errorCode];
+  if (known && !failed) {
+    return known;
+  }
+  const words = known ?? (failed ? unclear : undefined)
+    ?? (BARE_STATUS.test(message) ? BY_STATUS[status] ?? (failed ? SERVER_FAILED : '服务器没有接受这个请求。') : message);
   return `${words}（${errorCode ?? `HTTP ${status}`}${traceId ? `，追踪号 ${traceId}` : ''}）`;
 }

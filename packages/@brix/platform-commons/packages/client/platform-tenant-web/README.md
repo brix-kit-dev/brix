@@ -23,7 +23,11 @@ import { createPlatformTenantMenuSnapshot, createPlatformTenantRouteSnapshot } f
 | Address | Page | Permission |
 | --- | --- | --- |
 | `/tenant` | Home: who is signed in, and for which tenant | `tenant:profile:read` |
-| `/tenant/members` | The members of the tenant, from `GET /api/tenant/members`; a plain member sees only themselves | `tenant:member:read` |
+| `/tenant/members` | The members of the tenant, from `GET /api/tenant/members`; a plain member sees only themselves. Below them the invitations that nobody has accepted yet, for whoever holds `tenant:member:invite` | `tenant:member:read` |
+
+Whoever holds `tenant:member:invite` can invite a colleague there, send an invitation again and take it back
+(`/api/tenant/member-invitations`). The role of an owner, and the invitations that give it, are for holders of
+`tenant:owner:transfer`. What somebody may not do is not offered to them; the server refuses it in any case.
 
 ## FIRST_OWNER invitations
 

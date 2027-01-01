@@ -3,63 +3,22 @@
  * Licensed under the Apache License, Version 2.0 (the "License");
  */
 
-import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { PaginationProps, TableColumn, TableProps } from '@brix-sdk/runtime-sdk-api-web';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import type { TenantMemberDto, TenantMemberPageDto } from '../types';
 import { TenantMemberPage } from './TenantMemberPage';
+import { lines, press, refused, ui } from './test-ui';
 
 const request = vi.hoisted(() => vi.fn());
 
-interface ButtonProps { children: ReactNode; onClick?: () => void; disabled?: boolean }
-interface ChildrenProps { children?: ReactNode }
-
-function Table({ columns, dataSource, rowKey, emptyText }: TableProps) {
-  const rows = dataSource as Record<string, unknown>[];
-  return (
-    <table>
-      <thead><tr>{columns.map((column) => <th key={column.key}>{column.title}</th>)}</tr></thead>
-      <tbody>
-        {rows.length === 0 ? <tr><td>{emptyText}</td></tr> : null}
-        {rows.map((row, index) => (
-          <tr key={String(row[rowKey as string])}>
-            {columns.map((column: TableColumn) => <td key={column.key}>{column.render?.(undefined, row, index)}</td>)}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-function Pagination({ current, total, pageSize = 10, onChange }: PaginationProps) {
-  return (
-    <nav aria-label={`第 ${current} 页，共 ${Math.ceil(total / pageSize)} 页`}>
-      <button type="button" onClick={() => onChange?.(current + 1)}>下一页</button>
-    </nav>
-  );
-}
-
 vi.mock('@brix-sdk/runtime-sdk-react', async (original) => ({
   ...(await original<typeof import('@brix-sdk/runtime-sdk-react')>()),
+  useAuth: () => ({ hasPermission: () => false }),
   useHttp: () => http,
   useUI: () => ui,
 }));
 
 const http = { request };
-const ui = {
-  Alert: ({ children }: ChildrenProps) => <div role="alert">{children}</div>,
-  Button: ({ children, onClick, disabled }: ButtonProps) => (
-    <button type="button" onClick={onClick} disabled={disabled}>{children}</button>
-  ),
-  Card: ({ children }: ChildrenProps) => <section>{children}</section>,
-  Pagination,
-  Skeleton: () => <div role="progressbar" aria-label="正在读取" />,
-  Stack: ({ children }: ChildrenProps) => <div>{children}</div>,
-  Table,
-  Tag: ({ children }: ChildrenProps) => <b>{children}</b>,
-  Typography: ({ children }: ChildrenProps) => <p>{children}</p>,
-};
 
 const owner: TenantMemberDto = {
   memberId: '7', email: 'owner@example.test', memberType: 'OWNER', status: 'ACTIVE', joinedAt: '2027-01-01T04:00:00Z', self: true,
@@ -70,10 +29,6 @@ const colleague: TenantMemberDto = {
 const page = (over: Partial<TenantMemberPageDto> = {}) => ({
   data: { scope: 'TENANT', items: [owner, colleague], page: 1, size: 20, total: 2, ...over },
 });
-
-const lines = (): string[] => screen.getAllByRole('row').slice(1)
-  .map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent).join(' | '));
-const press = (name: string): void => { fireEvent.click(screen.getByRole('button', { name })); };
 
 describe('TenantMemberPage', () => {
   afterEach(() => {
@@ -148,10 +103,7 @@ describe('TenantMemberPage', () => {
   });
 
   it('says in Chinese what went wrong, with what the operators look for, and tries again', async () => {
-    const failure = Object.assign(new Error('HTTP 503'), {
-      name: 'HttpError', status: 503, response: { errorCode: 'persistence.unavailable', traceId: 'abc' },
-    });
-    request.mockRejectedValueOnce(failure).mockResolvedValueOnce(page());
+    request.mockRejectedValueOnce(refused(503, 'persistence.unavailable')).mockResolvedValueOnce(page());
     render(<TenantMemberPage />);
 
     expect((await screen.findByRole('alert')).textContent)

@@ -27,7 +27,8 @@ All notable changes to Brix Framework are documented here.
   - The manifest of platform-tenant requires `TenantMemberService`, which the plugin's own auto-configuration makes. A host
     that registers capabilities by hand registers this one, too, or the plugin does not start.
 - **The staff of a tenant can invite colleagues, send an invitation again and take it back** (multi-tenant §5.5, §5.7
-  and §9.8.2). The hosted page does not accept such an invitation yet, so nothing in the staff console sends one.
+  and §9.8.2). The page `/tenant/members` of the staff console does it for whoever holds the permissions. The hosted page
+  does not accept such an invitation yet.
   - `GET /api/tenant/member-invitations` needs `tenant:member:read` and answers the invitations that nobody has accepted
     yet, the newest on top, in pages like the members. Each is `PENDING`, or `EXPIRED` once its link has run out.
     Whoever may read only their own record gets an empty page.

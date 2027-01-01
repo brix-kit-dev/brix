@@ -5,20 +5,41 @@
 
 /**
  * @file Members of the tenant
- * @description Who belongs to the tenant, with their role and whether they are in use (multi-tenant §11.3). The server
- * names everybody to an owner or an administrator, and a plain member only to themselves.
+ * @description Who belongs to the tenant, with their role and whether they are in use, and who has been invited to it
+ * (multi-tenant §11.3). The server names everybody to an owner or an administrator, and a plain member only to
+ * themselves. What somebody may not do is not offered to them, and the server refuses it whatever this page shows.
  */
 
-import { useUI } from '@brix-sdk/runtime-sdk-react';
+import { useState } from 'react';
+import { useAuth, useUI } from '@brix-sdk/runtime-sdk-react';
 import type { TableColumn } from '@brix-sdk/runtime-sdk-api-web';
+import { useMemberInvitations } from '../hooks/useMemberInvitations';
 import { useTenantMembers } from '../hooks/useTenantMembers';
 import { failureText } from '../internal/failure-text';
 import { memberStatusLabel, memberTypeLabel } from '../internal/member-labels';
-import type { TenantMemberDto } from '../types';
+import type { MemberInvitationDto, TenantMemberDto } from '../types';
+import { InvitationChangeDialog } from './InvitationChangeDialog';
+import { InviteMemberDialog } from './InviteMemberDialog';
+import { MemberInvitationList } from './MemberInvitationList';
+
+/** The dialog that is open. */
+type Doing =
+  | { readonly change: 'invite' }
+  | { readonly change: 'resend' | 'revoke'; readonly invitation: MemberInvitationDto };
 
 export function TenantMemberPage() {
   const { Alert, Button, Card, Pagination, Skeleton, Stack, Table, Tag, Typography } = useUI();
+  const { hasPermission } = useAuth();
+  const mayInvite = hasPermission('tenant:member:invite');
+  const mayAppointOwners = hasPermission('tenant:owner:transfer');
   const { loading, render, goTo, refresh } = useTenantMembers();
+  const invitations = useMemberInvitations(mayInvite);
+  const [doing, setDoing] = useState<Doing | null>(null);
+
+  function refreshBoth(): void {
+    void refresh();
+    void invitations.refresh();
+  }
 
   const columns: TableColumn<TenantMemberDto>[] = [
     {
@@ -54,7 +75,10 @@ export function TenantMemberPage() {
     <Stack spacing={16} style={{ padding: 24, maxWidth: 1100 }}>
       <Stack direction="row" spacing={16} align="center" justify="space-between">
         <Typography variant="h5" component="h1">成员</Typography>
-        <Button variant="secondary" loading={loading} disabled={loading} onClick={() => void refresh()}>刷新</Button>
+        <Stack direction="row" spacing={8}>
+          <Button variant="secondary" loading={loading} disabled={loading} onClick={refreshBoth}>刷新</Button>
+          {mayInvite ? <Button onClick={() => setDoing({ change: 'invite' })}>邀请同事</Button> : null}
+        </Stack>
       </Stack>
       {render((members) => (
         <Stack spacing={16}>
@@ -86,6 +110,27 @@ export function TenantMemberPage() {
           </Alert>
         ),
       })}
+      {mayInvite ? (
+        <MemberInvitationList
+          invitations={invitations}
+          mayAppointOwners={mayAppointOwners}
+          onChange={(change, invitation) => setDoing({ change, invitation })}
+        />
+      ) : null}
+      {doing?.change === 'invite' ? (
+        <InviteMemberDialog
+          mayAppointOwners={mayAppointOwners}
+          onTried={() => void invitations.refresh()}
+          onClose={() => setDoing(null)}
+        />
+      ) : null}
+      {doing && doing.change !== 'invite' ? (
+        <InvitationChangeDialog
+          {...doing}
+          onTried={() => void invitations.refresh()}
+          onClose={() => setDoing(null)}
+        />
+      ) : null}
     </Stack>
   );
 }

@@ -13,4 +13,5 @@ export const PLATFORM_TENANT_ROUTES = Object.freeze({
 /** The tenant owner's endpoints that the staff console calls, below the address of the API. */
 export const PLATFORM_TENANT_API = Object.freeze({
   MEMBERS: '/tenant/members',
+  MEMBER_INVITATIONS: '/tenant/member-invitations',
 } as const);

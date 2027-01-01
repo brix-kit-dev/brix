@@ -6,8 +6,8 @@
 import { describe, expect, it } from 'vitest';
 import { failureText } from './failure-text';
 
-const answered = (status: number, response?: unknown) => (
-  Object.assign(new Error(`HTTP ${status}`), { name: 'HttpError', status, response }));
+const answered = (status: number, response?: unknown, message = `HTTP ${status}`) => (
+  Object.assign(new Error(message), { name: 'HttpError', status, response }));
 
 describe('failureText', () => {
   it('says what somebody can do about it', () => {
@@ -17,6 +17,26 @@ describe('failureText', () => {
     expect(failureText(answered(429))).toBe('请求太多了。请等一分钟再试。（HTTP 429）');
     expect(failureText(answered(500))).toBe('服务器没有做成。请稍后再试。（HTTP 500）');
     expect(failureText(answered(400))).toBe('服务器没有接受这个请求。（HTTP 400）');
+  });
+
+  it('leaves the words of the console as they are, which knows more', () => {
+    expect(failureText(answered(403, { errorCode: 'BFF_CSRF_REJECTED' }, '登录已经换过，这次的改动没有保存。请刷新页面再试。')))
+      .toBe('登录已经换过，这次的改动没有保存。请刷新页面再试。（BFF_CSRF_REJECTED）');
+  });
+
+  it('takes the words of the page for the codes that it knows', () => {
+    const own = { taken: '已经有了。', broken: '寄不出去。' };
+
+    expect(failureText(answered(409, { errorCode: 'taken', traceId: 't-1' }), own)).toBe('已经有了。');
+    expect(failureText(answered(503, { errorCode: 'broken', traceId: 't-1' }), own, '不知道。'), 'the operators look for it')
+      .toBe('寄不出去。（broken，追踪号 t-1）');
+  });
+
+  it('says of a change that nobody knows, when nobody does', () => {
+    expect(failureText(answered(0), {}, '不知道。')).toBe('不知道。');
+    expect(failureText(answered(500, { errorCode: 'x' }, '暂时不可用，请稍后再试。'), {}, '不知道。')).toBe('不知道。（x）');
+    expect(failureText(new TypeError('x is not a function'), {}, '不知道。')).toBe('不知道。');
+    expect(failureText(answered(400), {}, '不知道。')).toBe('服务器没有接受这个请求。（HTTP 400）');
   });
 
   it('has no code to show when nobody answered', () => {
