@@ -173,6 +173,17 @@ export const navigationCases: readonly ContractCase[] = [
     },
   },
   {
+    name: 'Tabs: another one opens when the one that was open is closed',
+    run: (ui) => {
+      const tabs = (...keys: string[]) => <ui.Tabs items={keys.map((key) => ({ key, label: key, children: `Panel of ${key}` }))} />;
+      const page = show(ui, tabs('One', 'Two'));
+      click(screen.getByRole('tab', { name: 'Two' }));
+      page.rerender(tabs('One'));
+      expect(screen.getByRole('tab', { selected: true }).textContent).toBe('One');
+      expect(isShown(screen.getByText('Panel of One'))).toBe(true);
+    },
+  },
+  {
     name: 'Breadcrumb: shows the way as links, and where the user is',
     run: (ui) => {
       const home = vi.fn();

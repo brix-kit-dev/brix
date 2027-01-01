@@ -13,401 +13,144 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-/**
- * @file MUI Tabs Component Implementation
- * @description Material UI implementation of the Tabs navigation component
- * @module @brix-sdk/infra-adapter-ui-mui/components/MuiTabs
- * @version 1.0.0
- *
- * [Architectural Constraints - v3.0.8 Blueprint / Constraint 9]
- * - Implements UIAdapter contract for Tabs component
- * - Maps MUI Tabs API to unified BrixUI interface
- * - All tab components must be obtained via useUI() hook
- *
- * @example
- * ```tsx
- * import { useUI } from '@brix-sdk/runtime-sdk-api-web';
- *
- * function SettingsTabs() {
- *   const { Tabs } = useUI();
- *
- *   return (
- *     <Tabs
- *       items={[
- *         { key: 'general', label: 'General', children: <GeneralSettings /> },
- *         { key: 'security', label: 'Security', children: <SecuritySettings /> },
- *       ]}
- *     />
- *   );
- * }
- * ```
- */
-
-import React, { type FC, useState, useCallback, useMemo } from 'react';
-import Tabs from '@mui/material/Tabs';
-import Tab from '@mui/material/Tab';
+import { useId, useState, type FC, type KeyboardEvent, type ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import IconButton from '@mui/material/IconButton';
-import CloseIcon from '@mui/icons-material/Close';
+import Tab from '@mui/material/Tab';
+import Tabs from '@mui/material/Tabs';
 import AddIcon from '@mui/icons-material/Add';
-import type {
-  TabsProps,
-  TabPaneProps,
-  TabPosition,
-} from '@brix-sdk/runtime-sdk-api-web';
-import type { ComponentSize } from '@brix-sdk/runtime-sdk-api-web';
+import CloseIcon from '@mui/icons-material/Close';
+import type { ComponentSize, TabItem, TabPaneProps, TabPosition, TabsProps } from '@brix-sdk/runtime-sdk-api-web';
+import { MuiIcon } from '../icons/MuiIcon';
+import { entriesOf, useOpened } from '../internal/panels';
 
-/**
- * Size to Tab Height Mapping
- */
-const SIZE_MAP: Record<ComponentSize, number> = {
-  small: 36,
-  medium: 48,
-  large: 56,
+type Entry = TabItem & Pick<TabPaneProps, 'style' | 'className'>;
+
+const HEIGHT: Record<ComponentSize, number> = { small: 36, medium: 48, large: 56 };
+const DIRECTION = { top: 'column', bottom: 'column-reverse', left: 'row', right: 'row-reverse' } as const;
+/** The side of the bar where its line to the panel is. */
+const LINE: Record<TabPosition, string> = { top: 'borderBottom', bottom: 'borderTop', left: 'borderRight', right: 'borderLeft' };
+const CARD = {
+  '& .MuiTabs-indicator': { display: 'none' },
+  '& .MuiTab-root': { border: 1, borderColor: 'divider', borderBottom: 0, borderRadius: '8px 8px 0 0', mr: '2px' },
+  '& .MuiTab-root.Mui-selected': { bgcolor: 'background.paper' },
 };
 
-/**
- * Tab Orientation Mapping
- */
-const ORIENTATION_MAP: Record<TabPosition, 'horizontal' | 'vertical'> = {
-  top: 'horizontal',
-  bottom: 'horizontal',
-  left: 'vertical',
-  right: 'vertical',
-};
-
-/**
- * Extra content of the tab bar by its side: what is given without a side stands at the end.
- */
-function extraContentBySide(
-  content: TabsProps['tabBarExtraContent']
-): { left?: React.ReactNode; right?: React.ReactNode } {
-  if (content && typeof content === 'object' && ('left' in content || 'right' in content)) {
-    return content;
-  }
-  return { right: content as React.ReactNode };
+function sides(content: TabsProps['tabBarExtraContent']): { left?: ReactNode; right?: ReactNode } {
+  return content && typeof content === 'object' && ('left' in content || 'right' in content) ? content : { right: content as ReactNode };
 }
 
-/**
- * Tab Panel Content Component
- */
-interface TabPanelProps {
-  children?: React.ReactNode;
-  value: string;
-  activeKey: string;
-  forceRender?: boolean;
-}
+/** MUI gives everything in its bar the properties of a tab, which a button does not take. */
+const CloseTab: FC<{ value: string; label: string; onPress(): void }> = ({ label, onPress }) => (
+  <IconButton size="small" aria-label={label} onClick={onPress} sx={{ alignSelf: 'center', zIndex: 1, width: 24, height: 24, ml: '-32px', mr: 1 }}>
+    <CloseIcon sx={{ fontSize: 16 }} />
+  </IconButton>
+);
 
-const TabPanel: FC<TabPanelProps> = ({
-  children,
-  value,
-  activeKey,
-  forceRender = false,
-}) => {
-  const isActive = value === activeKey;
-
-  // If not force render and not active, don't render content
-  if (!forceRender && !isActive) {
-    return null;
-  }
-
-  return (
-    <Box
-      role="tabpanel"
-      hidden={!isActive}
-      id={`tabpanel-${value}`}
-      aria-labelledby={`tab-${value}`}
-      sx={{ display: isActive ? 'block' : 'none' }}
-    >
-      {children}
-    </Box>
-  );
-};
-
-/**
- * MUI Tabs Component
- *
- * Material UI implementation of the UIAdapter Tabs interface.
- * Provides tabbed navigation with support for items array,
- * editable tabs, and vertical orientation.
- *
- * **Features:**
- * - Three tab types: line, card, editable-card
- * - Four positions: top, right, bottom, left
- * - Controlled and uncontrolled modes
- * - Tab item icons, disabled state
- * - Editable mode with add/remove
- *
- * @param props - TabsProps from UIAdapter contract
- * @returns React element
- */
 export const MuiTabs: FC<TabsProps> = ({
   activeKey,
   defaultActiveKey,
   items = [],
   type = 'line',
-  size = 'medium',
   tabPosition = 'top',
+  size = 'medium',
   centered = false,
-  tabBarGutter,
-  tabBarExtraContent,
   destroyInactiveTabPane = false,
+  tabBarExtraContent,
+  tabBarGutter,
   onChange,
   onEdit,
-  className,
+  onTabClick,
   style,
+  className,
+  'data-testid': testId,
+  children,
 }) => {
-  // Handle controlled vs uncontrolled mode
-  const [internalActiveKey, setInternalActiveKey] = useState<string>(
-    defaultActiveKey || (items[0]?.key ?? '')
-  );
+  const id = useId();
+  const [ownKey, setOwnKey] = useState(defaultActiveKey);
+  const entries: Entry[] = [
+    ...items,
+    ...entriesOf<TabPaneProps>(children).map(({ tab, ...pane }) => ({ ...pane, label: tab })),
+  ];
+  const has = (key: string | undefined): boolean => entries.some((entry) => entry.key === key);
+  // Without a word from the page another tab opens when the one that was open is closed.
+  const wanted = activeKey ?? (has(ownKey) ? ownKey : entries.find((entry) => !entry.disabled)?.key);
+  const active = has(wanted) ? wanted : undefined;
+  const opened = useOpened(active === undefined ? [] : [active]);
 
-  const currentActiveKey = activeKey ?? internalActiveKey;
-
-  /**
-   * Handle tab change
-   */
-  const handleChange = useCallback(
-    (_event: React.SyntheticEvent, newValue: string) => {
-      if (!activeKey) {
-        setInternalActiveKey(newValue);
-      }
-      onChange?.(newValue);
-    },
-    [activeKey, onChange]
-  );
-
-  /**
-   * Handle tab close (for editable-card type)
-   */
-  const handleClose = useCallback(
-    (key: string) => (event: React.MouseEvent) => {
-      event.stopPropagation();
-      onEdit?.(key, 'remove');
-    },
-    [onEdit]
-  );
-
-  /**
-   * Handle add tab
-   */
-  const handleAdd = useCallback(() => {
-    onEdit?.('', 'add');
-  }, [onEdit]);
-
-  /**
-   * Get tab variant styling based on type
-   */
-  const getTabVariant = useMemo(() => {
-    switch (type) {
-      case 'card':
-      case 'editable-card':
-        return {
-          '& .MuiTabs-indicator': {
-            display: 'none',
-          },
-          '& .MuiTab-root': {
-            border: '1px solid',
-            borderColor: 'divider',
-            borderBottom: 'none',
-            borderRadius: '8px 8px 0 0',
-            marginRight: '2px',
-            minHeight: SIZE_MAP[size],
-            '&.Mui-selected': {
-              bgcolor: 'background.paper',
-              borderBottomColor: 'background.paper',
-            },
-          },
-        };
-      case 'line':
-      default:
-        return {
-          '& .MuiTab-root': {
-            minHeight: SIZE_MAP[size],
-          },
-        };
-    }
-  }, [type, size]);
-
-  /**
-   * Build flex direction based on tab position
-   */
-  const getFlexDirection = (): 'column' | 'column-reverse' | 'row' | 'row-reverse' => {
-    switch (tabPosition) {
-      case 'bottom':
-        return 'column-reverse';
-      case 'left':
-        return 'row';
-      case 'right':
-        return 'row-reverse';
-      case 'top':
-      default:
-        return 'column';
-    }
-  };
-
-  const orientation = ORIENTATION_MAP[tabPosition];
-  const isVertical = orientation === 'vertical';
-
-  const extra = extraContentBySide(tabBarExtraContent);
-
-  // Determine if any items have panel content to render
-  const hasPanelContent = items.some((item) => item.children != null);
+  const vertical = tabPosition === 'left' || tabPosition === 'right';
+  const extra = sides(tabBarExtraContent);
+  const hasPanels = entries.some((entry) => entry.children !== undefined && entry.children !== null);
+  const draws = (entry: Entry): boolean => hasPanels && (entry.key === active || Boolean(entry.forceRender) || (!destroyInactiveTabPane && opened.has(entry.key)));
+  const canClose = (entry: Entry): boolean => type === 'editable-card' && entry.closable !== false && !entry.disabled;
 
   return (
-    <Box
-      className={className}
-      style={style}
-      sx={{
-        display: 'flex',
-        flexDirection: getFlexDirection(),
-        // Only take full width when rendering tab panels; navigation-only mode uses natural width
-        ...(hasPanelContent && { width: '100%' }),
-        height: isVertical ? '100%' : 'auto',
-      }}
-    >
-      {/* Tab Bar */}
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          borderBottom: !isVertical && tabPosition === 'top' ? 1 : 0,
-          borderTop: !isVertical && tabPosition === 'bottom' ? 1 : 0,
-          borderRight: isVertical && tabPosition === 'left' ? 1 : 0,
-          borderLeft: isVertical && tabPosition === 'right' ? 1 : 0,
-          borderColor: 'divider',
-        }}
-      >
-        {/* Extra content at start */}
+    <Box style={style} className={className} data-testid={testId} sx={{ display: 'flex', flexDirection: DIRECTION[tabPosition], minWidth: 0 }}>
+      <Box sx={{ display: 'flex', flexDirection: vertical ? 'column' : 'row', alignItems: 'center', minWidth: 0, [LINE[tabPosition]]: 1, borderColor: 'divider' }}>
         {extra.left && <Box sx={{ px: 1 }}>{extra.left}</Box>}
-
         <Tabs
-          value={currentActiveKey}
-          onChange={handleChange}
-          orientation={orientation}
-          centered={centered && !isVertical}
-          variant="scrollable"
-          scrollButtons="auto"
+          value={active ?? false}
+          onChange={(_event, key: string) => {
+            setOwnKey(key);
+            onChange?.(key);
+          }}
+          orientation={vertical ? 'vertical' : 'horizontal'}
+          variant={centered ? 'standard' : 'scrollable'}
+          centered={centered && !vertical}
           sx={{
             flex: 1,
-            minHeight: SIZE_MAP[size],
-            ...(tabBarGutter && {
-              '& .MuiTab-root': {
-                marginRight: `${tabBarGutter}px`,
-              },
-            }),
-            ...getTabVariant,
+            minWidth: 0,
+            minHeight: HEIGHT[size],
+            ...(type !== 'line' && CARD),
+            '& .MuiTab-root + .MuiTab-root': { ml: tabBarGutter === undefined ? undefined : `${tabBarGutter}px` },
           }}
         >
-          {items.map((item) => (
+          {entries.flatMap((entry) => [
             <Tab
-              key={item.key}
-              value={item.key}
-              label={
-                <Box
-                  sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 0.5,
-                  }}
-                >
-                  {item.label}
-                  {type === 'editable-card' && item.closable !== false && (
-                    <IconButton
-                      size="small"
-                      onClick={handleClose(item.key)}
-                      sx={{
-                        p: 0.25,
-                        ml: 0.5,
-                        '&:hover': {
-                          bgcolor: 'action.hover',
-                        },
-                      }}
-                    >
-                      <CloseIcon fontSize="small" sx={{ fontSize: 14 }} />
-                    </IconButton>
-                  )}
-                </Box>
-              }
-              disabled={item.disabled}
-              id={`tab-${item.key}`}
-              aria-controls={`tabpanel-${item.key}`}
-            />
-          ))}
+              key={entry.key}
+              value={entry.key}
+              label={entry.label}
+              icon={entry.icon ? <MuiIcon name={entry.icon} size="small" /> : undefined}
+              iconPosition="start"
+              disabled={entry.disabled}
+              id={`${id}-${entry.key}`}
+              aria-controls={draws(entry) ? `${id}-${entry.key}-panel` : undefined}
+              onClick={() => onTabClick?.(entry.key)}
+              onKeyDown={canClose(entry) ? (event: KeyboardEvent) => event.key === 'Delete' && onEdit?.(entry.key, 'remove') : undefined}
+              sx={{ minHeight: HEIGHT[size], textTransform: 'none', pr: canClose(entry) ? 5 : undefined }}
+            />,
+            ...(canClose(entry) ? [(
+              <CloseTab
+                key={`close ${entry.key}`}
+                value={`close ${entry.key}`}
+                label={typeof entry.label === 'string' ? `Close ${entry.label}` : 'Close'}
+                onPress={() => onEdit?.(entry.key, 'remove')}
+              />
+            )] : []),
+          ])}
         </Tabs>
-
-        {/* Add button for editable-card */}
-        {type === 'editable-card' && (
-          <IconButton
-            size="small"
-            onClick={handleAdd}
-            sx={{ mx: 1 }}
-            aria-label="Add tab"
-          >
-            <AddIcon />
-          </IconButton>
-        )}
-
-        {/* Extra content at end */}
+        {type === 'editable-card' && <IconButton size="small" aria-label="Add" onClick={() => onEdit?.('', 'add')} sx={{ mx: 1 }}><AddIcon /></IconButton>}
         {extra.right && <Box sx={{ px: 1 }}>{extra.right}</Box>}
       </Box>
-
-      {/* Tab Panels — only rendered when items have content */}
-      {hasPanelContent && (
-      <Box
-        sx={{
-          flex: 1,
-          p: 2,
-        }}
-      >
-        {items.map((item) => (
-          <TabPanel
-            key={item.key}
-            value={item.key}
-            activeKey={currentActiveKey}
-            forceRender={item.forceRender || !destroyInactiveTabPane}
-          >
-            {item.children}
-          </TabPanel>
-        ))}
-      </Box>
-      )}
+      {entries.filter(draws).map((entry) => (
+        <Box
+          key={entry.key}
+          role="tabpanel"
+          id={`${id}-${entry.key}-panel`}
+          aria-labelledby={`${id}-${entry.key}`}
+          hidden={entry.key !== active}
+          style={entry.style}
+          className={entry.className}
+          sx={{ flex: 1, minWidth: 0, p: 2 }}
+        >
+          {entry.children}
+        </Box>
+      ))}
     </Box>
   );
 };
 
-/**
- * MUI TabPane Component
- *
- * Individual tab panel component for declarative Tabs usage.
- * Note: Using items prop on Tabs is recommended over TabPane children.
- *
- * @param props - TabPaneProps from UIAdapter contract
- * @returns React element
- */
-export const MuiTabPane: FC<TabPaneProps> = ({
-  tab,
-  children,
-  disabled = false,
-  closable = true,
-  forceRender = false,
-  className,
-  style,
-}) => {
-  // TabPane is primarily used as a data source for parent Tabs
-  // The actual rendering is handled by MuiTabs
-  return (
-    <Box
-      className={className}
-      style={style}
-      data-tab={tab}
-      data-disabled={disabled}
-      data-closable={closable}
-      data-force-render={forceRender}
-    >
-      {children}
-    </Box>
-  );
-};
+/** A way to write a tab as a component: the Tabs around it read its props and draw it. */
+export const MuiTabPane: FC<TabPaneProps> = ({ children }) => <>{children}</>;
 
 export default MuiTabs;

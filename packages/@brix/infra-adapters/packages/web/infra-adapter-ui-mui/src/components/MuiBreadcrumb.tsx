@@ -13,280 +13,97 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-/**
- * @file MUI Breadcrumb Component Implementation
- * @description Material UI implementation of the Breadcrumb navigation component
- * @module @brix-sdk/infra-adapter-ui-mui/components/MuiBreadcrumb
- * @version 1.0.0
- *
- * [Architectural Constraints - v3.0.8 Blueprint / Constraint 9]
- * - Implements UIAdapter contract for Breadcrumb component
- * - Maps MUI Breadcrumbs API to unified BrixUI interface
- * - All breadcrumb components must be obtained via useUI() hook
- *
- * @example
- * ```tsx
- * import { useUI } from '@brix-sdk/runtime-sdk-api-web';
- *
- * function PageHeader() {
- *   const { Breadcrumb } = useUI();
- *
- *   return (
- *     <Breadcrumb
- *       items={[
- *         { label: 'Home', href: '/' },
- *         { label: 'Products', href: '/products' },
- *         { label: 'Current Product' },
- *       ]}
- *     />
- *   );
- * }
- * ```
- */
-
-import React, { type FC, useCallback } from 'react';
-import MuiBreadcrumbs from '@mui/material/Breadcrumbs';
+import { useState, type FC, type MouseEvent, type ReactNode } from 'react';
+import Breadcrumbs from '@mui/material/Breadcrumbs';
 import Link from '@mui/material/Link';
-import Typography from '@mui/material/Typography';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
-import Box from '@mui/material/Box';
-import NavigateNextIcon from '@mui/icons-material/NavigateNext';
-import HomeIcon from '@mui/icons-material/Home';
+import Typography from '@mui/material/Typography';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import type {
-  BreadcrumbProps,
-  BreadcrumbItem,
-  BreadcrumbMenuItem,
-} from '@brix-sdk/runtime-sdk-api-web';
+import NavigateNextIcon from '@mui/icons-material/NavigateNext';
+import type { BreadcrumbItem, BreadcrumbProps } from '@brix-sdk/runtime-sdk-api-web';
+import { MuiIcon } from '../icons/MuiIcon';
 
-/**
- * Icon Mapping for common breadcrumb icons
- */
-const ICON_MAP: Record<string, React.ReactElement> = {
-  home: <HomeIcon sx={{ fontSize: 18, mr: 0.5 }} />,
-};
+const LINE = { display: 'inline-flex', alignItems: 'center', gap: 0.5 } as const;
 
-/**
- * Breadcrumb Item with Menu Component
- */
-interface BreadcrumbWithMenuProps {
-  item: BreadcrumbItem;
-  isLast: boolean;
-}
+/** A page that answers a press itself keeps the browser from loading another one. */
+const pressed = (onClick: (() => void) | undefined) => onClick && ((event: MouseEvent) => {
+  event.preventDefault();
+  onClick();
+});
 
-const BreadcrumbItemWithMenu: FC<BreadcrumbWithMenuProps> = ({ item, isLast }) => {
-  const [anchorEl, setAnchorEl] = React.useState<null | HTMLElement>(null);
-  const open = Boolean(anchorEl);
+const Crumb: FC<{ item: BreadcrumbItem; current: boolean }> = ({ item, current }) => {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const face: ReactNode = <>{item.icon && <MuiIcon name={item.icon} size="small" />}{item.label}</>;
+  const look = { underline: 'hover', color: current ? 'text.primary' : 'inherit', variant: 'body2', sx: LINE } as const;
+  const here = current ? { 'aria-current': 'page' } as const : undefined;
 
-  const handleClick = useCallback((event: React.MouseEvent<HTMLElement>) => {
-    event.preventDefault();
-    setAnchorEl(event.currentTarget);
-  }, []);
-
-  const handleClose = useCallback(() => {
-    setAnchorEl(null);
-  }, []);
-
-  const handleMenuItemClick = useCallback(
-    (menuItem: BreadcrumbMenuItem) => () => {
-      handleClose();
-      if (menuItem.onClick) {
-        menuItem.onClick();
-      } else if (menuItem.href) {
-        window.location.href = menuItem.href;
-      }
-    },
-    [handleClose]
-  );
-
-  const content = (
-    <Box
-      sx={{
-        display: 'flex',
-        alignItems: 'center',
-        cursor: 'pointer',
-      }}
-      onClick={handleClick}
-    >
-      {item.icon && ICON_MAP[item.icon]}
-      {item.label}
-      <ExpandMoreIcon sx={{ fontSize: 16, ml: 0.25 }} />
-    </Box>
-  );
-
-  return (
-    <>
-      {isLast ? (
-        <Typography
-          color="text.primary"
-          sx={{ display: 'flex', alignItems: 'center' }}
-        >
-          {content}
-        </Typography>
-      ) : (
+  if (item.menu?.length) {
+    return (
+      <>
         <Link
-          component="span"
-          underline="hover"
-          color="inherit"
-          sx={{ display: 'flex', alignItems: 'center' }}
+          {...look}
+          {...here}
+          component="button"
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={anchor !== null}
+          onClick={(event: MouseEvent<HTMLElement>) => setAnchor(event.currentTarget)}
         >
-          {content}
+          {face}
+          <ExpandMoreIcon fontSize="inherit" />
         </Link>
-      )}
-      <Menu
-        anchorEl={anchorEl}
-        open={open}
-        onClose={handleClose}
-        anchorOrigin={{
-          vertical: 'bottom',
-          horizontal: 'left',
-        }}
-        transformOrigin={{
-          vertical: 'top',
-          horizontal: 'left',
-        }}
-      >
-        {item.menu?.map((menuItem) => (
-          <MenuItem
-            key={menuItem.key}
-            onClick={handleMenuItemClick(menuItem)}
-          >
-            {menuItem.icon && ICON_MAP[menuItem.icon]}
-            {menuItem.label}
-          </MenuItem>
-        ))}
-      </Menu>
-    </>
+        <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
+          {item.menu.map((entry) => (
+            <MenuItem
+              key={entry.key}
+              {...(entry.href ? { component: 'a', href: entry.href } : undefined)}
+              onClick={(event) => {
+                setAnchor(null);
+                pressed(entry.onClick)?.(event);
+              }}
+              sx={{ gap: 1 }}
+            >
+              {entry.icon && <MuiIcon name={entry.icon} size="small" />}
+              {entry.label}
+            </MenuItem>
+          ))}
+        </Menu>
+      </>
+    );
+  }
+  if (!current && item.href) {
+    return <Link {...look} href={item.href} onClick={pressed(item.onClick)}>{face}</Link>;
+  }
+  if (!current && item.onClick) {
+    return <Link {...look} component="button" type="button" onClick={pressed(item.onClick)}>{face}</Link>;
+  }
+  return (
+    <Typography {...here} component="span" variant="body2" color={current ? 'text.primary' : 'text.secondary'} sx={LINE}>
+      {face}
+    </Typography>
   );
 };
 
-/**
- * MUI Breadcrumb Component
- *
- * Material UI implementation of the UIAdapter Breadcrumb interface.
- * Provides hierarchical navigation trail with optional dropdown menus.
- *
- * **Features:**
- * - Items array configuration
- * - Custom separator support
- * - Item icons
- * - Dropdown menus for sibling navigation
- * - Max items with collapse
- *
- * @param props - BreadcrumbProps from UIAdapter contract
- * @returns React element
- */
 export const MuiBreadcrumb: FC<BreadcrumbProps> = ({
   items = [],
-  separator,
+  separator = <NavigateNextIcon fontSize="small" />,
   maxItems,
   itemsBeforeCollapse = 1,
   itemsAfterCollapse = 2,
-  className,
-  style,
-}) => {
-  /**
-   * Handle item click
-   */
-  const handleItemClick = useCallback(
-    (item: BreadcrumbItem) => (event: React.MouseEvent) => {
-      if (item.onClick) {
-        event.preventDefault();
-        item.onClick();
-      }
-    },
-    []
-  );
-
-  /**
-   * Render a single breadcrumb item
-   */
-  const renderItem = (item: BreadcrumbItem, index: number) => {
-    const isLast = index === items.length - 1;
-    const key = item.key || `breadcrumb-${index}`;
-
-    // If item has menu, render with dropdown
-    if (item.menu && item.menu.length > 0) {
-      return (
-        <BreadcrumbItemWithMenu
-          key={key}
-          item={item}
-          isLast={isLast}
-        />
-      );
-    }
-
-    // Last item is not a link
-    if (isLast) {
-      return (
-        <Typography
-          key={key}
-          color="text.primary"
-          sx={{ display: 'flex', alignItems: 'center' }}
-        >
-          {item.icon && ICON_MAP[item.icon]}
-          {item.label}
-        </Typography>
-      );
-    }
-
-    // Item with href or onClick
-    if (item.href || item.onClick) {
-      return (
-        <Link
-          key={key}
-          href={item.href || '#'}
-          onClick={handleItemClick(item)}
-          underline="hover"
-          color="inherit"
-          sx={{ display: 'flex', alignItems: 'center' }}
-        >
-          {item.icon && ICON_MAP[item.icon]}
-          {item.label}
-        </Link>
-      );
-    }
-
-    // Plain text item
-    return (
-      <Typography
-        key={key}
-        color="text.secondary"
-        sx={{ display: 'flex', alignItems: 'center' }}
-      >
-        {item.icon && ICON_MAP[item.icon]}
-        {item.label}
-      </Typography>
-    );
-  };
-
-  /**
-   * Get separator element
-   */
-  const getSeparator = () => {
-    if (typeof separator === 'string') {
-      return separator;
-    }
-    if (separator) {
-      return separator;
-    }
-    return <NavigateNextIcon fontSize="small" />;
-  };
-
-  return (
-    <MuiBreadcrumbs
-      className={className}
-      style={style}
-      separator={getSeparator()}
-      maxItems={maxItems}
-      itemsBeforeCollapse={itemsBeforeCollapse}
-      itemsAfterCollapse={itemsAfterCollapse}
-      aria-label="breadcrumb"
-    >
-      {items.map(renderItem)}
-    </MuiBreadcrumbs>
-  );
-};
+  ...props
+}) => (
+  <Breadcrumbs
+    {...props}
+    aria-label="Breadcrumb"
+    separator={separator}
+    maxItems={maxItems}
+    itemsBeforeCollapse={itemsBeforeCollapse}
+    itemsAfterCollapse={itemsAfterCollapse}
+    sx={{ '& li': { display: 'flex' } }}
+  >
+    {items.map((item, index) => <Crumb key={item.key ?? index} item={item} current={index === items.length - 1} />)}
+  </Breadcrumbs>
+);
 
 export default MuiBreadcrumb;

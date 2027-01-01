@@ -13,127 +13,70 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-/**
- * @file MUI MenuItem Component
- * @description Material UI implementation of MenuItemProps from UIAdapter contract.
- *              Individual menu item for custom rendering scenarios.
- * @module @brix-sdk/infra-adapter-ui-mui/components/MuiMenuItem
- * @version 3.1.0
- *
- * [Design Principles]
- * - Standalone menu item for custom menu compositions
- * - Used for dropdown menus and context menus
- * - Supports icon, label, and badge
- *
- * [Architectural Position - v3.0.4 Blueprint]
- * This is an atomic component for custom menu rendering.
- * For standard sidebar navigation, use the Menu component instead.
- */
-
-import type { FC } from 'react';
-import type { MenuItemProps } from '@brix-sdk/runtime-sdk-api-web';
+import type { FC, ReactNode } from 'react';
+import Chip from '@mui/material/Chip';
 import ListItem from '@mui/material/ListItem';
 import ListItemButton from '@mui/material/ListItemButton';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
-import Badge from '@mui/material/Badge';
+import Tooltip from '@mui/material/Tooltip';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import type { MenuItemProps } from '@brix-sdk/runtime-sdk-api-web';
 import { MuiIcon } from '../icons/MuiIcon';
+import { visuallyHidden } from '../internal/visuallyHidden';
+import { MuiBadge } from './MuiBadge';
 
-// ============================================================================
-// Component Implementation
-// ============================================================================
+interface EntryProps extends MenuItemProps {
+  /** Given for a group only: whether the entries inside show. */
+  readonly expanded?: boolean;
+  /** The entries of the group. */
+  readonly children?: ReactNode;
+}
 
-/**
- * MUI MenuItem Component
- *
- * <p>Material UI implementation of MenuItemProps from UIAdapter contract.
- * Provides a standalone menu item for custom menu compositions like
- * dropdown menus and context menus.</p>
- *
- * <h3>Features:</h3>
- * <ul>
- *   <li>Icon support via MuiIcon</li>
- *   <li>Badge count display</li>
- *   <li>Selected state styling</li>
- *   <li>Disabled state support</li>
- *   <li>Depth-based indentation</li>
- * </ul>
- *
- * <h3>Usage Context:</h3>
- * <p>This component is for custom menu rendering. For standard sidebar
- * navigation with submenus, use the Menu component which handles
- * the full menu hierarchy internally.</p>
- *
- * @example
- * ```tsx
- * // Custom dropdown menu
- * const { MenuItem } = useUI();
- *
- * <MenuItem
- *   item={{ key: 'profile', label: 'My Profile', icon: 'person' }}
- *   onClick={handleOpenProfile}
- * />
- *
- * <MenuItem
- *   item={{ key: 'logout', label: 'Logout', icon: 'logout' }}
- *   onClick={handleLogout}
- * />
- * ```
- *
- * @param props - MenuItemProps from UIAdapter contract
- * @returns MUI ListItem component
- */
-export const MuiMenuItem: FC<MenuItemProps> = ({
+/** An entry of a menu, which is an item of a list: a screen reader says how many there are, and where the user is. */
+export const MuiMenuItem: FC<EntryProps> = ({
   item,
   selected = false,
   depth = 0,
   collapsed = false,
   onClick,
+  expanded,
   style,
   className,
+  children,
 }) => {
-  // Calculate indentation based on depth
-  const paddingLeft = collapsed ? 16 : 16 + depth * 16;
-
-  // Don't render hidden items
   if (item.hidden) {
     return null;
   }
+  const initial = typeof item.label === 'string' ? item.label.slice(0, 1) : '•';
+  const icon = item.icon ? <MuiIcon name={item.icon} size="small" /> : collapsed && <span aria-hidden>{initial}</span>;
+
+  const button = (
+    <ListItemButton
+      selected={selected}
+      disabled={item.disabled}
+      onClick={onClick}
+      aria-current={selected ? 'page' : undefined}
+      aria-expanded={expanded}
+      style={style}
+      className={className}
+      // Higher where a finger presses it.
+      sx={{ minHeight: { xs: 48, sm: 40 }, py: 0.5, pl: collapsed ? 2 : 2 + depth * 2, justifyContent: collapsed ? 'center' : undefined }}
+    >
+      {icon && <ListItemIcon sx={{ minWidth: collapsed ? 0 : 36 }}>{collapsed && item.badge ? <MuiBadge count={item.badge} color="error">{icon}</MuiBadge> : icon}</ListItemIcon>}
+      {collapsed
+        ? <span style={visuallyHidden}>{item.label}</span>
+        : <ListItemText primary={item.label} slotProps={{ primary: { noWrap: true, sx: { fontWeight: selected ? 600 : 400 } } }} />}
+      {!collapsed && Boolean(item.badge) && <Chip size="small" color="error" label={item.badge} sx={{ ml: 1 }} />}
+      {!collapsed && expanded !== undefined && (expanded ? <ExpandLessIcon /> : <ExpandMoreIcon />)}
+    </ListItemButton>
+  );
 
   return (
-    <ListItem disablePadding>
-      <ListItemButton
-        selected={selected}
-        disabled={item.disabled}
-        onClick={onClick}
-        sx={{
-          paddingLeft,
-          backgroundColor: selected ? 'rgba(25, 118, 210, 0.12)' : undefined,
-          ...style,
-        }}
-        className={className}
-      >
-        {/* Menu item icon */}
-        {item.icon && (
-          <ListItemIcon sx={{ minWidth: collapsed ? 'auto' : 40 }}>
-            {item.badge ? (
-              <Badge badgeContent={item.badge} color="error" max={99}>
-                <MuiIcon name={item.icon} size="small" />
-              </Badge>
-            ) : (
-              <MuiIcon name={item.icon} size="small" />
-            )}
-          </ListItemIcon>
-        )}
-
-        {/* Menu item text - hidden in collapsed mode */}
-        {!collapsed && (
-          <ListItemText
-            primary={item.label}
-            slotProps={{ primary: { noWrap: true, style: { fontWeight: selected ? 600 : 400 } } }}
-          />
-        )}
-      </ListItemButton>
+    <ListItem disablePadding sx={{ display: 'block' }}>
+      {collapsed ? <Tooltip title={item.label} placement="right">{button}</Tooltip> : button}
+      {children}
     </ListItem>
   );
 };

@@ -26,6 +26,12 @@ const COLUMNS = [
   { key: 'size', title: 'Size', dataIndex: 'size' },
 ];
 
+/** The names in the manifests and pages of the platform's own plugins. */
+const PLATFORM_ICONS = [
+  'home', 'search', 'menu', 'close', 'user', 'users', 'shield', 'setting', 'settings', 'apartment', 'verified_user',
+  'expand_more', 'expand_less', 'chevron_right', 'chevronDown', 'arrowBack',
+];
+
 export const displayCases: readonly ContractCase[] = [
   {
     name: 'Table: has its headers and each value, also a 0',
@@ -316,6 +322,20 @@ export const displayCases: readonly ContractCase[] = [
     },
   },
   {
+    name: 'Icon: has a picture of its own for each name that the platform uses',
+    run: (ui) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const page = show(ui, <ui.Icon name="no-such-icon" />);
+      const picture = () => page.container.querySelector('svg')?.innerHTML;
+      const unknown = picture();
+      const missing = PLATFORM_ICONS.filter((name) => {
+        page.rerender(<ui.Icon name={name} />);
+        return picture() === undefined || picture() === unknown;
+      });
+      expect(missing).toEqual([]);
+    },
+  },
+  {
     name: 'Icon: an unknown name breaks nothing',
     run: (ui) => {
       vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -348,6 +368,19 @@ export const displayCases: readonly ContractCase[] = [
       broken = false;
       page.rerender(boundary(2));
       expect(screen.getByText('Members')).toBeTruthy();
+    },
+  },
+  {
+    name: 'ThemeProvider: follows when the host changes the theme',
+    run: (ui) => {
+      const background = () => ui.getThemeTokens().background;
+      const page = show(ui, <ui.ThemeProvider theme="light">Content</ui.ThemeProvider>);
+      const light = background();
+      page.rerender(<ui.ThemeProvider theme="dark">Content</ui.ThemeProvider>);
+      const dark = background();
+      expect(dark).not.toBe(light);
+      page.rerender(<ui.ThemeProvider theme="light">Content</ui.ThemeProvider>);
+      expect(background()).toBe(light);
     },
   },
   {

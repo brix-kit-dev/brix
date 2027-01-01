@@ -34,7 +34,7 @@ type PropsOf<K extends Member> = UIAdapter[K] extends ComponentType<infer P> ? P
 
 type Taking<Prop extends string> = { [K in Member]: Prop extends keyof PropsOf<K> ? K : never }[Member];
 
-type Marks = Partial<{ 'data-testid': string; className: string; style: { marginTop: string } }>;
+type Marks = Partial<{ 'data-testid': string; className: string; style: { marginTop: number } }>;
 
 interface Specimen {
   /** The component, as a page would write it. */
@@ -189,7 +189,8 @@ export function componentCases(): ContractCase[] {
       cases.push({
         name: `${member}: takes a class name and a style`,
         run: async (ui) => {
-          await draw(ui, member, { className: 'specimen', style: { marginTop: '7px' } });
+          // A number is so many pixels, as everywhere in React, and not a library's own unit.
+          await draw(ui, member, { className: 'specimen', style: { marginTop: 7 } });
           expect(document.querySelectorAll('.specimen').length).toBe(1);
           const styled = [...document.body.querySelectorAll('*')].filter((one) => getComputedStyle(one).marginTop === '7px');
           expect(styled.length).toBeGreaterThan(0);

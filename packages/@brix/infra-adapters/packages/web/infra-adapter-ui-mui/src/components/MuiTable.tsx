@@ -13,38 +13,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-/**
- * @file MUI Table Component
- * @description Material UI implementation of TableProps from UIAdapter contract.
- *              Data table with sorting, selection, and custom rendering.
- * @module @brix-sdk/infra-adapter-ui-mui/components/MuiTable
- * @version 3.2.0
- *
- * [Design Principles]
- * - Declarative column definitions with render functions
- * - Controlled sorting and selection
- * - Responsive with sticky header support
- * - Full accessibility via MUI Table
- *
- * [Architectural Position - v3.0.8 Blueprint / Constraint 9]
- * This is an atomic data display component in the infra-adapters layer.
- * Shell layer uses this via useUI() hook for data presentation.
- * Replaces direct MUI Table usage in enterprise-solutions plugins.
- *
- * [Implementation Notes]
- * - Uses MUI Table components under the hood
- * - Supports generic typing for row data
- * - Loading state overlays CircularProgress
- * - Empty state uses Empty component pattern
- */
-
-import type { FC, Key, ReactNode } from 'react';
-import { useMemo, useCallback } from 'react';
-import type {
-  TableProps,
-  TableColumn,
-  ComponentSize,
-} from '@brix-sdk/runtime-sdk-api-web';
+import type { FC, Key, KeyboardEvent, ReactNode } from 'react';
+import Box from '@mui/material/Box';
+import Checkbox from '@mui/material/Checkbox';
+import CircularProgress from '@mui/material/CircularProgress';
+import Radio from '@mui/material/Radio';
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
@@ -52,126 +25,23 @@ import TableContainer from '@mui/material/TableContainer';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import TableSortLabel from '@mui/material/TableSortLabel';
-import Checkbox from '@mui/material/Checkbox';
-import Radio from '@mui/material/Radio';
-import CircularProgress from '@mui/material/CircularProgress';
-import Box from '@mui/material/Box';
-import Typography from '@mui/material/Typography';
+import type { SortOrder, TableColumn, TableProps } from '@brix-sdk/runtime-sdk-api-web';
 
-// ============================================================================
-// Size Mapping
-// ============================================================================
+// The contract does not know the type of a row here: an adapter draws the tables of every page.
+type Row = any;
 
-/**
- * Maps UIAdapter ComponentSize to MUI Table size
- */
-const SIZE_MAP: Record<ComponentSize, 'small' | 'medium'> = {
-  small: 'small',
-  medium: 'medium',
-  large: 'medium',
-};
+const NEXT: Record<NonNullable<SortOrder> | 'none', SortOrder> = { none: 'ascend', ascend: 'descend', descend: null };
+const TOLD = { ascend: 'asc', descend: 'desc' } as const;
 
-// ============================================================================
-// Helper Functions
-// ============================================================================
-
-/**
- * Gets value from nested object path
- *
- * @param obj - Source object
- * @param path - Dot-notated path string
- * @returns Value at path or undefined
- */
-function getNestedValue(obj: unknown, path: string): unknown {
-  if (!path) return undefined;
-
-  const keys = path.split('.');
-  let current: unknown = obj;
-
-  for (const key of keys) {
-    if (current === null || current === undefined) return undefined;
-    current = (current as Record<string, unknown>)[key];
-  }
-
-  return current;
+function valueOf(row: Row, path: TableColumn<Row>['dataIndex']): unknown {
+  return path === undefined ? undefined : String(path).split('.').reduce((value, key) => value?.[key], row);
 }
 
-/**
- * Extracts row key from record using rowKey prop
- *
- * @param record - Row data object
- * @param rowKey - Key string or extractor function
- * @returns Row key value
- */
-function extractRowKey<T>(
-  record: T,
-  rowKey: keyof T | ((record: T) => Key)
-): Key {
-  if (typeof rowKey === 'function') {
-    return rowKey(record);
-  }
-  return (record as Record<string, unknown>)[rowKey as string] as Key;
-}
+/** A column that stays while the others move under it. */
+const fixed = ({ fixed: side }: TableColumn<Row>, zIndex: number) => side && { position: 'sticky', [side]: 0, zIndex, bgcolor: 'background.paper' };
+const extent = ({ width, minWidth }: TableColumn<Row>) => ({ width, minWidth });
 
-// ============================================================================
-// Component Implementation
-// ============================================================================
-
-/**
- * MUI Table Component
- *
- * <p>Material UI implementation of TableProps from UIAdapter contract.
- * Provides a declarative data table with sorting, selection, and
- * custom cell rendering.</p>
- *
- * <h3>Features:</h3>
- * <ul>
- *   <li>Built on MUI Table for enterprise reliability</li>
- *   <li>Column-based declarative API</li>
- *   <li>Sortable columns with visual indicators</li>
- *   <li>Row selection with checkbox/radio modes</li>
- *   <li>Custom cell rendering via render functions</li>
- *   <li>Loading and empty states</li>
- *   <li>Sticky header support</li>
- * </ul>
- *
- * <h3>Architectural Constraints:</h3>
- * <ul>
- *   <li>This component is an atomic building block</li>
- *   <li>Shell layer uses this via UIAdapter interface</li>
- *   <li>No direct import allowed in Plugin layer</li>
- * </ul>
- *
- * @example
- * ```tsx
- * const { Table, Tag, Button } = useUI();
- *
- * const columns = [
- *   { key: 'name', title: 'Name', dataIndex: 'name', sortable: true },
- *   {
- *     key: 'status',
- *     title: 'Status',
- *     dataIndex: 'status',
- *     render: (value) => <Tag color={value === 'active' ? 'success' : 'default'}>{value}</Tag>
- *   }
- * ];
- *
- * <Table
- *   columns={columns}
- *   dataSource={users}
- *   rowKey="id"
- *   loading={isLoading}
- *   rowSelection={{
- *     selectedRowKeys,
- *     onChange: setSelectedRowKeys
- *   }}
- * />
- * ```
- *
- * @param props - TableProps from UIAdapter contract
- * @returns MUI Table component
- */
-export const MuiTable: FC<TableProps<any>> = ({
+export const MuiTable: FC<TableProps<Row>> = ({
   columns,
   dataSource,
   rowKey,
@@ -185,317 +55,126 @@ export const MuiTable: FC<TableProps<any>> = ({
   sortState,
   onSort,
   onRowClick,
-  emptyText,
+  emptyText = 'No Data',
   style,
   className,
-  'data-testid': dataTestId,
+  'data-testid': testId,
 }) => {
-  // Determine if any rows are selectable
-  const hasSelection = Boolean(rowSelection);
-  const selectionType = rowSelection?.type || 'checkbox';
+  const keyOf = (row: Row): Key => (typeof rowKey === 'function' ? rowKey(row) : row[rowKey]);
+  const chosen = rowSelection?.selectedRowKeys ?? [];
+  const choose = (keys: Key[]): void => rowSelection?.onChange?.(keys, dataSource.filter((row) => keys.includes(keyOf(row))));
+  const open = dataSource.filter((row) => !rowSelection?.getCheckboxProps?.(row).disabled).map(keyOf);
+  const all = open.length > 0 && open.every((key) => chosen.includes(key));
+  const Mark = rowSelection?.type === 'radio' ? Radio : Checkbox;
+  const width = columns.length + (rowSelection ? 1 : 0);
 
-  // Calculate selected state for "select all" header checkbox
-  const allRowKeys = useMemo(
-    () => dataSource.map((record) => extractRowKey(record, rowKey)),
-    [dataSource, rowKey]
-  );
-
-  const selectedSet = useMemo(
-    () => new Set(rowSelection?.selectedRowKeys || []),
-    [rowSelection?.selectedRowKeys]
-  );
-
-  const isAllSelected =
-    allRowKeys.length > 0 && allRowKeys.every((key: Key) => selectedSet.has(key));
-
-  const isIndeterminate =
-    !isAllSelected && allRowKeys.some((key: Key) => selectedSet.has(key));
-
-  // Handle "select all" checkbox toggle
-  const handleSelectAll = useCallback(() => {
-    if (!rowSelection?.onChange) return;
-
-    if (isAllSelected) {
-      // Deselect all
-      rowSelection.onChange([], []);
+  const toggle = (key: Key): void => {
+    if (rowSelection?.type === 'radio') {
+      choose([key]);
     } else {
-      // Select all
-      rowSelection.onChange(allRowKeys, dataSource);
+      choose(chosen.includes(key) ? chosen.filter((one) => one !== key) : [...chosen, key]);
     }
-  }, [isAllSelected, allRowKeys, dataSource, rowSelection]);
-
-  // Handle individual row selection
-  const handleRowSelect = useCallback(
-    (record: any, key: Key) => {
-      if (!rowSelection?.onChange) return;
-
-      const newSelectedKeys = [...(rowSelection.selectedRowKeys || [])];
-      const newSelectedRows = [...dataSource.filter((r) =>
-        newSelectedKeys.includes(extractRowKey(r, rowKey))
-      )];
-
-      if (selectionType === 'radio') {
-        // Radio: single selection replaces previous
-        rowSelection.onChange([key], [record]);
-      } else {
-        // Checkbox: toggle selection
-        const index = newSelectedKeys.indexOf(key);
-        if (index > -1) {
-          newSelectedKeys.splice(index, 1);
-          const rowIndex = newSelectedRows.findIndex(
-            (r) => extractRowKey(r, rowKey) === key
-          );
-          if (rowIndex > -1) newSelectedRows.splice(rowIndex, 1);
-        } else {
-          newSelectedKeys.push(key);
-          newSelectedRows.push(record);
-        }
-        rowSelection.onChange(newSelectedKeys, newSelectedRows);
-      }
-    },
-    [rowSelection, dataSource, rowKey, selectionType]
-  );
-
-  // Handle column sort click
-  const handleSort = useCallback(
-    (columnKey: string) => {
-      if (!onSort) return;
-
-      const currentOrder = sortState?.columnKey === columnKey ? sortState.order : null;
-      let newOrder: 'ascend' | 'descend' | null;
-
-      // Cycle through: null -> ascend -> descend -> null
-      if (currentOrder === null) {
-        newOrder = 'ascend';
-      } else if (currentOrder === 'ascend') {
-        newOrder = 'descend';
-      } else {
-        newOrder = null;
-      }
-
-      onSort({ columnKey, order: newOrder });
-    },
-    [onSort, sortState]
-  );
-
-  // Render cell content using column render function or direct value
-  const renderCell = useCallback(
-    (column: TableColumn<any>, record: any, index: number): ReactNode => {
-      const value = column.dataIndex
-        ? getNestedValue(record, column.dataIndex as string)
-        : undefined;
-
-      if (column.render) {
-        return column.render(value, record, index);
-      }
-
-      // Handle ellipsis
-      if (column.ellipsis) {
-        return (
-          <Box
-            component="span"
-            sx={{
-              display: 'block',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-              maxWidth: column.width || '100%',
-            }}
-          >
-            {value as ReactNode}
-          </Box>
-        );
-      }
-
-      return value as ReactNode;
-    },
-    []
-  );
-
-  // Container styles for sticky header and max height
-  const containerSx = useMemo(
-    () => ({
-      maxHeight: maxHeight,
-      ...style,
-    }),
-    [maxHeight, style]
-  );
-
-  // Render loading overlay
-  const renderLoadingOverlay = () => {
-    if (!loading) return null;
-
-    return (
-      <Box
-        sx={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: 'rgba(255, 255, 255, 0.7)',
-          zIndex: 10,
-        }}
-      >
-        <CircularProgress />
-      </Box>
-    );
   };
 
-  // Render empty state
-  const renderEmptyState = () => {
-    if (dataSource.length > 0 || loading) return null;
-
-    const colSpan = columns.length + (hasSelection ? 1 : 0);
-
+  const title = (column: TableColumn<Row>): ReactNode => {
+    if (!column.sortable) {
+      return column.title;
+    }
+    const order = sortState?.columnKey === column.key ? sortState.order : null;
     return (
-      <TableRow>
-        <TableCell colSpan={colSpan} align="center">
-          {emptyText || (
-            <Typography color="textSecondary" sx={{ py: 4 }}>
-              No Data
-            </Typography>
-          )}
-        </TableCell>
-      </TableRow>
+      <TableSortLabel
+        active={order !== null}
+        direction={order ? TOLD[order] : 'asc'}
+        onClick={() => onSort?.({ columnKey: column.key, order: NEXT[order ?? 'none'] })}
+      >
+        {column.title}
+      </TableSortLabel>
     );
+  };
+  const sorted = (column: TableColumn<Row>) => (
+    column.sortable && sortState?.columnKey === column.key && sortState.order ? TOLD[sortState.order] : false
+  );
+
+  const content = (column: TableColumn<Row>, row: Row, index: number): ReactNode => {
+    const value = valueOf(row, column.dataIndex);
+    const drawn = column.render ? column.render(value, row, index) : value as ReactNode;
+    return column.ellipsis
+      ? <Box component="span" style={{ maxWidth: column.width ?? 240 }} sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{drawn}</Box>
+      : drawn;
   };
 
   return (
-    <Box sx={{ position: 'relative' }} className={className} data-testid={dataTestId}>
-      {renderLoadingOverlay()}
-      <TableContainer sx={containerSx}>
+    <Box style={style} className={className} data-testid={testId} sx={{ position: 'relative' }}>
+      <TableContainer style={{ maxHeight }}>
         <Table
           stickyHeader={stickyHeader}
-          size={SIZE_MAP[size]}
+          size={size === 'small' ? 'small' : 'medium'}
+          aria-busy={loading || undefined}
           sx={{
-            ...(bordered && {
-              border: '1px solid',
-              borderColor: 'divider',
-              '& th, & td': {
-                border: '1px solid',
-                borderColor: 'divider',
-              },
-            }),
+            // On a phone each column is as wide as what is in it, up to a limit, and the table moves sideways in its box.
+            width: { xs: 'max-content', sm: '100%' },
+            minWidth: '100%',
+            '& td': { maxWidth: { xs: 240, sm: 'none' } },
+            '& th': { whiteSpace: 'nowrap' },
+            ...(bordered && { '& th, & td': { border: 1, borderColor: 'divider' } }),
           }}
         >
-          {/* Table Header */}
           <TableHead>
             <TableRow>
-              {/* Selection column header */}
-              {hasSelection && (
+              {rowSelection && (
                 <TableCell padding="checkbox">
-                  {selectionType === 'checkbox' && (
+                  {rowSelection.type !== 'radio' && (
                     <Checkbox
-                      indeterminate={isIndeterminate}
-                      checked={isAllSelected}
-                      onChange={handleSelectAll}
+                      checked={all}
+                      indeterminate={!all && open.some((key) => chosen.includes(key))}
+                      disabled={open.length === 0}
+                      onChange={() => choose([...chosen.filter((key) => !open.includes(key)), ...(all ? [] : open)])}
+                      slotProps={{ input: { 'aria-label': 'Select all rows' } }}
                     />
                   )}
                 </TableCell>
               )}
-
-              {/* Data column headers */}
-              {columns.map((column: TableColumn<unknown>) => (
-                <TableCell
-                  key={column.key}
-                  align={column.align}
-                  style={{
-                    width: column.width,
-                    minWidth: column.minWidth,
-                    position: column.fixed ? 'sticky' : undefined,
-                    left: column.fixed === 'left' ? 0 : undefined,
-                    right: column.fixed === 'right' ? 0 : undefined,
-                    backgroundColor: column.fixed ? 'background.paper' : undefined,
-                    zIndex: column.fixed ? 2 : undefined,
-                  }}
-                >
-                  {column.sortable ? (
-                    <TableSortLabel
-                      active={sortState?.columnKey === column.key && sortState.order !== null}
-                      direction={
-                        sortState?.columnKey === column.key
-                          ? sortState.order === 'descend'
-                            ? 'desc'
-                            : 'asc'
-                          : 'asc'
-                      }
-                      onClick={() => handleSort(column.key)}
-                    >
-                      {column.title}
-                    </TableSortLabel>
-                  ) : (
-                    column.title
-                  )}
+              {columns.map((column) => (
+                <TableCell key={column.key} align={column.align} sortDirection={sorted(column)} style={extent(column)} sx={fixed(column, 3)}>
+                  {title(column)}
                 </TableCell>
               ))}
             </TableRow>
           </TableHead>
-
-          {/* Table Body */}
           <TableBody>
-            {renderEmptyState()}
-            {dataSource.map((record, index) => {
-              const key = extractRowKey(record, rowKey);
-              const isSelected = selectedSet.has(key);
-              const checkboxProps = rowSelection?.getCheckboxProps?.(record);
-
+            {dataSource.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={width} align="center" sx={{ height: 120, color: 'text.secondary' }}>{!loading && emptyText}</TableCell>
+              </TableRow>
+            )}
+            {dataSource.map((row, index) => {
+              const key = keyOf(row);
+              const press = onRowClick && (() => onRowClick(row, index));
               return (
                 <TableRow
                   key={key}
                   hover
-                  selected={isSelected}
-                  onClick={
-                    onRowClick ? () => onRowClick(record, index) : undefined
-                  }
-                  sx={{
-                    cursor: onRowClick ? 'pointer' : undefined,
-                    ...(striped &&
-                      index % 2 === 1 && {
-                        backgroundColor: 'action.hover',
-                      }),
-                  }}
+                  selected={chosen.includes(key)}
+                  sx={{ cursor: press && 'pointer', ...(striped && index % 2 === 1 && { bgcolor: 'action.hover' }) }}
+                  {...(press && {
+                    onClick: press,
+                    tabIndex: 0,
+                    onKeyDown: (event: KeyboardEvent) => event.key === 'Enter' && event.target === event.currentTarget && press(),
+                  })}
                 >
-                  {/* Selection column */}
-                  {hasSelection && (
-                    <TableCell padding="checkbox">
-                      {selectionType === 'checkbox' ? (
-                        <Checkbox
-                          checked={isSelected}
-                          disabled={checkboxProps?.disabled}
-                          onChange={() => handleRowSelect(record, key)}
-                          onClick={(e) => e.stopPropagation()}
-                        />
-                      ) : (
-                        <Radio
-                          checked={isSelected}
-                          disabled={checkboxProps?.disabled}
-                          onChange={() => handleRowSelect(record, key)}
-                          onClick={(e) => e.stopPropagation()}
-                        />
-                      )}
+                  {rowSelection && (
+                    <TableCell padding="checkbox" onClick={(event) => event.stopPropagation()}>
+                      <Mark
+                        checked={chosen.includes(key)}
+                        onChange={() => toggle(key)}
+                        {...rowSelection.getCheckboxProps?.(row)}
+                        slotProps={{ input: { 'aria-label': `Select row ${index + 1}` } }}
+                      />
                     </TableCell>
                   )}
-
-                  {/* Data cells */}
-                  {columns.map((column: TableColumn<unknown>) => (
-                    <TableCell
-                      key={column.key}
-                      align={column.align}
-                      style={{
-                        width: column.width,
-                        minWidth: column.minWidth,
-                        position: column.fixed ? 'sticky' : undefined,
-                        left: column.fixed === 'left' ? 0 : undefined,
-                        right: column.fixed === 'right' ? 0 : undefined,
-                        backgroundColor: column.fixed ? 'background.paper' : undefined,
-                        zIndex: column.fixed ? 1 : undefined,
-                      }}
-                    >
-                      {renderCell(column, record, index)}
+                  {columns.map((column) => (
+                    <TableCell key={column.key} align={column.align} style={extent(column)} sx={fixed(column, 1)}>
+                      {content(column, row, index)}
                     </TableCell>
                   ))}
                 </TableRow>
@@ -504,6 +183,12 @@ export const MuiTable: FC<TableProps<any>> = ({
           </TableBody>
         </Table>
       </TableContainer>
+      {loading && (
+        <Box sx={{ position: 'absolute', inset: 0, zIndex: 4, display: 'grid', placeItems: 'center' }}>
+          <Box sx={{ position: 'absolute', inset: 0, bgcolor: 'background.paper', opacity: 0.7 }} />
+          <CircularProgress aria-label="Loading" sx={{ position: 'relative' }} />
+        </Box>
+      )}
     </Box>
   );
 };

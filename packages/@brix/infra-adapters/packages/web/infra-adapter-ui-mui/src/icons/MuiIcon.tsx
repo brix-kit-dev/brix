@@ -35,9 +35,8 @@
  * The component converts these to PascalCase for MUI icon lookup (e.g., Dashboard, Settings, ArrowBack).
  */
 
-import React, { useMemo } from 'react';
-import type { FC, CSSProperties, ComponentType } from 'react';
-import type { IconProps, ComponentSize } from '@brix-sdk/runtime-sdk-api-web';
+import type { ComponentType, FC, MouseEventHandler } from 'react';
+import type { IconProps } from '@brix-sdk/runtime-sdk-api-web';
 import type { SvgIconProps } from '@mui/material/SvgIcon';
 
 // ============================================================================
@@ -508,91 +507,33 @@ const ICON_REGISTRY: Record<string, MuiIconComponent> = {
 // Size Mappings
 // ============================================================================
 
-/**
- * Maps ComponentSize to MUI icon fontSize
- */
-const SIZE_MAP: Record<ComponentSize, 'small' | 'medium' | 'large'> = {
-  small: 'small',
-  medium: 'medium',
-  large: 'large',
+/** Other names for the same picture, which pages and manifests use. */
+const ALIASES: Record<string, string> = {
+  apartment: 'business',
+  chevron_down: 'expand_more',
+  chevron_up: 'expand_less',
+  setting: 'settings',
+  shield: 'security',
+  user: 'person',
+  users: 'group',
+  verified_user: 'verified',
 };
 
-// ============================================================================
-// Component Implementation
-// ============================================================================
+function pictureOf(name: string): MuiIconComponent {
+  const key = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/-/g, '_').toLowerCase();
+  return ICON_REGISTRY[ALIASES[key] ?? key] ?? HelpOutlineOutlined;
+}
 
-/**
- * MUI Icon Component
- *
- * <p>Material UI implementation of IconProps from UIAdapter contract.
- * Provides name-based icon lookup from @mui/icons-material library.</p>
- *
- * <h3>Features:</h3>
- * <ul>
- *   <li>100+ pre-registered common icons</li>
- *   <li>Consistent naming with lowercase and underscores</li>
- *   <li>Configurable size (preset or custom pixel)</li>
- *   <li>Custom color support</li>
- *   <li>Fallback to HelpOutlineOutlined for unknown names</li>
- * </ul>
- *
- * <h3>Naming Convention:</h3>
- * <p>Use lowercase with underscores (e.g., 'arrow_back', 'account_circle').
- * This matches MUI's icon naming but with a consistent case format.</p>
- *
- * @example
- * ```tsx
- * // Basic usage
- * const { Icon } = useUI();
- *
- * <Icon name="dashboard" />
- * <Icon name="settings" size="large" />
- * <Icon name="error" color="#f44336" />
- *
- * // With custom size
- * <Icon name="notification" size={32} />
- *
- * // In a button
- * <Button startIcon="save">Save</Button>
- * ```
- *
- * @param props - IconProps from UIAdapter contract
- * @returns MUI Icon component
- */
-export const MuiIcon: FC<IconProps> = ({
-  name,
-  size = 'medium',
-  color,
-  style,
-  className,
-  onClick,
-}) => {
-  // Look up icon component from registry
-  const IconComponent = useMemo(() => {
-    return ICON_REGISTRY[name.toLowerCase()] ?? HelpOutlineOutlined;
-  }, [name]);
-
-  // Calculate font size from preset or custom value
-  const fontSize = typeof size === 'number' ? undefined : SIZE_MAP[size];
-  const customSize = typeof size === 'number' ? size : undefined;
-
-  // Build style with custom size if provided
-  const iconStyle: CSSProperties = {
-    ...style,
-    ...(customSize !== undefined && {
-      fontSize: customSize,
-      width: customSize,
-      height: customSize,
-    }),
-    ...(color && { color }),
-  };
-
+/** A picture beside a text says nothing to a screen reader; one that stands alone gets its name from the page. */
+export const MuiIcon: FC<IconProps> = ({ name, size = 'medium', color, style, className, 'aria-label': label, onClick }) => {
+  const Picture = pictureOf(name);
   return (
-    <IconComponent
-      fontSize={fontSize}
-      style={iconStyle}
+    <Picture
+      fontSize={typeof size === 'number' ? undefined : size}
+      style={{ ...(typeof size === 'number' && { fontSize: size }), color, ...style }}
       className={className}
-      onClick={onClick as unknown as React.MouseEventHandler<SVGSVGElement>}
+      onClick={onClick as unknown as MouseEventHandler<SVGSVGElement>}
+      {...(label && { role: 'img', 'aria-label': label, 'aria-hidden': false })}
     />
   );
 };

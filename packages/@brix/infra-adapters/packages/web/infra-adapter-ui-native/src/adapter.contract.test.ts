@@ -78,6 +78,8 @@ const KNOWN_GAPS = [
   'Select: one that is searchable keeps the text typed and the choice when the page brings other options',
   'RadioGroup: drawn as buttons it keeps the choice by itself and tells it as text, as radios do',
   'FormItem: names any kind of field, and tells a screen reader that its value is wrong',
+  'Icon: has a picture of its own for each name that the platform uses',
+  'Tabs: another one opens when the one that was open is closed',
 ];
 
 testUIAdapter('The native adapter', { adapter: nativeUIAdapter, knownGaps: KNOWN_GAPS });

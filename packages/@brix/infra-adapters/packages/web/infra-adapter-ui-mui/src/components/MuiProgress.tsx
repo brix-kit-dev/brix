@@ -13,101 +13,37 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-/**
- * @file MUI Progress Component Implementation
- * @description Material UI implementation of the Progress indicator component
- * @module @brix-sdk/infra-adapter-ui-mui/components/MuiProgress
- * @version 1.0.0
- *
- * [Architectural Constraints - v3.0.8 Blueprint / Constraint 9]
- * - Implements UIAdapter contract for Progress component
- * - Maps MUI LinearProgress/CircularProgress to unified BrixUI interface
- * - All progress components must be obtained via useUI() hook
- *
- * @example
- * ```tsx
- * import { useUI } from '@brix-sdk/runtime-sdk-api-web';
- *
- * function UploadProgress() {
- *   const { Progress, Stack } = useUI();
- *
- *   return (
- *     <Stack spacing={16}>
- *       <Progress percent={45} />
- *       <Progress type="circle" percent={75} />
- *       <Progress percent={100} status="success" />
- *     </Stack>
- *   );
- * }
- * ```
- */
-
-import { type FC, type ReactNode, useMemo } from 'react';
-import LinearProgress from '@mui/material/LinearProgress';
-import CircularProgress from '@mui/material/CircularProgress';
+import type { FC } from 'react';
 import Box from '@mui/material/Box';
+import CircularProgress from '@mui/material/CircularProgress';
+import LinearProgress from '@mui/material/LinearProgress';
 import Typography from '@mui/material/Typography';
-import type {
-  ProgressProps,
-  ProgressStatus,
-} from '@brix-sdk/runtime-sdk-api-web';
-import type { ComponentSize } from '@brix-sdk/runtime-sdk-api-web';
+import { keyframes } from '@mui/material/styles';
+import type { ComponentSize, ProgressProps, ProgressStatus } from '@brix-sdk/runtime-sdk-api-web';
 
-/**
- * Status to Color Mapping
- *
- * Maps ProgressStatus to MUI theme colors.
- */
-const STATUS_COLOR_MAP: Record<ProgressStatus | 'normal', 'primary' | 'success' | 'error' | 'info'> = {
+const COLOR: Record<ProgressStatus, 'primary' | 'success' | 'error'> = {
   normal: 'primary',
+  active: 'primary',
   success: 'success',
   error: 'error',
-  active: 'primary',
+};
+const LINE: Record<ComponentSize, number> = { small: 4, medium: 8, large: 12 };
+const RING: Record<ComponentSize, { width: number; stroke: number }> = {
+  small: { width: 60, stroke: 4 },
+  medium: { width: 100, stroke: 6 },
+  large: { width: 140, stroke: 8 },
+};
+/** MUI measures the line of a ring on a circle that is 44 wide. */
+const MUI_RING = 44;
+
+const stripes = keyframes({ to: { backgroundPosition: '16px 0' } });
+const ACTIVE = {
+  backgroundImage: 'linear-gradient(45deg, rgba(255,255,255,.3) 25%, transparent 25% 50%, rgba(255,255,255,.3) 50% 75%, transparent 75%)',
+  backgroundSize: '16px 16px',
+  animation: `${stripes} 1s linear infinite`,
+  '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
 };
 
-/**
- * Size to Stroke Width Mapping (for line type)
- */
-const LINE_HEIGHT_MAP: Record<ComponentSize, number> = {
-  small: 4,
-  medium: 8,
-  large: 12,
-};
-
-/**
- * Size to Circle Width Mapping
- */
-const CIRCLE_SIZE_MAP: Record<ComponentSize, number> = {
-  small: 60,
-  medium: 100,
-  large: 140,
-};
-
-/**
- * Size to Circle Stroke Width Mapping
- */
-const CIRCLE_STROKE_MAP: Record<ComponentSize, number> = {
-  small: 4,
-  medium: 6,
-  large: 8,
-};
-
-/**
- * MUI Progress Component
- *
- * Material UI implementation of the UIAdapter Progress interface.
- * Supports linear (line), circular (circle), and dashboard progress types.
- *
- * **Features:**
- * - Three types: line, circle, dashboard
- * - Four status levels: normal, success, error, active
- * - Configurable size and stroke width
- * - Custom format function for percentage display
- * - Show/hide percentage info
- *
- * @param props - ProgressProps from UIAdapter contract
- * @returns React element
- */
 export const MuiProgress: FC<ProgressProps> = ({
   type = 'line',
   percent = 0,
@@ -117,235 +53,70 @@ export const MuiProgress: FC<ProgressProps> = ({
   width,
   strokeWidth,
   strokeColor,
-  trailColor,
+  trailColor = 'action.selected',
+  strokeLinecap = 'round',
   format,
-  className,
   style,
+  className,
+  'data-testid': testId,
 }) => {
-  /**
-   * Clamp percent to 0-100 range
-   */
-  const clampedPercent = useMemo(() => {
-    return Math.max(0, Math.min(100, percent));
-  }, [percent]);
+  const value = Math.max(0, Math.min(100, percent));
+  const text = format ? format(value) : `${value}%`;
+  const told = {
+    variant: 'determinate',
+    color: COLOR[status === 'normal' && value === 100 ? 'success' : status],
+    'aria-label': 'Progress',
+    'aria-valuetext': typeof text === 'string' ? text : undefined,
+  } as const;
+  const around = { style, className, 'data-testid': testId };
 
-  /**
-   * Determine effective status
-   * Auto-detect success when percent reaches 100
-   */
-  const effectiveStatus = useMemo(() => {
-    if (clampedPercent === 100 && status === 'normal') {
-      return 'success';
-    }
-    return status;
-  }, [clampedPercent, status]);
-
-  /**
-   * Format percentage text
-   */
-  const formatPercent = (): ReactNode => {
-    if (format) {
-      return format(clampedPercent);
-    }
-    return `${clampedPercent}%`;
-  };
-
-  /**
-   * Render linear progress bar
-   */
-  const renderLinear = () => {
-    const height = strokeWidth || LINE_HEIGHT_MAP[size];
-
+  if (type === 'line') {
+    const height = strokeWidth ?? LINE[size];
+    const borderRadius = strokeLinecap === 'round' ? `${height / 2}px` : 0;
     return (
-      <Box
-        className={className}
-        style={style}
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 1,
-          width: '100%',
-        }}
-      >
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          <LinearProgress
-            variant={status === 'active' ? 'indeterminate' : 'determinate'}
-            value={status === 'active' ? undefined : clampedPercent}
-            color={STATUS_COLOR_MAP[effectiveStatus]}
-            sx={{
-              height,
-              borderRadius: height / 2,
-              bgcolor: trailColor || 'grey.200',
-              '& .MuiLinearProgress-bar': {
-                borderRadius: height / 2,
-                ...(strokeColor && { bgcolor: strokeColor }),
-              },
-            }}
-          />
-        </Box>
-        {showInfo && (
-          <Typography
-            variant="body2"
-            color="text.secondary"
-            sx={{ minWidth: 48, textAlign: 'right' }}
-          >
-            {formatPercent()}
-          </Typography>
-        )}
+      <Box {...around} sx={{ display: 'flex', alignItems: 'center', gap: 1, width: '100%' }}>
+        <LinearProgress
+          {...told}
+          value={value}
+          sx={{
+            flex: 1,
+            height,
+            borderRadius,
+            bgcolor: trailColor,
+            '& .MuiLinearProgress-bar': {
+              borderRadius,
+              ...(strokeColor && {
+                background: typeof strokeColor === 'string' ? strokeColor : `linear-gradient(to right, ${strokeColor.from}, ${strokeColor.to})`,
+              }),
+              ...(status === 'active' && ACTIVE),
+            },
+          }}
+        />
+        {showInfo && <Typography variant="body2" color="text.secondary" sx={{ minWidth: 40, textAlign: 'right' }}>{text}</Typography>}
       </Box>
     );
-  };
-
-  /**
-   * Render circular progress
-   */
-  const renderCircular = () => {
-    const circleSize = width || CIRCLE_SIZE_MAP[size];
-    const thickness = strokeWidth || CIRCLE_STROKE_MAP[size];
-    // MUI thickness is relative (default 3.6), convert from pixels
-    const muiThickness = (thickness / circleSize) * 100;
-
-    return (
-      <Box
-        className={className}
-        style={style}
-        sx={{
-          position: 'relative',
-          display: 'inline-flex',
-        }}
-      >
-        {/* Background track */}
-        <CircularProgress
-          variant="determinate"
-          value={100}
-          size={circleSize}
-          thickness={muiThickness}
-          sx={{
-            color: trailColor || 'grey.200',
-          }}
-        />
-        {/* Progress value */}
-        <CircularProgress
-          variant="determinate"
-          value={clampedPercent}
-          size={circleSize}
-          thickness={muiThickness}
-          color={STATUS_COLOR_MAP[effectiveStatus]}
-          sx={{
-            position: 'absolute',
-            left: 0,
-            ...(strokeColor && { color: strokeColor }),
-          }}
-        />
-        {/* Center text */}
-        {showInfo && (
-          <Box
-            sx={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              bottom: 0,
-              right: 0,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Typography
-              variant={size === 'small' ? 'caption' : 'body2'}
-              color="text.secondary"
-            >
-              {formatPercent()}
-            </Typography>
-          </Box>
-        )}
-      </Box>
-    );
-  };
-
-  /**
-   * Render dashboard (semi-circular) progress
-   *
-   * MUI doesn't have native dashboard progress.
-   * Implement using CSS transform on circular progress.
-   */
-  const renderDashboard = () => {
-    const circleSize = width || CIRCLE_SIZE_MAP[size];
-    const thickness = strokeWidth || CIRCLE_STROKE_MAP[size];
-    const muiThickness = (thickness / circleSize) * 100;
-    // Dashboard shows 75% of circle (270 degrees)
-    const dashboardPercent = clampedPercent * 0.75;
-
-    return (
-      <Box
-        className={className}
-        style={style}
-        sx={{
-          position: 'relative',
-          display: 'inline-flex',
-          transform: 'rotate(-135deg)',
-        }}
-      >
-        {/* Background track - 75% of circle */}
-        <CircularProgress
-          variant="determinate"
-          value={75}
-          size={circleSize}
-          thickness={muiThickness}
-          sx={{
-            color: trailColor || 'grey.200',
-          }}
-        />
-        {/* Progress value */}
-        <CircularProgress
-          variant="determinate"
-          value={dashboardPercent}
-          size={circleSize}
-          thickness={muiThickness}
-          color={STATUS_COLOR_MAP[effectiveStatus]}
-          sx={{
-            position: 'absolute',
-            left: 0,
-            ...(strokeColor && { color: strokeColor }),
-          }}
-        />
-        {/* Center text - counter-rotate to be readable */}
-        {showInfo && (
-          <Box
-            sx={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              bottom: 0,
-              right: 0,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              transform: 'rotate(135deg)', // Counter-rotate
-            }}
-          >
-            <Typography
-              variant={size === 'small' ? 'caption' : 'body2'}
-              color="text.secondary"
-            >
-              {formatPercent()}
-            </Typography>
-          </Box>
-        )}
-      </Box>
-    );
-  };
-
-  // Render based on type
-  switch (type) {
-    case 'circle':
-      return renderCircular();
-    case 'dashboard':
-      return renderDashboard();
-    case 'line':
-    default:
-      return renderLinear();
   }
+
+  // A dashboard is a ring that is open at the bottom: three quarters of it, turned.
+  const part = type === 'dashboard' ? 0.75 : 1;
+  const extent = width ?? RING[size].width;
+  const ring = { size: extent, thickness: ((strokeWidth ?? RING[size].stroke) * MUI_RING) / extent };
+  const end = { '& circle': { strokeLinecap } };
+  return (
+    <Box {...around} sx={{ position: 'relative', display: 'inline-grid', placeItems: 'center', '& > *': { gridArea: '1 / 1' } }}>
+      <Box sx={{ display: 'grid', '& > *': { gridArea: '1 / 1' }, transform: part < 1 ? 'rotate(-135deg)' : undefined }}>
+        <CircularProgress {...ring} variant="determinate" value={100 * part} aria-hidden sx={{ color: trailColor, ...end }} />
+        <CircularProgress
+          {...told}
+          {...ring}
+          value={value * part}
+          aria-valuenow={value}
+          sx={{ ...end, ...(strokeColor && { color: typeof strokeColor === 'string' ? strokeColor : strokeColor.from }) }}
+        />
+      </Box>
+      {showInfo && <Typography variant={size === 'small' ? 'caption' : 'body2'} color="text.secondary">{text}</Typography>}
+    </Box>
+  );
 };
 
 export default MuiProgress;

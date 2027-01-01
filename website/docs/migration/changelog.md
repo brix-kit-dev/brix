@@ -673,6 +673,11 @@ All notable changes to Brix Framework are documented here.
   Fields, selects and forms keep it, too: a `FormItem` names and describes the field inside, a `Form` passes its size and
   `disabled` on to all of them, a `Select` keeps its choice by itself and can be cleared. On a touch screen the text of a field
   has 16 pixels, so that a phone does not zoom in.
+  Tables, menus, tabs and what shows a state keep it as well, and the adapter has no known gap any more. A style that a page
+  gives is in pixels, not in MUI's units of eight; the names of icons that the platform uses all have a picture; the theme
+  follows the host. On a phone a table moves sideways in its own box, and an entry of a menu is 48 pixels high.
+  `body2` has the 14 pixels of native (it had 12), and the main button under the mouse is dark grey: `primaryDark` of the
+  light theme was still a purple of an earlier brand.
 - **A tenant out of use keeps its people out, and the statuses have the blueprint's names** (multi-tenant §1.2, §5.2 and
   §8.1). The check of every access token, the renewal of a session, the choice of a tenant at the login and the last
   step of a switch look at the tenant's status now, so its people are out from their next call on. Until now only the

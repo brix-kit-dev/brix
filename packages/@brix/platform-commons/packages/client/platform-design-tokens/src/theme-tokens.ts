@@ -63,7 +63,7 @@ export const BRIX_LIGHT_THEME_TOKENS: ThemeTokens = {
   // they bypassed BrixUI/useUI() and need migration.
   primary: '#000000',//'#7c3aed',
   primaryLight: '#a78bfa',
-  primaryDark: '#5b21b6',
+  primaryDark: '#333333',
   primaryContrastText: '#ffffff',
 
   secondary: '#ec4899',

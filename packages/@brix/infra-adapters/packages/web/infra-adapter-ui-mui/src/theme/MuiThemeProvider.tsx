@@ -150,7 +150,7 @@ export function createMuiTheme(tokens: ThemeTokens, mode: 'light' | 'dark'): The
         fontSize: tokens.fontSizeMedium,
       },
       body2: {
-        fontSize: tokens.fontSizeSmall,
+        fontSize: tokens.fontSizeMedium,
       },
     },
     components: {
@@ -386,11 +386,17 @@ interface MuiThemeProviderPropsExtended extends ThemeProviderProps {
  */
 export const MuiThemeProvider: FC<MuiThemeProviderPropsExtended> = ({
   children,
-  theme: initialMode = 'light',
+  theme: wanted = 'light',
   tokens: customTokens,
 }) => {
-  // Internal state for theme mode
-  const [mode, setMode] = useState<'light' | 'dark'>(initialMode);
+  const [mode, setMode] = useState(wanted);
+  const [followed, setFollowed] = useState(wanted);
+
+  // The page may switch by a button; when the host gives another theme, the host's counts.
+  if (followed !== wanted) {
+    setFollowed(wanted);
+    setMode(wanted);
+  }
 
   // Toggle function for theme mode
   const toggleMode = useMemo(
