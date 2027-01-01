@@ -38,6 +38,8 @@ const KNOWN_GAPS = [
   'FormItem: draws the field alone without a style of its own',
   'FormItem: shows its tooltip beside the label',
   'Modal: closes by a press beside it, not by a drag that only ends there',
+  'Modal: has the focus itself when what had it in there is gone',
+  'Drawer: has the focus itself when what had it in there is gone',
   'Drawer: its test id is on the dialog itself',
   'Drawer: two at once have a name each',
   'Drawer: takes the focus, keeps it and gives it back',

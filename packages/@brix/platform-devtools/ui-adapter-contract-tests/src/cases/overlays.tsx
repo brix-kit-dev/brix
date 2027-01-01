@@ -111,6 +111,18 @@ const sharedCases: readonly ContractCase[] = OVERLAYS.flatMap(({ member, draw })
     },
   },
   {
+    // A button that is switched off while the server answers loses it, and so does one that another dialog has replaced.
+    name: `${member}: has the focus itself when what had it in there is gone`,
+    run: async (ui) => {
+      const page = show(ui, draw(ui, { open: true, title: 'Create', onClose: vi.fn() }, <input aria-label="Name" />));
+      await settle();
+      act(() => screen.getByLabelText('Name').focus());
+      page.rerender(draw(ui, { open: true, title: 'Create', onClose: vi.fn() }, 'Done'));
+      await settle(100);
+      expect(dialog('Create').contains(document.activeElement)).toBe(true);
+    },
+  },
+  {
     name: `${member}: leaves the focus where its content has put it`,
     run: async (ui) => {
       show(ui, draw(ui, { open: true, title: 'Create', onClose: vi.fn() }, <input autoFocus aria-label="Name" />));

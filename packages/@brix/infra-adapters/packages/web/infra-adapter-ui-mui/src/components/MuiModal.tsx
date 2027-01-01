@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import type { FC } from 'react';
+import type { FC, FocusEvent } from 'react';
 import Box from '@mui/material/Box';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
@@ -76,7 +76,12 @@ export const MuiModal: FC<ModalProps> = ({
       maxWidth={MAX_WIDTH[size]}
       sx={centered ? undefined : { '& .MuiDialog-container': { alignItems: 'flex-start' } }}
       slotProps={{
-        transition: { onEntered: () => afterOpen?.(), onExited: () => afterClose?.() },
+        transition: {
+          onEntered: () => afterOpen?.(),
+          onExited: () => afterClose?.(),
+          // MUI puts a focus that got lost on the element around the dialog, which has no name.
+          onFocus: ({ target, currentTarget }: FocusEvent) => target === currentTarget && (target.firstElementChild as HTMLElement).focus(),
+        },
         paper: {
           ...testIdOf(testId),
           className,
