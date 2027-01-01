@@ -16,6 +16,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import java.util.stream.Collectors;
 
 import org.springframework.web.util.UriComponentsBuilder;
@@ -35,10 +36,12 @@ import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability.Identi
 import io.runtime.sdk.capability.NotificationCapability;
 import io.runtime.sdk.capability.NotificationRequest;
 import io.runtime.sdk.capability.NotificationTemplateKeys;
+import io.runtime.sdk.capability.PersistenceCapabilityException;
 import io.runtime.sdk.capability.UnitOfWork;
 
 /**
- * Identity-owned implementation for FIRST_OWNER invitee setup.
+ * Identity-owned implementation for the setup of an invitee, a tenant's first owner or a later member. The two differ
+ * in their mail and in how long its link works; the link has one purpose and opens one page.
  *
  * <p>platform-tenant still calls this capability directly instead of through a runtime entry, so
  * every method opens the identity owner's own unit of work: the tenant transaction is suspended and
@@ -47,6 +50,8 @@ import io.runtime.sdk.capability.UnitOfWork;
 public class IdentityFirstOwnerInviteeSetupCapabilityImpl implements FirstOwnerInviteeIdentitySetupCapability {
 
     private static final Duration DEFAULT_TTL = Duration.ofHours(24);
+    /** As long as the invitation to which it leads. */
+    private static final Duration MEMBER_LINK_WORKS_FOR = Duration.ofDays(7);
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final IdentityRepository identityRepository;
@@ -80,7 +85,18 @@ public class IdentityFirstOwnerInviteeSetupCapabilityImpl implements FirstOwnerI
             String inviteeEmail,
             String platformOperatorRef,
             String locale) {
-        return unitOfWork.required(() -> sendSetupInUnitOfWork(tenantId, inviteeEmail, platformOperatorRef, locale));
+        return sendSetup(inviteeEmail, DEFAULT_TTL, identityIdFromOperatorRef(platformOperatorRef).orElse(null),
+            (recipient, setupUrl) -> new NotificationRequest(tenantId, recipient,
+                NotificationTemplateKeys.TENANT_OWNER_SETUP_INITIAL, locale, Map.of("setupUrl", setupUrl)));
+    }
+
+    @Override
+    public boolean sendMemberSetupIfRequired(long tenantId, String tenantName, String inviteeEmail) {
+        // Nobody is named as the one who sent it: the tenant's own audit has the member who invites.
+        return sendSetup(inviteeEmail, MEMBER_LINK_WORKS_FOR, null,
+            (recipient, setupUrl) -> new NotificationRequest(tenantId, recipient,
+                NotificationTemplateKeys.TENANT_MEMBER_SETUP, null, Map.of("setupUrl", setupUrl,
+                    "tenantName", tenantName, "days", Long.toString(MEMBER_LINK_WORKS_FOR.toDays()))));
     }
 
     @Override
@@ -120,21 +136,43 @@ public class IdentityFirstOwnerInviteeSetupCapabilityImpl implements FirstOwnerI
         return unitOfWork.readOnly(() -> identityRepository.findIdByEmail(normalizeEmail(email)));
     }
 
-    private boolean sendSetupInUnitOfWork(
-            Long tenantId,
+    /** @param mail the mail to this address that has this link */
+    private boolean sendSetup(
             String inviteeEmail,
-            String platformOperatorRef,
-            String locale) {
-        Identity identity = findOrCreateInviteeIdentity(inviteeEmail);
-        refuseAdministrator(identity.getId());
-        if (identity.getStatus() != IdentityStatus.PENDING_SETUP && identity.getStatus() != IdentityStatus.ACTIVE) {
-            throw new IdentitySetupException(Code.INVITEE_ACCOUNT_CLOSED);
+            Duration linkWorksFor,
+            Long createdBy,
+            BiFunction<String, String, NotificationRequest> mail) {
+        try {
+            return trySetup(inviteeEmail, linkWorksFor, createdBy, mail);
+        } catch (PersistenceCapabilityException failed) {
+            if (failed.code() != PersistenceCapabilityException.Code.UNIQUE_CONSTRAINT_VIOLATION) {
+                throw failed;
+            }
+            // Another tenant has invited the same new address at this moment. Its account is there now.
+            return trySetup(inviteeEmail, linkWorksFor, createdBy, mail);
         }
-        if (!identity.needsStaffCredentials()) {
-            return false;
-        }
-        sendSetup(tenantId, identity.getEmail(), issueTenantOwnerSetupToken(identity.getId(), platformOperatorRef), locale);
-        return true;
+    }
+
+    private boolean trySetup(
+            String inviteeEmail,
+            Duration linkWorksFor,
+            Long createdBy,
+            BiFunction<String, String, NotificationRequest> mail) {
+        return unitOfWork.required(() -> {
+            Identity identity = findOrCreateInviteeIdentity(inviteeEmail);
+            refuseAdministrator(identity.getId());
+            if (identity.getStatus() != IdentityStatus.PENDING_SETUP && identity.getStatus() != IdentityStatus.ACTIVE) {
+                throw new IdentitySetupException(Code.INVITEE_ACCOUNT_CLOSED);
+            }
+            if (!identity.needsStaffCredentials()) {
+                return false;
+            }
+            String rawToken = issueSetupToken(identity.getId(), linkWorksFor, createdBy);
+            NotificationCapability notification = notificationCapability.orElseThrow(
+                () -> new IdentitySetupException(Code.NOTIFICATION_PROVIDER_MISSING));
+            notification.send(mail.apply(identity.getEmail(), setupUrl(rawToken)));
+            return true;
+        });
     }
 
     /** An active platform administrator is no tenant's member (super-admin SA-8, BRX-SA-TENANT-002). */
@@ -165,7 +203,7 @@ public class IdentityFirstOwnerInviteeSetupCapabilityImpl implements FirstOwnerI
         return identity;
     }
 
-    private String issueTenantOwnerSetupToken(Long identityId, String platformOperatorRef) {
+    private String issueSetupToken(Long identityId, Duration linkWorksFor, Long createdBy) {
         setupTokenRepository.markActiveTokensUsed(
             identityId,
             SetupTokenPurposes.TENANT_FIRST_OWNER_SETUP,
@@ -176,31 +214,19 @@ public class IdentityFirstOwnerInviteeSetupCapabilityImpl implements FirstOwnerI
         token.setIdentityId(identityId);
         token.setPurpose(SetupTokenPurposes.TENANT_FIRST_OWNER_SETUP);
         token.setTokenHash(tokenPair.hash());
-        token.setExpiresAt(OffsetDateTime.now().plus(DEFAULT_TTL));
-        token.setCreatedBy(identityIdFromOperatorRef(platformOperatorRef).orElse(null));
+        token.setExpiresAt(OffsetDateTime.now().plus(linkWorksFor));
+        token.setCreatedBy(createdBy);
         setupTokenRepository.save(token);
         return tokenPair.raw();
     }
 
-    private void sendSetup(
-            Long tenantId,
-            String inviteeEmail,
-            String rawToken,
-            String locale) {
-        NotificationCapability notification = notificationCapability.orElseThrow(
-            () -> new IdentitySetupException(Code.NOTIFICATION_PROVIDER_MISSING));
+    private String setupUrl(String rawToken) {
         // The token rides in the fragment: browsers never send it to a server or in a Referer, and
         // the hosted setup page reads it into memory only (frontend BRX-FE-ROUTE-004, FE-7).
-        String setupUrl = UriComponentsBuilder.fromUriString(requireBaseUrl(setupBaseUrl))
+        return UriComponentsBuilder.fromUriString(requireBaseUrl(setupBaseUrl))
             .fragment("token=" + rawToken)
             .build(true)
             .toUriString();
-        notification.send(new NotificationRequest(
-            tenantId,
-            inviteeEmail,
-            NotificationTemplateKeys.TENANT_OWNER_SETUP_INITIAL,
-            locale,
-            Map.of("setupUrl", setupUrl)));
     }
 
     private static String requireBaseUrl(String value) {

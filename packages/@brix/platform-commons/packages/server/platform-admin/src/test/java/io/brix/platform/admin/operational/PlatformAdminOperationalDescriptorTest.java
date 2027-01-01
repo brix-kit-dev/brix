@@ -44,8 +44,9 @@ class PlatformAdminOperationalDescriptorTest {
         assertEquals("brix.internal.tenant.administration", tenantContract.contractId());
         assertEquals("io.brix.platform.tenant.internal.TenantAdministration", tenantContract.contractType());
         assertEquals("platform-admin.tenant-administration", tenantContract.privilegeAllowlistRef());
-        // Multi-tenant list 1, point 2: contract 4.0.0 has the blueprint's names for a tenant's status.
-        assertEquals(BrixRange.parse(">=4.0.0 <5.0.0"), tenantContract.versionRange());
+        // Multi-tenant list 1: contract 4.0.0 has the blueprint's names for a tenant's status, and 5.0.0 is without a
+        // method that only platform-tenant itself called.
+        assertEquals(BrixRange.parse(">=5.0.0 <6.0.0"), tenantContract.versionRange());
         assertTrue(tenantContract.versionRange().contains(TenantAdministration.CONTRACT_VERSION));
         var bootstrapContract = descriptor.requiredContracts().stream()
             .filter(contract -> "brix.internal.platform.bootstrap-administration".equals(contract.contractId()))

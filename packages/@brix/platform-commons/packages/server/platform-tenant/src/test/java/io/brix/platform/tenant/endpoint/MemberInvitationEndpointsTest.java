@@ -132,7 +132,7 @@ class MemberInvitationEndpointsTest {
     void anInvitationTakesAPlainAddressAndARoleOfTheStaff() {
         for (String email : List.of("", "new", "@example.test", "new@", "a,b@example.test",
                 "new@example.test,x@example.test", "New <new@example.test>", "new@exa mple.test", " new@example.test",
-                "a@b@example.test", "n".repeat(250) + "@example.test")) {
+                "a@b@example.test", "n".repeat(116) + "@example.test")) {
             assertInvalid(() -> invite("OWNER", Map.of("email", email, "role", "MEMBER")), email);
         }
         for (String role : List.of("CUSTOMER", "GUEST", "owner", "")) {

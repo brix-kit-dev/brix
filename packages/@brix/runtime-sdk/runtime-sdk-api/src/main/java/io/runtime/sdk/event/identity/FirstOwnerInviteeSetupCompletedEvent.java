@@ -8,7 +8,7 @@ package io.runtime.sdk.event.identity;
 import java.util.Objects;
 
 /**
- * Runtime-local signal emitted after a FIRST_OWNER invitee completes identity
+ * Runtime-local signal emitted after an invitee, a first owner or a later member, completes identity
  * setup.
  *
  * <p>This contract carries only the identity id. The tenant Owner must resolve

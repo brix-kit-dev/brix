@@ -90,11 +90,12 @@ class TenantAdministrationExceptionTest {
     }
 
     @Test
-    void theManifestProvidesTheContractAtFour() {
+    void theManifestProvidesTheContractAtFive() {
         // D267: renaming the stable errors is a Major change, as D99 was for the bootstrap contract. D269: two codes
         // for failures 2.0.0 already promised as this exception are a compatible extension (root BRX-RS-CAP-019).
         // D384: 3.0.0 no longer looks an invitation up without its tenant. 4.0.0 has other names for a tenant's status.
-        assertEquals("4.0.0", TenantAdministration.CONTRACT_VERSION);
+        // 5.0.0 sends no invitations after a setup: platform-tenant's own handler does that.
+        assertEquals("5.0.0", TenantAdministration.CONTRACT_VERSION);
         PluginManifest manifest = new PluginManifestLoader().loadActiveFromClasspath(PlatformTenantPlugin.class);
         List<String> provided = manifest.getInternalContracts().getProvides().stream()
             .filter(contract -> TenantAdministration.CONTRACT_ID.equals(contract.getContractId()))

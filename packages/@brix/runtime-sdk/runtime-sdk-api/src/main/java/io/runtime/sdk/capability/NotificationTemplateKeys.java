@@ -82,6 +82,12 @@ public final class NotificationTemplateKeys {
      */
     public static final String TENANT_MEMBER_INVITATION = "tenant.member.invitation";
 
+    /**
+     * Setup link for somebody whom a tenant's own staff has invited and who cannot sign in yet; variables
+     * {@code setupUrl}, {@code tenantName} and {@code days}.
+     */
+    public static final String TENANT_MEMBER_SETUP = "tenant.member.setup";
+
     private NotificationTemplateKeys() {
     }
 }

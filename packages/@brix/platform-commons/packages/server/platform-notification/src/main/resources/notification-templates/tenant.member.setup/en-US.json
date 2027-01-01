@@ -1,0 +1,5 @@
+{
+  "subject": "{{tenantName}} invites you to join them: set up your sign-in first",
+  "body": "Hello,\n\n{{tenantName}} invites you to join them. You cannot sign in yet, so open this link within {{days}} days to set a password and an authenticator:\n{{setupUrl}}\n\nOnce that is done, a second email brings you the link to accept the invitation.\n\nThe link works once. If you do not know them, ignore this email.",
+  "variables": ["setupUrl", "tenantName", "days"]
+}

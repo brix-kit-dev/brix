@@ -6,6 +6,7 @@
 package io.runtime.sdk.capability;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.util.List;
 import java.util.Map;
@@ -47,5 +48,7 @@ class FirstOwnerInviteeIdentitySetupCapabilityTest {
         assertEquals(Map.of(7L, "7@example.test", 8L, "8@example.test"),
             older.findIdentityEmails(List.of(7L, 404L, 8L, 9L)), "whomever it refuses is left out");
         assertEquals(Optional.empty(), older.findIdentityId("7@example.test"));
+        assertFalse(older.sendMemberSetupIfRequired(1, "Acme", "7@example.test"),
+            "the tenant owner sends its invitation at once, as before");
     }
 }

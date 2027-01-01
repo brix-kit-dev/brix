@@ -22,8 +22,8 @@ import io.runtime.sdk.event.IntegrationEvent;
 import io.runtime.sdk.event.identity.FirstOwnerInviteeSetupCompletedEvent;
 
 /**
- * The identity owner's fact that a FIRST_OWNER invitee completed setup (P4 design §4.3, D16), schema
- * {@code brix://schemas/platform-identity/first-owner-invitee-setup-completed/1.0.0}. It is a PLATFORM
+ * The identity owner's fact that an invitee, a first owner or a later member, completed setup (P4 design §4.3, D16),
+ * schema {@code brix://schemas/platform-identity/first-owner-invitee-setup-completed/1.0.0}. It is a PLATFORM
  * event; platform-tenant resends the invitee's pending invitations after delivery, in the scope the
  * runtime binds from this fact.
  *

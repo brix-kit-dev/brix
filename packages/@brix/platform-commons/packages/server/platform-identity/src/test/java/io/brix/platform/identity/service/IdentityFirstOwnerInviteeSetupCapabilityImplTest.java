@@ -7,6 +7,7 @@ package io.brix.platform.identity.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -17,8 +18,11 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
@@ -28,6 +32,7 @@ import org.mockito.ArgumentCaptor;
 import io.brix.platform.identity.core.IdGenerator;
 import io.brix.platform.identity.entity.Identity;
 import io.brix.platform.identity.entity.PlatformAdmin;
+import io.brix.platform.identity.entity.SetupToken;
 import io.brix.platform.identity.enums.IdentityStatus;
 import io.brix.platform.identity.enums.PlatformAdminRole;
 import io.brix.platform.identity.enums.PlatformAdminStatus;
@@ -199,6 +204,57 @@ class IdentityFirstOwnerInviteeSetupCapabilityImplTest {
         }
         verify(setupTokenRepository, never()).save(any());
         verify(notification, never()).send(any());
+    }
+
+    /**
+     * Multi-tenant §5.7: a later member, whom the staff of a tenant has invited, sets up like a first owner. Their link
+     * works as long as the invitation does, and the mail names the tenant; who has invited them stays out of both.
+     */
+    @Test
+    void aColleagueWhoHasNoAccountGetsALinkThatWorksForSevenDays() {
+        when(identityRepository.findIdByEmail("new.person@example.com")).thenReturn(Optional.empty());
+        when(identityRepository.save(any(Identity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(idGenerator.nextId()).thenReturn(10L, 11L);
+        OffsetDateTime before = OffsetDateTime.now();
+
+        assertTrue(capability.sendMemberSetupIfRequired(5, "Acme", "New.Person@Example.com"));
+
+        assertEquals(List.of("required"), unitOfWork.modes());
+        verify(setupTokenRepository).markActiveTokensUsed(eq(10L), eq(SetupTokenPurposes.TENANT_FIRST_OWNER_SETUP), any());
+        ArgumentCaptor<SetupToken> link = ArgumentCaptor.forClass(SetupToken.class);
+        verify(setupTokenRepository).save(link.capture());
+        assertEquals(SetupTokenPurposes.TENANT_FIRST_OWNER_SETUP, link.getValue().getPurpose());
+        assertNull(link.getValue().getCreatedBy());
+        Duration works = Duration.between(before, link.getValue().getExpiresAt());
+        assertTrue(works.compareTo(Duration.ofDays(7)) >= 0 && works.compareTo(Duration.ofDays(7).plusMinutes(1)) < 0,
+            works.toString());
+        ArgumentCaptor<NotificationRequest> request = ArgumentCaptor.forClass(NotificationRequest.class);
+        verify(notification).send(request.capture());
+        NotificationRequest mail = request.getValue();
+        assertEquals("new.person@example.com", mail.recipientEmail());
+        assertEquals(5L, mail.tenantId());
+        assertEquals(NotificationTemplateKeys.TENANT_MEMBER_SETUP, mail.templateKey());
+        assertNull(mail.locale(), "the host's own language");
+        String setupUrl = mail.variables().get("setupUrl");
+        assertEquals(Map.of("setupUrl", setupUrl, "tenantName", "Acme", "days", "7"), mail.variables());
+        assertTrue(setupUrl.startsWith(SETUP_BASE_URL + "#token="), "the token rides in the fragment");
+    }
+
+    @Test
+    void aColleagueIsSetUpOrRefusedLikeAFirstOwner() {
+        Identity identity = invitee(IdentityStatus.ACTIVE);
+        assertTrue(capability.sendMemberSetupIfRequired(5, "Acme", "owner@example.com"), "an account without credentials");
+
+        setStaffCredentials(identity);
+        assertFalse(capability.sendMemberSetupIfRequired(5, "Acme", "owner@example.com"));
+
+        identity.setStatus(IdentityStatus.DISABLED);
+        assertEquals(Code.INVITEE_ACCOUNT_CLOSED,
+            refusal(() -> capability.sendMemberSetupIfRequired(5, "Acme", "owner@example.com")));
+        when(platformAdminRepository.findByIdentityId(10L)).thenReturn(Optional.of(admin(PlatformAdminStatus.ACTIVE)));
+        assertEquals(Code.INVITEE_ADMINISTERS_PLATFORM,
+            refusal(() -> capability.sendMemberSetupIfRequired(5, "Acme", "owner@example.com")));
+        verify(notification).send(any());
     }
 
     private Identity invitee(IdentityStatus status) {

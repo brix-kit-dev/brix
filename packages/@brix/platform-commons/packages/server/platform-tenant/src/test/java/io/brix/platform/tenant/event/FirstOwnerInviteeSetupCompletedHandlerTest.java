@@ -23,8 +23,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import io.brix.platform.tenant.PlatformTenantPlugin;
-import io.brix.platform.tenant.internal.TenantAdministration;
 import io.brix.platform.tenant.internal.TenantAdministrationException;
+import io.brix.platform.tenant.service.InviteeService;
 import io.runtime.orchestrator.event.EventDeliveryScope;
 import io.runtime.orchestrator.outbox.CanonicalOutboxMessage;
 import io.runtime.orchestrator.persistence.PolicyAuditWriter;
@@ -47,19 +47,12 @@ class FirstOwnerInviteeSetupCompletedHandlerTest {
 
     @Test
     void resendsThePendingInvitationsOfTheIdentityThatCompletedSetup() {
-        TenantAdministration administration = mock(TenantAdministration.class);
+        InviteeService invitees = mock(InviteeService.class);
 
-        new FirstOwnerInviteeSetupCompletedHandler(() -> administration)
+        new FirstOwnerInviteeSetupCompletedHandler(invitees)
             .handle(delivery(new FirstOwnerInviteeSetupCompletedEvent(5L)));
 
-        verify(administration).sendPendingFirstOwnerInvitationsAfterSetup(5L);
-    }
-
-    @Test
-    void failsWhileTheOwnerContractIsNotBound() {
-        FirstOwnerInviteeSetupCompletedHandler handler = new FirstOwnerInviteeSetupCompletedHandler(() -> null);
-
-        assertThrows(IllegalStateException.class, () -> handler.handle(delivery(new FirstOwnerInviteeSetupCompletedEvent(5L))));
+        verify(invitees).sendPendingAfterSetup(5L);
     }
 
     @Test
@@ -67,12 +60,11 @@ class FirstOwnerInviteeSetupCompletedHandlerTest {
         // Standard-link queue item 39, 39c (§10.198 item 9): the runtime records the first BrixException's code of a
         // failed resend in its policy use record. The tenant's failures are BrixExceptions now, so the record names the
         // tenant's reason where it said policy.handler_failed.
-        TenantAdministration administration = mock(TenantAdministration.class);
+        InviteeService invitees = mock(InviteeService.class);
         TenantAdministrationException refused = new TenantAdministrationException(
             TenantAdministrationException.Code.NOTIFICATION_PROVIDER_MISSING);
-        doThrow(refused).when(administration).sendPendingFirstOwnerInvitationsAfterSetup(5L);
-        FirstOwnerInviteeSetupCompletedHandler handler =
-            new FirstOwnerInviteeSetupCompletedHandler(() -> administration);
+        doThrow(refused).when(invitees).sendPendingAfterSetup(5L);
+        FirstOwnerInviteeSetupCompletedHandler handler = new FirstOwnerInviteeSetupCompletedHandler(invitees);
         FirstOwnerInviteeIdentitySetupCapability identities = mock(FirstOwnerInviteeIdentitySetupCapability.class);
         when(identities.requireActiveIdentityEmail(5L)).thenReturn("owner@example.com");
         List<PolicyUseRecord> records = new ArrayList<>();

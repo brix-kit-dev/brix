@@ -41,6 +41,8 @@ import io.brix.platform.tenant.repository.TenantMemberRepository;
 import io.brix.platform.tenant.repository.TenantPrincipalRepository;
 import io.brix.platform.tenant.repository.TenantRepository;
 import io.brix.platform.tenant.service.FirstOwnerInvitationService;
+import io.brix.platform.tenant.service.InviteeService;
+import io.brix.platform.tenant.service.InviteeServiceImpl;
 import io.brix.platform.tenant.service.MemberInvitationService;
 import io.brix.platform.tenant.service.MemberInvitationServiceImpl;
 import io.brix.platform.tenant.service.TenantAdministrationService;
@@ -277,6 +279,24 @@ public class TenantAutoConfiguration {
             links.getInviteBaseUrl(),
             idGenerator,
             objectMapper);
+    }
+
+    /** What an invitee's own steps set off, for the handlers of this plugin. */
+    @Bean
+    @ConditionalOnMissingBean(InviteeService.class)
+    public InviteeServiceImpl inviteeService(
+            PersistenceCapability persistence,
+            FirstOwnerInviteeIdentitySetupCapability identities,
+            FirstOwnerInvitationService firstOwners,
+            ObjectProvider<NotificationCapability> notifications,
+            FirstOwnerInvitationProperties links) {
+        return new InviteeServiceImpl(
+            persistence.repository(TenantInvitationRepository.class),
+            persistence.repository(TenantRepository.class),
+            identities,
+            firstOwners,
+            Optional.ofNullable(notifications.getIfAvailable()),
+            links.getInviteBaseUrl());
     }
 
     /**

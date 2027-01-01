@@ -30,6 +30,7 @@ import io.brix.platform.tenant.event.TenantFirstOwnerAcceptedPayload;
 import io.brix.platform.tenant.repository.PlatformTenantFirstOwnerProjectionRepository;
 import io.brix.platform.tenant.repository.TenantMemberRepository;
 import io.brix.platform.tenant.repository.TenantPrincipalRepository;
+import io.brix.platform.tenant.service.InviteeService;
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
 import io.runtime.orchestrator.command.CommandProviders;
 import io.runtime.orchestrator.external.ExternalHttpRuntime;
@@ -80,7 +81,9 @@ class PlatformTenantPluginTest {
         PersistenceCapability persistence = mock(PersistenceCapability.class);
         when(persistence.repository(PlatformTenantFirstOwnerProjectionRepository.class))
             .thenReturn(mock(PlatformTenantFirstOwnerProjectionRepository.class));
-        PluginContext context = new DefaultPluginContext(descriptor, new DefaultCapabilityRegistry(),
+        DefaultCapabilityRegistry services = new DefaultCapabilityRegistry();
+        services.register(InviteeService.class, mock(InviteeService.class));
+        PluginContext context = new DefaultPluginContext(descriptor, services,
             owner -> "platform-tenant".equals(owner) ? Optional.of(persistence) : Optional.empty(),
             QueryRuntime.unconfigured(), mock(CommandProviders.class), mock(ExternalHttpRuntime.class));
         DefaultPluginBootstrapContext bootstrap = configured();

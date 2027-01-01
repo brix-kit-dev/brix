@@ -43,7 +43,10 @@ public enum TenantAccessPolicy {
         null,
         null),
 
-    /** The resend after an invitee completes setup: that address's pending FIRST_OWNER invitations. */
+    /**
+     * The resend after an invitee completes setup: that address's pending invitations, a first owner's and a later
+     * member's (§6.4 item 5: the name is from when there were first owners only).
+     */
     FIRST_OWNER_INVITEE_SETUP_FANOUT(
         "first-owner-invitee-setup-fanout",
         "sys_tenant_invitation", "invitee_email", String.class, true,

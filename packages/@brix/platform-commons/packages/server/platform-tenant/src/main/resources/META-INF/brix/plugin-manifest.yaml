@@ -215,12 +215,14 @@ capabilities:
       version: ">=3.0.10 <4.0.0"
     - id: io.runtime.sdk.capability.PersistenceCapability
       version: ">=3.2.0 <4.0.0"
-    # Two services of this plugin's own, made by its auto-configuration, and no platform capabilities: a handler gets
+    # Three services of this plugin's own, made by its auto-configuration, and no platform capabilities: a handler gets
     # nothing but what its context gives it. They work in this plugin's unit of work alone, so no other plugin can use
     # them.
     - id: io.brix.platform.tenant.service.TenantMemberService
       version: ">=3.2.0 <4.0.0"
     - id: io.brix.platform.tenant.service.MemberInvitationService
+      version: ">=3.2.0 <4.0.0"
+    - id: io.brix.platform.tenant.service.InviteeService
       version: ">=3.2.0 <4.0.0"
   optional:
     - id: io.brix.platform.tenant.internal.TenantAdministration
@@ -265,7 +267,7 @@ events:
       retryPolicyRef: event-standard
       idempotencyPolicyRef: persistent-inbox
     # Delivered from platform_identity_outbox after the identity owner commits (P4 design §4.3); the
-    # runtime scopes it to that identity's pending FIRST_OWNER invitations (multi-tenant §6.4) and
+    # runtime scopes it to that identity's pending invitations, of both purposes (multi-tenant §6.4), and
     # records (handlerId, eventId) in platform_tenant_inbox, so a redelivered fact resends nothing twice.
     - subscriptionId: first-owner-invitee-setup
       eventType: FirstOwnerInviteeSetupCompleted
@@ -286,8 +288,8 @@ internalContracts:
       # 2.0.0 (standard-link queue item 39, 39c, D267): the stable errors name their module. 2.1.0 (39g, D269): a
       # duplicate tenant code and an exhausted installation quota have codes of their own. 3.0.0 (convergence list point
       # 45x-14, D384): an invitation is looked up in its tenant only. 4.0.0 (multi-tenant list 1, point 2): a tenant's
-      # status has the blueprint's names.
-      contractVersion: 4.0.0
+      # status has the blueprint's names. 5.0.0 (point 6): what follows an invitee's setup is this plugin's own matter.
+      contractVersion: 5.0.0
       providerId: platform-tenant.internal.tenant-administration
       owner: platform-tenant
       # The operational endpoints that write through these methods have their results replayed: the runtime keeps each

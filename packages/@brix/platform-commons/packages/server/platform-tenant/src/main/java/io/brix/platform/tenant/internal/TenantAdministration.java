@@ -35,9 +35,11 @@ public interface TenantAdministration {
      * convergence list point 45x-14, D384): an invitation is looked up in its tenant only; the lookup by a bare id,
      * for which the runtime bound no tenant and which it so refused, is gone. No method has a default any more. 4.0.0
      * (Major, multi-tenant list 1, point 2): a tenant's status is a name of the multi-tenant blueprint (§1.2) in the
-     * views and in the filter of {@link #listTenants}; {@code SUSPENDED} and {@code TERMINATED} are gone.
+     * views and in the filter of {@link #listTenants}; {@code SUSPENDED} and {@code TERMINATED} are gone. 5.0.0 (Major,
+     * multi-tenant list 1, point 6): the method that sent invitations after an invitee's setup is gone. Only
+     * platform-tenant's own event handler called it, which goes to a service of the plugin now.
      */
-    String CONTRACT_VERSION = "4.0.0";
+    String CONTRACT_VERSION = "5.0.0";
 
     /**
      * Creates a pending tenant without creating a member, profile, or quota usage.
@@ -102,14 +104,4 @@ public interface TenantAdministration {
      * @return acceptance result
      */
     FirstOwnerAcceptanceResult acceptFirstOwnerInvitation(AcceptFirstOwnerInvitationCommand command);
-
-    /**
-     * Sends the pending FIRST_OWNER invitations of an invitee who just completed identity setup.
-     * The runtime delivers the identity owner's fact with the {@code first-owner-invitee-setup-fanout}
-     * scope, keyed by that identity's e-mail (multi-tenant §6.4); this method only runs inside it.
-     *
-     * @param identityId identity that completed setup
-     * @since contract 1.1.0
-     */
-    void sendPendingFirstOwnerInvitationsAfterSetup(Long identityId);
 }

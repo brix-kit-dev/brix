@@ -44,7 +44,7 @@ import io.runtime.sdk.capability.UnitOfWork;
  * suspended for the duration of the call (root blueprint BRX-RS-DATA-029).</p>
  *
  * <p>It also completes the credential setups of the hosted setup page (identity-auth
- * {@code BRX-IA-ONBOARD-002}): FIRST_OWNER invitees set their password and bind TOTP there, never
+ * {@code BRX-IA-ONBOARD-002}): invitees set their password and bind TOTP there, never
  * on a {@code /platform/**} page. Platform administrators set up with passkeys, see {@link PlatformSetup}.</p>
  */
 public class IdentityAccountCapabilityImpl implements IdentityAccountCapability {

@@ -8,7 +8,6 @@ package io.brix.platform.tenant.service;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -49,7 +48,6 @@ import io.brix.platform.tenant.repository.TenantRepository;
 import io.brix.platform.tenant.security.SecretHashing;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
-import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException;
 import io.runtime.sdk.capability.NotificationCapability;
 import io.runtime.sdk.capability.NotificationTemplateKeys;
 
@@ -131,7 +129,7 @@ public class FirstOwnerInvitationService {
             command.platformOperatorRef(),
             token.hash());
         invitation = invitationRepository.save(invitation);
-        boolean setupSent = withIdentitySetupErrors(() -> inviteeIdentitySetupCapability.sendSetupIfRequired(
+        boolean setupSent = IdentitySetupErrors.asTheTenants(() -> inviteeIdentitySetupCapability.sendSetupIfRequired(
             command.tenantId(),
             command.inviteeEmail(),
             command.platformOperatorRef(),
@@ -185,7 +183,7 @@ public class FirstOwnerInvitationService {
             token.hash());
         replacement = invitationRepository.save(replacement);
         String replacementInviteeEmail = replacement.getInviteeEmail();
-        boolean setupSent = withIdentitySetupErrors(() -> inviteeIdentitySetupCapability.sendSetupIfRequired(
+        boolean setupSent = IdentitySetupErrors.asTheTenants(() -> inviteeIdentitySetupCapability.sendSetupIfRequired(
             command.tenantId(),
             replacementInviteeEmail,
             command.platformOperatorRef(),
@@ -226,7 +224,7 @@ public class FirstOwnerInvitationService {
                 SecretHashing.sha256Base64Url(command.invitationToken()))
             .orElseThrow(() -> new TenantAdministrationException(Code.FIRST_OWNER_INVITATION_INVALID));
         validateAcceptanceInvitation(invitation, now);
-        String identityEmail = withIdentitySetupErrors(
+        String identityEmail = IdentitySetupErrors.asTheTenants(
             () -> inviteeIdentitySetupCapability.requireIdentityEmail(command.identityId()));
         validateAcceptanceIdentityEmail(invitation, identityEmail);
 
@@ -276,39 +274,27 @@ public class FirstOwnerInvitationService {
     }
 
     /**
-     * Sends pending FIRST_OWNER acceptance links after the invitee identity
-     * completes the governed setup flow. Raw invitation tokens are reissued here
-     * because only token hashes are stored.
+     * Sends the acceptance link after the invitee has set up their account. The raw token is reissued, because only its
+     * hash is stored. An invitation whose time is up is passed over, and so is a tenant that does not wait for its
+     * first owner any more.
      *
-     * @param identityId activated invitee identity id
-     * @return invitations for which a new acceptance link was delivered
+     * @param invitation the pending FIRST_OWNER invitation, which the caller has locked
      */
-    public List<FirstOwnerInvitationView> sendPendingInvitationsAfterSetup(Long identityId) {
-        String inviteeEmail = withIdentitySetupErrors(
-            () -> inviteeIdentitySetupCapability.requireActiveIdentityEmail(identityId));
-        return invitationRepository.findPendingByInviteeEmailAndPurposeForUpdate(
-                inviteeEmail,
-                InvitationPurpose.FIRST_OWNER,
-                InvitationStatus.PENDING)
-            .stream()
-            .map(invitation -> reissueAndSendInvitation(invitation, inviteeEmail))
-            .toList();
-    }
-
-    private FirstOwnerInvitationView reissueAndSendInvitation(
-            TenantInvitation invitation,
-            String inviteeEmail) {
+    void sendAfterSetup(TenantInvitation invitation) {
+        OffsetDateTime now = OffsetDateTime.now();
+        if (!invitation.isPendingNow(now)) {
+            return;
+        }
         Tenant tenant = lockTenant(invitation.getTenantId());
-        requirePendingTenant(tenant);
-        if (tenantMemberRepository.existsActiveOwnerByTenantId(tenant.getId())) {
-            throw new TenantAdministrationException(Code.FIRST_OWNER_ALREADY_EXISTS);
+        if (tenant.getStatus() != TenantStatus.PENDING_ACTIVATION
+                || tenantMemberRepository.existsActiveOwnerByTenantId(tenant.getId())) {
+            return;
         }
         InvitationMail.Token token = InvitationMail.newToken();
         invitation.setTokenHash(token.hash());
-        invitation.setExpiresAt(OffsetDateTime.now().plus(DEFAULT_TTL));
-        invitation = invitationRepository.save(invitation);
-        sendInvitation(invitation.getTenantId(), inviteeEmail, token, null);
-        return view(invitation);
+        invitation.setExpiresAt(now.plus(DEFAULT_TTL));
+        TenantInvitation renewed = invitationRepository.save(invitation);
+        sendInvitation(renewed.getTenantId(), renewed.getInviteeEmail(), token, null);
     }
 
     private TenantInvitation newFirstOwnerInvitation(
@@ -460,37 +446,5 @@ public class FirstOwnerInvitationService {
             throw new IllegalArgumentException("email is required");
         }
         return email.trim().toLowerCase(Locale.ROOT);
-    }
-
-    private static <T> T withIdentitySetupErrors(IdentitySetupCall<T> call) {
-        try {
-            return call.execute();
-        } catch (IdentitySetupException ex) {
-            throw new TenantAdministrationException(identitySetupCode(ex), ex);
-        }
-    }
-
-    /**
-     * The tenant's code for a refusal of the identity owner's invitee setup: the same reason, now the tenant's
-     * (standard-link queue item 39, 39c, D263). A code this plugin does not know yet (root BRX-RS-CAP-021) is the
-     * platform's own error.
-     */
-    private static Code identitySetupCode(IdentitySetupException refusal) {
-        return switch (refusal.code()) {
-            case IDENTITY_NOT_FOUND -> Code.FIRST_OWNER_IDENTITY_NOT_FOUND;
-            case INVITEE_NOT_SET_UP -> Code.FIRST_OWNER_INVITEE_IDENTITY_NOT_ACTIVE;
-            case INVITEE_ACCOUNT_CLOSED, INVITEE_ADMINISTERS_PLATFORM -> Code.FIRST_OWNER_INVITEE_IDENTITY_NOT_ELIGIBLE;
-            case NOTIFICATION_PROVIDER_MISSING -> Code.NOTIFICATION_PROVIDER_MISSING;
-            case BASE_URL_NOT_CONFIGURED -> Code.FIRST_OWNER_SETUP_BASE_URL_NOT_CONFIGURED;
-            case BASE_URL_INVALID -> Code.FIRST_OWNER_SETUP_BASE_URL_INVALID;
-            default -> throw new IllegalStateException(
-                "The identity owner refuses for a reason the tenant does not know: " + refusal.code().wireCode(), refusal);
-        };
-    }
-
-    @FunctionalInterface
-    private interface IdentitySetupCall<T> {
-
-        T execute();
     }
 }

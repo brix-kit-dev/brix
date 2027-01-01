@@ -128,6 +128,12 @@ class FirstOwnerInvitationServiceTest {
             "https://console.example.test/invite");
     }
 
+    /** What calls this service once an invitee has set up their account. */
+    private InviteeService invitees() {
+        return new InviteeServiceImpl(invitationRepository, tenantRepository, inviteeIdentitySetupCapability, service,
+            Optional.of(notificationCapability), "https://console.example.test/invite");
+    }
+
     @Test
     void createDelegatesSetupDeliveryWhenInviteeIdentityRequiresSetup() {
         Tenant tenant = pendingTenant(100L);
@@ -216,7 +222,7 @@ class FirstOwnerInvitationServiceTest {
             doThrow(raised).when(inviteeIdentitySetupCapability).requireActiveIdentityEmail(500L);
 
             for (Executable call : List.<Executable>of(
-                    () -> service.create(command), () -> service.sendPendingInvitationsAfterSetup(500L))) {
+                    () -> service.create(command), () -> invitees().sendPendingAfterSetup(500L))) {
                 TenantAdministrationException failure = assertThrows(TenantAdministrationException.class, call);
 
                 assertEquals(code.getValue(), failure.code(), code.getKey().wireCode());
@@ -233,19 +239,14 @@ class FirstOwnerInvitationServiceTest {
         String oldHash = invitation.getTokenHash();
         Tenant tenant = pendingTenant(100L);
         when(inviteeIdentitySetupCapability.requireActiveIdentityEmail(500L)).thenReturn("owner@example.com");
-        when(invitationRepository.findPendingByInviteeEmailAndPurposeForUpdate(
-                "owner@example.com",
-                InvitationPurpose.FIRST_OWNER,
-                InvitationStatus.PENDING))
+        when(invitationRepository.findPendingByInviteeEmailForUpdate("owner@example.com"))
             .thenReturn(java.util.List.of(invitation));
         when(tenantRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(tenant));
         when(tenantMemberRepository.existsActiveOwnerByTenantId(100L)).thenReturn(false);
         when(invitationRepository.save(any(TenantInvitation.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        java.util.List<FirstOwnerInvitationView> delivered = service.sendPendingInvitationsAfterSetup(500L);
+        invitees().sendPendingAfterSetup(500L);
 
-        assertEquals(1, delivered.size());
-        assertEquals(200L, delivered.get(0).id());
         assertNotEquals(oldHash, invitation.getTokenHash());
         ArgumentCaptor<NotificationRequest> notification = ArgumentCaptor.forClass(NotificationRequest.class);
         verify(notificationCapability).send(notification.capture());

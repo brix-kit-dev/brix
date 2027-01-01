@@ -24,6 +24,7 @@ import io.brix.platform.tenant.repository.PlatformTenantFirstOwnerProjectionRepo
 import io.brix.platform.tenant.repository.TenantMemberRepository;
 import io.brix.platform.tenant.repository.TenantPrincipalRepository;
 import io.brix.platform.tenant.service.JpaFirstOwnerProjectionWriter;
+import io.brix.platform.tenant.service.InviteeService;
 import io.brix.platform.tenant.service.MemberInvitationService;
 import io.brix.platform.tenant.service.TenantMemberService;
 import io.runtime.sdk.capability.PersistenceCapability;
@@ -73,7 +74,7 @@ public final class PlatformTenantPlugin implements BrixPlugin {
             context -> new RevokeMemberInvitationHandler(context.require(MemberInvitationService.class)));
         bootstrap.bindEventHandlerFactory(
             HANDLER_FIRST_OWNER_INVITEE_SETUP,
-            context -> new FirstOwnerInviteeSetupCompletedHandler(tenantAdministrationOf(context)));
+            context -> new FirstOwnerInviteeSetupCompletedHandler(context.require(InviteeService.class)));
         bootstrap.bindEventHandlerFactory(
             HANDLER_FIRST_OWNER_PROJECTION,
             context -> new TenantFirstOwnerAcceptedProjectionHandler(new JpaFirstOwnerProjectionWriter(

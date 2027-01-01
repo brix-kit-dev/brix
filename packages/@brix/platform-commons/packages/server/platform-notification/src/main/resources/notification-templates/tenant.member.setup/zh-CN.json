@@ -1,0 +1,5 @@
+{
+  "subject": "「{{tenantName}}」邀请您加入，请先设置登录方式",
+  "body": "您好，\n\n「{{tenantName}}」邀请您成为他们的一员。您现在还不能登录，请在 {{days}} 天内打开下面的链接，设置密码和验证器：\n{{setupUrl}}\n\n设好以后，您会再收到一封邮件，用里面的链接接受邀请。\n\n链接只能用一次。如果您不认识他们，不用理会这封邮件。",
+  "variables": ["setupUrl", "tenantName", "days"]
+}

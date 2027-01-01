@@ -21,6 +21,10 @@ final class SetupTokenPurposes {
     static final String OPERATOR_RESET = "OPERATOR_RESET";
     /** Another platform administrator lets them set up again (identity-auth BRX-IA-RECOVERY-001). */
     static final String ADMINISTRATOR_RESET = "ADMINISTRATOR_RESET";
+    /**
+     * Somebody invited into a tenant sets up how they sign in. It has its name from the first owners, who were the only
+     * ones; later members have it, too, so that an account has one such link that works, whoever has invited its owner.
+     */
     static final String TENANT_FIRST_OWNER_SETUP = "TENANT_FIRST_OWNER_SETUP";
 
     /** Those that set up a platform administrator; one completed setup uses all links of its person up. */

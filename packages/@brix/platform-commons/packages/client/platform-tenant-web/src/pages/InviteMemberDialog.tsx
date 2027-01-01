@@ -70,7 +70,7 @@ export function InviteMemberDialog({ mayAppointOwners, onTried, onClose }: Invit
         onChange={(event) => setEmail(event.target.value)}
         error={tried && wrong}
         helperText={tried && wrong ? '请填完整的邮箱，比如 name@example.com。' : undefined}
-        maxLength={254}
+        maxLength={128}
         disabled={sending}
         autoComplete="off"
         required

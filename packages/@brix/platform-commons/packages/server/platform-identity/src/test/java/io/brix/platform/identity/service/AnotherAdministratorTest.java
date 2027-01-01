@@ -207,7 +207,7 @@ class AnotherAdministratorTest {
     }
 
     /** A plugin gets a violated constraint as the platform's own failure, not as Spring's. */
-    private static IdentityRepository asTheHostGivesThem(IdentityRepository repository) {
+    static IdentityRepository asTheHostGivesThem(IdentityRepository repository) {
         return (IdentityRepository) Proxy.newProxyInstance(IdentityRepository.class.getClassLoader(),
             new Class<?>[] {IdentityRepository.class}, (proxy, method, arguments) -> {
                 try {

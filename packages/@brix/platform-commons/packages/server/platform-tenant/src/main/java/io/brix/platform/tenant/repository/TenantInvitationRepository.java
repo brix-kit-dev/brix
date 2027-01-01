@@ -75,18 +75,18 @@ public interface TenantInvitationRepository extends JpaRepository<TenantInvitati
             @Param("purpose") InvitationPurpose purpose,
             Pageable pageable);
 
+    /**
+     * Locks every open invitation of an address, of first owners and of later members, its link expired or not. In one
+     * order, so that two deliveries for one address end in no deadlock.
+     */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             SELECT i FROM TenantInvitation i
             WHERE i.inviteeEmail = :inviteeEmail
-              AND i.invitationPurpose = :purpose
-              AND i.status = :status
-            ORDER BY i.createdAt ASC
+              AND i.status = 'PENDING'
+            ORDER BY i.id
             """)
-    java.util.List<TenantInvitation> findPendingByInviteeEmailAndPurposeForUpdate(
-            @Param("inviteeEmail") String inviteeEmail,
-            @Param("purpose") InvitationPurpose purpose,
-            @Param("status") InvitationStatus status);
+    java.util.List<TenantInvitation> findPendingByInviteeEmailForUpdate(@Param("inviteeEmail") String inviteeEmail);
 
     /** Locks an invitation that the tenant's own staff has sent; neither another tenant's nor the first owner's. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

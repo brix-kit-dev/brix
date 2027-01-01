@@ -116,7 +116,8 @@ class StaffCredentialsTogetherTest {
         owner = new IdentityAccountCapabilityImpl(identities, administrators, Optional.of(audit.publisher()), unitOfWork,
             Optional.of(totp), Optional.of(encryption),
             new IdentityAccountCapabilityImpl.CredentialSetup(links, new PasswordPolicy(), audit), null, null, null);
-        invitees = new IdentityFirstOwnerInviteeSetupCapabilityImpl(identities, administrators, links,
+        invitees = new IdentityFirstOwnerInviteeSetupCapabilityImpl(
+            AnotherAdministratorTest.asTheHostGivesThem(identities), administrators, links,
             Optional.of(mails::add), new SnowflakeIdGenerator(1), "https://id.example.test/auth/setup", unitOfWork);
     }
 
@@ -231,6 +232,20 @@ class StaffCredentialsTogetherTest {
         assertEquals("PENDING_SETUP, no password, link open", state(), "whoever has moved keeps their own link");
         assertEquals("1", DATABASE.query("SELECT CAST(count(*) AS TEXT) FROM sys_identity i JOIN sys_setup_token t"
             + " ON t.identity_id = i.id WHERE i.email = 'staff@example.invalid' AND t.used_at IS NULL"));
+    }
+
+    /** Two tenants invite one new address: the second finds the account that the first has made, and its link counts. */
+    @Test
+    void whoIsInvitedTwiceAtOneMomentHasOneAccount() throws Exception {
+        invitee();
+
+        assertEquals(true, DATABASE.whileItChanges(7, "email = 'new@example.invalid'",
+            () -> invitees.sendMemberSetupIfRequired(6L, "Clinic", "new@example.invalid")));
+
+        assertEquals("PENDING_SETUP, no password, link used", state());
+        assertEquals("7 1", DATABASE.query("SELECT min(i.id) || ' ' || count(*) FROM sys_identity i JOIN sys_setup_token t"
+            + " ON t.identity_id = i.id WHERE i.email = 'new@example.invalid' AND t.used_at IS NULL"));
+        assertEquals(1, mails.size());
     }
 
     private static String nameAndTokenVersion() throws SQLException {

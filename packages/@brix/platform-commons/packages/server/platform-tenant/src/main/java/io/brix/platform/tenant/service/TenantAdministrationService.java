@@ -149,11 +149,6 @@ public class TenantAdministrationService implements TenantAdministration {
         return firstOwnerInvitationService.accept(command);
     }
 
-    @Override
-    public void sendPendingFirstOwnerInvitationsAfterSetup(Long identityId) {
-        firstOwnerInvitationService.sendPendingInvitationsAfterSetup(identityId);
-    }
-
     private static PlatformTenantView toView(Tenant tenant, InstallationQuotaSnapshot quota) {
         String status = tenant.getStatus() == null ? null : tenant.getStatus().name();
         String theme = tenant.getDefaultTheme() == null ? null : tenant.getDefaultTheme().name();

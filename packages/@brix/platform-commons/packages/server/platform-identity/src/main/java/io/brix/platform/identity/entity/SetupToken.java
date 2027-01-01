@@ -27,7 +27,7 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 
 /**
- * One-time setup token: a platform administrator registers passkeys with it, a first owner sets a password and TOTP.
+ * One-time setup token: a platform administrator registers passkeys with it, an invitee a password and TOTP.
  *
  * @author Brix Platform Team
  * @since 3.2.0

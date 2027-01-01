@@ -16,7 +16,7 @@ import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.error.ErrorCode;
 
 /**
- * Identity-owned capability for FIRST_OWNER invitee setup.
+ * Identity-owned capability for the setup of an invitee, a tenant's first owner or a later member.
  *
  * <p>The tenant owner calls this narrow contract when it needs identity e-mail
  * lookup or setup-token issuance, and the runtime asks it for the e-mail that a
@@ -47,6 +47,23 @@ public interface FirstOwnerInviteeIdentitySetupCapability {
             String inviteeEmail,
             String platformOperatorRef,
             String locale);
+
+    /**
+     * Does for a later member, whom the tenant's own staff invites, what {@link #sendSetupIfRequired} does for a first
+     * owner. The mail names the tenant and is in the host's own language. An account has one setup link that works,
+     * whoever has invited its owner: a new one replaces the one before. An implementation without the method sends
+     * nothing, and the tenant owner sends its invitation at once.
+     *
+     * @param tenantName the tenant's name for the mail, without control characters
+     * @return whether a link went out
+     * @throws IdentitySetupException as {@link #sendSetupIfRequired}
+     * @throws NotificationException when the mail does not go out
+     * @since 3.3.0
+     */
+    @Since("3.3.0")
+    default boolean sendMemberSetupIfRequired(long tenantId, String tenantName, String inviteeEmail) {
+        return false;
+    }
 
     /**
      * Returns the e-mail of whoever accepts an invitation; refuses an active platform administrator.

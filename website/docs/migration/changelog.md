@@ -65,6 +65,30 @@ All notable changes to Brix Framework are documented here.
   - The previous version runs on the new table. It accepts no such invitation and leaves the row as it is.
   - The manifest of platform-tenant requires `MemberInvitationService`, too; a host that registers capabilities by hand
     registers it like `TenantMemberService`.
+- **Somebody without an account can be invited, too** (multi-tenant 6.1.0 §5.7, §6.4; identity-auth BRX-IA-ONBOARD-002).
+  Whoever cannot sign in yet, because they have no account or only half of one, gets a mail with a link to set up their
+  password and authenticator instead of the invitation. Once that is done, a second mail brings the link of every open
+  invitation that they have, from each tenant, with a new time limit.
+  - The setup link works for 7 days, as long as the invitation, and once. An account has one that works: inviting the same
+    person again, also from another tenant, replaces it. The one for a first owner still works for 24 hours.
+  - Whoever invites them gets the same answer as for everybody else, also when the address belongs to a closed account or
+    to a platform administrator. These get the invitation, and cannot accept it.
+  - An invitation that nobody can accept is not sent after a setup: one that has run out, and one to a tenant that is
+    out of use. A first owner's that has run out is left out as well; before, it was sent with a new time limit. So is one
+    to a tenant that does not wait for its first owner any more, for which the delivery failed before and was parked.
+  - The new time limit shows in `GET /api/tenant/member-invitations`, from which whoever has invited somebody learns that
+    they have set up their account.
+  - An `email` of `POST /api/tenant/member-invitations` has 128 characters at most, as the name of an account.
+  - While hosts of the version before run beside the new one, a setup that one of them hears of sends the invitations of
+    first owners alone. To do then: send the others again.
+  - The mail is the template `tenant.member.setup` (`NotificationTemplateKeys.TENANT_MEMBER_SETUP`), in Chinese and
+    English, with `setupUrl`, `tenantName` and `days`.
+  - `FirstOwnerInviteeIdentitySetupCapability` has `sendMemberSetupIfRequired(tenantId, tenantName, inviteeEmail)`. To do
+    in a host with an implementation of its own: answer it. Without it the invitation goes out at once, also to somebody
+    who cannot sign in.
+  - The manifest of platform-tenant requires `InviteeService`, a third service of its own, like `TenantMemberService`. The
+    internal contract `TenantAdministration` is 5.0.0 without `sendPendingFirstOwnerInvitationsAfterSetup`, which only
+    platform-tenant itself called, and platform-admin requires `>=5.0.0 <6.0.0`.
 - **A read-only view of the host's messages for platform operational modules** (root BRX-RS-HOST-025, runtime-shell
   3.8.0). A module that lists `runtime.message-view` under `privileges.allowlist` of its `platform-operational.yaml`
   gets `context.runtimeView().messages()`, a `RuntimeMessageView`. Without the privilege the call fails with

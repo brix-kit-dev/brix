@@ -6,7 +6,6 @@
  */
 package io.brix.platform.tenant.service;
 
-import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
@@ -32,8 +31,8 @@ import io.brix.platform.tenant.repository.TenantMemberRepository;
 import io.brix.platform.tenant.repository.TenantRepository;
 import io.brix.platform.tenant.service.TenantMemberException.Code;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
+import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException;
 import io.runtime.sdk.capability.NotificationCapability;
-import io.runtime.sdk.capability.NotificationTemplateKeys;
 import io.runtime.sdk.capability.PersistenceCapabilityException;
 import io.runtime.sdk.capability.registry.Capability;
 import io.runtime.sdk.page.Page;
@@ -55,15 +54,11 @@ import io.runtime.sdk.plugin.AccessScope;
 )
 public class MemberInvitationServiceImpl implements MemberInvitationService {
 
-    /** As long as an invitation to an organization of GitHub. */
-    private static final Duration LINK_WORKS_FOR = Duration.ofDays(7);
-
     private final TenantInvitationRepository invitations;
-    private final TenantRepository tenants;
     private final TenantMemberRepository members;
     private final TenantAuditLogRepository audits;
     private final FirstOwnerInviteeIdentitySetupCapability identities;
-    private final InvitationMail mail;
+    private final MemberInvitationLink link;
     private final IdGenerator ids;
     private final ObjectMapper json;
 
@@ -78,11 +73,10 @@ public class MemberInvitationServiceImpl implements MemberInvitationService {
             IdGenerator ids,
             ObjectMapper json) {
         this.invitations = Objects.requireNonNull(invitations, "invitations must not be null");
-        this.tenants = Objects.requireNonNull(tenants, "tenants must not be null");
         this.members = Objects.requireNonNull(members, "members must not be null");
         this.audits = Objects.requireNonNull(audits, "audits must not be null");
         this.identities = Objects.requireNonNull(identities, "identities must not be null");
-        this.mail = new InvitationMail(notifications, inviteBaseUrl);
+        this.link = new MemberInvitationLink(tenants, notifications, inviteBaseUrl);
         this.ids = Objects.requireNonNull(ids, "ids must not be null");
         this.json = Objects.requireNonNull(json, "json must not be null");
     }
@@ -122,7 +116,6 @@ public class MemberInvitationServiceImpl implements MemberInvitationService {
             expired.setStatus(InvitationStatus.EXPIRED);
             invitations.saveAndFlush(expired);
         });
-        InvitationMail.Token token = InvitationMail.newToken();
         TenantInvitation invitation = new TenantInvitation();
         invitation.setId(ids.nextId());
         invitation.setTenantId(caller.tenantId());
@@ -132,8 +125,7 @@ public class MemberInvitationServiceImpl implements MemberInvitationService {
         invitation.setInviterType(InvitationInviterType.TENANT_MEMBER);
         invitation.setInvitedByMemberId(caller.memberId());
         invitation.setInviteeEmail(address);
-        invitation.setTokenHash(token.hash());
-        invitation.setExpiresAt(now.plus(LINK_WORKS_FOR));
+        InvitationMail.Token token = link.renew(invitation, now);
         invitation = saveNew(invitation);
         audit(caller, "MEMBER_INVITED", invitation);
         send(invitation, token);
@@ -144,9 +136,7 @@ public class MemberInvitationServiceImpl implements MemberInvitationService {
     public MemberInvitationView resend(StaffCaller caller, long invitationId) {
         TenantInvitation invitation = lockPending(caller, invitationId);
         OffsetDateTime now = OffsetDateTime.now();
-        InvitationMail.Token token = InvitationMail.newToken();
-        invitation.setTokenHash(token.hash());
-        invitation.setExpiresAt(now.plus(LINK_WORKS_FOR));
+        InvitationMail.Token token = link.renew(invitation, now);
         invitation = invitations.saveAndFlush(invitation);
         audit(caller, "MEMBER_INVITATION_RESENT", invitation);
         send(invitation, token);
@@ -191,16 +181,28 @@ public class MemberInvitationServiceImpl implements MemberInvitationService {
     }
 
     /**
-     * The last step: the database has taken the rest by then. Only a commit that fails after the mail has gone out
-     * leaves a link that does not work, and whoever tries again sends another (root BRX-RS-ERROR-017).
+     * Sends the link, as the last step. Whoever cannot sign in yet gets the identity owner's link for that instead, and
+     * this invitation's once they have set that up ({@link InviteeService}): the identity owner commits that link on its
+     * own, so that it can go out for an invitation which then does not commit.
      */
     private void send(TenantInvitation invitation, InvitationMail.Token token) {
-        // A name pasted from a table has a tab in it, and no mail takes one.
-        String tenantName = tenants.findById(invitation.getTenantId()).orElseThrow().getName()
-            .replaceAll("\\p{Cc}+", " ");
-        mail.send(invitation.getTenantId(), invitation.getInviteeEmail(),
-            NotificationTemplateKeys.TENANT_MEMBER_INVITATION, null, token,
-            Map.of("tenantName", tenantName, "days", Long.toString(LINK_WORKS_FOR.toDays())));
+        if (!sendsSetup(invitation)) {
+            link.send(invitation, token);
+        }
+    }
+
+    private boolean sendsSetup(TenantInvitation invitation) {
+        try {
+            return identities.sendMemberSetupIfRequired(invitation.getTenantId(), link.tenantNameOf(invitation),
+                invitation.getInviteeEmail());
+        } catch (IdentitySetupException refused) {
+            return switch (refused.code()) {
+                // They cannot join, and learn so when they open the link. Whoever invites them is not told: it would
+                // tell them of an account.
+                case INVITEE_ACCOUNT_CLOSED, INVITEE_ADMINISTERS_PLATFORM -> false;
+                default -> throw IdentitySetupErrors.asTheTenants(refused);
+            };
+        }
     }
 
     /** Multi-tenant §10.1: in the same transaction, and the address stays out of it. */

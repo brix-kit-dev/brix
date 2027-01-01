@@ -24,6 +24,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 
@@ -74,7 +75,6 @@ import io.brix.platform.tenant.security.SecretHashing;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
 import io.runtime.sdk.capability.NotificationCapability;
-import io.runtime.sdk.capability.NotificationRequest;
 import io.runtime.sdk.event.IntegrationEvent;
 
 /**
@@ -108,6 +108,7 @@ class FirstOwnerInvitationLockOrderTest {
     private static final String SCHEMA =
         "first_owner_locks_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
     private static final String OPERATOR = "platform-identity:9";
+    private static final String PAGE = "https://console.example.test/invite";
     private static final long INVITEE = 500L;
     private static final int LIMIT_SECONDS = 20;
 
@@ -367,7 +368,13 @@ class FirstOwnerInvitationLockOrderTest {
     }
 
     private String deliverAfterSetup() {
-        return committed(() -> "sent " + service().sendPendingInvitationsAfterSetup(INVITEE).size());
+        AtomicInteger mails = new AtomicInteger();
+        Optional<NotificationCapability> counted = Optional.of(mail -> mails.incrementAndGet());
+        return committed(() -> {
+            new InviteeServiceImpl(invitations, tenants, new ActiveInvitee(), service(counted), counted, PAGE)
+                .sendPendingAfterSetup(INVITEE);
+            return "sent " + mails;
+        });
     }
 
     private String changed(long tenant, BiConsumer<TenantProvisioningService, Long> change) {
@@ -442,9 +449,12 @@ class FirstOwnerInvitationLockOrderTest {
     }
 
     private FirstOwnerInvitationService service() {
+        return service(Optional.of(mail -> { }));
+    }
+
+    private FirstOwnerInvitationService service(Optional<NotificationCapability> mails) {
         return new FirstOwnerInvitationService(invitations, tenants, members, new ActiveInvitee(), quotas, profiles,
-            new NoEvents(), audits, Optional.of(new NoMail()), new Ids(), new ObjectMapper(),
-            "https://console.example.test/invite");
+            new NoEvents(), audits, mails, new Ids(), new ObjectMapper(), PAGE);
     }
 
     private <T> T committed(Callable<T> work) {
@@ -484,13 +494,6 @@ class FirstOwnerInvitationLockOrderTest {
 
         @Override
         public void publishIntegration(IntegrationEvent event) {
-        }
-    }
-
-    private static final class NoMail implements NotificationCapability {
-
-        @Override
-        public void send(NotificationRequest request) {
         }
     }
 

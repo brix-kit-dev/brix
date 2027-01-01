@@ -12,7 +12,10 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.InvocationTargetException;
@@ -23,6 +26,7 @@ import java.sql.Statement;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
@@ -51,6 +55,7 @@ import tools.jackson.databind.ObjectMapper;
 import io.brix.platform.tenant.core.SnowflakeIdGenerator;
 import io.brix.platform.tenant.enums.InvitationInviterType;
 import io.brix.platform.tenant.enums.TenantMemberType;
+import io.brix.platform.tenant.internal.TenantAdministrationException;
 import io.brix.platform.tenant.repository.TenantAuditLogRepository;
 import io.brix.platform.tenant.repository.TenantInvitationRepository;
 import io.brix.platform.tenant.repository.TenantMemberRepository;
@@ -61,6 +66,7 @@ import io.brix.platform.tenant.support.TenantDatabaseTest;
 import io.brix.platform.tenant.support.TenantPostgres;
 import io.brix.platform.tenant.support.TransactionTemplateUnitOfWork;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
+import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException;
 import io.runtime.sdk.capability.NotificationException;
 import io.runtime.sdk.capability.NotificationRequest;
 import io.runtime.sdk.capability.NotificationTemplateKeys;
@@ -333,6 +339,68 @@ class MemberInvitationServiceTest extends TenantDatabaseTest {
         assertEquals(List.of(NotificationTemplateKeys.TENANT_MEMBER_INVITATION,
                 NotificationTemplateKeys.TENANT_MEMBER_INVITATION),
             mails.stream().map(NotificationRequest::templateKey).toList());
+    }
+
+    /**
+     * Identity-auth BRX-IA-ONBOARD-002: whoever cannot sign in yet gets the link to set that up, and the invitation's
+     * once they have ({@link InviteeServiceTest}). Whoever invites them sees no difference.
+     */
+    @Test
+    void whoCannotSignInYetIsSentTheSetupFirst() throws SQLException {
+        when(identities.sendMemberSetupIfRequired(ACME, "Acme", "new@example.test")).thenReturn(true);
+
+        MemberInvitationView waits = invite(OWNER, "New@example.test", TenantMemberType.MEMBER);
+
+        assertEquals(List.of(), mails);
+        assertEquals("PENDING MEMBER", statusAndRole(waits.invitationId()));
+        assertEquals("MEMBER_INVITED by 101 TENANT_INVITATION " + waits.invitationId() + " {\"role\": \"MEMBER\"}",
+            lastAudit());
+        MemberInvitationView goesOut = invite(OWNER, "other@example.test", TenantMemberType.MEMBER);
+        assertEquals(withoutWhoAndWhen(goesOut), withoutWhoAndWhen(waits));
+        assertEquals("other@example.test", onlyMail().recipientEmail());
+
+        mails.clear();
+        resend(ADMIN, waits.invitationId());
+        verify(identities, times(2)).sendMemberSetupIfRequired(ACME, "Acme", "new@example.test");
+        assertEquals(List.of(), mails);
+    }
+
+    /** The answer would tell of an account. Whoever opens the link learns that they cannot join. */
+    @Test
+    void whoMayNotJoinIsInvitedLikeAnybodyElse() {
+        MemberInvitationView anybody = invite(OWNER, "anybody@example.test", TenantMemberType.MEMBER);
+        for (IdentitySetupException.Code refused : List.of(IdentitySetupException.Code.INVITEE_ACCOUNT_CLOSED,
+                IdentitySetupException.Code.INVITEE_ADMINISTERS_PLATFORM)) {
+            mails.clear();
+            String address = refused.name().toLowerCase(Locale.ROOT) + "@example.test";
+            when(identities.sendMemberSetupIfRequired(ACME, "Acme", address))
+                .thenThrow(new IdentitySetupException(refused));
+
+            MemberInvitationView sent = invite(OWNER, address, TenantMemberType.MEMBER);
+
+            assertEquals(withoutWhoAndWhen(anybody), withoutWhoAndWhen(sent));
+            assertEquals(address, onlyMail().recipientEmail());
+        }
+    }
+
+    /** What only the operators put right is no matter of the invitee's. */
+    @Test
+    void aHostThatCannotSendTheSetupSaysWhatIsMissing() throws SQLException {
+        for (var missing : Map.of(
+                IdentitySetupException.Code.NOTIFICATION_PROVIDER_MISSING,
+                TenantAdministrationException.Code.NOTIFICATION_PROVIDER_MISSING,
+                IdentitySetupException.Code.BASE_URL_NOT_CONFIGURED,
+                TenantAdministrationException.Code.FIRST_OWNER_SETUP_BASE_URL_NOT_CONFIGURED,
+                IdentitySetupException.Code.BASE_URL_INVALID,
+                TenantAdministrationException.Code.FIRST_OWNER_SETUP_BASE_URL_INVALID).entrySet()) {
+            doThrow(new IdentitySetupException(missing.getKey())).when(identities)
+                .sendMemberSetupIfRequired(ACME, "Acme", "new@example.test");
+
+            assertEquals(missing.getValue(), assertThrows(TenantAdministrationException.class,
+                () -> invite(OWNER, "new@example.test", TenantMemberType.MEMBER)).code());
+        }
+        assertEquals("0", row("SELECT count(*) FROM sys_tenant_invitation"));
+        assertEquals(List.of(), mails);
     }
 
     @Test
