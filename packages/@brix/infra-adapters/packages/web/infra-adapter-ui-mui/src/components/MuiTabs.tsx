@@ -77,6 +77,18 @@ const ORIENTATION_MAP: Record<TabPosition, 'horizontal' | 'vertical'> = {
 };
 
 /**
+ * Extra content of the tab bar by its side: what is given without a side stands at the end.
+ */
+function extraContentBySide(
+  content: TabsProps['tabBarExtraContent']
+): { left?: React.ReactNode; right?: React.ReactNode } {
+  if (content && typeof content === 'object' && ('left' in content || 'right' in content)) {
+    return content;
+  }
+  return { right: content as React.ReactNode };
+}
+
+/**
  * Tab Panel Content Component
  */
 interface TabPanelProps {
@@ -140,16 +152,14 @@ export const MuiTabs: FC<TabsProps> = ({
   tabBarGutter,
   tabBarExtraContent,
   destroyInactiveTabPane = false,
-  animated = true,
   onChange,
   onEdit,
   className,
   style,
-  children,
 }) => {
   // Handle controlled vs uncontrolled mode
   const [internalActiveKey, setInternalActiveKey] = useState<string>(
-    defaultActiveKey || (items.length > 0 ? items[0].key : '')
+    defaultActiveKey || (items[0]?.key ?? '')
   );
 
   const currentActiveKey = activeKey ?? internalActiveKey;
@@ -239,6 +249,8 @@ export const MuiTabs: FC<TabsProps> = ({
   const orientation = ORIENTATION_MAP[tabPosition];
   const isVertical = orientation === 'vertical';
 
+  const extra = extraContentBySide(tabBarExtraContent);
+
   // Determine if any items have panel content to render
   const hasPanelContent = items.some((item) => item.children != null);
 
@@ -267,11 +279,7 @@ export const MuiTabs: FC<TabsProps> = ({
         }}
       >
         {/* Extra content at start */}
-        {tabBarExtraContent &&
-          typeof tabBarExtraContent === 'object' &&
-          'left' in tabBarExtraContent && (
-            <Box sx={{ px: 1 }}>{tabBarExtraContent.left}</Box>
-          )}
+        {extra.left && <Box sx={{ px: 1 }}>{extra.left}</Box>}
 
         <Tabs
           value={currentActiveKey}
@@ -341,13 +349,7 @@ export const MuiTabs: FC<TabsProps> = ({
         )}
 
         {/* Extra content at end */}
-        {tabBarExtraContent && (
-          <Box sx={{ px: 1 }}>
-            {typeof tabBarExtraContent === 'object' && 'right' in tabBarExtraContent
-              ? tabBarExtraContent.right
-              : tabBarExtraContent}
-          </Box>
-        )}
+        {extra.right && <Box sx={{ px: 1 }}>{extra.right}</Box>}
       </Box>
 
       {/* Tab Panels — only rendered when items have content */}
@@ -356,9 +358,6 @@ export const MuiTabs: FC<TabsProps> = ({
         sx={{
           flex: 1,
           p: 2,
-          ...(animated && {
-            transition: 'opacity 0.3s',
-          }),
         }}
       >
         {items.map((item) => (

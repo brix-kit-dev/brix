@@ -196,7 +196,7 @@ export const MuiTable: FC<TableProps<any>> = ({
 
   // Calculate selected state for "select all" header checkbox
   const allRowKeys = useMemo(
-    () => dataSource.map((record: unknown) => extractRowKey(record, rowKey)),
+    () => dataSource.map((record) => extractRowKey(record, rowKey)),
     [dataSource, rowKey]
   );
 
@@ -230,7 +230,7 @@ export const MuiTable: FC<TableProps<any>> = ({
       if (!rowSelection?.onChange) return;
 
       const newSelectedKeys = [...(rowSelection.selectedRowKeys || [])];
-      const newSelectedRows = [...dataSource.filter((r: unknown) =>
+      const newSelectedRows = [...dataSource.filter((r) =>
         newSelectedKeys.includes(extractRowKey(r, rowKey))
       )];
 
@@ -438,7 +438,7 @@ export const MuiTable: FC<TableProps<any>> = ({
           {/* Table Body */}
           <TableBody>
             {renderEmptyState()}
-            {dataSource.map((record: unknown, index: number) => {
+            {dataSource.map((record, index) => {
               const key = extractRowKey(record, rowKey);
               const isSelected = selectedSet.has(key);
               const checkboxProps = rowSelection?.getCheckboxProps?.(record);

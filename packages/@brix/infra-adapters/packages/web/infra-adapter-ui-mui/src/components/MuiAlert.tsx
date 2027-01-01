@@ -118,13 +118,10 @@ export const MuiAlert: FC<AlertProps> = ({
   /**
    * Handle close button click
    */
-  const handleClose = useCallback(
-    (event: React.SyntheticEvent) => {
-      setOpen(false);
-      onClose?.(event);
-    },
-    [onClose]
-  );
+  const handleClose = useCallback(() => {
+    setOpen(false);
+    onClose?.();
+  }, [onClose]);
 
   /**
    * Build icon prop

@@ -55,7 +55,6 @@ import type {
   CollapseProps,
   CollapsePanelProps,
   CollapseItem,
-  ExpandIconPosition,
 } from '@brix-sdk/runtime-sdk-api-web';
 import type { ComponentSize } from '@brix-sdk/runtime-sdk-api-web';
 
@@ -96,7 +95,6 @@ export const MuiCollapse: FC<CollapseProps> = ({
   onChange,
   className,
   style,
-  children,
 }) => {
   /**
    * Normalize active keys to array

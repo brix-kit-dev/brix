@@ -209,7 +209,7 @@ export const MuiListItem: FC<ListItemProps> = ({
         disablePadding
         secondaryAction={actionElement}
         divider={divider}
-        sx={style}
+        style={style}
         className={className}
         data-testid={dataTestId}
       >
@@ -227,11 +227,13 @@ export const MuiListItem: FC<ListItemProps> = ({
 
   return (
     <ListItem
-      selected={selected}
-      disabled={disabled}
       divider={divider}
       secondaryAction={actionElement}
-      sx={style}
+      sx={(theme) => ({
+        ...(selected && { backgroundColor: theme.palette.action.selected }),
+        ...(disabled && { opacity: theme.palette.action.disabledOpacity }),
+      })}
+      style={style}
       className={className}
       data-testid={dataTestId}
     >

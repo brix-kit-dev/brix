@@ -2413,6 +2413,11 @@ All notable changes to Brix Framework are documented here.
 
 ### 🐛 Fixed
 
+- **The MUI adapter is type-checked again** (frontend BRX-FE-UI-001). `infra-adapter-ui-mui` had 22 type errors and was
+  left out of `pnpm run typecheck`. Behind some of them were faults of the components: `Tabs` broke when extra content
+  was given for the left side only, an inline `Form` had gaps of 128 pixels instead of 16, and a `ListItem` that cannot
+  be pressed did not show that it is selected or disabled. Props that `BrixUI` does not have are gone from `Drawer`, `Popover`, `Spin` and
+  `Tabs`. No page of the platform uses this adapter yet.
 - **Small things around the logins and the platform console** (identity-auth M1 slice 4, point 19).
   - The staff login refuses a mail address with a control character: `400 invalid_identifier`. PostgreSQL does not take
     one of them, so the login answered as if the database were down.

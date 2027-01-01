@@ -42,7 +42,7 @@
  * ```
  */
 
-import { type FC, useMemo } from 'react';
+import { type FC, type ReactNode, useMemo } from 'react';
 import LinearProgress from '@mui/material/LinearProgress';
 import CircularProgress from '@mui/material/CircularProgress';
 import Box from '@mui/material/Box';
@@ -143,7 +143,7 @@ export const MuiProgress: FC<ProgressProps> = ({
   /**
    * Format percentage text
    */
-  const formatPercent = (): string => {
+  const formatPercent = (): ReactNode => {
     if (format) {
       return format(clampedPercent);
     }

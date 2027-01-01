@@ -162,21 +162,13 @@ const MuiFormComponent: FC<FormProps> = ({
     colon,
   };
 
-  // Layout-specific styles
-  const formStyles = {
-    display: layout === 'inline' ? 'flex' : 'block',
-    flexWrap: layout === 'inline' ? 'wrap' : undefined,
-    gap: layout === 'inline' ? 16 : undefined,
-    alignItems: layout === 'inline' ? 'flex-start' : undefined,
-    ...style,
-  };
-
   return (
     <FormContext.Provider value={contextValue}>
       <Box
         component="form"
         onSubmit={handleSubmit}
-        sx={formStyles}
+        sx={layout === 'inline' ? { display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'flex-start' } : { display: 'block' }}
+        style={style}
         className={className}
         data-testid={dataTestId}
       >

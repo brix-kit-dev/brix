@@ -158,9 +158,6 @@ export const MuiPopover: FC<PopoverProps> = ({
   overlayStyle,
   overlayClassName,
   onOpenChange,
-  getPopupContainer,
-  destroyTooltipOnHide = false,
-  color,
   className,
   style,
   children,
@@ -340,10 +337,6 @@ export const MuiPopover: FC<PopoverProps> = ({
         className={overlayClassName}
         style={overlayStyle}
         disableRestoreFocus
-        TransitionProps={{
-          onExited: destroyTooltipOnHide ? () => {} : undefined,
-        }}
-        container={getPopupContainer?.() || undefined}
         onMouseEnter={triggers.includes('hover') ? handleMouseEnter : undefined}
         onMouseLeave={triggers.includes('hover') ? handleMouseLeave : undefined}
         slotProps={{
@@ -354,9 +347,6 @@ export const MuiPopover: FC<PopoverProps> = ({
                 mb: placement.startsWith('top') ? 1 : 0,
                 ml: placement.startsWith('right') ? 1 : 0,
                 mr: placement.startsWith('left') ? 1 : 0,
-              }),
-              ...(color && {
-                bgcolor: color,
               }),
             },
           },

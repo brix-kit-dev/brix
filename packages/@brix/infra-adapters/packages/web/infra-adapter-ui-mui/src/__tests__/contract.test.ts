@@ -76,7 +76,6 @@ const KNOWN_GAPS = [
   'Tabs: show one panel, which is named by its tab, also beside other tabs',
   'Tabs: show what the page says and tell each press',
   'Tabs: takes TabPane components as its content',
-  'Tabs: has something on either side of its bar, or on one only',
   'Tabs: one that can be edited adds and removes by named buttons',
   'Breadcrumb: shows the way as links, and where the user is',
   'Pagination: ends where there is nothing more, and is quiet when it is disabled',

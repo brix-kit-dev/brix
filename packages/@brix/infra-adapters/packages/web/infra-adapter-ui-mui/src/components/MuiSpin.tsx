@@ -104,7 +104,6 @@ export const MuiSpin: FC<SpinProps> = ({
   style,
   wrapperStyle,
   className,
-  wrapperClassName,
   children,
 }) => {
   const [shouldShow, setShouldShow] = useState(!delay && spinning);
@@ -227,7 +226,6 @@ export const MuiSpin: FC<SpinProps> = ({
    */
   return (
     <Box
-      className={wrapperClassName}
       style={wrapperStyle}
       sx={{
         position: 'relative',

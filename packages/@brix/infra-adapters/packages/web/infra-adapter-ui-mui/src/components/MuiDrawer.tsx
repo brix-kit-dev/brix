@@ -48,7 +48,7 @@
  * ```
  */
 
-import React, { type FC, useCallback } from 'react';
+import { type FC, useCallback } from 'react';
 import Drawer from '@mui/material/Drawer';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
@@ -117,15 +117,12 @@ export const MuiDrawer: FC<DrawerProps> = ({
   zIndex = 1000,
   footer,
   extra,
-  destroyOnClose = false,
-  loading = false,
   onClose,
   afterOpenChange,
   className,
   style,
   headerStyle,
   bodyStyle,
-  footerStyle,
   children,
 }) => {
   const isVertical = placement === 'left' || placement === 'right';
@@ -150,7 +147,7 @@ export const MuiDrawer: FC<DrawerProps> = ({
    * Handle close
    */
   const handleClose = useCallback(
-    (event: object, reason: 'backdropClick' | 'escapeKeyDown') => {
+    (_event: object, reason: 'backdropClick' | 'escapeKeyDown') => {
       if (reason === 'backdropClick' && !maskClosable) {
         return;
       }
@@ -186,7 +183,7 @@ export const MuiDrawer: FC<DrawerProps> = ({
       onTransitionEnd={handleTransitionEnd}
       variant={mask ? 'temporary' : 'persistent'}
       ModalProps={{
-        keepMounted: !destroyOnClose,
+        keepMounted: true,
         disableEscapeKeyDown: !keyboard,
       }}
       PaperProps={{
@@ -247,24 +244,6 @@ export const MuiDrawer: FC<DrawerProps> = ({
         }}
         style={bodyStyle}
       >
-        {loading && (
-          <Box
-            sx={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              bgcolor: 'rgba(255, 255, 255, 0.7)',
-              zIndex: 1,
-            }}
-          >
-            {/* Loading spinner would be rendered here */}
-          </Box>
-        )}
         {children}
       </Box>
 
@@ -280,7 +259,6 @@ export const MuiDrawer: FC<DrawerProps> = ({
               p: 2,
               gap: 1,
             }}
-            style={footerStyle}
           >
             {footer}
           </Box>
