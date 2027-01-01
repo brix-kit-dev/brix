@@ -48,8 +48,7 @@
  *     The only case shallow freeze misses is runtime code that bypasses TypeScript (e.g., pure JS
  *     consumers mutating `tokens.colors.brand.primary = 'red'`), which is considered an intentional
  *     violation rather than an accidental mistake.
- *   - Consistency: Both MuiDesignTokenResolver and NativeDesignTokenResolver apply the same
- *     shallow freeze strategy via `Object.freeze(this.mapMuiTheme(...))` / `Object.freeze(this.mapTokens(...))`.
+ *   - MuiDesignTokenResolver does it with `Object.freeze(this.mapMuiTheme(...))`.
  *
  * [Naming Conventions]
  * Color categories use purpose-based naming (brand/surface/text/border/status/layout),

@@ -16,8 +16,8 @@
 #   - Web runtime tests (runtime-orchestrator-web: a web host's checked composition and what the package exports,
 #     convergence list, point 45d-2; runtime-sdk-api-web: what the web contracts export, point 45w-4)
 #   - Login and console page tests (platform-hosted-login-web, platform-auth-web, platform-admin-web, and what the
-#     pages stand on: infra-adapter-http-web for their calls and infra-adapter-ui-native for their dialogs; identity-auth
-#     M1 slice 4, points 13 and 21; the contract tests of UIAdapter for both UI adapters, frontend blueprint §7)
+#     pages stand on: infra-adapter-http-web for their calls; identity-auth M1 slice 4, points 13 and 21; the contract tests
+#     of UIAdapter for infra-adapter-ui-mui, frontend blueprint §7)
 #   - Lint of the SDK packages that have an ESLint configuration (16c)
 #   - Typecheck across the SDK packages
 #   - Scaffold smoke of create-brix's governed Phase 7 templates (16f)
@@ -352,7 +352,7 @@ jobs:
       # ----------------------------------------------------------------------
       # The hosted login and account pages, the consoles' session at the BFF,
       # the pages of the two consoles and the navigation between them, and the
-      # contract of UIAdapter, which both UI adapters have to keep.
+      # contract of UIAdapter, which a UI adapter has to keep.
       # They load packages of this repository from dist/, which are built
       # first. The platform console's two architecture tests run here again:
       # the job above keeps its own name for them.
@@ -367,8 +367,7 @@ jobs:
         run: |
           failed=0
           for package in platform-hosted-login-web platform-auth-web platform-admin-web platform-tenant-web \
-              platform-navigation-web platform-frame-web infra-adapter-http-web infra-adapter-ui-native \
-              infra-adapter-ui-mui; do
+              platform-navigation-web platform-frame-web infra-adapter-http-web infra-adapter-ui-mui; do
             pnpm --filter "@brix-sdk/$package" --fail-if-no-match run test \
               --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/$package.xml" || failed=1
           done

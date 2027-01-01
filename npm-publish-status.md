@@ -37,7 +37,6 @@ Packages must be published in dependency order:
 | @brix-sdk/infra-adapter-router-web | 1.0.0 | �?| packages/@brix/infra-adapters/packages/web/infra-adapter-router-web |
 | @brix-sdk/infra-adapter-state-web | 1.0.0 | �?| packages/@brix/infra-adapters/packages/web/infra-adapter-state-web |
 | @brix-sdk/infra-adapter-ui-mui | 1.0.0 | �?| packages/@brix/infra-adapters/packages/web/infra-adapter-ui-mui |
-| @brix-sdk/infra-adapter-ui-native | 1.0.0 | �?| packages/@brix/infra-adapters/packages/web/infra-adapter-ui-native |
 
 ### Phase 3: Platform Capabilities (10 packages)
 
@@ -88,7 +87,6 @@ cd d:\1.Sources\brix\packages\@brix\infra-adapters\packages\web\infra-adapter-na
 cd d:\1.Sources\brix\packages\@brix\infra-adapters\packages\web\infra-adapter-router-web; npm publish --access public
 cd d:\1.Sources\brix\packages\@brix\infra-adapters\packages\web\infra-adapter-state-web; npm publish --access public
 cd d:\1.Sources\brix\packages\@brix\infra-adapters\packages\web\infra-adapter-ui-mui; npm publish --access public
-cd d:\1.Sources\brix\packages\@brix\infra-adapters\packages\web\infra-adapter-ui-native; npm publish --access public
 
 # Phase 3: Platform Capabilities
 cd d:\1.Sources\brix\packages\@brix\platform-commons\packages\client\platform-shared; npm publish --access public

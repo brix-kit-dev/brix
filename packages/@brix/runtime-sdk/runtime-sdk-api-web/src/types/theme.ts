@@ -392,7 +392,6 @@ export interface ThemeCapability {
    * <p>ThemeCapabilityImpl delegates to the injected {@link DesignTokenResolver}.</p>
    * <ul>
    *   <li>MUI adapter injects MuiDesignTokenResolver</li>
-   *   <li>Native adapter injects NativeDesignTokenResolver</li>
    * </ul>
    *
    * <h3>Usage Scenarios</h3>

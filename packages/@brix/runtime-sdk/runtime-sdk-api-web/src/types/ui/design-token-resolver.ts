@@ -23,7 +23,6 @@
  * [Architectural Position]
  * - Defined in Layer 2A (Capability Contract Layer), alongside DesignTokens
  * - infra-adapter-ui-mui provides MuiDesignTokenResolver (MUI Theme → DesignTokens)
- * - infra-adapter-ui-native provides NativeDesignTokenResolver (ThemeTokens → DesignTokens)
  * - platform-frame-web's ThemeCapabilityImpl receives a resolver via constructor injection
  *
  * [Design Pattern — Strategy]
@@ -70,9 +69,6 @@ import type { DesignTokens } from './design-tokens';
  * - **MuiDesignTokenResolver** (infra-adapter-ui-mui):
  *   Reads MUI Theme internals (palette.primary.main, typography.h1, etc.)
  *   and maps them into Brix semantic DesignTokens.
- *
- * - **NativeDesignTokenResolver** (infra-adapter-ui-native):
- *   Directly maps ThemeTokens into DesignTokens without an MUI intermediate layer.
  *
  * The resolver is injected into ThemeCapabilityImpl at Host assembly time:
  * ```typescript

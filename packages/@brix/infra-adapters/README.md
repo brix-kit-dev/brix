@@ -52,8 +52,7 @@ packages/
 │   ├── infra-adapter-native-web/
 │   ├── infra-adapter-router-web/
 │   ├── infra-adapter-state-web/
-│   ├── infra-adapter-ui-mui/
-│   └── infra-adapter-ui-native/
+│   └── infra-adapter-ui-mui/
 └── mobile/
     ├── infra-adapter-biometric-mobile/
     ├── infra-adapter-device-mobile/

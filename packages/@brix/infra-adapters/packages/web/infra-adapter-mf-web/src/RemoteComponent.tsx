@@ -24,7 +24,7 @@
  * [Architectural Position - v3.0.9 Runtime Shell Blueprint]
  * - Layer 2C (Implementation): MF-specific dynamic loader
  * - Delegates ALL fallback presentation to `UIAdapter.ErrorBoundary` (Layer 2A
- *   contract supplied by infra-adapter-ui-mui / infra-adapter-ui-native).
+ *   contract supplied by infra-adapter-ui-mui).
  *   No inline styling, no hard-coded colours, no magic strings in fallbacks.
  *
  * [Frontend Stability Reform Plan v1.0 — C-1.4]

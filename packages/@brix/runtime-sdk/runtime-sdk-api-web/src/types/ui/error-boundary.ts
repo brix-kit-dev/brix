@@ -22,7 +22,7 @@
  *
  * [Architectural Position - v3.0.9 Runtime Shell Blueprint]
  * - Layer 2A (Contract): This file declares the pure contract only
- * - Layer 2C (Implementation): MUI / Native adapters supply concrete classes
+ * - Layer 2C (Implementation): the UI adapter supplies the concrete class
  * - Plugins MUST obtain ErrorBoundary via useUI() (R-3); they MUST NOT implement
  *   their own boundary that imports from a UI library
  *

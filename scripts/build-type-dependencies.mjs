@@ -25,7 +25,6 @@ const TYPE_DEPENDENCIES = [
   // the design tokens' first.
   '@brix-sdk/platform-design-tokens',
   '@brix-sdk/infra-adapter-ui-mui',
-  '@brix-sdk/infra-adapter-ui-native',
   '@brix-sdk/platform-i18n-web',
   // brix-enterprise's: identity-ui-mobile imports platform-tenant-web, the standalone web runtime profile imports
   // platform-navigation-web and infra-adapter-http-web (19h).

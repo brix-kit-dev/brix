@@ -33,7 +33,6 @@
  *   @brix-sdk/platform-design-tokens (Layer 2C ¡ª owns brand presets + extensions)
  *               ©¦
  *               ©À©¤©¤ consumed by: infra-adapter-ui-mui  (values)
- *               ©À©¤©¤ consumed by: infra-adapter-ui-native (values)
  *               ©¸©¤©¤ consumed by: Storybook / CSS variables / docs
  *
  *   @brix-sdk/runtime-sdk-api-web (Layer 2A ¡ª pure interface)

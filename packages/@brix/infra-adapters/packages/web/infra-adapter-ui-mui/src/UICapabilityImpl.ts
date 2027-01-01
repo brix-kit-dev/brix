@@ -26,7 +26,7 @@
  *
  * [Architecture Compliance]
  * - Blueprint v3.0.9: All four Capability chains must have formal Impl classes
- * - Phase 2.3: Formal UICapabilityImpl wrapping muiUIAdapter/nativeUIAdapter
+ * - Phase 2.3: Formal UICapabilityImpl wrapping muiUIAdapter
  *
  * @since 3.2.1
  * @see UIAdapter — Contract in runtime-sdk-api-web

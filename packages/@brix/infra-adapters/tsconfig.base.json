@@ -41,7 +41,6 @@
       "@brix/infra-adapter-mf-web": ["./packages/web/infra-adapter-mf-web/src"],
       "@brix/infra-adapter-iframe-web": ["./packages/web/infra-adapter-iframe-web/src"],
       "@brix/infra-adapter-native-web": ["./packages/web/infra-adapter-native-web/src"],
-      "@brix/infra-adapter-ui-native": ["./packages/web/infra-adapter-ui-native/src"],
       "@brix/infra-adapter-router-web": ["./packages/web/infra-adapter-router-web/src"],
       "@brix/infra-adapter-state-web": ["./packages/web/infra-adapter-state-web/src"],
       /* Mobile Adapters */

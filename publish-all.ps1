@@ -54,8 +54,7 @@ $phase2 = @(
     @{ path = "packages/@brix/infra-adapters/packages/web/infra-adapter-native-web"; name = "@brix-sdk/infra-adapter-native-web" },
     @{ path = "packages/@brix/infra-adapters/packages/web/infra-adapter-router-web"; name = "@brix-sdk/infra-adapter-router-web" },
     @{ path = "packages/@brix/infra-adapters/packages/web/infra-adapter-state-web"; name = "@brix-sdk/infra-adapter-state-web" },
-    @{ path = "packages/@brix/infra-adapters/packages/web/infra-adapter-ui-mui"; name = "@brix-sdk/infra-adapter-ui-mui" },
-    @{ path = "packages/@brix/infra-adapters/packages/web/infra-adapter-ui-native"; name = "@brix-sdk/infra-adapter-ui-native" }
+    @{ path = "packages/@brix/infra-adapters/packages/web/infra-adapter-ui-mui"; name = "@brix-sdk/infra-adapter-ui-mui" }
 )
 
 # Phase 3: Platform Capabilities

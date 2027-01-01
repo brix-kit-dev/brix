@@ -28,7 +28,6 @@
  * ThemeCapabilityImpl now accepts an optional DesignTokenResolver via constructor
  * injection. The resolver is provided by the infra-adapter layer:
  * - MUI adapter injects MuiDesignTokenResolver (MUI Theme → DesignTokens)
- * - Native adapter injects NativeDesignTokenResolver (ThemeTokens → DesignTokens)
  * This keeps platform-frame-web UI-library-agnostic (no MUI import here).
  *
  * [Merge Notes]
@@ -310,7 +309,6 @@ export class ThemeCapabilityImpl implements ThemeCapability {
    *
    * The resolver is injected at Host assembly time:
    * - MUI adapter → MuiDesignTokenResolver
-   * - Native adapter → NativeDesignTokenResolver
    *
    * @returns Complete DesignTokens for the current resolved theme mode.
    *          The returned object is frozen (shallow) and readonly.

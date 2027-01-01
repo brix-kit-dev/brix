@@ -227,7 +227,7 @@ All notable changes to Brix Framework are documented here.
   - A login that takes the place of a session in the same browser ends that one when the new one is there. An answer that
     finds no session leaves the cookie, which opens nothing; it used to take the cookie back, and a late answer could take
     the new one.
-  - Of two dialogs of `infra-adapter-ui-native` on top of each other only the upper one takes Escape. A dialog takes the
+  - Of two dialogs on top of each other only the upper one takes Escape. A dialog takes the
     focus when it opens, keeps it and gives it back, and has its own title for its name.
   - For web hosts: `createBffSessionAuthState` takes a `confirmUrl` and has `confirmation`, which asks, and `renew()`,
     which goes on with the session that another window of the same person has opened.
@@ -1810,6 +1810,10 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **`@brix-sdk/infra-adapter-ui-native`.** MUI is the one implementation of the components behind `useUI()`:
+  `@brix-sdk/infra-adapter-ui-mui`. To do in a host that gave its pages the native adapter: give them `createMuiUIAdapter`
+  and, for its tokens, `MuiDesignTokenResolver`. Pages do not change. Whoever wants another library behind the pages writes
+  an adapter for `UIAdapter` and runs the contract tests on it (`packages/@brix/platform-devtools/ui-adapter-contract-tests`).
 - **The platform administrators' login with a password** (root S-19 and BRX-RS-SECURITY-001, super-admin
   BRX-SA-AUTH-003). An administrator signs in at `/auth/platform/login` and sets up at `/auth/platform/setup`, both with
   a passkey. Nothing changes for staff, who sign in at their tenant with a password and the code of an authenticator
