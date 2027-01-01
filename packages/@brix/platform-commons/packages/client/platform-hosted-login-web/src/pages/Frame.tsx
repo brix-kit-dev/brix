@@ -3,8 +3,7 @@
  * @description The SHINWA-branded shell every hosted sign-in and invitation page renders in:
  * the same layout, design tokens and brand footer as the platform console's sign-in page, so
  * every console's users meet one sign-in look. The setup pages use the layout of the platform
- * setup page instead (SetupLayout). Layout rules live in styles.css, because the strict CSP of
- * the hosted pages allows no inline style element.
+ * setup page instead (SetupLayout). Layout rules live in styles.css.
  */
 
 import type { CSSProperties, ReactNode } from 'react';
@@ -15,13 +14,10 @@ import shinwaLogoUrl from '../assets/shinwa.png';
 
 const accent = tokens.colors.brand.primary;
 
-/** Primary actions carry the brand accent, as on the platform sign-in page. */
+/** The one main action of a page is large. Its colours are the button's own, so that a disabled one looks it. */
 export const primaryButtonStyle: CSSProperties = {
   minHeight: 50,
   borderRadius: tokens.shape.md,
-  background: accent,
-  color: tokens.colors.brand.primaryContrast,
-  boxShadow: `0 12px 24px color-mix(in srgb, ${accent} 28%, transparent)`,
   fontSize: tokens.typography.bodyLarge?.fontSize ?? '1rem',
   fontWeight: 700,
   textTransform: 'none',

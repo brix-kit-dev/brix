@@ -6,7 +6,7 @@
  * the look. Credentials are only ever entered here (root BRX-RS-UI-018, identity-auth IA-2).
  */
 
-import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { useI18n, useUI } from '@brix-sdk/runtime-sdk-react';
 import { HOSTED_LOGIN_NAMESPACE } from '../i18n/messages';
 import { useHostedLogin, type HostedLoginViewModel, type InvitationMode } from '../hooks/useHostedLogin';
@@ -29,6 +29,20 @@ export interface HostedLoginAppProps {
   readonly qrCode?: QrCodeRenderer;
 }
 
+/** On top of the password field, at its end. */
+const PASSWORD_TOGGLE_STYLE: CSSProperties = {
+  position: 'absolute',
+  right: 10,
+  top: 6,
+  width: 36,
+  minWidth: 36,
+  height: 36,
+  minHeight: 36,
+  padding: 0,
+  borderRadius: '50%',
+  color: hostedLoginTokens.colors.text.secondary,
+};
+
 const RESULT_STEPS = new Set([
   'no-tenant', 'password-change-required', 'mfa-setup-required', 'invitation-setup-required',
 ]);
@@ -42,7 +56,12 @@ const INVITATION_ERRORS = new Set([
 /** Whoever reads these may be in the tenant already. */
 const SIGN_IN_INSTEAD = new Set(['invitation_invalid', 'invitation_already_member']);
 
-export function HostedLoginApp({
+export function HostedLoginApp(props: HostedLoginAppProps) {
+  const { ThemeProvider } = useUI();
+  return <ThemeProvider theme="light"><Page {...props} /></ThemeProvider>;
+}
+
+function Page({
   repository, setupRepository, platform, location, navigate, linkToken = null, qrCode = renderQrCode,
 }: HostedLoginAppProps) {
   const reason = new URLSearchParams(location.search).get('reason') ?? '';
@@ -178,7 +197,7 @@ function CredentialStep({ model }: { readonly model: HostedLoginViewModel }) {
         ) : null}
         {step === 'totp' ? <Typography variant="body2">{t('totp.hint')}</Typography> : null}
         {model.error ? <Alert severity="error">{t(`error.${model.error}`, t('error.unavailable'))}</Alert> : null}
-        <div className="hosted-password-field">
+        <div style={{ position: 'relative' }}>
           <Input
             key={step}
             type={step === 'password' && showPassword ? 'text' : field.type}
@@ -198,18 +217,14 @@ function CredentialStep({ model }: { readonly model: HostedLoginViewModel }) {
             onKeyDown={onKeyDown}
           />
           {step === 'password' ? (
-            <button
-              type="button"
-              className="hosted-password-toggle"
-              style={{ color: hostedLoginTokens.colors.text.secondary }}
-              aria-label={toggleLabel}
-              title={toggleLabel}
-              aria-pressed={showPassword}
+            <Button
+              variant="text"
               disabled={model.submitting}
               onClick={() => setShowPassword((shown) => !shown)}
+              style={PASSWORD_TOGGLE_STYLE}
             >
-              <Icon name={showPassword ? 'visibility_off' : 'visibility'} size={22} color="currentColor" />
-            </button>
+              <Icon name={showPassword ? 'visibility_off' : 'visibility'} size={22} aria-label={toggleLabel} />
+            </Button>
           ) : null}
         </div>
         <Button variant="primary" fullWidth loading={model.submitting} disabled={!value.trim()}

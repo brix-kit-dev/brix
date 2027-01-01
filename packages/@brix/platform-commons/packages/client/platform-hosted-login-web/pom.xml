@@ -84,7 +84,7 @@
                                             <files>
                                                 <file>${project.basedir}/dist/index.html</file>
                                             </files>
-                                            <message>The hosted login UI is not built. Run `pnpm --filter @brix-sdk/platform-hosted-login-web build` first.</message>
+                                            <message>The hosted login UI is not built. Run `pnpm --filter @brix-sdk/infra-adapter-ui-mui build`, then `pnpm --filter @brix-sdk/platform-hosted-login-web build` first.</message>
                                         </requireFilesExist>
                                     </rules>
                                 </configuration>

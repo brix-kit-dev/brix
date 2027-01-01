@@ -857,9 +857,9 @@ importers:
 
   packages/@brix/platform-commons/packages/client/platform-hosted-login-web:
     dependencies:
-      '@brix-sdk/infra-adapter-ui-native':
+      '@brix-sdk/infra-adapter-ui-mui':
         specifier: workspace:*
-        version: link:../../../../infra-adapters/packages/web/infra-adapter-ui-native
+        version: link:../../../../infra-adapters/packages/web/infra-adapter-ui-mui
       '@brix-sdk/platform-i18n-web':
         specifier: workspace:*
         version: link:../platform-i18n-web

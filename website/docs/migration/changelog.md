@@ -688,6 +688,9 @@ All notable changes to Brix Framework are documented here.
   focus, keeps it, closes with Escape and gives the focus back, and so is the account card at the top right. That card had
   two entries without a page behind them, Notifications and Settings; they are gone, and with them `onNavigate` of
   `AppHeader`. The layout needs `useUI()`; without an adapter it drew buttons of its own.
+- **The sign-in and setup pages are drawn with MUI.** The module `platform-hosted-login-web` takes `infra-adapter-ui-mui`
+  in place of `infra-adapter-ui-native`. Its Content-Security-Policy stays as strict as it was, and no style is
+  blocked any more: native wrote some without the nonce. The script is 253 KB compressed (it was 114).
 - **A tenant out of use keeps its people out, and the statuses have the blueprint's names** (multi-tenant §1.2, §5.2 and
   §8.1). The check of every access token, the renewal of a session, the choice of a tenant at the login and the last
   step of a switch look at the tenant's status now, so its people are out from their next call on. Until now only the

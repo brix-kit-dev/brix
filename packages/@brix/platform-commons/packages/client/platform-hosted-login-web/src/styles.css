@@ -1,5 +1,5 @@
-/* Hosted login pages. The CSP allows stylesheets from this origin only, so the layout rules of the
-   SHINWA sign-in look, and animations the UI components would declare inline, are declared here.
+/* Hosted login pages: the layout rules of the SHINWA sign-in look. The styles of the components come from the UI
+   adapter, with the nonce that the page's CSP asks for (runtime.ts).
    Colors come from the design tokens in the page frame (pages/Frame.tsx). */
 *,
 *::before,
@@ -67,12 +67,6 @@ body {
 
 .hosted-card {
   justify-self: end;
-}
-
-/* The native Typography clears its own bottom margin, which brings back the browser's default margin
-   of its heading and paragraph elements; on the hosted pages spacing comes from the Stack gaps. */
-.hosted-card :is(h1, h2, h3, h4, h5, h6, p) {
-  margin-bottom: 0;
 }
 
 @media (max-width: 1080px) {
@@ -166,40 +160,4 @@ body {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-/* Show/hide toggle on top of the password field, as on the platform sign-in page. */
-.hosted-password-field {
-  position: relative;
-}
-
-.hosted-password-toggle {
-  position: absolute;
-  right: 10px;
-  top: 2px;
-  width: 36px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 9999px;
-  background: transparent;
-  cursor: pointer;
-  padding: 0;
-}
-
-.hosted-password-toggle:disabled {
-  cursor: default;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes native-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }

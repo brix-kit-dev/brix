@@ -11,7 +11,7 @@
     "lint": "eslint src"
   },
   "dependencies": {
-    "@brix-sdk/infra-adapter-ui-native": "workspace:*",
+    "@brix-sdk/infra-adapter-ui-mui": "workspace:*",
     "@brix-sdk/platform-i18n-web": "workspace:*",
     "@brix-sdk/runtime-sdk-api-web": "workspace:*",
     "@brix-sdk/runtime-sdk-react": "workspace:*",

@@ -10,13 +10,18 @@ import {
   UICapabilityType,
   type RuntimeContext,
 } from '@brix-sdk/runtime-sdk-api-web';
-import { nativeUIAdapter } from '@brix-sdk/infra-adapter-ui-native';
+import { createMuiUIAdapter } from '@brix-sdk/infra-adapter-ui-mui';
 import { I18nCapabilityImpl } from '@brix-sdk/platform-i18n-web';
 import { hostedLoginBundles } from './i18n/messages';
 
 export function preferredLocale(languages: readonly string[]): 'zh-CN' | 'en-US' {
   const first = languages.find((language) => /^(zh|en)\b/i.test(language)) ?? 'zh-CN';
   return first.toLowerCase().startsWith('en') ? 'en-US' : 'zh-CN';
+}
+
+/** What the server wrote into this page: its CSP takes no style without it. */
+function pageNonce(): string | undefined {
+  return document.querySelector<HTMLMetaElement>('meta[name="csp-nonce"]')?.content;
 }
 
 export function createHostedLoginRuntime(languages: readonly string[]): RuntimeContext {
@@ -27,7 +32,7 @@ export function createHostedLoginRuntime(languages: readonly string[]): RuntimeC
     initialBundles: hostedLoginBundles,
   });
   const capabilities = new Map<symbol, unknown>([
-    [UICapabilityType, nativeUIAdapter],
+    [UICapabilityType, createMuiUIAdapter({ styleNonce: pageNonce() })],
     [I18nCapabilityType, i18n],
   ]);
   return {
