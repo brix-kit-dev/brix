@@ -75,6 +75,9 @@ const KNOWN_GAPS = [
   'Steps: tells which step this is, and leads to another when it may',
   'Collapse: a panel opens and closes, and tells whether it is open',
   'Collapse: takes CollapsePanel components as its content',
+  'Select: one that is searchable keeps the text typed and the choice when the page brings other options',
+  'RadioGroup: drawn as buttons it keeps the choice by itself and tells it as text, as radios do',
+  'FormItem: names any kind of field, and tells a screen reader that its value is wrong',
 ];
 
 testUIAdapter('The native adapter', { adapter: nativeUIAdapter, knownGaps: KNOWN_GAPS });

@@ -13,359 +13,165 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-/**
- * @file MUI Form Component
- * @description Material UI implementation of FormProps and FormItemProps from UIAdapter contract.
- *              Form container and field wrapper with layout and validation display.
- * @module @brix-sdk/infra-adapter-ui-mui/components/MuiForm
- * @version 3.2.0
- *
- * [Design Principles]
- * - Form provides layout structure, not validation logic
- * - Validation handled by external libs (React Hook Form, Formik)
- * - FormItem displays label, field, and validation feedback
- * - Three layout modes: horizontal, vertical, inline
- *
- * [Architectural Position - v3.0.8 Blueprint / Constraint 9]
- * This is an atomic form component in the infra-adapters layer.
- * Shell layer uses this via useUI() hook for form structure.
- * Custom implementation as MUI lacks native Form/FormItem pattern.
- */
-
-import type { FC, FormEvent, ReactNode } from 'react';
-import { createContext, useContext } from 'react';
-import type {
-  FormProps,
-  FormItemProps,
-  FormLayout,
-  ValidateStatus,
-  ComponentSize,
-  FormComponentType,
-} from '@brix-sdk/runtime-sdk-api-web';
-import { useForm as useFormImpl } from '@brix-sdk/runtime-sdk-react';
+import { useContext, useId, useRef, type FC, type FormEvent, type ReactNode } from 'react';
 import Box from '@mui/material/Box';
-import FormControl from '@mui/material/FormControl';
-import FormLabel from '@mui/material/FormLabel';
-import FormHelperText from '@mui/material/FormHelperText';
 import CircularProgress from '@mui/material/CircularProgress';
+import FormHelperText from '@mui/material/FormHelperText';
+import FormLabel from '@mui/material/FormLabel';
+import IconButton from '@mui/material/IconButton';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import ErrorIcon from '@mui/icons-material/Error';
+import HelpOutlinedIcon from '@mui/icons-material/HelpOutlined';
 import WarningIcon from '@mui/icons-material/Warning';
+import type { FormComponentType, FormItemProps, FormProps, ValidateStatus } from '@brix-sdk/runtime-sdk-api-web';
+import { useForm } from '@brix-sdk/runtime-sdk-react';
+import { FormContext, FormItemContext } from '../internal/form';
+import { MuiPopover } from './MuiPopover';
 
-// ============================================================================
-// Form Context
-// ============================================================================
+const FIELD = 'input:not([type="hidden"]), textarea, [role="combobox"], button';
 
-/**
- * Form Context Interface
- *
- * Shared form configuration passed to FormItem children.
- */
-interface FormContextValue {
-  layout: FormLayout;
-  labelWidth?: number | string;
-  labelAlign?: 'left' | 'right';
-  size: ComponentSize;
-  disabled: boolean;
-  requiredMark: boolean;
-  colon: boolean;
-}
+const FEEDBACK: Record<ValidateStatus, { color: string; icon: ReactNode }> = {
+  success: { color: 'success.main', icon: <CheckCircleIcon fontSize="small" color="success" /> },
+  warning: { color: 'warning.main', icon: <WarningIcon fontSize="small" color="warning" /> },
+  error: { color: 'error.main', icon: <ErrorIcon fontSize="small" color="error" /> },
+  validating: { color: 'text.secondary', icon: <CircularProgress size={16} aria-hidden /> },
+};
 
-/**
- * Form Context
- *
- * Provides form-level configuration to FormItem children.
- */
-const FormContext = createContext<FormContextValue>({
-  layout: 'vertical',
-  size: 'medium',
-  disabled: false,
-  requiredMark: true,
-  colon: false,
-});
-
-// ============================================================================
-// MuiForm Component Implementation
-// ============================================================================
-
-/**
- * MUI Form Component
- *
- * <p>Material UI implementation of FormProps from UIAdapter contract.
- * Provides layout structure for form fields with consistent styling.</p>
- *
- * <h3>Features:</h3>
- * <ul>
- *   <li>Three layout modes: horizontal, vertical, inline</li>
- *   <li>Context-based configuration for child FormItems</li>
- *   <li>Configurable label width and alignment</li>
- *   <li>Form-level disabled state</li>
- *   <li>Required mark and colon options</li>
- * </ul>
- *
- * <h3>Architectural Constraints:</h3>
- * <ul>
- *   <li>This component is an atomic building block</li>
- *   <li>Shell layer uses this via UIAdapter interface</li>
- *   <li>No direct import allowed in Plugin layer</li>
- *   <li>Validation logic handled externally</li>
- * </ul>
- *
- * @example
- * ```tsx
- * const { Form, FormItem, Input, Button } = useUI();
- *
- * <Form layout="vertical" onSubmit={handleSubmit}>
- *   <FormItem label="Username" required>
- *     <Input name="username" value={data.username} onChange={handleChange} />
- *   </FormItem>
- *   <FormItem label="Email" required>
- *     <Input type="email" name="email" value={data.email} onChange={handleChange} />
- *   </FormItem>
- *   <FormItem>
- *     <Button type="submit" variant="primary">Submit</Button>
- *   </FormItem>
- * </Form>
- * ```
- *
- * @param props - FormProps from UIAdapter contract
- * @returns Form element with context provider
- */
-const MuiFormComponent: FC<FormProps> = ({
+const Form: FC<FormProps> = ({
   layout = 'vertical',
   labelWidth,
   labelAlign = 'right',
-  size = 'medium',
+  size,
   disabled = false,
   requiredMark = true,
   colon = false,
   onSubmit,
   style,
   className,
-  'data-testid': dataTestId,
+  'data-testid': testId,
   children,
-}) => {
-  // Handle form submission
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    onSubmit?.(event);
-  };
+}) => (
+  <FormContext.Provider value={{ layout, labelWidth, labelAlign, size, disabled, requiredMark, colon }}>
+    <Box
+      component="form"
+      onSubmit={(event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        onSubmit?.(event);
+      }}
+      sx={layout === 'inline' ? { display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'flex-start' } : undefined}
+      style={style}
+      className={className}
+      data-testid={testId}
+    >
+      {children}
+    </Box>
+  </FormContext.Provider>
+);
 
-  // Context value for FormItem children
-  const contextValue: FormContextValue = {
-    layout,
-    labelWidth,
-    labelAlign,
-    size,
-    disabled,
-    requiredMark,
-    colon,
-  };
+/** The state of a form is the same for every adapter: it comes from the SDK. */
+export const MuiForm: FormComponentType<FormProps> = Object.assign(
+  (props: FormProps) => <Form {...props} />,
+  { displayName: 'MuiForm', useForm },
+);
 
-  return (
-    <FormContext.Provider value={contextValue}>
-      <Box
-        component="form"
-        onSubmit={handleSubmit}
-        sx={layout === 'inline' ? { display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'flex-start' } : { display: 'block' }}
-        style={style}
-        className={className}
-        data-testid={dataTestId}
-      >
-        {children}
-      </Box>
-    </FormContext.Provider>
-  );
-};
-
-// ============================================================================
-// Compound export per FormComponentType contract (Stability Reform v1.0 C-8).
-// `useForm` is attached below; the static type is widened here so consumers of
-// `UIAdapter.Form` see the canonical compound contract at compile time.
-// ============================================================================
-export const MuiForm = MuiFormComponent as unknown as FormComponentType<FormProps>;
-
-// ============================================================================
-// Validation Status Icons
-// ============================================================================
-
-/**
- * Validation status icons mapping
- */
-const VALIDATION_ICONS: Record<ValidateStatus, ReactNode> = {
-  success: <CheckCircleIcon fontSize="small" color="success" />,
-  warning: <WarningIcon fontSize="small" color="warning" />,
-  error: <ErrorIcon fontSize="small" color="error" />,
-  validating: <CircularProgress size={16} />,
-};
-
-/**
- * Validation status colors mapping
- */
-const VALIDATION_COLORS: Record<ValidateStatus, string> = {
-  success: 'success.main',
-  warning: 'warning.main',
-  error: 'error.main',
-  validating: 'primary.main',
-};
-
-// ============================================================================
-// MuiFormItem Component Implementation
-// ============================================================================
-
-/**
- * MUI FormItem Component
- *
- * <p>Material UI implementation of FormItemProps from UIAdapter contract.
- * Wrapper for form fields providing label and validation feedback.</p>
- *
- * <h3>Features:</h3>
- * <ul>
- *   <li>Label with required indicator</li>
- *   <li>Validation status icons and colors</li>
- *   <li>Helper text for errors/guidance</li>
- *   <li>Extra information slot</li>
- *   <li>Layout inherited from parent Form</li>
- * </ul>
- *
- * <h3>Architectural Constraints:</h3>
- * <ul>
- *   <li>This component is an atomic building block</li>
- *   <li>Shell layer uses this via UIAdapter interface</li>
- *   <li>No direct import allowed in Plugin layer</li>
- * </ul>
- *
- * @example
- * ```tsx
- * const { FormItem, Input } = useUI();
- *
- * <FormItem
- *   label="Email"
- *   required
- *   validateStatus="error"
- *   helperText="Please enter a valid email address"
- * >
- *   <Input type="email" value={email} onChange={setEmail} error />
- * </FormItem>
- * ```
- *
- * @param props - FormItemProps from UIAdapter contract
- * @returns FormControl with label and validation display
- */
+/** One field of a form. It names and describes the field inside; beside each other only where the screen is wide enough. */
 export const MuiFormItem: FC<FormItemProps> = ({
   label,
-  labelWidth: itemLabelWidth,
+  labelWidth,
   required = false,
   validateStatus,
   hasFeedback = false,
   helperText,
   extra,
+  tooltip,
+  noStyle = false,
   style,
   className,
-  'data-testid': dataTestId,
+  'data-testid': testId,
   children,
 }) => {
-  // Get form context
-  const formContext = useContext(FormContext);
-  const {
-    layout,
-    labelWidth: formLabelWidth,
-    labelAlign,
-    requiredMark,
-    colon,
-    disabled,
-  } = formContext;
+  const form = useContext(FormContext);
+  const id = useId();
+  const field = useRef<HTMLDivElement>(null);
+  const error = validateStatus === 'error';
 
-  // Determine effective label width
-  const effectiveLabelWidth = itemLabelWidth ?? formLabelWidth;
+  if (noStyle) {
+    return <>{children}</>;
+  }
 
-  // Determine if error state for MUI FormControl
-  const hasError = validateStatus === 'error';
-
-  // Build layout styles based on form layout
-  const isHorizontal = layout === 'horizontal';
-  const containerStyles = {
-    display: isHorizontal ? 'flex' : 'block',
-    alignItems: isHorizontal ? 'flex-start' : undefined,
-    marginBottom: layout !== 'inline' ? 24 : 0,
-    ...style,
-  };
-
-  const labelStyles = {
-    width: isHorizontal ? effectiveLabelWidth : undefined,
-    minWidth: isHorizontal ? effectiveLabelWidth : undefined,
-    textAlign: isHorizontal ? labelAlign : undefined,
-    paddingRight: isHorizontal ? 8 : 0,
-    paddingTop: isHorizontal ? 8 : 0,
-    marginBottom: !isHorizontal && label ? 4 : 0,
-  };
-
-  const controlStyles = {
-    flex: isHorizontal ? 1 : undefined,
-  };
-
+  const beside = form.layout === 'horizontal';
   return (
-    <Box sx={containerStyles} className={className} data-testid={dataTestId}>
-      {/* Label */}
-      {label && (
-        <FormLabel
-          required={required && requiredMark}
-          disabled={disabled}
-          sx={labelStyles}
+    <Box
+      style={style}
+      className={className}
+      data-testid={testId}
+      sx={{
+        display: 'flex',
+        flexDirection: beside ? { xs: 'column', sm: 'row' } : 'column',
+        gap: beside ? { xs: 0.5, sm: 1.5 } : 0.5,
+        mb: form.layout === 'inline' ? 0 : 3,
+      }}
+    >
+      {(label || tooltip) && (
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            flexShrink: 0,
+            ...(beside && {
+              width: { sm: labelWidth ?? form.labelWidth },
+              minHeight: { sm: 40 },
+              justifyContent: { sm: form.labelAlign === 'right' ? 'flex-end' : 'flex-start' },
+            }),
+          }}
         >
-          {label}
-          {colon && ':'}
-        </FormLabel>
-      )}
-
-      {/* Control container */}
-      <Box sx={controlStyles}>
-        <FormControl
-          fullWidth
-          error={hasError}
-          disabled={disabled}
-        >
-          {/* Field content */}
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            {children}
-            {/* Feedback icon */}
-            {hasFeedback && validateStatus && VALIDATION_ICONS[validateStatus]}
-          </Box>
-
-          {/* Helper text */}
-          {helperText && (
-            <FormHelperText
-              sx={{
-                color: validateStatus ? VALIDATION_COLORS[validateStatus] : undefined,
-              }}
+          {label && (
+            <FormLabel
+              component="div"
+              id={`${id}-label`}
+              required={required && form.requiredMark}
+              disabled={form.disabled}
+              error={error}
+              onClick={() => field.current?.querySelector<HTMLElement>(FIELD)?.focus()}
             >
-              {helperText}
-            </FormHelperText>
+              {label}
+              {form.colon && <span aria-hidden>:</span>}
+            </FormLabel>
           )}
-
-          {/* Extra information */}
-          {extra && (
-            <FormHelperText sx={{ color: 'text.secondary' }}>
-              {extra}
-            </FormHelperText>
+          {tooltip && (
+            <MuiPopover content={tooltip} trigger={['hover', 'focus']}>
+              <IconButton size="small" aria-label="Help"><HelpOutlinedIcon fontSize="inherit" /></IconButton>
+            </MuiPopover>
           )}
-        </FormControl>
+        </Box>
+      )}
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Box ref={field} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <FormItemContext.Provider
+            value={{
+              labelId: label ? `${id}-label` : undefined,
+              helpId: helperText || extra ? `${id}-help` : undefined,
+              required,
+              error,
+            }}
+          >
+            {children}
+          </FormItemContext.Provider>
+          {hasFeedback && validateStatus && FEEDBACK[validateStatus].icon}
+        </Box>
+        {(helperText || extra) && (
+          <div id={`${id}-help`}>
+            {helperText && (
+              <FormHelperText component="div" sx={validateStatus && { color: FEEDBACK[validateStatus].color }}>
+                {helperText}
+              </FormHelperText>
+            )}
+            {extra && <FormHelperText component="div">{extra}</FormHelperText>}
+          </div>
+        )}
       </Box>
     </Box>
   );
 };
 
 export default MuiForm;
-
-// ============================================================================
-// Stability Reform v1.0 -- C-8 (Form-state convergence)
-// ----------------------------------------------------------------------------
-// Attach the shared useForm hook so callers can use the compound-component
-// pattern: useUI().Form.useForm<T>(opts). The implementation lives in
-// @brix-sdk/runtime-sdk-react to guarantee identical behaviour across
-// every adapter and avoid forking form-state semantics.
-//
-// The `useForm` static is typed via FormComponentType so consumers obtain the
-// canonical compound contract.
-// ============================================================================
-MuiForm.useForm = useFormImpl as FormComponentType<FormProps>['useForm'];

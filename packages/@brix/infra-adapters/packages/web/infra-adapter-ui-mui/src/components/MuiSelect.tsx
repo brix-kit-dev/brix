@@ -13,326 +13,190 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-/**
- * @file MUI Select Component
- * @description Material UI implementation of SelectProps from UIAdapter contract.
- *              Dropdown selection with single/multiple mode and search support.
- * @module @brix-sdk/infra-adapter-ui-mui/components/MuiSelect
- * @version 3.1.0
- *
- * [Design Principles]
- * - Direct mapping from SelectProps to MUI Select/Autocomplete API
- * - Supports single and multiple selection modes
- * - Searchable mode uses MUI Autocomplete
- * - Clearable support with clear button
- *
- * [Architectural Position - v3.0.4 Blueprint]
- * This is an atomic component in the infra-adapters layer.
- * Shell layer uses this via useUI() hook for form building.
- */
-
-import type { FC } from 'react';
-import { useCallback } from 'react';
-import type { SelectProps, ComponentSize, SelectOption } from '@brix-sdk/runtime-sdk-api-web';
-import FormControl from '@mui/material/FormControl';
-import InputLabel from '@mui/material/InputLabel';
-import MuiSelect from '@mui/material/Select';
-import MenuItem from '@mui/material/MenuItem';
-import FormHelperText from '@mui/material/FormHelperText';
+import { useContext, useId, useRef, useState, type FC } from 'react';
 import Autocomplete from '@mui/material/Autocomplete';
+import CircularProgress from '@mui/material/CircularProgress';
+import IconButton from '@mui/material/IconButton';
+import InputAdornment from '@mui/material/InputAdornment';
+import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
-import Chip from '@mui/material/Chip';
+import ClearIcon from '@mui/icons-material/Clear';
+import type { SelectOption, SelectProps } from '@brix-sdk/runtime-sdk-api-web';
+import { MuiIcon } from '../icons/MuiIcon';
+import { FormItemContext, useControl, useFieldAria } from '../internal/form';
 
-// ============================================================================
-// Size Mappings
-// ============================================================================
+type Value = SelectOption['value'];
 
-/**
- * Maps UIAdapter ComponentSize to MUI FormControl size
- */
-const SIZE_MAP: Record<ComponentSize, 'small' | 'medium'> = {
-  small: 'small',
-  medium: 'medium',
-  large: 'medium',
-};
+const face = (option: SelectOption) => (
+  <>
+    {option.icon && <MuiIcon name={option.icon} size="small" style={{ marginRight: 8 }} />}
+    {option.label}
+  </>
+);
 
-// ============================================================================
-// Component Implementation
-// ============================================================================
-
-/**
- * MUI Select Component
- *
- * <p>Material UI implementation of SelectProps from UIAdapter contract.
- * Provides dropdown selection with support for single/multiple selection
- * and optional search functionality.</p>
- *
- * <h3>Features:</h3>
- * <ul>
- *   <li>Single and multiple selection modes</li>
- *   <li>Searchable mode via MUI Autocomplete</li>
- *   <li>Clearable option to reset selection</li>
- *   <li>Error state with helper text</li>
- *   <li>Full accessibility via MUI</li>
- * </ul>
- *
- * <h3>Implementation Notes:</h3>
- * <ul>
- *   <li>Non-searchable: Uses MUI Select with MenuItem</li>
- *   <li>Searchable: Uses MUI Autocomplete with TextField</li>
- *   <li>Multiple mode renders chips for selected items</li>
- * </ul>
- *
- * @example
- * ```tsx
- * // Basic single select
- * const { Select } = useUI();
- *
- * <Select
- *   label="Country"
- *   options={countries}
- *   value={selectedCountry}
- *   onChange={setSelectedCountry}
- * />
- *
- * // Multiple select with search
- * <Select
- *   label="Tags"
- *   options={tags}
- *   value={selectedTags}
- *   onChange={setSelectedTags}
- *   multiple
- *   searchable
- * />
- * ```
- *
- * @param props - SelectProps from UIAdapter contract
- * @returns MUI Select or Autocomplete component
- */
-export const MuiSelectComponent: FC<SelectProps> = ({
+/** A list to choose from, or a field to search in when it is searchable. Its test id is on the element with the role combobox. */
+export const MuiSelect: FC<SelectProps> = ({
   options,
-  value,
+  value: givenValue,
   defaultValue,
+  placeholder,
+  label,
+  helperText,
+  error,
+  disabled,
+  required = false,
+  size,
+  fullWidth = false,
   multiple = false,
   searchable = false,
-  label,
-  placeholder,
-  helperText,
-  error = false,
-  disabled = false,
-  required = false,
-  size = 'medium',
-  fullWidth = false,
   clearable = false,
   name,
+  loading = false,
+  emptyText,
   onChange,
   onSearch,
   style,
   className,
-  'data-testid': dataTestId,
+  'data-testid': testId,
 }) => {
-  // Generate unique ID for label association
-  const labelId = label ? `select-label-${label.replace(/\s+/g, '-')}` : undefined;
+  const id = useId();
+  const item = useContext(FormItemContext);
+  const control = useControl(disabled, size);
+  const aria = useFieldAria(Boolean(label), helperText ? `${id}-helper-text` : undefined);
+  const combobox = useRef<HTMLInputElement>(null);
+  const [ownValue, setOwnValue] = useState(defaultValue);
+  const value = givenValue ?? ownValue;
 
-  /**
-   * Handle change for standard MUI Select
-   *
-   * <p>Normalizes the event value to match SelectProps onChange signature.</p>
-   */
-  const handleSelectChange = useCallback(
-    (event: { target: { value: unknown } }) => {
-      if (onChange) {
-        onChange(event.target.value as string | number | Array<string | number>);
-      }
-    },
-    [onChange]
-  );
+  // A search on the server takes the chosen option out of the list: its label is still needed.
+  const seen = useRef(new Map<Value, SelectOption>()).current;
+  options.forEach((option) => seen.set(option.value, option));
 
-  /**
-   * Handle search input change for Autocomplete
-   */
-  const handleInputChange = useCallback(
-    (_event: unknown, inputValue: string) => {
-      if (onSearch) {
-        onSearch(inputValue);
-      }
-    },
-    [onSearch]
-  );
+  const isNothing = value === undefined || (value === '' && !seen.has(''));
+  const values = Array.isArray(value) ? value : isNothing ? [] : [value];
+  // MUI takes another array for another choice and forgets the text typed, so an equal one stays the same.
+  const lastChosen = useRef<SelectOption[]>([]);
+  const nowChosen = values.map((one) => seen.get(one) ?? { value: one, label: String(one) });
+  if (nowChosen.length !== lastChosen.current.length || nowChosen.some((one, index) => one.value !== lastChosen.current[index]?.value)) {
+    lastChosen.current = nowChosen;
+  }
+  const chosen = lastChosen.current;
+  const choose = (next: Value | Value[]): void => {
+    setOwnValue(next);
+    onChange?.(next);
+  };
 
-  // ========================================
-  // Searchable Mode: Use Autocomplete
-  // ========================================
+  const searched = useRef('');
+  const search = (text: string): void => {
+    if (text !== searched.current) {
+      searched.current = text;
+      onSearch?.(text);
+    }
+  };
+
+  const field = { label, helperText, error: error ?? item.error, required, fullWidth };
+  const busy = loading && <CircularProgress size={16} color="inherit" aria-hidden />;
+
   if (searchable) {
-    // Multiple mode with Autocomplete
-    if (multiple) {
-      const selectedOptions = options.filter((opt) =>
-        Array.isArray(value) ? value.includes(opt.value) : false
-      );
-
-      const defaultOptions = defaultValue
-        ? options.filter((opt) =>
-            Array.isArray(defaultValue) ? defaultValue.includes(opt.value) : false
-          )
-        : undefined;
-
-      return (
-        <Autocomplete<SelectOption, true, boolean>
+    return (
+      <>
+        <Autocomplete<SelectOption, boolean, boolean>
+          id={id}
           options={options}
-          value={selectedOptions}
-          defaultValue={defaultOptions}
-          multiple
-          disabled={disabled}
+          value={multiple ? chosen : chosen[0] ?? null}
+          multiple={multiple}
+          disableCloseOnSelect={multiple}
           disableClearable={!clearable}
-          size={SIZE_MAP[size]}
+          disabled={control.disabled}
+          size={control.fieldSize}
           fullWidth={fullWidth}
-          getOptionLabel={(option) => option.label}
+          loading={loading}
+          noOptionsText={emptyText}
+          getOptionKey={(option) => option.value}
           getOptionDisabled={(option) => option.disabled ?? false}
-          isOptionEqualToValue={(option, val) => option.value === val.value}
-          onChange={(_event, newValue) => {
-            if (onChange) {
-              const values = newValue?.map((opt) => opt.value) ?? [];
-              onChange(values);
-            }
-          }}
-          onInputChange={handleInputChange}
-          style={style}
-          className={className}
+          isOptionEqualToValue={(option, other) => option.value === other.value}
+          onChange={(_event, next) => choose(Array.isArray(next) ? next.map((one) => one.value) : next?.value ?? '')}
+          onInputChange={(_event, text, reason) => search(reason === 'input' ? text : '')}
+          renderOption={({ key, ...props }, option) => (
+            <li key={key} {...props} data-testid={option['data-testid']}>{face(option)}</li>
+          )}
           renderInput={(params) => (
             <TextField
               {...params}
-              label={label}
-              placeholder={placeholder}
-              error={error}
-              required={required}
-              helperText={helperText}
-              name={name}
+              {...field}
+              placeholder={chosen.length ? undefined : placeholder}
               slotProps={{
                 ...params.slotProps,
-                htmlInput: { ...params.slotProps.htmlInput, 'data-testid': dataTestId },
+                input: { ...params.slotProps.input, endAdornment: <>{busy}{params.slotProps.input.endAdornment}</> },
+                // The browser sees only the text typed, which is empty while several are chosen.
+                htmlInput: {
+                  ...params.slotProps.htmlInput, ...aria, required: required && !chosen.length, 'aria-busy': loading, 'data-testid': testId,
+                },
               }}
             />
           )}
-          renderValue={(tagValue, getItemProps) =>
-            tagValue.map((option, index) => (
-              <Chip
-                {...getItemProps({ index })}
-                key={option.value}
-                label={option.label}
-                size="small"
-              />
-            ))
-          }
+          slotProps={{ chip: { size: 'small' } }}
+          style={style}
+          className={className}
         />
-      );
-    }
-
-    // Single mode with Autocomplete
-    const selectedOption = options.find((opt) => opt.value === value) ?? null;
-    const defaultOption = defaultValue
-      ? options.find((opt) => opt.value === defaultValue)
-      : undefined;
-
-    return (
-      <Autocomplete<SelectOption, false, boolean>
-        options={options}
-        value={selectedOption}
-        defaultValue={defaultOption}
-        multiple={false}
-        disabled={disabled}
-        disableClearable={!clearable}
-        size={SIZE_MAP[size]}
-        fullWidth={fullWidth}
-        getOptionLabel={(option) => option.label}
-        getOptionDisabled={(option) => option.disabled ?? false}
-        isOptionEqualToValue={(option, val) => option.value === val.value}
-        onChange={(_event, newValue) => {
-          if (onChange) {
-            onChange(newValue?.value ?? '');
-          }
-        }}
-        onInputChange={handleInputChange}
-        style={style}
-        className={className}
-        renderInput={(params) => (
-          <TextField
-            {...params}
-            label={label}
-            placeholder={placeholder}
-            error={error}
-            required={required}
-            helperText={helperText}
-            name={name}
-            slotProps={{
-              ...params.slotProps,
-              htmlInput: { ...params.slotProps.htmlInput, 'data-testid': dataTestId },
-            }}
-          />
-        )}
-      />
+        {name && values.map((one) => <input key={one} type="hidden" name={name} value={one} disabled={control.disabled} />)}
+      </>
     );
   }
 
-  // ========================================
-  // Standard Mode: Use MUI Select
-  // ========================================
+  const canClear = clearable && chosen.length > 0 && !control.disabled;
+  const display = { ...aria, 'aria-busy': loading, 'data-testid': testId };
   return (
-    <FormControl
-      size={SIZE_MAP[size]}
-      fullWidth={fullWidth}
-      error={error}
-      disabled={disabled}
-      required={required}
+    <TextField
+      {...field}
+      select
+      id={id}
+      name={name}
+      value={multiple ? values : values[0] ?? ''}
+      onChange={(event) => choose(event.target.value as unknown as Value | Value[])}
+      disabled={control.disabled}
+      size={control.fieldSize}
+      inputRef={combobox}
+      slotProps={{
+        select: {
+          multiple,
+          displayEmpty: Boolean(placeholder),
+          ...(!label && item.labelId && { labelId: item.labelId }),
+          SelectDisplayProps: display,
+          renderValue: () => (chosen.length
+            ? chosen.map((option) => option.label).join(', ')
+            : <span style={{ opacity: 0.6 }}>{placeholder}</span>),
+        },
+        inputLabel: placeholder ? { shrink: true } : {},
+        input: {
+          endAdornment: (canClear || loading) && (
+            <InputAdornment position="end" sx={{ mr: 2 }}>
+              {busy}
+              {canClear && (
+                <IconButton
+                  size="small"
+                  aria-label="Clear"
+                  onClick={() => {
+                    choose(multiple ? [] : '');
+                    combobox.current?.focus();
+                  }}
+                >
+                  <ClearIcon fontSize="small" />
+                </IconButton>
+              )}
+            </InputAdornment>
+          ),
+        },
+      }}
       style={style}
       className={className}
     >
-      {label && <InputLabel id={labelId}>{label}</InputLabel>}
-      <MuiSelect
-        labelId={labelId}
-        value={value ?? (multiple ? [] : '')}
-        defaultValue={defaultValue}
-        multiple={multiple}
-        label={label}
-        name={name}
-        onChange={handleSelectChange}
-        data-testid={dataTestId}
-        displayEmpty={!!placeholder}
-        renderValue={(selected) => {
-          // Handle placeholder when nothing selected
-          if (
-            (multiple && Array.isArray(selected) && selected.length === 0) ||
-            (!multiple && !selected)
-          ) {
-            return placeholder ? (
-              <span style={{ color: 'rgba(0, 0, 0, 0.38)' }}>{placeholder}</span>
-            ) : null;
-          }
-
-          // Render selected value(s)
-          if (multiple && Array.isArray(selected)) {
-            return selected
-              .map((val) => options.find((opt) => opt.value === val)?.label ?? val)
-              .join(', ');
-          }
-
-          return options.find((opt) => opt.value === selected)?.label ?? selected;
-        }}
-      >
-        {options.map((option) => (
-          <MenuItem
-            key={option.value}
-            value={option.value}
-            disabled={option.disabled}
-            data-testid={option['data-testid']}
-          >
-            {option.label}
-          </MenuItem>
-        ))}
-      </MuiSelect>
-      {helperText && <FormHelperText>{helperText}</FormHelperText>}
-    </FormControl>
+      {options.map((option) => (
+        <MenuItem key={option.value} value={option.value} disabled={option.disabled} data-testid={option['data-testid']}>
+          {face(option)}
+        </MenuItem>
+      ))}
+    </TextField>
   );
 };
 
-export { MuiSelectComponent as MuiSelect };
-export default MuiSelectComponent;
+export default MuiSelect;

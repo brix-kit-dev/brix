@@ -17,7 +17,7 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import type { FormEvent } from 'react';
 import { expect, vi } from 'vitest';
-import { choose, click, description, isPartlyChecked, press, settle, show, type ContractCase } from '../harness';
+import { choose, click, description, isPartlyChecked, press, settle, show, tabTo, type ContractCase } from '../harness';
 
 const ROLES = [
   { value: 'owner', label: 'Owner' },
@@ -205,10 +205,27 @@ export const inputCases: readonly ContractCase[] = [
       const input = screen.getByRole<HTMLInputElement>('combobox', { name: /Role/ });
       act(() => input.focus());
       fireEvent.change(input, { target: { value: 'Mem' } });
-      expect(search).toHaveBeenCalledWith('Mem');
       expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Member']);
       click(screen.getByRole('option', { name: 'Member' }));
+      expect(search.mock.calls).toEqual([['Mem'], ['']]);
       expect(change.mock.calls).toEqual([['member']]);
+    },
+  },
+  {
+    name: 'Select: one that is searchable keeps the text typed and the choice when the page brings other options',
+    run: (ui) => {
+      const change = vi.fn();
+      const roles = (options: typeof ROLES) => (
+        <ui.Select label="Role" searchable multiple options={options} value={['owner']} onChange={change} />
+      );
+      const page = show(ui, roles(ROLES));
+      const input = screen.getByRole<HTMLInputElement>('combobox', { name: /Role/ });
+      act(() => input.focus());
+      fireEvent.change(input, { target: { value: 'Mem' } });
+      page.rerender(roles([{ value: 'member', label: 'Member' }]));
+      expect(input.value).toBe('Mem');
+      click(screen.getByRole('option', { name: 'Member' }));
+      expect(change.mock.calls).toEqual([[['owner', 'member']]]);
     },
   },
   {
@@ -234,6 +251,13 @@ export const inputCases: readonly ContractCase[] = [
     run: (ui) => {
       show(ui, <ui.Checkbox data-testid="active">Active</ui.Checkbox>);
       expect(screen.getByTestId('active')).toBe(screen.getByRole('checkbox'));
+    },
+  },
+  {
+    name: 'Checkbox: one without content takes a class name and a style, too',
+    run: (ui) => {
+      const page = show(ui, <ui.Checkbox className="of-page" style={{ marginTop: 3 }} />);
+      expect(page.container.querySelector<HTMLElement>('.of-page')?.style.marginTop).toBe('3px');
     },
   },
   {
@@ -266,6 +290,22 @@ export const inputCases: readonly ContractCase[] = [
     },
   },
   {
+    name: 'RadioGroup: drawn as buttons it keeps the choice by itself and tells it as text, as radios do',
+    run: (ui) => {
+      const change = vi.fn();
+      show(ui, (
+        <ui.RadioGroup optionType="button" defaultValue={1} onChange={(event) => change(event.target.value)}
+          options={[{ value: 1, label: 'First' }, { value: 2, label: 'Second' }]} />
+      ));
+      click(screen.getByText('Second'));
+      expect(change.mock.calls).toEqual([['2']]);
+      const options = screen.queryAllByRole<HTMLInputElement>('radio');
+      const chosen = options.length ? options.map((one) => one.checked)
+        : screen.getAllByRole('button').map((one) => one.getAttribute('aria-pressed') === 'true');
+      expect(chosen).toEqual([false, true]);
+    },
+  },
+  {
     name: 'RadioGroup: takes Radio components as its content',
     run: (ui) => {
       const change = vi.fn();
@@ -293,9 +333,20 @@ export const inputCases: readonly ContractCase[] = [
   {
     name: 'Form: disables everything inside when it is disabled',
     run: (ui) => {
-      show(ui, <ui.Form disabled><ui.Input label="Name" /><ui.Button type="submit">Save</ui.Button></ui.Form>);
-      expect(screen.getByRole('textbox').matches(':disabled')).toBe(true);
-      expect(screen.getByRole('button').matches(':disabled')).toBe(true);
+      show(ui, (
+        <ui.Form disabled>
+          <ui.Input label="Name" />
+          <ui.Select label="Role" options={ROLES} />
+          <ui.Checkbox>Active</ui.Checkbox>
+          <label>Mail<ui.Switch /></label>
+          <ui.RadioGroup options={[{ value: 'a', label: 'First' }]} />
+          <ui.Button type="submit">Save</ui.Button>
+        </ui.Form>
+      ));
+      for (const role of ['textbox', 'combobox', 'checkbox', 'switch', 'radio', 'button']) {
+        const field = screen.getByRole(role);
+        expect([role, field.matches(':disabled') || field.getAttribute('aria-disabled') === 'true']).toEqual([role, true]);
+      }
     },
   },
   {
@@ -335,6 +386,23 @@ export const inputCases: readonly ContractCase[] = [
     },
   },
   {
+    name: 'FormItem: names any kind of field, and tells a screen reader that its value is wrong',
+    run: (ui) => {
+      const page = show(ui, <ui.FormItem label="Field" validateStatus="error" helperText="Needed"><ui.Input /></ui.FormItem>);
+      expect(screen.getByRole('textbox').getAttribute('aria-invalid')).toBe('true');
+      const fields = [
+        ['combobox', <ui.Select options={ROLES} />],
+        ['combobox', <ui.Select options={ROLES} searchable />],
+        ['switch', <ui.Switch />],
+        ['radiogroup', <ui.RadioGroup options={[{ value: 'a', label: 'First' }]} />],
+      ] as const;
+      for (const [role, field] of fields) {
+        page.rerender(<ui.FormItem label="Field" helperText="Needed">{field}</ui.FormItem>);
+        expect(description(screen.getByRole(role, { name: /Field/ }))).toContain('Needed');
+      }
+    },
+  },
+  {
     name: 'FormItem: draws the field alone without a style of its own',
     run: (ui) => {
       show(ui, <div data-testid="around"><ui.FormItem noStyle label="Name"><input aria-label="Name" /></ui.FormItem></div>);
@@ -345,10 +413,10 @@ export const inputCases: readonly ContractCase[] = [
     name: 'FormItem: shows its tooltip beside the label',
     run: async (ui) => {
       show(ui, <ui.FormItem label="Name" tooltip="As in the contract"><ui.Input /></ui.FormItem>);
-      const marks = [...document.querySelectorAll<HTMLElement>('[tabindex="0"], button')];
-      expect(marks.length).toBeGreaterThan(0);
-      act(() => marks[0]?.focus());
-      await settle(150);
+      const mark = document.querySelector<HTMLElement>('[tabindex="0"], button');
+      expect(mark).not.toBeNull();
+      tabTo(mark!);
+      await settle(400);
       expect(document.body.textContent).toContain('As in the contract');
     },
   },

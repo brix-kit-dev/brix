@@ -670,6 +670,9 @@ All notable changes to Brix Framework are documented here.
   Its `Stack` lays out as the contract says now: a column unless the page asks for a row, with `fullWidth`.
   Dialogs, drawers, popovers, tooltips and messages keep the whole contract: a name, the focus, Escape, one call when they
   have opened or closed. They fit a screen of 360 pixels, and what opens at the mouse opens by a touch as well.
+  Fields, selects and forms keep it, too: a `FormItem` names and describes the field inside, a `Form` passes its size and
+  `disabled` on to all of them, a `Select` keeps its choice by itself and can be cleared. On a touch screen the text of a field
+  has 16 pixels, so that a phone does not zoom in.
 - **A tenant out of use keeps its people out, and the statuses have the blueprint's names** (multi-tenant §1.2, §5.2 and
   §8.1). The check of every access token, the renewal of a session, the choice of a tenant at the login and the last
   step of a switch look at the tenant's status now, so its people are out from their next call on. Until now only the

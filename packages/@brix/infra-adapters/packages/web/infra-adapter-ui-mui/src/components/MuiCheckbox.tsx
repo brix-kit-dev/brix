@@ -13,29 +13,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-/**
- * @file MUI Checkbox Component
- * @description Material UI implementation of CheckboxProps from UIAdapter contract.
- *              Binary selection control with indeterminate state support.
- * @module @brix-sdk/infra-adapter-ui-mui/components/MuiCheckbox
- * @version 3.2.0
- *
- * [Design Principles]
- * - Direct mapping from CheckboxProps to MUI Checkbox API
- * - Supports controlled mode with checked/onChange
- * - Indeterminate state for hierarchical selection
- * - FormControlLabel integration for labels
- *
- * [Architectural Position - v3.0.8 Blueprint / Constraint 9]
- * This is an atomic form component in the infra-adapters layer.
- * Shell layer uses this via useUI() hook for form building.
- * Replaces direct MUI Checkbox usage in enterprise-solutions plugins.
- */
-
 import type { FC } from 'react';
-import type { CheckboxProps, ComponentSize } from '@brix-sdk/runtime-sdk-api-web';
 import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
+import type { CheckboxProps } from '@brix-sdk/runtime-sdk-api-web';
+import { useControl, useFieldAria } from '../internal/form';
 
 declare module '@mui/material/Checkbox' {
   interface CheckboxInputSlotPropsOverrides {
@@ -43,117 +25,28 @@ declare module '@mui/material/Checkbox' {
   }
 }
 
-// ============================================================================
-// Size Mapping
-// ============================================================================
-
-/**
- * Maps UIAdapter ComponentSize to MUI Checkbox size
- */
-const SIZE_MAP: Record<ComponentSize, 'small' | 'medium'> = {
-  small: 'small',
-  medium: 'medium',
-  large: 'medium',
-};
-
-// ============================================================================
-// Component Implementation
-// ============================================================================
-
-/**
- * MUI Checkbox Component
- *
- * <p>Material UI implementation of CheckboxProps from UIAdapter contract.
- * Provides binary selection with indeterminate state for hierarchical lists.</p>
- *
- * <h3>Features:</h3>
- * <ul>
- *   <li>Built on MUI Checkbox for consistent styling</li>
- *   <li>Controlled and uncontrolled modes</li>
- *   <li>Indeterminate state for partial selection</li>
- *   <li>Integrated label support via FormControlLabel</li>
- *   <li>6 semantic color options</li>
- * </ul>
- *
- * <h3>Architectural Constraints:</h3>
- * <ul>
- *   <li>This component is an atomic building block</li>
- *   <li>Shell layer uses this via UIAdapter interface</li>
- *   <li>No direct import allowed in Plugin layer</li>
- * </ul>
- *
- * @example
- * ```tsx
- * const { Checkbox, Stack } = useUI();
- * const [agreed, setAgreed] = useState(false);
- *
- * // Basic checkbox
- * <Checkbox
- *   checked={agreed}
- *   onChange={(e) => setAgreed(e.target.checked)}
- * >
- *   I agree to the terms
- * </Checkbox>
- *
- * // Indeterminate state
- * <Checkbox
- *   checked={allSelected}
- *   indeterminate={someSelected && !allSelected}
- *   onChange={toggleAll}
- * >
- *   Select All
- * </Checkbox>
- * ```
- *
- * @param props - CheckboxProps from UIAdapter contract
- * @returns MUI Checkbox with optional FormControlLabel
- */
 export const MuiCheckbox: FC<CheckboxProps> = ({
-  checked,
-  defaultChecked = false,
-  indeterminate = false,
-  disabled = false,
-  size = 'medium',
-  color = 'primary',
-  name,
-  value,
-  onChange,
+  disabled,
+  size,
   style,
   className,
-  'data-testid': dataTestId,
+  'data-testid': testId,
   children,
+  ...props
 }) => {
-  // Create the checkbox element
-  const checkboxElement = (
+  const control = useControl(disabled, size);
+  const aria = useFieldAria(Boolean(children));
+  const around = { style, className };
+  const box = (
     <Checkbox
-      checked={checked}
-      defaultChecked={defaultChecked}
-      indeterminate={indeterminate}
-      disabled={disabled}
-      size={SIZE_MAP[size]}
-      color={color}
-      name={name}
-      value={value}
-      onChange={onChange}
-      slotProps={{ input: { 'data-testid': dataTestId } }}
+      {...props}
+      {...(children ? undefined : around)}
+      disabled={control.disabled}
+      size={control.fieldSize}
+      slotProps={{ input: { ...aria, 'data-testid': testId } }}
     />
   );
-
-  // If children provided, wrap with FormControlLabel
-  if (children) {
-    return (
-      <FormControlLabel
-        control={checkboxElement}
-        label={children}
-        disabled={disabled}
-        sx={style}
-        className={className}
-      />
-    );
-  }
-
-  // Return standalone checkbox
-  return checkboxElement;
+  return children ? <FormControlLabel {...around} control={box} label={children} /> : box;
 };
 
 export default MuiCheckbox;

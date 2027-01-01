@@ -36,6 +36,7 @@ import type { ButtonProps, ButtonVariant, ComponentSize } from '@brix-sdk/runtim
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
 import { MuiIcon } from '../icons/MuiIcon';
+import { useControl } from '../internal/form';
 
 // ============================================================================
 // Variant & Size Mappings
@@ -134,9 +135,9 @@ const COLOR_MAP: Record<ButtonVariant, 'primary' | 'secondary' | 'error' | 'inhe
  */
 export const MuiButton: FC<ButtonProps> = ({
   variant = 'primary',
-  size = 'medium',
+  size,
   loading = false,
-  disabled = false,
+  disabled,
   fullWidth = false,
   startIcon,
   endIcon,
@@ -149,7 +150,7 @@ export const MuiButton: FC<ButtonProps> = ({
 }) => {
   // Determine if button is interactive
   // Loading state also disables the button to prevent double submissions
-  const isDisabled = disabled || loading;
+  const control = useControl(disabled || loading, size);
 
   // Build the start icon element
   // Show loading spinner instead of icon when in loading state
@@ -168,9 +169,9 @@ export const MuiButton: FC<ButtonProps> = ({
   return (
     <Button
       variant={VARIANT_MAP[variant]}
-      size={SIZE_MAP[size]}
+      size={SIZE_MAP[control.size]}
       color={COLOR_MAP[variant]}
-      disabled={isDisabled}
+      disabled={control.disabled}
       fullWidth={fullWidth}
       onClick={onClick}
       type={type}

@@ -213,6 +213,10 @@ export function createMuiTheme(tokens: ThemeTokens, mode: 'light' | 'dark'): The
               minHeight: tokens.controlHeightSmall,
               fontSize: tokens.fontSizeSmall,
             },
+            // A phone zooms in on a field whose text is smaller, and stays so.
+            '@media (pointer: coarse)': {
+              '&, &.MuiInputBase-sizeSmall': { fontSize: 16 },
+            },
             '&.MuiInputBase-multiline': {
               alignItems: 'flex-start',
               paddingTop: 10,
@@ -225,16 +229,30 @@ export function createMuiTheme(tokens: ThemeTokens, mode: 'light' | 'dark'): The
             height: tokens.controlHeightMedium,
             lineHeight: `${tokens.controlHeightMedium}px`,
             boxSizing: 'border-box',
-            '&.MuiInputBase-inputSizeSmall': {
+            '.MuiInputBase-sizeSmall > &': {
               height: tokens.controlHeightSmall,
               lineHeight: `${tokens.controlHeightSmall}px`,
             },
-            '&.MuiInputBase-inputMultiline': {
+            '.MuiInputBase-multiline > &': {
               height: 'auto',
               lineHeight: 1.5,
               paddingTop: 0,
               paddingBottom: 0,
             },
+          },
+        },
+      },
+      MuiAutocomplete: {
+        styleOverrides: {
+          root: {
+            // As high as any other field.
+            '& .MuiOutlinedInput-root, & .MuiOutlinedInput-root.MuiInputBase-sizeSmall': {
+              paddingTop: 0,
+              paddingBottom: 0,
+              '& .MuiAutocomplete-input': { paddingTop: 0, paddingBottom: 0 },
+            },
+            '& .MuiAutocomplete-tag': { marginTop: 6, marginBottom: 6 },
+            '& .MuiInputBase-sizeSmall .MuiAutocomplete-tag': { marginTop: 4, marginBottom: 4 },
           },
         },
       },
