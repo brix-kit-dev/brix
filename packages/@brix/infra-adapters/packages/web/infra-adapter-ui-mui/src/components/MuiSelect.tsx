@@ -107,7 +107,7 @@ export const MuiSelect: FC<SelectProps> = ({
           disableCloseOnSelect={multiple}
           disableClearable={!clearable}
           disabled={control.disabled}
-          size={control.fieldSize}
+          size={control.size}
           fullWidth={fullWidth}
           loading={loading}
           noOptionsText={emptyText}
@@ -123,6 +123,7 @@ export const MuiSelect: FC<SelectProps> = ({
             <TextField
               {...params}
               {...field}
+              size={control.size}
               placeholder={chosen.length ? undefined : placeholder}
               slotProps={{
                 ...params.slotProps,
@@ -143,7 +144,9 @@ export const MuiSelect: FC<SelectProps> = ({
     );
   }
 
-  const canClear = clearable && chosen.length > 0 && !control.disabled;
+  const canClear = clearable && chosen.some((option) => option.value !== '') && !control.disabled;
+  // MUI takes an empty value for none, but it may be an option of the page, such as "any".
+  const showsText = Boolean(placeholder) || chosen.length > 0;
   const display = { ...aria, 'aria-busy': loading, 'data-testid': testId };
   return (
     <TextField
@@ -154,19 +157,19 @@ export const MuiSelect: FC<SelectProps> = ({
       value={multiple ? values : values[0] ?? ''}
       onChange={(event) => choose(event.target.value as unknown as Value | Value[])}
       disabled={control.disabled}
-      size={control.fieldSize}
+      size={control.size}
       inputRef={combobox}
       slotProps={{
         select: {
           multiple,
-          displayEmpty: Boolean(placeholder),
+          displayEmpty: showsText,
           ...(!label && item.labelId && { labelId: item.labelId }),
           SelectDisplayProps: display,
           renderValue: () => (chosen.length
             ? chosen.map((option) => option.label).join(', ')
             : <span style={{ opacity: 0.6 }}>{placeholder}</span>),
         },
-        inputLabel: placeholder ? { shrink: true } : {},
+        inputLabel: showsText ? { shrink: true } : {},
         input: {
           endAdornment: (canClear || loading) && (
             <InputAdornment position="end" sx={{ mr: 2 }}>

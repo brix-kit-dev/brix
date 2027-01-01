@@ -119,6 +119,9 @@ import PieChartOutlined from '@mui/icons-material/PieChartOutlined';
 import TimelineOutlined from '@mui/icons-material/TimelineOutlined';
 import TrendingUpOutlined from '@mui/icons-material/TrendingUpOutlined';
 import TrendingDownOutlined from '@mui/icons-material/TrendingDownOutlined';
+import AnalyticsOutlined from '@mui/icons-material/AnalyticsOutlined';
+import DomainAddOutlined from '@mui/icons-material/DomainAddOutlined';
+import FindInPageOutlined from '@mui/icons-material/FindInPageOutlined';
 import StarOutlined from '@mui/icons-material/StarOutlined';
 import StarBorderOutlined from '@mui/icons-material/StarBorderOutlined';
 import FavoriteBorderOutlined from '@mui/icons-material/FavoriteBorderOutlined';
@@ -264,6 +267,9 @@ type MuiIconComponent = ComponentType<SvgIconProps>;
  * Names use lowercase with underscores for consistent API.</p>
  */
 const ICON_REGISTRY: Record<string, MuiIconComponent> = {
+  analytics: AnalyticsOutlined,
+  domain_add: DomainAddOutlined,
+  find_in_page: FindInPageOutlined,
   // Navigation & Menu
   dashboard: DashboardOutlined,
   home: HomeOutlined,
@@ -512,6 +518,7 @@ const ALIASES: Record<string, string> = {
   apartment: 'business',
   chevron_down: 'expand_more',
   chevron_up: 'expand_less',
+  file_search: 'find_in_page',
   setting: 'settings',
   shield: 'security',
   user: 'person',

@@ -46,7 +46,7 @@ export const MuiRadio: FC<RadioProps> = ({
       {...(children ? undefined : around)}
       value={value}
       disabled={control.disabled}
-      size={control.fieldSize}
+      size={control.boxSize}
       slotProps={{ input: { 'data-testid': testId } }}
     />
   );

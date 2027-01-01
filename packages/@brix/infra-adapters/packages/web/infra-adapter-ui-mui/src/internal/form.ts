@@ -16,6 +16,18 @@
 import { createContext, useContext } from 'react';
 import type { ComponentSize, FormProps } from '@brix-sdk/runtime-sdk-api-web';
 
+// MUI draws fields in two sizes; the theme (theme/MuiThemeProvider.tsx) draws the third.
+declare module '@mui/material/TextField' {
+  interface TextFieldPropsSizeOverrides {
+    large: true;
+  }
+}
+declare module '@mui/material/Autocomplete' {
+  interface AutocompletePropsSizeOverrides {
+    large: true;
+  }
+}
+
 /** What a form says for all of its fields. */
 export type FormDefaults = Required<Pick<FormProps, 'layout' | 'labelAlign' | 'disabled' | 'requiredMark' | 'colon'>>
   & Pick<FormProps, 'labelWidth' | 'size'>;
@@ -45,8 +57,8 @@ export function useControl(disabled: boolean | undefined, size: ComponentSize | 
   return {
     disabled: Boolean(disabled) || form.disabled,
     size: own,
-    /** MUI draws fields in two sizes. */
-    fieldSize: own === 'small' ? 'small' : 'medium',
+    /** MUI draws boxes to tick and switches in two sizes. */
+    boxSize: own === 'small' ? 'small' : 'medium',
   } as const;
 }
 

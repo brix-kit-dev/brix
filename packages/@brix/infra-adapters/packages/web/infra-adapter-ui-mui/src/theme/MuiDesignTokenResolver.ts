@@ -48,7 +48,7 @@
  * palette.text.primary        �?colors.text.primary
  * palette.divider             �?colors.border.default
  * palette.error.main          �?colors.status.error
- * typography.h1               �?typography.displayLarge
+ * typography.h2               �?typography.displayLarge
  * typography.body1            �?typography.bodyMedium
  * shape.borderRadius          �?shape.md
  * shadows[4]                  �?shadows.md
@@ -237,15 +237,15 @@ export class MuiDesignTokenResolver implements DesignTokenResolver {
       },
 
       // ── Typography �?Brix semantic naming scale ────────────────────
-      // MUI h1~h5 �?Brix display/title scale
+      // By size, not by name: an h3 of MUI is 48 pixels high, the title of a page 24.
       // MUI subtitle1/body1/body2/subtitle2/caption �?Brix body/label scale
       typography: {
         fontFamily: muiTheme.typography.fontFamily!,
-        displayLarge: this.mapTypographyStyle(muiTheme.typography.h1),
-        displayMedium: this.mapTypographyStyle(muiTheme.typography.h2),
-        titleLarge: this.mapTypographyStyle(muiTheme.typography.h3),
-        titleMedium: this.mapTypographyStyle(muiTheme.typography.h4),
-        titleSmall: this.mapTypographyStyle(muiTheme.typography.h5),
+        displayLarge: this.mapTypographyStyle(muiTheme.typography.h2),
+        displayMedium: this.mapTypographyStyle(muiTheme.typography.h4),
+        titleLarge: this.mapTypographyStyle(muiTheme.typography.h5),
+        titleMedium: this.mapTypographyStyle(muiTheme.typography.h6),
+        titleSmall: this.mapTypographyStyle(muiTheme.typography.subtitle1),
         bodyLarge: this.mapTypographyStyle(muiTheme.typography.subtitle1),
         bodyMedium: this.mapTypographyStyle(muiTheme.typography.body1),
         bodySmall: this.mapTypographyStyle(muiTheme.typography.body2),
@@ -326,7 +326,8 @@ export class MuiDesignTokenResolver implements DesignTokenResolver {
    */
   private mapTypographyStyle(muiVariant: Record<string, unknown>): TypographyStyle {
     return {
-      fontSize: String(muiVariant.fontSize ?? '1rem'),
+      // The theme may give a number, which a page's style takes only as pixels.
+      fontSize: typeof muiVariant.fontSize === 'number' ? `${muiVariant.fontSize}px` : String(muiVariant.fontSize ?? '1rem'),
       fontWeight: Number(muiVariant.fontWeight ?? 400),
       lineHeight: Number(muiVariant.lineHeight ?? 1.5),
       letterSpacing: muiVariant.letterSpacing

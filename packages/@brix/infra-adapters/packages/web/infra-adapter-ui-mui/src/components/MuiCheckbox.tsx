@@ -42,7 +42,7 @@ export const MuiCheckbox: FC<CheckboxProps> = ({
       {...props}
       {...(children ? undefined : around)}
       disabled={control.disabled}
-      size={control.fieldSize}
+      size={control.boxSize}
       slotProps={{ input: { ...aria, 'data-testid': testId } }}
     />
   );

@@ -229,15 +229,15 @@ describe('MuiDesignTokenResolver', () => {
   // ─────────────────────────────────────────────────────────
 
   describe('typography mapping', () => {
-    it('displayLarge should map from MUI h1', () => {
-      const h1 = lightMuiTheme.typography.h1;
-      expect(lightTokens.typography.displayLarge.fontSize).toBe(String(h1.fontSize));
-      expect(lightTokens.typography.displayLarge.fontWeight).toBe(Number(h1.fontWeight));
+    it('titles and body texts have the sizes that the pages are drawn for', () => {
+      const { displayLarge, displayMedium, titleLarge, titleMedium, titleSmall, bodyLarge, bodySmall, label, labelSmall } = lightTokens.typography;
+      const sizes = [displayLarge, displayMedium, titleLarge, titleMedium, titleSmall, bodyLarge, bodySmall, label, labelSmall].map((style) => style.fontSize);
+      expect(sizes).toEqual(['3.75rem', '2.125rem', '1.5rem', '1.25rem', '1rem', '1rem', '14px', '0.875rem', '0.75rem']);
     });
 
     it('bodyMedium should map from MUI body1', () => {
       const body1 = lightMuiTheme.typography.body1;
-      expect(lightTokens.typography.bodyMedium.fontSize).toBe(String(body1.fontSize));
+      expect(lightTokens.typography.bodyMedium.fontSize).toBe(`${String(body1.fontSize)}px`);
     });
 
     it('fontFamily should match MUI theme fontFamily', () => {

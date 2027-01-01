@@ -22,7 +22,6 @@ import CloseIcon from '@mui/icons-material/Close';
 import type { AlertProps } from '@brix-sdk/runtime-sdk-api-web';
 import { MuiIcon } from '../icons/MuiIcon';
 
-/** A warning and an error are read out at once, the others when the reader is done. */
 export const MuiAlert: FC<AlertProps> = ({
   severity = 'info',
   variant = 'standard',
@@ -42,7 +41,6 @@ export const MuiAlert: FC<AlertProps> = ({
   return (
     <Collapse in={open} unmountOnExit>
       <Alert
-        role={severity === 'error' || severity === 'warning' ? 'alert' : 'status'}
         severity={severity}
         variant={variant}
         icon={showIcon && icon !== false ? (icon && <MuiIcon name={icon} size="small" />) || undefined : false}

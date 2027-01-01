@@ -28,8 +28,11 @@ const COLUMNS = [
 
 /** The names in the manifests and pages of the platform's own plugins. */
 const PLATFORM_ICONS = [
-  'home', 'search', 'menu', 'close', 'user', 'users', 'shield', 'setting', 'settings', 'apartment', 'verified_user',
-  'expand_more', 'expand_less', 'chevron_right', 'chevronDown', 'arrowBack',
+  'account_circle', 'admin_panel_settings', 'analytics', 'apartment', 'apps', 'arrowBack', 'arrow_forward',
+  'business', 'check', 'check_circle', 'chevronDown', 'chevron_right', 'close', 'domain_add', 'edit', 'email',
+  'expand_less', 'expand_more', 'file-search', 'home', 'link_off', 'lock', 'login', 'logout', 'mail', 'menu',
+  'notifications', 'person', 'person_add', 'phone', 'receipt', 'search', 'security', 'setting', 'settings', 'shield',
+  'user', 'users', 'verified_user', 'visibility', 'visibility_off', 'vpn_key',
 ];
 
 export const displayCases: readonly ContractCase[] = [

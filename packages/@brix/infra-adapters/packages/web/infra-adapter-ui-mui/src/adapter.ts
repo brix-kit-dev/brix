@@ -15,7 +15,7 @@
  */
 /**
  * @file MUI UI Adapter
- * @description Complete UIAdapter implementation using Material UI v5.
+ * @description Complete UIAdapter implementation using MUI.
  *              Production-grade atomic components for enterprise applications.
  * @module @brix-sdk/infra-adapter-ui-mui/adapter
  * @version 3.1.0
@@ -44,8 +44,9 @@
  * They are assembled at Shell layer using these atomic components.
  */
 
+import { createElement } from 'react';
 import type { UIAdapter, ThemeTokens } from '@brix-sdk/runtime-sdk-api-web';
-import { BRIX_LIGHT_THEME_TOKENS } from '@brix-sdk/platform-design-tokens';
+import { setStyleNonce } from './internal/Styles';
 
 // Component imports - Original
 import { MuiButton } from './components/MuiButton';
@@ -107,18 +108,12 @@ import { MuiSkeleton } from './components/MuiSkeleton';
 // Types
 // ============================================================================
 
-/**
- * UI Adapter Configuration Options
- *
- * Configuration for customizing the MUI adapter appearance.
- */
-export interface UIAdapterConfig {
-  /** Primary brand color */
-  primaryColor?: string;
-  /** Border radius in pixels */
-  borderRadius?: number;
-  /** Default theme mode */
-  defaultTheme?: 'light' | 'dark';
+/** What a host can choose. */
+export interface MuiUIAdapterConfig {
+  /** Values that replace some of the platform's own, in both themes. */
+  readonly tokens?: Partial<ThemeTokens>;
+  /** The nonce in the page's Content-Security-Policy, for the styles that MUI writes while the page runs. */
+  readonly styleNonce?: string;
 }
 
 // ============================================================================
@@ -128,7 +123,7 @@ export interface UIAdapterConfig {
 /**
  * MUI UI Adapter
  *
- * <p>Complete UIAdapter implementation using Material UI v5.
+ * <p>Complete UIAdapter implementation using MUI.
  * This adapter provides production-grade UI components for enterprise applications.</p>
  *
  * <p><strong>Usage:</strong></p>
@@ -465,52 +460,15 @@ export const muiUIAdapter: UIAdapter = {
 // UIAdapter Factory
 // ============================================================================
 
-/**
- * Create MUI UI Adapter with Custom Configuration
- *
- * <p>Factory function for creating a customized MUI adapter instance.
- * Allows overriding default theme tokens and behavior.</p>
- *
- * <p><strong>Configuration Options:</strong></p>
- * <ul>
- *   <li>defaultTheme - Initial theme mode (light/dark)</li>
- *   <li>primaryColor - Custom primary brand color</li>
- *   <li>borderRadius - Custom border radius for all components</li>
- *   <li>fontFamily - Custom font family</li>
- * </ul>
- *
- * @param config - UI adapter configuration options
- * @returns Configured UIAdapter instance
- *
- * @example
- * ```typescript
- * // Create custom adapter with purple theme
- * const customAdapter = createMuiUIAdapter({
- *   primaryColor: '#7c3aed',
- *   borderRadius: 12,
- *   defaultTheme: 'light',
- * });
- *
- * // Register in Host layer
- * context.registerCapability(UICapabilityType, customAdapter);
- * ```
- */
-export function createMuiUIAdapter(config?: UIAdapterConfig): UIAdapter {
-  // Build custom tokens based on config
-  const customTokens: ThemeTokens = {
-    ...BRIX_LIGHT_THEME_TOKENS,
-    ...(config?.primaryColor && { primary: config.primaryColor }),
-    ...(config?.borderRadius !== undefined && {
-      borderRadiusSmall: Math.floor(config.borderRadius * 0.5),
-      borderRadiusMedium: config.borderRadius,
-      borderRadiusLarge: Math.floor(config.borderRadius * 1.5),
-    }),
-  };
-
-  // Return adapter with customized getThemeTokens
+/** The adapter with what a host has chosen: its own colours, or a nonce for the styles. */
+export function createMuiUIAdapter({ tokens, styleNonce }: MuiUIAdapterConfig = {}): UIAdapter {
+  if (styleNonce) {
+    setStyleNonce(styleNonce);
+  }
   return {
     ...muiUIAdapter,
-    getThemeTokens: () => customTokens,
+    ThemeProvider: (props) => createElement(MuiThemeProvider, { tokens, ...props }),
+    getThemeTokens: () => ({ ...getMuiThemeTokens(), ...tokens }),
   };
 }
 

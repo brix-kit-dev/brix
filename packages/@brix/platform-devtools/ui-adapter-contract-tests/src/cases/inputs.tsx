@@ -197,6 +197,14 @@ export const inputCases: readonly ContractCase[] = [
     },
   },
   {
+    name: 'Select: an option with an empty value shows its text, and there is nothing to clear',
+    run: (ui) => {
+      show(ui, <ui.Select label="Role" clearable options={[{ value: '', label: 'Any role' }, ...ROLES]} value="" />);
+      expect(screen.getByRole('combobox', { name: /Role/ }).textContent).toContain('Any role');
+      expect(screen.queryByRole('button', { name: /clear/i })).toBeNull();
+    },
+  },
+  {
     name: 'Select: filters its options by what is typed when it is searchable',
     run: (ui) => {
       const search = vi.fn();

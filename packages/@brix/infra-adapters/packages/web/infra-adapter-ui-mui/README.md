@@ -67,17 +67,18 @@ function AppSidebar({ menuItems, currentPath }) {
 
 ## Theme Customization
 
-The adapter respects MUI theme tokens. You can customize appearance via UIAdapterConfig:
+A host gives the adapter its own tokens, and the nonce of its Content-Security-Policy when it has one:
 
 ```typescript
 import { createMuiUIAdapter } from '@brix-sdk/infra-adapter-ui-mui';
 
 const customAdapter = createMuiUIAdapter({
-  primaryColor: '#7c3aed',
-  borderRadius: 12,
-  defaultTheme: 'dark',
+  tokens: { primary: '#0b5cad', borderRadiusMedium: 12 },
+  styleNonce: document.querySelector<HTMLMetaElement>('meta[name="csp-nonce"]')?.content,
 });
 ```
+
+`<ThemeProvider theme="dark">` draws in the dark theme.
 
 ## License
 

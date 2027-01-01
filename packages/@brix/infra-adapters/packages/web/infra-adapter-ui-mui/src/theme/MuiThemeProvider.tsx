@@ -47,6 +47,7 @@ import {
   BRIX_LIGHT_THEME_TOKENS,
   BRIX_DARK_THEME_TOKENS,
 } from '@brix-sdk/platform-design-tokens';
+import { Styles } from '../internal/Styles';
 
 // ============================================================================
 // Theme Context
@@ -91,13 +92,24 @@ export function useThemeMode(): ThemeModeContextValue {
  * @returns MUI Theme object
  */
 export function createMuiTheme(tokens: ThemeTokens, mode: 'light' | 'dark'): Theme {
-  const outlinedLabelXOffset = 14;
-  const outlinedLabelShrinkYOffset = -9;
-  const inputLabelLineHeightRatio = 1.4375;
-  const mediumInputLabelYOffset =
-    (tokens.controlHeightMedium - tokens.fontSizeMedium * inputLabelLineHeightRatio) / 2;
-  const smallInputLabelYOffset =
-    (tokens.controlHeightSmall - tokens.fontSizeSmall * inputLabelLineHeightRatio) / 2;
+  const fields = {
+    small: { height: tokens.controlHeightSmall, fontSize: tokens.fontSizeSmall },
+    medium: { height: tokens.controlHeightMedium, fontSize: tokens.fontSizeMedium },
+    large: { height: tokens.controlHeightLarge, fontSize: tokens.fontSizeLarge },
+  };
+  const labelLineHeight = 1.4375;
+  // A label lies in the middle of its empty field. On the border it is as large as any small text: three quarters of
+  // its size, as MUI has it, is too small for Chinese.
+  const fieldLabel = ({ height, fontSize }: { height: number; fontSize: number }) => ({
+    fontSize,
+    transform: `translate(14px, ${(height - fontSize * labelLineHeight) / 2}px) scale(1)`,
+    '&.MuiInputLabel-shrink': {
+      transform: `translate(14px, -9px) scale(${tokens.fontSizeSmall / fontSize})`,
+      maxWidth: `calc(${(100 * fontSize) / tokens.fontSizeSmall}% - 32px)`,
+    },
+  });
+  const fieldRoot = ({ height, fontSize }: { height: number; fontSize: number }) => ({ minHeight: height, fontSize });
+  const fieldInput = ({ height }: { height: number }) => ({ height, lineHeight: `${height}px` });
 
   return createTheme({
     palette: {
@@ -180,24 +192,11 @@ export function createMuiTheme(tokens: ThemeTokens, mode: 'light' | 'dark'): The
       },
       MuiInputLabel: {
         styleOverrides: {
-          root: {
-            fontSize: tokens.fontSizeMedium,
-          },
-          sizeSmall: {
-            fontSize: tokens.fontSizeSmall,
-          },
           outlined: {
-            lineHeight: inputLabelLineHeightRatio,
-            transform: `translate(${outlinedLabelXOffset}px, ${mediumInputLabelYOffset}px) scale(1)`,
-            '&.MuiInputLabel-sizeSmall': {
-              transform: `translate(${outlinedLabelXOffset}px, ${smallInputLabelYOffset}px) scale(1)`,
-            },
-            '&.MuiInputLabel-shrink': {
-              transform: `translate(${outlinedLabelXOffset}px, ${outlinedLabelShrinkYOffset}px) scale(0.75)`,
-            },
-            '&.MuiInputLabel-shrink.MuiInputLabel-sizeSmall': {
-              transform: `translate(${outlinedLabelXOffset}px, ${outlinedLabelShrinkYOffset}px) scale(0.75)`,
-            },
+            lineHeight: labelLineHeight,
+            ...fieldLabel(fields.medium),
+            '&.MuiInputLabel-sizeSmall': fieldLabel(fields.small),
+            '&.MuiInputLabel-sizeLarge': fieldLabel(fields.large),
           },
         },
       },
@@ -206,16 +205,12 @@ export function createMuiTheme(tokens: ThemeTokens, mode: 'light' | 'dark'): The
           root: {
             borderRadius: tokens.borderRadiusMedium,
             alignItems: 'center',
-            // Default (medium) density
-            minHeight: tokens.controlHeightMedium,
-            fontSize: tokens.fontSizeMedium,
-            '&.MuiInputBase-sizeSmall': {
-              minHeight: tokens.controlHeightSmall,
-              fontSize: tokens.fontSizeSmall,
-            },
+            ...fieldRoot(fields.medium),
+            '&.MuiInputBase-sizeSmall': fieldRoot(fields.small),
+            '&.MuiInputBase-sizeLarge': fieldRoot(fields.large),
             // A phone zooms in on a field whose text is smaller, and stays so.
             '@media (pointer: coarse)': {
-              '&, &.MuiInputBase-sizeSmall': { fontSize: 16 },
+              '&, &.MuiInputBase-sizeSmall, &.MuiInputBase-sizeLarge': { fontSize: 16 },
             },
             '&.MuiInputBase-multiline': {
               alignItems: 'flex-start',
@@ -226,19 +221,20 @@ export function createMuiTheme(tokens: ThemeTokens, mode: 'light' | 'dark'): The
           input: {
             paddingTop: 0,
             paddingBottom: 0,
-            height: tokens.controlHeightMedium,
-            lineHeight: `${tokens.controlHeightMedium}px`,
+            ...fieldInput(fields.medium),
             boxSizing: 'border-box',
-            '.MuiInputBase-sizeSmall > &': {
-              height: tokens.controlHeightSmall,
-              lineHeight: `${tokens.controlHeightSmall}px`,
-            },
+            '.MuiInputBase-sizeSmall > &': fieldInput(fields.small),
+            '.MuiInputBase-sizeLarge > &': fieldInput(fields.large),
             '.MuiInputBase-multiline > &': {
               height: 'auto',
               lineHeight: 1.5,
               paddingTop: 0,
               paddingBottom: 0,
             },
+          },
+          // The gap in the border, as wide as the label that lies in it.
+          notchedOutline: {
+            '& > legend': { fontSize: tokens.fontSizeSmall },
           },
         },
       },
@@ -429,10 +425,12 @@ export const MuiThemeProvider: FC<MuiThemeProviderPropsExtended> = ({
 
   return (
     <ThemeModeContext.Provider value={contextValue}>
-      <MuiThemeProvider_ theme={muiTheme}>
-        <CssBaseline />
-        {children}
-      </MuiThemeProvider_>
+      <Styles>
+        <MuiThemeProvider_ theme={muiTheme}>
+          <CssBaseline />
+          {children}
+        </MuiThemeProvider_>
+      </Styles>
     </ThemeModeContext.Provider>
   );
 };

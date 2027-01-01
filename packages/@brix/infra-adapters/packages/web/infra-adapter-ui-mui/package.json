@@ -28,7 +28,8 @@
   "dependencies": {
     "@brix-sdk/runtime-sdk-api-web": "workspace:*",
     "@brix-sdk/runtime-sdk-react": "workspace:*",
-    "@brix-sdk/platform-design-tokens": "link:../../../../platform-commons/packages/client/platform-design-tokens"
+    "@brix-sdk/platform-design-tokens": "link:../../../../platform-commons/packages/client/platform-design-tokens",
+    "@emotion/cache": "^11.14.0"
   },
   "peerDependencies": {
     "@brix-sdk/runtime-sdk-api-web": "workspace:*",

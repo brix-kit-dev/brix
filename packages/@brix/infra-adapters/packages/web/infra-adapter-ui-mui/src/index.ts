@@ -59,7 +59,7 @@
 // Main Adapter Export
 // ============================================================================
 
-export { muiUIAdapter, createMuiUIAdapter, default } from './adapter';
+export { muiUIAdapter, createMuiUIAdapter, default, type MuiUIAdapterConfig } from './adapter';
 
 // ============================================================================
 // Capability Impl Export (Phase 2.3)

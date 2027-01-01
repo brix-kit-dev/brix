@@ -21,6 +21,7 @@ import Snackbar from '@mui/material/Snackbar';
 import { ThemeProvider } from '@mui/material/styles';
 import CloseIcon from '@mui/icons-material/Close';
 import type { MessageAPI, MessageDestroy, MessageOptions, MessageType } from '@brix-sdk/runtime-sdk-api-web';
+import { Styles } from '../internal/Styles';
 import { createMuiTheme, getMuiThemeMode, getMuiThemeTokens } from '../theme/MuiThemeProvider';
 
 /** What takes away the message of a key. */
@@ -67,32 +68,34 @@ function show(type: MessageType, given: MessageOptions | string): MessageDestroy
   shown.set(key, destroy);
 
   root.render(
-    <ThemeProvider theme={createMuiTheme(getMuiThemeTokens(), getMuiThemeMode())}>
-      <Snackbar
-        open
-        autoHideDuration={duration > 0 ? duration : null}
-        onClose={(_event, reason) => {
-          if (reason === 'timeout') {
-            close();
-          }
-        }}
-        sx={{ position: 'static', transform: 'none' }}
-      >
-        <Alert
-          severity={type === 'loading' ? 'info' : type}
-          variant="filled"
-          icon={type === 'loading' ? <CircularProgress size={20} color="inherit" aria-hidden /> : undefined}
-          action={closable ? (
-            <IconButton size="small" color="inherit" aria-label="Close" onClick={close}>
-              <CloseIcon fontSize="small" />
-            </IconButton>
-          ) : undefined}
-          sx={{ minWidth: 200, boxShadow: 3, overflowWrap: 'anywhere' }}
+    <Styles>
+      <ThemeProvider theme={createMuiTheme(getMuiThemeTokens(), getMuiThemeMode())}>
+        <Snackbar
+          open
+          autoHideDuration={duration > 0 ? duration : null}
+          onClose={(_event, reason) => {
+            if (reason === 'timeout') {
+              close();
+            }
+          }}
+          sx={{ position: 'static', transform: 'none' }}
         >
-          {content}
-        </Alert>
-      </Snackbar>
-    </ThemeProvider>,
+          <Alert
+            severity={type === 'loading' ? 'info' : type}
+            variant="filled"
+            icon={type === 'loading' ? <CircularProgress size={20} color="inherit" aria-hidden /> : undefined}
+            action={closable ? (
+              <IconButton size="small" color="inherit" aria-label="Close" onClick={close}>
+                <CloseIcon fontSize="small" />
+              </IconButton>
+            ) : undefined}
+            sx={{ minWidth: 200, boxShadow: 3, overflowWrap: 'anywhere' }}
+          >
+            {content}
+          </Alert>
+        </Snackbar>
+      </ThemeProvider>
+    </Styles>,
   );
   return destroy;
 }

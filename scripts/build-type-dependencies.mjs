@@ -21,9 +21,10 @@ const TYPE_DEPENDENCIES = [
   '@brix-sdk/platform-auth-web',
   '@brix-sdk/runtime-orchestrator-web',
   '@brix-sdk/runtime-manifest-web',
-  // platform-hosted-login-web's imports (standard-link plan queue item 16, 16d); ui-native's declarations need the
-  // design tokens' first.
+  // platform-hosted-login-web's imports (standard-link plan queue item 16, 16d); the declarations of a UI adapter need
+  // the design tokens' first.
   '@brix-sdk/platform-design-tokens',
+  '@brix-sdk/infra-adapter-ui-mui',
   '@brix-sdk/infra-adapter-ui-native',
   '@brix-sdk/platform-i18n-web',
   // brix-enterprise's: identity-ui-mobile imports platform-tenant-web, the standalone web runtime profile imports

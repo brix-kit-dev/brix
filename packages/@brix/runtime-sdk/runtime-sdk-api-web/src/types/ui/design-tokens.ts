@@ -110,7 +110,7 @@
  * tokens.colors.status.error        // Error semantic color
  *
  * // Typography â€?semantic scale, not HTML heading levels
- * tokens.typography.titleMedium     // Card title (replaces MUI's h4)
+ * tokens.typography.titleMedium     // Card title (replaces MUI's h6)
  * tokens.typography.bodyMedium      // Standard body text (replaces MUI's body1)
  *
  * // Spacing â€?semantic names, not hardcoded pixels
@@ -252,11 +252,11 @@ export interface DesignTokens {
   //  TYPOGRAPHY â€?Brix semantic naming scale
   //
   //  Mapping from MUI terminology:
-  //    typography.h1 â†?typography.displayLarge
-  //    typography.h2 â†?typography.displayMedium
-  //    typography.h3 â†?typography.titleLarge
-  //    typography.h4 â†?typography.titleMedium
-  //    typography.h5 â†?typography.titleSmall
+  //    typography.h2 â†?typography.displayLarge
+  //    typography.h4 â†?typography.displayMedium
+  //    typography.h5 â†?typography.titleLarge
+  //    typography.h6 â†?typography.titleMedium
+  //    typography.subtitle1 â†?typography.titleSmall
   //    typography.subtitle1 â†?typography.bodyLarge
   //    typography.body1 â†?typography.bodyMedium
   //    typography.body2 â†?typography.bodySmall

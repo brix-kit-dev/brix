@@ -46,7 +46,7 @@ export const MuiSwitch: FC<SwitchProps> = ({
       <Switch
         {...props}
         disabled={control.disabled}
-        size={control.fieldSize}
+        size={control.boxSize}
         slotProps={{ input: { ...aria, 'aria-busy': loading, 'data-testid': testId } }}
       />
       {loading && (
