@@ -115,9 +115,53 @@ public interface TenantAccessCapability {
      * @param invitationToken raw token of the invitation link
      * @return the invitation, while it is pending and its tenant awaits activation
      * @since 3.2.0
+     * @deprecated since 3.4.0, removed in 4.0.0 (root BRX-RS-CAP-022, CAP-023): Brix does not call it. Use
+     *     {@link #findPendingInvitation}, which finds those of later members, too.
      */
+    @Deprecated(since = "3.4.0", forRemoval = true)
     default Optional<FirstOwnerInvitationRecord> findPendingFirstOwnerInvitation(String invitationToken) {
         return Optional.empty();
+    }
+
+    /**
+     * Finds the invitation of a link for the hosted invitation page of the identity protocol surface, a tenant's first
+     * owner's or a later member's (multi-tenant §6.4; identity-auth {@code BRX-IA-ONBOARD-002}). It is accepted in the
+     * tenant Owner's acceptance entry and nowhere else ({@code BRX-TENANT-ENTRY-005}). An implementation without this
+     * method has those of first owners found.
+     *
+     * @param invitationToken raw token of the invitation link
+     * @return the invitation, while it can be accepted: it is open, its time is not up, and its tenant takes somebody in
+     * @since 3.4.0
+     */
+    @Since("3.4.0")
+    @SuppressWarnings("removal")
+    default Optional<PendingInvitationRecord> findPendingInvitation(String invitationToken) {
+        return findPendingFirstOwnerInvitation(invitationToken).map(invitation -> new PendingInvitationRecord(
+            invitation.tenantId(), invitation.tenantName(), invitation.inviteeEmail(), InvitationKind.FIRST_OWNER));
+    }
+
+    /**
+     * An invitation as the hosted invitation page shows it; it carries no token material.
+     *
+     * @param tenantId the tenant that has invited
+     * @param tenantName its name
+     * @param inviteeEmail invited email, which the accepting identity must have
+     * @param kind what accepting it does
+     * @since 3.4.0
+     */
+    record PendingInvitationRecord(Long tenantId, String tenantName, String inviteeEmail, InvitationKind kind) {
+    }
+
+    /**
+     * What accepting an invitation does.
+     *
+     * @since 3.4.0
+     */
+    enum InvitationKind {
+        /** The invitee takes the tenant over, which activates it. */
+        FIRST_OWNER,
+        /** The invitee joins a tenant that is in use. */
+        MEMBER
     }
 
     /**
@@ -129,7 +173,10 @@ public interface TenantAccessCapability {
      * @param inviteeEmail invited email, which the accepting identity must have
      * @param expiresAt when the invitation expires
      * @since 3.2.0
+     * @deprecated since 3.4.0, removed in 4.0.0 with {@link #findPendingFirstOwnerInvitation}: use
+     *     {@link PendingInvitationRecord}
      */
+    @Deprecated(since = "3.4.0", forRemoval = true)
     record FirstOwnerInvitationRecord(
             Long tenantId,
             String tenantName,

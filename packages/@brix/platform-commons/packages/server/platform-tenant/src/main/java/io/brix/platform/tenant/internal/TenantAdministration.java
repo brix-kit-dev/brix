@@ -29,7 +29,7 @@ public interface TenantAdministration {
      * 39, 39c, D267): every failure is a {@link TenantAdministrationException} whose code declares
      * its category and is named {@code platform-tenant.<reason>}; the codes had no module before. 2.1.0 (Minor, 39g,
      * D269): {@link #createPendingTenant} refuses a code another tenant has with
-     * {@code platform-tenant.tenant_code_exists}, and {@link #acceptFirstOwnerInvitation} an installation with no
+     * {@code platform-tenant.tenant_code_exists}, and the acceptance of an invitation an installation with no
      * tenant slot left with {@code platform-tenant.installation_quota_exceeded}, as 2.0.0 promised; they were an
      * {@code IllegalStateException} and a {@code QuotaExceededException} (root BRX-RS-CAP-019). 3.0.0 (Major,
      * convergence list point 45x-14, D384): an invitation is looked up in its tenant only; the lookup by a bare id,
@@ -37,9 +37,10 @@ public interface TenantAdministration {
      * (Major, multi-tenant list 1, point 2): a tenant's status is a name of the multi-tenant blueprint (§1.2) in the
      * views and in the filter of {@link #listTenants}; {@code SUSPENDED} and {@code TERMINATED} are gone. 5.0.0 (Major,
      * multi-tenant list 1, point 6): the method that sent invitations after an invitee's setup is gone. Only
-     * platform-tenant's own event handler called it, which goes to a service of the plugin now.
+     * platform-tenant's own event handler called it, which goes to a service of the plugin now. 6.0.0 (Major, point
+     * 7): so is the one that accepted an invitation, which only platform-tenant's own endpoint called.
      */
-    String CONTRACT_VERSION = "5.0.0";
+    String CONTRACT_VERSION = "6.0.0";
 
     /**
      * Creates a pending tenant without creating a member, profile, or quota usage.
@@ -96,12 +97,4 @@ public interface TenantAdministration {
      * @param command revoke command
      */
     void revokeFirstOwnerInvitation(RevokeFirstOwnerInvitationCommand command);
-
-    /**
-     * Accepts a FIRST_OWNER invitation for the authenticated actor identity.
-     *
-     * @param command acceptance command
-     * @return acceptance result
-     */
-    FirstOwnerAcceptanceResult acceptFirstOwnerInvitation(AcceptFirstOwnerInvitationCommand command);
 }

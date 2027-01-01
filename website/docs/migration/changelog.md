@@ -32,8 +32,7 @@ All notable changes to Brix Framework are documented here.
   - The manifest of platform-tenant requires `TenantMemberService`, which the plugin's own auto-configuration makes. A host
     that registers capabilities by hand registers this one, too, or the plugin does not start.
 - **The staff of a tenant can invite colleagues, send an invitation again and take it back** (multi-tenant §5.5, §5.7
-  and §9.8.2). The page `/tenant/members` of the staff console does it for whoever holds the permissions. The hosted page
-  does not accept such an invitation yet.
+  and §9.8.2). The page `/tenant/members` of the staff console does it for whoever holds the permissions.
   - `GET /api/tenant/member-invitations` needs `tenant:member:read` and answers the invitations that nobody has accepted
     yet, the newest on top, in pages like the members. Each is `PENDING`, or `EXPIRED` once its link has run out.
     Whoever may read only their own record gets an empty page.
@@ -72,7 +71,8 @@ All notable changes to Brix Framework are documented here.
   - The setup link works for 7 days, as long as the invitation, and once. An account has one that works: inviting the same
     person again, also from another tenant, replaces it. The one for a first owner still works for 24 hours.
   - Whoever invites them gets the same answer as for everybody else, also when the address belongs to a closed account or
-    to a platform administrator. These get the invitation, and cannot accept it.
+    to a platform administrator. These get the invitation, and cannot accept it: the one cannot sign in, and the other
+    learns from the page of the link that it takes another address.
   - An invitation that nobody can accept is not sent after a setup: one that has run out, and one to a tenant that is
     out of use. A first owner's that has run out is left out as well; before, it was sent with a new time limit. So is one
     to a tenant that does not wait for its first owner any more, for which the delivery failed before and was parked.
@@ -88,7 +88,32 @@ All notable changes to Brix Framework are documented here.
     who cannot sign in.
   - The manifest of platform-tenant requires `InviteeService`, a third service of its own, like `TenantMemberService`. The
     internal contract `TenantAdministration` is 5.0.0 without `sendPendingFirstOwnerInvitationsAfterSetup`, which only
-    platform-tenant itself called, and platform-admin requires `>=5.0.0 <6.0.0`.
+    platform-tenant itself called.
+- **Whoever is invited by a tenant's staff accepts on the hosted page and is in** (multi-tenant 6.1.0 §5.7, §6.4,
+  BRX-TENANT-ENTRY-005; identity-auth BRX-IA-ONBOARD-002). The link opens the page that first owners know. After password
+  and authenticator it accepts the invitation and leads to the staff console of the tenant, also in a browser that is
+  signed in to the console of another one.
+  - `POST /api/tenant/first-owner-invitations/accept` accepts both kinds. The record of the invitation says which one it
+    is, and the request cannot. The endpoint, its schemas, its action `first_owner_accept` and the codes that it had keep
+    their names. An invitation of a later member makes an active member with the invitation's role and a profile, and
+    `MEMBER_INVITATION_ACCEPTED` in the tenant's audit. The tenant keeps its status and the installation its slots, and
+    `TenantFirstOwnerAccepted` is not published.
+  - 409 `platform-tenant.already_member`: the account is in the tenant, whatever its status there. 409
+    `platform-tenant.tenant_not_in_use`: the tenant takes nobody in now.
+  - `TenantAccessCapability` has `findPendingInvitation(token)`, which finds both kinds and says which it is. To do in a
+    host with an implementation of its own: answer it. Without it the links of first owners still work, through the older
+    method.
+  - The page tells a platform administrator at once that the invitation takes another address, before any password.
+  - Only a refusal of platform-tenant makes the page call an invitation invalid. Any other failure, such as a lock that
+    was not free in time, asks for another try; before, it said that the link was used, had run out or was taken back.
+    Once the time for the login is over, the page asks for the link in the mail; before, it went on with a login without
+    the invitation. Whoever may have accepted it already is led to the sign-in.
+  - Only links that open nothing count towards the 20 that one address may try within `login.throttle-window`, here and
+    on the page of the setup, so everybody in an office opens theirs.
+  - An invitation that runs out while its acceptance waits for somebody else's change is refused; before, it was accepted.
+  - A host of the version before calls these links invalid. To do while both run: open the link again later.
+  - The internal contract `TenantAdministration` is 6.0.0 without `acceptFirstOwnerInvitation`, which only platform-tenant
+    itself called, and platform-admin requires `>=6.0.0 <7.0.0`.
 - **A read-only view of the host's messages for platform operational modules** (root BRX-RS-HOST-025, runtime-shell
   3.8.0). A module that lists `runtime.message-view` under `privileges.allowlist` of its `platform-operational.yaml`
   gets `context.runtimeView().messages()`, a `RuntimeMessageView`. Without the privilege the call fails with
@@ -1752,6 +1777,8 @@ All notable changes to Brix Framework are documented here.
 - `NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_PASSWORD_RESET` and its template `platform.admin.setup.password-reset`,
   for removal in 4.0.0: a platform administrator has no password, and Brix does not send it. Whom another administrator
   resets gets `PLATFORM_ADMIN_SETUP_ADMINISTRATOR`.
+- `TenantAccessCapability.findPendingFirstOwnerInvitation` and its `FirstOwnerInvitationRecord`, for removal in 4.0.0: use
+  `findPendingInvitation`, which finds the invitations of later members, too. Brix does not call the older one.
 
 ### 🗑️ Removed
 

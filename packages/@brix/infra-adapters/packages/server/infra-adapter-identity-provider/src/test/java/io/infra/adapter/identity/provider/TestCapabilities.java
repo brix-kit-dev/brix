@@ -74,7 +74,7 @@ class TestCapabilities {
     static final String MULTI_CONTEXT_B = context("ctx-multi-b");
     /** Another person's Actor context, never reachable by the staff above. */
     static final String FOREIGN_CONTEXT = context("ctx-foreign");
-    /** An active identity without tenants that accepts the FIRST_OWNER invitation of tenant 45. */
+    /** An active identity without tenants that accepts the invitation of tenant 45. */
     static final long OWNER_ID = 24L;
     /** The owner has changed the password three times: its tokens name a version that no other identity has. */
     static final long OWNER_TOKEN_VERSION = 4L;
@@ -84,7 +84,7 @@ class TestCapabilities {
     static final String INVITATION_TOKEN = "invitation-token-0123456789abcdefghij";
     /** An invitation whose tenant another identity took over meanwhile. */
     static final String TAKEN_INVITATION_TOKEN = "invitation-token-taken-0123456789abc";
-    /** A FIRST_OWNER invitee still being set up, and the token of its setup link. */
+    /** An invitee still being set up, and the token of its setup link. */
     static final long INVITEE_ID = 25L;
     static final String INVITEE_EMAIL = "invitee@clinic.test";
     static final String SETUP_TOKEN = "setup-token-0123456789abcdefghijklmn";
@@ -549,7 +549,7 @@ class TestCapabilities {
 
         @Override
         public Optional<CredentialSetupRecord> findCredentialSetup(String setupToken) {
-            return SETUP_TOKEN.equals(setupToken) && "PENDING_SETUP".equals(inviteeStatus)
+            return setupToken.startsWith(SETUP_TOKEN) && "PENDING_SETUP".equals(inviteeStatus)
                     ? Optional.of(new CredentialSetupRecord(INVITEE_ID, INVITEE_EMAIL, "TENANT_FIRST_OWNER_SETUP",
                             Instant.now().plusSeconds(3600)))
                     : Optional.empty();
@@ -828,7 +828,7 @@ class TestCapabilities {
     /**
      * The staff identity is an active MEMBER of one tenant; the multi-tenant staff is a MEMBER of
      * tenant 42 and the OWNER of tenant 43; another person is a member of tenant 44. The owner
-     * identity becomes the OWNER of tenant 45 when its FIRST_OWNER invitation is accepted.
+     * identity gets into tenant 45 when its invitation is accepted, as its OWNER or as a MEMBER.
      */
     static final class FakeTenants implements TenantAccessCapability {
 
@@ -838,6 +838,8 @@ class TestCapabilities {
         volatile boolean unavailable;
         /** Set by the tenant Owner's acceptance entry (the test API probe) once it accepted. */
         volatile boolean invitationAccepted;
+        /** What the invitation of tenant 45 is for. */
+        volatile InvitationKind invitationKind = InvitationKind.FIRST_OWNER;
         /** Where each discovery said it comes from. */
         final List<DiscoveryContext> discoveries = new CopyOnWriteArrayList<>();
 
@@ -860,23 +862,25 @@ class TestCapabilities {
             }
             if (invitationAccepted) {
                 records.add(new TenantMembershipRecord(11L, NEW_TENANT_ID, "new-clinic", "New Clinic", OWNER_ID,
-                        "OWNER", "ACTIVE", Instant.now(), NEW_TENANT_CONTEXT, 1L));
+                        invitationKind == InvitationKind.MEMBER ? "MEMBER" : "OWNER", "ACTIVE", Instant.now(),
+                        NEW_TENANT_CONTEXT, 1L));
             }
             return records;
         }
 
         /** Pending invitations: tenant 45 for the owner, one already taken, one for the invitee. */
         @Override
-        public Optional<FirstOwnerInvitationRecord> findPendingFirstOwnerInvitation(String invitationToken) {
-            Instant expires = Instant.now().plusSeconds(86_400);
+        public Optional<PendingInvitationRecord> findPendingInvitation(String invitationToken) {
             if (INVITATION_TOKEN.equals(invitationToken) && !invitationAccepted) {
-                return Optional.of(new FirstOwnerInvitationRecord(NEW_TENANT_ID, "New Clinic", OWNER_EMAIL, expires));
+                return Optional.of(new PendingInvitationRecord(NEW_TENANT_ID, "New Clinic", OWNER_EMAIL, invitationKind));
             }
             if (TAKEN_INVITATION_TOKEN.equals(invitationToken)) {
-                return Optional.of(new FirstOwnerInvitationRecord(47L, "Taken Clinic", OWNER_EMAIL, expires));
+                return Optional.of(new PendingInvitationRecord(47L, "Taken Clinic", OWNER_EMAIL,
+                        InvitationKind.FIRST_OWNER));
             }
-            if (INVITEE_INVITATION_TOKEN.equals(invitationToken)) {
-                return Optional.of(new FirstOwnerInvitationRecord(46L, "Invitee Clinic", INVITEE_EMAIL, expires));
+            if (invitationToken.startsWith(INVITEE_INVITATION_TOKEN)) {
+                return Optional.of(new PendingInvitationRecord(46L, "Invitee Clinic", INVITEE_EMAIL,
+                        InvitationKind.MEMBER));
             }
             return Optional.empty();
         }

@@ -29,7 +29,7 @@ public final class TenantAdministrationException extends BrixException {
         TENANT_NOT_FOUND("platform-tenant.tenant_not_found", ErrorCategory.NOT_FOUND),
         /** The identity accepting or invited does not exist. */
         FIRST_OWNER_IDENTITY_NOT_FOUND("platform-tenant.first_owner_identity_not_found", ErrorCategory.NOT_FOUND),
-        /** No FIRST_OWNER invitation has the presented token. */
+        /** No invitation has the presented token; a later member's answers so, too, as with the codes below. */
         FIRST_OWNER_INVITATION_INVALID("platform-tenant.first_owner_invitation_invalid", ErrorCategory.NOT_FOUND),
         /** The tenant has no such FIRST_OWNER invitation, or none pending. */
         FIRST_OWNER_INVITATION_MISSING("platform-tenant.first_owner_invitation_missing", ErrorCategory.NOT_FOUND),
@@ -42,10 +42,10 @@ public final class TenantAdministrationException extends BrixException {
         /** The invitation is not pending, or belongs to another tenant. */
         FIRST_OWNER_INVITATION_NOT_REVOKABLE("platform-tenant.first_owner_invitation_not_revokable",
             ErrorCategory.CONFLICT),
-        /** The invitation is not pending or has expired. */
+        /** The invitation, a first owner's or a later member's, is not pending or has expired. */
         FIRST_OWNER_INVITATION_NOT_ACCEPTABLE("platform-tenant.first_owner_invitation_not_acceptable",
             ErrorCategory.CONFLICT),
-        /** The accepting identity's email is not the one invited. */
+        /** The accepting identity's email is not the one invited, whoever has invited them. */
         FIRST_OWNER_INVITATION_EMAIL_MISMATCH("platform-tenant.first_owner_invitation_email_mismatch",
             ErrorCategory.CONFLICT),
         /** The invitee's account is locked or disabled, or it is a platform administrator's, who joins no tenant. */

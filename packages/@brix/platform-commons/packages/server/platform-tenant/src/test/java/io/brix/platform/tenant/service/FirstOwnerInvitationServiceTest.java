@@ -54,9 +54,7 @@ import io.brix.platform.tenant.enums.InvitationStatus;
 import io.brix.platform.tenant.enums.TenantMemberType;
 import io.brix.platform.tenant.enums.TenantStatus;
 import io.brix.platform.tenant.event.TenantFirstOwnerAcceptedEvent;
-import io.brix.platform.tenant.internal.AcceptFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.CreateFirstOwnerInvitationCommand;
-import io.brix.platform.tenant.internal.FirstOwnerAcceptanceResult;
 import io.brix.platform.tenant.internal.FirstOwnerInvitationView;
 import io.brix.platform.tenant.internal.ResendFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.RevokeFirstOwnerInvitationCommand;
@@ -128,10 +126,11 @@ class FirstOwnerInvitationServiceTest {
             "https://console.example.test/invite");
     }
 
-    /** What calls this service once an invitee has set up their account. */
+    /** What calls this service when an invitee has set up their account, and when they accept. */
     private InviteeService invitees() {
-        return new InviteeServiceImpl(invitationRepository, tenantRepository, inviteeIdentitySetupCapability, service,
-            Optional.of(notificationCapability), "https://console.example.test/invite");
+        return new InviteeServiceImpl(invitationRepository, tenantRepository, tenantMemberRepository, profileRepository,
+            auditLogRepository, inviteeIdentitySetupCapability, service, Optional.of(notificationCapability),
+            "https://console.example.test/invite", idGenerator, new ObjectMapper());
     }
 
     @Test
@@ -455,14 +454,12 @@ class FirstOwnerInvitationServiceTest {
         when(tenantMemberRepository.save(any(TenantMember.class))).thenAnswer(inv -> inv.getArgument(0));
         when(profileRepository.save(any(BizUserProfile.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        FirstOwnerAcceptanceResult result = service.accept(new AcceptFirstOwnerInvitationCommand(
-            rawToken,
-            500L));
+        AcceptedInvitation result = invitees().accept(rawToken, 500L);
 
         assertEquals(100L, result.tenantId());
         assertEquals(300L, result.memberId());
         assertEquals(400L, result.profileId());
-        assertEquals(TenantStatus.ACTIVE.name(), result.tenantStatus());
+        assertEquals(TenantStatus.ACTIVE, result.tenantStatus());
         assertEquals(1, quota.getUsed());
         assertEquals(InvitationStatus.ACCEPTED, invitation.getStatus());
         verify(tenantRepository).save(tenant);
@@ -488,9 +485,7 @@ class FirstOwnerInvitationServiceTest {
 
         TenantAdministrationException failure = assertThrows(
             TenantAdministrationException.class,
-            () -> service.accept(new AcceptFirstOwnerInvitationCommand(
-                rawToken,
-                500L)));
+            () -> invitees().accept(rawToken, 500L));
 
         assertEquals(TenantAdministrationException.Code.FIRST_OWNER_INVITATION_EMAIL_MISMATCH, failure.code());
         verify(tenantRepository, never()).save(any(Tenant.class));
@@ -519,7 +514,7 @@ class FirstOwnerInvitationServiceTest {
             100L, "owner@example.com", "platform-identity:9", "en-US")).thenThrow(refused);
 
         TenantAdministrationException acceptance = assertThrows(TenantAdministrationException.class,
-            () -> service.accept(new AcceptFirstOwnerInvitationCommand(rawToken, 500L)));
+            () -> invitees().accept(rawToken, 500L));
         TenantAdministrationException resend = assertThrows(TenantAdministrationException.class,
             () -> service.resend(new ResendFirstOwnerInvitationCommand(100L, "platform-identity:9", "en-US")));
 
@@ -541,9 +536,7 @@ class FirstOwnerInvitationServiceTest {
 
         TenantAdministrationException failure = assertThrows(
             TenantAdministrationException.class,
-            () -> service.accept(new AcceptFirstOwnerInvitationCommand(
-                rawToken,
-                500L)));
+            () -> invitees().accept(rawToken, 500L));
 
         assertEquals(TenantAdministrationException.Code.FIRST_OWNER_INVITATION_NOT_ACCEPTABLE, failure.code());
         verify(tenantRepository, never()).save(any(Tenant.class));
@@ -572,7 +565,7 @@ class FirstOwnerInvitationServiceTest {
         // Standard-link queue item 39, 39g (D266, D269): the contract's own code, answered 409, where a
         // QuotaExceededException was answered 500; the hosted acceptance page tells it apart as invitation_quota.
         TenantAdministrationException refused = assertThrows(TenantAdministrationException.class,
-            () -> service.accept(new AcceptFirstOwnerInvitationCommand(rawToken, 500L)));
+            () -> invitees().accept(rawToken, 500L));
         assertSame(TenantAdministrationException.Code.INSTALLATION_QUOTA_EXCEEDED, refused.code());
         assertEquals("platform-tenant.installation_quota_exceeded", refused.getMessage());
 

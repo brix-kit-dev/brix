@@ -58,9 +58,9 @@ public interface FirstOwnerInviteeIdentitySetupCapability {
      * @return whether a link went out
      * @throws IdentitySetupException as {@link #sendSetupIfRequired}
      * @throws NotificationException when the mail does not go out
-     * @since 3.3.0
+     * @since 3.4.0
      */
-    @Since("3.3.0")
+    @Since("3.4.0")
     default boolean sendMemberSetupIfRequired(long tenantId, String tenantName, String inviteeEmail) {
         return false;
     }
@@ -88,9 +88,9 @@ public interface FirstOwnerInviteeIdentitySetupCapability {
      * nobody has is left out. An implementation without this method is asked {@link #requireIdentityEmail} for one
      * after the other, and whomever it refuses is left out as well: an active platform administrator.
      *
-     * @since 3.3.0
+     * @since 3.4.0
      */
-    @Since("3.3.0")
+    @Since("3.4.0")
     default Map<Long, String> findIdentityEmails(Collection<Long> identityIds) {
         Map<Long, String> emails = new HashMap<>();
         for (Long identityId : identityIds) {
@@ -108,9 +108,9 @@ public interface FirstOwnerInviteeIdentitySetupCapability {
      * are in the tenant already. It is for that alone: no answer may tell whether an address has an account. An
      * implementation without the method knows nobody.
      *
-     * @since 3.3.0
+     * @since 3.4.0
      */
-    @Since("3.3.0")
+    @Since("3.4.0")
     default Optional<Long> findIdentityId(String email) {
         return Optional.empty();
     }

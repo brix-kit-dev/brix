@@ -1,7 +1,7 @@
 /**
  * @file Hosted login pages
  * @description Identifier, password and TOTP steps of the staff login, the same steps for a
- * FIRST_OWNER invitation link, the setup of an invitee's account, plus the result and error
+ * invitation link, the setup of an invitee's account, plus the result and error
  * pages; and the login of the platform's administrators, which shares nothing with the staff's but
  * the look. Credentials are only ever entered here (root BRX-RS-UI-018, identity-auth IA-2).
  */
@@ -37,8 +37,10 @@ const LOGIN_ERRORS = new Set([
 ]);
 const INVITATION_ERRORS = new Set([
   'invitation_invalid', 'invitation_taken', 'invitation_quota', 'invitation_mismatch', 'invitation_not_eligible',
-  'too_many_attempts',
+  'invitation_already_member', 'invitation_tenant_closed', 'too_many_attempts', 'reopen_link',
 ]);
+/** Whoever reads these may be in the tenant already. */
+const SIGN_IN_INSTEAD = new Set(['invitation_invalid', 'invitation_already_member']);
 
 export function HostedLoginApp({
   repository, setupRepository, platform, location, navigate, linkToken = null, qrCode = renderQrCode,
@@ -75,10 +77,11 @@ function LoginFlow({ repository, navigate, origin, invitation }: {
   const { Spin } = useUI();
   const { t } = useI18n(HOSTED_LOGIN_NAMESPACE);
   if (model.step === 'loading' || model.step === 'done') {
-    return <Frame title={invitation ? t('invitation.title') : undefined}><Spin /></Frame>;
+    return <Frame title={invitation ? t(`${invitationTexts(model)}.title`) : undefined}><Spin /></Frame>;
   }
   if (model.step === 'invitation-invalid') {
-    return <InvitationErrorPage reason={INVITATION_ERRORS.has(model.error ?? '') ? model.error ?? '' : 'default'} />;
+    return <InvitationErrorPage reason={INVITATION_ERRORS.has(model.error ?? '') ? model.error ?? '' : 'default'}
+      navigate={navigate} />;
   }
   if (RESULT_STEPS.has(model.step)) {
     return <ResultStep model={model} />;
@@ -87,6 +90,11 @@ function LoginFlow({ repository, navigate, origin, invitation }: {
     return <SelectTenantStep model={model} />;
   }
   return <CredentialStep model={model} />;
+}
+
+/** What the page says about the invitation. Until it is known whose it is, the words that fit everybody. */
+function invitationTexts({ invitation }: HostedLoginViewModel): string {
+  return invitation?.kind === 'FIRST_OWNER' ? 'invitation.firstOwner' : 'invitation.member';
 }
 
 function SelectTenantStep({ model }: { readonly model: HostedLoginViewModel }) {
@@ -161,8 +169,8 @@ function CredentialStep({ model }: { readonly model: HostedLoginViewModel }) {
   };
 
   return (
-    <Frame title={model.invitation ? t('invitation.title') : undefined}
-      subtitle={model.invitation ? t('invitation.subtitle') : undefined}>
+    <Frame title={model.invitation ? t(`${invitationTexts(model)}.title`) : undefined}
+      subtitle={model.invitation ? t(`${invitationTexts(model)}.subtitle`) : undefined}>
       <Stack spacing={16}>
         {model.invitation ? <Typography variant="subtitle1">{model.invitation.tenantName}</Typography> : null}
         {model.identifier && step !== 'identify' ? (
@@ -223,7 +231,7 @@ function ResultStep({ model }: { readonly model: HostedLoginViewModel }) {
   const { Stack, Typography, Button } = useUI();
   const { t } = useI18n(HOSTED_LOGIN_NAMESPACE);
   return (
-    <Frame title={model.invitation ? t('invitation.title') : undefined}>
+    <Frame title={model.invitation ? t(`${invitationTexts(model)}.title`) : undefined}>
       <Stack spacing={16}>
         <Typography variant="h6">{t(`result.${model.step}.title`)}</Typography>
         {model.invitation ? <Typography variant="body2" color="textSecondary">{model.invitation.inviteeEmail}</Typography> : null}
@@ -238,13 +246,19 @@ function ResultStep({ model }: { readonly model: HostedLoginViewModel }) {
   );
 }
 
-function InvitationErrorPage({ reason }: { readonly reason: string }) {
-  const { Stack, Typography } = useUI();
+function InvitationErrorPage({ reason, navigate }: {
+  readonly reason: string;
+  readonly navigate: (url: string) => void;
+}) {
+  const { Stack, Typography, Button } = useUI();
   const { t } = useI18n(HOSTED_LOGIN_NAMESPACE);
   return (
     <Frame title={t('invitationError.title')}>
       <Stack spacing={16}>
         <Typography variant="body2">{t(`invitationError.${reason}`)}</Typography>
+        {SIGN_IN_INSTEAD.has(reason) ? (
+          <Button variant="secondary" fullWidth onClick={() => navigate('/bff/login')}>{t('password.submit')}</Button>
+        ) : null}
       </Stack>
     </Frame>
   );

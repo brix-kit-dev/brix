@@ -29,7 +29,7 @@ Whoever holds `tenant:member:invite` can invite a colleague there, send an invit
 (`/api/tenant/member-invitations`). The role of an owner, and the invitations that give it, are for holders of
 `tenant:owner:transfer`. What somebody may not do is not offered to them; the server refuses it in any case.
 
-## FIRST_OWNER invitations
+## Accepting an invitation
 
 Invitees set up their account and accept the invitation on the hosted pages of the identity
 protocol surface (`/auth/setup`, `/auth/invitation`; identity-auth BRX-IA-ONBOARD-002), never in a

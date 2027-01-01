@@ -21,7 +21,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Calls the tenant Owner's FIRST_OWNER acceptance entry through the Dispatcher of this process,
+ * Calls the tenant Owner's acceptance entry, one for first owners and later members, through the Dispatcher of this process,
  * over the loopback interface like the BFF's other API calls, so the entry's own authentication,
  * tenant-context and acceptance rules decide.
  *
@@ -40,8 +40,8 @@ public final class DispatcherInvitationAcceptance implements InvitationAcceptanc
 
     private static final Logger log = LoggerFactory.getLogger(DispatcherInvitationAcceptance.class);
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    /** The runtime's answer while another call with the key has not finished. */
-    private static final String ACCEPTANCE_RUNNING = "endpoint.idempotency_in_progress";
+    /** What every code of the tenant Owner begins with. */
+    private static final String TENANT_OWNER = "platform-tenant.";
     /** The tenant Owner's codes the page tells apart (standard-link queue item 39, 39c, D263). */
     private static final String TENANT_NOT_PENDING = "platform-tenant.tenant_not_pending_activation";
     private static final String OWNER_EXISTS = "platform-tenant.first_owner_already_exists";
@@ -50,6 +50,8 @@ public final class DispatcherInvitationAcceptance implements InvitationAcceptanc
     private static final String NOT_ELIGIBLE = "platform-tenant.first_owner_invitee_identity_not_eligible";
     /** No tenant slot is left (39g, D269): the tenant Owner answered 500 here before. */
     private static final String QUOTA_EXCEEDED = "platform-tenant.installation_quota_exceeded";
+    private static final String ALREADY_MEMBER = "platform-tenant.already_member";
+    private static final String TENANT_NOT_IN_USE = "platform-tenant.tenant_not_in_use";
 
     private final JwtIssuerCapability issuer;
     private final Supplier<String> internalBaseUrl;
@@ -86,33 +88,31 @@ public final class DispatcherInvitationAcceptance implements InvitationAcceptanc
             return tenantId == null ? Outcome.refused("unavailable") : Outcome.accepted(Long.valueOf(String.valueOf(tenantId)));
         } catch (RestClientResponseException e) {
             String code = errorCode(e.getResponseBodyAsString());
-            log.info("FIRST_OWNER acceptance refused: status={} code={}", e.getStatusCode().value(), code);
+            log.info("Invitation acceptance refused: status={} code={}", e.getStatusCode().value(), code);
             return Outcome.refused(reason(e.getStatusCode().value(), code));
         } catch (RuntimeException e) {
-            log.warn("FIRST_OWNER acceptance unavailable: {}", e.getClass().getSimpleName());
+            log.warn("Invitation acceptance unavailable: {}", e.getClass().getSimpleName());
             return Outcome.refused("unavailable");
         }
     }
 
-    /** The page's stable reason for the tenant Owner's answer. */
+    /**
+     * The page's stable reason for an answer. Only the tenant Owner knows that an invitation is no good. Any other
+     * refusal says nothing against it, such as the runtime's while the same acceptance is still running.
+     */
     static String reason(int status, String code) {
-        if (ACCEPTANCE_RUNNING.equals(code)) {
-            // The same acceptance is running: the invitation is fine, and its outcome is not known yet.
+        if (status >= 500 || code == null || !code.startsWith(TENANT_OWNER)) {
             return "unavailable";
         }
-        if (QUOTA_EXCEEDED.equals(code)) {
-            return "invitation_quota";
-        }
-        if (TENANT_NOT_PENDING.equals(code) || OWNER_EXISTS.equals(code)) {
-            return "invitation_taken";
-        }
-        if (EMAIL_MISMATCH.equals(code)) {
-            return "invitation_mismatch";
-        }
-        if (NOT_ELIGIBLE.equals(code)) {
-            return "invitation_not_eligible";
-        }
-        return status >= 500 ? "unavailable" : "invitation_invalid";
+        return switch (code) {
+            case QUOTA_EXCEEDED -> "invitation_quota";
+            case TENANT_NOT_PENDING, OWNER_EXISTS -> "invitation_taken";
+            case EMAIL_MISMATCH -> "invitation_mismatch";
+            case NOT_ELIGIBLE -> HostedLoginController.INVITATION_NOT_ELIGIBLE;
+            case ALREADY_MEMBER -> "invitation_already_member";
+            case TENANT_NOT_IN_USE -> "invitation_tenant_closed";
+            default -> "invitation_invalid";
+        };
     }
 
     private static String errorCode(String body) {

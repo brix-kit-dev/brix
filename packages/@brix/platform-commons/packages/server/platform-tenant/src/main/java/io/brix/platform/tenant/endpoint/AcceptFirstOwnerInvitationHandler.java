@@ -10,16 +10,16 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-import io.brix.platform.tenant.internal.AcceptFirstOwnerInvitationCommand;
-import io.brix.platform.tenant.internal.TenantAdministration;
+import io.brix.platform.tenant.service.InviteeService;
 import io.runtime.sdk.plugin.EndpointHandler;
 import io.runtime.sdk.plugin.EndpointInvocation;
 
 /**
- * Tenant Data Owner Runtime Entry for FIRST_OWNER invitation acceptance.
+ * Tenant Data Owner Runtime Entry for the acceptance of an invitation, a tenant's first owner's or a later member's
+ * ({@code BRX-TENANT-ENTRY-005}). The record of the invitation says which (multi-tenant §5.7 rule 5); the names here,
+ * in the path and in the schemas are from when there were first owners only.
  *
  * <p>The runtime checks the request against
  * {@code brix://schemas/platform-tenant/accept-first-owner-invitation-request/1.0.0} before the caller, and the answer
@@ -37,12 +37,10 @@ public final class AcceptFirstOwnerInvitationHandler
 
     static final String FIRST_OWNER_ACCEPT_ACTION = "first_owner_accept";
 
-    private final Supplier<TenantAdministration> tenantAdministrationSupplier;
+    private final InviteeService invitees;
 
-    public AcceptFirstOwnerInvitationHandler(Supplier<TenantAdministration> tenantAdministrationSupplier) {
-        this.tenantAdministrationSupplier = Objects.requireNonNull(
-            tenantAdministrationSupplier,
-            "tenantAdministrationSupplier must not be null");
+    public AcceptFirstOwnerInvitationHandler(InviteeService invitees) {
+        this.invitees = Objects.requireNonNull(invitees, "invitees must not be null");
     }
 
     @Override
@@ -54,16 +52,7 @@ public final class AcceptFirstOwnerInvitationHandler
             throw new IllegalStateException("The runtime handed the acceptance no request of its type");
         }
         return CompletableFuture.completedFuture(FirstOwnerAcceptanceDto.from(
-            tenantAdministration().acceptFirstOwnerInvitation(
-                new AcceptFirstOwnerInvitationCommand(request.invitationToken(), identityId))));
-    }
-
-    private TenantAdministration tenantAdministration() {
-        TenantAdministration tenantAdministration = tenantAdministrationSupplier.get();
-        if (tenantAdministration == null) {
-            throw new IllegalStateException("The tenant administration contract gave the acceptance no provider");
-        }
-        return tenantAdministration;
+            invitees.accept(request.invitationToken(), identityId)));
     }
 
     /**

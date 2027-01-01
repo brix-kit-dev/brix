@@ -8,8 +8,6 @@ package io.brix.platform.tenant.endpoint;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -19,12 +17,11 @@ import java.util.Optional;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 
-import io.brix.platform.tenant.internal.AcceptFirstOwnerInvitationCommand;
-import io.brix.platform.tenant.internal.FirstOwnerAcceptanceResult;
-import io.brix.platform.tenant.internal.TenantAdministration;
+import io.brix.platform.tenant.enums.TenantStatus;
 import io.brix.platform.tenant.internal.TenantAdministrationException;
+import io.brix.platform.tenant.service.AcceptedInvitation;
+import io.brix.platform.tenant.service.InviteeService;
 import io.runtime.sdk.error.ErrorCategory;
 import io.runtime.sdk.plugin.AccessDecision;
 import io.runtime.sdk.plugin.CallerIdentity;
@@ -35,15 +32,13 @@ import io.runtime.sdk.plugin.TraceContext;
 
 class AcceptFirstOwnerInvitationHandlerTest {
 
-    private final TenantAdministration tenantAdministration =
-        org.mockito.Mockito.mock(TenantAdministration.class);
-    private final AcceptFirstOwnerInvitationHandler handler =
-        new AcceptFirstOwnerInvitationHandler(() -> tenantAdministration);
+    private final InviteeService invitees = org.mockito.Mockito.mock(InviteeService.class);
+    private final AcceptFirstOwnerInvitationHandler handler = new AcceptFirstOwnerInvitationHandler(invitees);
 
     @Test
     void delegatesToTenantOwnerWithVerifiedIdentityToken() {
-        when(tenantAdministration.acceptFirstOwnerInvitation(any())).thenReturn(
-            new FirstOwnerAcceptanceResult(42L, 500L, 600L, "ACTIVE"));
+        when(invitees.accept("raw-invite-token", 900L)).thenReturn(
+            new AcceptedInvitation(42L, 500L, 600L, TenantStatus.ACTIVE));
 
         FirstOwnerAcceptanceDto response = handler.handle(invocation(
             new AcceptFirstOwnerInvitationRequest("raw-invite-token"),
@@ -54,11 +49,6 @@ class AcceptFirstOwnerInvitationHandlerTest {
         assertEquals(42L, response.tenantId());
         assertEquals(500L, response.memberId());
         assertEquals("ACTIVE", response.tenantStatus());
-        ArgumentCaptor<AcceptFirstOwnerInvitationCommand> command =
-            ArgumentCaptor.forClass(AcceptFirstOwnerInvitationCommand.class);
-        verify(tenantAdministration).acceptFirstOwnerInvitation(command.capture());
-        assertEquals("raw-invite-token", command.getValue().invitationToken());
-        assertEquals(900L, command.getValue().identityId());
     }
 
     @Test
@@ -76,7 +66,7 @@ class AcceptFirstOwnerInvitationHandlerTest {
                 assertEquals(ErrorCategory.DENIED, refused.errorCode().category());
             }
         }
-        verifyNoInteractions(tenantAdministration);
+        verifyNoInteractions(invitees);
     }
 
     @Test
@@ -96,17 +86,14 @@ class AcceptFirstOwnerInvitationHandlerTest {
         }
         assertThrows(IllegalStateException.class, () -> handler.handle(invocation(null, Optional.of("900"),
             Optional.empty(), accept)), "no typed request");
-        assertThrows(IllegalStateException.class, () -> new AcceptFirstOwnerInvitationHandler(() -> null)
-            .handle(invocation(request, Optional.of("900"), Optional.empty(), accept)),
-            "no provider");
-        verifyNoInteractions(tenantAdministration);
+        verifyNoInteractions(invitees);
     }
 
     @Test
     void theTenantOwnersFailurePassesThroughWithItsCode() {
         TenantAdministrationException invalid = new TenantAdministrationException(
             TenantAdministrationException.Code.FIRST_OWNER_INVITATION_INVALID);
-        when(tenantAdministration.acceptFirstOwnerInvitation(any())).thenThrow(invalid);
+        when(invitees.accept("raw-invite-token", 900L)).thenThrow(invalid);
 
         TenantAdministrationException failure = assertThrows(TenantAdministrationException.class,
             () -> handler.handle(invocation(new AcceptFirstOwnerInvitationRequest("raw-invite-token"),

@@ -23,6 +23,17 @@ describe('createHostedLoginRepository', () => {
     expect(JSON.parse(String(init.body))).toEqual({ identifier: 'staff@example.test' });
   });
 
+  it('reads what an invitation is for, and joins the tenant where it is none that the page knows', async () => {
+    const invitation = { tenantName: 'New Clinic', inviteeEmail: 'someone@clinic.test' };
+    for (const [answered, kind] of [['MEMBER', 'MEMBER'], ['FIRST_OWNER', 'FIRST_OWNER'],
+      ['PATIENT', 'MEMBER'], [undefined, 'MEMBER']]) {
+      const repository = createHostedLoginRepository(vi.fn(async () =>
+        json({ step: 'password', invitation: { ...invitation, kind: answered } })));
+
+      expect((await repository.openInvitation('a token')).invitation).toEqual({ ...invitation, kind });
+    }
+  });
+
   it('reports throttling and rejected requests without a step', async () => {
     const throttled = createHostedLoginRepository(vi.fn(async () => json({ error: 'too_many_requests' }, 429)));
     const rejected = createHostedLoginRepository(vi.fn(async () => new Response('Forbidden', { status: 403 })));

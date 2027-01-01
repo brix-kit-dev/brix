@@ -9,7 +9,7 @@ import type { HostedSetupRepository } from '../repositories/HostedSetupRepositor
 
 const ORIGIN = 'https://console.example.test';
 
-const INVITATION = { tenantName: 'New Clinic', inviteeEmail: 'owner@clinic.test' };
+const INVITATION = { tenantName: 'New Clinic', inviteeEmail: 'owner@clinic.test', kind: 'FIRST_OWNER' as const };
 
 function repository(overrides: Partial<HostedLoginRepository> = {}): HostedLoginRepository {
   return {
@@ -157,6 +157,19 @@ describe('HostedLoginApp', () => {
       await waitFor(() => expect(navigate).toHaveBeenCalledWith(`${ORIGIN}/tenant`));
     });
 
+    it('says to a later member that they join the tenant, not that they take it over', async () => {
+      renderApp(repository({
+        openInvitation: vi.fn(async () => ({
+          step: 'password' as const, invitation: { ...INVITATION, kind: 'MEMBER' as const },
+        })),
+      }), '/auth/invitation', '', 'invitation-token-0123456789');
+
+      expect(await screen.findByText('Sign in with the invited account to join the tenant')).toBeTruthy();
+      expect(screen.getByText('Accept the tenant invitation')).toBeTruthy();
+      expect(screen.getByText('New Clinic')).toBeTruthy();
+      expect(screen.queryByText(/owner invitation|take over/)).toBeNull();
+    });
+
     it('resumes the invitation of the login session after a reload', async () => {
       const repo = repository({
         state: vi.fn(async () => ({ step: 'totp' as const, invitation: INVITATION })),
@@ -168,6 +181,44 @@ describe('HostedLoginApp', () => {
       expect(repo.openInvitation).not.toHaveBeenCalled();
     });
 
+    it('opens the link in hand, whatever invitation the login session holds', async () => {
+      const repo = repository({
+        state: vi.fn(async () => ({ step: 'totp' as const, invitation: { ...INVITATION, tenantName: 'Old Clinic' } })),
+      });
+      renderApp(repo, '/auth/invitation', '', 'invitation-token-0123456789');
+
+      expect(await screen.findByText('New Clinic')).toBeTruthy();
+      expect(repo.openInvitation).toHaveBeenCalledWith('invitation-token-0123456789');
+      expect(screen.queryByText('Old Clinic')).toBeNull();
+    });
+
+    it('asks for the link in the mail when the time for the login is over', async () => {
+      renderApp(repository({
+        password: vi.fn(async () => ({ step: 'identify' as const, error: 'step_expired' })),
+      }), '/auth/invitation', '', 'invitation-token-0123456789');
+
+      await enter('Password', 'secret password', 'Sign in');
+
+      expect(await screen.findByText(/Open the invitation link in the mail again/)).toBeTruthy();
+      expect(document.querySelector('input')).toBeNull();
+    });
+
+    it('does not call an invitation invalid when a reload cannot be answered now', async () => {
+      renderApp(repository({ state: vi.fn(async () => ({ error: 'unavailable' })) }), '/auth/invitation', '', null);
+
+      expect(await screen.findByText(/cannot be accepted right now/)).toBeTruthy();
+    });
+
+    it('leads whoever has accepted it before to the sign-in', async () => {
+      const navigate = renderApp(repository({
+        openInvitation: vi.fn(async () => ({ step: 'invitation-invalid' as const, error: 'invitation_invalid' })),
+      }), '/auth/invitation', '', 'invitation-token-0123456789');
+
+      expect(await screen.findByText(/If you have accepted it already, sign in/)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+      expect(navigate).toHaveBeenCalledWith('/bff/login');
+    });
+
     it('explains an invitation that can no longer be accepted, without a credential field', async () => {
       renderApp(repository({
         openInvitation: vi.fn(async () => ({ step: 'invitation-invalid' as const, error: 'invitation_taken' })),
@@ -177,6 +228,17 @@ describe('HostedLoginApp', () => {
       expect(document.querySelector('input')).toBeNull();
     });
 
+    it.each([
+      ['invitation_already_member', /is in this tenant already.*Sign in as usual/],
+      ['invitation_tenant_closed', /This tenant is out of use/],
+    ])('explains %s', async (error, text) => {
+      renderApp(repository({
+        openInvitation: vi.fn(async () => ({ step: 'invitation-invalid' as const, error })),
+      }), '/auth/invitation', '', 'invitation-token-0123456789');
+
+      expect(await screen.findByText(text)).toBeTruthy();
+    });
+
     it('says that the account of a platform administrator accepts none', async () => {
       renderApp(repository({
         openInvitation: vi.fn(async () => ({ step: 'invitation-invalid' as const, error: 'invitation_not_eligible' })),
@@ -184,6 +246,7 @@ describe('HostedLoginApp', () => {
 
       expect(await screen.findByText(/This account is a platform administrator's.*invite another address/)).toBeTruthy();
       expect(screen.queryByText(/send it again/)).toBeNull();
+      expect(screen.queryByRole('button')).toBeNull();
     });
 
     it('asks the invitee to finish the account setup first', async () => {
@@ -199,7 +262,7 @@ describe('HostedLoginApp', () => {
       const repo = repository();
       renderApp(repo, '/auth/invitation', '', null);
 
-      expect(await screen.findByText(/The invitation link was used, has expired or was revoked/)).toBeTruthy();
+      expect(await screen.findByText(/Open the invitation link in the mail again/)).toBeTruthy();
       expect(repo.openInvitation).not.toHaveBeenCalled();
     });
   });

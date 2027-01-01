@@ -32,7 +32,7 @@ import io.runtime.sdk.capability.IdentityAccountCapability.PasswordRejection;
 import io.runtime.sdk.capability.PasswordCapability;
 
 /**
- * Hosted setup API (identity-auth {@code BRX-IA-ONBOARD-002}/{@code -003}): a FIRST_OWNER invitee
+ * Hosted setup API (identity-auth {@code BRX-IA-ONBOARD-002}/{@code -003}): an invitee
  * who has no staff credentials yet opens the setup link, sets a password
  * ({@code BRX-IA-CRED-001}) and binds TOTP; staff always use a second factor
  * ({@code BRX-IA-MFA-002}).
@@ -97,10 +97,13 @@ public class HostedSetupController {
         if (token == null || token.isEmpty() || token.length() > MAX_TOKEN_LENGTH) {
             return reply(HttpStatus.BAD_REQUEST, STEP_INVALID, "setup_invalid");
         }
-        if (!starts.tryAcquire("setup|" + CallerSource.of(request))) {
+        // Only a link that opens nothing counts: the people of an office share one address.
+        Optional<SourceRateLimiter.Place> place = starts.take("setup|" + CallerSource.of(request));
+        if (place.isEmpty()) {
             return reply(HttpStatus.TOO_MANY_REQUESTS, STEP_START, "too_many_attempts");
         }
-        Optional<CredentialSetupRecord> found = identities.findCredentialSetup(token);
+        Optional<CredentialSetupRecord> found =
+                place.get().judge(() -> identities.findCredentialSetup(token), Optional::isEmpty);
         if (found.isEmpty()) {
             audit.info("event=identity.setup.invalid source={}", request.getRemoteAddr());
             return reply(HttpStatus.NOT_FOUND, STEP_INVALID, "setup_invalid");

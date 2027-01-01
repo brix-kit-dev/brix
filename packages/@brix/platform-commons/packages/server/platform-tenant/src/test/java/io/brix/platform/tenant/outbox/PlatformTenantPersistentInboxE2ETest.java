@@ -60,7 +60,6 @@ import io.brix.platform.tenant.enums.TenantMemberType;
 import io.brix.platform.tenant.event.TenantFirstOwnerAcceptedEvent;
 import io.brix.platform.tenant.event.TenantFirstOwnerAcceptedPayload;
 import io.brix.platform.tenant.event.TenantFirstOwnerAcceptedProjectionHandler;
-import io.brix.platform.tenant.internal.AcceptFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.repository.BizUserProfileRepository;
 import io.brix.platform.tenant.repository.InstallationQuotaRepository;
 import io.brix.platform.tenant.repository.PlatformTenantFirstOwnerProjectionRepository;
@@ -71,6 +70,8 @@ import io.brix.platform.tenant.repository.TenantRepository;
 import io.brix.platform.tenant.security.SecretHashing;
 import io.brix.platform.tenant.service.FirstOwnerInvitationService;
 import io.brix.platform.tenant.service.FirstOwnerProjectionWriter;
+import io.brix.platform.tenant.service.InviteeService;
+import io.brix.platform.tenant.service.InviteeServiceImpl;
 import io.brix.platform.tenant.service.JpaFirstOwnerProjectionWriter;
 import io.brix.platform.tenant.support.TransactionTemplateUnitOfWork;
 import io.runtime.orchestrator.event.EventSubscribers;
@@ -281,7 +282,7 @@ class PlatformTenantPersistentInboxE2ETest {
     private CanonicalOutboxMessage acceptedFirstOwner() {
         String rawToken = "raw-first-owner-token";
         seedPendingTenantAndInvitation(110L, 410L, rawToken);
-        committed(() -> firstOwnerInvitationService().accept(new AcceptFirstOwnerInvitationCommand(rawToken, 900L)));
+        committed(() -> invitees().accept(rawToken, 900L));
         return jdbc.queryForObject("SELECT * FROM platform_tenant_outbox", (row, number) -> new CanonicalOutboxMessage(
             row.getString("message_id"), row.getString("event_id"), row.getString("message_kind"),
             row.getString("message_type"), row.getString("schema_version"), row.getString("reliability"),
@@ -387,20 +388,25 @@ class PlatformTenantPersistentInboxE2ETest {
         return new JpaFirstOwnerProjectionWriter(projectionRepository);
     }
 
-    private FirstOwnerInvitationService firstOwnerInvitationService() {
-        return new FirstOwnerInvitationService(
+    private InviteeService invitees() {
+        var identities = new StaticFirstOwnerInviteeIdentitySetupCapability("owner@example.com");
+        var ids = new SequentialIdGenerator();
+        String page = "https://console.example.test/invite";
+        FirstOwnerInvitationService firstOwners = new FirstOwnerInvitationService(
             invitationRepository,
             tenantRepository,
             tenantMemberRepository,
-            new StaticFirstOwnerInviteeIdentitySetupCapability("owner@example.com"),
+            identities,
             installationQuotaRepository,
             profileRepository,
             new OwnerOutbox(),
             auditLogRepository,
             Optional.empty(),
-            new SequentialIdGenerator(),
+            ids,
             objectMapper,
-            "https://console.example.test/invite");
+            page);
+        return new InviteeServiceImpl(invitationRepository, tenantRepository, tenantMemberRepository, profileRepository,
+            auditLogRepository, identities, firstOwners, Optional.empty(), page, ids, objectMapper);
     }
 
     /**

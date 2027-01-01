@@ -15,10 +15,8 @@ import org.springframework.data.domain.Sort;
 import io.brix.platform.tenant.dto.CreateTenantRequest;
 import io.brix.platform.tenant.entity.Tenant;
 import io.brix.platform.tenant.enums.TenantStatus;
-import io.brix.platform.tenant.internal.AcceptFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.CreateFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.CreatePendingTenantCommand;
-import io.brix.platform.tenant.internal.FirstOwnerAcceptanceResult;
 import io.brix.platform.tenant.internal.FirstOwnerInvitationLookup;
 import io.brix.platform.tenant.internal.FirstOwnerInvitationView;
 import io.brix.platform.tenant.internal.InstallationQuotaView;
@@ -142,11 +140,6 @@ public class TenantAdministrationService implements TenantAdministration {
     @Override
     public void revokeFirstOwnerInvitation(RevokeFirstOwnerInvitationCommand command) {
         firstOwnerInvitationService.revoke(command);
-    }
-
-    @Override
-    public FirstOwnerAcceptanceResult acceptFirstOwnerInvitation(AcceptFirstOwnerInvitationCommand command) {
-        return firstOwnerInvitationService.accept(command);
     }
 
     private static PlatformTenantView toView(Tenant tenant, InstallationQuotaSnapshot quota) {

@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.sql.Connection;
@@ -34,6 +35,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import io.brix.platform.tenant.core.SnowflakeIdGenerator;
 import io.brix.platform.tenant.enums.InvitationInviterType;
+import io.brix.platform.tenant.enums.TenantStatus;
 import io.brix.platform.tenant.repository.BizUserProfileRepository;
 import io.brix.platform.tenant.repository.InstallationQuotaRepository;
 import io.brix.platform.tenant.repository.TenantAuditLogRepository;
@@ -45,13 +47,16 @@ import io.brix.platform.tenant.support.TenantDatabaseTest;
 import io.brix.platform.tenant.support.TransactionTemplateUnitOfWork;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
+import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException;
 import io.runtime.sdk.capability.NotificationException;
 import io.runtime.sdk.capability.NotificationRequest;
 import io.runtime.sdk.capability.NotificationTemplateKeys;
+import io.runtime.sdk.error.BrixException;
 
 /**
- * The invitations of somebody who has just set up their account (multi-tenant §5.7, §6.4): the mail with the link had
- * to wait for that, and goes out now, whoever has invited them and into however many tenants.
+ * What an invitee's own steps set off (multi-tenant §5.7, §6.4). Once they have set up their account, the mail with the
+ * link, which had to wait for that, goes out, whoever has invited them and into however many tenants. With the link
+ * they join the tenant, once, in the role that the invitation gives.
  */
 @EnabledIfEnvironmentVariable(named = "BRIX_P0_POSTGRES_URL", matches = "jdbc:postgresql:.+")
 class InviteeServiceTest extends TenantDatabaseTest {
@@ -83,6 +88,7 @@ class InviteeServiceTest extends TenantDatabaseTest {
 
     private final FirstOwnerInviteeIdentitySetupCapability identities =
         mock(FirstOwnerInviteeIdentitySetupCapability.class);
+    private final EventBusCapability events = mock(EventBusCapability.class);
     private final List<NotificationRequest> mails = new CopyOnWriteArrayList<>();
     private int mailServerDownAfter = Integer.MAX_VALUE;
     private InviteeService service;
@@ -91,10 +97,12 @@ class InviteeServiceTest extends TenantDatabaseTest {
     @BeforeEach
     void threeTenants() throws SQLException {
         when(identities.requireActiveIdentityEmail(INVITEE)).thenReturn(ADDRESS);
+        when(identities.requireIdentityEmail(INVITEE)).thenReturn(ADDRESS);
         FirstOwnerInvitationService firstOwners = new FirstOwnerInvitationService(invitations, tenants, members,
-            identities, quotas, profiles, mock(EventBusCapability.class), audits, Optional.of(this::mail),
-            new SnowflakeIdGenerator(7), new ObjectMapper(), PAGE);
-        service = new InviteeServiceImpl(invitations, tenants, identities, firstOwners, Optional.of(this::mail), PAGE);
+            identities, quotas, profiles, events, audits, Optional.of(this::mail), new SnowflakeIdGenerator(7),
+            new ObjectMapper(), PAGE);
+        service = new InviteeServiceImpl(invitations, tenants, members, profiles, audits, identities, firstOwners,
+            Optional.of(this::mail), PAGE, new SnowflakeIdGenerator(8), new ObjectMapper());
         DATABASE.execute("""
             TRUNCATE sys_tenant CASCADE;
             INSERT INTO sys_tenant (id, code, name) VALUES (1, 'acme', E'Acme\\tClinic'), (2, 'other', 'Other'),
@@ -190,7 +198,7 @@ class InviteeServiceTest extends TenantDatabaseTest {
         }
 
         assertEquals(List.of(), mails);
-        assertEquals("REVOKED hash-10", row("SELECT concat_ws(' ', status, token_hash) FROM sys_tenant_invitation"));
+        assertEquals("REVOKED " + SecretHashing.sha256Base64Url("link-10"), row("SELECT concat_ws(' ', status, token_hash) FROM sys_tenant_invitation"));
     }
 
     /** The runtime delivers the fact again; until then the earlier link, which nobody has, stays as it was. */
@@ -212,6 +220,153 @@ class InviteeServiceTest extends TenantDatabaseTest {
         assertEquals(2, mails.size());
     }
 
+    /** §5.7: the member with the role of the invitation, their profile and the audit, and nothing else. */
+    @Test
+    void whoAcceptsIsAMemberInTheRoleOfTheInvitation() throws SQLException {
+        memberInvitation(10, 1, ADDRESS);
+        DATABASE.execute("UPDATE sys_tenant_invitation SET target_role = 'ADMIN'");
+        String tenant = row("SELECT t::text FROM sys_tenant t WHERE id = 1");
+        String quota = row("SELECT string_agg(q::text, ';') FROM sys_installation_quota q");
+
+        AcceptedInvitation accepted = accept("link-10");
+
+        assertEquals(1, accepted.tenantId());
+        assertEquals(TenantStatus.ACTIVE, accepted.tenantStatus());
+        assertEquals("1 500 ADMIN ACTIVE 1", row("SELECT concat_ws(' ', tenant_id, identity_id, member_type, status,"
+            + " authz_version) FROM sys_tenant_member WHERE context_id IS NOT NULL AND id = " + accepted.memberId()));
+        assertEquals(accepted.profileId() + " 1", row("SELECT concat_ws(' ', id, tenant_id) FROM biz_user_profile"
+            + " WHERE principal_id IS NULL AND member_id = " + accepted.memberId()));
+        assertEquals("ACCEPTED t", row("SELECT concat_ws(' ', status, accepted_at IS NOT NULL)"
+            + " FROM sys_tenant_invitation WHERE id = 10"));
+        assertEquals("1 " + accepted.memberId() + " MEMBER_INVITATION_ACCEPTED TENANT_INVITATION 10 {\"role\": \"ADMIN\"}",
+            row("SELECT concat_ws(' ', tenant_id, actor_ref_id, action, resource_type, resource_id, context)"
+                + " FROM biz_tenant_audit_log"));
+        assertEquals(tenant, row("SELECT t::text FROM sys_tenant t WHERE id = 1"));
+        assertEquals(quota, row("SELECT string_agg(q::text, ';') FROM sys_installation_quota q"));
+        verifyNoInteractions(events);
+    }
+
+    /** I12: used, run out, taken back, somebody else's, and a platform administrator (super-admin BRX-SA-TENANT-002). */
+    @Test
+    void whoMayNotAcceptIsToldWhyAndNothingChanges() throws SQLException {
+        memberInvitation(10, 1, ADDRESS);
+        memberInvitation(11, 2, "somebody.else@example.test");
+        for (String over : List.of("status = 'ACCEPTED'", "status = 'REVOKED'", "status = 'EXPIRED'",
+                "expires_at = now() - interval '1 second'")) {
+            DATABASE.execute("UPDATE sys_tenant_invitation SET " + over + " WHERE id = 10");
+            refused("platform-tenant.first_owner_invitation_not_acceptable", "link-10", over);
+            DATABASE.execute("UPDATE sys_tenant_invitation SET status = 'PENDING', expires_at = now() + interval '1 day'"
+                + " WHERE id = 10");
+        }
+        refused("platform-tenant.first_owner_invitation_invalid", "link-404", "no such link");
+        refused("platform-tenant.first_owner_invitation_email_mismatch", "link-11", "somebody else's");
+        when(identities.requireIdentityEmail(INVITEE)).thenThrow(
+            new IdentitySetupException(IdentitySetupException.Code.INVITEE_ADMINISTERS_PLATFORM));
+        refused("platform-tenant.first_owner_invitee_identity_not_eligible", "link-10", "a platform administrator");
+    }
+
+    /** §5.7: whoever was taken out of use comes back through somebody who may do that, not through an invitation. */
+    @Test
+    void whoIsInTheTenantInAnyStatusDoesNotJoinAgain() throws SQLException {
+        memberInvitation(10, 1, ADDRESS);
+        DATABASE.execute("INSERT INTO sys_tenant_member (id, tenant_id, identity_id, context_id, member_type, status)"
+            + " VALUES (102, 1, 500, gen_random_uuid(), 'MEMBER', 'ACTIVE')");
+        for (String status : List.of("ACTIVE", "INVITED", "DISABLED", "REVOKED")) {
+            DATABASE.execute("UPDATE sys_tenant_member SET status = '" + status + "' WHERE id = 102");
+            refused("platform-tenant.already_member", "link-10", status);
+        }
+    }
+
+    @Test
+    void aTenantOutOfUseTakesNobodyIn() throws SQLException {
+        memberInvitation(10, 1, ADDRESS);
+        for (String status : List.of("PENDING_ACTIVATION", "DISABLED", "ARCHIVED", "DELETED")) {
+            DATABASE.execute("UPDATE sys_tenant SET status = '" + status + "' WHERE id = 1");
+            refused("platform-tenant.tenant_not_in_use", "link-10", status);
+        }
+        DATABASE.execute("UPDATE sys_tenant SET status = 'TRIAL' WHERE id = 1");
+        assertEquals(TenantStatus.TRIAL, accept("link-10").tenantStatus());
+    }
+
+    /** Two browsers with one link: the second waits for the first and finds the invitation used. */
+    @Test
+    void twoAtOnceMakeOneMember() throws Exception {
+        memberInvitation(10, 1, ADDRESS);
+
+        ExecutorService browsers = Executors.newFixedThreadPool(2);
+        try (Connection tenant = DATABASE.connect(); Statement statement = tenant.createStatement()) {
+            // The first has the invitation and waits for the tenant, the second waits for the invitation.
+            tenant.setAutoCommit(false);
+            statement.execute("SELECT id FROM sys_tenant WHERE id = 1 FOR NO KEY UPDATE");
+            Future<String> first = browsers.submit(() -> outcome("link-10"));
+            DATABASE.awaitSessionsWaitingForALock(1);
+            Future<String> second = browsers.submit(() -> outcome("link-10"));
+            DATABASE.awaitSessionsWaitingForALock(2);
+            tenant.commit();
+            assertEquals(List.of("accepted", "platform-tenant.first_owner_invitation_not_acceptable"),
+                List.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS)));
+        } finally {
+            browsers.shutdownNow();
+        }
+        assertEquals("1 1 1", row("SELECT concat_ws(' ', (SELECT count(*) FROM sys_tenant_member WHERE identity_id = 500),"
+            + " (SELECT count(*) FROM biz_user_profile), (SELECT count(*) FROM biz_tenant_audit_log))"));
+    }
+
+    /** Whoever takes the tenant out of use or the invitation back at the same moment comes first, and it counts. */
+    @Test
+    void whatIsDecidedMeanwhileCounts() throws Exception {
+        memberInvitation(10, 1, ADDRESS);
+        memberInvitation(12, 2, ADDRESS);
+        assertEquals("platform-tenant.first_owner_invitation_not_acceptable",
+            outcomeDuring("UPDATE sys_tenant_invitation SET status = 'REVOKED' WHERE id = 12", "link-12"));
+        assertEquals("platform-tenant.tenant_not_in_use",
+            outcomeDuring("UPDATE sys_tenant SET status = 'DISABLED' WHERE id = 1", "link-10"));
+        assertEquals("0 PENDING", row("SELECT concat_ws(' ', (SELECT count(*) FROM sys_tenant_member"
+            + " WHERE identity_id = 500), (SELECT status FROM sys_tenant_invitation WHERE id = 10))"));
+    }
+
+    /** What the acceptance comes to that starts while somebody else has changed the record and not committed yet. */
+    private String outcomeDuring(String change, String link) throws Exception {
+        ExecutorService browser = Executors.newSingleThreadExecutor();
+        try (Connection other = DATABASE.connect(); Statement statement = other.createStatement()) {
+            other.setAutoCommit(false);
+            statement.execute(change);
+            Future<String> accepting = browser.submit(() -> outcome(link));
+            DATABASE.awaitSessionsWaitingForALock(1);
+            other.commit();
+            return accepting.get(20, TimeUnit.SECONDS);
+        } finally {
+            browser.shutdownNow();
+        }
+    }
+
+    private AcceptedInvitation accept(String link) {
+        return new TransactionTemplateUnitOfWork(transactions).required(() -> service.accept(link, INVITEE));
+    }
+
+    private String outcome(String link) {
+        try {
+            accept(link);
+            return "accepted";
+        } catch (BrixException refused) {
+            return refused.errorCode().wireCode();
+        }
+    }
+
+    private void refused(String code, String link, String why) throws SQLException {
+        String before = everything();
+        assertEquals(code, outcome(link), why);
+        assertEquals(before, everything(), why);
+    }
+
+    private static String everything() throws SQLException {
+        return row("""
+            SELECT concat_ws('; ', (SELECT string_agg(i::text, ',' ORDER BY id) FROM sys_tenant_invitation i),
+                (SELECT string_agg(m::text, ',' ORDER BY id) FROM sys_tenant_member m),
+                (SELECT count(*) FROM biz_user_profile), (SELECT count(*) FROM biz_tenant_audit_log))
+            """);
+    }
+
     private void afterTheSetup() {
         // As the runtime opens one around every handler.
         new TransactionTemplateUnitOfWork(transactions).required(() -> {
@@ -224,18 +379,19 @@ class InviteeServiceTest extends TenantDatabaseTest {
         DATABASE.execute("""
             INSERT INTO sys_tenant_invitation (id, tenant_id, invitation_purpose, inviter_type, invited_by_member_id,
                 target_role, invitee_email, token_hash, expires_at)
-            VALUES (%1$d, %2$d, 'TENANT_MEMBER', 'TENANT_MEMBER', %2$d01, 'MEMBER', '%3$s', 'hash-%1$d',
+            VALUES (%1$d, %2$d, 'TENANT_MEMBER', 'TENANT_MEMBER', %2$d01, 'MEMBER', '%3$s', '%4$s',
                 now() + interval '1 day')
-            """.formatted(id, tenant, email));
+            """.formatted(id, tenant, email, SecretHashing.sha256Base64Url("link-" + id)));
     }
 
     private static void firstOwnerInvitation(long id, long tenant, String email) throws SQLException {
         DATABASE.execute("""
             INSERT INTO sys_tenant_invitation (id, tenant_id, invitation_purpose, inviter_type, platform_operator_ref,
                 target_role, invitee_email, token_hash, expires_at)
-            VALUES (%1$d, %2$d, 'FIRST_OWNER', '%4$s', 'platform-identity:9', 'OWNER', '%3$s', 'hash-%1$d',
+            VALUES (%1$d, %2$d, 'FIRST_OWNER', '%4$s', 'platform-identity:9', 'OWNER', '%3$s', '%5$s',
                 now() + interval '1 hour')
-            """.formatted(id, tenant, email, InvitationInviterType.PLATFORM_ADMIN));
+            """.formatted(id, tenant, email, InvitationInviterType.PLATFORM_ADMIN,
+                SecretHashing.sha256Base64Url("link-" + id)));
     }
 
     private static String hash(NotificationRequest mail) {

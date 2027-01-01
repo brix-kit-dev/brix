@@ -12,9 +12,9 @@ internalContracts:
   requires:
     - contractId: brix.internal.tenant.administration
       contractType: io.brix.platform.tenant.internal.TenantAdministration
-      # 4.0.0 (multi-tenant list 1, point 2): a tenant's status has the multi-tenant blueprint's names. 5.0.0 (point 6):
-      # without a method that this module never called.
-      versionRange: ">=5.0.0 <6.0.0"
+      # 4.0.0 (multi-tenant list 1, point 2): a tenant's status has the multi-tenant blueprint's names. 5.0.0 (point 6)
+      # and 6.0.0 (point 7): each without a method that this module never called.
+      versionRange: ">=6.0.0 <7.0.0"
       required: true
       privilegeAllowlistRef: platform-admin.tenant-administration
     - contractId: brix.internal.platform.bootstrap-administration

@@ -5,6 +5,7 @@ import java.io.Serializable;
 import java.time.Instant;
 
 import io.infra.adapter.identity.provider.support.Secrets;
+import io.runtime.sdk.capability.TenantAccessCapability.InvitationKind;
 
 /**
  * Progress of one hosted login. The login session holds it once the password was right or an
@@ -16,9 +17,9 @@ import io.infra.adapter.identity.provider.support.Secrets;
  * <p>After the second factor it keeps when and how the identity authenticated, so choosing
  * one of several tenants does not change the authentication event.</p>
  *
- * <p>A login opened from a FIRST_OWNER invitation link also keeps the invitation: its identifier
+ * <p>A login opened from an invitation link also keeps the invitation: its identifier
  * is the invited email, and after both factors the invitation is accepted before the login
- * completes in the tenant it activated (identity-auth {@code BRX-IA-ONBOARD-002}). The invitation
+ * completes in the tenant of the invitation (identity-auth {@code BRX-IA-ONBOARD-002}). The invitation
  * token stays on the server for the rest of the login; the page only held it until it sent it.</p>
  *
  * @since 3.2.0
@@ -50,7 +51,7 @@ final class LoginTransaction implements Serializable {
         this.invitation = invitation;
     }
 
-    /** The FIRST_OWNER invitation this login accepts, or {@code null} for a plain login. */
+    /** The invitation this login accepts, or {@code null} for a plain login. */
     Invitation invitation() {
         return invitation;
     }
@@ -103,13 +104,14 @@ final class LoginTransaction implements Serializable {
     }
 
     /**
-     * A FIRST_OWNER invitation being accepted; the token never leaves the server again.
+     * An invitation being accepted; the token never leaves the server again.
      *
      * @param token raw token of the invitation link
-     * @param tenantId tenant the invitation activates
+     * @param tenantId tenant that has invited
      * @param tenantName its name, shown on the page
+     * @param kind what accepting it does; {@code null} in a login that an older version opened, a first owner's
      */
-    record Invitation(String token, Long tenantId, String tenantName) implements Serializable {
+    record Invitation(String token, Long tenantId, String tenantName, InvitationKind kind) implements Serializable {
 
         @Override
         public String toString() {

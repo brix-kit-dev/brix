@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
@@ -32,6 +33,8 @@ import io.runtime.sdk.capability.JwtIssuerCapability.IdentityTokenRequest;
 import io.runtime.sdk.capability.JwtIssuerCapability.PlatformAccessTokenRequest;
 import io.runtime.sdk.capability.TenantAccessCapability.DiscoveryContext;
 import io.runtime.sdk.capability.TenantAccessCapability.DiscoveryContext.Purpose;
+import io.runtime.sdk.capability.TenantAccessCapability.InvitationKind;
+import io.runtime.sdk.capability.TenantAccessCapability.PendingInvitationRecord;
 
 /**
  * What the identity protocol surface may ask the tenant module, the identity module and the token issuer
@@ -43,8 +46,29 @@ class AccessContractsTest {
     @Test
     void everyTenantLookupNamesItsTenantOrIsRegisteredAcrossTenants() {
         assertEquals(List.of("findMembership(Long, Long)", "findMembershipByContext(Long, String)",
-            "findPendingFirstOwnerInvitation(String)", "findPrincipalshipByContext(Long, String)",
-            "getActiveMemberships(Long, DiscoveryContext)"), signatures(TenantAccessCapability.class));
+            "findPendingFirstOwnerInvitation(String)", "findPendingInvitation(String)",
+            "findPrincipalshipByContext(Long, String)", "getActiveMemberships(Long, DiscoveryContext)"),
+            signatures(TenantAccessCapability.class));
+    }
+
+    /** Root BRX-RS-CAP-019: a tenant module that knows of first owners only still has its invitations found. */
+    @Test
+    @SuppressWarnings("removal")
+    void aTenantModuleWithoutInvitationsOfMembersStillHasThoseOfFirstOwnersFound() {
+        InvocationHandler older = (self, method, arguments) -> switch (method.getName()) {
+            case "findPendingFirstOwnerInvitation" -> "a link".equals(arguments[0])
+                ? Optional.of(new TenantAccessCapability.FirstOwnerInvitationRecord(7L, "Acme", "owner@example.test",
+                    Instant.EPOCH))
+                : Optional.empty();
+            case "findPendingInvitation" -> InvocationHandler.invokeDefault(self, method, arguments);
+            default -> throw new IllegalStateException(method.getName());
+        };
+        TenantAccessCapability tenants = (TenantAccessCapability) Proxy.newProxyInstance(
+            getClass().getClassLoader(), new Class<?>[] {TenantAccessCapability.class}, older);
+
+        assertEquals(Optional.of(new PendingInvitationRecord(7L, "Acme", "owner@example.test",
+            InvitationKind.FIRST_OWNER)), tenants.findPendingInvitation("a link"));
+        assertEquals(Optional.empty(), tenants.findPendingInvitation("another link"));
     }
 
     /** Each discovery is in the platform audit with why and through which entry it was made (multi-tenant §6.3). */

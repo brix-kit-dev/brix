@@ -8,9 +8,9 @@ package io.brix.platform.tenant.endpoint;
 import tools.jackson.databind.annotation.JsonSerialize;
 import tools.jackson.databind.ser.std.ToStringSerializer;
 
-import io.brix.platform.tenant.internal.FirstOwnerAcceptanceResult;
+import io.brix.platform.tenant.service.AcceptedInvitation;
 
-/** Runtime-safe FIRST_OWNER acceptance result. */
+/** What the acceptance entry answers, for a first owner and for a later member. */
 public record FirstOwnerAcceptanceDto(
         @JsonSerialize(using = ToStringSerializer.class)
         Long tenantId,
@@ -20,11 +20,11 @@ public record FirstOwnerAcceptanceDto(
         Long profileId,
         String tenantStatus) {
 
-    static FirstOwnerAcceptanceDto from(FirstOwnerAcceptanceResult result) {
+    static FirstOwnerAcceptanceDto from(AcceptedInvitation accepted) {
         return new FirstOwnerAcceptanceDto(
-            result.tenantId(),
-            result.memberId(),
-            result.profileId(),
-            result.tenantStatus());
+            accepted.tenantId(),
+            accepted.memberId(),
+            accepted.profileId(),
+            accepted.tenantStatus().name());
     }
 }

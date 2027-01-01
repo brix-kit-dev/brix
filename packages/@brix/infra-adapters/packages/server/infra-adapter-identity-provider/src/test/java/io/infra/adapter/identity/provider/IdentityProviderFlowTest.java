@@ -20,6 +20,8 @@ import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -38,6 +40,7 @@ import io.infra.adapter.identity.provider.bff.BffCookies;
 import io.infra.adapter.identity.provider.bff.BffSession;
 import io.infra.adapter.identity.provider.bff.BffSessionStore;
 import io.runtime.sdk.capability.TenantAccessCapability.DiscoveryContext;
+import io.runtime.sdk.capability.TenantAccessCapability.InvitationKind;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -97,12 +100,14 @@ class IdentityProviderFlowTest {
     void reset() {
         tenants.active = true;
         tenants.invitationAccepted = false;
+        tenants.invitationKind = InvitationKind.FIRST_OWNER;
         tenants.discoveries.clear();
         identities.status = "ACTIVE";
         identities.inviteeStatus = "PENDING_SETUP";
         identities.inviteePasswordHash = null;
         identities.inviteeHasNoTotp = false;
         identities.inviteeEnrolled = false;
+        identities.administrators.clear();
         api.acceptances.clear();
     }
 
@@ -614,10 +619,13 @@ class IdentityProviderFlowTest {
     /**
      * identity-auth BRX-IA-ONBOARD-002 and multi-tenant 5.1 §5.7: after both factors the tenant
      * Owner's own acceptance entry accepts the invitation as an Identity Token the browser never
-     * sees, and the invitee lands in the new tenant without signing in again.
+     * sees, and the invitee lands in the tenant without signing in again: a first owner in the new one, and a later
+     * member in the one that they have joined.
      */
-    @Test
-    void aFirstOwnerAcceptsTheInvitationAfterBothFactorsAndLandsInTheNewTenant() {
+    @ParameterizedTest
+    @EnumSource(InvitationKind.class)
+    void whoIsInvitedAcceptsAfterBothFactorsAndLandsInTheTenant(InvitationKind kind) {
+        tenants.invitationKind = kind;
         Browser browser = new Browser();
         String csrf = startHostedLogin(browser);
         Browser.Response opened = browser.post(ISSUER + "/auth/api/invitation",
@@ -627,8 +635,9 @@ class IdentityProviderFlowTest {
         assertThat(opened.json().at("/invitation/tenantName").asString()).isEqualTo("New Clinic");
         assertThat(opened.json().at("/invitation/inviteeEmail").asString()).isEqualTo(TestCapabilities.OWNER_EMAIL);
         assertThat(opened.body()).doesNotContain(String.valueOf(TestCapabilities.NEW_TENANT_ID));
-        assertThat(browser.get(ISSUER + "/auth/api/state").json().at("/invitation/tenantName").asString())
-                .as("a reload keeps the invitation").isEqualTo("New Clinic");
+        assertThat(opened.json().at("/invitation/kind").asString()).isEqualTo(kind.name());
+        assertThat(browser.get(ISSUER + "/auth/api/state").json().get("invitation"))
+                .as("a reload keeps the invitation").isEqualTo(opened.json().get("invitation"));
 
         assertThat(password(browser, csrf, TestCapabilities.STAFF_PASSWORD).json().get("step").asString())
                 .isEqualTo("totp");
@@ -637,7 +646,6 @@ class IdentityProviderFlowTest {
                 "{\"code\":\"" + CODES.incrementAndGet() + "\"}", "X-CSRF-TOKEN", csrf);
         assertThat(done.status()).isEqualTo(200);
         assertThat(done.json().get("step").asString()).isEqualTo("done");
-        assertThat(done.json().get("continueUrl").asString()).isEqualTo(ISSUER + "/tenant");
 
         assertThat(api.acceptances).hasSize(1);
         Map<String, Object> acceptance = api.acceptances.get(0);
@@ -654,19 +662,41 @@ class IdentityProviderFlowTest {
                 .isEqualTo(TestCapabilities.OWNER_TOKEN_VERSION);
         assertThat(claims.get("allowed_actions").toString()).contains("first_owner_accept");
 
-        Browser.Response start = browser.get(ISSUER + "/bff/login");
+        Browser.Response start = browser.get(done.json().get("continueUrl").asString());
         Browser.Response code = browser.get(start.location(), "Accept", "text/html");
         assertThat(code.location()).as("the login session is already open").startsWith(ISSUER + "/bff/callback?code=");
-        browser.get(code.location());
+        assertThat(browser.get(code.location()).location()).isEqualTo(ISSUER + "/tenant");
         JsonNode session = browser.get(ISSUER + "/bff/session").json();
         assertThat(session.at("/context/tenantId").asString()).isEqualTo(String.valueOf(TestCapabilities.NEW_TENANT_ID));
-        assertThat(session.at("/context/memberType").asString()).isEqualTo("OWNER");
+        assertThat(session.at("/context/memberType").asString())
+                .isEqualTo(kind == InvitationKind.MEMBER ? "MEMBER" : "OWNER");
         assertThat(session.at("/context/contextId").asString()).isEqualTo(TestCapabilities.NEW_TENANT_CONTEXT);
 
         // S-20: the browser never receives the Identity Token; the invitation token never comes back.
         for (String response : browser.received) {
             assertThat(response).doesNotContainPattern(JWT).doesNotContain(TestCapabilities.INVITATION_TOKEN);
         }
+    }
+
+    /** The browser has a session of the console in another tenant, its own or that of somebody else at the same desk. */
+    @Test
+    void whoIsSignedInElsewhereLandsInTheTenantThatInvites() {
+        Browser browser = loggedIn();
+        assertThat(browser.get(ISSUER + "/bff/session").json().at("/context/tenantId").asString())
+                .isNotEqualTo(String.valueOf(TestCapabilities.NEW_TENANT_ID));
+        String csrf = startHostedLogin(browser);
+        browser.post(ISSUER + "/auth/api/invitation", "{\"token\":\"" + TestCapabilities.INVITATION_TOKEN + "\"}",
+                "X-CSRF-TOKEN", csrf);
+
+        JsonNode reloaded = browser.get(ISSUER + "/auth/api/state").json();
+        assertThat(reloaded.get("step").asString()).as("the login before is not the one in hand").isEqualTo("password");
+        assertThat(reloaded.at("/invitation/tenantName").asString()).isEqualTo("New Clinic");
+
+        password(browser, csrf, TestCapabilities.STAFF_PASSWORD);
+        browser.navigate(browser.post(ISSUER + "/auth/api/totp", "{\"code\":\"" + CODES.incrementAndGet() + "\"}",
+                "X-CSRF-TOKEN", csrf).json().get("continueUrl").asString());
+        JsonNode session = browser.get(ISSUER + "/bff/session").json();
+        assertThat(session.at("/context/tenantId").asString()).isEqualTo(String.valueOf(TestCapabilities.NEW_TENANT_ID));
     }
 
     /** The S-20 checks look for a token's shape: a random code that happens to hold {@code eyJ} is no token. */
@@ -724,6 +754,27 @@ class IdentityProviderFlowTest {
             assertThat(stepOfTheInvitation(browser, csrf)).as("no setup is on its way: %s", closed).isEqualTo("password");
             assertThat(password(browser, csrf, TestCapabilities.STAFF_PASSWORD).status()).as(closed).isEqualTo(401);
         }
+    }
+
+    /**
+     * Super-admin BRX-SA-TENANT-002: no setup is on its way to a platform administrator, so they are not asked for one,
+     * and learn at once that it takes another address.
+     */
+    @Test
+    void aPlatformAdministratorLearnsAtOnceThatTheyCannotAccept() {
+        Browser browser = new Browser();
+        String csrf = startHostedLogin(browser);
+        identities.inviteeStatus = "ACTIVE";
+        identities.administrators.add(TestCapabilities.INVITEE_ID);
+
+        Browser.Response refused = browser.post(ISSUER + "/auth/api/invitation",
+                "{\"token\":\"" + TestCapabilities.INVITEE_INVITATION_TOKEN + "\"}", "X-CSRF-TOKEN", csrf);
+
+        assertThat(refused.status()).isEqualTo(409);
+        assertThat(refused.json().get("step").asString()).isEqualTo("invitation-invalid");
+        assertThat(refused.json().get("error").asString()).isEqualTo("invitation_not_eligible");
+        assertThat(password(browser, csrf, TestCapabilities.STAFF_PASSWORD).status())
+                .as("no login was opened").isEqualTo(409);
     }
 
     private static String stepOfTheInvitation(Browser browser, String csrf) {
@@ -855,7 +906,7 @@ class IdentityProviderFlowTest {
     @RestController
     static class ApiProbe {
 
-        /** Every call of the FIRST_OWNER acceptance entry: the bearer's claims and the invitation token. */
+        /** Every call of the acceptance entry: the bearer's claims and the invitation token. */
         final java.util.List<Map<String, Object>> acceptances = new java.util.concurrent.CopyOnWriteArrayList<>();
         private final TestCapabilities.FakeTenants tenants;
 
@@ -864,7 +915,7 @@ class IdentityProviderFlowTest {
         }
 
         /**
-         * Answers like the tenant Owner's FIRST_OWNER acceptance entry: it needs an Identity Token
+         * Answers like the tenant Owner's acceptance entry: it needs an Identity Token
          * that allows {@code first_owner_accept}; only the pending invitation of tenant 45 succeeds.
          */
         @PostMapping("/api/tenant/first-owner-invitations/accept")

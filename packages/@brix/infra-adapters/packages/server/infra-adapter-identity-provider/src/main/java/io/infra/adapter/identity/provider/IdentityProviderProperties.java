@@ -121,7 +121,7 @@ public class IdentityProviderProperties {
         private String contextPath = "/api/tenant/session";
 
         /**
-         * Tenant Owner entry that accepts a FIRST_OWNER invitation (multi-tenant 5.1
+         * Tenant Owner entry that accepts an invitation, a first owner's or a later member's (multi-tenant 5.1
          * BRX-TENANT-ENTRY-005); the hosted invitation page calls it after both factors.
          */
         private String firstOwnerAcceptPath = "/api/tenant/first-owner-invitations/accept";

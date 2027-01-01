@@ -7,7 +7,6 @@
 package io.brix.platform.tenant;
 
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Supplier;
 
 import io.brix.platform.tenant.endpoint.AcceptFirstOwnerInvitationHandler;
 import io.brix.platform.tenant.endpoint.InviteMemberHandler;
@@ -18,7 +17,6 @@ import io.brix.platform.tenant.endpoint.RevokeMemberInvitationHandler;
 import io.brix.platform.tenant.endpoint.TenantSessionHandler;
 import io.brix.platform.tenant.event.FirstOwnerInviteeSetupCompletedHandler;
 import io.brix.platform.tenant.event.TenantFirstOwnerAcceptedProjectionHandler;
-import io.brix.platform.tenant.internal.TenantAdministration;
 import io.brix.platform.tenant.query.TenantReferenceQueryHandler;
 import io.brix.platform.tenant.repository.PlatformTenantFirstOwnerProjectionRepository;
 import io.brix.platform.tenant.repository.TenantMemberRepository;
@@ -60,7 +58,7 @@ public final class PlatformTenantPlugin implements BrixPlugin {
         // Root BRX-RS-MANIFEST-019: each handler gets what it needs from the context its factory receives.
         bootstrap.bindEndpointHandlerFactory(
             ENDPOINT_FIRST_OWNER_ACCEPT,
-            context -> new AcceptFirstOwnerInvitationHandler(tenantAdministrationOf(context)));
+            context -> new AcceptFirstOwnerInvitationHandler(context.require(InviteeService.class)));
         bootstrap.bindEndpointHandlerFactory(ENDPOINT_TENANT_SESSION, context -> new TenantSessionHandler());
         bootstrap.bindEndpointHandlerFactory(ENDPOINT_TENANT_MEMBERS,
             context -> new ListTenantMembersHandler(context.require(TenantMemberService.class)));
@@ -94,13 +92,6 @@ public final class PlatformTenantPlugin implements BrixPlugin {
     @Override
     public void onStop() {
         health.set(BrixHealth.down("Stopped"));
-    }
-
-    /** The internal contract, looked up through the handler's own context when the handler needs it. */
-    private static Supplier<TenantAdministration> tenantAdministrationOf(PluginContext context) {
-        return () -> context.find(TenantAdministration.class)
-            .orElseThrow(() -> new IllegalStateException(
-                "TenantAdministration internal contract is not available for the platform-tenant handlers"));
     }
 
     @Override

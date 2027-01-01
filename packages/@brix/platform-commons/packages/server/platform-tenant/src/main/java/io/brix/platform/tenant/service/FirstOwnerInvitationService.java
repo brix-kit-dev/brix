@@ -31,9 +31,7 @@ import io.brix.platform.tenant.enums.InvitationStatus;
 import io.brix.platform.tenant.enums.TenantMemberType;
 import io.brix.platform.tenant.enums.TenantStatus;
 import io.brix.platform.tenant.event.TenantFirstOwnerAcceptedEvent;
-import io.brix.platform.tenant.internal.AcceptFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.CreateFirstOwnerInvitationCommand;
-import io.brix.platform.tenant.internal.FirstOwnerAcceptanceResult;
 import io.brix.platform.tenant.internal.FirstOwnerInvitationView;
 import io.brix.platform.tenant.internal.ResendFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.RevokeFirstOwnerInvitationCommand;
@@ -45,7 +43,6 @@ import io.brix.platform.tenant.repository.TenantAuditLogRepository;
 import io.brix.platform.tenant.repository.TenantInvitationRepository;
 import io.brix.platform.tenant.repository.TenantMemberRepository;
 import io.brix.platform.tenant.repository.TenantRepository;
-import io.brix.platform.tenant.security.SecretHashing;
 import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
 import io.runtime.sdk.capability.NotificationCapability;
@@ -213,21 +210,16 @@ public class FirstOwnerInvitationService {
     }
 
     /**
-     * Accepts a FIRST_OWNER invitation in one local Data Owner transaction.
+     * Accepts a FIRST_OWNER invitation in one local Data Owner transaction: the tenant gets its owner, is activated
+     * and takes its slot.
      *
-     * @param command acceptance command
-     * @return acceptance result
+     * @param invitation the invitation, which the caller has locked and found open and this identity's
+     * @param identityId who accepts
      */
-    public FirstOwnerAcceptanceResult accept(AcceptFirstOwnerInvitationCommand command) {
-        OffsetDateTime now = OffsetDateTime.now();
-        TenantInvitation invitation = invitationRepository.findByTokenHashForUpdate(
-                SecretHashing.sha256Base64Url(command.invitationToken()))
-            .orElseThrow(() -> new TenantAdministrationException(Code.FIRST_OWNER_INVITATION_INVALID));
-        validateAcceptanceInvitation(invitation, now);
-        String identityEmail = IdentitySetupErrors.asTheTenants(
-            () -> inviteeIdentitySetupCapability.requireIdentityEmail(command.identityId()));
-        validateAcceptanceIdentityEmail(invitation, identityEmail);
-
+    AcceptedInvitation accept(TenantInvitation invitation, long identityId, OffsetDateTime now) {
+        if (invitation.getTargetRole() != TenantMemberType.OWNER) {
+            throw new TenantAdministrationException(Code.FIRST_OWNER_INVITATION_NOT_ACCEPTABLE);
+        }
         Tenant tenant = lockTenant(invitation.getTenantId());
         requirePendingTenant(tenant);
         InstallationQuota quota = lockInstallationQuota();
@@ -243,34 +235,18 @@ public class FirstOwnerInvitationService {
         quota.reserveSlot();
         installationQuotaRepository.save(quota);
 
-        TenantMember ownerMember = new TenantMember(
-            tenant.getId(),
-            command.identityId(),
-            TenantMemberType.OWNER);
-        ownerMember.setId(idGenerator.nextId());
-        ownerMember = tenantMemberRepository.save(ownerMember);
-        tenantMemberRepository.flush();
-
-        BizUserProfile profile = new BizUserProfile();
-        profile.setId(idGenerator.nextId());
-        profile.setTenantId(tenant.getId());
-        profile.setMemberId(ownerMember.getId());
-        profile.setPreferences("{}");
-        profile.setExtended("{}");
-        profile = profileRepository.save(profile);
+        NewMember owner = NewMember.add(tenantMemberRepository, profileRepository, idGenerator, tenant.getId(),
+            identityId, TenantMemberType.OWNER);
 
         tenant.activate();
         tenantRepository.save(tenant);
         invitation.accept(now);
         invitationRepository.save(invitation);
-        publishFirstOwnerAccepted(invitation, ownerMember, profile);
-        writeAudit(invitation, ownerMember, profile, now);
+        publishFirstOwnerAccepted(invitation, owner.member(), owner.profile());
+        writeAudit(invitation, owner.member(), owner.profile(), now);
 
-        return new FirstOwnerAcceptanceResult(
-            tenant.getId(),
-            ownerMember.getId(),
-            profile.getId(),
-            tenant.getStatus().name());
+        return new AcceptedInvitation(tenant.getId(), owner.member().getId(), owner.profile().getId(),
+            tenant.getStatus());
     }
 
     /**
@@ -364,24 +340,6 @@ public class FirstOwnerInvitationService {
         }
     }
 
-    private static void validateAcceptanceInvitation(
-            TenantInvitation invitation,
-            OffsetDateTime now) {
-        if (invitation.getInvitationPurpose() != InvitationPurpose.FIRST_OWNER
-                || invitation.getTargetRole() != TenantMemberType.OWNER
-                || !invitation.isPendingNow(now)) {
-            throw new TenantAdministrationException(Code.FIRST_OWNER_INVITATION_NOT_ACCEPTABLE);
-        }
-    }
-
-    private static void validateAcceptanceIdentityEmail(
-            TenantInvitation invitation,
-            String identityEmail) {
-        if (!normalizeEmail(invitation.getInviteeEmail()).equals(normalizeEmail(identityEmail))) {
-            throw new TenantAdministrationException(Code.FIRST_OWNER_INVITATION_EMAIL_MISMATCH);
-        }
-    }
-
     private void sendInvitation(
             Long tenantId,
             String inviteeEmail,
@@ -441,7 +399,8 @@ public class FirstOwnerInvitationService {
             invitation.getExpiresAt());
     }
 
-    private static String normalizeEmail(String email) {
+    /** Without {@code equalsIgnoreCase}, for which some different letters are the same. */
+    static String normalizeEmail(String email) {
         if (email == null || email.isBlank()) {
             throw new IllegalArgumentException("email is required");
         }

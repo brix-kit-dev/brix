@@ -61,10 +61,12 @@ class TenantAccessBoundaryTest {
     }
 
     @Test
-    void resolvingAFirstOwnerInvitationTakesItsKeyFromTheToken() {
+    void resolvingAnInvitationTakesItsKeyFromTheToken() {
         boundary.findPendingFirstOwnerInvitation("invitation-token");
+        boundary.findPendingInvitation("invitation-token");
 
-        assertEquals(List.of(TenantScope.policy(TenantAccessPolicy.FIRST_OWNER_INVITATION_RESOLUTION, null)), scopes);
+        assertEquals(Collections.nCopies(2, TenantScope.policy(TenantAccessPolicy.FIRST_OWNER_INVITATION_RESOLUTION, null)),
+            scopes);
     }
 
     @Test

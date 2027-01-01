@@ -1,6 +1,6 @@
 /**
  * @file Hosted setup pages
- * @description A FIRST_OWNER invitee sets a password and binds an authenticator app
+ * @description An invitee sets a password and binds an authenticator app
  * (identity-auth BRX-IA-ONBOARD-002, BRX-IA-CRED-001), on a page laid out like the platform
  * administrator setup page (SetupLayout). Credentials are only ever entered on the hosted pages
  * (root BRX-RS-UI-018, identity-auth IA-2).
@@ -25,7 +25,8 @@ import {
   type SetupStepState,
 } from './SetupLayout';
 
-const FIRST_OWNER_SETUP = 'TENANT_FIRST_OWNER_SETUP';
+/** The setup of anybody whom a tenant waits for; its name is from when those were first owners only. */
+const INVITEE_SETUP = 'TENANT_FIRST_OWNER_SETUP';
 
 // The live password rules mirror the default security profile (platform-identity PasswordPolicy);
 // the server stays the judge and also rejects breached passwords, which the page cannot check.
@@ -41,10 +42,9 @@ export function HostedSetupFlow({ repository, token, qrCode }: {
   const model = useHostedSetup(repository, token);
   const { Spin } = useUI();
   const { t } = useI18n(HOSTED_LOGIN_NAMESPACE);
-  // The purpose is known once the link is open; until then the page uses the general title.
-  const heading = model.purpose === FIRST_OWNER_SETUP ? 'setup.firstOwner' : 'setup';
-  const title = t(`${heading}.title`);
-  const subtitle = t(`${heading}.subtitle`);
+  // The purpose is known once the link is open; until then the page uses the general words.
+  const title = t('setup.title');
+  const subtitle = t(model.purpose === INVITEE_SETUP ? 'setup.invitee.subtitle' : 'setup.subtitle');
 
   if (model.step === 'loading') {
     return (
@@ -288,7 +288,7 @@ function TotpStep({ model, qrCode }: { readonly model: HostedSetupViewModel; rea
 function DoneStep({ model }: { readonly model: HostedSetupViewModel }) {
   const { Icon } = useUI();
   const { t } = useI18n(HOSTED_LOGIN_NAMESPACE);
-  const firstOwner = model.purpose === FIRST_OWNER_SETUP;
+  const invited = model.purpose === INVITEE_SETUP;
   const bodyStyle = {
     margin: `${tokens.space.sm} 0 0`,
     color: tokens.colors.text.secondary,
@@ -302,9 +302,9 @@ function DoneStep({ model }: { readonly model: HostedSetupViewModel }) {
           {t('setup.done.title')}
         </h2>
         <p style={bodyStyle}>{t('setup.done.body')}</p>
-        {firstOwner ? null : <p style={bodyStyle}>{t('setup.done.signIn')}</p>}
+        {invited ? null : <p style={bodyStyle}>{t('setup.done.signIn')}</p>}
       </div>
-      {firstOwner ? (
+      {invited ? (
         // Nothing to click here: the invitation link exists only in the email (BRX-SA-NOTIFY-001).
         <div
           style={{

@@ -14,7 +14,6 @@ import static io.brix.platform.tenant.endpoint.TestEndpointCalls.headers;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
@@ -32,11 +31,12 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
+import io.brix.platform.tenant.PlatformTenantPlugin;
 import io.brix.platform.tenant.enums.MemberStatus;
 import io.brix.platform.tenant.enums.TenantMemberType;
-import io.brix.platform.tenant.internal.FirstOwnerAcceptanceResult;
-import io.brix.platform.tenant.PlatformTenantPlugin;
-import io.brix.platform.tenant.internal.TenantAdministration;
+import io.brix.platform.tenant.enums.TenantStatus;
+import io.brix.platform.tenant.service.AcceptedInvitation;
+import io.brix.platform.tenant.service.InviteeService;
 import io.brix.platform.tenant.service.TenantMemberService;
 import io.brix.platform.tenant.service.TenantMemberView;
 import io.runtime.manifest.loader.PluginManifestLoader;
@@ -139,9 +139,9 @@ class PlatformTenantEndpointContractTest {
 
     @Test
     void theAcceptanceTakesOnlyTheInvitationTokenAndItsAnswerFitsItsSchema() {
-        TenantAdministration administration = mock(TenantAdministration.class);
-        when(administration.acceptFirstOwnerInvitation(any())).thenReturn(
-            new FirstOwnerAcceptanceResult(42L, 500L, 600L, "ACTIVE"));
+        InviteeService invitees = mock(InviteeService.class);
+        when(invitees.accept("raw-invite-token", 900L)).thenReturn(
+            new AcceptedInvitation(42L, 500L, 600L, TenantStatus.ACTIVE));
         DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher();
         dispatcher.replaceSnapshot(List.of(new EndpointRoute("platform-tenant", "platform-tenant.first-owner.accept.v1",
             "POST", "/api/tenant/first-owner-invitations/accept",
@@ -149,7 +149,7 @@ class PlatformTenantEndpointContractTest {
                 Map.of("mode", "required", "policyRef", "identity-token"),
                 Map.of("resourcePolicyRef", "request-credential"),
                 Map.of("mode", "forbidden", "sourcePolicyRef", "first-owner-invitation-resolution")),
-            new AcceptFirstOwnerInvitationHandler(() -> administration),
+            new AcceptFirstOwnerInvitationHandler(invitees),
             new EndpointContract(SCHEMAS + "accept-first-owner-invitation-request/1.0.0",
                 SCHEMAS + "first-owner-acceptance/1.0.0", 200))), TenantGrantTable.empty());
         Map<String, List<String>> invitee = headers(INVITEE);
@@ -176,9 +176,9 @@ class PlatformTenantEndpointContractTest {
         // Standard-link queue item 39, 39c, D263: with the access policy and the request schema the manifest declares,
         // a call without a verified actor, one with a tenant context and a request without a token, a blank one
         // included, never reach the handler, which gets the typed request.
-        TenantAdministration administration = mock(TenantAdministration.class);
+        InviteeService invitees = mock(InviteeService.class);
         DefaultPluginEndpointDispatcher dispatcher = declared(PlatformTenantPlugin.ENDPOINT_FIRST_OWNER_ACCEPT,
-            new AcceptFirstOwnerInvitationHandler(() -> administration));
+            new AcceptFirstOwnerInvitationHandler(invitees));
         Map<String, String> invitee = INVITEE;
         Map<String, Object> token = Map.of("invitationToken", "raw-invite-token");
 
@@ -211,10 +211,10 @@ class PlatformTenantEndpointContractTest {
             assertThrows(EndpointRequestInvalidException.class, () -> accept(dispatcher, body, invitee),
                 String.valueOf(body));
         }
-        verifyNoInteractions(administration);
+        verifyNoInteractions(invitees);
 
-        when(administration.acceptFirstOwnerInvitation(any())).thenReturn(
-            new FirstOwnerAcceptanceResult(42L, 500L, 600L, "ACTIVE"));
+        when(invitees.accept("raw-invite-token", 900L)).thenReturn(
+            new AcceptedInvitation(42L, 500L, 600L, TenantStatus.ACTIVE));
         assertEquals(200, accept(dispatcher, token, invitee).status());
     }
 

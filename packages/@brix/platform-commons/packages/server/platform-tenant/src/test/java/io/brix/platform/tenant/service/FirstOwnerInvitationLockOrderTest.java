@@ -59,7 +59,6 @@ import io.brix.platform.tenant.enums.InvitationInviterType;
 import io.brix.platform.tenant.enums.InvitationPurpose;
 import io.brix.platform.tenant.enums.InvitationStatus;
 import io.brix.platform.tenant.enums.TenantMemberType;
-import io.brix.platform.tenant.internal.AcceptFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.CreateFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.ResendFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.RevokeFirstOwnerInvitationCommand;
@@ -342,8 +341,8 @@ class FirstOwnerInvitationLockOrderTest {
     }
 
     private String accept(long tenant) {
-        return committed(() -> "accepted: " + service().accept(
-            new AcceptFirstOwnerInvitationCommand(token(tenant), INVITEE)).tenantStatus());
+        return committed(() -> "accepted: "
+            + invitees(Optional.of(mail -> { })).accept(token(tenant), INVITEE).tenantStatus());
     }
 
     private String create(long tenant) {
@@ -371,8 +370,7 @@ class FirstOwnerInvitationLockOrderTest {
         AtomicInteger mails = new AtomicInteger();
         Optional<NotificationCapability> counted = Optional.of(mail -> mails.incrementAndGet());
         return committed(() -> {
-            new InviteeServiceImpl(invitations, tenants, new ActiveInvitee(), service(counted), counted, PAGE)
-                .sendPendingAfterSetup(INVITEE);
+            invitees(counted).sendPendingAfterSetup(INVITEE);
             return "sent " + mails;
         });
     }
@@ -450,6 +448,11 @@ class FirstOwnerInvitationLockOrderTest {
 
     private FirstOwnerInvitationService service() {
         return service(Optional.of(mail -> { }));
+    }
+
+    private InviteeService invitees(Optional<NotificationCapability> mails) {
+        return new InviteeServiceImpl(invitations, tenants, members, profiles, audits, new ActiveInvitee(),
+            service(mails), mails, PAGE, new Ids(), new ObjectMapper());
     }
 
     private FirstOwnerInvitationService service(Optional<NotificationCapability> mails) {

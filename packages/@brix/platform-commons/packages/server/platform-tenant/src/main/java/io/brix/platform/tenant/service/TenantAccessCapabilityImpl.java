@@ -21,11 +21,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-
 import io.brix.platform.tenant.entity.Tenant;
+import io.brix.platform.tenant.entity.TenantInvitation;
 import io.brix.platform.tenant.entity.TenantMember;
 import io.brix.platform.tenant.entity.TenantPrincipal;
 import io.brix.platform.tenant.enums.InvitationPurpose;
@@ -36,7 +37,6 @@ import io.brix.platform.tenant.repository.TenantPrincipalRepository;
 import io.brix.platform.tenant.repository.TenantRepository;
 import io.brix.platform.tenant.security.SecretHashing;
 import io.runtime.sdk.capability.TenantAccessCapability;
-import io.runtime.sdk.capability.TenantAccessCapability.FirstOwnerInvitationRecord;
 import io.runtime.sdk.capability.TenantAccessCapability.TenantMembershipRecord;
 import io.runtime.sdk.capability.TenantAccessCapability.TenantPrincipalRecord;
 import io.runtime.sdk.capability.UnitOfWork;
@@ -72,28 +72,42 @@ public class TenantAccessCapabilityImpl implements TenantAccessCapability {
     }
 
     /**
-     * Shows a FIRST_OWNER invitation to the hosted invitation page before the invitee signs in.
-     * It reads only; the acceptance entry locks the invitation, tenant and quota again and checks
-     * everything anew (multi-tenant 5.1 §5.7).
+     * Shows an invitation to the hosted invitation page before the invitee signs in. It reads only; the acceptance
+     * entry locks the invitation and the tenant and checks everything anew (multi-tenant §5.7).
      */
     @Override
+    public Optional<PendingInvitationRecord> findPendingInvitation(String invitationToken) {
+        return pendingInvitation(invitationToken, (invitation, tenant) -> new PendingInvitationRecord(tenant.getId(),
+            tenant.getName(), invitation.getInviteeEmail(), switch (invitation.getInvitationPurpose()) {
+                case FIRST_OWNER -> InvitationKind.FIRST_OWNER;
+                case TENANT_MEMBER -> InvitationKind.MEMBER;
+            }));
+    }
+
+    @Override
+    @Deprecated(since = "3.4.0", forRemoval = true)
+    @SuppressWarnings("removal")
     public Optional<FirstOwnerInvitationRecord> findPendingFirstOwnerInvitation(String invitationToken) {
-        if (invitationToken == null || invitationToken.isBlank()) {
+        return pendingInvitation(invitationToken, (invitation, tenant) ->
+            invitation.getInvitationPurpose() != InvitationPurpose.FIRST_OWNER ? null : new FirstOwnerInvitationRecord(
+                tenant.getId(), tenant.getName(), invitation.getInviteeEmail(), invitation.getExpiresAt().toInstant()));
+    }
+
+    private <R> Optional<R> pendingInvitation(String token, BiFunction<TenantInvitation, Tenant, R> shown) {
+        if (token == null || token.isBlank()) {
             return Optional.empty();
         }
         OffsetDateTime now = OffsetDateTime.now();
         // Hashed exactly as the acceptance entry hashes it.
-        String tokenHash = SecretHashing.sha256Base64Url(invitationToken);
+        String tokenHash = SecretHashing.sha256Base64Url(token);
         return unitOfWork.readOnly(() -> invitationRepository.findByTokenHash(tokenHash)
-                .filter(invitation -> invitation.getInvitationPurpose() == InvitationPurpose.FIRST_OWNER)
-                .filter(invitation -> invitation.isPendingNow(now))
-                .flatMap(invitation -> tenantRepository.findById(invitation.getTenantId())
-                        .filter(tenant -> tenant.getStatus() == TenantStatus.PENDING_ACTIVATION)
-                        .map(tenant -> new FirstOwnerInvitationRecord(
-                                tenant.getId(),
-                                tenant.getName(),
-                                invitation.getInviteeEmail(),
-                                invitation.getExpiresAt().toInstant()))));
+            .filter(invitation -> invitation.isPendingNow(now))
+            .flatMap(invitation -> tenantRepository.findById(invitation.getTenantId())
+                .filter(tenant -> switch (invitation.getInvitationPurpose()) {
+                    case FIRST_OWNER -> tenant.getStatus() == TenantStatus.PENDING_ACTIVATION;
+                    case TENANT_MEMBER -> tenant.isInUse();
+                })
+                .map(tenant -> shown.apply(invitation, tenant))));
     }
 
     @Override

@@ -26,6 +26,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 
+import io.brix.platform.tenant.enums.InvitationInviterType;
 import io.brix.platform.tenant.enums.InvitationStatus;
 import io.brix.platform.tenant.enums.MemberStatus;
 import io.brix.platform.tenant.enums.PrincipalStatus;
@@ -34,10 +35,13 @@ import io.brix.platform.tenant.repository.TenantInvitationRepository;
 import io.brix.platform.tenant.repository.TenantMemberRepository;
 import io.brix.platform.tenant.repository.TenantPrincipalRepository;
 import io.brix.platform.tenant.repository.TenantRepository;
+import io.brix.platform.tenant.security.SecretHashing;
 import io.brix.platform.tenant.support.TenantDatabaseTest;
 import io.brix.platform.tenant.support.TenantPostgres;
 import io.brix.platform.tenant.support.TransactionTemplateUnitOfWork;
 import io.runtime.sdk.capability.TenantAccessCapability.DiscoveryContext;
+import io.runtime.sdk.capability.TenantAccessCapability.InvitationKind;
+import io.runtime.sdk.capability.TenantAccessCapability.PendingInvitationRecord;
 
 /**
  * A member or a tenant out of use gets in nowhere, as soon as the status is committed, and nobody else notices: every
@@ -145,6 +149,44 @@ class OutOfUseTest extends TenantDatabaseTest {
         }
         DATABASE.execute("UPDATE sys_tenant SET status = 'ACTIVE' WHERE id = " + ACME);
         assertEquals("got in", entered(MEMBER, ACME));
+    }
+
+    /** Multi-tenant §6.4: a first owner is let into a tenant that waits for them, a later member into one in use. */
+    @Test
+    void aLinkIsShownWhileItsTenantTakesTheInviteeIn() throws SQLException {
+        DATABASE.execute("""
+            INSERT INTO sys_tenant (id, code, name) VALUES (3, 'waiting', 'Waiting');
+            INSERT INTO sys_tenant_invitation (id, tenant_id, invitation_purpose, inviter_type, platform_operator_ref,
+                invited_by_member_id, target_role, invitee_email, token_hash, expires_at) VALUES
+                (51, 3, 'FIRST_OWNER', '%1$s', 'platform-identity:9', NULL, 'OWNER', 'first@example.test', '%2$s',
+                    now() + interval '1 day'),
+                (52, 1, 'TENANT_MEMBER', 'TENANT_MEMBER', NULL, (SELECT min(id) FROM sys_tenant_member
+                    WHERE tenant_id = 1), 'MEMBER', 'later@example.test', '%3$s', now() + interval '1 day');
+            """.formatted(InvitationInviterType.PLATFORM_ADMIN, SecretHashing.sha256Base64Url("first"),
+                SecretHashing.sha256Base64Url("later")));
+        PendingInvitationRecord first = new PendingInvitationRecord(3L, "Waiting", "first@example.test",
+            InvitationKind.FIRST_OWNER);
+        PendingInvitationRecord later = new PendingInvitationRecord(ACME, "Tenant 1", "later@example.test",
+            InvitationKind.MEMBER);
+
+        assertEquals(Optional.of(first), lookups.findPendingInvitation("first"));
+        assertEquals(Optional.of(later), lookups.findPendingInvitation("later"));
+        assertEquals(Optional.empty(), lookups.findPendingInvitation("unknown"));
+        assertEquals(Optional.empty(), lookups.findPendingInvitation(" "));
+        for (TenantStatus status : TenantStatus.values()) {
+            // The tenant without an owner cannot be in use (guard_active_tenant_has_owner).
+            DATABASE.execute("UPDATE sys_tenant SET status = '" + status + "' WHERE id = 1");
+            assertEquals(status.isInUse() ? Optional.of(later) : Optional.empty(),
+                lookups.findPendingInvitation("later"), status.name());
+            if (!status.isInUse()) {
+                DATABASE.execute("UPDATE sys_tenant SET status = '" + status + "' WHERE id = 3");
+                assertEquals(status == TenantStatus.PENDING_ACTIVATION ? Optional.of(first) : Optional.empty(),
+                    lookups.findPendingInvitation("first"), status.name());
+            }
+        }
+        DATABASE.execute("UPDATE sys_tenant SET status = 'ACTIVE' WHERE id = 1;"
+            + " UPDATE sys_tenant_invitation SET status = 'REVOKED' WHERE id = 52");
+        assertEquals(Optional.empty(), lookups.findPendingInvitation("later"));
     }
 
     @Test

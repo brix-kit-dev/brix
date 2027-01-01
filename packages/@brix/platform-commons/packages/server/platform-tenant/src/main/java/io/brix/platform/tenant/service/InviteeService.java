@@ -24,4 +24,14 @@ public interface InviteeService {
      * @param identityId who has completed the setup
      */
     void sendPendingAfterSetup(long identityId);
+
+    /**
+     * Accepts the invitation of a link for whoever has just signed in ({@code BRX-TENANT-ENTRY-005}): a first owner
+     * takes the tenant over, a later member joins it in the role that the invitation gives. The codes of a refusal that
+     * speak of a first owner are from when nobody else was invited; both kinds have them.
+     *
+     * @param token the raw token of the link
+     * @param identityId who accepts
+     */
+    AcceptedInvitation accept(String token, long identityId);
 }

@@ -35,6 +35,7 @@ class AnonymousCallersTest {
     private static final String REQUEST = "__Host-brix-idp-request";
     private static final String IDENTIFIER = "__Host-brix-idp-identifier";
     private static final int OPENINGS_OF_A_LINK = 20;
+    private static final int GUESSES_OF_A_SOURCE = 20;
     private static final int LOGINS_OF_AN_IDENTITY = 20;
     /** The doubles take any code 1xxxxx for right, once. */
     private static final AtomicInteger CODES = new AtomicInteger(170_000);
@@ -152,6 +153,22 @@ class AnonymousCallersTest {
                     .as("account setup " + network).isEqualTo(answer);
         }
         assertThat(sessionsOpened()).isEqualTo(before + 2 * OPENINGS_OF_A_LINK);
+    }
+
+    /** The people of an office have one address. Only what opens nothing counts against it. */
+    @Test
+    void everybodyInAnOfficeOpensTheirLink() {
+        for (String[] page : List.of(new String[] {"invitation", TestCapabilities.INVITEE_INVITATION_TOKEN},
+                new String[] {"setup/start", TestCapabilities.SETUP_TOKEN})) {
+            String office = "2001:db8:4:" + page[0].length() + "::1";
+            for (int person = 1; person <= 2 * GUESSES_OF_A_SOURCE; person++) {
+                assertThat(open(office, page[0], page[1] + person)).as(page[0] + " " + person).isEqualTo(200);
+            }
+            for (int guess = 1; guess <= GUESSES_OF_A_SOURCE; guess++) {
+                assertThat(open(office, page[0], "a guess " + guess)).as(page[0] + " " + guess).isEqualTo(404);
+            }
+            assertThat(open(office, page[0], "another guess")).as(page[0]).isEqualTo(429);
+        }
     }
 
     /** Nor has somebody who knows the password of an account and has no code for it. */

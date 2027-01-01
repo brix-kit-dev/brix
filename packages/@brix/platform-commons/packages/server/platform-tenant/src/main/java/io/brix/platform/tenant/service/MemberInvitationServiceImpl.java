@@ -9,7 +9,6 @@ package io.brix.platform.tenant.service;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -18,7 +17,6 @@ import org.springframework.data.domain.Sort;
 import tools.jackson.databind.ObjectMapper;
 
 import io.brix.platform.tenant.core.IdGenerator;
-import io.brix.platform.tenant.entity.TenantAuditLog;
 import io.brix.platform.tenant.entity.TenantInvitation;
 import io.brix.platform.tenant.entity.TenantInvitation.InvitationTargetType;
 import io.brix.platform.tenant.enums.InvitationInviterType;
@@ -56,11 +54,10 @@ public class MemberInvitationServiceImpl implements MemberInvitationService {
 
     private final TenantInvitationRepository invitations;
     private final TenantMemberRepository members;
-    private final TenantAuditLogRepository audits;
+    private final MemberInvitationAudit audit;
     private final FirstOwnerInviteeIdentitySetupCapability identities;
     private final MemberInvitationLink link;
     private final IdGenerator ids;
-    private final ObjectMapper json;
 
     public MemberInvitationServiceImpl(
             TenantInvitationRepository invitations,
@@ -74,11 +71,10 @@ public class MemberInvitationServiceImpl implements MemberInvitationService {
             ObjectMapper json) {
         this.invitations = Objects.requireNonNull(invitations, "invitations must not be null");
         this.members = Objects.requireNonNull(members, "members must not be null");
-        this.audits = Objects.requireNonNull(audits, "audits must not be null");
+        this.audit = new MemberInvitationAudit(audits, ids, json);
         this.identities = Objects.requireNonNull(identities, "identities must not be null");
         this.link = new MemberInvitationLink(tenants, notifications, inviteBaseUrl);
         this.ids = Objects.requireNonNull(ids, "ids must not be null");
-        this.json = Objects.requireNonNull(json, "json must not be null");
     }
 
     @Override
@@ -127,7 +123,7 @@ public class MemberInvitationServiceImpl implements MemberInvitationService {
         invitation.setInviteeEmail(address);
         InvitationMail.Token token = link.renew(invitation, now);
         invitation = saveNew(invitation);
-        audit(caller, "MEMBER_INVITED", invitation);
+        audit.record(caller.memberId(), "MEMBER_INVITED", invitation);
         send(invitation, token);
         return view(invitation, now);
     }
@@ -138,7 +134,7 @@ public class MemberInvitationServiceImpl implements MemberInvitationService {
         OffsetDateTime now = OffsetDateTime.now();
         InvitationMail.Token token = link.renew(invitation, now);
         invitation = invitations.saveAndFlush(invitation);
-        audit(caller, "MEMBER_INVITATION_RESENT", invitation);
+        audit.record(caller.memberId(), "MEMBER_INVITATION_RESENT", invitation);
         send(invitation, token);
         return view(invitation, now);
     }
@@ -148,7 +144,7 @@ public class MemberInvitationServiceImpl implements MemberInvitationService {
         TenantInvitation invitation = lockPending(caller, invitationId);
         invitation.revoke(OffsetDateTime.now());
         invitations.save(invitation);
-        audit(caller, "MEMBER_INVITATION_REVOKED", invitation);
+        audit.record(caller.memberId(), "MEMBER_INVITATION_REVOKED", invitation);
     }
 
     /** The invitation, locked as whoever held it before has left it: the caller may touch it, and it is still open. */
@@ -197,25 +193,12 @@ public class MemberInvitationServiceImpl implements MemberInvitationService {
                 invitation.getInviteeEmail());
         } catch (IdentitySetupException refused) {
             return switch (refused.code()) {
-                // They cannot join, and learn so when they open the link. Whoever invites them is not told: it would
-                // tell them of an account.
+                // They get the link and cannot join: a closed account does not sign in, and the page of the link tells
+                // an administrator of the platform. Whoever invites them is not told: it would tell them of an account.
                 case INVITEE_ACCOUNT_CLOSED, INVITEE_ADMINISTERS_PLATFORM -> false;
                 default -> throw IdentitySetupErrors.asTheTenants(refused);
             };
         }
-    }
-
-    /** Multi-tenant §10.1: in the same transaction, and the address stays out of it. */
-    private void audit(StaffCaller caller, String action, TenantInvitation invitation) {
-        TenantAuditLog record = new TenantAuditLog();
-        record.setId(ids.nextId());
-        record.setTenantId(caller.tenantId());
-        record.setActorRefId(caller.memberId());
-        record.setAction(action);
-        record.setResourceType("TENANT_INVITATION");
-        record.setResourceId(Long.toString(invitation.getId()));
-        record.setContext(json.writeValueAsString(Map.of("role", invitation.getTargetRole())));
-        audits.saveAndFlush(record);
     }
 
     private static MemberInvitationView view(TenantInvitation invitation, OffsetDateTime now) {

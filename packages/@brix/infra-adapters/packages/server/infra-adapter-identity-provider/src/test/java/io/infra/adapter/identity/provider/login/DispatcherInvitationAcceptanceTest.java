@@ -9,6 +9,8 @@ package io.infra.adapter.identity.provider.login;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * What the hosted page says about the tenant Owner's answer to an acceptance (identity-auth BRX-IA-ONBOARD-002).
@@ -22,35 +24,32 @@ class DispatcherInvitationAcceptanceTest {
                 .isEqualTo("unavailable");
     }
 
-    @Test
-    void theOwnersRefusalsKeepTheirReasons() {
-        // Standard-link queue item 39, 39c, D263: the tenant Owner's codes name their module; the old capitals are
-        // no longer answered and tell the page nothing more than their status. 39g (D266, D269): an exhausted
-        // installation quota has a code of its own, which the page tells apart; it was 500 and said "unavailable".
-        assertThat(DispatcherInvitationAcceptance.reason(409, "platform-tenant.installation_quota_exceeded"))
-                .isEqualTo("invitation_quota");
-        assertThat(DispatcherInvitationAcceptance.reason(409, "INSTALLATION_QUOTA_EXCEEDED"))
-                .isEqualTo("invitation_invalid");
-        assertThat(DispatcherInvitationAcceptance.reason(409, "QUOTA_EXCEEDED"))
-                .isEqualTo("invitation_invalid");
-        assertThat(DispatcherInvitationAcceptance.reason(500, "platform.unknown"))
-                .isEqualTo("unavailable");
-        assertThat(DispatcherInvitationAcceptance.reason(409, "platform-tenant.first_owner_already_exists"))
-                .isEqualTo("invitation_taken");
-        assertThat(DispatcherInvitationAcceptance.reason(409, "platform-tenant.tenant_not_pending_activation"))
-                .isEqualTo("invitation_taken");
-        assertThat(DispatcherInvitationAcceptance.reason(409, "platform-tenant.first_owner_invitation_email_mismatch"))
-                .isEqualTo("invitation_mismatch");
-        assertThat(DispatcherInvitationAcceptance.reason(409, "platform-tenant.first_owner_invitee_identity_not_eligible"))
-                .isEqualTo("invitation_not_eligible");
-        assertThat(DispatcherInvitationAcceptance.reason(404, "platform-tenant.first_owner_invitation_invalid"))
-                .isEqualTo("invitation_invalid");
-        assertThat(DispatcherInvitationAcceptance.reason(403, "platform-tenant.first_owner_actor_identity_required"))
-                .isEqualTo("invitation_invalid");
-        assertThat(DispatcherInvitationAcceptance.reason(409, "TENANT_NOT_PENDING_ACTIVATION"))
-                .isEqualTo("invitation_invalid");
-        assertThat(DispatcherInvitationAcceptance.reason(409, "FIRST_OWNER_INVITATION_EMAIL_MISMATCH"))
-                .isEqualTo("invitation_invalid");
-        assertThat(DispatcherInvitationAcceptance.reason(503, null)).isEqualTo("unavailable");
+    /** The tenant Owner's codes name their module (standard-link queue item 39, 39c, D263; 39g, D269). */
+    @ParameterizedTest
+    @CsvSource({
+        "409, platform-tenant.installation_quota_exceeded, invitation_quota",
+        "409, platform-tenant.first_owner_already_exists, invitation_taken",
+        "409, platform-tenant.tenant_not_pending_activation, invitation_taken",
+        "409, platform-tenant.first_owner_invitation_email_mismatch, invitation_mismatch",
+        "409, platform-tenant.first_owner_invitee_identity_not_eligible, invitation_not_eligible",
+        "409, platform-tenant.already_member, invitation_already_member",
+        "409, platform-tenant.tenant_not_in_use, invitation_tenant_closed",
+        "404, platform-tenant.first_owner_invitation_invalid, invitation_invalid",
+        "409, platform-tenant.first_owner_invitation_not_acceptable, invitation_invalid",
+        "403, platform-tenant.first_owner_actor_identity_required, invitation_invalid"
+    })
+    void theOwnersRefusalsKeepTheirReasons(int status, String code, String reason) {
+        assertThat(DispatcherInvitationAcceptance.reason(status, code)).isEqualTo(reason);
+    }
+
+    /** Only the tenant Owner knows that an invitation is no good. Somebody else's refusal passes, and the link still works. */
+    @ParameterizedTest
+    @CsvSource({
+        "401, endpoint.authentication_required", "403, endpoint.token_not_accepted", "409, persistence.lock_timeout",
+        "409, TENANT_NOT_PENDING_ACTIVATION", "429, endpoint.rate_limited", "400,", "500, platform.unknown",
+        "503, platform-tenant.anything", "503,"
+    })
+    void anAnswerThatSaysNothingAboutTheInvitationDoesNotCallItInvalid(int status, String code) {
+        assertThat(DispatcherInvitationAcceptance.reason(status, code)).isEqualTo("unavailable");
     }
 }

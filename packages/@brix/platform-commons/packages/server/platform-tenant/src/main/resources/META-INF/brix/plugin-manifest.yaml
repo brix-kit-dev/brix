@@ -288,8 +288,9 @@ internalContracts:
       # 2.0.0 (standard-link queue item 39, 39c, D267): the stable errors name their module. 2.1.0 (39g, D269): a
       # duplicate tenant code and an exhausted installation quota have codes of their own. 3.0.0 (convergence list point
       # 45x-14, D384): an invitation is looked up in its tenant only. 4.0.0 (multi-tenant list 1, point 2): a tenant's
-      # status has the blueprint's names. 5.0.0 (point 6): what follows an invitee's setup is this plugin's own matter.
-      contractVersion: 5.0.0
+      # status has the blueprint's names. 5.0.0 (point 6): what follows an invitee's setup is this plugin's own matter,
+      # and 6.0.0 (point 7): so is the acceptance of an invitation.
+      contractVersion: 6.0.0
       providerId: platform-tenant.internal.tenant-administration
       owner: platform-tenant
       # The operational endpoints that write through these methods have their results replayed: the runtime keeps each

@@ -420,7 +420,7 @@ public class IdentityProviderAutoConfiguration {
         };
     }
 
-    /** Accepts FIRST_OWNER invitations through the tenant Owner's own entry, over the loopback interface. */
+    /** Accepts invitations through the tenant Owner's own entry, over the loopback interface. */
     @Bean
     InvitationAcceptance identityProviderInvitationAcceptance(JwtIssuerCapability issuer,
                                                              IdentityProviderProperties properties,

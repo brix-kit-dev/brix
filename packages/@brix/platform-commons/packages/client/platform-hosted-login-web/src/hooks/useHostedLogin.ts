@@ -14,7 +14,7 @@ import type {
   LoginStepResponse,
 } from '../repositories/HostedLoginRepository';
 
-/** A login opened from a FIRST_OWNER invitation link; the token is `null` when the link had none. */
+/** A login opened from an invitation link; the token is `null` when the link had none. */
 export interface InvitationMode {
   readonly token: string | null;
 }
@@ -63,6 +63,12 @@ export function useHostedLogin(
   const invitationToken = invitationMode?.token ?? null;
 
   const apply = useCallback((response: LoginStepResponse) => {
+    if (inInvitation && response.error === 'step_expired') {
+      // A login from here on would be one without the invitation.
+      setStep('invitation-invalid');
+      setError('reopen_link');
+      return;
+    }
     if (response.invitation) {
       setInvitation(response.invitation);
       setIdentifier(response.invitation.inviteeEmail);
@@ -83,20 +89,20 @@ export function useHostedLogin(
       setOptions(response.options);
     }
     setError(response.error ?? null);
-  }, [navigate, origin]);
+  }, [navigate, origin, inInvitation]);
 
   useEffect(() => {
     let active = true;
     const load = async (): Promise<LoginStepResponse> => {
       const state = await repository.state();
-      if (!inInvitation || state.invitation) {
-        // A reload of an invitation page resumes the invitation the login session already holds.
+      if (!inInvitation) {
         return state.step ? state : { ...state, step: 'identify' };
       }
-      if (!invitationToken) {
-        return { step: 'invitation-invalid', error: 'invitation_invalid' };
+      if (invitationToken) {
+        return repository.openInvitation(invitationToken);
       }
-      return repository.openInvitation(invitationToken);
+      // A reload has no token any more and resumes the invitation that the login session holds.
+      return state.invitation ? state : { step: 'invitation-invalid', error: state.step ? 'reopen_link' : state.error };
     };
     load()
       .then((response) => {

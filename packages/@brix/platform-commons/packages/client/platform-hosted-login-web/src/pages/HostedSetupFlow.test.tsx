@@ -93,13 +93,13 @@ describe('HostedSetupFlow', () => {
     await click('Complete setup');
     expect(repo.complete).toHaveBeenCalledWith('123456');
     expect(await screen.findByText('Account setup complete')).toBeTruthy();
-    expect(screen.getByText(/We sent the tenant owner invitation/)).toBeTruthy();
+    expect(screen.getByText(/We sent the tenant invitation/)).toBeTruthy();
   });
 
   it('lays the setup out like the platform setup page, not like the sign-in card', async () => {
     renderSetup(setup());
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Complete Tenant Owner Setup' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Complete Account Setup' })).toBeTruthy();
     expect(screen.queryByText('BRIX FRAMEWORK')).toBeNull();
     const progress = screen.getByRole('list', { name: 'Setup progress' });
     expect(within(progress).getAllByRole('listitem').map((step) => [step.textContent, step.getAttribute('aria-current')]))
@@ -190,7 +190,7 @@ describe('HostedSetupFlow', () => {
     expect(screen.getByText('JBSW Y3DP EHPK 3PXP')).toBeTruthy();
   });
 
-  it('points the new tenant owner to the invitation email, with nothing to click', async () => {
+  it('points the invitee to the invitation email, with nothing to click', async () => {
     renderSetup(setup({
       state: vi.fn(async () => ({
         step: 'setup-done' as const, email: 'invitee@clinic.test', purpose: 'TENANT_FIRST_OWNER_SETUP',

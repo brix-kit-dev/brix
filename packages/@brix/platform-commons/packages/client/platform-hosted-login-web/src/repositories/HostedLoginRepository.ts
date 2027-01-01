@@ -17,10 +17,12 @@ export type LoginStepName =
   | 'invitation-invalid'
   | 'invitation-setup-required';
 
-/** The FIRST_OWNER invitation a login accepts, as the API shows it: no token, no tenant ID. */
+/** The invitation a login accepts, as the API shows it: no token, no tenant ID. */
 export interface InvitationSummary {
   readonly tenantName: string;
   readonly inviteeEmail: string;
+  /** A first owner takes the tenant over, a later member joins it. A kind that this page does not know reads as the second. */
+  readonly kind: 'FIRST_OWNER' | 'MEMBER';
 }
 
 /** A tenant to enter, offered with a one-time selection ticket (multi-tenant 5.1 §9.3). */
@@ -41,7 +43,7 @@ export interface LoginStepResponse {
 
 export interface HostedLoginRepository {
   state(): Promise<LoginStepResponse>;
-  /** Opens the login of a FIRST_OWNER invitation link; the token is sent this once. */
+  /** Opens the login of an invitation link; the token is sent this once. */
   openInvitation(token: string): Promise<LoginStepResponse>;
   identify(identifier: string): Promise<LoginStepResponse>;
   password(password: string): Promise<LoginStepResponse>;
@@ -125,7 +127,11 @@ export function createHostedLoginRepository(
 function readInvitation(value: unknown): InvitationSummary | undefined {
   const invitation = value as Record<string, unknown> | null | undefined;
   return typeof invitation?.tenantName === 'string' && typeof invitation.inviteeEmail === 'string'
-    ? { tenantName: invitation.tenantName, inviteeEmail: invitation.inviteeEmail }
+    ? {
+      tenantName: invitation.tenantName,
+      inviteeEmail: invitation.inviteeEmail,
+      kind: invitation.kind === 'FIRST_OWNER' ? 'FIRST_OWNER' : 'MEMBER',
+    }
     : undefined;
 }
 

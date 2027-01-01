@@ -32,7 +32,9 @@ public final class TenantMemberException extends BrixException {
         /** The tenant has sent no such invitation. */
         MEMBER_INVITATION_NOT_FOUND("platform-tenant.member_invitation_not_found", ErrorCategory.NOT_FOUND),
         /** The invitation has been accepted or revoked, or a later one has taken its place. */
-        MEMBER_INVITATION_NOT_PENDING("platform-tenant.member_invitation_not_pending", ErrorCategory.CONFLICT);
+        MEMBER_INVITATION_NOT_PENDING("platform-tenant.member_invitation_not_pending", ErrorCategory.CONFLICT),
+        /** The tenant takes nobody in: it is out of use, or has no first owner yet. */
+        TENANT_NOT_IN_USE("platform-tenant.tenant_not_in_use", ErrorCategory.CONFLICT);
 
         private final String wireCode;
         private final ErrorCategory category;

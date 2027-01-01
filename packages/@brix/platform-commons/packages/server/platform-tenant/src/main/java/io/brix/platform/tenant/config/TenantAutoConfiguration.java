@@ -289,14 +289,21 @@ public class TenantAutoConfiguration {
             FirstOwnerInviteeIdentitySetupCapability identities,
             FirstOwnerInvitationService firstOwners,
             ObjectProvider<NotificationCapability> notifications,
-            FirstOwnerInvitationProperties links) {
+            FirstOwnerInvitationProperties links,
+            IdGenerator idGenerator,
+            ObjectMapper objectMapper) {
         return new InviteeServiceImpl(
             persistence.repository(TenantInvitationRepository.class),
             persistence.repository(TenantRepository.class),
+            persistence.repository(TenantMemberRepository.class),
+            persistence.repository(BizUserProfileRepository.class),
+            persistence.repository(TenantAuditLogRepository.class),
             identities,
             firstOwners,
             Optional.ofNullable(notifications.getIfAvailable()),
-            links.getInviteBaseUrl());
+            links.getInviteBaseUrl(),
+            idGenerator,
+            objectMapper);
     }
 
     /**

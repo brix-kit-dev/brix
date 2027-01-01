@@ -27,7 +27,7 @@ import io.runtime.sdk.capability.TenantAccessCapability.TenantMembershipRecord;
  * <p>The callers are trusted L2C and platform code (the hosted login, the BFF, token issuance and
  * validation); the capability is never visible to business plugins (§6.3). A call that names
  * a tenant reaches that tenant only. Listing an identity's memberships is login-time discovery
- * and resolving a FIRST_OWNER invitation by its token is invitation resolution, the two
+ * and resolving an invitation by the token of its link is invitation resolution, the two
  * registered policies this capability uses. Any other call gets no tenant scope, a discovery
  * without its context included, so the persistence adapter refuses its tenant data.</p>
  *
@@ -75,6 +75,7 @@ public final class TenantAccessBoundary {
                     ? TenantScope.policy(TenantAccessPolicy.LOGIN_TENANT_DISCOVERY, identityId)
                     : TenantScope.none();
             case "findPendingFirstOwnerInvitation":
+            case "findPendingInvitation":
                 return TenantScope.policy(TenantAccessPolicy.FIRST_OWNER_INVITATION_RESOLUTION, null);
             case "findMembership":
                 return arity == 2 ? tenant(args[1]) : TenantScope.none();

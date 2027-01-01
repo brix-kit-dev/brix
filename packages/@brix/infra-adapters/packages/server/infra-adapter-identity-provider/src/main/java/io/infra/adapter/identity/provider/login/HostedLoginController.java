@@ -34,6 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 import io.infra.adapter.identity.provider.IdentityProviderProperties;
+import io.infra.adapter.identity.provider.authorization.ConsoleClient;
 import io.infra.adapter.identity.provider.authorization.HostedLoginAuthentication;
 import io.infra.adapter.identity.provider.support.CallerSource;
 import io.infra.adapter.identity.provider.support.EncryptedStateStore;
@@ -46,7 +47,8 @@ import io.runtime.sdk.capability.TenantAccessCapability.DiscoveryContext;
 import io.runtime.sdk.capability.IdentityAccountCapability.IdentityRecord;
 import io.runtime.sdk.capability.PasswordCapability;
 import io.runtime.sdk.capability.TenantAccessCapability;
-import io.runtime.sdk.capability.TenantAccessCapability.FirstOwnerInvitationRecord;
+import io.runtime.sdk.capability.TenantAccessCapability.InvitationKind;
+import io.runtime.sdk.capability.TenantAccessCapability.PendingInvitationRecord;
 import io.runtime.sdk.capability.TenantAccessCapability.TenantMembershipRecord;
 
 /**
@@ -67,9 +69,9 @@ import io.runtime.sdk.capability.TenantAccessCapability.TenantMembershipRecord;
  * that, its browser keeps ({@link LoginCookie}), so that callers nobody knows take no memory. After
  * the last step the browser continues the authorization request, which returns a code to the BFF.</p>
  *
- * <p>A FIRST_OWNER invitation link opens the same steps for the invited email
+ * <p>An invitation link, a first owner's or a later member's, opens the same steps for the invited email
  * ({@code BRX-IA-ONBOARD-002}); after both factors the tenant Owner's acceptance entry accepts the
- * invitation, and the login completes in the tenant it activated, so the invitee lands in the
+ * invitation, and the login completes in the tenant that has invited, so the invitee lands in the
  * console without signing in again.</p>
  *
  * @since 3.2.0
@@ -81,6 +83,8 @@ public class HostedLoginController {
     static final String TRANSACTION = HostedLoginController.class.getName() + ".TRANSACTION";
     private static final Logger audit = LoggerFactory.getLogger("brix.identity.audit");
     private static final String AUTHORIZE_PATH = "/oauth2/authorize";
+    /** Where a new login goes on: a session that the browser has may be in another tenant, or somebody else's. */
+    private static final String NEW_CONSOLE_SESSION = ConsoleClient.TENANT.bffPath() + "/login";
     private static final String ACTIVE = "ACTIVE";
     private static final int MAX_IDENTIFIER_LENGTH = 254;
 
@@ -94,6 +98,7 @@ public class HostedLoginController {
     static final String STEP_MFA_SETUP_REQUIRED = "mfa-setup-required";
     static final String STEP_INVITATION_INVALID = "invitation-invalid";
     static final String STEP_INVITATION_SETUP_REQUIRED = "invitation-setup-required";
+    static final String INVITATION_NOT_ELIGIBLE = "invitation_not_eligible";
     private static final String PENDING_SETUP = "PENDING_SETUP";
     private static final int MAX_TOKEN_LENGTH = 512;
     private static final Predicate<Boolean> WRONG = right -> !right;
@@ -144,10 +149,13 @@ public class HostedLoginController {
     @GetMapping("/state")
     public LoginStep state(HttpServletRequest request, HttpServletResponse response) {
         Authentication current = contextHolder.getContext().getAuthentication();
-        if (current instanceof HostedLoginAuthentication login && !revocations.isRevoked(login.getSid())) {
-            return new LoginStep(STEP_DONE, csrf(request), continueUrl(request, response), null, null);
-        }
         Optional<LoginTransaction> tx = transaction(request);
+        // An invitation that is being accepted comes before the login that the browser has.
+        boolean accepting = tx.isPresent() && tx.get().invitation() != null;
+        if (!accepting && current instanceof HostedLoginAuthentication login && !revocations.isRevoked(login.getSid())) {
+            return new LoginStep(STEP_DONE, csrf(request),
+                    continueUrl(request, response, properties.getTenantConsole().getAppPath()), null, null);
+        }
         if (tx.isPresent() && STEP_SELECT_TENANT.equals(tx.get().step())) {
             // A reload gets fresh tickets; the earlier ones stop working.
             return new LoginStep(STEP_SELECT_TENANT, csrf(request), null, null, options(tx.get(), request));
@@ -157,7 +165,7 @@ public class HostedLoginController {
     }
 
     /**
-     * Opens the login of a FIRST_OWNER invitation link (identity-auth {@code BRX-IA-ONBOARD-002}).
+     * Opens the login of an invitation link (identity-auth {@code BRX-IA-ONBOARD-002}).
      * The page sends the token it read from the link's fragment once; the identifier is the invited
      * email. An invitation that can no longer be accepted ends here, before any credential is
      * asked for. Acceptance itself happens after both factors, in the tenant Owner.
@@ -169,10 +177,13 @@ public class HostedLoginController {
         if (token == null || token.isEmpty() || token.length() > MAX_TOKEN_LENGTH) {
             return reply(HttpStatus.BAD_REQUEST, STEP_INVITATION_INVALID, "invitation_invalid");
         }
-        if (!invitationLookups.tryAcquire("invitation|" + CallerSource.of(request))) {
+        // Only a link that opens nothing counts: the people of an office share one address.
+        Optional<SourceRateLimiter.Place> place = invitationLookups.take("invitation|" + CallerSource.of(request));
+        if (place.isEmpty()) {
             return reply(HttpStatus.TOO_MANY_REQUESTS, STEP_INVITATION_INVALID, "too_many_attempts");
         }
-        Optional<FirstOwnerInvitationRecord> found = tenants.findPendingFirstOwnerInvitation(token);
+        Optional<PendingInvitationRecord> found =
+                place.get().judge(() -> tenants.findPendingInvitation(token), Optional::isEmpty);
         String identifier = found.map(invitation -> normalize(invitation.inviteeEmail())).orElse(null);
         if (identifier == null) {
             audit.info("event=identity.invitation.invalid source={}", request.getRemoteAddr());
@@ -182,10 +193,15 @@ public class HostedLoginController {
         if (!invitationLookups.tryAcquire("link|" + Secrets.sha256(token))) {
             return reply(HttpStatus.TOO_MANY_REQUESTS, STEP_INVITATION_INVALID, "too_many_attempts");
         }
-        FirstOwnerInvitationRecord invitation = found.get();
-        InvitationSummary summary = new InvitationSummary(invitation.tenantName(), identifier);
+        PendingInvitationRecord invitation = found.get();
+        InvitationSummary summary = new InvitationSummary(invitation.tenantName(), identifier, invitation.kind());
         Optional<IdentityRecord> identity = identities.findIdentityByEmail(identifier);
         LoginCookie.IDENTIFIER.clear(response);
+        if (identity.isPresent() && identities.findActivePlatformAdmin(identity.get().id()).isPresent()) {
+            // Nobody sent them a setup, and the tenant Owner would refuse them (super-admin BRX-SA-TENANT-002).
+            endTransaction(request);
+            return reply(HttpStatus.CONFLICT, STEP_INVITATION_INVALID, INVITATION_NOT_ELIGIBLE);
+        }
         if (identity.isEmpty() || setsUpFirst(identity.get())) {
             // The invitee sets the account up first; completing that setup sends the link anew.
             endTransaction(request);
@@ -193,7 +209,7 @@ public class HostedLoginController {
         }
         request.getSession().setAttribute(TRANSACTION, new LoginTransaction(identifier, identity.get().id(),
                 clock.instant(), STEP_PASSWORD,
-                new LoginTransaction.Invitation(token, invitation.tenantId(), invitation.tenantName())));
+                new LoginTransaction.Invitation(token, invitation.tenantId(), invitation.tenantName(), invitation.kind())));
         audit.info("event=identity.invitation.opened identity={} tenant={}", identity.get().id(), invitation.tenantId());
         return ResponseEntity.ok(new LoginStep(STEP_PASSWORD, null, null, null, null, summary));
     }
@@ -366,12 +382,12 @@ public class HostedLoginController {
         contexts.saveContext(context, request, response);
         audit.info("event=identity.login.succeeded identity={} tenant={} acr={} source={}",
                 identity.id(), membership.tenantId(), authentication.getAcr(), request.getRemoteAddr());
-        return new LoginStep(STEP_DONE, null, continueUrl(request, response), null, null);
+        return new LoginStep(STEP_DONE, null, continueUrl(request, response, NEW_CONSOLE_SESSION), null, null);
     }
 
     /**
      * Accepts the invitation of this login through the tenant Owner and completes the login in the
-     * tenant it activated. A refused invitation ends the login: the page asks for the link anew.
+     * tenant that has invited. A refused invitation ends the login: the page asks for the link anew.
      */
     private ResponseEntity<LoginStep> acceptInvitation(LoginTransaction tx, IdentityRecord identity,
                                                        HttpServletRequest request, HttpServletResponse response) {
@@ -389,8 +405,7 @@ public class HostedLoginController {
         if (membership.isEmpty()) {
             // Accepted, but the new context cannot be read yet; a regular login finds it.
             request.getSession().removeAttribute(TRANSACTION);
-            return ResponseEntity.ok(new LoginStep(STEP_DONE, null,
-                    issuer + properties.getTenantConsole().getAppPath(), null, null));
+            return ResponseEntity.ok(new LoginStep(STEP_DONE, null, issuer + NEW_CONSOLE_SESSION, null, null));
         }
         return ResponseEntity.ok(complete(tx, identity, membership.get(), request, response));
     }
@@ -491,11 +506,11 @@ public class HostedLoginController {
         return Secrets.sha256(tx.identifier()) + "|" + CallerSource.of(request);
     }
 
-    /** The authorization request to continue, or the console when there is none. */
-    private String continueUrl(HttpServletRequest request, HttpServletResponse response) {
+    /** The authorization request to continue, or that path of this origin when there is none. */
+    private String continueUrl(HttpServletRequest request, HttpServletResponse response, String otherwise) {
         Optional<String> query = LoginCookie.REQUEST.read(request);
         if (query.isEmpty()) {
-            return issuer + properties.getTenantConsole().getAppPath();
+            return issuer + otherwise;
         }
         LoginCookie.REQUEST.clear(response);
         return issuer + AUTHORIZE_PATH + "?" + query.get();
@@ -524,7 +539,8 @@ public class HostedLoginController {
     }
 
     private static InvitationSummary summary(LoginTransaction tx) {
-        return tx.invitation() == null ? null : new InvitationSummary(tx.invitation().tenantName(), tx.identifier());
+        return tx.invitation() == null ? null : new InvitationSummary(tx.invitation().tenantName(), tx.identifier(),
+                tx.invitation().kind());
     }
 
     private record Attempt(IdentityRecord identity, boolean right) {
@@ -541,7 +557,7 @@ public class HostedLoginController {
     }
 
     /** The invitation a login accepts, as the page shows it: no token, no tenant ID. */
-    public record InvitationSummary(String tenantName, String inviteeEmail) {
+    public record InvitationSummary(String tenantName, String inviteeEmail, InvitationKind kind) {
     }
 
     public record InvitationRequest(String token) {
