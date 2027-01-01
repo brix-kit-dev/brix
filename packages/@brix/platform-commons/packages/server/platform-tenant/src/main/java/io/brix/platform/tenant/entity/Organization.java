@@ -226,23 +226,6 @@ public class Organization {
     }
 
     /**
-     * Deactivates this organization.
-     *
-     * <p><b>Note:</b> Consider what happens to child organizations
-     * and data owned by this org before deactivating.
-     */
-    public void deactivate() {
-        this.status = MemberStatus.INACTIVE;
-    }
-
-    /**
-     * Activates this organization.
-     */
-    public void activate() {
-        this.status = MemberStatus.ACTIVE;
-    }
-
-    /**
      * Moves this organization to a new parent.
      *
      * <p><b>Warning:</b> Ensure the new parent is from the same tenant.

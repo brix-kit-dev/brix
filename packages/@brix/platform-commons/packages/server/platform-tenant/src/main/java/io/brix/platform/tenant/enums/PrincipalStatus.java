@@ -19,9 +19,6 @@ package io.brix.platform.tenant.enums;
  * Principal Status Enumeration (Subject/C-side lifecycle states).
  *
  * <p>Defines the lifecycle status of a principal within a tenant context.
- * Unlike {@link MemberStatus} which has 5 states for Actor governance,
- * PrincipalStatus uses a simpler 3-state model appropriate for
- * Subject relationships.
  *
  * <h3>State Transition Diagram</h3>
  * <pre>

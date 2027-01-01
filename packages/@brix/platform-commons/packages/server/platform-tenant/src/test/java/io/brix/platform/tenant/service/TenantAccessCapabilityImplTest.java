@@ -8,6 +8,7 @@ package io.brix.platform.tenant.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -52,7 +53,7 @@ class TenantAccessCapabilityImplTest {
         TenantMember member = member();
         when(members.findByContextId(CONTEXT)).thenReturn(Optional.of(member));
         when(members.findByTenantIdAndIdentityId(7L, 5L)).thenReturn(Optional.of(member));
-        when(tenants.findById(7L)).thenReturn(Optional.of(tenant()));
+        when(tenants.findById(any())).thenReturn(Optional.of(tenant()));
 
         var membership = capability.findMembershipByContext(7L, CONTEXT.toString()).orElseThrow();
 
@@ -66,7 +67,7 @@ class TenantAccessCapabilityImplTest {
     void aSubjectContextResolvesOnlyInsideItsOwnTenant() {
         TenantPrincipal principal = principal();
         when(principals.findByContextId(CONTEXT)).thenReturn(Optional.of(principal));
-        when(tenants.findById(7L)).thenReturn(Optional.of(tenant()));
+        when(tenants.findById(any())).thenReturn(Optional.of(tenant()));
 
         assertEquals(Optional.of(new TenantPrincipalRecord(9L, 7L, "acme", "Acme", 5L, "CUSTOMER", "Customer", "ACTIVE",
                 null, CONTEXT.toString(), 3L)), capability.findPrincipalshipByContext(7L, CONTEXT.toString()));
@@ -85,6 +86,24 @@ class TenantAccessCapabilityImplTest {
         for (PrincipalStatus status : EnumSet.complementOf(EnumSet.of(PrincipalStatus.ACTIVE))) {
             principal.setStatus(status);
             assertTrue(capability.findPrincipalshipByContext(7L, CONTEXT.toString()).isEmpty(), status.name());
+        }
+    }
+
+    /** A session ends with its tenant: every call looks its context up again (multi-tenant §8.1). */
+    @Test
+    void aContextOfATenantOutOfUseIsNotFound() {
+        Tenant tenant = tenant();
+        when(members.findByContextId(CONTEXT)).thenReturn(Optional.of(member()));
+        when(members.findByTenantIdAndIdentityId(7L, 5L)).thenReturn(Optional.of(member()));
+        when(principals.findByContextId(CONTEXT)).thenReturn(Optional.of(principal()));
+        when(tenants.findById(7L)).thenReturn(Optional.of(tenant));
+
+        for (TenantStatus status : TenantStatus.values()) {
+            tenant.setStatus(status);
+            boolean inUse = List.of("ACTIVE", "TRIAL").contains(status.name());
+            assertEquals(inUse, capability.findMembershipByContext(7L, CONTEXT.toString()).isPresent(), status.name());
+            assertEquals(inUse, capability.findMembership(5L, 7L).isPresent(), status.name());
+            assertEquals(inUse, capability.findPrincipalshipByContext(7L, CONTEXT.toString()).isPresent(), status.name());
         }
     }
 

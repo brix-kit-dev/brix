@@ -53,14 +53,6 @@ import jakarta.persistence.UniqueConstraint;
  *   <li><b>status:</b> Tenant lifecycle status</li>
  * </ul>
  *
- * <h3>Lifecycle States</h3>
- * <ul>
- *   <li>PENDING_ACTIVATION → Initial state after creation</li>
- *   <li>ACTIVE → Normal operational state</li>
- *   <li>SUSPENDED → Temporarily disabled</li>
- *   <li>TERMINATED → Permanently deleted</li>
- * </ul>
- *
  * @author Brix Platform Team
  * @since 3.1.0
  * @see TenantStatus
@@ -317,12 +309,12 @@ public class Tenant {
     // ========================================================================
 
     /**
-     * Checks if the tenant is active and operational.
+     * Whether the tenant is in use: its members get in, and it takes a place in the installation's quota.
      *
-     * @return true if tenant status is ACTIVE
+     * @return true if the tenant is in use
      */
-    public boolean isActive() {
-        return status == TenantStatus.ACTIVE;
+    public boolean isInUse() {
+        return status != null && status.isInUse();
     }
 
     /**
@@ -349,29 +341,17 @@ public class Tenant {
     }
 
     /**
-     * Suspends the tenant.
+     * Takes the tenant out of use.
      *
-     * @throws IllegalStateException if tenant is not active
+     * @throws IllegalStateException if the tenant is not in use
      */
-    public void suspend() {
-        if (status != TenantStatus.ACTIVE) {
+    public void disable() {
+        if (!isInUse()) {
             throw new IllegalStateException(
-                "Can only suspend active tenants, current status: " + status
+                "Can only disable a tenant in use, current status: " + status
             );
         }
-        this.status = TenantStatus.SUSPENDED;
-    }
-
-    /**
-     * Terminates the tenant permanently.
-     *
-     * <p><b>Warning:</b> This is irreversible.
-     */
-    public void terminate() {
-        if (status == TenantStatus.TERMINATED) {
-            return; // Already terminated
-        }
-        this.status = TenantStatus.TERMINATED;
+        this.status = TenantStatus.DISABLED;
     }
 
     // ========================================================================

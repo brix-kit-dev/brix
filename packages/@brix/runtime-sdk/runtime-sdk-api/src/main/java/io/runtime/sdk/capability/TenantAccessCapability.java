@@ -33,7 +33,7 @@ public interface TenantAccessCapability {
      *
      * @param identityId authenticated identity
      * @param context where the discovery comes from, never {@code null}
-     * @return the identity's memberships
+     * @return the identity's active memberships, in tenants that are in use
      * @since 3.3.0
      */
     List<TenantMembershipRecord> getActiveMemberships(Long identityId, DiscoveryContext context);
@@ -75,7 +75,7 @@ public interface TenantAccessCapability {
      *
      * @param identityId identity of the member
      * @param tenantId tenant to look in
-     * @return the active membership, when there is one in that tenant
+     * @return the active membership, when there is one in that tenant and the tenant is in use
      */
     Optional<TenantMembershipRecord> findMembership(Long identityId, Long tenantId);
 
@@ -85,7 +85,9 @@ public interface TenantAccessCapability {
      *
      * @param tenantId tenant the context belongs to
      * @param contextId stable context id
-     * @return the active membership, when the context belongs to that tenant
+     * @return the active membership, when the context belongs to that tenant and the tenant is in use. The check of
+     *     every access token of staff asks here (multi-tenant §8.1), so a member or a tenant out of use is kept out
+     *     from the next call on. Look it up each time: an answer that is kept keeps them in
      * @since 3.3.0
      */
     @Since("3.3.0")
@@ -96,7 +98,7 @@ public interface TenantAccessCapability {
      *
      * @param tenantId tenant the context belongs to
      * @param contextId stable context id
-     * @return the active principalship, when the context belongs to that tenant
+     * @return the active principalship, when the context belongs to that tenant and the tenant is in use
      * @since 3.3.0
      */
     @Since("3.3.0")

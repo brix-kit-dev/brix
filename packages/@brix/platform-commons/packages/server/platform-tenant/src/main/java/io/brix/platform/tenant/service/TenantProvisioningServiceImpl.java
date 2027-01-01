@@ -227,114 +227,42 @@ public class TenantProvisioningServiceImpl implements TenantProvisioningService 
     }
 
     /**
-     * Suspends an active tenant.
+     * {@inheritDoc}
      *
-     * <h4>Implementation Details</h4>
-     * <p>This method:
-     * <ol>
-     *   <li>Validates the tenant ID is not null</li>
-     *   <li>Locks the tenant's row and loads it, before the installation quota</li>
-     *   <li>Delegates to {@link Tenant#suspend()} for state transition</li>
-     *   <li>Persists the updated tenant</li>
-     * </ol>
-     *
-     * <h4>State Transition</h4>
-     * <p>The {@code suspend()} method on Tenant entity enforces that only
-     * ACTIVE tenants can be suspended. Other states will throw exception.
-     *
-     * @param tenantId the ID of the tenant to suspend
+     * <p>Locks the tenant's row before it loads it, and the installation quota after it.
      */
     @Override
-    public void suspendTenant(Long tenantId) {
-        if (tenantId == null) {
-            throw new IllegalArgumentException("Tenant ID cannot be null");
-        }
-
-        log.info("Suspending tenant: id={}", tenantId);
-
-        Tenant tenant = tenantRepository.findByIdForUpdate(tenantId)
-            .orElseThrow(() -> new IllegalArgumentException("Tenant not found: " + tenantId));
-
-        TenantStatus previousStatus = tenant.getStatus();
-
-        // Delegate state transition to entity - enforces business rules
-        tenant.suspend();
-
-        if (previousStatus == TenantStatus.ACTIVE) {
-            releaseInstallationTenantSlot();
-        }
-
+    public void disableTenant(Long tenantId) {
+        Tenant tenant = locked(tenantId);
+        tenant.disable();
+        releaseInstallationTenantSlot();
         tenantRepository.save(tenant);
-        log.info("Tenant suspended successfully: id={}, code={}", tenantId, tenant.getCode());
+        log.info("Tenant disabled: id={}, code={}", tenantId, tenant.getCode());
     }
 
     /**
-     * Activates a tenant.
+     * {@inheritDoc}
      *
-     * <h4>Implementation Details</h4>
-     * <p>This method:
-     * <ol>
-     *   <li>Validates the tenant ID is not null</li>
-     *   <li>Locks the tenant's row and loads it, before the installation quota</li>
-     *   <li>Delegates to {@link Tenant#activate()} for state transition</li>
-     *   <li>Persists the updated tenant</li>
-     * </ol>
-     *
-     * <h4>State Transition</h4>
-     * <p>The {@code activate()} method on Tenant entity enforces that only
-     * PENDING_ACTIVATION or SUSPENDED tenants can be activated.
-     * TERMINATED tenants cannot be reactivated.
-     *
-     * @param tenantId the ID of the tenant to activate
+     * <p>Locks the tenant's row before it loads it, and the installation quota after it.
      */
     @Override
     public void activateTenant(Long tenantId) {
-        if (tenantId == null) {
-            throw new IllegalArgumentException("Tenant ID cannot be null");
-        }
-
-        log.info("Activating tenant: id={}", tenantId);
-
-        Tenant tenant = tenantRepository.findByIdForUpdate(tenantId)
-            .orElseThrow(() -> new IllegalArgumentException("Tenant not found: " + tenantId));
-
-        TenantStatus previousStatus = tenant.getStatus();
-
-        if (!tenant.canBeActivated()) {
-            tenant.activate();
-        }
-
-        if (previousStatus != TenantStatus.ACTIVE) {
+        Tenant tenant = locked(tenantId);
+        if (tenant.canBeActivated()) {
             reserveInstallationTenantSlot();
         }
-
-        // Delegate state transition to entity - enforces business rules
+        // Refuses a tenant that cannot be activated, which has taken no place in the quota then.
         tenant.activate();
-
         tenantRepository.save(tenant);
-        log.info("Tenant activated successfully: id={}, code={}", tenantId, tenant.getCode());
+        log.info("Tenant activated: id={}, code={}", tenantId, tenant.getCode());
     }
 
-    @Override
-    public void terminateTenant(Long tenantId) {
+    private Tenant locked(Long tenantId) {
         if (tenantId == null) {
             throw new IllegalArgumentException("Tenant ID cannot be null");
         }
-
-        log.info("Terminating tenant: id={}", tenantId);
-
-        Tenant tenant = tenantRepository.findByIdForUpdate(tenantId)
+        return tenantRepository.findByIdForUpdate(tenantId)
             .orElseThrow(() -> new IllegalArgumentException("Tenant not found: " + tenantId));
-
-        TenantStatus previousStatus = tenant.getStatus();
-        tenant.terminate();
-
-        if (previousStatus == TenantStatus.ACTIVE) {
-            releaseInstallationTenantSlot();
-        }
-
-        tenantRepository.save(tenant);
-        log.info("Tenant terminated successfully: id={}, code={}", tenantId, tenant.getCode());
     }
 
     private void reserveInstallationTenantSlot() {

@@ -126,23 +126,22 @@ export type PlatformAuditAction =
 
 export const PLATFORM_TENANT_STATUS = Object.freeze({
   PENDING_ACTIVATION: 'PENDING_ACTIVATION',
+  TRIAL: 'TRIAL',
   ACTIVE: 'ACTIVE',
-  SUSPENDED: 'SUSPENDED',
-  TERMINATED: 'TERMINATED',
+  DISABLED: 'DISABLED',
+  ARCHIVED: 'ARCHIVED',
+  DELETED: 'DELETED',
 } as const);
 
 export type PlatformTenantStatus =
   (typeof PLATFORM_TENANT_STATUS)[keyof typeof PLATFORM_TENANT_STATUS];
 
 /**
- * Statuses that an operator may legally transition TO via the Platform API.
- * SSOT §6 endpoint #10: PATCH `/api/platform/tenants/{id}/status`.
- *
- * `PENDING_ACTIVATION` is excluded — it is set only at provisioning time.
- * `TERMINATED` is excluded from the MVP (irreversible — out of scope).
+ * Statuses that the console offers an operator to change a tenant to.
+ * SSOT §6 endpoint #10: PATCH `/api/platform/tenants/{id}/status`, which the backend does not have yet.
  */
 export const PLATFORM_TENANT_TRANSITIONABLE_STATUS: readonly PlatformTenantStatus[] =
-  Object.freeze([PLATFORM_TENANT_STATUS.ACTIVE, PLATFORM_TENANT_STATUS.SUSPENDED]);
+  Object.freeze([PLATFORM_TENANT_STATUS.ACTIVE, PLATFORM_TENANT_STATUS.DISABLED]);
 
 /* ======================================================================== *
  * Admin Status

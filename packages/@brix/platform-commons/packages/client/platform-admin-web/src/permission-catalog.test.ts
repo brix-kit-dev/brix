@@ -2,7 +2,12 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { PLATFORM_ADMIN_PERMISSIONS, PLATFORM_AUDIT_ACTIONS, PLATFORM_ROLE_CODE } from './constants';
+import {
+  PLATFORM_ADMIN_PERMISSIONS,
+  PLATFORM_AUDIT_ACTIONS,
+  PLATFORM_ROLE_CODE,
+  PLATFORM_TENANT_STATUS,
+} from './constants';
 import { PLATFORM_ADMIN_UI_MANIFEST, type PlatformAdminMenuDeclaration } from './ui-manifest';
 
 /*
@@ -10,7 +15,8 @@ import { PLATFORM_ADMIN_UI_MANIFEST, type PlatformAdminMenuDeclaration } from '.
  * (io.brix.platform.auth.api.PermissionCode and RoleCode; super-admin BRX-SA-AUTH-006). This console mirrors them in
  * constants.ts, so this test reads the Java sources and compares (standard-link plan queue item 18, D160). CI runs it
  * in Architecture Check's "Platform console architecture test" job. The audit actions are mirrored the same way, from
- * platform-audit-api's PlatformAuditActions.
+ * platform-audit-api's PlatformAuditActions. The statuses of a tenant are platform-tenant's, and the two front-end SDKs
+ * mirror them as well, in a type that only a reading of their sources can compare.
  */
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const packageDir = dirname(srcDir);
@@ -21,6 +27,10 @@ const platformPermissionsSource = join(
 const auditActionsSource = join(
   serverDir, 'platform-audit', 'platform-audit-api', 'src', 'main', 'java', 'io', 'brix', 'platform', 'audit', 'api',
   'PlatformAuditActions.java');
+const tenantStatusSource = join(
+  serverDir, 'platform-tenant', 'src', 'main', 'java', 'io', 'brix', 'platform', 'tenant', 'enums',
+  'TenantStatus.java');
+const sdkDir = join(packageDir, '..', '..', '..', '..', 'runtime-sdk');
 
 /** A Java class's `public static final String NAME = "value";` constants, by name. */
 function javaConstants(file: string): Record<string, string> {
@@ -91,6 +101,22 @@ describe('platform permission catalog', () => {
         .filter(({ line }) => /['"`]platform:[a-z-]+:[a-z-]+/.test(line))
         .map(({ at }) => at));
     expect(bare).toEqual([]);
+  });
+});
+
+describe('the statuses of a tenant', () => {
+  const statuses = [...readFileSync(tenantStatusSource, 'utf8').matchAll(/^ {4}([A-Z_]+)[,;]$/gm)]
+    .map(match => match[1]);
+
+  it('have the same names in this console as in platform-tenant', () => {
+    expect(statuses).toContain('ACTIVE');
+    expect(PLATFORM_TENANT_STATUS).toEqual(Object.fromEntries(statuses.map(name => [name, name])));
+  });
+
+  it.each(['runtime-sdk-api-web', 'runtime-sdk-api-mobile'])('have the same names in %s', sdk => {
+    const source = readFileSync(join(sdkDir, sdk, 'src', 'types', 'tenant.ts'), 'utf8');
+    const type = /export type TenantStatus =([^;]*);/.exec(source)?.[1] ?? '';
+    expect([...type.matchAll(/'([A-Z_]+)'/g)].map(match => match[1])).toEqual(statuses);
   });
 });
 

@@ -71,22 +71,22 @@ describe('PlatformTenantListPage tenant lifecycle actions', () => {
       canOpenTenantStatusUpdate(tenant(PLATFORM_TENANT_STATUS.ACTIVE), true),
     ).toBe(true);
     expect(
-      canOpenTenantStatusUpdate(tenant(PLATFORM_TENANT_STATUS.SUSPENDED), true),
+      canOpenTenantStatusUpdate(tenant(PLATFORM_TENANT_STATUS.DISABLED), true),
     ).toBe(true);
     expect(
-      canOpenTenantStatusUpdate(tenant(PLATFORM_TENANT_STATUS.TERMINATED), true),
+      canOpenTenantStatusUpdate(tenant(PLATFORM_TENANT_STATUS.DELETED), true),
     ).toBe(false);
   });
 
-  it('keeps operator status changes to the active suspended cycle', () => {
+  it('keeps operator status changes to taking a tenant out of use and back', () => {
     expect(
       getTenantStatusTransitionTargets(PLATFORM_TENANT_STATUS.PENDING_ACTIVATION),
     ).toEqual([]);
     expect(getTenantStatusTransitionTargets(PLATFORM_TENANT_STATUS.ACTIVE)).toEqual([
-      PLATFORM_TENANT_STATUS.SUSPENDED,
+      PLATFORM_TENANT_STATUS.DISABLED,
     ]);
     expect(
-      getTenantStatusTransitionTargets(PLATFORM_TENANT_STATUS.SUSPENDED),
+      getTenantStatusTransitionTargets(PLATFORM_TENANT_STATUS.DISABLED),
     ).toEqual([PLATFORM_TENANT_STATUS.ACTIVE]);
   });
 });

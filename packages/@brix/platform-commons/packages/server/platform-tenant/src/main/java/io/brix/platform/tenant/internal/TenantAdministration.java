@@ -33,9 +33,11 @@ public interface TenantAdministration {
      * tenant slot left with {@code platform-tenant.installation_quota_exceeded}, as 2.0.0 promised; they were an
      * {@code IllegalStateException} and a {@code QuotaExceededException} (root BRX-RS-CAP-019). 3.0.0 (Major,
      * convergence list point 45x-14, D384): an invitation is looked up in its tenant only; the lookup by a bare id,
-     * for which the runtime bound no tenant and which it so refused, is gone. No method has a default any more.
+     * for which the runtime bound no tenant and which it so refused, is gone. No method has a default any more. 4.0.0
+     * (Major, multi-tenant list 1, point 2): a tenant's status is a name of the multi-tenant blueprint (§1.2) in the
+     * views and in the filter of {@link #listTenants}; {@code SUSPENDED} and {@code TERMINATED} are gone.
      */
-    String CONTRACT_VERSION = "3.0.0";
+    String CONTRACT_VERSION = "4.0.0";
 
     /**
      * Creates a pending tenant without creating a member, profile, or quota usage.

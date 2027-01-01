@@ -6,7 +6,7 @@
 /**
  * @file UpdateTenantStatusDialog — change a tenant's lifecycle status.
  *
- * Client only offers operator-controlled transitions (ACTIVE ↔ SUSPENDED).
+ * Client only offers operator-controlled transitions (ACTIVE ↔ DISABLED).
  * PENDING_ACTIVATION is activated only by the FIRST_OWNER acceptance flow.
  */
 
@@ -35,8 +35,8 @@ export function getTenantStatusTransitionTargets(
 ): readonly PlatformTenantStatus[] {
   switch (status) {
     case PLATFORM_TENANT_STATUS.ACTIVE:
-      return [PLATFORM_TENANT_STATUS.SUSPENDED];
-    case PLATFORM_TENANT_STATUS.SUSPENDED:
+      return [PLATFORM_TENANT_STATUS.DISABLED];
+    case PLATFORM_TENANT_STATUS.DISABLED:
       return [PLATFORM_TENANT_STATUS.ACTIVE];
     default:
       return [];

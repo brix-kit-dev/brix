@@ -46,7 +46,7 @@ import jakarta.persistence.UniqueConstraint;
  * <ul>
  *   <li>One identity can be member of multiple tenants</li>
  *   <li>Each membership has its own role/type</li>
- *   <li>Membership can be independently activated/suspended</li>
+ *   <li>A member can be out of use here and active in another tenant</li>
  * </ul>
  *
  * <h3>Member Types</h3>
@@ -273,25 +273,6 @@ public class TenantMember implements Persistable<Long> {
             );
         }
         this.memberType = newType;
-    }
-
-    /**
-     * Suspends this membership.
-     */
-    public void suspend() {
-        this.status = MemberStatus.SUSPENDED;
-    }
-
-    /**
-     * Activates this membership.
-     */
-    public void activate() {
-        if (!status.canBeActivated() && status != MemberStatus.SUSPENDED) {
-            throw new IllegalStateException(
-                "Cannot activate membership in status: " + status
-            );
-        }
-        this.status = MemberStatus.ACTIVE;
     }
 
     // ========================================================================

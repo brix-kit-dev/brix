@@ -84,8 +84,9 @@ public class JwtValidator {
 
     /**
      * A validator checks every token with the identity and the tenant module, whose checks end a token before it
-     * expires: a new password, a member or a principal disabled (multi-tenant §8.1 item 5). Without either it is not
-     * built, so a host that verifies tokens without them does not start (convergence list point 45m-2).
+     * expires: a new password, a member or a principal disabled, a tenant out of use (multi-tenant §8.1 item 5).
+     * Without either it is not built, so a host that verifies tokens without them does not start (convergence list
+     * point 45m-2).
      *
      * @param properties JWT configuration
      * @param identityAccountCapability the identity module's token versions

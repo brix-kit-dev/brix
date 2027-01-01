@@ -117,22 +117,7 @@ public class TenantAccessCapabilityImpl implements TenantAccessCapability {
 
         List<TenantMembershipRecord> records = new ArrayList<>();
         for (TenantMember m : members) {
-            Tenant tenant = tenantMap.get(m.getTenantId());
-            if (tenant == null || !tenant.isActive()) {
-                continue; // 跳过已终止/暂停的租户
-            }
-            records.add(new TenantMembershipRecord(
-                    m.getId(),
-                    m.getTenantId(),
-                    tenant.getCode(),
-                    tenant.getName(),
-                    m.getIdentityId(),
-                    m.getMemberType().name(),
-                    m.getStatus().name(),
-                    m.getJoinedAt() != null ? m.getJoinedAt().toInstant() : null,
-                    m.getContextId() != null ? m.getContextId().toString() : null,
-                    m.getAuthzVersion() != null ? m.getAuthzVersion() : 1L
-            ));
+            membership(m, Optional.ofNullable(tenantMap.get(m.getTenantId()))).ifPresent(records::add);
         }
         return records;
     }
@@ -140,28 +125,14 @@ public class TenantAccessCapabilityImpl implements TenantAccessCapability {
     @Override
     public Optional<TenantMembershipRecord> findMembership(Long identityId, Long tenantId) {
         return unitOfWork.readOnly(() -> memberRepository.findByTenantIdAndIdentityId(tenantId, identityId)
-                .filter(TenantMember::isActive)
-                .map(m -> {
-                    Tenant tenant = tenantRepository.findById(tenantId).orElse(null);
-                    if (tenant == null) {
-                        return null;
-                    }
-                    return new TenantMembershipRecord(
-                            m.getId(), m.getTenantId(), tenant.getCode(), tenant.getName(),
-                            m.getIdentityId(), m.getMemberType().name(), m.getStatus().name(),
-                            m.getJoinedAt() != null ? m.getJoinedAt().toInstant() : null,
-                            m.getContextId() != null ? m.getContextId().toString() : null,
-                            m.getAuthzVersion() != null ? m.getAuthzVersion() : 1L
-                    );
-                }));
+                .flatMap(m -> membership(m, tenantRepository.findById(tenantId))));
     }
 
     @Override
     public Optional<TenantMembershipRecord> findMembershipByContext(Long tenantId, String contextId) {
         return parseUuid(contextId).flatMap(id -> unitOfWork.readOnly(() -> memberRepository.findByContextId(id)
-                .filter(TenantMember::isActive)
                 .filter(m -> m.getTenantId().equals(tenantId))
-                .flatMap(m -> findMembership(m.getIdentityId(), tenantId))));
+                .flatMap(m -> membership(m, tenantRepository.findById(tenantId)))));
     }
 
     @Override
@@ -169,13 +140,33 @@ public class TenantAccessCapabilityImpl implements TenantAccessCapability {
         return parseUuid(contextId).flatMap(id -> unitOfWork.readOnly(() -> principalRepository.findByContextId(id)
                 .filter(TenantPrincipal::isActive)
                 .filter(p -> p.getTenantId().equals(tenantId))
-                .flatMap(p -> tenantRepository.findById(tenantId).map(tenant -> new TenantPrincipalRecord(
+                .flatMap(p -> tenantRepository.findById(tenantId).filter(Tenant::isInUse)
+                        .map(tenant -> new TenantPrincipalRecord(
                         p.getId(), p.getTenantId(), tenant.getCode(), tenant.getName(),
                         p.getIdentityId(), p.getPrincipalType().name(), p.getDisplayName(),
                         p.getStatus().name(),
                         p.getLastAccessAt() != null ? p.getLastAccessAt().toInstant() : null,
                         p.getContextId() != null ? p.getContextId().toString() : null,
                         p.getAuthzVersion() != null ? p.getAuthzVersion() : 1L)))));
+    }
+
+    /**
+     * The one place that judges whether a member gets into their tenant: an active member, of a tenant in use. The
+     * login, the choice of a tenant, a switch, the renewal of a session and the check of every token all ask here
+     * (multi-tenant §6.3, §8.1), so a member or a tenant out of use is kept out from the next call on.
+     */
+    private static Optional<TenantMembershipRecord> membership(TenantMember m, Optional<Tenant> itsTenant) {
+        return itsTenant.filter(tenant -> m.isActive() && tenant.isInUse()).map(tenant -> new TenantMembershipRecord(
+                m.getId(),
+                m.getTenantId(),
+                tenant.getCode(),
+                tenant.getName(),
+                m.getIdentityId(),
+                m.getMemberType().name(),
+                m.getStatus().name(),
+                m.getJoinedAt() != null ? m.getJoinedAt().toInstant() : null,
+                m.getContextId() != null ? m.getContextId().toString() : null,
+                m.getAuthzVersion() != null ? m.getAuthzVersion() : 1L));
     }
 
     private static Optional<UUID> parseUuid(String value) {

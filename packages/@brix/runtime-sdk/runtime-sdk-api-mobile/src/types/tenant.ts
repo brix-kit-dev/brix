@@ -65,11 +65,17 @@ export const TenantCapabilityType = Symbol.for('TenantCapability');
 // =========================================
 
 /**
- * Tenant lifecycle status.
+ * Tenant lifecycle status, by the names of the backend's TenantStatus enum.
  *
- * Matches the backend TenantStatus enum for consistency.
+ * A tenant is in use while it is `ACTIVE` or `TRIAL`.
  */
-export type TenantStatus = 'PENDING' | 'ACTIVE' | 'SUSPENDED' | 'TERMINATED';
+export type TenantStatus =
+  | 'PENDING_ACTIVATION'
+  | 'TRIAL'
+  | 'ACTIVE'
+  | 'DISABLED'
+  | 'ARCHIVED'
+  | 'DELETED';
 
 // =========================================
 // Tenant Info

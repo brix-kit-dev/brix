@@ -8,7 +8,7 @@ package io.brix.platform.admin.handler;
 
 /**
  * The query of the tenant list. The runtime has checked it against
- * {@code platform-admin/platform-tenant-list-request/1.0.0} before the handler runs, so a value it holds is one the
+ * {@code platform-admin/platform-tenant-list-request/2.0.0} before the handler runs, so a value it holds is one the
  * schema allows, and one it does not hold was left out (standard-link queue item 39, 39i, D271).
  *
  * @param page the page, from 0; 0 when left out

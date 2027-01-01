@@ -25,6 +25,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 
@@ -35,6 +36,7 @@ import io.brix.platform.identity.internal.PlatformAdminView;
 import io.brix.platform.identity.internal.PlatformIdentityAdministration;
 import io.brix.platform.identity.internal.PlatformPageRequest;
 import io.brix.platform.identity.internal.PlatformPageView;
+import io.brix.platform.tenant.enums.TenantStatus;
 import io.brix.platform.tenant.internal.InstallationQuotaView;
 import io.brix.platform.tenant.internal.PlatformTenantView;
 import io.brix.platform.tenant.internal.TenantAdministration;
@@ -174,6 +176,15 @@ class PlatformAdminReadOperationalHandlerTest {
         assertEquals(List.of(expected), tenantRequests());
     }
 
+    @ParameterizedTest
+    @EnumSource
+    void theTenantsAreFilteredByEachStatusThatATenantCanHave(TenantStatus status) {
+        when(tenantAdministration.listTenants(any())).thenReturn(tenantPage());
+
+        assertEquals(200, tenants(Map.of("status", List.of(status.name()))).status());
+        assertEquals(List.of(tenantRequest(0, 20, "createdAt", true, status.name(), null)), tenantRequests());
+    }
+
     static Stream<Arguments> tenantQueriesTheSchemaAllows() {
         return Stream.of(
             Arguments.of(Map.of(), tenantRequest(0, 20, "createdAt", true, null, null)),
@@ -183,8 +194,6 @@ class PlatformAdminReadOperationalHandlerTest {
             Arguments.of(Map.of("sort", List.of("name")), tenantRequest(0, 20, "name", true, null, null)),
             Arguments.of(Map.of("sort", List.of("code,ASC")), tenantRequest(0, 20, "code", false, null, null)),
             Arguments.of(Map.of("sort", List.of("tenantId,asc")), tenantRequest(0, 20, "tenantId", false, null, null)),
-            Arguments.of(Map.of("status", List.of("TERMINATED")),
-                tenantRequest(0, 20, "createdAt", true, "TERMINATED", null)),
             Arguments.of(Map.of("q", List.of("  ")), tenantRequest(0, 20, "createdAt", true, null, null)),
             Arguments.of(Map.of("q", List.of("x".repeat(256))),
                 tenantRequest(0, 20, "createdAt", true, null, "x".repeat(256))));
@@ -252,6 +261,8 @@ class PlatformAdminReadOperationalHandlerTest {
             Arguments.of("tenants", Map.of("status", List.of("active"))),
             Arguments.of("tenants", Map.of("status", List.of(""))),
             Arguments.of("tenants", Map.of("status", List.of("REVOKED"))),
+            Arguments.of("tenants", Map.of("status", List.of("SUSPENDED"))),
+            Arguments.of("tenants", Map.of("status", List.of("TERMINATED"))),
             Arguments.of("tenants", Map.of("q", List.of(tooLong))),
             Arguments.of("tenants", Map.of("unknown", List.of("1"))),
             Arguments.of("admins", Map.of("page", List.of("abc"))),
@@ -285,7 +296,7 @@ class PlatformAdminReadOperationalHandlerTest {
             TENANTS, new ListPlatformTenantsHandler(context),
             ADMINS, new ListPlatformAdminsHandler(context));
         Map<String, List<String>> schemas = Map.of(
-            TENANTS, List.of("platform-tenant-list-request/1.0.0", "platform-tenant-page/1.0.0"),
+            TENANTS, List.of("platform-tenant-list-request/2.0.0", "platform-tenant-page/1.0.0"),
             ADMINS, List.of("platform-admin-list-request/1.0.0", "platform-admin-page/1.1.0"));
 
         for (Map.Entry<String, EndpointHandler<?, ?>> list : handlers.entrySet()) {

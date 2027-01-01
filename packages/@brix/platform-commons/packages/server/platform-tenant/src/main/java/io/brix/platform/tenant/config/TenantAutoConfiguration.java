@@ -155,8 +155,7 @@ public class TenantAutoConfiguration {
     /**
      * Creates the TenantProvisioningService bean.
      *
-     * <p>This service handles complete tenant lifecycle including creation
-     * (with member and organization), suspension, and activation.
+     * <p>This service creates a tenant with its root organization, takes one out of use and puts it back into use.
      *
      * @param persistence owner-scoped persistence of platform-tenant
      * @param idGenerator ID generator for new entities

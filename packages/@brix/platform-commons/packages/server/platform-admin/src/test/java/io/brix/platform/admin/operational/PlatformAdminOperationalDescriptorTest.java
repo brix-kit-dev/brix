@@ -44,8 +44,8 @@ class PlatformAdminOperationalDescriptorTest {
         assertEquals("brix.internal.tenant.administration", tenantContract.contractId());
         assertEquals("io.brix.platform.tenant.internal.TenantAdministration", tenantContract.contractType());
         assertEquals("platform-admin.tenant-administration", tenantContract.privilegeAllowlistRef());
-        // Convergence list point 45x-14, D384: contract 3.0.0 looks an invitation up in its tenant only.
-        assertEquals(BrixRange.parse(">=3.0.0 <4.0.0"), tenantContract.versionRange());
+        // Multi-tenant list 1, point 2: contract 4.0.0 has the blueprint's names for a tenant's status.
+        assertEquals(BrixRange.parse(">=4.0.0 <5.0.0"), tenantContract.versionRange());
         assertTrue(tenantContract.versionRange().contains(TenantAdministration.CONTRACT_VERSION));
         var bootstrapContract = descriptor.requiredContracts().stream()
             .filter(contract -> "brix.internal.platform.bootstrap-administration".equals(contract.contractId()))

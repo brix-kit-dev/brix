@@ -56,14 +56,13 @@ import io.brix.platform.tenant.service.TenantProvisioningServiceImpl;
 /**
  * Unit tests for {@link TenantProvisioningService}.
  *
- * <p>This test class validates the tenant provisioning workflow including
- * creation, suspension, and activation. Uses Mockito to isolate the service
+ * <p>Creating a tenant, taking it out of use and putting it back into use. Uses Mockito to isolate the service
  * from database dependencies.
  *
  * <h3>Test Categories</h3>
  * <ul>
  *   <li>Create Tenant Tests - Tests for the complete provisioning workflow</li>
- *   <li>Suspend Tenant Tests - Tests for tenant suspension state transitions</li>
+ *   <li>Disable Tenant Tests - Tests for taking a tenant out of use</li>
  *   <li>Activate Tenant Tests - Tests for tenant activation state transitions</li>
  *   <li>Lock Order Tests - The tenant's row is locked before the installation quota</li>
  *   <li>Validation Tests - Tests for input validation and error handling</li>
@@ -279,16 +278,16 @@ class TenantProvisioningServiceTest {
     }
 
     // =========================================================================
-    // Suspend Tenant Tests
+    // Disable Tenant Tests
     // =========================================================================
 
     @Nested
-    @DisplayName("Suspend Tenant Tests")
-    class SuspendTenantTests {
+    @DisplayName("Disable Tenant Tests")
+    class DisableTenantTests {
 
         @Test
-        @DisplayName("should suspend active tenant successfully")
-        void shouldSuspendActiveTenant() {
+        @DisplayName("should disable active tenant successfully")
+        void shouldDisableActiveTenant() {
             // Given
             Long tenantId = 1L;
             Tenant tenant = createActiveTenant(tenantId, "test-tenant");
@@ -301,12 +300,12 @@ class TenantProvisioningServiceTest {
             when(tenantRepository.save(any(Tenant.class))).thenAnswer(inv -> inv.getArgument(0));
 
             // When
-            service.suspendTenant(tenantId);
+            service.disableTenant(tenantId);
 
             // Then
             ArgumentCaptor<Tenant> captor = ArgumentCaptor.forClass(Tenant.class);
             verify(tenantRepository).save(captor.capture());
-            assertEquals(TenantStatus.SUSPENDED, captor.getValue().getStatus());
+            assertEquals(TenantStatus.DISABLED, captor.getValue().getStatus());
             assertEquals(0, quota.getUsed());
         }
 
@@ -316,7 +315,7 @@ class TenantProvisioningServiceTest {
             // When & Then
             assertThrows(
                 IllegalArgumentException.class,
-                () -> service.suspendTenant(null)
+                () -> service.disableTenant(null)
             );
         }
 
@@ -330,14 +329,14 @@ class TenantProvisioningServiceTest {
             // When & Then
             IllegalArgumentException error = assertThrows(
                 IllegalArgumentException.class,
-                () -> service.suspendTenant(nonExistentId)
+                () -> service.disableTenant(nonExistentId)
             );
             assertEquals("Tenant not found: 999", error.getMessage());
         }
 
         @Test
-        @DisplayName("should throw exception when suspending non-active tenant")
-        void shouldThrowWhenSuspendingNonActiveTenant() {
+        @DisplayName("should throw exception when disabling a tenant that is not in use")
+        void shouldThrowWhenDisablingATenantNotInUse() {
             // Given
             Long tenantId = 1L;
             Tenant tenant = createPendingTenant(tenantId, "pending-tenant");
@@ -347,7 +346,7 @@ class TenantProvisioningServiceTest {
             // When & Then
             assertThrows(
                 IllegalStateException.class,
-                () -> service.suspendTenant(tenantId)
+                () -> service.disableTenant(tenantId)
             );
         }
     }
@@ -361,11 +360,12 @@ class TenantProvisioningServiceTest {
     class ActivateTenantTests {
 
         @Test
-        @DisplayName("should activate pending tenant successfully")
-        void shouldActivatePendingTenant() {
+        @DisplayName("should put an archived tenant back into use")
+        void shouldReactivateArchivedTenant() {
             // Given
             Long tenantId = 1L;
-            Tenant tenant = createPendingTenant(tenantId, "pending-tenant");
+            Tenant tenant = createPendingTenant(tenantId, "archived-tenant");
+            tenant.setStatus(TenantStatus.ARCHIVED);
                 InstallationQuota quota = createQuota(3, 0);
 
             when(tenantRepository.findByIdForUpdate(tenantId)).thenReturn(Optional.of(tenant));
@@ -385,11 +385,11 @@ class TenantProvisioningServiceTest {
         }
 
         @Test
-        @DisplayName("should reactivate suspended tenant successfully")
-        void shouldReactivateSuspendedTenant() {
+        @DisplayName("should put a disabled tenant back into use")
+        void shouldReactivateDisabledTenant() {
             // Given
             Long tenantId = 1L;
-            Tenant tenant = createSuspendedTenant(tenantId, "suspended-tenant");
+            Tenant tenant = createDisabledTenant(tenantId, "disabled-tenant");
                 InstallationQuota quota = createQuota(3, 0);
 
             when(tenantRepository.findByIdForUpdate(tenantId)).thenReturn(Optional.of(tenant));
@@ -457,30 +457,6 @@ class TenantProvisioningServiceTest {
     }
 
     // =========================================================================
-    // Terminate Tenant Tests
-    // =========================================================================
-
-    @Nested
-    @DisplayName("terminateTenant")
-    class TerminateTenantTests {
-
-        @Test
-        @DisplayName("should throw IllegalArgumentException, not a persistence exception, when tenant not found")
-        void shouldThrowWhenTenantNotFoundOnTerminate() {
-            // Given
-            Long nonExistentId = 999L;
-            when(tenantRepository.findByIdForUpdate(nonExistentId)).thenReturn(Optional.empty());
-
-            // When & Then
-            IllegalArgumentException error = assertThrows(
-                IllegalArgumentException.class,
-                () -> service.terminateTenant(nonExistentId)
-            );
-            assertEquals("Tenant not found: 999", error.getMessage());
-        }
-    }
-
-    // =========================================================================
     // Lock Order Tests
     // =========================================================================
 
@@ -495,20 +471,18 @@ class TenantProvisioningServiceTest {
         @DisplayName("should lock the tenant before the installation quota")
         void shouldLockTheTenantBeforeTheInstallationQuota() {
             // Given
-            when(tenantRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(createActiveTenant(1L, "suspended")));
+            when(tenantRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(createActiveTenant(1L, "disabled")));
             when(tenantRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(createPendingTenant(2L, "activated")));
-            when(tenantRepository.findByIdForUpdate(3L)).thenReturn(Optional.of(createActiveTenant(3L, "terminated")));
             when(installationQuotaRepository.findByInstallationIdForUpdate(InstallationQuota.DEFAULT_INSTALLATION_ID))
                 .thenReturn(Optional.of(createQuota(3, 2)));
 
             // When
-            service.suspendTenant(1L);
+            service.disableTenant(1L);
             service.activateTenant(2L);
-            service.terminateTenant(3L);
 
             // Then
             InOrder locks = inOrder(tenantRepository, installationQuotaRepository);
-            for (Long tenantId : List.of(1L, 2L, 3L)) {
+            for (Long tenantId : List.of(1L, 2L)) {
                 locks.verify(tenantRepository).findByIdForUpdate(tenantId);
                 locks.verify(installationQuotaRepository)
                     .findByInstallationIdForUpdate(InstallationQuota.DEFAULT_INSTALLATION_ID);
@@ -541,11 +515,11 @@ class TenantProvisioningServiceTest {
     }
 
     /**
-     * Creates a tenant in SUSPENDED status for testing.
+     * Creates a tenant in DISABLED status for testing.
      */
-    private Tenant createSuspendedTenant(Long id, String code) {
+    private Tenant createDisabledTenant(Long id, String code) {
         Tenant tenant = createActiveTenant(id, code);
-        tenant.suspend(); // Transition to SUSPENDED
+        tenant.disable(); // Transition to DISABLED
         return tenant;
     }
 

@@ -54,10 +54,11 @@ const STATUS_FILTER_OPTIONS = [
 function badgeKind(status: PlatformTenantStatus) {
   switch (status) {
     case PLATFORM_TENANT_STATUS.ACTIVE:
+    case PLATFORM_TENANT_STATUS.TRIAL:
       return 'success' as const;
-    case PLATFORM_TENANT_STATUS.SUSPENDED:
+    case PLATFORM_TENANT_STATUS.DISABLED:
       return 'warning' as const;
-    case PLATFORM_TENANT_STATUS.TERMINATED:
+    case PLATFORM_TENANT_STATUS.DELETED:
       return 'error' as const;
     default:
       return 'neutral' as const;
@@ -112,7 +113,7 @@ export function canOpenTenantStatusUpdate(
   return (
     hasUpdatePermission &&
     (tenant.status === PLATFORM_TENANT_STATUS.ACTIVE ||
-      tenant.status === PLATFORM_TENANT_STATUS.SUSPENDED)
+      tenant.status === PLATFORM_TENANT_STATUS.DISABLED)
   );
 }
 
@@ -142,10 +143,12 @@ export function PlatformTenantListPage(): JSX.Element {
   );
   const tenantsOnPage = list.data?.content ?? [];
   const activeCount = tenantsOnPage.filter(
-    (tenant) => tenant.status === PLATFORM_TENANT_STATUS.ACTIVE,
+    (tenant) =>
+      tenant.status === PLATFORM_TENANT_STATUS.ACTIVE ||
+      tenant.status === PLATFORM_TENANT_STATUS.TRIAL,
   ).length;
-  const suspendedCount = tenantsOnPage.filter(
-    (tenant) => tenant.status === PLATFORM_TENANT_STATUS.SUSPENDED,
+  const disabledCount = tenantsOnPage.filter(
+    (tenant) => tenant.status === PLATFORM_TENANT_STATUS.DISABLED,
   ).length;
   const quotaUsage = formatInstallationQuotaUsage(installationQuota.data);
   const quotaFull = isInstallationQuotaFull(installationQuota.data);
@@ -197,9 +200,9 @@ export function PlatformTenantListPage(): JSX.Element {
             tone: 'success',
           },
           {
-            label: tt(I18N_KEYS.tenant.summarySuspended),
-            value: suspendedCount,
-            tone: suspendedCount > 0 ? 'warning' : 'neutral',
+            label: tt(I18N_KEYS.tenant.summaryDisabled),
+            value: disabledCount,
+            tone: disabledCount > 0 ? 'warning' : 'neutral',
           },
           {
             label: '配额使用',

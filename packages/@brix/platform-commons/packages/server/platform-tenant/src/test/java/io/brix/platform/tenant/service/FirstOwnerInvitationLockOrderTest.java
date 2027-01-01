@@ -269,17 +269,17 @@ class FirstOwnerInvitationLockOrderTest {
     }
 
     @Test
-    void twoSuspensionsAtOnceReleaseOneSlotOfTheInstallationQuota() throws Exception {
+    void aTenantDisabledTwiceAtOnceReleasesOneSlotOfTheInstallationQuota() throws Exception {
         long other = invited("keeps-its-slot@example.com");
         accept(other);
-        long tenant = invited("suspended-twice@example.com");
+        long tenant = invited("disabled-twice@example.com");
         accept(tenant);
         int slots = slotsUsed();
 
-        assertEquals(List.of("changed", "Can only suspend active tenants, current status: SUSPENDED"),
+        assertEquals(List.of("changed", "Can only disable a tenant in use, current status: DISABLED"),
             together(tenant,
-                () -> changed(tenant, TenantProvisioningService::suspendTenant),
-                () -> changed(tenant, TenantProvisioningService::suspendTenant)));
+                () -> changed(tenant, TenantProvisioningService::disableTenant),
+                () -> changed(tenant, TenantProvisioningService::disableTenant)));
         assertEquals(slots - 1, slotsUsed());
     }
 

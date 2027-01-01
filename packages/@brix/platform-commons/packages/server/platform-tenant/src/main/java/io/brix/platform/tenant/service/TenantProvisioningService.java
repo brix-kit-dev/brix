@@ -21,45 +21,20 @@ import io.brix.platform.tenant.entity.Tenant;
 /**
  * Service interface for tenant provisioning operations.
  *
- * <p>This service provides the contract for tenant lifecycle management,
- * including creation, suspension, and activation. It encapsulates the
+ * <p>This service provides the contract for tenant lifecycle management:
+ * creating a tenant, taking it out of use and putting it into use. It encapsulates the
  * complete tenant provisioning workflow ensuring data consistency.
  *
  * <h3>Architecture Layer</h3>
  * <p>Layer 2C: Implementation Layer - Platform Commons Capability Implementation</p>
  *
- * <h3>Design Rationale</h3>
- * <p>Tenant provisioning is a critical operation that must:
- * <ul>
- *   <li>Create the tenant and its root organization, both or neither</li>
- *   <li>Maintain audit trail for compliance</li>
- * </ul>
- *
  * <h3>Transaction Semantics</h3>
  * <p>All operations in this service are transactional:
  * <ul>
  *   <li>{@link #createTenant} - Creates the tenant and its root organization</li>
- *   <li>{@link #suspendTenant} - Updates tenant status within transaction</li>
- *   <li>{@link #activateTenant} - Updates tenant status within transaction</li>
- *   <li>{@link #terminateTenant} - Terminates tenant within transaction</li>
+ *   <li>{@link #disableTenant} - Updates tenant status and installation quota within transaction</li>
+ *   <li>{@link #activateTenant} - Updates tenant status and installation quota within transaction</li>
  * </ul>
- *
- * <h3>State Transitions</h3>
- * <pre>
- *     ┌──────────────────┐
- *     │ PENDING_ACTIVATION │
- *     └─────────┬────────┘
- *               │ activate()
- *               ▼
- *     ┌──────────────────┐
- *     │      ACTIVE      │ ◄────────┐
- *     └─────────┬────────┘          │
- *               │ suspend()         │ activate()
- *               ▼                   │
- *     ┌──────────────────┐          │
- *     │    SUSPENDED     │ ─────────┘
- *     └──────────────────┘
- * </pre>
  *
  * <h3>Usage Example</h3>
  * <pre>{@code
@@ -100,65 +75,23 @@ public interface TenantProvisioningService {
     Tenant createTenant(CreateTenantRequest request);
 
     /**
-     * Suspends an active tenant.
+     * Takes a tenant out of use: none of its members gets in any more, from their next call on, and its place in the
+     * installation's quota is free. All its data stays, and {@link #activateTenant} puts it back into use.
      *
-     * <p>Suspension temporarily disables tenant access while preserving all data.
-     * A suspended tenant can be reactivated using {@link #activateTenant}.
-     *
-     * <h4>Effects of Suspension</h4>
-     * <ul>
-     *   <li>User logins for this tenant are blocked</li>
-     *   <li>API access returns 403 Forbidden</li>
-     *   <li>Data remains intact (read-only for platform admins)</li>
-     *   <li>Audit logs continue to be preserved</li>
-     * </ul>
-     *
-     * <h4>Valid State Transitions</h4>
-     * <p>Suspension is only valid from ACTIVE status. Attempting to suspend
-     * a tenant in PENDING_ACTIVATION, SUSPENDED, or TERMINATED status will
-     * throw an exception.
-     *
-     * @param tenantId the ID of the tenant to suspend
+     * @param tenantId the ID of the tenant
      * @throws IllegalArgumentException if tenantId is null or no tenant has it
-     * @throws IllegalStateException if tenant is not in ACTIVE status
+     * @throws IllegalStateException if the tenant is not in use
      */
-    void suspendTenant(Long tenantId);
+    void disableTenant(Long tenantId);
 
     /**
-     * Activates a tenant.
+     * Puts a tenant that was out of use back into use, as long as the installation's quota has a place for it. One that
+     * waits for its first owner comes into use with the acceptance of the owner's invitation: the database refuses it
+     * here, as it refuses every tenant in use without an active owner.
      *
-     * <p>Activation enables full tenant access. This method can be used to:
-     * <ul>
-     *   <li>Activate a newly created tenant (from PENDING_ACTIVATION)</li>
-     *   <li>Reactivate a suspended tenant (from SUSPENDED)</li>
-     * </ul>
-     *
-     * <h4>Effects of Activation</h4>
-     * <ul>
-     *   <li>User logins for this tenant are enabled</li>
-     *   <li>Full API access is restored</li>
-     *   <li>All tenant operations resume normally</li>
-     * </ul>
-     *
-     * <h4>Valid State Transitions</h4>
-     * <p>Activation is valid from PENDING_ACTIVATION or SUSPENDED status.
-     * Attempting to activate a TERMINATED tenant will throw an exception.
-     *
-     * @param tenantId the ID of the tenant to activate
+     * @param tenantId the ID of the tenant
      * @throws IllegalArgumentException if tenantId is null or no tenant has it
-     * @throws IllegalStateException if tenant cannot be activated (e.g., TERMINATED)
+     * @throws IllegalStateException if the tenant cannot be put into use, as one that is in use already or deleted
      */
     void activateTenant(Long tenantId);
-
-    /**
-     * Terminates a tenant.
-     *
-     * <p>Termination is irreversible. If the tenant was active, the
-     * installation-level active tenant quota usage is released in the same
-     * transaction.</p>
-     *
-     * @param tenantId the ID of the tenant to terminate
-     * @throws IllegalArgumentException if tenantId is null or no tenant has it
-     */
-    void terminateTenant(Long tenantId);
 }

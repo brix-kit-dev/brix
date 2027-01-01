@@ -562,6 +562,36 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **A tenant out of use keeps its people out, and the statuses have the blueprint's names** (multi-tenant §1.2, §5.2 and
+  §8.1). The check of every access token, the renewal of a session, the choice of a tenant at the login and the last
+  step of a switch look at the tenant's status now, so its people are out from their next call on. Until now only the
+  list of somebody's tenants did, and whoever was signed in stayed in. Nothing in the console takes a tenant or a member
+  out of use yet.
+  - A tenant is `PENDING_ACTIVATION`, `TRIAL`, `ACTIVE`, `DISABLED`, `ARCHIVED` or `DELETED`, and its people get in while
+    it is `ACTIVE` or `TRIAL`. `SUSPENDED` and `TERMINATED` are gone.
+  - A member is `ACTIVE`, `INVITED`, `DISABLED` or `REVOKED`, the names that the database has always taken. The code had
+    others: a member with one of the last three could not be read, and the query that met them failed.
+  - platform-tenant's migration V007 makes `SUSPENDED` in `sys_tenant` `DISABLED` and `TERMINATED` `DELETED`, and the
+    database takes no name but the six after it. A row with any other name stops it: it names the first 20 and changes
+    nothing, the host does not start, and it runs again at the next start. To find such rows before the upgrade, run
+    `SELECT id, status FROM sys_tenant WHERE status NOT IN ('PENDING_ACTIVATION', 'TRIAL', 'ACTIVE', 'SUSPENDED',
+    'TERMINATED')`. It takes the exclusive lock of `sys_tenant`, which every login and every call of a tenant's member
+    reads, so those wait until it commits, also on hosts that are still running. Waiting for the lock, it stops after 10
+    seconds.
+  - The previous version runs on the new table, and cannot read a tenant or a member that is out of use: put those back
+    into use before going back to it.
+  - `GET /api/platform/tenants` takes the new names as `status` and answers 400 for the old ones:
+    `platform-admin/platform-tenant-list-request` is 2.0.0. The `status` in its answer, and in that of a new tenant, is
+    one of the six.
+  - The same names are in `TenantStatus` of `@brix-sdk/runtime-sdk-api-web` and `@brix-sdk/runtime-sdk-api-mobile`, and
+    in `PLATFORM_TENANT_STATUS` of `@brix-sdk/platform-admin-web`, whose text `summarySuspended` is `summaryDisabled`.
+    None of the names that went was in a released package.
+  - The internal contract `TenantAdministration` is 4.0.0, and platform-admin requires `>=4.0.0 <5.0.0`.
+  - `TenantProvisioningService.suspendTenant` is `disableTenant`, and `terminateTenant`, which nothing called, is gone.
+  - To do in a host with a `TenantAccessCapability` of its own: `findMembership`, `findMembershipByContext` and
+    `findPrincipalshipByContext` find nobody in a tenant that is not `ACTIVE` or `TRIAL`, as `getActiveMemberships`
+    does. Their answer does not say that the tenant is out of use, so nothing notices a host that lets its people in.
+    Look it up at each call, as an answer that is kept keeps them in.
 - **What the setup of an invited owner refuses has a category** (root BRX-RS-ERROR-007, BRX-RS-ERROR-012 and
   BRX-RS-ERROR-018).
   `FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException` is a `BrixException`. Its `code()` is the enum

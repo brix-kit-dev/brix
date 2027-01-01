@@ -52,8 +52,8 @@ class TenantReferenceQueryHandlerTest {
     }
 
     @Test
-    void aSuspendedMemberIsFoundButNotActive() {
-        when(members.findByIdAndTenantId(7L, 100L)).thenReturn(Optional.of(member(MemberStatus.SUSPENDED)));
+    void aMemberOutOfUseIsFoundButNotActive() {
+        when(members.findByIdAndTenantId(7L, 100L)).thenReturn(Optional.of(member(MemberStatus.DISABLED)));
 
         assertEquals(Optional.of(new TenantReference(false)), answer(7L, TenantReferenceQuery.RefKind.MEMBER, "100"));
     }

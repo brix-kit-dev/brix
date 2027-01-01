@@ -12,7 +12,8 @@ internalContracts:
   requires:
     - contractId: brix.internal.tenant.administration
       contractType: io.brix.platform.tenant.internal.TenantAdministration
-      versionRange: ">=3.0.0 <4.0.0"
+      # 4.0.0 (multi-tenant list 1, point 2): a tenant's status has the multi-tenant blueprint's names.
+      versionRange: ">=4.0.0 <5.0.0"
       required: true
       privilegeAllowlistRef: platform-admin.tenant-administration
     - contractId: brix.internal.platform.bootstrap-administration
@@ -229,7 +230,7 @@ endpoints:
       # endpoint.invalid_request; the answer is checked against the page's schema (standard-link queue item 39, 39i,
       # D271).
       request:
-        schemaRef: brix://schemas/platform-admin/platform-tenant-list-request/1.0.0
+        schemaRef: brix://schemas/platform-admin/platform-tenant-list-request/2.0.0
       response:
         schemaRef: brix://schemas/platform-admin/platform-tenant-page/1.0.0
       handlerId: platform.tenants.list

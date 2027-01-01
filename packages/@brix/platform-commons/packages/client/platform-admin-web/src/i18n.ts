@@ -455,7 +455,7 @@ export const I18N_KEYS = Object.freeze({
     applyFilters: ['tenant.applyFilters', 'Apply filters'],
     summaryTotal: ['tenant.summaryTotal', 'Total tenants'],
     summaryActive: ['tenant.summaryActive', 'Active on page'],
-    summarySuspended: ['tenant.summarySuspended', 'Suspended on page'],
+    summaryDisabled: ['tenant.summaryDisabled', 'Disabled on page'],
     colCode: ['tenant.colCode', 'Code'],
     colName: ['tenant.colName', 'Name'],
     colStatus: ['tenant.colStatus', 'Status'],

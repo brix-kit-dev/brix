@@ -29,6 +29,7 @@ schema platform-admin/platform-message-request 1.0.0 sha256:47804c76118f95c3ee53
 schema platform-admin/platform-message-way 1.0.0 sha256:552380776dd2c04aff9f83079b9a773d5630b495aa10e2c97a9e631bb0482acd
 schema platform-admin/platform-tenant 1.0.0 sha256:ac41b48c556b1066a3c1215e3015c7321951d9d3360cf8e692715d3730ee6de8
 schema platform-admin/platform-tenant-list-request 1.0.0 sha256:9e5829b6206d4d8c222efc4c1aed6c644327a17a5de38b256031ae61bee08564
+schema platform-admin/platform-tenant-list-request 2.0.0 sha256:1e681ca9322a9c97bc3b8c8122c9879e92c1b31f9f0fd109c3d8340be56df714
 schema platform-admin/platform-tenant-page 1.0.0 sha256:e4665c95e4528a1cf1139dd16409c8c163fc9d045f4df4e09ddc870acc755d5f
 schema platform-admin/resend-first-owner-invitation-request 1.0.0 sha256:45d4bfb05c49b535c99e463a641dca83dc71c45c14f6f581f3229e79ca8ae224
 schema platform-admin/reset-platform-admin-request 1.0.0 sha256:a042df573c9ea4b9560fac7552a65cb5bf063d13280c3e00a426d3bfe46aff1f

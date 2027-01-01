@@ -30,7 +30,7 @@ import tools.jackson.databind.ser.std.ToStringSerializer;
  * @param tenantId  {@code sys_tenant.id}
  * @param code      unique tenant code / slug
  * @param name      display name
- * @param status    tenant lifecycle status (PENDING_ACTIVATION / ACTIVE / SUSPENDED / TERMINATED)
+ * @param status    tenant lifecycle status (PENDING_ACTIVATION / TRIAL / ACTIVE / DISABLED / ARCHIVED / DELETED)
  * @param createdAt tenant creation timestamp
  * @param updatedAt tenant update timestamp
  * @param quotaUsed installation quota currently used
