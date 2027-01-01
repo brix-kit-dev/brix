@@ -18,7 +18,7 @@ import type { UIAdapter } from '@brix-sdk/runtime-sdk-api-web';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
 import { expect, vi } from 'vitest';
-import { click, description, dragOut, isShown, press, referred, settle, show, tabTo, type ContractCase } from '../harness';
+import { click, description, dragOut, goes, isShown, press, referred, settle, show, tabTo, type ContractCase } from '../harness';
 
 /** Long enough for the library's own animation of opening and closing. */
 const ANIMATION = 400;
@@ -78,8 +78,7 @@ const sharedCases: readonly ContractCase[] = OVERLAYS.flatMap(({ member, draw })
       page.rerender(draw(ui, { open: true, title: 'Create', onClose: vi.fn() }, <p>Content</p>));
       expect(dialog('Create').getAttribute('aria-modal')).toBe('true');
       page.rerender(draw(ui, { open: false, title: 'Create', onClose: vi.fn() }, <p>Content</p>));
-      await settle(ANIMATION);
-      expect(isShown(screen.queryByText('Content'))).toBe(false);
+      await goes(() => screen.queryByText('Content'));
     },
   },
   {
@@ -341,6 +340,17 @@ const smallCases: readonly ContractCase[] = [
     },
   },
   {
+    name: 'Popover: one for the mouse opens by a press, too, as a finger has nothing else, and closes by a press elsewhere',
+    run: async (ui) => {
+      show(ui, <><ui.Popover content="All is well"><button type="button">More</button></ui.Popover><p>Below</p></>);
+      fireEvent.click(screen.getByRole('button', { name: 'More' }));
+      await settle(ANIMATION);
+      expect(isShown(screen.queryByText('All is well'))).toBe(true);
+      click(screen.getByText('Below'));
+      await goes(() => screen.queryByText('All is well'));
+    },
+  },
+  {
     name: 'Tooltip: shows at the focus, describes its element and goes with the focus',
     run: async (ui) => {
       show(ui, <ui.Tooltip title="Save changes" enterDelay={0}><button type="button">Save</button></ui.Tooltip>);
@@ -350,8 +360,7 @@ const smallCases: readonly ContractCase[] = [
       expect(screen.getByRole('tooltip').textContent).toBe('Save changes');
       expect(description(button)).toBe('Save changes');
       act(() => button.blur());
-      await settle(ANIMATION);
-      expect(isShown(screen.queryByRole('tooltip'))).toBe(false);
+      await goes(() => screen.queryByRole('tooltip'));
     },
   },
   {
@@ -400,11 +409,9 @@ const smallCases: readonly ContractCase[] = [
       });
       await settle();
       fireEvent.click(screen.getByRole('button', { name: /close/i }));
-      await settle(ANIMATION);
-      expect(screen.queryByText('Check it')).toBeNull();
+      await goes(() => screen.queryByText('Check it'));
       act(() => destroy());
-      await settle(ANIMATION);
-      expect(screen.queryByText('Sending')).toBeNull();
+      await goes(() => screen.queryByText('Sending'));
     },
   },
   {
@@ -414,12 +421,10 @@ const smallCases: readonly ContractCase[] = [
         ui.message.loading({ key: 'save', content: 'Sending' });
         ui.message.success({ key: 'save', content: 'Saved' });
       });
-      await settle(ANIMATION);
-      expect(screen.queryByText('Sending')).toBeNull();
+      await goes(() => screen.queryByText('Sending'));
       expect(screen.getByText('Saved')).toBeTruthy();
       act(() => ui.message.destroy('save'));
-      await settle(ANIMATION);
-      expect(screen.queryByText('Saved')).toBeNull();
+      await goes(() => screen.queryByText('Saved'));
     },
   },
 ];

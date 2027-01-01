@@ -13,114 +13,26 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-/**
- * @file MUI Modal Component
- * @description Material UI implementation of ModalProps from UIAdapter contract.
- *              Dialog/overlay component for displaying content in a modal.
- * @module @brix-sdk/infra-adapter-ui-mui/components/MuiModal
- * @version 3.1.0
- *
- * [Design Principles]
- * - Direct mapping from ModalProps to MUI Dialog API
- * - Supports title, content, and footer areas
- * - Configurable size with fullscreen option
- * - Close on overlay click and escape key
- *
- * [Architectural Position - v3.0.4 Blueprint]
- * This is an atomic component in the infra-adapters layer.
- * Used for confirmation dialogs, forms, and content overlays.
- */
-
 import type { FC } from 'react';
-import { useCallback, useEffect } from 'react';
-import type { ModalProps, ModalSize } from '@brix-sdk/runtime-sdk-api-web';
+import Box from '@mui/material/Box';
 import Dialog from '@mui/material/Dialog';
-import DialogTitle from '@mui/material/DialogTitle';
-import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
 import IconButton from '@mui/material/IconButton';
-import Button from '@mui/material/Button';
+import type { Theme } from '@mui/material/styles';
 import CloseIcon from '@mui/icons-material/Close';
+import type { ModalProps } from '@brix-sdk/runtime-sdk-api-web';
+import { MuiButton } from './MuiButton';
 
-// ============================================================================
-// Size Mappings
-// ============================================================================
+/** 444, 600 and 900 pixels. */
+const MAX_WIDTH = { small: 'xs', medium: 'sm', large: 'md', fullscreen: false } as const;
 
-/**
- * Maps UIAdapter ModalSize to MUI Dialog maxWidth
- */
-const SIZE_MAP: Record<ModalSize, 'xs' | 'sm' | 'md' | 'lg' | 'xl' | false> = {
-  small: 'sm',
-  medium: 'md',
-  large: 'lg',
-  fullscreen: false, // false enables fullScreen prop
-};
+/** What is left beside a dialog: MUI leaves 32 px on each side, too much of a phone. */
+const ON_A_PHONE = (theme: Theme) => ({
+  [theme.breakpoints.down('sm')]: { margin: '16px', width: 'calc(100% - 32px)', maxHeight: 'calc(100% - 32px)' },
+});
 
-// ============================================================================
-// Component Implementation
-// ============================================================================
-
-/**
- * MUI Modal Component
- *
- * <p>Material UI implementation of ModalProps from UIAdapter contract.
- * Provides a dialog overlay for displaying content, forms, and confirmations.</p>
- *
- * <h3>Features:</h3>
- * <ul>
- *   <li>Configurable size (small, medium, large, fullscreen)</li>
- *   <li>Title with optional close button</li>
- *   <li>Customizable footer or default confirm/cancel buttons</li>
- *   <li>Close on overlay click (optional)</li>
- *   <li>Close on escape key (optional)</li>
- *   <li>Loading state for confirm button</li>
- *   <li>Lifecycle callbacks (afterOpen, afterClose)</li>
- * </ul>
- *
- * <h3>Architectural Constraints:</h3>
- * <ul>
- *   <li>This component is an atomic building block</li>
- *   <li>Confirmation dialogs use this via UIAdapter</li>
- *   <li>No direct import allowed in Plugin layer</li>
- * </ul>
- *
- * @example
- * ```tsx
- * // Confirmation modal
- * const { Modal, Button } = useUI();
- *
- * <Modal
- *   open={isOpen}
- *   title="Confirm Delete"
- *   onClose={handleClose}
- *   onConfirm={handleDelete}
- *   confirmText="Delete"
- * >
- *   <p>Are you sure you want to delete this item?</p>
- * </Modal>
- *
- * // Form modal with custom footer
- * <Modal
- *   open={isFormOpen}
- *   title="Edit Profile"
- *   size="large"
- *   onClose={handleClose}
- *   footer={
- *     <>
- *       <Button variant="text" onClick={handleClose}>Cancel</Button>
- *       <Button variant="primary" onClick={handleSave} loading={saving}>
- *         Save
- *       </Button>
- *     </>
- *   }
- * >
- *   <ProfileForm />
- * </Modal>
- * ```
- *
- * @param props - ModalProps from UIAdapter contract
- * @returns MUI Dialog component
- */
 export const MuiModal: FC<ModalProps> = ({
   open,
   title,
@@ -142,136 +54,61 @@ export const MuiModal: FC<ModalProps> = ({
   afterClose,
   style,
   className,
-  'data-testid': dataTestId,
+  'data-testid': testId,
   children,
 }) => {
-  // Determine if fullscreen mode
-  const isFullscreen = size === 'fullscreen';
-
-  /**
-   * Handle backdrop click
-   *
-   * <p>Only closes the modal if closeOnOverlayClick is true.</p>
-   */
-  const handleBackdropClick = useCallback(
-    (_event: object, reason: string) => {
-      if (reason === 'backdropClick' && !closeOnOverlayClick) {
-        return;
-      }
-      if (reason === 'escapeKeyDown' && !closeOnEscape) {
-        return;
-      }
-      onClose();
-    },
-    [closeOnOverlayClick, closeOnEscape, onClose]
-  );
-
-  /**
-   * Handle cancel button click
-   */
-  const handleCancel = useCallback(() => {
-    if (onCancel) {
-      onCancel();
-    } else {
-      onClose();
-    }
-  }, [onCancel, onClose]);
-
-  // Call afterOpen callback when modal opens
-  useEffect(() => {
-    if (open && afterOpen) {
-      afterOpen();
-    }
-  }, [open, afterOpen]);
-
-  // Call afterClose callback when modal closes
-  useEffect(() => {
-    if (!open && afterClose) {
-      afterClose();
-    }
-  }, [open, afterClose]);
-
-  // Build default footer if not custom provided
-  const defaultFooter = (
-    <>
-      {showCancel && (
-        <Button
-          onClick={handleCancel}
-          color="inherit"
-          data-testid={dataTestId ? `${dataTestId}-cancel` : undefined}
-        >
-          {cancelText}
-        </Button>
-      )}
-      {onConfirm && (
-        <Button
-          onClick={onConfirm}
-          variant="contained"
-          disabled={confirmLoading}
-          data-testid={dataTestId ? `${dataTestId}-submit` : undefined}
-        >
-          {confirmLoading ? 'Loading...' : confirmText}
-        </Button>
-      )}
-    </>
-  );
+  const fullScreen = size === 'fullscreen';
+  const partId = (part: string): string | undefined => (testId ? `${testId}-${part}` : undefined);
 
   return (
     <Dialog
       open={open}
-      onClose={handleBackdropClick}
-      fullScreen={isFullscreen}
-      maxWidth={isFullscreen ? false : SIZE_MAP[size]}
-      fullWidth={!isFullscreen}
-      scroll="paper"
-      sx={{
-        '& .MuiDialog-paper': {
-          width: width ?? undefined,
-          ...style,
-        },
-        ...(centered && {
-          '& .MuiDialog-container': {
-            alignItems: 'center',
-          },
-        }),
+      onClose={(_event, reason) => {
+        if (reason === 'backdropClick' ? closeOnOverlayClick : closeOnEscape) {
+          onClose();
+        }
       }}
-      className={className}
-      data-testid={dataTestId}
+      fullScreen={fullScreen}
+      fullWidth={!fullScreen}
+      maxWidth={MAX_WIDTH[size]}
+      data-testid={testId}
+      sx={centered ? undefined : { '& .MuiDialog-container': { alignItems: 'flex-start' } }}
+      slotProps={{
+        transition: { onEntered: () => afterOpen?.(), onExited: () => afterClose?.() },
+        paper: {
+          className,
+          style: { ...(width === undefined ? undefined : { width, maxWidth: 'calc(100% - 32px)' }), ...style },
+          sx: fullScreen ? undefined : ON_A_PHONE,
+        },
+      }}
     >
-      {/* Dialog title with optional close button */}
       {(title || showCloseButton) && (
-        <DialogTitle
-          sx={{
-            m: 0,
-            p: 2,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          {title}
+        <Box sx={{ display: 'flex', alignItems: 'center', pr: 1.5 }}>
+          <DialogTitle sx={{ flex: 1, p: 2, minWidth: 0, overflowWrap: 'anywhere' }}>{title}</DialogTitle>
           {showCloseButton && (
-            <IconButton
-              aria-label="close"
-              onClick={onClose}
-              data-testid={dataTestId ? `${dataTestId}-close` : undefined}
-              sx={{
-                color: (theme) => theme.palette.grey[500],
-              }}
-            >
+            <IconButton aria-label="Close" onClick={() => onClose()} data-testid={partId('close')}>
               <CloseIcon />
             </IconButton>
           )}
-        </DialogTitle>
+        </Box>
       )}
-
-      {/* Dialog content */}
-      <DialogContent dividers>{children}</DialogContent>
-
-      {/* Dialog footer - custom or default */}
+      <DialogContent dividers sx={{ p: 2 }}>{children}</DialogContent>
       {footer !== null && (
-        <DialogActions>
-          {footer ?? defaultFooter}
+        <DialogActions disableSpacing sx={{ flexWrap: 'wrap', gap: 1, px: 2, py: 1.5 }}>
+          {footer ?? (
+            <>
+              {showCancel && (
+                <MuiButton variant="text" onClick={() => (onCancel ?? onClose)()} data-testid={partId('cancel')}>
+                  {cancelText}
+                </MuiButton>
+              )}
+              {onConfirm && (
+                <MuiButton loading={confirmLoading} onClick={() => onConfirm()} data-testid={partId('submit')}>
+                  {confirmText}
+                </MuiButton>
+              )}
+            </>
+          )}
         </DialogActions>
       )}
     </Dialog>

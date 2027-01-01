@@ -46,6 +46,7 @@ const KNOWN_GAPS = [
   'Modal: tells once that it has opened and once that it has closed',
   'Drawer: tells when it has opened and when it has closed',
   'Popconfirm: Escape cancels it, and the focus is where it was',
+  'Popover: one for the mouse opens by a press, too, as a finger has nothing else, and closes by a press elsewhere',
   'Popover: opens by a click, tells the page, and closes by Escape',
   'Tooltip: shows at the focus, describes its element and goes with the focus',
   'Tooltip: says nothing while it is disabled',

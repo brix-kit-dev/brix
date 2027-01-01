@@ -668,6 +668,8 @@ All notable changes to Brix Framework are documented here.
   its components from `useUI()`. The adapter keeps the contract where MUI 9 dropped a property (`paragraph` of Typography,
   `light` of Divider) and lets a screen reader hear the count of a badge, which MUI 9 hides.
   Its `Stack` lays out as the contract says now: a column unless the page asks for a row, with `fullWidth`.
+  Dialogs, drawers, popovers, tooltips and messages keep the whole contract: a name, the focus, Escape, one call when they
+  have opened or closed. They fit a screen of 360 pixels, and what opens at the mouse opens by a touch as well.
 - **A tenant out of use keeps its people out, and the statuses have the blueprint's names** (multi-tenant §1.2, §5.2 and
   §8.1). The check of every access token, the renewal of a session, the choice of a tenant at the login and the last
   step of a switch look at the tenant's status now, so its people are out from their next call on. Until now only the

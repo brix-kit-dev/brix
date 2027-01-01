@@ -19,6 +19,7 @@
 import type { UIAdapter } from '@brix-sdk/runtime-sdk-api-web';
 import { act, fireEvent, render, screen, within, type RenderResult } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
+import { expect } from 'vitest';
 
 export interface ContractCase {
   /** `<member>: <what a page or a user can rely on>`; an adapter's list of known gaps uses it. */
@@ -58,13 +59,16 @@ export function dragOut(from: Element, to: Element): void {
   fireEvent.click(both);
 }
 
-/** Lets effects, timers of zero length and short animations come to their end. */
+/** Lets effects, timers of zero length and short animations come to their end. In short steps, as React draws what a timer changes only at the end of an `act`. */
 export async function settle(milliseconds = 0): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, milliseconds);
+  const end = Date.now() + milliseconds;
+  do {
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, Math.min(milliseconds, 40));
+      });
     });
-  });
+  } while (Date.now() < end);
 }
 
 /** Moves the focus as the Tab key does: an adapter may tell it from the focus that a mouse leaves. */
@@ -116,6 +120,15 @@ export function isShown(element: Element | null): boolean {
     }
   }
   return element !== null && element.isConnected;
+}
+
+/** Waits until the element is gone or hidden: its animation ends later on a busy machine. */
+export async function goes(find: () => Element | null): Promise<void> {
+  const end = Date.now() + 3000;
+  while (isShown(find()) && Date.now() < end) {
+    await settle(40);
+  }
+  expect(isShown(find())).toBe(false);
 }
 
 /** Whether a screen reader hears that only some are chosen: the browser's own state of the box, or the one of ARIA. */

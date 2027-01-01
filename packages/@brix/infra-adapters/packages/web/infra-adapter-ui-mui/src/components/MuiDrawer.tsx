@@ -13,96 +13,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-/**
- * @file MUI Drawer Component Implementation
- * @description Material UI implementation of the Drawer panel component
- * @module @brix-sdk/infra-adapter-ui-mui/components/MuiDrawer
- * @version 1.0.0
- *
- * [Architectural Constraints - v3.0.8 Blueprint / Constraint 9]
- * - Implements UIAdapter contract for Drawer component
- * - Maps MUI Drawer API to unified BrixUI interface
- * - All drawer components must be obtained via useUI() hook
- *
- * @example
- * ```tsx
- * import { useUI } from '@brix-sdk/runtime-sdk-api-web';
- *
- * function SettingsPanel() {
- *   const { Drawer, Button } = useUI();
- *   const [open, setOpen] = useState(false);
- *
- *   return (
- *     <>
- *       <Button onClick={() => setOpen(true)}>Settings</Button>
- *       <Drawer
- *         open={open}
- *         title="Settings"
- *         onClose={() => setOpen(false)}
- *       >
- *         <SettingsForm />
- *       </Drawer>
- *     </>
- *   );
- * }
- * ```
- */
-
-import { type FC, useCallback } from 'react';
-import Drawer from '@mui/material/Drawer';
+import { useId, type FC, type KeyboardEvent } from 'react';
 import Box from '@mui/material/Box';
-import Typography from '@mui/material/Typography';
-import IconButton from '@mui/material/IconButton';
 import Divider from '@mui/material/Divider';
+import Drawer from '@mui/material/Drawer';
+import IconButton from '@mui/material/IconButton';
+import Typography from '@mui/material/Typography';
 import CloseIcon from '@mui/icons-material/Close';
-import type {
-  DrawerProps,
-  DrawerPlacement,
-  DrawerSize,
-} from '@brix-sdk/runtime-sdk-api-web';
+import type { DrawerProps } from '@brix-sdk/runtime-sdk-api-web';
 
-/**
- * Placement to MUI Anchor Mapping
- */
-const ANCHOR_MAP: Record<DrawerPlacement, 'left' | 'right' | 'top' | 'bottom'> = {
-  left: 'left',
-  right: 'right',
-  top: 'top',
-  bottom: 'bottom',
-};
+const WIDTH = { default: 378, large: 736 };
+const HEIGHT = { default: 256, large: 400 };
 
-/**
- * Default Size Values (for left/right placement)
- */
-const SIZE_WIDTH_MAP: Record<DrawerSize, number> = {
-  default: 378,
-  large: 736,
-};
-
-/**
- * Default Size Values (for top/bottom placement)
- */
-const SIZE_HEIGHT_MAP: Record<DrawerSize, number> = {
-  default: 256,
-  large: 400,
-};
-
-/**
- * MUI Drawer Component
- *
- * Material UI implementation of the UIAdapter Drawer interface.
- * Provides slide-in panel for secondary content or forms.
- *
- * **Features:**
- * - Four placement options: left, right, top, bottom
- * - Configurable size or custom width/height
- * - Header with title and close button
- * - Optional footer for actions
- * - Mask backdrop with configurable click behavior
- *
- * @param props - DrawerProps from UIAdapter contract
- * @returns React element
- */
+/** Without its mask it is a panel beside the page, which goes on working; with it, it is a dialog. */
 export const MuiDrawer: FC<DrawerProps> = ({
   open,
   title,
@@ -114,151 +37,74 @@ export const MuiDrawer: FC<DrawerProps> = ({
   maskClosable = true,
   mask = true,
   keyboard = true,
-  zIndex = 1000,
-  footer,
+  zIndex,
   extra,
+  footer,
   onClose,
   afterOpenChange,
   className,
   style,
   headerStyle,
   bodyStyle,
+  'data-testid': testId,
   children,
 }) => {
-  const isVertical = placement === 'left' || placement === 'right';
-
-  /**
-   * Calculate drawer dimensions
-   */
-  const getDimensions = () => {
-    if (isVertical) {
-      return {
-        width: width ?? SIZE_WIDTH_MAP[size],
-        height: '100%',
-      };
-    }
-    return {
-      width: '100%',
-      height: height ?? SIZE_HEIGHT_MAP[size],
-    };
-  };
-
-  /**
-   * Handle close
-   */
-  const handleClose = useCallback(
-    (_event: object, reason: 'backdropClick' | 'escapeKeyDown') => {
-      if (reason === 'backdropClick' && !maskClosable) {
-        return;
-      }
-      if (reason === 'escapeKeyDown' && !keyboard) {
-        return;
-      }
-      onClose?.();
-    },
-    [maskClosable, keyboard, onClose]
-  );
-
-  /**
-   * Handle close button click
-   */
-  const handleCloseClick = useCallback(() => {
-    onClose?.();
-  }, [onClose]);
-
-  /**
-   * Handle transition end
-   */
-  const handleTransitionEnd = useCallback(() => {
-    afterOpenChange?.(open);
-  }, [afterOpenChange, open]);
-
-  const dimensions = getDimensions();
+  const titleId = useId();
+  const extent = placement === 'left' || placement === 'right'
+    ? { width: width ?? WIDTH[size] }
+    : { height: height ?? HEIGHT[size] };
 
   return (
     <Drawer
       open={open}
-      anchor={ANCHOR_MAP[placement]}
-      onClose={handleClose}
-      onTransitionEnd={handleTransitionEnd}
+      anchor={placement}
       variant={mask ? 'temporary' : 'persistent'}
-      keepMounted
+      onClose={(_event, reason) => {
+        if (reason === 'backdropClick' ? maskClosable : keyboard) {
+          onClose();
+        }
+      }}
+      {...(mask ? undefined : {
+        onKeyDown: (event: KeyboardEvent) => {
+          if (event.key === 'Escape' && keyboard) {
+            onClose();
+          }
+        },
+      })}
+      data-testid={testId}
+      sx={{ zIndex }}
       slotProps={{
+        transition: { onEntered: () => afterOpenChange?.(true), onExited: () => afterOpenChange?.(false) },
         paper: {
+          role: 'dialog',
+          'aria-labelledby': title ? titleId : undefined,
           className,
-          style: {
-            ...dimensions,
-            ...style,
-          },
-          sx: {
-            display: 'flex',
-            flexDirection: 'column',
-            zIndex,
-          },
+          style: { ...extent, ...style },
+          sx: { zIndex, maxWidth: '100%', maxHeight: '100%' },
         },
       }}
-      hideBackdrop={!mask}
     >
-      {/* Header */}
       {(title || closable || extra) && (
         <>
-          <Box
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              p: 2,
-              minHeight: 56,
-            }}
-            style={headerStyle}
-          >
-            <Typography variant="h6" component="div" sx={{ fontWeight: 500 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, p: 2, minHeight: 56 }} style={headerStyle}>
+            <Typography id={titleId} variant="h6" component="h2" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
               {title}
             </Typography>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              {extra}
-              {closable && (
-                <IconButton
-                  aria-label="close"
-                  onClick={handleCloseClick}
-                  size="small"
-                  edge="end"
-                >
-                  <CloseIcon />
-                </IconButton>
-              )}
-            </Box>
+            {extra}
+            {closable && (
+              <IconButton aria-label="Close" edge="end" onClick={() => onClose()}>
+                <CloseIcon />
+              </IconButton>
+            )}
           </Box>
           <Divider />
         </>
       )}
-
-      {/* Body */}
-      <Box
-        sx={{
-          flex: 1,
-          overflow: 'auto',
-          p: 2,
-          position: 'relative',
-        }}
-        style={bodyStyle}
-      >
-        {children}
-      </Box>
-
-      {/* Footer */}
+      <Box sx={{ flex: 1, overflow: 'auto', p: 2, position: 'relative' }} style={bodyStyle}>{children}</Box>
       {footer && (
         <>
           <Divider />
-          <Box
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'flex-end',
-              p: 2,
-              gap: 1,
-            }}
-          >
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 1, p: 2 }}>
             {footer}
           </Box>
         </>
