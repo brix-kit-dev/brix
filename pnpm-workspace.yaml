@@ -59,6 +59,7 @@ packages:
   # Platform DevTools - Development and build tooling
   - 'packages/@brix/platform-devtools'                               # Root package
   - 'packages/@brix/platform-devtools/eslint-config-architecture'    # ESLint config
+  - 'packages/@brix/platform-devtools/ui-adapter-contract-tests'     # The tests every UIAdapter has to pass
   - 'packages/@brix/platform-devtools/@brix/create-brix'             # CLI scaffolding
   - 'packages/@brix/platform-commons/packages/client/platform-design-tokens'  # Design tokens (Layer 2C)
   

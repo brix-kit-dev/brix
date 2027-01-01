@@ -13,6 +13,11 @@ All notable changes to Brix Framework are documented here.
 
 ### ✨ Added
 
+- **Contract tests for `UIAdapter`** (frontend BRX-FE-UI-001, §3.1). Every implementation of BrixUI passes the same tests:
+  each component of the contract with its test id, class name, style and a screen reader's checks, and what a page relies
+  on, such as the focus in a dialog, the label of an input or the value of a selection. They are in
+  `@brix-sdk/ui-adapter-contract-tests` and run in CI for both adapters; what an adapter does not keep yet is a list in
+  its test that only gets shorter.
 - **The staff console lists the members of a tenant** (multi-tenant §9.8.2, §11.3). `GET /api/tenant/members` needs
   `tenant:member:read` and answers a page of members, the first who joined on top: id, address, role, status, when they
   joined, and whether it is the caller. `page` and `size` are those of every list of the platform: `page` starts at 1,
