@@ -13,6 +13,19 @@ All notable changes to Brix Framework are documented here.
 
 ### ✨ Added
 
+- **The staff console lists the members of a tenant** (multi-tenant §9.8.2, §11.3). `GET /api/tenant/members` needs
+  `tenant:member:read` and answers a page of members, the first who joined on top: id, address, role, status, when they
+  joined, and whether it is the caller. `page` and `size` are those of every list of the platform: `page` starts at 1,
+  `size` is 20 when left out and 100 at most, and the answer has `items`, `page`, `size` and `total`.
+  - An owner or an administrator gets everybody in the tenant, whatever their status, and a plain member only themselves;
+    `scope` in the answer says which. The address is left out when there is no account behind a member any more.
+  - The staff console has a menu now, with its home page and the new page `/tenant/members`.
+    `createPlatformTenantMenuSnapshot()` of `@brix-sdk/platform-tenant-web` gives it to the host, which shows each console
+    the entries below its own address only.
+  - `FirstOwnerInviteeIdentitySetupCapability` has `findIdentityEmails(ids)`, the addresses of several accounts at once. An
+    implementation without it is asked for one after the other.
+  - The manifest of platform-tenant requires `TenantMemberService`, which the plugin's own auto-configuration makes. A host
+    that registers capabilities by hand registers this one, too, or the plugin does not start.
 - **A read-only view of the host's messages for platform operational modules** (root BRX-RS-HOST-025, runtime-shell
   3.8.0). A module that lists `runtime.message-view` under `privileges.allowlist` of its `platform-operational.yaml`
   gets `context.runtimeView().messages()`, a `RuntimeMessageView`. Without the privilege the call fails with

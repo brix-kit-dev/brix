@@ -11,10 +11,12 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Base64;
+import java.util.Collection;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -102,6 +104,15 @@ public class IdentityFirstOwnerInviteeSetupCapabilityImpl implements FirstOwnerI
             }
             return normalizeEmail(identity.getEmail());
         });
+    }
+
+    @Override
+    public Map<Long, String> findIdentityEmails(Collection<Long> identityIds) {
+        if (identityIds.isEmpty()) {
+            return Map.of();
+        }
+        return unitOfWork.readOnly(() -> identityRepository.findAddresses(identityIds).stream()
+            .collect(Collectors.toMap(IdentityRepository.Address::getId, IdentityRepository.Address::getEmail)));
     }
 
     private boolean sendSetupInUnitOfWork(

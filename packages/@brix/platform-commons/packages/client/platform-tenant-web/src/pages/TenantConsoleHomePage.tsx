@@ -14,12 +14,7 @@
 import { useAuth, useRuntimeContext, useUI } from '@brix-sdk/runtime-sdk-react';
 import { AuthCapabilityType, type AuthCapability } from '@brix-sdk/runtime-sdk-api-web';
 import { useActorContexts } from '../hooks/useActorContexts';
-
-const MEMBER_TYPE_LABELS: Readonly<Record<string, string>> = {
-  OWNER: '所有者',
-  ADMIN: '管理员',
-  MEMBER: '成员',
-};
+import { memberTypeLabel } from '../internal/member-labels';
 
 export function TenantConsoleHomePage() {
   const auth = useAuth();
@@ -63,7 +58,7 @@ export function TenantConsoleHomePage() {
             {contexts.others.map((context) => (
               <Stack key={context.contextId} direction="row" spacing={1} align="center" justify="space-between">
                 <Typography variant="body2">
-                  {context.tenant.name}（{MEMBER_TYPE_LABELS[context.roleType] ?? context.roleType}）
+                  {context.tenant.name}（{memberTypeLabel(context.roleType)}）
                 </Typography>
                 <Button
                   variant="secondary"

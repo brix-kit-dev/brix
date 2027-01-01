@@ -42,6 +42,8 @@ import io.brix.platform.tenant.repository.TenantPrincipalRepository;
 import io.brix.platform.tenant.repository.TenantRepository;
 import io.brix.platform.tenant.service.FirstOwnerInvitationService;
 import io.brix.platform.tenant.service.TenantAdministrationService;
+import io.brix.platform.tenant.service.TenantMemberService;
+import io.brix.platform.tenant.service.TenantMemberServiceImpl;
 import io.brix.platform.tenant.service.TenantProvisioningService;
 import io.brix.platform.tenant.service.TenantProvisioningServiceImpl;
 import io.brix.platform.tenant.service.TenantQuotaService;
@@ -241,6 +243,17 @@ public class TenantAutoConfiguration {
             firstOwnerInvitationProperties.getInviteBaseUrl());
     }
 
+    /**
+     * The members of a tenant, which the endpoints of its own staff get through their plugin's context. The declared type
+     * is the class whose {@code @Capability} the host's registry looks for, before anything has made the bean.
+     */
+    @Bean
+    @ConditionalOnMissingBean(TenantMemberService.class)
+    public TenantMemberServiceImpl tenantMemberService(
+            PersistenceCapability persistence,
+            FirstOwnerInviteeIdentitySetupCapability identities) {
+        return new TenantMemberServiceImpl(persistence.repository(TenantMemberRepository.class), identities);
+    }
 
     /**
      * Registers the TenantAdministration internal contract implementation owned

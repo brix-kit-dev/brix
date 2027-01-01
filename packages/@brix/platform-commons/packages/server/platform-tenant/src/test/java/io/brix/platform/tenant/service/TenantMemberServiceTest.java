@@ -1,0 +1,117 @@
+/*
+ * Copyright 2026 Brix Platform Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ */
+package io.brix.platform.tenant.service;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.sql.SQLException;
+import java.time.OffsetDateTime;
+import java.util.Collection;
+import java.util.List;
+import java.util.stream.Collectors;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import io.brix.platform.tenant.repository.TenantMemberRepository;
+import io.brix.platform.tenant.support.TenantDatabaseTest;
+import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
+import io.runtime.sdk.page.Page;
+import io.runtime.sdk.page.PageRequest;
+import io.runtime.sdk.plugin.AccessScope;
+
+/**
+ * Who is on the list of a tenant's members (multi-tenant §9.8.2, BRX-TENANT-AUTHZ-006): the scope decides what the
+ * query reads, so nobody of another tenant, and nobody else for somebody who sees only themselves, ever leaves the
+ * database.
+ */
+@EnabledIfEnvironmentVariable(named = "BRIX_P0_POSTGRES_URL", matches = "jdbc:postgresql:.+")
+class TenantMemberServiceTest extends TenantDatabaseTest {
+
+    private static final long ACME = 1;
+    private static final long OWNER = 101;
+    private static final long MEMBER = 103;
+
+    @Autowired
+    private TenantMemberRepository members;
+
+    private TenantMemberService service;
+
+    @BeforeEach
+    void twoTenants() throws SQLException {
+        FirstOwnerInviteeIdentitySetupCapability identities = mock(FirstOwnerInviteeIdentitySetupCapability.class);
+        when(identities.findIdentityEmails(anyCollection())).thenAnswer(call -> call.<Collection<Long>>getArgument(0)
+            .stream().filter(identity -> identity != 16)
+            .collect(Collectors.toMap(identity -> identity, identity -> identity + "@example.test")));
+        service = new TenantMemberServiceImpl(members, identities);
+        DATABASE.execute("""
+            TRUNCATE sys_tenant CASCADE;
+            INSERT INTO sys_tenant (id, code, name) VALUES (1, 'acme', 'Acme'), (2, 'other', 'Other');
+            INSERT INTO sys_tenant_member (id, tenant_id, identity_id, context_id, member_type, status) VALUES
+                (106, 1, 16, gen_random_uuid(), 'MEMBER', 'REVOKED'),
+                (201, 2, 11, gen_random_uuid(), 'OWNER', 'ACTIVE'),
+                (101, 1, 11, gen_random_uuid(), 'OWNER', 'ACTIVE'),
+                (102, 1, 12, gen_random_uuid(), 'ADMIN', 'ACTIVE'),
+                (103, 1, 13, gen_random_uuid(), 'MEMBER', 'ACTIVE'),
+                (104, 1, 14, gen_random_uuid(), 'MEMBER', 'DISABLED'),
+                (105, 1, 15, gen_random_uuid(), 'MEMBER', 'INVITED'),
+                (203, 2, 13, gen_random_uuid(), 'MEMBER', 'ACTIVE');
+            """);
+    }
+
+    @Test
+    void everybodyInTheTenantIsOnTheListAndNobodyElse() throws SQLException {
+        DATABASE.execute("UPDATE sys_tenant_member SET joined_at = '2027-01-01T00:00:00Z' WHERE id = 101");
+        Page<TenantMemberView> everybody = list(AccessScope.TENANT, OWNER, 1, 20);
+
+        assertEquals(List.of(
+            "101 11@example.test OWNER ACTIVE",
+            "102 12@example.test ADMIN ACTIVE",
+            "103 13@example.test MEMBER ACTIVE",
+            "104 14@example.test MEMBER DISABLED",
+            "105 15@example.test MEMBER INVITED",
+            "106 null MEMBER REVOKED"), lines(everybody), "the first who joined on top; 16 has no account any more");
+        assertEquals(6, everybody.total());
+        assertEquals(OffsetDateTime.parse("2027-01-01T00:00:00Z").toInstant(),
+            everybody.items().get(0).joinedAt().toInstant());
+    }
+
+    @Test
+    void whoSeesOnlyThemselvesGetsNobodyElse() {
+        for (int size : List.of(20, 1)) {
+            Page<TenantMemberView> own = list(AccessScope.SELF, MEMBER, 1, size);
+            assertEquals(List.of("103 13@example.test MEMBER ACTIVE"), lines(own));
+            assertEquals(1, own.total(), "nor how many others there are; a full page is counted in the database");
+        }
+        assertEquals(new Page<>(List.of(), 2, 1, 1), list(AccessScope.SELF, MEMBER, 2, 1));
+        assertEquals(new Page<>(List.of(), 1, 20, 0), list(AccessScope.SELF, 203, 1, 20), "a member of another tenant");
+    }
+
+    @Test
+    void thePagesFollowEachOther() {
+        List<List<Long>> expected = List.of(List.of(101L, 102L, 103L, 104L), List.of(105L, 106L), List.of());
+        for (int page = 1; page <= expected.size(); page++) {
+            Page<TenantMemberView> found = list(AccessScope.TENANT, OWNER, page, 4);
+            assertEquals(expected.get(page - 1), found.items().stream().map(TenantMemberView::memberId).toList());
+            assertEquals(6, found.total(), "those of the other tenant do not count, on page " + page);
+        }
+    }
+
+    private Page<TenantMemberView> list(AccessScope scope, long caller, int page, int size) {
+        return service.list(ACME, scope, caller, new PageRequest(page, size, List.of()));
+    }
+
+    private static List<String> lines(Page<TenantMemberView> page) {
+        return page.items().stream().map(member -> member.memberId() + " " + member.email() + " "
+            + member.memberType() + " " + member.status()).toList();
+    }
+}

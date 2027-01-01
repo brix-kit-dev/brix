@@ -5,6 +5,8 @@
  */
 package io.runtime.sdk.capability;
 
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.Map;
 
 import io.runtime.sdk.annotation.Since;
@@ -62,6 +64,26 @@ public interface FirstOwnerInviteeIdentitySetupCapability {
      *                                {@link IdentitySetupException.Code#INVITEE_ACCOUNT_CLOSED}
      */
     String requireActiveIdentityEmail(Long identityId);
+
+    /**
+     * Returns the e-mails of these identities, for a list that names people to somebody who may see them. An id that
+     * nobody has is left out. An implementation without this method is asked {@link #requireIdentityEmail} for one
+     * after the other, and whomever it refuses is left out as well: an active platform administrator.
+     *
+     * @since 3.3.0
+     */
+    @Since("3.3.0")
+    default Map<Long, String> findIdentityEmails(Collection<Long> identityIds) {
+        Map<Long, String> emails = new HashMap<>();
+        for (Long identityId : identityIds) {
+            try {
+                emails.put(identityId, requireIdentityEmail(identityId));
+            } catch (IdentitySetupException refused) {
+                // Left out.
+            }
+        }
+        return emails;
+    }
 
     /**
      * Why the identity owner refuses, each reason with its category. The tenant owner answers its own caller with a

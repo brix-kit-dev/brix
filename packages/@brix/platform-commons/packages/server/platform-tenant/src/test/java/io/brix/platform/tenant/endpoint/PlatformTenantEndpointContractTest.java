@@ -14,10 +14,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,9 +29,13 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
+import io.brix.platform.tenant.enums.MemberStatus;
+import io.brix.platform.tenant.enums.TenantMemberType;
 import io.brix.platform.tenant.internal.FirstOwnerAcceptanceResult;
 import io.brix.platform.tenant.PlatformTenantPlugin;
 import io.brix.platform.tenant.internal.TenantAdministration;
+import io.brix.platform.tenant.service.TenantMemberService;
+import io.brix.platform.tenant.service.TenantMemberView;
 import io.runtime.manifest.loader.PluginManifestLoader;
 import io.runtime.manifest.model.PluginManifest;
 import io.runtime.orchestrator.endpoint.DefaultPluginEndpointDispatcher;
@@ -42,10 +49,13 @@ import io.runtime.orchestrator.endpoint.ReplayableAnswers;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
 import io.runtime.orchestrator.plugin.ClasspathPluginRuntimeDescriptorResolver;
 import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
+import io.runtime.sdk.page.Page;
+import io.runtime.sdk.page.PageRequest;
+import io.runtime.sdk.plugin.AccessScope;
 import io.runtime.sdk.plugin.EndpointHandler;
 
 /**
- * platform-tenant's two endpoints through the dispatcher's typed path: their requests and answers fit the schemas
+ * platform-tenant's endpoints through the dispatcher's typed path: their requests and answers fit the schemas
  * the manifest names (root BRX-RS-MANIFEST-022; standard-link plan L7.9), and the acceptance replays its answer
  * (point 10b-1).
  */
@@ -230,6 +240,66 @@ class PlatformTenantEndpointContractTest {
         assertRefused(EndpointAccessDeniedException.PERMISSION_DENIED, 403, () -> session(dispatcher, unknownRole));
 
         assertEquals(200, session(dispatcher, owner).status());
+    }
+
+    /** Multi-tenant §9.8.2: the roles see what the manifest grants them, which the handler hands on to the query. */
+    @Test
+    void theMemberListGivesEachRoleWhatItMaySee() {
+        TenantMemberService members = mock(TenantMemberService.class);
+        DefaultPluginEndpointDispatcher dispatcher = declared(PlatformTenantPlugin.ENDPOINT_TENANT_MEMBERS,
+            new ListTenantMembersHandler(members));
+        OffsetDateTime joined = OffsetDateTime.parse("2027-01-01T00:00:00Z");
+        TenantMemberView caller =
+            new TenantMemberView(7, "me@example.test", TenantMemberType.ADMIN, MemberStatus.ACTIVE, joined);
+        TenantMemberView other = new TenantMemberView(8, null, TenantMemberType.MEMBER, MemberStatus.DISABLED, joined);
+        PageRequest asked = new PageRequest(3, 2, List.of());
+        when(members.list(42, AccessScope.TENANT, 7, asked)).thenReturn(Page.of(asked, List.of(caller, other), 8));
+        when(members.list(42, AccessScope.SELF, 7, asked)).thenReturn(Page.of(asked, List.of(caller), 1));
+        String everybody = """
+            {"scope":"TENANT","items":[\
+            {"memberId":"7","email":"me@example.test","memberType":"ADMIN","status":"ACTIVE",\
+            "joinedAt":"2027-01-01T00:00:00Z","self":true},\
+            {"memberId":"8","memberType":"MEMBER","status":"DISABLED",\
+            "joinedAt":"2027-01-01T00:00:00Z","self":false}],"page":3,"size":2,"total":8}""";
+        String themselves = """
+            {"scope":"SELF","items":[\
+            {"memberId":"7","email":"me@example.test","memberType":"ADMIN","status":"ACTIVE",\
+            "joinedAt":"2027-01-01T00:00:00Z","self":true}],"page":3,"size":2,"total":1}""";
+
+        Map.of("OWNER", everybody, "ADMIN", everybody, "MEMBER", themselves).forEach((role, expected) -> {
+            EndpointResponse answer = members(dispatcher, role, Map.of("page", List.of("3"), "size", List.of("2")));
+            assertEquals(200, answer.status(), role);
+            assertEquals(expected, answer.body().toString(), role);
+        });
+    }
+
+    @Test
+    void theMemberListStartsWithItsFirstTwentyAndRefusesAPageItCannotHave() {
+        TenantMemberService members = mock(TenantMemberService.class);
+        PageRequest first = new PageRequest(1, 20, List.of());
+        when(members.list(42, AccessScope.TENANT, 7, first)).thenReturn(Page.of(first, List.of(), 0));
+        DefaultPluginEndpointDispatcher dispatcher = declared(PlatformTenantPlugin.ENDPOINT_TENANT_MEMBERS,
+            new ListTenantMembersHandler(members));
+
+        assertEquals(20, members(dispatcher, "OWNER", Map.of()).body().get("size").asInt());
+
+        for (Map<String, List<String>> query : List.of(Map.of("page", List.of("0")), Map.of("page", List.of("first")),
+                Map.of("page", List.of("100001")), Map.of("size", List.of("0")), Map.of("size", List.of("101")),
+                Map.of("tenantId", List.of("43")), Map.of("memberId", List.of("8")))) {
+            assertThrows(EndpointRequestInvalidException.class, () -> members(dispatcher, "OWNER", query),
+                query.toString());
+        }
+        assertRefused(EndpointAccessDeniedException.PERMISSION_DENIED, 403,
+            () -> members(dispatcher, "CUSTOMER", Map.of()));
+        verify(members).list(42, AccessScope.TENANT, 7, first);
+        verifyNoMoreInteractions(members);
+    }
+
+    private static EndpointResponse members(DefaultPluginEndpointDispatcher dispatcher, String role,
+            Map<String, List<String>> query) {
+        return dispatcher.invoke("GET", "/api/tenant/members", NO_BODY, query, headers(Map.of("x-actor-id", "2001",
+            "x-tenant-id", "42", "x-auth-token-role", "actor", "x-auth-token-type", "access", "x-auth-token-scope",
+            "actor", "x-auth-tenant-role-type", role, "x-auth-tenant-ref-id", "7")), NO_TRACE);
     }
 
     /**

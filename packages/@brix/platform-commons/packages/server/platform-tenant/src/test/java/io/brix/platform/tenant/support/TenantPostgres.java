@@ -44,6 +44,17 @@ public final class TenantPostgres {
         execute("SET lock_timeout = '20s'; DROP SCHEMA " + schema + " CASCADE");
     }
 
+    /** Drops the schema when the run of all tests ends, for one that several test classes share. */
+    void dropAtTheEnd() {
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            try {
+                drop();
+            } catch (SQLException stillThere) {
+                System.err.println("The schema " + schema + " is left: " + stillThere.getMessage());
+            }
+        }));
+    }
+
     public void nameTo(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", this::url);
         registry.add("spring.datasource.username", TenantPostgres::user);

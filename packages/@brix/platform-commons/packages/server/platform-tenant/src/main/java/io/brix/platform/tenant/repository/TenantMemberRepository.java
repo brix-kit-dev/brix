@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -76,6 +78,12 @@ public interface TenantMemberRepository extends JpaRepository<TenantMember, Long
      * @since 3.3.0
      */
     Optional<TenantMember> findByIdAndTenantId(Long id, Long tenantId);
+
+    /** One page of a tenant's members, whatever their status. */
+    Page<TenantMember> findByTenantId(Long tenantId, Pageable page);
+
+    /** The same for somebody who sees only themselves: one member, if they are in that tenant. */
+    Page<TenantMember> findByTenantIdAndId(Long tenantId, Long id, Pageable page);
 
     /**
      * Checks whether a tenant already has an active OWNER.

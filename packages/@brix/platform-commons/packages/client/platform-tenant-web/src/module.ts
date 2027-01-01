@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { TenantConsoleHomePage } from './pages/TenantConsoleHomePage';
+import { TenantMemberPage } from './pages/TenantMemberPage';
 import {
   PLATFORM_TENANT_UI_MANIFEST,
   validatePlatformTenantUiManifest,
@@ -118,5 +119,7 @@ function componentFor(componentExport: PlatformTenantRouteComponentExport): Comp
   switch (componentExport) {
     case 'TenantConsoleHomePage':
       return TenantConsoleHomePage;
+    case 'TenantMemberPage':
+      return TenantMemberPage;
   }
 }

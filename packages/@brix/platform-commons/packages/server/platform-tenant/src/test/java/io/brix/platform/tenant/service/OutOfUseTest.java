@@ -20,25 +20,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.flywaydb.core.api.FlywayException;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.SpringBootConfiguration;
-import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
-import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
-import org.springframework.boot.persistence.autoconfigure.EntityScan;
-import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
-import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.context.ContextConfiguration;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 
 import io.brix.platform.tenant.enums.InvitationStatus;
 import io.brix.platform.tenant.enums.MemberStatus;
@@ -48,6 +34,7 @@ import io.brix.platform.tenant.repository.TenantInvitationRepository;
 import io.brix.platform.tenant.repository.TenantMemberRepository;
 import io.brix.platform.tenant.repository.TenantPrincipalRepository;
 import io.brix.platform.tenant.repository.TenantRepository;
+import io.brix.platform.tenant.support.TenantDatabaseTest;
 import io.brix.platform.tenant.support.TenantPostgres;
 import io.brix.platform.tenant.support.TransactionTemplateUnitOfWork;
 import io.runtime.sdk.capability.TenantAccessCapability.DiscoveryContext;
@@ -62,14 +49,7 @@ import io.runtime.sdk.capability.TenantAccessCapability.DiscoveryContext;
  * {@code BRIX_P0_POSTGRES_URL} names a throwaway PostgreSQL database, as it does in CI.</p>
  */
 @EnabledIfEnvironmentVariable(named = "BRIX_P0_POSTGRES_URL", matches = "jdbc:postgresql:.+")
-@DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=none", "spring.flyway.enabled=false"})
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@ContextConfiguration(classes = OutOfUseTest.JpaConfig.class)
-@Transactional(propagation = Propagation.NOT_SUPPORTED)
-@DirtiesContext
-class OutOfUseTest {
-
-    private static final TenantPostgres DATABASE = new TenantPostgres();
+class OutOfUseTest extends TenantDatabaseTest {
 
     private static final long ACME = 1;
     private static final long OTHER = 2;
@@ -96,21 +76,6 @@ class OutOfUseTest {
     private PlatformTransactionManager transactions;
 
     private TenantAccessCapabilityImpl lookups;
-
-    @BeforeAll
-    static void migrate() {
-        DATABASE.migrate();
-    }
-
-    @AfterAll
-    static void drop() throws SQLException {
-        DATABASE.drop();
-    }
-
-    @DynamicPropertySource
-    static void database(DynamicPropertyRegistry registry) {
-        DATABASE.nameTo(registry);
-    }
 
     @BeforeEach
     void twoTenantsInUse() throws SQLException {
@@ -275,12 +240,5 @@ class OutOfUseTest {
             names.add(value.name());
         }
         return names;
-    }
-
-    @SpringBootConfiguration
-    @EnableAutoConfiguration
-    @EnableJpaRepositories(basePackages = "io.brix.platform.tenant.repository")
-    @EntityScan(basePackages = "io.brix.platform.tenant.entity")
-    static class JpaConfig {
     }
 }

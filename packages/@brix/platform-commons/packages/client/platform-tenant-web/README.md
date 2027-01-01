@@ -10,13 +10,20 @@ switcher helpers are not part of the current clean package surface.
 
 | Export | Contents |
 | --- | --- |
-| `@brix-sdk/platform-tenant-web` | Constants, UI manifest, route snapshot helper, staff console home page |
+| `@brix-sdk/platform-tenant-web` | Constants, UI manifest, route and menu snapshot helpers, the pages of the staff console |
 
 ## Usage
 
 ```tsx
-import { createPlatformTenantRouteSnapshot } from '@brix-sdk/platform-tenant-web';
+import { createPlatformTenantMenuSnapshot, createPlatformTenantRouteSnapshot } from '@brix-sdk/platform-tenant-web';
 ```
+
+## Pages
+
+| Address | Page | Permission |
+| --- | --- | --- |
+| `/tenant` | Home: who is signed in, and for which tenant | `tenant:profile:read` |
+| `/tenant/members` | The members of the tenant, from `GET /api/tenant/members`; a plain member sees only themselves | `tenant:member:read` |
 
 ## FIRST_OWNER invitations
 

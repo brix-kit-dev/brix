@@ -21,4 +21,5 @@ export {
   type PlatformTenantRouteSnapshotEntry,
 } from './module';
 export { TenantConsoleHomePage } from './pages/TenantConsoleHomePage';
+export { TenantMemberPage } from './pages/TenantMemberPage';
 export { useActorContexts, type UseActorContextsResult } from './hooks/useActorContexts';

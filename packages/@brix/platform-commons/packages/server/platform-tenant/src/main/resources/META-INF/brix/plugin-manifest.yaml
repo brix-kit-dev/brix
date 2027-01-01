@@ -75,11 +75,41 @@ endpoints:
         policyRef: endpoint-default
       idempotency:
         mode: not-applicable
+    # The members of the caller's tenant. The handler applies the scope of the grant in its query: a MEMBER reads only
+    # its own record (multi-tenant §9.8.2, BRX-TENANT-AUTHZ-006).
+    - endpointId: platform-tenant.members.list.v1
+      transport: http
+      method: GET
+      path: /api/tenant/members
+      request:
+        schemaRef: brix://schemas/platform-tenant/tenant-member-list-request/1.0.0
+      response:
+        schemaRef: brix://schemas/platform-tenant/tenant-member-page/1.0.0
+      handlerId: platform-tenant.members.list.v1
+      authentication:
+        mode: required
+        policyRef: tenant-actor
+      authorization:
+        permissions:
+          - tenant:member:read
+        decision: all
+        resourcePolicyRef: granted-scope
+      tenantContext:
+        mode: required
+        sourcePolicyRef: authenticated-tenant
+      timeout:
+        policyRef: interactive-read
+      idempotency:
+        mode: not-applicable
 capabilities:
   required:
     - id: io.runtime.sdk.capability.EventBusCapability
       version: ">=3.0.10 <4.0.0"
     - id: io.runtime.sdk.capability.PersistenceCapability
+      version: ">=3.2.0 <4.0.0"
+    # A service of this plugin's own, made by its auto-configuration, and no platform capability: a handler gets nothing
+    # but what its context gives it. It works in this plugin's unit of work alone, so no other plugin can use it.
+    - id: io.brix.platform.tenant.service.TenantMemberService
       version: ">=3.2.0 <4.0.0"
   optional:
     - id: io.brix.platform.tenant.internal.TenantAdministration

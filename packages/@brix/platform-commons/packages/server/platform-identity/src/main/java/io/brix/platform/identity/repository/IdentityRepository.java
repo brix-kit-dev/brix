@@ -24,6 +24,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.OffsetDateTime;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -71,6 +73,18 @@ public interface IdentityRepository extends JpaRepository<Identity, Long> {
     /** Whose email address this is, without reading the identity; matched like {@link #findByEmail}. */
     @Query("SELECT i.id FROM PlatformIdentityIdentity i WHERE LOWER(i.email) = LOWER(:email)")
     Optional<Long> findIdByEmail(@Param("email") String email);
+
+    /** The addresses of these identities, without reading the identities, which hold their credentials. */
+    @Query("SELECT i.id AS id, i.email AS email FROM PlatformIdentityIdentity i WHERE i.id IN :ids")
+    List<Address> findAddresses(@Param("ids") Collection<Long> ids);
+
+    /** An identity's e-mail address. */
+    interface Address {
+
+        Long getId();
+
+        String getEmail();
+    }
 
     /**
      * Checks if an email address is already registered.

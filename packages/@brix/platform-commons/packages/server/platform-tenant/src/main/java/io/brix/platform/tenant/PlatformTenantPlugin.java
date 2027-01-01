@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import io.brix.platform.tenant.endpoint.AcceptFirstOwnerInvitationHandler;
+import io.brix.platform.tenant.endpoint.ListTenantMembersHandler;
 import io.brix.platform.tenant.endpoint.TenantSessionHandler;
 import io.brix.platform.tenant.event.FirstOwnerInviteeSetupCompletedHandler;
 import io.brix.platform.tenant.event.TenantFirstOwnerAcceptedProjectionHandler;
@@ -19,6 +20,7 @@ import io.brix.platform.tenant.repository.PlatformTenantFirstOwnerProjectionRepo
 import io.brix.platform.tenant.repository.TenantMemberRepository;
 import io.brix.platform.tenant.repository.TenantPrincipalRepository;
 import io.brix.platform.tenant.service.JpaFirstOwnerProjectionWriter;
+import io.brix.platform.tenant.service.TenantMemberService;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.plugin.BrixHealth;
 import io.runtime.sdk.plugin.BrixPlugin;
@@ -35,6 +37,7 @@ public final class PlatformTenantPlugin implements BrixPlugin {
 
     public static final String ENDPOINT_FIRST_OWNER_ACCEPT = "platform-tenant.first-owner.accept.v1";
     public static final String ENDPOINT_TENANT_SESSION = "platform-tenant.session.v1";
+    public static final String ENDPOINT_TENANT_MEMBERS = "platform-tenant.members.list.v1";
     public static final String HANDLER_FIRST_OWNER_INVITEE_SETUP = "first-owner-invitee-setup.v1";
     public static final String HANDLER_FIRST_OWNER_PROJECTION = "tenant-first-owner-projection.v1";
     /** The handler of the typed query {@code platform-tenant.tenant-reference} (multi-tenant T-7). */
@@ -49,6 +52,8 @@ public final class PlatformTenantPlugin implements BrixPlugin {
             ENDPOINT_FIRST_OWNER_ACCEPT,
             context -> new AcceptFirstOwnerInvitationHandler(tenantAdministrationOf(context)));
         bootstrap.bindEndpointHandlerFactory(ENDPOINT_TENANT_SESSION, context -> new TenantSessionHandler());
+        bootstrap.bindEndpointHandlerFactory(ENDPOINT_TENANT_MEMBERS,
+            context -> new ListTenantMembersHandler(context.require(TenantMemberService.class)));
         bootstrap.bindEventHandlerFactory(
             HANDLER_FIRST_OWNER_INVITEE_SETUP,
             context -> new FirstOwnerInviteeSetupCompletedHandler(tenantAdministrationOf(context)));

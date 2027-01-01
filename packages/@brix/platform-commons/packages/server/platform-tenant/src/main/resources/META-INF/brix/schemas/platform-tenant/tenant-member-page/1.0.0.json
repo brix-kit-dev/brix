@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-tenant/tenant-member-page/1.0.0",
+  "title": "A page of the members that the caller may see, as GET /api/tenant/members answers (multi-tenant 9.8.2)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["scope", "items", "page", "size", "total"],
+  "properties": {
+    "scope": {
+      "enum": ["SELF", "TENANT"],
+      "description": "Whom the list covers: everybody in the tenant, or the caller alone"
+    },
+    "items": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["memberId", "memberType", "status", "joinedAt", "self"],
+        "properties": {
+          "memberId": { "type": "string", "minLength": 1 },
+          "email": { "type": "string", "description": "Left out when there is no account behind the member any more" },
+          "memberType": { "type": "string", "minLength": 1, "description": "OWNER, ADMIN or MEMBER" },
+          "status": { "type": "string", "minLength": 1, "description": "ACTIVE, INVITED, DISABLED or REVOKED" },
+          "joinedAt": { "type": "string", "format": "date-time" },
+          "self": { "type": "boolean", "description": "Whether this is the caller" }
+        }
+      }
+    },
+    "page": { "type": "integer", "minimum": 1 },
+    "size": { "type": "integer", "minimum": 1, "maximum": 100 },
+    "total": { "type": "integer", "minimum": 0 }
+  }
+}
