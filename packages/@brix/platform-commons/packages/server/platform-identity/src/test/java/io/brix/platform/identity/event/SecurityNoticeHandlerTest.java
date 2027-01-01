@@ -27,6 +27,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -77,11 +79,16 @@ class SecurityNoticeHandlerTest {
 
     @BeforeEach
     void anAdministrator() {
-        Identity identity = new Identity();
-        identity.setId(ADMINISTRATOR);
-        identity.setEmail("admin@example.test");
-        when(identities.findById(ADMINISTRATOR)).thenReturn(Optional.of(identity));
+        Identity identity = person(ADMINISTRATOR, "admin@example.test");
         when(grants.findIdentityIdById(GRANT)).thenReturn(Optional.of(ADMINISTRATOR));
+        when(grants.findSuperAdminsInForce()).thenReturn(List.of(identity));
+    }
+
+    private Identity person(long id, String email) {
+        Identity identity = new Identity(email, "Somebody");
+        identity.setId(id);
+        when(identities.findById(id)).thenReturn(Optional.of(identity));
+        return identity;
     }
 
     @Test
@@ -150,6 +157,65 @@ class SecurityNoticeHandlerTest {
     }
 
     /**
+     * Whoever has somebody's session could add themselves unseen otherwise. The new one has the mail with the link, also
+     * when they have set up before this is delivered.
+     */
+    @Test
+    void everyAdministratorIsToldWhoHasBeenAddedAndByWhom() {
+        List<Identity> inForce = List.of(person(ADMINISTRATOR, "admin@example.test"),
+            person(8L, "colleague@example.test"), person(9L, "new@example.test"));
+        when(grants.findSuperAdminsInForce()).thenReturn(inForce);
+
+        handler.handle(invocation(link(ADMINISTRATOR, 9L, "initial-setup"))).toCompletableFuture().join();
+
+        Map<String, String> told = Map.of("time", "2026-12-28 06:07 UTC", "newAdministrator", "new@example.test",
+            "addedBy", "admin@example.test");
+        assertEquals(List.of(
+            new NotificationRequest(null, "admin@example.test", "platform.admin.notice.administrator-added", null, told),
+            new NotificationRequest(null, "colleague@example.test", "platform.admin.notice.administrator-added", null,
+                told)), mails);
+    }
+
+    /**
+     * The mails of a delivery go out until the server refuses one, and the next delivery starts anew (ERROR-017). A
+     * notice has six deliveries.
+     */
+    @Test
+    void mailboxesThatTheServerRefusesKeepTheMailFromNobodyElse() {
+        for (int people = 1; people <= 6; people++) {
+            for (int refused = 0; refused < 1 << people; refused++) {
+                assertToldBut(refused, people);
+            }
+        }
+        for (int one = 0; one < 20; one++) {
+            assertToldBut(1 << one, 20);
+        }
+    }
+
+    /** @param refused a bit for each of the people, set for a mailbox that the server refuses */
+    private void assertToldBut(int refused, int people) {
+        List<Identity> inForce = new ArrayList<>();
+        Set<String> refusedOnes = new TreeSet<>();
+        Set<String> others = new TreeSet<>();
+        for (int i = 0; i < people; i++) {
+            String mailbox = "admin-" + i + "@example.test";
+            inForce.add(person(100 + i, mailbox));
+            ((refused >> i & 1) == 1 ? refusedOnes : others).add(mailbox);
+        }
+        when(grants.findSuperAdminsInForce()).thenReturn(inForce);
+
+        Set<String> told = new TreeSet<>();
+        for (int attempt = 1; attempt <= 6; attempt++) {
+            mails.clear();
+            handler.handle(invocation(link(ADMINISTRATOR, 9L, "initial-setup"), attempt)).toCompletableFuture().join();
+            mails.stream().map(NotificationRequest::recipientEmail).takeWhile(to -> !refusedOnes.contains(to))
+                .forEach(told::add);
+        }
+
+        assertEquals(others, told, people + " administrators, refused are " + refusedOnes);
+    }
+
+    /**
      * Whoever signs out knows it, and whoever is reset has the mail with the link. A first administrator who is replaced
      * before they have set up never was one. A mail for each refused attempt would let strangers fill the mailbox.
      */
@@ -165,6 +231,11 @@ class SecurityNoticeHandlerTest {
         handle("PASSKEY_REGISTERED", "platform-account", "passkey-taken", "203.0.113.0/24");
         handle("PASSKEY_REMOVED", "platform-account", "last-passkey", "203.0.113.0/24");
         handle("RECOVERY_CODES_GENERATED", "platform-account", "not-verified", "203.0.113.0/24");
+        for (IdentityAuditFact link : List.of(link(null, 9L, "bootstrap"), link(null, 9L, "initial-setup"),
+                link(8L, 9L, "administrator-reset"), link(null, 9L, "operator-reset"), link(null, 9L, "recovery-code"),
+                link(8L, 9L, "tenant-first-owner-setup"))) {
+            handler.handle(invocation(link)).toCompletableFuture().join();
+        }
 
         assertEquals(List.of(), mails);
     }
@@ -237,12 +308,21 @@ class SecurityNoticeHandlerTest {
             actor == null ? null : new IdentityAuditFact.AdministratorRequest("left the hospital", null));
     }
 
+    private static IdentityAuditFact link(Long actor, long person, String reason) {
+        return new IdentityAuditFact("SETUP_TOKEN_ISSUED", actor, "platform-identity", "IDENTITY",
+            String.valueOf(person), null, List.of(), true, reason, null, null, null, null, null);
+    }
+
     private static EventInvocation<IdentityAuditFact> invocation(IdentityAuditFact fact) {
+        return invocation(fact, 1);
+    }
+
+    private static EventInvocation<IdentityAuditFact> invocation(IdentityAuditFact fact, int attempt) {
         EventEnvelope<IdentityAuditFact> envelope = new EventEnvelope<>("1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed",
             IdentityAuditFactRecordedEvent.EVENT_TYPE, "1.2.0", AT, "platform-identity", EventScope.PLATFORM, null,
             "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed", null, TRACEPARENT, fact.targetType() + ":" + fact.targetId(), fact,
             EventReliability.CRITICAL);
         return new EventInvocation<>(envelope, new PublisherDecision("platform-identity", "platform-identity-owner"),
-            new TraceContext(TRACEPARENT, null), AT.plusSeconds(15), CancellationSignal.none(), 1);
+            new TraceContext(TRACEPARENT, null), AT.plusSeconds(15), CancellationSignal.none(), attempt);
     }
 }

@@ -687,6 +687,9 @@ can sign in, who has not finished their setup, whom an operator keeps out and wh
   lacks. In a new form you would only hear that the address has an account.
 - Whoever reads that mailbox becomes an administrator of the whole platform. If the address was wrong, revoke that
   account at once, as [below](#an-administrator-who-leaves), and add the person again with the right one.
+- Every administrator whose account is open is told by mail who has been added and by whom. Whoever added them gets this
+  mail as well, for somebody else may have used their session. If nobody knows the new one, revoke them, reset whoever
+  added them, and call the operators: the runbook `docs/ops/platform-administrators.md` says what these do.
 
 ### Administrators Look After Their Own Passkeys
 

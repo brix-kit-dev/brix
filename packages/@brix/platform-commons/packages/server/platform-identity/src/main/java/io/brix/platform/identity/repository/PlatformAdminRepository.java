@@ -15,6 +15,7 @@
  */
 package io.brix.platform.identity.repository;
 
+import io.brix.platform.identity.entity.Identity;
 import io.brix.platform.identity.entity.PlatformAdmin;
 import io.brix.platform.identity.enums.PlatformAdminStatus;
 import jakarta.persistence.LockModeType;
@@ -125,6 +126,16 @@ public interface PlatformAdminRepository extends JpaRepository<PlatformAdmin, Lo
            + "AND i.status = io.brix.platform.identity.enums.IdentityStatus.ACTIVE "
            + "AND pa.mfaEnabled = true")
     long countCompletedFormalSuperAdmins();
+
+    /**
+     * The super administrators whose grant is in force and whose account is open, the oldest account first. Whoever has
+     * been reset and has to set up again is one of them, whoever has never set up is not.
+     */
+    @Query("SELECT i FROM PlatformIdentityPlatformAdmin pa JOIN PlatformIdentityIdentity i ON i.id = pa.identityId "
+           + "WHERE pa.role = io.brix.platform.identity.enums.PlatformAdminRole.PLATFORM_SUPER_ADMIN "
+           + "AND pa.status = io.brix.platform.identity.enums.PlatformAdminStatus.ACTIVE "
+           + "AND i.status = io.brix.platform.identity.enums.IdentityStatus.ACTIVE ORDER BY i.id")
+    List<Identity> findSuperAdminsInForce();
 
     /**
      * The identities of the super administrators whose grant is in force and who have not set up yet. An operator may

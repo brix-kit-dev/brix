@@ -34,6 +34,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -62,6 +63,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import io.brix.platform.identity.core.SnowflakeIdGenerator;
+import io.brix.platform.identity.entity.Identity;
 import io.brix.platform.identity.event.IdentityAuditFact;
 import io.brix.platform.identity.internal.CreatePlatformAdminCommand;
 import io.brix.platform.identity.internal.PlatformAdminCreationView;
@@ -304,6 +306,25 @@ class AnotherAdministratorTest {
             + " 'encrypted' WHERE id = " + COLLEAGUE);
 
         assertEquals(1, administrators.countCompletedFormalSuperAdmins());
+    }
+
+    /** Whoever can act, and somebody who has to set up again still reads their mail: they are told of a new one. */
+    @Test
+    void administratorsInForceAreThoseWhoseGrantAndAccountAreOpen() throws Exception {
+        for (long id : List.of(THIRD, 50L, 60L, 5L)) {
+            administrator(id);
+        }
+        assertEquals("done", revoke(ACTOR, THIRDS_GRANT).call());
+        DATABASE.execute("UPDATE sys_identity SET status = 'DISABLED' WHERE id = 50");
+        DATABASE.execute("UPDATE sys_identity SET status = 'LOCKED' WHERE id = 60");
+        assertEquals("done", reset(ACTOR, COLLEAGUES_GRANT).call());
+        assertEquals("added", add(ACTOR, NEW).call());
+
+        List<String> inForce = List.of("admin-5@example.invalid", "admin-10@example.invalid", COLLEAGUES_ADDRESS);
+        assertEquals(inForce, inForce());
+
+        assertEquals(PlatformSetupOutcome.COMPLETED, complete(NEW));
+        assertEquals(Stream.concat(inForce.stream(), Stream.of(NEW)).toList(), inForce());
     }
 
     /** The mail says so: whoever lets the link expire asks the operators for another. */
@@ -776,6 +797,10 @@ class AnotherAdministratorTest {
             "another-passkey", "attestation-object", List.of("internal"), 0, true, true, "Phone")),
             owner.newPlatformRecoveryCodes(), ADDRESS);
         return () -> owner.completePlatformSetup(setup).name();
+    }
+
+    private List<String> inForce() {
+        return calls.required(() -> administrators.findSuperAdminsInForce().stream().map(Identity::getEmail).toList());
     }
 
     private Map<Long, Boolean> havePasskeys(String status) {

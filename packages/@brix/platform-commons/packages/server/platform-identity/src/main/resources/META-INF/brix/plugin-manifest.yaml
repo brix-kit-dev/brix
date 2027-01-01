@@ -45,8 +45,9 @@ events:
       version: 1.0.0
       reliability: CRITICAL
   subscribes:
-    # The owner's own audit facts: a platform administrator is told by mail about each login (identity-auth
-    # BRX-IA-ABUSE-002 and §12). After the commit, so a mail server that is down keeps nobody from signing in.
+    # The owner's own audit facts: platform administrators are told by mail what happened to their account (identity-auth
+    # BRX-IA-ABUSE-002 and §12), and of a new administrator. After the commit, so a mail server that is down keeps nobody
+    # from signing in.
     - subscriptionId: identity-security-notice
       eventType: IdentityAuditFactRecorded
       schemaRange: ">=1.0.0 <2.0.0"

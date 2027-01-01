@@ -102,8 +102,10 @@ A link with the reason `recovery-code` was sent by somebody who has one of the a
 administrator makes new codes at `/auth/platform/account`.
 
 A link with the reason `initial-setup` is for a new administrator, whom the one in `operator_identity_id` has added; it
-is empty for the first administrator of a host. Ask that one. If it was not them, somebody else is signed in as them:
-[keep them out](#keep-an-administrator-out-and-let-them-back-in) at once, and everybody who was added in their name.
+is empty for the first administrator of a host. Every administrator whose account is open gets a mail that says so, the
+one who added them too, and is asked to call you if it was not agreed on. Ask the one who added them. If it was not them,
+somebody else is signed in as them: [keep them out](#keep-an-administrator-out-and-let-them-back-in) at once, and
+everybody who was added in their name.
 
 ## The Mailbox Is Lost Too
 
@@ -278,7 +280,18 @@ With an `error_code` it was refused, and nothing has changed. Three kinds do not
 `persistence.`, `endpoint.idempotency_in_progress` and `platform.operation_failed`. It may have been done all the same,
 and then the audit has it once more, without an `error_code`, at about the same time.
 
-All of these are rare enough for an alarm each time, and nobody else tells the other administrators of a new one. In
-Prometheus the mails are counted as `brix_notification_sends_seconds_count`, with the `template`
-`platform.admin.setup.operator`, `platform.admin.setup.initial`, `platform.admin.setup.administrator` or
-`platform.admin.notice.revoked`.
+All of these are rare enough for an alarm each time. In Prometheus the mails are counted as
+`brix_notification_sends_seconds_count`, with the `template` `platform.admin.setup.operator`,
+`platform.admin.setup.initial`, `platform.admin.setup.administrator` or `platform.admin.notice.revoked`.
+
+The mails that tell the administrators of a new one have `platform.admin.notice.administrator-added`. The new one has
+been added by then, whatever becomes of these mails. They go out one after the other until the mail server refuses one,
+or until 15 seconds are over, and then again from the start, with somebody else first. So while a mailbox is refused the
+others may get theirs more than once, and with more than six administrators somebody may get none.
+
+After the last try, some three minutes later, the message `IdentityAuditFactRecorded` is parked, and the log names each
+mailbox that was refused, masked, at `event=notification.delivery_failed`. Have every one of them repaired, give the
+account [another one](#the-mailbox-is-lost-too), or have the administrator revoked if they have left. Then
+[replay the message](../../website/docs/guides/events-and-commands.md#operating) at the subscription
+`platform-identity.identity-security-notice.v1`, and everybody gets the mail. If the replay is refused, the log names the
+mailbox that is still in the way.

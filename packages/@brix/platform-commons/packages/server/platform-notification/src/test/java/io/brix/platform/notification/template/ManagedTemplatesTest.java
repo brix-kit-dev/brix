@@ -7,6 +7,7 @@
 package io.brix.platform.notification.template;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
@@ -73,6 +74,8 @@ class ManagedTemplatesTest {
         assertEquals(Set.of("time"),
                 variables(NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SESSION_ENDED, "zh-CN"));
         assertEquals(Set.of("time"), variables(NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_REVOKED, "zh-CN"));
+        assertEquals(Set.of("time", "newAdministrator", "addedBy"),
+                variables(NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_ADMINISTRATOR_ADDED, "zh-CN"));
         assertEquals(Set.of("time", "source"),
                 variables(NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_SETUP_COMPLETED, "zh-CN"));
         for (String change : List.of(NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_PASSKEY_ADDED,
@@ -81,6 +84,22 @@ class ManagedTemplatesTest {
         }
         assertEquals(Set.of("time", "source"),
                 variables(NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_RECOVERY_CODES_REPLACED, "zh-CN"));
+    }
+
+    /** Whoever gets it may revoke the one and reset the other. The new one has chosen the address that it shows. */
+    @Test
+    void theNoticeOfANewAdministratorSaysWhoIsWhoAndHasNoLink() {
+        String key = NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_ADMINISTRATOR_ADDED;
+        Map<String, String> values = Map.of("time", "2027-01-01 03:45 UTC", "newAdministrator", "new@example.test",
+                "addedBy", "admin@example.test");
+        Map.of("zh-CN", List.of("新的管理员：new@example.test\n添加人：admin@example.test\n", "重置 admin@example.test",
+                        "不会在这封邮件里放链接"),
+                "en-US", List.of("New administrator: new@example.test\nAdded by: admin@example.test\n",
+                        "reset admin@example.test", "never puts a link in this email")).forEach((locale, said) -> {
+                            String body = renderer.render(key, templates.load(key, locale), values).body();
+                            said.forEach(words -> assertTrue(body.contains(words), locale + " does not say " + words));
+                            assertFalse(body.contains("://") || body.contains("www."), locale);
+                        });
     }
 
     private Set<String> variables(String key, String locale) {

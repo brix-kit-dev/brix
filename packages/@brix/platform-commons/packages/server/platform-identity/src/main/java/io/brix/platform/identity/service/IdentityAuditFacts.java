@@ -62,6 +62,9 @@ public final class IdentityAuditFacts {
     /** Stable reason: a setup link of a platform administrator that is not known, so neither is what it was for. */
     public static final String REASON_PLATFORM_SETUP = "platform-setup";
 
+    /** Stable reason: a new platform administrator's setup; the first one's link has {@link #REASON_BOOTSTRAP}. */
+    public static final String REASON_INITIAL_SETUP = setupReason(SetupTokenPurposes.INITIAL_SETUP);
+
     /** Stable reason: a platform administrator recovers with a recovery code. */
     public static final String REASON_RECOVERY_CODE = "recovery-code";
 

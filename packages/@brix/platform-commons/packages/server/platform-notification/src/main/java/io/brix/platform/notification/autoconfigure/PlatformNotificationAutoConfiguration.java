@@ -93,6 +93,7 @@ public class PlatformNotificationAutoConfiguration {
                     NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_PASSKEY_REMOVED,
                     NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_RECOVERY_CODES_REPLACED,
                     NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_REVOKED,
+                    NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_ADMINISTRATOR_ADDED,
                     NotificationTemplateKeys.TENANT_OWNER_INVITATION_INITIAL,
                     NotificationTemplateKeys.TENANT_OWNER_SETUP_INITIAL));
         }

@@ -1,0 +1,5 @@
+{
+  "subject": "A Brix platform administrator has been added",
+  "body": "Hello,\n\nA platform administrator has been added. Every platform administrator gets this email, including whoever added the new one.\n\nNew administrator: {{newAdministrator}}\nAdded by: {{addedBy}}\nTime: {{time}}\n\nIf you know about this, there is nothing to do.\nIf you did not add them and nobody told you, somebody else may be using the account {{addedBy}}, and may add more. At once, on the page \"Platform administrators\" of the platform console, revoke the new administrator and reset {{addedBy}}, and contact your operators.\n\nThe platform never puts a link in this email: open the platform console yourself.",
+  "variables": ["time", "newAdministrator", "addedBy"]
+}

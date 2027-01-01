@@ -57,6 +57,10 @@ All notable changes to Brix Framework are documented here.
   - Nobody is added when the mail server takes no mail, or when the record of the link cannot be kept. The audit has
     `SETUP_TOKEN_ISSUED` with the administrator who added them, and `SUPER_ADMIN_CREATED`. When only the second is
     missing, the answer is `platform-admin.audit_write_failed` (503): the same call with the same key writes it.
+  - Every administrator whose account is open is told by mail, and so is whoever added the new one (template
+    `platform.admin.notice.administrator-added`, with the two addresses and the time). It goes out after the new one has
+    been added, and a mail server that is down then holds nobody up: it is tried again, and parked in the end. With more
+    than one host, one of the version before may take the notice without sending the mails, which never go out then.
   - The internal contract `brix.internal.platform.identity-administration` is 2.1.0 with `createAdministrator`.
   - The console adds, resets and revokes on its page **Platform administrators**, whose forms the server refused. The
     page says who can sign in, who has not finished their setup, whom an operator keeps out and who has been revoked,

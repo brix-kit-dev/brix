@@ -93,7 +93,8 @@ public class PlatformSetupLinks {
     }
 
     /**
-     * Sends whoever becomes an administrator the link to their setup (super-admin {@code BRX-SA-BOOT-005}, §15.4).
+     * Sends whoever becomes an administrator the link to their setup (super-admin {@code BRX-SA-BOOT-005}, §15.4). The
+     * record of it is what tells the other administrators ({@link SecurityNoticeHandler}).
      *
      * @param person  whose link it is, just created
      * @param addedBy the administrator who adds them, or {@code null} for the first one, whom the bootstrap creates
@@ -101,7 +102,7 @@ public class PlatformSetupLinks {
     void sendForFirstSetup(Identity person, Long addedBy) {
         auditFacts.record(PlatformAuditActions.SETUP_TOKEN_ISSUED, addedBy, "IDENTITY", String.valueOf(person.getId()),
                 addedBy == null ? IdentityAuditFacts.REASON_BOOTSTRAP
-                        : IdentityAuditFacts.setupReason(SetupTokenPurposes.INITIAL_SETUP));
+                        : IdentityAuditFacts.REASON_INITIAL_SETUP);
         send(person, SetupTokenPurposes.INITIAL_SETUP, null, FOR_A_FIRST_SETUP,
                 NotificationTemplateKeys.PLATFORM_ADMIN_SETUP_INITIAL, Map.of());
     }

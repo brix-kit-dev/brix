@@ -63,6 +63,13 @@ public final class NotificationTemplateKeys {
     /** Tells somebody that another administrator has ended their access to the platform; variable {@code time}. */
     public static final String PLATFORM_ADMIN_NOTICE_REVOKED = "platform.admin.notice.revoked";
 
+    /**
+     * Tells every platform administrator that somebody has become one, too; variables {@code time} and, both as mail
+     * addresses, {@code newAdministrator} and {@code addedBy}.
+     */
+    public static final String PLATFORM_ADMIN_NOTICE_ADMINISTRATOR_ADDED =
+            "platform.admin.notice.administrator-added";
+
     /** Initial invitation link for the first tenant owner. */
     public static final String TENANT_OWNER_INVITATION_INITIAL = "tenant.owner.invitation.initial";
 
