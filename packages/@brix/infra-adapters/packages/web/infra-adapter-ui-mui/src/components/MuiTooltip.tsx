@@ -152,7 +152,7 @@ export const MuiTooltip: FC<TooltipProps> = ({
       arrow={arrow}
       enterDelay={enterDelay}
       leaveDelay={leaveDelay}
-      componentsProps={{
+      slotProps={{
         tooltip: {
           sx: style,
           className,

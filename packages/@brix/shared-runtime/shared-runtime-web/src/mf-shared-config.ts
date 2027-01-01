@@ -84,8 +84,8 @@ import { RUNTIME_VERSIONS } from './versions';
  * during `pnpm run build`, keeping the compiled dist browser-safe.
  *
  * In the compiled output, these become literal strings:
- *   __RESOLVED_MUI_MATERIAL_VERSION__  →  "7.3.8"
- *   __RESOLVED_MUI_ICONS_VERSION__     →  "7.3.9"
+ *   __RESOLVED_MUI_MATERIAL_VERSION__  →  "9.6.0"
+ *   __RESOLVED_MUI_ICONS_VERSION__     →  "9.6.0"
  *
  * If a package is not installed, the constant resolves to `undefined`,
  * and Module Federation falls back to its standard version negotiation.
@@ -146,7 +146,7 @@ export interface SharedDependencyConfig {
    * ESM entry point directory lacks a package.json (e.g., @mui/material/esm).
    *
    * @remarks
-   * Use exact version (e.g., "7.3.8") not semver range (e.g., "^7.0.0").
+   * Use exact version (e.g., "9.6.0") not semver range (e.g., "^9.6.0").
    */
   version?: string;
 

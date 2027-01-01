@@ -152,7 +152,7 @@ The following versions are centrally managed:
 | react-dom | ^18.2.0 | Must match react version |
 | react-router-dom | ^6.22.0 | v6 data router API |
 | zustand | ^4.5.0 | Latest v4 with middleware improvements |
-| @mui/material | ^7.0.0 | MUI v7 with improved theming |
+| @mui/material | ^9.6.0 | The one that infra-adapter-ui-mui uses |
 | @emotion/react | ^11.11.0 | Required by MUI |
 | @emotion/styled | ^11.11.0 | Required by MUI |
 

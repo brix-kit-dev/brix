@@ -49,10 +49,10 @@ import AlertTitle from '@mui/material/AlertTitle';
 import IconButton from '@mui/material/IconButton';
 import Collapse from '@mui/material/Collapse';
 import CloseIcon from '@mui/icons-material/Close';
-import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
+import CheckCircleOutlinedIcon from '@mui/icons-material/CheckCircleOutlined';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
+import ErrorOutlinedIcon from '@mui/icons-material/ErrorOutlined';
 import type {
   AlertProps,
   AlertSeverity,
@@ -76,10 +76,10 @@ const VARIANT_MAP: Record<AlertVariant, 'filled' | 'outlined' | 'standard'> = {
  * Maps icon string names to MUI icon components.
  */
 const ICON_MAP: Record<string, React.ReactElement> = {
-  success: <CheckCircleOutlineIcon fontSize="inherit" />,
+  success: <CheckCircleOutlinedIcon fontSize="inherit" />,
   info: <InfoOutlinedIcon fontSize="inherit" />,
   warning: <WarningAmberIcon fontSize="inherit" />,
-  error: <ErrorOutlineIcon fontSize="inherit" />,
+  error: <ErrorOutlinedIcon fontSize="inherit" />,
 };
 
 /**

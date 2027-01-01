@@ -18,7 +18,7 @@ import type { UIAdapter } from '@brix-sdk/runtime-sdk-api-web';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
 import { expect, vi } from 'vitest';
-import { click, description, dragOut, isShown, press, referred, settle, show, type ContractCase } from '../harness';
+import { click, description, dragOut, isShown, press, referred, settle, show, tabTo, type ContractCase } from '../harness';
 
 /** Long enough for the library's own animation of opening and closing. */
 const ANIMATION = 400;
@@ -335,7 +335,7 @@ const smallCases: readonly ContractCase[] = [
     name: 'Popover: opens where the focus is, for somebody without a mouse',
     run: async (ui) => {
       show(ui, <ui.Popover trigger={['hover', 'focus']} content="All is well"><button type="button">More</button></ui.Popover>);
-      act(() => screen.getByRole('button', { name: 'More' }).focus());
+      tabTo(screen.getByRole('button', { name: 'More' }));
       await settle(ANIMATION);
       expect(isShown(screen.queryByText('All is well'))).toBe(true);
     },
@@ -345,7 +345,7 @@ const smallCases: readonly ContractCase[] = [
     run: async (ui) => {
       show(ui, <ui.Tooltip title="Save changes" enterDelay={0}><button type="button">Save</button></ui.Tooltip>);
       const button = screen.getByRole('button', { name: 'Save' });
-      act(() => button.focus());
+      tabTo(button);
       await settle(ANIMATION);
       expect(screen.getByRole('tooltip').textContent).toBe('Save changes');
       expect(description(button)).toBe('Save changes');
@@ -358,7 +358,7 @@ const smallCases: readonly ContractCase[] = [
     name: 'Tooltip: says nothing while it is disabled',
     run: async (ui) => {
       show(ui, <ui.Tooltip title="Save changes" enterDelay={0} disabled><button type="button">Save</button></ui.Tooltip>);
-      act(() => screen.getByRole('button').focus());
+      tabTo(screen.getByRole('button'));
       await settle(ANIMATION);
       expect(screen.queryByText('Save changes')).toBeNull();
     },

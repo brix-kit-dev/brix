@@ -128,9 +128,9 @@ export const MuiTypography: FC<TypographyProps> = ({
       color={COLOR_MAP[color]}
       noWrap={noWrap}
       gutterBottom={gutterBottom}
-      paragraph={paragraph}
-      component={component as any}
-      sx={style}
+      component={(component ?? (paragraph ? 'p' : undefined)) as any}
+      sx={paragraph ? { marginBottom: 2 } : undefined}
+      style={style}
       className={className}
     >
       {children}

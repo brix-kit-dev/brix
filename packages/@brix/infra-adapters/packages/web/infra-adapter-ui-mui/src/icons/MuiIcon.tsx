@@ -167,7 +167,6 @@ import RadioButtonUncheckedOutlined from '@mui/icons-material/RadioButtonUncheck
 import RadioButtonCheckedOutlined from '@mui/icons-material/RadioButtonCheckedOutlined';
 import CheckBoxOutlined from '@mui/icons-material/CheckBoxOutlined';
 import CheckBoxOutlineBlankOutlined from '@mui/icons-material/CheckBoxOutlineBlankOutlined';
-import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import QuestionMarkOutlined from '@mui/icons-material/QuestionMarkOutlined';
 
 // Additional Outlined icons for business menus
@@ -319,7 +318,7 @@ const ICON_REGISTRY: Record<string, MuiIconComponent> = {
   warning: WarningAmberOutlined,
   info: InfoOutlined,
   help: HelpOutlineOutlined,
-  help_outline: HelpOutlineIcon,
+  help_outline: HelpOutlineOutlined,
   question_mark: QuestionMarkOutlined,
   check_circle: CheckCircleOutlined,
   task_alt: TaskAltOutlined,
@@ -534,7 +533,7 @@ const SIZE_MAP: Record<ComponentSize, 'small' | 'medium' | 'large'> = {
  *   <li>Consistent naming with lowercase and underscores</li>
  *   <li>Configurable size (preset or custom pixel)</li>
  *   <li>Custom color support</li>
- *   <li>Fallback to HelpOutline for unknown names</li>
+ *   <li>Fallback to HelpOutlineOutlined for unknown names</li>
  * </ul>
  *
  * <h3>Naming Convention:</h3>
@@ -570,7 +569,7 @@ export const MuiIcon: FC<IconProps> = ({
 }) => {
   // Look up icon component from registry
   const IconComponent = useMemo(() => {
-    return ICON_REGISTRY[name.toLowerCase()] ?? HelpOutlineIcon;
+    return ICON_REGISTRY[name.toLowerCase()] ?? HelpOutlineOutlined;
   }, [name]);
 
   // Calculate font size from preset or custom value

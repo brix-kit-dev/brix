@@ -365,7 +365,7 @@ export const MuiPopover: FC<PopoverProps> = ({
           {title && (
             <>
               <Box sx={{ px: 2, py: 1.5 }}>
-                <Typography variant="subtitle2" fontWeight={600}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
                   {title}
                 </Typography>
               </Box>

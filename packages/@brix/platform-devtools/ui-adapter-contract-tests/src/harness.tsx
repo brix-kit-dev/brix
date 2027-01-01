@@ -67,6 +67,13 @@ export async function settle(milliseconds = 0): Promise<void> {
   });
 }
 
+/** Moves the focus as the Tab key does: an adapter may tell it from the focus that a mouse leaves. */
+export function tabTo(element: HTMLElement): void {
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Tab' });
+  act(() => element.focus());
+  fireEvent.keyUp(element, { key: 'Tab' });
+}
+
 /** Picks an option of a Select by its label, whether the adapter draws the browser's own list or one of its own. */
 export function choose(select: HTMLElement, label: string): void {
   if (select instanceof HTMLSelectElement) {

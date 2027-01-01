@@ -182,20 +182,19 @@ export const MuiDrawer: FC<DrawerProps> = ({
       onClose={handleClose}
       onTransitionEnd={handleTransitionEnd}
       variant={mask ? 'temporary' : 'persistent'}
-      ModalProps={{
-        keepMounted: true,
-        disableEscapeKeyDown: !keyboard,
-      }}
-      PaperProps={{
-        className,
-        style: {
-          ...dimensions,
-          ...style,
-        },
-        sx: {
-          display: 'flex',
-          flexDirection: 'column',
-          zIndex,
+      keepMounted
+      slotProps={{
+        paper: {
+          className,
+          style: {
+            ...dimensions,
+            ...style,
+          },
+          sx: {
+            display: 'flex',
+            flexDirection: 'column',
+            zIndex,
+          },
         },
       }}
       hideBackdrop={!mask}

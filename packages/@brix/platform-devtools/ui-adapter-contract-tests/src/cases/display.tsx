@@ -269,6 +269,17 @@ export const displayCases: readonly ContractCase[] = [
     },
   },
   {
+    name: 'Stack: lays its content out one below the other, or as the page says',
+    run: (ui) => {
+      const page = show(ui, <ui.Stack data-testid="stack">One</ui.Stack>);
+      const style = () => getComputedStyle(screen.getByTestId('stack'));
+      expect([style().display, style().flexDirection]).toEqual(['flex', 'column']);
+      page.rerender(<ui.Stack data-testid="stack" direction="row" spacing={12} align="center" justify="flex-end" wrap="wrap">One</ui.Stack>);
+      expect([style().flexDirection, style().gap, style().alignItems, style().justifyContent, style().flexWrap])
+        .toEqual(['row', '12px', 'center', 'flex-end', 'wrap']);
+    },
+  },
+  {
     name: 'Stack: draws a line between its content, not after it',
     run: (ui) => {
       show(ui, <ui.Stack divider data-testid="stack"><span>One</span><span>Two</span><span>Three</span></ui.Stack>);

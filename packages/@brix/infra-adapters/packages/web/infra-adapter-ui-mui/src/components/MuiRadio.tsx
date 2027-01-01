@@ -45,6 +45,12 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import ToggleButton from '@mui/material/ToggleButton';
 
+declare module '@mui/material/Radio' {
+  interface RadioInputSlotPropsOverrides {
+    'data-testid'?: string;
+  }
+}
+
 /**
  * Radio Option Type
  *
@@ -127,9 +133,7 @@ export const MuiRadio: FC<RadioProps> = ({
       size={SIZE_MAP[size]}
       name={name}
       onChange={onChange}
-      inputProps={{
-        'data-testid': dataTestId,
-      } as any}
+      slotProps={{ input: { 'data-testid': dataTestId } }}
     />
   );
 

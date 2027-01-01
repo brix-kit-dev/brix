@@ -124,6 +124,8 @@ export const MuiBadge: FC<BadgeProps> = ({
       }
     : style;
 
+  const isHidden = invisible || (!dot && (count === undefined || (count === 0 && !showZero)));
+
   return (
     <Badge
       badgeContent={dot ? undefined : count}
@@ -132,6 +134,8 @@ export const MuiBadge: FC<BadgeProps> = ({
       variant={dot ? 'dot' : 'standard'}
       color={COLOR_MAP[color]}
       invisible={invisible}
+      // MUI hides the count from a screen reader; a page gives it nowhere else.
+      slotProps={{ badge: { 'aria-hidden': isHidden || undefined } }}
       sx={badgeStyle}
       className={className}
     >

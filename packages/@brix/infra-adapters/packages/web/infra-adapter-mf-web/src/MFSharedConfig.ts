@@ -125,11 +125,11 @@ export const DEFAULT_SHARED_CONFIG: SharedDependencies = {
   // ========== UI Component Libraries (recommended singleton) ==========
   '@mui/material': {
     singleton: true,
-    requiredVersion: '^7.0.0',
+    requiredVersion: '^9.6.0',
   },
   '@mui/icons-material': {
     singleton: true,
-    requiredVersion: '^7.0.0',
+    requiredVersion: '^9.6.0',
   },
   '@emotion/react': {
     singleton: true,

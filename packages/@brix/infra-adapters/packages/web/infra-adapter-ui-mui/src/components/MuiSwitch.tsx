@@ -38,6 +38,12 @@ import Switch from '@mui/material/Switch';
 import CircularProgress from '@mui/material/CircularProgress';
 import Box from '@mui/material/Box';
 
+declare module '@mui/material/Switch' {
+  interface SwitchInputSlotPropsOverrides {
+    'data-testid'?: string;
+  }
+}
+
 // ============================================================================
 // Size Mapping
 // ============================================================================
@@ -142,9 +148,7 @@ export const MuiSwitch: FC<SwitchProps> = ({
         color={color}
         name={name}
         onChange={onChange}
-        inputProps={{
-          'data-testid': dataTestId,
-        } as any}
+        slotProps={{ input: { 'data-testid': dataTestId } }}
       />
       {/* Loading overlay */}
       {loading && (

@@ -183,9 +183,7 @@ export const MuiCollapse: FC<CollapseProps> = ({
         disabled={isDisabled}
         disableGutters
         sx={accordionSx}
-        TransitionProps={{
-          unmountOnExit: !item.forceRender,
-        }}
+        slotProps={{ transition: { unmountOnExit: !item.forceRender } }}
       >
         <AccordionSummary
           expandIcon={

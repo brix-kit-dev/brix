@@ -128,8 +128,8 @@ export const MuiDivider: FC<DividerProps> = ({
       variant={VARIANT_MAP[variant]}
       textAlign={children ? TEXT_ALIGN_MAP[textAlign] : undefined}
       flexItem={flexItem}
-      light={light}
-      sx={style}
+      sx={light ? { opacity: 0.6 } : undefined}
+      style={style}
       className={className}
     >
       {children}

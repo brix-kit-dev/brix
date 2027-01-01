@@ -240,10 +240,12 @@ export const MuiPagination: FC<PaginationProps> = ({
             type="number"
             size="small"
             disabled={disabled}
-            inputProps={{
-              min: 1,
-              max: totalPages,
-              style: { width: 50, textAlign: 'center' },
+            slotProps={{
+              htmlInput: {
+                min: 1,
+                max: totalPages,
+                style: { width: 50, textAlign: 'center' },
+              },
             }}
             onKeyDown={handleQuickJump}
           />

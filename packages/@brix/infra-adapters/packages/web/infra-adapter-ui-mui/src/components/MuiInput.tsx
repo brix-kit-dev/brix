@@ -156,14 +156,6 @@ export const MuiInput: FC<InputProps> = ({
     </InputAdornment>
   ) : undefined;
 
-  // Construct InputProps for MUI TextField
-  // These are passed to the underlying Input component
-  const inputProps = {
-    maxLength,
-    readOnly,
-    'data-testid': dataTestId,
-  };
-
   return (
     <TextField
       type={type}
@@ -189,10 +181,16 @@ export const MuiInput: FC<InputProps> = ({
       style={style}
       className={className}
       variant="outlined"
-      inputProps={inputProps}
-      InputProps={{
-        startAdornment: startAdornmentElement,
-        endAdornment: endAdornmentElement,
+      slotProps={{
+        input: {
+          startAdornment: startAdornmentElement,
+          endAdornment: endAdornmentElement,
+        },
+        htmlInput: {
+          maxLength,
+          readOnly,
+          'data-testid': dataTestId,
+        },
       }}
     />
   );

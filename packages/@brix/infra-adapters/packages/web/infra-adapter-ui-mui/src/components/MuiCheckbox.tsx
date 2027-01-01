@@ -37,6 +37,12 @@ import type { CheckboxProps, ComponentSize } from '@brix-sdk/runtime-sdk-api-web
 import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
+declare module '@mui/material/Checkbox' {
+  interface CheckboxInputSlotPropsOverrides {
+    'data-testid'?: string;
+  }
+}
+
 // ============================================================================
 // Size Mapping
 // ============================================================================
@@ -129,9 +135,7 @@ export const MuiCheckbox: FC<CheckboxProps> = ({
       name={name}
       value={value}
       onChange={onChange}
-      inputProps={{
-        'data-testid': dataTestId,
-      } as any}
+      slotProps={{ input: { 'data-testid': dataTestId } }}
     />
   );
 

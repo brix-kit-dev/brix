@@ -163,10 +163,7 @@ const MenuItemRenderer: FC<RenderMenuItemProps> = ({
           {!collapsed && (
             <ListItemText
               primary={item.label}
-              primaryTypographyProps={{
-                noWrap: true,
-                style: { fontWeight: isSelected ? 600 : 400 },
-              }}
+              slotProps={{ primary: { noWrap: true, style: { fontWeight: isSelected ? 600 : 400 } } }}
             />
           )}
 

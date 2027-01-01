@@ -207,16 +207,16 @@ export const MuiSelectComponent: FC<SelectProps> = ({
               required={required}
               helperText={helperText}
               name={name}
-              inputProps={{
-                ...params.inputProps,
-                'data-testid': dataTestId,
+              slotProps={{
+                ...params.slotProps,
+                htmlInput: { ...params.slotProps.htmlInput, 'data-testid': dataTestId },
               }}
             />
           )}
-          renderTags={(tagValue, getTagProps) =>
+          renderValue={(tagValue, getItemProps) =>
             tagValue.map((option, index) => (
               <Chip
-                {...getTagProps({ index })}
+                {...getItemProps({ index })}
                 key={option.value}
                 label={option.label}
                 size="small"
@@ -263,9 +263,9 @@ export const MuiSelectComponent: FC<SelectProps> = ({
             required={required}
             helperText={helperText}
             name={name}
-            inputProps={{
-              ...params.inputProps,
-              'data-testid': dataTestId,
+            slotProps={{
+              ...params.slotProps,
+              htmlInput: { ...params.slotProps.htmlInput, 'data-testid': dataTestId },
             }}
           />
         )}

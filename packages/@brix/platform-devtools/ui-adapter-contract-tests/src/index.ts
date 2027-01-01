@@ -31,6 +31,9 @@ import { inputCases } from './cases/inputs';
 import { navigationCases } from './cases/navigation';
 import { overlayCases } from './cases/overlays';
 
+/** React's warnings about what an adapter draws. The others are about what a case gives it, such as a value without a handler. */
+const WRONG_MARKUP = /does not recognize the|non-boolean attribute|Unknown event handler|Invalid DOM property|validateDOMNesting|unique "key"|cannot be given refs/;
+
 export interface UIAdapterUnderTest {
   readonly adapter: UIAdapter;
   /**
@@ -41,18 +44,29 @@ export interface UIAdapterUnderTest {
 }
 
 export function testUIAdapter(name: string, { adapter, knownGaps = [] }: UIAdapterUnderTest): void {
+  const warnings: string[] = [];
   const cases: ContractCase[] = [
     ...componentCases(),
     ...inputCases,
     ...overlayCases,
     ...displayCases,
     ...navigationCases,
+    // The last one, as it is about what all the others have drawn: React gives each of its warnings only once.
+    { name: 'React has nothing against the markup of any component', run: () => expect(warnings).toEqual([]) },
   ];
   const gaps = new Set(knownGaps);
 
   describe(`${name} keeps the contract of UIAdapter`, () => {
     beforeEach(() => {
       vi.useRealTimers();
+      const { error } = console;
+      vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+        if (WRONG_MARKUP.test(String(args[0]))) {
+          warnings.push(args.map(String).join(' ').slice(0, 600));
+        } else {
+          error(...args);
+        }
+      });
     });
 
     // Also what a failed case has left behind: its mocks, messages and elements.

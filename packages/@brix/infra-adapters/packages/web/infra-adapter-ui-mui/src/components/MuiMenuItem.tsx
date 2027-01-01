@@ -130,10 +130,7 @@ export const MuiMenuItem: FC<MenuItemProps> = ({
         {!collapsed && (
           <ListItemText
             primary={item.label}
-            primaryTypographyProps={{
-              noWrap: true,
-              style: { fontWeight: selected ? 600 : 400 },
-            }}
+            slotProps={{ primary: { noWrap: true, style: { fontWeight: selected ? 600 : 400 } } }}
           />
         )}
       </ListItemButton>

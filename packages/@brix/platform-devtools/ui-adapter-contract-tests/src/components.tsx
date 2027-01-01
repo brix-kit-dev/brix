@@ -18,11 +18,11 @@
  *       reader's checks (axe) find nothing wrong with it.
  */
 import type { UIAdapter } from '@brix-sdk/runtime-sdk-api-web';
-import { act, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ComponentType, ReactElement } from 'react';
 import { expect } from 'vitest';
-import { click, settle, show, type ContractCase } from './harness';
+import { click, settle, show, tabTo, type ContractCase } from './harness';
 
 /** The members of the contract that are components; what is left is `message` and `getThemeTokens`. */
 type Member = {
@@ -131,7 +131,7 @@ const SPECIMENS: { readonly [K in Member]: Specimen } = {
   ThemeProvider: { draw: (ui) => <ui.ThemeProvider theme="dark"><p>Content</p></ui.ThemeProvider> },
   Tooltip: {
     draw: (ui, marks) => <ui.Tooltip {...marks} title="Save changes" enterDelay={0}><button type="button">Save</button></ui.Tooltip>,
-    open: () => act(() => screen.getByRole('button', { name: 'Save' }).focus()),
+    open: () => tabTo(screen.getByRole('button', { name: 'Save' })),
   },
   Typography: { draw: (ui, marks) => <ui.Typography {...marks} variant="h2">Members</ui.Typography> },
 };

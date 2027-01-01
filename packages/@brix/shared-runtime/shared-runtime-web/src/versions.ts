@@ -80,7 +80,7 @@
  * | react-dom        | ^18.2.0  | Must match react version                 |
  * | react-router-dom | ^6.22.0  | v6 data router API                       |
  * | zustand          | ^4.5.0   | Latest v4 with middleware improvements   |
- * | @mui/material    | ^7.0.0   | MUI v7 with improved theming             |
+ * | @mui/material    | ^9.6.0   | The one that infra-adapter-ui-mui uses   |
  * | @emotion/react   | ^11.11.0 | Required by MUI                          |
  * | @emotion/styled  | ^11.11.0 | Required by MUI                          |
  */
@@ -112,18 +112,18 @@ export const RUNTIME_VERSIONS = {
 
   /**
    * MUI Material version.
-   * v7.0.0 is the latest major release with theming improvements.
+   * The one that infra-adapter-ui-mui uses: two versions would be two copies on a page.
    *
    * @remarks
-   * MUI v7 requires @emotion/react and @emotion/styled as peer dependencies.
+   * MUI v9 requires @emotion/react and @emotion/styled as peer dependencies.
    */
-  '@mui/material': '^7.0.0',
+  '@mui/material': '^9.6.0',
 
   /**
    * MUI Icons Material version.
    * Should match @mui/material major version for consistency.
    */
-  '@mui/icons-material': '^7.0.0',
+  '@mui/icons-material': '^9.6.0',
 
   /**
    * Emotion React version.

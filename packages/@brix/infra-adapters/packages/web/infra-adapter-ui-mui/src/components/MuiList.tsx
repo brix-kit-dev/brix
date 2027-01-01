@@ -38,7 +38,6 @@ import List from '@mui/material/List';
 import ListItem from '@mui/material/ListItem';
 import ListItemAvatar from '@mui/material/ListItemAvatar';
 import ListItemText from '@mui/material/ListItemText';
-import ListItemSecondaryAction from '@mui/material/ListItemSecondaryAction';
 import ListItemButton from '@mui/material/ListItemButton';
 import ListSubheader from '@mui/material/ListSubheader';
 
@@ -197,17 +196,12 @@ export const MuiListItem: FC<ListItemProps> = ({
       <ListItemText primary={children} />
     ) : null;
 
-  // Build secondary action element
-  const actionElement = secondaryAction ? (
-    <ListItemSecondaryAction>{secondaryAction}</ListItemSecondaryAction>
-  ) : null;
-
   // Render interactive ListItemButton or static ListItem
   if (isInteractive) {
     return (
       <ListItem
         disablePadding
-        secondaryAction={actionElement}
+        secondaryAction={secondaryAction}
         divider={divider}
         style={style}
         className={className}
@@ -228,7 +222,7 @@ export const MuiListItem: FC<ListItemProps> = ({
   return (
     <ListItem
       divider={divider}
-      secondaryAction={actionElement}
+      secondaryAction={secondaryAction}
       sx={(theme) => ({
         ...(selected && { backgroundColor: theme.palette.action.selected }),
         ...(disabled && { opacity: theme.palette.action.disabledOpacity }),
