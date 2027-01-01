@@ -27,6 +27,7 @@ vi.mock('../internal/ui-kit', () => ({
   AdminPageShell: ({ children }: ChildrenProps) => <main>{children}</main>,
   PageHeader: ({ title }: { title: string }) => <h1>{title}</h1>,
   useUIStrict: () => ({
+    Alert: ({ children }: ChildrenProps) => <div role="alert">{children}</div>,
     Card: ({ children }: ChildrenProps) => <div>{children}</div>,
     Input: ({ label, value, onChange, type }: InputProps) => (
       <input aria-label={label} type={type} value={value} onChange={onChange} />

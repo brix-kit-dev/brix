@@ -20,10 +20,11 @@ vi.mock('../hooks/usePlatformMessages', () => ({ usePlatformMessages: () => hook
 vi.mock('./PlatformMessageDialog', () => ({
   PlatformMessageDialog: ({ messageId }: { messageId: string }) => <div role="dialog">{messageId}</div>,
 }));
-vi.mock('@brix-sdk/runtime-sdk-react', () => ({
+vi.mock('@brix-sdk/runtime-sdk-react', async () => ({
   useI18n: () => ({ t: (key: string) => PLATFORM_ADMIN_ZH_CN.resources[key] }),
   useTheme: () => ({ tokens: anyToken() }),
-  useUI: () => ({
+  useUI: await import('./test-ui').then(({ shown }) => () => ({
+    ...shown,
     Alert: ({ children }: ChildrenProps) => <div role="status">{children}</div>,
     Button: ({ children, onClick, disabled, type = 'button' }: ButtonProps) => (
       <button type={type} onClick={onClick} disabled={disabled}>{children}</button>
@@ -36,7 +37,7 @@ vi.mock('@brix-sdk/runtime-sdk-react', () => ({
         {options.map((each) => <option key={each.value} value={each.value}>{each.label}</option>)}
       </select>
     ),
-  }),
+  })),
 }));
 
 const SENT: PlatformMessageDto = {

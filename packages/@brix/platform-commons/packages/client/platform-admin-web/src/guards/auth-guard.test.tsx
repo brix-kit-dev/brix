@@ -36,6 +36,11 @@ vi.mock('../hooks/usePlatformBootstrap', () => ({
   usePlatformBootstrap: () => bootstrapMock.state,
 }));
 
+vi.mock('../internal/ui-kit', async () => {
+  const { shown } = await import('../pages/test-ui');
+  return { PageLoading: () => <p>Loading</p>, useUIStrict: () => shown };
+});
+
 // A second is too short on a busy machine.
 configure({ asyncUtilTimeout: 10_000 });
 

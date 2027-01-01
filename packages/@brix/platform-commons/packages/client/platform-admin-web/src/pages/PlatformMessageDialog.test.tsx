@@ -23,17 +23,17 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../hooks/usePlatformMessages', () => ({ usePlatformMessage: () => mocks.one }));
-vi.mock('@brix-sdk/runtime-sdk-react', () => ({
+vi.mock('@brix-sdk/runtime-sdk-react', async () => ({
   useAuth: () => ({ hasPermission: (permission: string) => mocks.granted.includes(permission) }),
   useI18n: () => ({ t: (key: string) => PLATFORM_ADMIN_ZH_CN.resources[key] }),
   useTheme: () => ({ tokens: anyToken() }),
-  useUI: () => ({
-    Alert: ({ children }: ChildrenProps) => <div role="alert">{children}</div>,
+  useUI: await import('./test-ui').then(({ shown }) => () => ({
+    ...shown,
     Button: ({ children, onClick, disabled }: ChildrenProps & { onClick?: () => void; disabled?: boolean }) => (
       <button type="button" onClick={onClick} disabled={disabled}>{children}</button>
     ),
     Modal: ({ children, title }: ChildrenProps & { title: string }) => <section aria-label={title} role="dialog">{children}</section>,
-  }),
+  })),
 }));
 
 const AT = '2026-12-30T10:26:29Z';

@@ -28,7 +28,8 @@ vi.mock('@brix-sdk/runtime-sdk-react', async (importOriginal) => ({
   useAuth: () => ({ user: { id: '100' }, hasPermission: (each: string) => permissions.has(each) }),
   useI18n: () => ({ t: (key: string) => PLATFORM_ADMIN_ZH_CN.resources[key] }),
   useTheme: () => ({ tokens: anyToken() }),
-  useUI: () => ({
+  useUI: await import('./test-ui').then(({ shown }) => () => ({
+    ...shown,
     Alert: ({ children, severity }: AlertProps) => <div role={severity === 'error' ? 'alert' : 'note'}>{children}</div>,
     Button: ({ children, onClick, disabled, loading }: ButtonProps) => (
       <button type="button" onClick={onClick} disabled={disabled || loading}>{children}</button>
@@ -46,7 +47,7 @@ vi.mock('@brix-sdk/runtime-sdk-react', async (importOriginal) => ({
       </section>
     ),
     message: { success: said },
-  }),
+  })),
 }));
 
 const OWN = administrator('1', {

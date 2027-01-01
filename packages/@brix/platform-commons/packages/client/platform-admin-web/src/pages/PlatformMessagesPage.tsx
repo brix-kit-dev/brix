@@ -94,7 +94,6 @@ export function PlatformMessagesPage(): JSX.Element {
       >
         {(overview) => (
           <DataTable
-            dense
             rowKey={(each) => each.messageId}
             rows={overview.messages}
             columns={[
@@ -181,7 +180,6 @@ function Numbers(props: { overview: PlatformMessageOverviewDto; tt: Text }): JSX
       <SectionTitle>{tt(TEXTS.subscriptions)}</SectionTitle>
       {overview.subscriptions.length === 0 ? <Note>{tt(TEXTS.noSubscriptions)}</Note> : (
         <DataTable
-          dense
           rowKey={(each) => `${each.moduleId} ${each.kind} ${each.messageType}`}
           rows={overview.subscriptions}
           columns={[
@@ -210,7 +208,6 @@ function Stopped(props: {
     <>
       <SectionTitle>{tt(TEXTS.stopped)}</SectionTitle>
       <DataTable
-        dense
         rowKey={(each) => each.key}
         rows={rows}
         columns={[

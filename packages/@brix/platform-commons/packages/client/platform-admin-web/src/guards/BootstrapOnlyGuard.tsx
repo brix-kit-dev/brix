@@ -6,6 +6,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { usePlatformBootstrap } from '../hooks/usePlatformBootstrap';
 import { replaceThisPage } from '../internal/replace-this-page';
+import { PageLoading, useUIStrict } from '../internal/ui-kit';
 import { PLATFORM_ADMIN_ROUTES } from '../constants';
 
 export interface BootstrapOnlyGuardProps {
@@ -23,6 +24,7 @@ export function BootstrapOnlyGuard({
   loadingFallback,
   leave = replaceThisPage,
 }: BootstrapOnlyGuardProps): JSX.Element {
+  const { Alert } = useUIStrict();
   const { status, error } = usePlatformBootstrap(true);
   const over = status?.open === false;
   useEffect(() => {
@@ -30,22 +32,14 @@ export function BootstrapOnlyGuard({
   }, [over, leave]);
   if (error) {
     return (
-      <div role="alert" style={{ padding: 24, color: '#b91c1c', fontFamily: 'system-ui, sans-serif' }}>
+      <Alert severity="error">
         The server cannot say for now whether this page is open. Load it again in a minute. If that does not help, the
         reason is in the server's log.
-      </div>
+      </Alert>
     );
   }
   if (!status || over) {
-    return <>{loadingFallback ?? <GuardLoading />}</>;
+    return <>{loadingFallback ?? <PageLoading />}</>;
   }
   return <>{children}</>;
-}
-
-function GuardLoading(): JSX.Element {
-  return (
-    <div style={{ padding: 24, color: '#64748b', fontFamily: 'system-ui, sans-serif' }}>
-      Loading...
-    </div>
-  );
 }

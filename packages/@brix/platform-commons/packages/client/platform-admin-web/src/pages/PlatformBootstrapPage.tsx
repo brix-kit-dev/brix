@@ -20,7 +20,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function PlatformBootstrapPage(): JSX.Element {
   useNoReferrerPolicy();
-  const { Card, Input, Button, message } = useUIStrict();
+  const { Alert, Card, Input, Button, message } = useUIStrict();
   const { tokens } = useTheme();
   const t = tokens as DesignTokens;
   const tt = makeT(useI18n(I18N_NAMESPACE).t);
@@ -134,9 +134,7 @@ export function PlatformBootstrapPage(): JSX.Element {
             />
           </div>
           {bootstrap.error ? (
-            <div role="alert" style={{ marginTop: t.space.md, color: t.colors.status.error }}>
-              {whatToDo(bootstrap.error)}
-            </div>
+            <Alert severity="error" style={{ marginTop: t.space.md }}>{whatToDo(bootstrap.error)}</Alert>
           ) : null}
           <div style={{ marginTop: t.space.xl }}>
             <Button type="submit" loading={bootstrap.loading} disabled={bootstrap.loading} data-testid="platform-bootstrap-submit">

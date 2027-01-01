@@ -4,18 +4,13 @@
  */
 
 /**
- * @file Internal UI helpers — token-styled primitives reused by every page.
- *
- * The {@link UIAdapter} contract intentionally does NOT expose a `Table`
- * primitive (see SSOT §11 R-7 — atomic components only). For tabular data
- * we render a semantic `<table>` element styled exclusively from
- * `useTheme().tokens` so that hosts swapping themes (light/dark/tenant)
- * automatically restyle these tables without code changes.
+ * @file The building blocks that the pages of the platform console share. What a user reads or presses comes from the
+ * UI adapter (`useUI()`); what is here arranges it, with the sizes and colours of the theme's tokens.
  */
 
-import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { useTheme, useUI } from "@brix-sdk/runtime-sdk-react";
-import type { DesignTokens } from "@brix-sdk/runtime-sdk-api-web";
+import type { DesignTokens, TagColor } from "@brix-sdk/runtime-sdk-api-web";
 
 /* ------------------------------------------------------------------ *
  * Page shell and operational dashboard primitives
@@ -221,46 +216,36 @@ export interface TriStateProps<T> {
   children: (data: T) => ReactNode;
 }
 
-export function TriState<T>(props: TriStateProps<T>): JSX.Element {
+/** What a page shows until it has its first answer. */
+export function PageLoading(props: { children?: ReactNode }): JSX.Element {
+  const { Spin } = useUIStrict();
   const { tokens } = useTheme();
   const t = tokens as DesignTokens;
-  const center: CSSProperties = {
-    padding: t.space.xl,
-    textAlign: "center",
-    color: t.colors.text.secondary,
-  };
+  return (
+    <div style={{ padding: t.space.xl, textAlign: "center" }}>
+      <Spin tip={props.children ?? "Loading…"} />
+    </div>
+  );
+}
 
-  if (props.loading && (props.data === null || props.data === undefined)) {
-    return <div style={center}>{props.loadingNode ?? "Loading…"}</div>;
+export function TriState<T>(props: TriStateProps<T>): JSX.Element {
+  const { Alert, Empty } = useUIStrict();
+  const { data } = props;
+
+  if (props.loading && (data === null || data === undefined)) {
+    return <PageLoading>{props.loadingNode}</PageLoading>;
   }
   if (props.error) {
-    return (
-      <div
-        role="alert"
-        style={{
-          ...center,
-          borderRadius: t.shape.lg,
-          border: `1px solid color-mix(in srgb, ${t.colors.status.error} 36%, ${t.colors.border.default})`,
-          background: `color-mix(in srgb, ${t.colors.status.error} 8%, ${t.colors.surface.elevated})`,
-          color: t.colors.status.error,
-          fontWeight: 600,
-        }}
-      >
-        {props.errorNode ? props.errorNode(props.error) : props.error.message}
-      </div>
-    );
+    return <Alert severity="error">{props.errorNode ? props.errorNode(props.error) : props.error.message}</Alert>;
   }
-  if (props.data === null || props.data === undefined) {
-    return <div style={center}>{props.emptyNode ?? "No data"}</div>;
+  if (data === null || data === undefined || props.isEmpty?.(data)) {
+    return <Empty image="simple" description={props.emptyNode ?? "No data"} />;
   }
-  if (props.isEmpty?.(props.data)) {
-    return <div style={center}>{props.emptyNode ?? "No data"}</div>;
-  }
-  return <>{props.children(props.data)}</>;
+  return <>{props.children(data)}</>;
 }
 
 /* ------------------------------------------------------------------ *
- * Token-styled DataTable — semantic <table>, fully theme-driven.
+ * DataTable — the adapter's table; on a phone one card per row.
  * ------------------------------------------------------------------ */
 
 export interface DataTableColumn<R> {
@@ -276,8 +261,6 @@ export interface DataTableProps<R> {
   columns: ReadonlyArray<DataTableColumn<R>>;
   rows: ReadonlyArray<R>;
   rowKey: (row: R) => string | number;
-  /** Optional dense mode (smaller padding) for log-style data. */
-  dense?: boolean;
 }
 
 /**
@@ -304,11 +287,9 @@ function useViewportBelow(widthPx: number): boolean {
 }
 
 export function DataTable<R>(props: DataTableProps<R>): JSX.Element {
+  const { Card, Table } = useUIStrict();
   const { tokens } = useTheme();
   const t = tokens as DesignTokens;
-  const cellPad = props.dense
-    ? `${t.space.xs} ${t.space.sm}`
-    : `${t.space.xs} ${t.space.md}`;
   // Below the md breakpoint every row becomes a card of label/value lines, so
   // phones see all columns, including the action buttons, without side scrolling.
   const compact = useViewportBelow(t.breakpoints.md);
@@ -317,17 +298,7 @@ export function DataTable<R>(props: DataTableProps<R>): JSX.Element {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: t.space.sm }}>
         {props.rows.map((r) => (
-          <div
-            key={props.rowKey(r)}
-            data-testid="data-table-card"
-            style={{
-              borderRadius: t.shape.lg,
-              border: `1px solid color-mix(in srgb, ${t.colors.border.default} 72%, transparent)`,
-              background: t.colors.surface.elevated,
-              padding: `${t.space.xs} ${t.space.md}`,
-              fontFamily: t.typography.fontFamily,
-            }}
-          >
+          <Card key={props.rowKey(r)} bordered style={{ padding: `${t.space.xs} ${t.space.md}` }}>
             {props.columns.map((c, index) => (
               <div
                 key={c.key}
@@ -369,85 +340,27 @@ export function DataTable<R>(props: DataTableProps<R>): JSX.Element {
                 </span>
               </div>
             ))}
-          </div>
+          </Card>
         ))}
       </div>
     );
   }
 
   return (
-    <div
-      style={{
-        overflowX: "auto",
-        borderRadius: t.shape.lg,
-        border: `1px solid color-mix(in srgb, ${t.colors.border.default} 72%, transparent)`,
-        background: t.colors.surface.elevated,
-      }}
-    >
-      <style>
-        {`
-          .platform-admin-data-table tbody tr {
-            transition: background ${t.motion.durationShort} ${t.motion.easing};
-          }
-          .platform-admin-data-table tbody tr:hover {
-            background: color-mix(in srgb, ${t.colors.brand.primary} 5%, ${t.colors.surface.elevated});
-          }
-        `}
-      </style>
-      <table
-        className="platform-admin-data-table"
-        style={{
-          width: "100%",
-          borderCollapse: "collapse",
-          fontFamily: t.typography.fontFamily,
-        }}
-      >
-        <thead>
-          <tr
-            style={{
-              background: `color-mix(in srgb, ${t.colors.brand.primary} 6%, ${t.colors.surface.elevated})`,
-            }}
-          >
-            {props.columns.map((c) => (
-              <th
-                key={c.key}
-                style={{
-                  textAlign: c.align ?? "left",
-                  padding: cellPad,
-                  width: c.width,
-                  color: t.colors.text.secondary,
-                  fontWeight: 700,
-                  borderBottom: `1px solid color-mix(in srgb, ${t.colors.border.default} 72%, transparent)`,
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {c.header}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {props.rows.map((r) => (
-            <tr key={props.rowKey(r)}>
-              {props.columns.map((c) => (
-                <td
-                  key={c.key}
-                  style={{
-                    padding: cellPad,
-                    color: t.colors.text.primary,
-                    borderBottom: `1px solid ${t.colors.border.subtle}`,
-                    textAlign: c.align ?? "left",
-                    verticalAlign: "middle",
-                  }}
-                >
-                  {c.render(r)}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Card bordered>
+      <Table
+        size="small"
+        rowKey={(row) => props.rowKey(row as R)}
+        dataSource={[...props.rows]}
+        columns={props.columns.map(({ key, header, align, width, render }) => ({
+          key,
+          title: header,
+          align,
+          width,
+          render: (_value, row) => render(row as R),
+        }))}
+      />
+    </Card>
   );
 }
 
@@ -733,7 +646,7 @@ export function IconActionButton(props: IconActionButtonProps): JSX.Element {
 }
 
 /* ------------------------------------------------------------------ *
- * StatusBadge — coloured pill with semantic colour mapping.
+ * StatusBadge — the adapter's tag in the colour of a state.
  * ------------------------------------------------------------------ */
 
 export type StatusKind = "success" | "warning" | "error" | "info" | "neutral";
@@ -743,39 +656,17 @@ export interface StatusBadgeProps {
   children: ReactNode;
 }
 
+const TAG_COLORS: Record<StatusKind, TagColor> = {
+  success: "success",
+  warning: "warning",
+  error: "error",
+  info: "info",
+  neutral: "default",
+};
+
 export function StatusBadge(props: StatusBadgeProps): JSX.Element {
-  const { tokens } = useTheme();
-  const t = tokens as DesignTokens;
-  const palette: Record<StatusKind, { bg: string; fg: string }> = {
-    success: {
-      bg: t.colors.status.success,
-      fg: t.colors.brand.primaryContrast,
-    },
-    warning: {
-      bg: t.colors.status.warning,
-      fg: t.colors.brand.primaryContrast,
-    },
-    error: { bg: t.colors.status.error, fg: t.colors.brand.primaryContrast },
-    info: { bg: t.colors.status.info, fg: t.colors.brand.primaryContrast },
-    neutral: { bg: t.colors.border.default, fg: t.colors.text.primary },
-  };
-  const { bg, fg } = palette[props.kind];
-  return (
-    <span
-      style={{
-        display: "inline-block",
-        padding: `2px ${t.space.sm}`,
-        borderRadius: t.shape.full,
-        background: bg,
-        color: fg,
-        fontSize: "0.75rem",
-        fontWeight: 600,
-        whiteSpace: "nowrap",
-      }}
-    >
-      {props.children}
-    </span>
-  );
+  const { Tag } = useUIStrict();
+  return <Tag size="small" color={TAG_COLORS[props.kind]}>{props.children}</Tag>;
 }
 
 /* ------------------------------------------------------------------ *

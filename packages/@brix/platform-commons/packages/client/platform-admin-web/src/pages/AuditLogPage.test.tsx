@@ -15,11 +15,13 @@ const audit = vi.hoisted(() => ({
 }));
 
 vi.mock('../hooks/useAuditLog', () => ({ useAuditLog: () => audit }));
-vi.mock('@brix-sdk/runtime-sdk-react', () => ({
+vi.mock('@brix-sdk/runtime-sdk-react', async () => ({
   useI18n: () => ({ t: (_key: string, fallback: string | { defaultValue: string }) =>
     typeof fallback === 'string' ? fallback : fallback.defaultValue }),
   useTheme: () => ({ tokens: anyToken() }),
-  useUI: () => ({ Button: ({ children }: ChildrenProps) => <button type="button">{children}</button>, Select: () => null }),
+  useUI: await import('./test-ui').then(({ shown }) => () => ({
+    ...shown, Button: ({ children }: ChildrenProps) => <button type="button">{children}</button>, Select: () => null,
+  })),
 }));
 
 function show(tenantId: string | undefined): void {

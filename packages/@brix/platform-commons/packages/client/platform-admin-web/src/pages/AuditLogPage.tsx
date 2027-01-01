@@ -139,7 +139,6 @@ export function AuditLogPage(): JSX.Element {
       >
         {(page) => (
           <DataTable
-            dense
             rowKey={(r) => r.id}
             rows={page.content}
             columns={[

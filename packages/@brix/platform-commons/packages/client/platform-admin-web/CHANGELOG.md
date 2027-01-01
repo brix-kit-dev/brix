@@ -27,6 +27,8 @@ All notable changes to this package are documented here.
     `role`, `createdBy`, `lastLoginIp` and the `revoked…` members are gone. `CreatePlatformAdminRequest` has no
     `displayName` and `role`, and `ResetPasswordRequest` takes the place of `ResetPasswordResponse`.
   - The texts are `I18N_KEYS.admins`. Of `I18N_KEYS.admin` only the four that other pages use are left.
+- Tables, the tags of a state, what a page shows while it loads, when it is empty and when it failed, and what the guards
+  say come from the UI adapter of the host; the package drew its own. On a phone a row is still a card.
 - The audit log names the first tenant of a record that concerns many, says how many more there are, and unfolds them:
   one look at messages may see those of a hundred.
 - The pages say in words what has become of a request that failed, with the error's code and, if the answer names it, the

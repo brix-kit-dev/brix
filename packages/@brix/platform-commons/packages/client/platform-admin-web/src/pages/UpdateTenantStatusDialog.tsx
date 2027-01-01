@@ -126,20 +126,7 @@ export function UpdateTenantStatusDialog(
       )}
 
       {error ? (
-        <div
-          role="alert"
-          style={{
-            marginTop: t.space.md,
-            padding: t.space.sm,
-            borderRadius: t.shape.sm,
-            background: `color-mix(in srgb, ${t.colors.status.error} 12%, ${t.colors.surface.elevated})`,
-            color: t.colors.status.error,
-            border: `1px solid color-mix(in srgb, ${t.colors.status.error} 36%, ${t.colors.border.default})`,
-            fontSize: t.typography.bodySmall.fontSize,
-          }}
-        >
-          {failureText(error, tt)}
-        </div>
+        <Alert severity="error" style={{ marginTop: t.space.md }}>{failureText(error, tt)}</Alert>
       ) : null}
     </Modal>
   );

@@ -10,6 +10,7 @@ import {
   type AuthRoutePolicy,
 } from '@brix-sdk/runtime-sdk-api-web';
 import { useAuth, useRuntimeContext } from '@brix-sdk/runtime-sdk-react';
+import { PageLoading, useUIStrict } from '../internal/ui-kit';
 
 export interface PlatformAuthGuardProps {
   children: ReactNode;
@@ -23,6 +24,7 @@ export interface PlatformAuthGuardProps {
  * and sends whoever is not signed in through the identity protocol surface (BRX-FE-AUTH-003).
  */
 export function PlatformAuthGuard(props: PlatformAuthGuardProps): JSX.Element {
+  const { Alert } = useUIStrict();
   const { isAuthenticated, isLoading } = useAuth();
   const context = useRuntimeContext();
   const auth = useMemo(
@@ -30,7 +32,7 @@ export function PlatformAuthGuard(props: PlatformAuthGuardProps): JSX.Element {
     [context],
   );
 
-  if (isLoading) return <>{props.loadingFallback ?? <GuardLoading />}</>;
+  if (isLoading) return <>{props.loadingFallback ?? <PageLoading />}</>;
   const routePolicy: AuthRoutePolicy = {
     allowedContexts: ['platform'],
     tenantContext: 'forbidden',
@@ -39,18 +41,10 @@ export function PlatformAuthGuard(props: PlatformAuthGuardProps): JSX.Element {
   const decision = auth?.canAccessRoute(routePolicy);
   if (!isAuthenticated || !decision?.allowed) {
     return (
-      <div role="alert" style={{ padding: 24, color: '#b91c1c', fontFamily: 'system-ui, sans-serif' }}>
+      <Alert severity="error">
         {isAuthenticated ? 'Your account cannot open this page.' : 'Sign in to open this page.'}
-      </div>
+      </Alert>
     );
   }
   return <>{props.children}</>;
-}
-
-function GuardLoading(): JSX.Element {
-  return (
-    <div style={{ padding: 24, color: '#64748b', fontFamily: 'system-ui, sans-serif' }}>
-      Loading...
-    </div>
-  );
 }
