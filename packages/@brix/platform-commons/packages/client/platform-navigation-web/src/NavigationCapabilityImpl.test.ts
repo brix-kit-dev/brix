@@ -15,321 +15,139 @@
  */
 /**
  * @file NavigationCapabilityImpl Unit Tests
- * @description Tests for core functionality of the navigation capability implementation
+ * @description The navigation capability with the page registry and the policy that a host gives it; only the browser's
+ *   address bar is a stand-in
  * @module @brix-sdk/platform-navigation-web/test
- * @version 3.2.0
- * 
- * ¡¾Test Coverage¡¿
- * - requestNavigate(): Navigation requests, permission checks, URL building
- * - queryPageInfo(): Page information queries
- * - onPageChange(): Page change listeners
- * - goBack()/goForward(): History navigation
- * - getCurrentPage(): Get current page information
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { NavigationCapabilityImpl, type NavigationCapabilityConfig } from './NavigationCapabilityImpl';
-import type { NavigateResult, PageInfo, PageChangeHandler } from '@brix-sdk/runtime-sdk-api-web';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PageChangeEvent, RouterServiceLike } from '@brix-sdk/runtime-sdk-api-web';
+import { GovernancePolicyImpl } from './GovernancePolicy';
+import { NavigationCapabilityImpl } from './NavigationCapabilityImpl';
+import { PageRegistry } from './PageRegistry';
 
-// ============================================================================
-// Mock Types and Factories
-// ============================================================================
+/** An address bar: where the browser is, and how it got there. */
+class AddressBar implements RouterServiceLike {
+  url = '/tenant';
+  readonly visits: { url: string; replace?: boolean }[] = [];
+  readonly goBack = vi.fn();
+  private readonly listeners = new Set<(url: string) => void>();
 
-/**
- * Creates Mock RouterService
- */
-function createMockRouterService() {
-  return {
-    navigate: vi.fn(() => Promise.resolve()),
-    goBack: vi.fn(),
-    goForward: vi.fn(),
-    getCurrentPath: vi.fn(() => '/'),
-    onPathChange: vi.fn(() => vi.fn()),
-  };
+  navigate(url: string, options?: { replace?: boolean }): void {
+    this.visits.push({ url, replace: options?.replace });
+    this.url = url;
+    this.listeners.forEach(listener => listener(url));
+  }
+
+  getCurrentUrl(): string {
+    return this.url;
+  }
+
+  getCurrentPath(): string {
+    return this.url.split('?')[0];
+  }
+
+  getQueryParams(): Record<string, string> {
+    return Object.fromEntries(new URLSearchParams(this.url.split('?')[1] ?? ''));
+  }
+
+  onUrlChange(listener: (url: string) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
 }
 
-/**
- * Creates Mock PageRegistry
- */
-function createMockPageRegistry() {
-  return {
-    resolve: vi.fn((pageId: string) => ({
-      pageId,
-      path: `/${pageId.replace(':', '/')}`,
-      title: `Page ${pageId}`,
-      pluginId: pageId.split(':')[0],
-    })),
-    buildUrl: vi.fn((pageId: string, params?: Record<string, unknown>) => {
-      const basePath = `/${pageId.replace(':', '/')}`;
-      if (params && Object.keys(params).length > 0) {
-        const query = new URLSearchParams(params as Record<string, string>).toString();
-        return `${basePath}?${query}`;
-      }
-      return basePath;
-    }),
-    getPageInfo: vi.fn((pageId: string): PageInfo | undefined => ({
-      pageId,
-      title: `Page ${pageId}`,
-      pluginId: pageId.split(':')[0],
-    })),
-  };
-}
-
-/**
- * Creates Mock GovernancePolicy
- */
-function createMockGovernancePolicy() {
-  return {
-    canNavigate: vi.fn(() => ({ allowed: true })),
-    canAccess: vi.fn(() => true),
-  };
-}
-
-/**
- * Creates test configuration
- */
-function createTestConfig(overrides?: Partial<NavigationCapabilityConfig>): NavigationCapabilityConfig {
-  return {
-    routerService: createMockRouterService(),
-    pageRegistry: createMockPageRegistry(),
-    governancePolicy: createMockGovernancePolicy(),
-    pluginId: 'test-plugin',
-    ...overrides,
-  } as unknown as NavigationCapabilityConfig;
-}
-
-// ============================================================================
-// requestNavigate() Test Suite
-// ============================================================================
-
-describe('NavigationCapabilityImpl.requestNavigate()', () => {
-  let capability: NavigationCapabilityImpl;
-  let config: ReturnType<typeof createTestConfig>;
+describe('NavigationCapabilityImpl', () => {
+  let browser: AddressBar;
+  let navigation: NavigationCapabilityImpl;
 
   beforeEach(() => {
-    config = createTestConfig();
-    capability = new NavigationCapabilityImpl(config);
-  });
-
-  afterEach(() => {
-    vi.clearAllMocks();
-  });
-
-  describe('Basic Navigation Functionality', () => {
-    it('should perform basic navigation', async () => {
-      // Arrange
-      const pageId = 'booking:list';
-
-      // Act
-      const result = await capability.requestNavigate(pageId);
-
-      // Assert
-      expect(result).toBeDefined();
-      expect(config.pageRegistry.resolve).toHaveBeenCalledWith(pageId);
-    });
-
-    it('should check permissions before navigation', async () => {
-      // Arrange
-      const pageId = 'admin:settings';
-
-      // Act
-      await capability.requestNavigate(pageId);
-
-      // Assert
-      expect(config.governancePolicy.canNavigate).toHaveBeenCalled();
-    });
-
-    it('should return failure result when permission denied', async () => {
-      // Arrange
-      const mockPolicy = config.governancePolicy;
-      (mockPolicy.canNavigate as ReturnType<typeof vi.fn>).mockReturnValueOnce({
-        allowed: false,
-        reason: 'Insufficient permissions',
-      });
-
-      // Act
-      const result = await capability.requestNavigate('admin:restricted');
-
-      // Assert
-      expect(result.success).toBe(false);
-      expect(result.error).toBeDefined();
-    });
-
-    it('should correctly build URL with parameters', async () => {
-      // Arrange
-      const pageId = 'booking:detail';
-      const params = { id: '123' };
-
-      // Act
-      await capability.requestNavigate(pageId, params);
-
-      // Assert
-      expect(config.pageRegistry.buildUrl).toHaveBeenCalledWith(pageId, params);
+    const pages = new PageRegistry();
+    pages.registerMany([
+      { pageId: 'tenant:home', urlPattern: '/tenant', pluginId: 'platform-tenant' },
+      {
+        pageId: 'tenant:member',
+        urlPattern: '/tenant/members/:memberId',
+        pluginId: 'platform-tenant',
+        metadata: { permissions: ['tenant:member:read'] },
+      },
+      {
+        pageId: 'tenant:audit',
+        urlPattern: '/tenant/audit',
+        pluginId: 'platform-tenant',
+        metadata: { permissions: ['tenant:audit:read'] },
+      },
+    ]);
+    browser = new AddressBar();
+    navigation = new NavigationCapabilityImpl({
+      routerService: browser,
+      pageRegistry: pages,
+      governancePolicy: new GovernancePolicyImpl(pages, { userPermissions: ['tenant:member:read'] }),
+      pluginId: 'platform-tenant',
     });
   });
 
-  describe('Navigation Options', () => {
-    it('should support replace option', async () => {
-      // Arrange
-      const pageId = 'booking:list';
+  it('opens a page by its id, with its parameters in the path and the others in the query', async () => {
+    const result = await navigation.requestNavigate('tenant:member', { memberId: '42', tab: 'role' });
 
-      // Act
-      await capability.requestNavigate(pageId, undefined, { replace: true });
-
-      // Assert
-      expect(config.routerService.navigate).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({ replace: true })
-      );
-    });
-  });
-});
-
-// ============================================================================
-// queryPageInfo() Test Suite
-// ============================================================================
-
-describe('NavigationCapabilityImpl.queryPageInfo()', () => {
-  let capability: NavigationCapabilityImpl;
-  let config: ReturnType<typeof createTestConfig>;
-
-  beforeEach(() => {
-    config = createTestConfig();
-    capability = new NavigationCapabilityImpl(config);
+    expect(result).toEqual({ success: true });
+    expect(browser.visits).toEqual([{ url: '/tenant/members/42?tab=role', replace: false }]);
+    expect(navigation.getCurrentPageId()).toBe('tenant:member');
+    expect(navigation.getPageParams()).toEqual({ tab: 'role' });
   });
 
-  it('should return page information', () => {
-    // Arrange
-    const pageId = 'products:list';
+  it('puts a page in the place of the one that is open when it is asked to', async () => {
+    await navigation.requestNavigate('tenant:home', undefined, { replace: true });
 
-    // Act
-    const pageInfo = capability.queryPageInfo(pageId);
-
-    // Assert
-    expect(pageInfo).toBeDefined();
-    expect(config.pageRegistry.getPageInfo).toHaveBeenCalledWith(pageId);
+    expect(browser.visits).toEqual([{ url: '/tenant', replace: true }]);
   });
 
-  it('should return undefined when page does not exist', () => {
-    // Arrange
-    (config.pageRegistry.getPageInfo as ReturnType<typeof vi.fn>).mockReturnValueOnce(undefined);
+  it('opens no page that the user has no permission for', async () => {
+    const result = await navigation.requestNavigate('tenant:audit');
 
-    // Act
-    const pageInfo = capability.queryPageInfo('unknown:page');
-
-    // Assert
-    expect(pageInfo).toBeUndefined();
-  });
-});
-
-// ============================================================================
-// onPageChange() Test Suite
-// ============================================================================
-
-describe('NavigationCapabilityImpl.onPageChange()', () => {
-  let capability: NavigationCapabilityImpl;
-  let config: ReturnType<typeof createTestConfig>;
-
-  beforeEach(() => {
-    config = createTestConfig();
-    capability = new NavigationCapabilityImpl(config);
+    expect(result).toMatchObject({ success: false, reason: 'permission_denied' });
+    expect(navigation.canNavigate('tenant:audit')).toBe(false);
+    expect(browser.visits).toEqual([]);
   });
 
-  it('should return unsubscribe function', () => {
-    // Act
-    const unsubscribe = capability.onPageChange(vi.fn());
-
-    // Assert
-    expect(unsubscribe).toBeTypeOf('function');
+  it('opens no page that nobody has registered, and none without a parameter of its path', async () => {
+    expect(await navigation.requestNavigate('tenant:unknown')).toMatchObject({ success: false });
+    expect(navigation.canNavigate('tenant:unknown')).toBe(false);
+    expect(await navigation.requestNavigate('tenant:member', { tab: 'role' }))
+      .toMatchObject({ success: false, reason: 'host_rejected' });
+    expect(browser.visits).toEqual([]);
   });
 
-  it('unsubscribe should work correctly', () => {
-    // Arrange
-    const mockUnsubscribe = vi.fn();
-    (config.routerService.onPathChange as ReturnType<typeof vi.fn>).mockReturnValueOnce(mockUnsubscribe);
+  it('tells of each change to another page, until nobody listens any more', () => {
+    const changes: PageChangeEvent[] = [];
+    const stop = navigation.onPageChange(event => changes.push(event));
 
-    // Act
-    const unsubscribe = capability.onPageChange(vi.fn());
-    unsubscribe();
+    navigation.navigate('/tenant/members/42');
+    navigation.navigate('/tenant/members/43');
+    stop();
+    navigation.navigate('/tenant');
 
-    // Assert
-    expect(mockUnsubscribe).toHaveBeenCalled();
-  });
-});
-
-// ============================================================================
-// History Navigation Test Suite
-// ============================================================================
-
-describe('NavigationCapabilityImpl History Navigation', () => {
-  let capability: NavigationCapabilityImpl;
-  let config: ReturnType<typeof createTestConfig>;
-
-  beforeEach(() => {
-    config = createTestConfig();
-    capability = new NavigationCapabilityImpl(config);
+    expect(changes).toEqual([
+      { pageId: 'tenant:member', params: {}, fromPageId: 'tenant:home', navigationType: 'push' },
+    ]);
   });
 
-  describe('goBack()', () => {
-    it('should call routerService.goBack()', () => {
-      // Act
-      capability.goBack();
+  it('hears nothing of the browser once it is destroyed', () => {
+    const changed = vi.fn();
+    navigation.onPageChange(changed);
 
-      // Assert
-      expect(config.routerService.goBack).toHaveBeenCalled();
-    });
+    navigation.destroy();
+    browser.navigate('/tenant/audit');
+
+    expect(changed).not.toHaveBeenCalled();
   });
 
-  describe('goForward()', () => {
-    it('should call routerService.goForward()', () => {
-      // Act
-      capability.goForward();
+  it('goes back as the browser does', async () => {
+    navigation.goBack();
 
-      // Assert
-      expect(config.routerService.goForward).toHaveBeenCalled();
-    });
-  });
-});
-
-// ============================================================================
-// getCurrentPage() Test Suite
-// ============================================================================
-
-describe('NavigationCapabilityImpl.getCurrentPage()', () => {
-  let capability: NavigationCapabilityImpl;
-  let config: ReturnType<typeof createTestConfig>;
-
-  beforeEach(() => {
-    config = createTestConfig();
-    capability = new NavigationCapabilityImpl(config);
-  });
-
-  it('should return current page path information', () => {
-    // Arrange
-    (config.routerService.getCurrentPath as ReturnType<typeof vi.fn>).mockReturnValueOnce('/booking/list');
-
-    // Act
-    const currentPage = capability.getCurrentPage();
-
-    // Assert
-    expect(currentPage).toBeDefined();
-    expect(config.routerService.getCurrentPath).toHaveBeenCalled();
-  });
-});
-
-// ============================================================================
-// Configuration Validation Tests
-// ============================================================================
-
-describe('NavigationCapabilityImpl Configuration', () => {
-  it('should correctly store pluginId', () => {
-    // Arrange
-    const config = createTestConfig({ pluginId: 'my-plugin' });
-
-    // Act
-    const capability = new NavigationCapabilityImpl(config);
-
-    // Assert (pluginId should be used for governance policy checks)
-    expect(capability).toBeDefined();
+    expect(await navigation.requestGoBack()).toEqual({ success: true });
+    expect(browser.goBack).toHaveBeenCalledTimes(2);
   });
 });

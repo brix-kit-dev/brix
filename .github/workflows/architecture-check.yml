@@ -350,12 +350,11 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # ----------------------------------------------------------------------
-      # The hosted login and account pages, the consoles' session at the BFF
-      # and the pages of the platform console: until identity-auth M1 slice 4,
-      # point 13, their tests ran only where somebody thought of it. They load
-      # packages of this repository from dist/, which are built first. The
-      # console's two architecture tests run here again: the job above keeps
-      # its own name for them.
+      # The hosted login and account pages, the consoles' session at the BFF,
+      # the pages of the two consoles and the navigation between them.
+      # They load packages of this repository from dist/, which are built
+      # first. The platform console's two architecture tests run here again:
+      # the job above keeps its own name for them.
       # ----------------------------------------------------------------------
       - name: Build the packages that the tests load
         run: node scripts/build-type-dependencies.mjs
@@ -366,8 +365,8 @@ jobs:
       - name: Run the page tests
         run: |
           failed=0
-          for package in platform-hosted-login-web platform-auth-web platform-admin-web infra-adapter-http-web \
-              infra-adapter-ui-native; do
+          for package in platform-hosted-login-web platform-auth-web platform-admin-web platform-tenant-web \
+              platform-navigation-web infra-adapter-http-web infra-adapter-ui-native; do
             pnpm --filter "@brix-sdk/$package" --fail-if-no-match run test \
               --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/$package.xml" || failed=1
           done
