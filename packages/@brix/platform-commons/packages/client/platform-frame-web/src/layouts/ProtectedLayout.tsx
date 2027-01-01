@@ -55,9 +55,10 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { useTheme } from '@brix-sdk/runtime-sdk-react';
+import { useTheme, useUI } from '@brix-sdk/runtime-sdk-react';
 import type { DesignTokens } from '@brix-sdk/runtime-sdk-api-web';
 import { AppHeader } from '../components/AppHeader';
+import { AppMenu } from '../components/AppMenu';
 import { AppSidebar, type SidebarMenuItem } from '../components/AppSidebar';
 import { withAlpha } from '../components/styleUtils';
 import { useViewportBelow } from '../hooks/useViewportBelow';
@@ -248,7 +249,6 @@ function useLayoutStyles(
   sidebarCollapsed: boolean,
   tokens: DesignTokens,
   compact: boolean,
-  drawerOpen: boolean,
 ) {
   // In the compact phone layout the sidebar floats above the content as a
   // drawer, so it no longer reserves horizontal space.
@@ -259,7 +259,6 @@ function useLayoutStyles(
       : dimensions.sidebarWidth;
   const frameGap = dimensions.contentMargin;
   const contentLeft = compact ? frameGap : reservedSidebarWidth + frameGap * 2;
-  const drawerZIndex = tokens.zIndex.drawer;
   const shellGlassRadius = `calc(${tokens.shape.lg} + ${tokens.space.sm})`;
   // 劳模模式：极简商业质感。
   // - 页面底色：surface.page 纯色（不再叠 radial-gradient 环境光）
@@ -299,41 +298,16 @@ function useLayoutStyles(
   );
 
   const sidebarStyle = useMemo<CSSProperties>(
-    () => compact
-      ? {
-        position: 'fixed',
-        top: `${frameGap}px`,
-        left: `${frameGap}px`,
-        bottom: `${frameGap}px`,
-        width: `min(${dimensions.sidebarWidth}px, calc(100vw - ${frameGap * 6}px))`,
-        zIndex: drawerZIndex,
-        transform: drawerOpen ? 'translateX(0)' : `translateX(calc(-100% - ${frameGap * 2}px))`,
-        visibility: drawerOpen ? 'visible' : 'hidden',
-        transition: 'transform 0.2s ease-in-out, visibility 0.2s ease-in-out',
-      }
-      : {
-        position: 'fixed',
-        top: `${frameGap}px`,
-        left: `${frameGap}px`,
-        bottom: `${frameGap}px`,
-        width: `${reservedSidebarWidth}px`,
-        zIndex: 101,
-        transition: 'width 0.2s ease-in-out',
-      },
-    [compact, dimensions.sidebarWidth, drawerOpen, drawerZIndex, frameGap, reservedSidebarWidth]
-  );
-
-  const backdropStyle = useMemo<CSSProperties>(
     () => ({
       position: 'fixed',
-      inset: 0,
-      zIndex: drawerZIndex - 1,
-      background: withAlpha(tokens.colors.text.primary, 0.32),
-      border: 'none',
-      padding: 0,
-      cursor: 'pointer',
+      top: `${frameGap}px`,
+      left: `${frameGap}px`,
+      bottom: `${frameGap}px`,
+      width: `${reservedSidebarWidth}px`,
+      zIndex: 101,
+      transition: 'width 0.2s ease-in-out',
     }),
-    [drawerZIndex, tokens]
+    [frameGap, reservedSidebarWidth]
   );
 
   const bodyStyle = useMemo<CSSProperties>(
@@ -381,7 +355,6 @@ function useLayoutStyles(
     containerStyle,
     headerStyle,
     sidebarStyle,
-    backdropStyle,
     bodyStyle,
     contentStyle,
     contentInnerStyle,
@@ -443,6 +416,7 @@ export function ProtectedLayout({
   style,
 }: ProtectedLayoutProps): ReactNode {
   const { tokens } = useTheme();
+  const { Drawer } = useUI();
 
   // Merge dimensions with defaults
   const mergedDimensions: Required<LayoutDimensions> = {
@@ -458,7 +432,7 @@ export function ProtectedLayout({
   // Toggle sidebar
   const toggleSidebar = useCallback(() => {
     if (compact) {
-      setDrawerOpen((prev) => !prev);
+      setDrawerOpen(true);
     } else {
       setSidebarCollapsed((prev) => !prev);
     }
@@ -473,20 +447,6 @@ export function ProtectedLayout({
     }
   }, [compact]);
 
-  // Escape closes the drawer.
-  useEffect(() => {
-    if (!drawerOpen) {
-      return undefined;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setDrawerOpen(false);
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [drawerOpen]);
-
   // Navigating from the drawer closes it.
   const navigate = useCallback(
     (path: string, options?: { replace?: boolean }) => {
@@ -497,41 +457,43 @@ export function ProtectedLayout({
   );
 
   // Get layout styles
-  const styles = useLayoutStyles(mergedDimensions, sidebarCollapsed, tokens, compact, drawerOpen);
+  const styles = useLayoutStyles(mergedDimensions, sidebarCollapsed, tokens, compact);
 
   return (
     <div className={className} style={{ ...styles.containerStyle, ...style }}>
-      {/* Drawer backdrop (compact layout only) */}
-      {compact && drawerOpen ? (
-        <button
-          type="button"
-          aria-label="Close menu"
-          style={styles.backdropStyle}
-          onClick={closeDrawer}
-        />
-      ) : null}
-
-      {/* Sidebar */}
-      <aside style={styles.sidebarStyle} aria-hidden={compact && !drawerOpen ? true : undefined}>
-        <AppSidebar
-          menuItems={menuItems}
-          currentPath={currentPath || ''}
-          collapsed={compact ? false : sidebarCollapsed}
-          onNavigate={navigate}
-          branding={branding}
-          loading={menusLoading}
-        />
-      </aside>
+      {/* The menu: beside the page, or in a drawer above it */}
+      {compact ? (
+        <Drawer
+          open={drawerOpen}
+          onClose={closeDrawer}
+          title={branding?.appName || 'Brix Platform'}
+          placement="left"
+          width={`min(${mergedDimensions.sidebarWidth}px, calc(100vw - 48px))`}
+          bodyStyle={{ padding: '8px 0' }}
+        >
+          <AppMenu menuItems={menuItems} currentPath={currentPath || ''} onNavigate={navigate} loading={menusLoading} />
+        </Drawer>
+      ) : (
+        <aside style={styles.sidebarStyle}>
+          <AppSidebar
+            menuItems={menuItems}
+            currentPath={currentPath || ''}
+            collapsed={sidebarCollapsed}
+            onNavigate={navigate}
+            branding={branding}
+            loading={menusLoading}
+          />
+        </aside>
+      )}
 
       {/* Header */}
       <header style={styles.headerStyle}>
         <AppHeader
-          sidebarCollapsed={compact ? !drawerOpen : sidebarCollapsed}
+          sidebarCollapsed={sidebarCollapsed}
           onToggleSidebar={toggleSidebar}
           username={user?.name || 'User'}
           avatar={user?.avatar}
           onLogout={onLogout}
-          onNavigate={navigate}
           branding={branding}
           compact={compact}
         />

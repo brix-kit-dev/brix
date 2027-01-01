@@ -683,6 +683,11 @@ All notable changes to Brix Framework are documented here.
   give `tokens.primary` for `primaryColor`, `tokens.borderRadiusMedium` for `borderRadius`, and `theme` of `ThemeProvider`
   for `defaultTheme`. A field that a page asks for as large is 48 pixels high, and a label on the border has 12 pixels.
   `MuiDesignTokenResolver` gives texts the sizes that the native resolver gives: `titleLarge` is 24 pixels (it was 48).
+- **The frame around the pages of a console takes its parts from the UI adapter.** `ProtectedLayout` of
+  `@brix-sdk/platform-frame-web` drew its own buttons, menu and drawer. Now the menu of a phone is a drawer that takes the
+  focus, keeps it, closes with Escape and gives the focus back, and so is the account card at the top right. That card had
+  two entries without a page behind them, Notifications and Settings; they are gone, and with them `onNavigate` of
+  `AppHeader`. The layout needs `useUI()`; without an adapter it drew buttons of its own.
 - **A tenant out of use keeps its people out, and the statuses have the blueprint's names** (multi-tenant §1.2, §5.2 and
   §8.1). The check of every access token, the renewal of a session, the choice of a tenant at the login and the last
   step of a switch look at the tenant's status now, so its people are out from their next call on. Until now only the

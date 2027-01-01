@@ -367,7 +367,8 @@ jobs:
         run: |
           failed=0
           for package in platform-hosted-login-web platform-auth-web platform-admin-web platform-tenant-web \
-              platform-navigation-web infra-adapter-http-web infra-adapter-ui-native infra-adapter-ui-mui; do
+              platform-navigation-web platform-frame-web infra-adapter-http-web infra-adapter-ui-native \
+              infra-adapter-ui-mui; do
             pnpm --filter "@brix-sdk/$package" --fail-if-no-match run test \
               --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/$package.xml" || failed=1
           done
